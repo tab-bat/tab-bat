@@ -8,6 +8,7 @@
   import type { DeletionAsk } from '@/lib/lists/registry';
   import type { SettingsAnswer } from '@/lib/messages';
   import {
+    arrivedListsSetting,
     backupCleanupsSetting,
     defaultListSetting,
     lastArchiveSizeSetting,
@@ -39,6 +40,7 @@
   import { privateListsWithoutKey } from '@/lib/lists/sealed-backup';
   import { cleanupJobsOf, waitingFor, type CleanupJobs } from '@/lib/lists/backup-cleanups';
   import { loadListKey } from '@/lib/sync/keystore';
+  import { arrivedHere } from '@/lib/lists/arrived';
 
   /**
    * The lists: name, how each is loaded on this computer (active, read only, not
@@ -92,6 +94,27 @@
   const tucked = $derived(lists.filter((list) => hidden.includes(list.id)));
   listStatusSetting.watch((value) => (status = value));
   defaultListSetting.watch((value) => (defaultList = value));
+  /**
+   * Lists that arrived later and are still not loaded (decision 0008): a line above the rows
+   * says how many, and their rows say "New here", until the note is hidden (here or in the
+   * Tab-Bat window) or a status is chosen for them. Stored by the background, read checked.
+   */
+  let arrivedStored = $state<unknown>([]);
+  void arrivedListsSetting.getValue().then((value) => (arrivedStored = value));
+  arrivedListsSetting.watch((value) => (arrivedStored = value));
+  const arrived = $derived(arrivedHere(arrivedStored, lists, status, hidden));
+  async function hideArrived() {
+    message = undefined;
+    try {
+      await ask({ type: 'lists-arrived-seen', listIds: arrived });
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    // The button goes with the line: the focus comes to the section's title, not the page.
+    await tick();
+    document.querySelector<HTMLElement>('#lists button.title')?.focus();
+  }
 
   let newName = $state('');
   let takeOpen = $state(false);
@@ -529,6 +552,10 @@
     }
     const next = $state.snapshot(hidden).filter((id) => id !== list.id);
     await hiddenListsSetting.setValue(on ? [...next, list.id] : next);
+    // Set aside by the user: the note on it as a list that arrived has done its work, and it
+    // does not come back as new when shown again.
+    // ignore: not told: the list is hidden all the same; its note stays until closed.
+    if (on) await ask({ type: 'lists-arrived-seen', listIds: [list.id] }).catch(() => undefined);
   }
 
   let leaveDialog = $state<LeaveDialog>();
@@ -617,6 +644,14 @@
 
 <Section id="lists" title={t.options.lists}>
   <p class="intro">{t.options.listsIntro}</p>
+  {#if arrived.length > 0}
+    <p class="arrived">
+      <span>{t.options.listsArrived(arrived.length)}</span>
+      <button type="button" class="btn" onclick={() => void hideArrived()}>
+        {t.options.listsArrivedHide}
+      </button>
+    </p>
+  {/if}
   <ul class="lists">
     {#each shown as list (list.id)}
       {@const index = lists.indexOf(list)}
@@ -637,6 +672,9 @@
                 &nbsp;🔒
               </span>{/if}
           </strong>
+          {#if arrived.includes(list.id)}
+            <span class="new-here">{t.options.listNewHere}</span>
+          {/if}
           {#if devices.length > 0}
             <span class="used-by">{usedBy(list.id)}</span>
           {/if}
@@ -1128,6 +1166,24 @@
     flex: 1 1 8rem;
     flex-direction: column;
     min-width: 0;
+  }
+
+  /* Lists that arrived later: quiet, the way an intro reads, with its one button. */
+  .arrived {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+    margin: 0 0 0.6rem;
+  }
+
+  .arrived span {
+    flex: 1 1 16rem;
+  }
+
+  .new-here {
+    color: var(--accent);
+    font-size: 0.85em;
   }
 
   .used-by {

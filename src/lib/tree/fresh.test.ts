@@ -131,7 +131,8 @@ describe('windows and tabs opened by another program', () => {
 
   it('a new window showing only blank pages is not compared with the saved windows', () => {
     const { sync } = setup();
-    const adopt = vi.spyOn(sync, 'adoptOpenWindows');
+    // The private step behind `adoptOpenWindows` that a new window goes through.
+    const adopt = vi.spyOn(sync as unknown as { takeOverMatches: () => void }, 'takeOverMatches');
 
     sync.syncWindow({ id: 7, tabs: [tab(70, 7, 'x', { url: 'chrome://newtab/' })] });
     expect(adopt).not.toHaveBeenCalled();
@@ -258,6 +259,34 @@ describe('a tab opened by hand never takes a saved entry', () => {
     sync.syncWindow({ id: 1, tabs: [tab(10, 1, 'a'), tab(12, 1, 'new', { url: 'about:blank' })] });
     sync.tabUpdated(tab(12, 1, 'later'));
     expect(sync.nodeOfTab(12)?.id).toBe(later);
+  });
+
+  it('nor in a window found again by just the tabs open when it closed', () => {
+    const clock = { now: 0 };
+    let counter = 0;
+    const sync = new TreeSync(Tree.empty(), { newId: () => `n${++counter}`, now: () => clock.now });
+    // "Project": a and b were open when it closed, c to h are saved (read later).
+    const pages = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    sync.reconcile([{ id: 1, tabs: pages.map((p, i) => tab(10 + i, 1, p)) }]);
+    const project = sync.tree.root.children[0]!;
+    sync.rename(project, 'Project');
+    for (let i = 2; i < pages.length; i++) sync.saveTab(sync.nodeOfTab(10 + i)!.id);
+    const c = sync.tree.descendantsOf(project).find((n) => n.type === 'tab' && n.title === 'c')!;
+    sync.saveWindow(project);
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    clock.now = 60_000;
+
+    // Reopened from the browser's history: a window with a and b, linked to "Project".
+    sync.syncWindow({ id: 5, tabs: [tab(50, 5, 'a'), tab(51, 5, 'b')] });
+    expect(sync.tree.get(project)).toMatchObject({ chromeWindowId: 5 });
+
+    // Within the 15 seconds, the user opens a tab at c's address.
+    clock.now += 5_000;
+    sync.syncWindow({ id: 5, tabs: [tab(50, 5, 'a'), tab(51, 5, 'b'), tab(52, 5, 'c')] });
+    expect(sync.nodeOfTab(52)?.id).not.toBe(c.id);
+    sync.tabRemoved(52);
+    expect(sync.tree.get(c.id)).toMatchObject({ chromeTabId: null, url: 'https://example.com/c' });
   });
 
   it('only for a short while after Tab-Bat began to open it', () => {

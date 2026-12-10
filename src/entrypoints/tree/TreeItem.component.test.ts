@@ -543,3 +543,116 @@ describe('what a row shows of the view', () => {
     expect(client.rows.size).toBe(0);
   });
 });
+
+describe('the twisty under a filter', () => {
+  beforeEach(() => fakeBrowser.reset());
+
+  /** The open window "Work", folded, with an open tab and a saved one. */
+  function folded() {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, name: 'Work', collapsed: true });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Example' });
+    tree.tab('b', 'w', { title: 'Saved page' });
+    return connectedView(tree.nodes);
+  }
+  const twisty = () => document.querySelector<HTMLButtonElement>('.row[data-id="w"] .toggle')!;
+  const item = () => document.querySelector('.row[data-id="w"] [role="treeitem"]')!;
+  const folds = (sent: FromViewMessage[]) => sent.filter((m) => m.type === 'set-collapsed');
+
+  it('under the state filter alone it folds and unfolds the window shown as it is', async () => {
+    const { client, sent } = folded();
+    draw(client, 'w');
+    client.setStateFilter('open');
+    await tick();
+    expect(twisty().getAttribute('aria-expanded')).toBe('false');
+    expect(item().getAttribute('aria-expanded')).toBe('false');
+    expect(twisty().getAttribute('aria-disabled')).toBeNull();
+    await fireEvent.click(twisty());
+    expect(folds(sent)).toEqual([{ type: 'set-collapsed', nodeId: 'w', collapsed: false }]);
+  });
+
+  it('where a search holds the window open, it says so and changes nothing', async () => {
+    const { client, sent } = folded();
+    draw(client, 'w');
+    client.setSearch('example', { now: true });
+    await tick();
+    // Shown open, as the row below it is, though the window is folded.
+    expect(document.querySelector('.row[data-id="a"]')).not.toBeNull();
+    expect(twisty().getAttribute('aria-expanded')).toBe('true');
+    expect(item().getAttribute('aria-expanded')).toBe('true');
+    expect(twisty().classList.contains('collapsed')).toBe(false);
+    expect(twisty().getAttribute('aria-disabled')).toBe('true');
+    await fireEvent.click(twisty());
+    expect(folds(sent)).toEqual([]);
+  });
+
+  it('where the state filter opens the window to lead to a match, the same', async () => {
+    const { client, sent } = folded();
+    draw(client, 'w');
+    // The window is open, not saved: it opens only to show the saved tab.
+    client.setStateFilter('saved');
+    await tick();
+    expect(document.querySelector('.row[data-id="b"]')).not.toBeNull();
+    expect(twisty().getAttribute('aria-expanded')).toBe('true');
+    expect(twisty().getAttribute('aria-disabled')).toBe('true');
+    await fireEvent.click(twisty());
+    expect(folds(sent)).toEqual([]);
+  });
+
+  it('a folded section shows open under the state filter, which hides no window behind it', async () => {
+    const tree = new TestTree();
+    tree.separator('s', undefined, { collapsed: true });
+    tree.window('w', { chromeWindowId: 1, name: 'Work' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Example' });
+    const { client, sent } = connectedView(tree.nodes);
+    draw(client, 's', 'w');
+    await tick();
+    const head = () => document.querySelector<HTMLButtonElement>('.row[data-id="s"] .toggle')!;
+    expect(head().getAttribute('aria-expanded')).toBe('false');
+    client.setStateFilter('open');
+    await tick();
+    expect(head().getAttribute('aria-expanded')).toBe('true');
+    expect(head().getAttribute('aria-disabled')).toBe('true');
+    await fireEvent.click(head());
+    expect(folds(sent)).toEqual([]);
+  });
+
+  it('in the whole tree, a window without a match folds and unfolds as without a search', async () => {
+    const { client, sent } = folded();
+    client.setSearchMode('context');
+    draw(client, 'w');
+    client.setSearch('nothing like it', { now: true });
+    await tick();
+    expect(client.inContext).toBe(true);
+    expect(twisty().getAttribute('aria-expanded')).toBe('false');
+    expect(twisty().getAttribute('aria-disabled')).toBeNull();
+    expect(twisty().title).toBe('');
+    await fireEvent.click(twisty());
+    expect(folds(sent)).toEqual([{ type: 'set-collapsed', nodeId: 'w', collapsed: false }]);
+    // One holding a match stays open, and the arrow says why.
+    client.setSearch('example', { now: true });
+    await tick();
+    expect(twisty().getAttribute('aria-disabled')).toBe('true');
+    expect(twisty().title).toBe('Stays open while the search or the filter shows something in it');
+  });
+
+  it('in the whole tree, a section heading folds and says what it shows', async () => {
+    const tree = new TestTree();
+    tree.separator('s', undefined, { collapsed: true });
+    tree.window('w', { chromeWindowId: 1, name: 'Work' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Example' });
+    tree.window('v', { chromeWindowId: 2, name: 'Other' });
+    tree.tab('c', 'v', { chromeTabId: 11, title: 'Elsewhere' });
+    const { client, sent } = connectedView(tree.nodes);
+    client.setSearchMode('context');
+    draw(client, 's', 'w', 'v');
+    client.setSearch('example', { now: true });
+    await tick();
+    const head = () => document.querySelector<HTMLButtonElement>('.row[data-id="s"] .toggle')!;
+    // Folded with a match in it: the match shows, the arrow says folded and unfolds it.
+    expect(head().getAttribute('aria-expanded')).toBe('false');
+    expect(head().getAttribute('aria-disabled')).toBeNull();
+    await fireEvent.click(head());
+    expect(folds(sent)).toEqual([{ type: 'set-collapsed', nodeId: 's', collapsed: false }]);
+  });
+});

@@ -610,8 +610,18 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
         { timeout: 30000, every: 600 },
       );
       assert.ok(seen, 'B has the list');
-      // Arrived not loaded; set to read only on B as in the settings.
+      // Arrived not loaded, long after B was set up: noted for the quiet note, by its id.
+      assert.equal((await b.storage('listStatus')).listStatus?.[work], 'unloaded');
+      assert.ok(
+        ((await b.storage('arrivedLists')).arrivedLists ?? []).includes(work),
+        'B notes the list that arrived later',
+      );
+      // Set to read only on B as in the settings: the note goes for it.
       await b.ask({ type: 'lists-status', listId: work, status: 'passive' });
+      assert.ok(
+        !((await b.storage('arrivedLists')).arrivedLists ?? []).includes(work),
+        'a status chosen ends the note for the list',
+      );
       // Read only on B: shown with its window, as the rounds send it to the views.
       const shownOnB = async () => {
         await rounds([b], 'server');

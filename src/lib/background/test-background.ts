@@ -130,6 +130,10 @@ export interface Persisted {
   status: Record<ListId, ListStatus>;
   defaultList: ListId;
   rekeyed: ListId[];
+  /** Lists that arrived later, for the quiet note; none at first. */
+  arrived?: ListId[];
+  /** The sync's state as stored: a device set up before has read the places (`lastFetch`). */
+  syncStatus?: unknown;
   session: Record<string, unknown>;
   browserModel: FakeWindows;
   /** Started before: the next start loads the tree from the database. */
@@ -278,6 +282,13 @@ export async function testBackground({
       return next === values.rekeyed ? Promise.resolve() : write('rekeyed', next);
     },
     archiveSize: () => Promise.resolve(50),
+    editArrived: (change) => {
+      const now = values.arrived ?? [];
+      const next = change(now);
+      // As the storage: a value given back unchanged is not written.
+      return next === now ? Promise.resolve() : write('arrived', next);
+    },
+    syncStatus: () => Promise.resolve(values.syncStatus),
   };
   const keepInSession = (items: Record<string, unknown>) => {
     countWrite();

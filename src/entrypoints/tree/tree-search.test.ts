@@ -7,7 +7,7 @@ import { searchModeSetting } from '@/lib/settings';
 import { filterTree } from '@/lib/tree/filter';
 import { TestTree } from '@/lib/tree/test-tree';
 import type { NodeId } from '@/lib/tree/types';
-import { hitsInOrder, nextHit, searchDelay, TreeSearch } from './tree-search.svelte';
+import { foldsNow, hitsInOrder, nextHit, searchDelay, TreeSearch } from './tree-search.svelte';
 
 /** w: apple, banana (collapsed, with apricot below), cherry. */
 function sample() {
@@ -73,6 +73,25 @@ describe('the rules of the search', () => {
     expect(nextHit(hits, order, 'cherry', 1)).toBe('apple');
     expect(nextHit(hits, order, 'cherry', -1)).toBe('apricot');
   });
+
+  it('folding shows without a filter and under a state filter alone, a section only without', () => {
+    const tree = new TestTree();
+    tree.separator('s');
+    tree.window('w', { collapsed: true });
+    tree.tab('t', 'w');
+    const { nodes } = tree;
+    const [section, window] = [nodes.get('s')!, nodes.get('w')!];
+    expect(foldsNow(undefined, window)).toBe(true);
+    expect(foldsNow(undefined, section)).toBe(true);
+    const saved = filterTree(nodes, '', { state: 'saved' });
+    expect(foldsNow(saved, window)).toBe(true);
+    expect(foldsNow(saved, section)).toBe(false);
+    expect(foldsNow(filterTree(nodes, 't'), window)).toBe(false);
+    // In the whole list only what leads to a match is held open; sections fold.
+    expect(foldsNow(filterTree(nodes, 't'), window, true)).toBe(false);
+    expect(foldsNow(filterTree(nodes, 't'), section, true)).toBe(true);
+    expect(foldsNow(filterTree(nodes, 'nothing here'), window, true)).toBe(true);
+  });
 });
 
 describe('the search', () => {
@@ -129,15 +148,19 @@ describe('the search', () => {
     s.state = 'saved';
     expect(s.inContext).toBe(false);
     expect(s.hides('banana')).toBe(false);
-    // Banana opens to show the saved apricot below it.
+    // Banana opens to show the saved apricot below it, and cannot be folded meanwhile.
     expect(s.expandedNow(nodes.get('banana')!)).toBe(true);
+    expect(s.folds(nodes.get('banana')!)).toBe(false);
     s.state = 'open';
-    // The open window shows whole, folded as it is.
+    // The open window shows whole, folded as it is, and folds and unfolds as without a filter.
     expect(s.hides('apricot')).toBe(false);
     expect(s.expandedNow(nodes.get('banana')!)).toBe(false);
+    expect(s.folds(nodes.get('banana')!)).toBe(true);
+    expect(s.folds(nodes.get('w')!)).toBe(true);
     // With a search too, everything it shows is open, as in any search.
     s.setQuery('apricot');
     expect(s.expandedNow(nodes.get('banana')!)).toBe(true);
+    expect(s.folds(nodes.get('banana')!)).toBe(false);
     expect(s.hides('cherry')).toBe(true);
   });
 

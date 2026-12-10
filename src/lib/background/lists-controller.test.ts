@@ -82,6 +82,12 @@ async function setup(lists: ListInfo[], extra: Partial<ListsDeps> = {}) {
     defaultList: MAIN_LIST as ListId,
     collapsed: [] as ListId[],
     rekeyed: [] as ListId[],
+    /** Lists that arrived later, for the quiet note. */
+    arrived: [] as ListId[],
+    /** The sync's state as stored; set up before by default (it has read the places). */
+    syncStatus: { lastFetch: 1 } as unknown,
+    /** On: the next write of the arrived lists fails. */
+    failArrived: false,
     /** Off: the storage does not report written lists (or only much later). */
     reportLists: true,
     /** On: the next write of the lists fails. */
@@ -127,6 +133,15 @@ async function setup(lists: ListInfo[], extra: Partial<ListsDeps> = {}) {
       return Promise.resolve();
     },
     archiveSize: () => Promise.resolve(50),
+    editArrived: (change) => {
+      if (values.failArrived) {
+        values.failArrived = false;
+        return Promise.reject(new Error('quota'));
+      }
+      values.arrived = change(values.arrived);
+      return Promise.resolve();
+    },
+    syncStatus: () => Promise.resolve(values.syncStatus),
   };
   const messages: ToViewMessage[] = [];
   /** What the queue logged (the kinds). */
@@ -915,6 +930,11 @@ describe('lists controller: a deletion that stops half way', () => {
       rekeyed: () => Promise.resolve([]),
       editRekeyed: () => Promise.resolve(),
       archiveSize: () => Promise.resolve(50),
+      editArrived: (change) => {
+        values.arrived = change(values.arrived);
+        return Promise.resolve();
+      },
+      syncStatus: () => Promise.resolve(values.syncStatus),
     };
     const logged: string[] = [];
     const ctl = new ListsController({
@@ -1660,6 +1680,108 @@ describe('lists controller: a status chosen on the settings page', () => {
     expect(gone.ok).toBe(false);
     expect(none.ok).toBe(false);
     expect(t.values.status).toEqual({});
+  });
+});
+
+describe('lists controller: the quiet note on lists that arrived later', () => {
+  const OTHER = listId('list-other');
+  const THIRD = listId('list-third');
+  const lists: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+    { id: OTHER, name: 'Other', archiveSize: 50 },
+    { id: THIRD, name: '', archiveSize: 50, private: true },
+  ];
+
+  it('a list that arrives past the setup is noted by its id, after its status', async () => {
+    const t = await setup(lists);
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    await t.ctl.setStatus(THIRD, 'unloaded');
+    // Twice: noted once.
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    expect(t.values.status).toEqual({ [OTHER]: 'unloaded', [THIRD]: 'unloaded' });
+    // Ids only: a private list's entry holds nothing else.
+    expect(t.values.arrived).toEqual([OTHER, THIRD]);
+  });
+
+  it('in the setup (no round has read the places yet), nothing is noted', async () => {
+    const t = await setup(lists);
+    t.values.syncStatus = {};
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    t.values.syncStatus = undefined;
+    await t.ctl.setStatus(THIRD, 'unloaded');
+    expect(t.values.status).toEqual({ [OTHER]: 'unloaded', [THIRD]: 'unloaded' });
+    expect(t.values.arrived).toEqual([]);
+  });
+
+  it('a status the sync sets that is not an arrival notes nothing', async () => {
+    const t = await setup(lists);
+    await t.ctl.setStatus(OTHER, 'passive');
+    await t.ctl.setStatus(THIRD, 'active');
+    expect(t.values.arrived).toEqual([]);
+  });
+
+  it('a note that cannot be stored leaves the status as stored and is logged', async () => {
+    const logged: string[] = [];
+    const t = await setup(lists, { log: (kind) => logged.push(kind) });
+    t.values.failArrived = true;
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    expect(t.values.status).toEqual({ [OTHER]: 'unloaded' });
+    expect(t.values.arrived).toEqual([]);
+    expect(logged).toContain('lists-arrived-note-failed');
+  });
+
+  it('a status chosen for a list takes it out of the note; the others stay', async () => {
+    const logged: string[] = [];
+    const t = await setup(lists, { log: (kind) => logged.push(kind) });
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    await t.ctl.setStatus(THIRD, 'unloaded');
+    await t.settle();
+    const reply = await t.ctl.handleMessage({
+      type: 'lists-status',
+      listId: OTHER,
+      status: 'passive',
+    });
+    expect(reply.ok).toBe(true);
+    expect(t.values.arrived).toEqual([THIRD]);
+    // The note failing to change does not undo the choice.
+    t.values.failArrived = true;
+    await t.ctl.handleMessage({ type: 'lists-status', listId: THIRD, status: 'passive' });
+    await t.settle();
+    expect(t.values.status).toEqual({ [OTHER]: 'passive', [THIRD]: 'passive' });
+    expect(t.values.arrived).toEqual([THIRD]);
+    expect(logged).toContain('lists-arrived-note-failed');
+  });
+
+  it('a noted list that goes here (deleted elsewhere) leaves the note; one not here yet stays', async () => {
+    const t = await setup(lists);
+    const LATER = listId('list-later');
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    await t.ctl.setStatus(LATER, 'unloaded');
+    expect(t.values.arrived).toEqual([OTHER, LATER]);
+    // As a round applies a deletion from elsewhere; LATER is noted, its list not written yet.
+    await t.ctl.editLists((now) => now.filter((list) => list.id !== OTHER));
+    expect(t.values.arrived).toEqual([LATER]);
+    // A change that takes no list away leaves the note as it is.
+    await t.ctl.editLists((now) => now.map((list) => ({ ...list, name: `${list.name}!` })));
+    expect(t.values.arrived).toEqual([LATER]);
+  });
+
+  it('the note closed in a view: only the lists it named go, and only list ids count', async () => {
+    const t = await setup(lists);
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    await t.ctl.setStatus(THIRD, 'unloaded');
+    const reply = await t.ctl.handleMessage({
+      type: 'lists-arrived-seen',
+      listIds: [OTHER, '__proto__', 42] as ListId[],
+    });
+    expect(reply.ok).toBe(true);
+    expect(t.values.arrived).toEqual([THIRD]);
+    // Not a list of ids at all: nothing changes.
+    await t.ctl.handleMessage({
+      type: 'lists-arrived-seen',
+      listIds: 'list-third' as unknown as ListId[],
+    });
+    expect(t.values.arrived).toEqual([THIRD]);
   });
 });
 

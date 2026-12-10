@@ -9,7 +9,18 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/sve
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { t } from '@/lib/i18n';
-import { backupCleanupsSetting, editValue, listsSetting, lockedListsSetting } from '@/lib/settings';
+import {
+  arrivedListsSetting,
+  backupCleanupsSetting,
+  editValue,
+  hiddenListsSetting,
+  listsSetting,
+  listStatusSetting,
+  lockedListsSetting,
+  type ListStatus,
+} from '@/lib/settings';
+import { withoutSeen } from '@/lib/lists/arrived';
+import type { ListId } from '@/lib/tree/types';
 import { generateKey } from '@/lib/sync/format';
 import { saveListKey } from '@/lib/sync/keystore';
 import { MAIN_LIST } from '@/lib/tree/types';
@@ -198,5 +209,141 @@ describe('making a list private, with its older backups', () => {
     await vi.waitFor(() => expect(screen.getByText(t.options.listLockedBackups)).toBeTruthy());
     expect(screen.queryByText(t.options.listLockedMadePrivate)).toBeNull();
     expect(screen.queryByText(t.options.listLockedMadePrivateBackups)).toBeNull();
+  });
+});
+
+describe('lists that arrived later: the quiet note in Settings → Lists', () => {
+  const TRIP = listId('list-trip');
+
+  /** The background as it answers the note: a status chosen or the note hidden. */
+  function answering() {
+    const asked: { type: string; listId?: ListId; listIds?: ListId[] }[] = [];
+    vi.spyOn(fakeBrowser.runtime, 'sendMessage').mockImplementation(((message: {
+      type: string;
+      listId?: ListId;
+      listIds?: ListId[];
+      status?: ListStatus;
+    }) => {
+      asked.push(message);
+      if (message.type === 'lists-arrived-seen') {
+        return editValue(arrivedListsSetting, (now) => withoutSeen(now, message.listIds)).then(
+          () => ({ ok: true, value: undefined }),
+        );
+      }
+      if (message.type === 'lists-status') {
+        return editValue(listStatusSetting, (now) => ({
+          ...now,
+          [message.listId!]: message.status!,
+        }))
+          .then(() => editValue(arrivedListsSetting, (now) => withoutSeen(now, [message.listId])))
+          .then(() => ({ ok: true, value: undefined }));
+      }
+      return Promise.resolve({ ok: true, value: [] });
+    }) as never);
+    return asked;
+  }
+
+  beforeEach(async () => {
+    fakeBrowser.reset();
+    vi.spyOn(fakeBrowser.runtime, 'getManifest').mockReturnValue({
+      manifest_version: 3,
+      name: 'Tab-Bat',
+      version: '1.0.0',
+    });
+    vi.spyOn(fakeBrowser.extension, 'isAllowedIncognitoAccess').mockResolvedValue(false as never);
+    vi.spyOn(fakeBrowser.commands, 'getAll').mockResolvedValue([] as never);
+    vi.spyOn(fakeBrowser.runtime, 'getPlatformInfo').mockResolvedValue({
+      os: 'win',
+      arch: 'x86-64',
+    } as never);
+    await listsSetting.setValue([
+      { id: MAIN_LIST, name: 'Main' },
+      { id: PLANS, name: 'Holiday plans' },
+      { id: TRIP, name: '', private: true },
+    ]);
+    await listStatusSetting.setValue({ [PLANS]: 'unloaded', [TRIP]: 'unloaded' });
+    await arrivedListsSetting.setValue([PLANS, TRIP]);
+    location.hash = '#lists';
+  });
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+    location.hash = '';
+  });
+
+  const rowOf = (name: string) =>
+    within(document.getElementById('lists')!).getByText(name).closest('li')!;
+
+  it('says how many arrived and marks their rows; a status chosen takes that list out', async () => {
+    const asked = answering();
+    render(App);
+    await vi.waitFor(() => expect(screen.getByText(t.options.listsArrived(2))).toBeTruthy());
+    expect(within(rowOf('Holiday plans')).getByText(t.options.listNewHere)).toBeTruthy();
+    expect(within(rowOf('Main')).queryByText(t.options.listNewHere)).toBeNull();
+    // The line says how many, never which.
+    expect(screen.getByText(t.options.listsArrived(2)).textContent).not.toContain('Holiday');
+
+    const select = within(rowOf('Holiday plans')).getByRole('combobox');
+    await fireEvent.change(select, { target: { value: 'passive' } });
+    await vi.waitFor(() => expect(screen.getByText(t.options.listsArrived(1))).toBeTruthy());
+    expect(within(rowOf('Holiday plans')).queryByText(t.options.listNewHere)).toBeNull();
+    expect(asked.some((m) => m.type === 'lists-status' && m.listId === PLANS)).toBe(true);
+  });
+
+  it('"Hide note" ends it for the lists it named; it does not come back for them', async () => {
+    const asked = answering();
+    render(App);
+    const hide = await screen.findByRole('button', { name: t.options.listsArrivedHide });
+    await fireEvent.click(hide);
+    await vi.waitFor(() => expect(screen.queryByText(t.options.listsArrived(2))).toBeNull());
+    expect(asked.find((m) => m.type === 'lists-arrived-seen')?.listIds).toEqual([PLANS, TRIP]);
+    expect(await arrivedListsSetting.getValue()).toEqual([]);
+    expect(screen.queryByText(t.options.listNewHere)).toBeNull();
+    // The button went with the line: the focus is on the Lists heading, not on the page.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(document.querySelector('#lists button.title')),
+    );
+  });
+
+  it('a list hidden here leaves the note, and is not new when shown again', async () => {
+    const asked = answering();
+    render(App);
+    const row = await vi.waitFor(() => rowOf('Holiday plans'));
+    await fireEvent.click(within(row).getByRole('button', { name: t.options.listMore }));
+    await fireEvent.click(
+      await within(document.getElementById('lists')!).findByRole('button', {
+        name: t.options.listHide,
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(asked.find((m) => m.type === 'lists-arrived-seen')?.listIds).toEqual([PLANS]),
+    );
+    expect(await arrivedListsSetting.getValue()).toEqual([TRIP]);
+    await hiddenListsSetting.setValue([]);
+    await vi.waitFor(() => expect(screen.getByText(t.options.listsArrived(1))).toBeTruthy());
+    expect(within(rowOf('Holiday plans')).queryByText(t.options.listNewHere)).toBeNull();
+  });
+
+  it('a list hidden here, or loaded since, is not counted', async () => {
+    answering();
+    await hiddenListsSetting.setValue([TRIP]);
+    await listStatusSetting.setValue({ [PLANS]: 'active', [TRIP]: 'unloaded' });
+    render(App);
+    await vi.waitFor(() => expect(rowOf('Holiday plans')).toBeTruthy());
+    expect(screen.queryByText(t.options.listsArrived(1))).toBeNull();
+    expect(screen.queryByText(t.options.listsArrived(2))).toBeNull();
+  });
+
+  // The hint at the storage locations links here from another page; its link goes with
+  // its page, and the focus fell to the start of the page.
+  it('reached by a link from another page, the focus is on the Lists heading', async () => {
+    answering();
+    location.hash = '#sync';
+    render(App);
+    location.hash = '#lists';
+    window.dispatchEvent(new HashChangeEvent('hashchange'));
+    const title = document.querySelector<HTMLButtonElement>('#lists button.title')!;
+    await vi.waitFor(() => expect(document.activeElement).toBe(title));
+    expect(title.textContent).toContain(t.options.lists);
   });
 });

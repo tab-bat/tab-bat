@@ -1481,6 +1481,22 @@
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
+    "id": "closing-window-tabs-stay-in-read",
+    "what": "a read of a closing window keeps its tabs that still have entries: only closed tabs without one are left out",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "this.now() - closed.at <= TreeSync.FRESH_MS &&\n      !this.tabNodes.has(tabId)",
+    "mutation": "this.now() - closed.at <= TreeSync.FRESH_MS",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "adopted-by-last-open-expects-no-tabs",
+    "what": "a window found again by just its tabs open at close expects no more tabs, so a tab opened by hand takes no saved entry",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (savedId === undefined || !adopted.byAllTabs.has(savedId)) return;",
+    "mutation": "if (savedId === undefined) return;",
+    "tests": ["src/lib/tree/fresh.test.ts"]
+  },
+  {
     "id": "new-tab-not-private-window",
     "what": "a new tab of the settings or of another device's list never goes into a private window",
     "file": "src/lib/normal-window.ts",
