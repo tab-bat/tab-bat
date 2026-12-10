@@ -227,6 +227,23 @@ describe('the menu and the focus', () => {
     expect(sent).toEqual([{ type: 'sort-windows', listId: MAIN_LIST, by: 'tabs' }]);
   });
 
+  it('Esc in a list of choices goes back one level; from the entries it closes the menu', async () => {
+    const { client } = show();
+    client.contextMenu = { nodeId: '', listId: MAIN_LIST, x: 0, y: 0 };
+    await tick();
+    item(text.sortWindows).focus();
+    await fireEvent.click(item(text.sortWindows));
+    await tick();
+    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await tick();
+    expect(client.contextMenu).toBeDefined();
+    expect(screen.queryByText(text.sortHeading)).toBeNull();
+    expect(document.activeElement).toBe(item(text.sortWindows));
+    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await tick();
+    expect(client.contextMenu).toBeUndefined();
+  });
+
   it('a longer list of choices starts on its first entry, not on one at the same place', async () => {
     const { client } = show();
     client.contextMenu = { nodeId: 'saved', x: 0, y: 0 };

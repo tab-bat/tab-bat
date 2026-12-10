@@ -139,6 +139,8 @@ test(
       entry: 'Sort windows ›',
       first: 'By name (A to Z)',
       choice: 'By name (A to Z)',
+      // Esc in the list goes back one level, the menu stays.
+      escapeFirst: true,
     });
     // From the Enter on the order: the key presses before it are not counted.
     const sorting = Date.now();

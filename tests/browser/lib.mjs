@@ -1224,9 +1224,11 @@ export function readable(text) {
 /**
  * In the open context menu, with the keys only: ↓ to `entry` (one that opens a list of
  * choices, such as "Sort windows ›"), Enter; the focus must then be on the list's first entry
- * (`first`); ↓ to `choice`, Enter. Fails naming what had the focus when an entry is not reached.
+ * (`first`); ↓ to `choice`, Enter. With `escapeFirst`, Esc in the list first, which must put
+ * the focus back on `entry` with the menu open, then Enter again. Fails naming what had the
+ * focus when an entry is not reached.
  */
-export async function chooseByKeys(page, { entry, first, choice }) {
+export async function chooseByKeys(page, { entry, first, choice, escapeFirst = false }) {
   /** The label of the menu entry with the focus, else what has it. */
   const focused = () =>
     page.evaluate(() => {
@@ -1246,6 +1248,12 @@ export async function chooseByKeys(page, { entry, first, choice }) {
   await reach(entry);
   await page.keyboard.press('Enter');
   await waitFor(async () => (await focused()) === first);
+  if (escapeFirst) {
+    await page.keyboard.press('Escape');
+    await waitFor(async () => (await focused()) === entry);
+    await page.keyboard.press('Enter');
+    await waitFor(async () => (await focused()) === first);
+  }
   await reach(choice);
   await page.keyboard.press('Enter');
 }

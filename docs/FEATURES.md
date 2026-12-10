@@ -98,7 +98,7 @@ Active lists each show under their own head ("My list" is the first list); read-
 ### Context menu
 
 - Right-click an entry (or Shift+F10) for all actions, grouped in the same order for every kind of entry: open and show, arrange, properties, insert, copy, and closing and deleting at the bottom. Keys that do the same are shown on the right.
-- With the keys: ↑/↓, Home/End and Enter; Esc closes. Enter or → on an entry with “›” (a list of choices) puts the focus on its first choice, and a screen reader hears the list's heading; “‹ Back” or ← returns to the entry that opened it.
+- With the keys: ↑/↓, Home/End and Enter; Esc closes. Enter or → on an entry with “›” (a list of choices) puts the focus on its first choice, and a screen reader hears the list's heading; “‹ Back”, ← or Esc returns to the entry that opened it, and only Esc on the entries closes the menu.
 - Shift+right-click shows the browser's own menu instead (for example to inspect).
 - Right-clicking a list head offers "New window in this list" (for private windows "New private window"), collapse/expand, "Move all windows to ›", "Sort windows ›", "Lists in the settings …" and "Copy all windows to ›"; the head of the private windows also offers "Keep all" and "Close all" (and no moving, copying or sorting of all).
 - Main entries by kind:

@@ -140,15 +140,26 @@
     if (choosing === undefined) openedFrom = undefined;
   }
 
+  /** "‹ Back" of the list of choices shown, if one is. */
+  const backItem = () =>
+    choosing === undefined ? undefined : shown.flat().find((i) => i.label === t.contextMenu.back);
+
+  /** Esc in a list of choices goes back to the entry that opened it; from the entries it closes. */
+  function backOut(): boolean {
+    const back = backItem();
+    if (back) choose(back);
+    return back !== undefined;
+  }
+
   /**
    * → on an entry with "›" opens its list of choices, as Enter does; ← in a list of choices
-   * does what "‹ Back" does.
+   * does what "‹ Back" does (as Esc there, see backOut).
    */
   function onMenuKeydown(event: KeyboardEvent) {
     if (composing(event) || !menu) return;
     let item: MenuItem | undefined;
-    if (event.key === 'ArrowLeft' && choosing !== undefined) {
-      item = shown.flat().find((i) => i.label === t.contextMenu.back);
+    if (event.key === 'ArrowLeft') {
+      item = backItem();
     } else if (event.key === 'ArrowRight' && choosing === undefined) {
       const at = menuItems(menu).indexOf(document.activeElement as HTMLElement);
       const focused = at < 0 ? undefined : shown.flat()[at];
@@ -215,7 +226,7 @@
     role="menu"
     style:left="{position.left}px"
     style:top="{position.top}px"
-    use:menuKeys={{ onClose: close, focusFirst: false }}
+    use:menuKeys={{ onClose: close, focusFirst: false, onEscape: backOut }}
     onfocusout={onFocusOut}
     onkeydown={onMenuKeydown}
     {@attach focusFirst}
