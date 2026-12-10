@@ -11,6 +11,8 @@ import {
   collapsedListsSetting,
   listDeletionAsksSetting,
   listsRekeyedSetting,
+  listsRekeyWaitingSetting,
+  lockedListsSetting,
   type ListStatus,
 } from '../settings';
 import { TreeStore } from '../storage/db';
@@ -32,7 +34,7 @@ import { BACKUP_FORMAT, BACKUP_VERSION } from '../backup';
 import { storedCleanups } from './backup-cleanup';
 import { afterRun } from '../lists/backup-cleanups';
 import { Commit } from './commit';
-import { createListSync, type ListPlace } from './list-sync';
+import { createListSync, type ListPlace, type ListSync } from './list-sync';
 import {
   listSettings,
   ListsController,
@@ -1545,6 +1547,40 @@ describe('lists controller: the marks of key changes to send', () => {
     await t.settle();
     await t.ctl.makePrivate(SECRET, true);
     expect(t.values.rekeyed).toEqual([OTHER, SECRET]);
+  });
+
+  // Locked here, the record is not what the storage locations hold and the key of now is
+  // elsewhere: entering that key is the way out.
+  it('a list locked here: no key change, nothing marked', async () => {
+    const t = await setup(lists);
+    await lockedListsSetting.setValue([SECRET, OTHER]);
+    await expect(t.ctl.makePrivate(SECRET, true)).rejects.toThrow(/locked/);
+    await expect(t.ctl.makePrivate(SECRET, false)).rejects.toThrow(/locked/);
+    await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/locked/);
+    expect(t.values.rekeyed).toEqual([]);
+    expect(t.ctl.lists.find((l) => l.id === SECRET)?.private).toBe(true);
+    expect(t.ctl.lists.find((l) => l.id === OTHER)?.private).toBeUndefined();
+    await lockedListsSetting.setValue([]);
+  });
+
+  it('active without a record while the sync runs: no key change (it may have arrived)', async () => {
+    const t = await setup(lists, { joins: () => ({}) as ListSync });
+    await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
+    expect(t.values.rekeyed).toEqual([]);
+  });
+
+  it('a key change that waits can be cancelled: the list becomes what the storage locations hold', async () => {
+    const t = await setup(lists);
+    await t.ctl.makePrivate(OTHER, true);
+    expect(t.values.rekeyed).toEqual([OTHER]);
+    await listsRekeyWaitingSetting.setValue({ [OTHER]: false });
+    await t.ctl.cancelKeyChange(OTHER);
+    await t.settle();
+    expect(t.values.rekeyed).toEqual([]);
+    expect(t.ctl.lists.find((l) => l.id === OTHER)?.private).toBeUndefined();
+    expect(await listsRekeyWaitingSetting.getValue()).toEqual({});
+    // One that does not wait (any more) is not cancelled.
+    await expect(t.ctl.cancelKeyChange(SECRET)).rejects.toThrow(/wait/);
   });
 
   it('a renamed list stays folded, also when another list is folded at the same moment', async () => {

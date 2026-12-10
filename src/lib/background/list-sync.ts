@@ -17,6 +17,7 @@ import { recordStore } from '../lists/record-store';
 import {
   ARRIVED_STATUS,
   boundedMeta,
+  heldUnproven,
   listsAfterRound,
   locksAfterRound,
   mergeLists,
@@ -33,6 +34,7 @@ import {
   listJoinsSetting,
   listKeyWrongSetting,
   listRequestsSetting,
+  listsRekeyWaitingSetting,
   lockedListsAtSetting,
   lockedListsSetting,
   removedDevicesSetting,
@@ -450,7 +452,22 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         seenIn.get(meta.id)!.set(place.id, meta.updatedAt);
         meta = bound(meta, place);
         if (!meta.private && privateHere.has(meta.id)) {
-          const mark = await madePublic(place, meta.id);
+          let mark = await madePublic(place, meta.id);
+          if (mark === false) {
+            // An entered key that proves the mark is the list's key of now (given elsewhere):
+            // it becomes its key here, and the list follows to public.
+            pending ??= await vault.pendingListKeys();
+            for (const entered of pending) {
+              if ((await madePublic(place, meta.id, entered.key)) !== true) continue;
+              mark = true;
+              opener = true;
+              await vault.saveListKey(meta.id, entered.key);
+              await vault.dropPendingListKey(entered.id);
+              pending = pending.filter((p) => p !== entered);
+              deps.log('list-key-found', {});
+              break;
+            }
+          }
           if (mark === UNKNOWN) {
             // Not read: neither proven nor disproven here; unsure unless another place says.
             notRead(meta.id, place);
@@ -537,6 +554,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const kept = new Set([...deps.lists().map((l) => l.id), ...(await records.ids())]);
     const sealedAt = withHeldLocks(invisible, held, kept);
     const locked = unopenedLists(metas, sealedAt);
+    for (const id of heldUnproven(metas, held, privateHere, proven)) locked.add(id);
     invisible.clear();
     for (const [id, at] of sealedAt) {
       if (!locked.has(id)) continue;
@@ -559,8 +577,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
    * Whether the place holds the mark that a list was made public, sealed with the list's
    * key here: only someone holding the key can have written it.
    */
-  async function madePublic(place: ListPlace, id: ListId): Promise<boolean | Unknown> {
-    const own = await vault.loadListKey(id);
+  async function madePublic(
+    place: ListPlace,
+    id: ListId,
+    key?: CryptoKey,
+  ): Promise<boolean | Unknown> {
+    const own = key ?? (await vault.loadListKey(id));
     if (!own) return false;
     const sealed = await unknownOnError(place.store.get(secretPath(id)));
     if (sealed === UNKNOWN) return UNKNOWN;
@@ -834,9 +856,32 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // The lists as this round read them: what changes here while it awaits is kept.
     const local = deps.lists();
     const localStates = new Map(local.map((l) => [l.id, keyStateOf(l.id)]));
+    // Key changed here, its record not holding what the places hold (nothing read into it, or
+    // none while a place describes the list): the change would empty them and send nothing
+    // back. Nothing of such a list goes out, its description neither, and it is not read with
+    // the new key; the mark waits, and the settings offer to cancel it.
+    const rekeyWaits = new Map<ListId, boolean>();
+    for (const list of local) {
+      if (!rekeyed.has(list.id) || !isListId(list.id)) continue;
+      const newHere =
+        deps.statusOf(list.id) === 'active' && !seenIn.has(list.id) && unread(list.id).size === 0;
+      if (rekeyCanGo(await records.load(list.id), newHere)) continue;
+      // What the places hold of it: private (sealed with a key here or not), or public.
+      const there = metas.get(list.id);
+      rekeyWaits.set(
+        list.id,
+        there ? Boolean(there.private) : invisible.has(list.id) || Boolean(list.private),
+      );
+      deps.log('list-rekey-waits', { list: list.id });
+    }
+    const waitingKeys = Object.fromEntries(rekeyWaits);
+    if (JSON.stringify(waitingKeys) !== JSON.stringify(await listsRekeyWaitingSetting.getValue())) {
+      await listsRekeyWaitingSetting.setValue(waitingKeys);
+    }
+    const unsureHere = rekeyWaits.size > 0 ? new Set([...unsure, ...rekeyWaits.keys()]) : unsure;
     const merged = mergeLists(local, metas, synced, now, {
       invisible,
-      unsure,
+      unsure: unsureHere,
       inUse: (id) => inUse.has(id),
       device: `${self.name} · ${self.browser}`,
       proven,
@@ -854,7 +899,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const locks = locksAfterRound(
       [...merged.locked, ...goneLocked],
       invisible,
-      unsure,
+      unsureHere,
       held,
       new Set([...localIds, ...synced]),
     );
@@ -1006,8 +1051,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const sendable = roundLists.filter((list) => isListId(list.id));
 
     // Key changed here: its old events leave the places, and it goes out anew.
-    /** Key changed here, its record holding nothing read: neither the change nor its events go. */
-    const rekeyWaits = new Set<ListId>();
     for (const list of sendable) {
       // Made private or public elsewhere: what this device sent with the other key is gone.
       const there = before.has(list.id) && before.get(list.id) !== Boolean(list.private);
@@ -1015,17 +1058,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       // Locked here, or its description not read: nothing in or out, as for its events. The
       // mark stays until the list opens here.
       if (lockedIds.has(list.id) || unsure.has(list.id)) continue;
-      // Its record must hold what the places hold: one nothing was read into (not loaded here,
-      // or not read since it was loaded) would empty them and send nothing back. The mark stays.
-      // The settings offer no key change for such a list; this holds for one marked all the same.
-      if (
-        rekeyed.has(list.id) &&
-        !rekeyCanGo(await records.load(list.id), deps.statusOf(list.id) === 'active')
-      ) {
-        rekeyWaits.add(list.id);
-        deps.log('list-rekey-waits', { list: list.id });
-        continue;
-      }
+      // Its key change waits (see above): nothing goes, the mark stays.
+      if (rekeyWaits.has(list.id)) continue;
       // Changed since this round read the lists: it would go out anew with the key of before,
       // and its mark go as if it went out with the new one. The mark stays, and the next round
       // sends it with the key of now.

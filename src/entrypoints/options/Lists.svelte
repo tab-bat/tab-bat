@@ -17,6 +17,7 @@
     listDeletionAsksSetting,
     listKeyWrongSetting,
     lockedListsSetting,
+    listsRekeyWaitingSetting,
     listJoinsSetting,
     listRequestsSetting,
     listsSetting,
@@ -68,6 +69,16 @@
   let locked = $state<string[]>([]);
   void lockedListsSetting.getValue().then((value) => (locked = value));
   lockedListsSetting.watch((value) => (locked = value));
+  /** Lists whose key change waits: this device has not read them, so nothing went out. */
+  let keyChangeWaits = $state<Record<string, boolean>>({});
+  void listsRekeyWaitingSetting.getValue().then((value) => (keyChangeWaits = value));
+  listsRekeyWaitingSetting.watch((value) => (keyChangeWaits = value));
+  /**
+   * Whether this list's key can change here: loaded, not locked, and no key change of it
+   * waiting. A key change replaces the list in the storage locations with what was read here.
+   */
+  const keyCanChange = (id: ListId) =>
+    statusOf(id) !== 'unloaded' && !locked.includes(id) && keyChangeWaits[id] === undefined;
   /** Private lists whose key is not on this device: backups and exports here leave them out. */
   let keyless = $state<ListId[]>([]);
   $effect(() => {
@@ -416,6 +427,17 @@
   });
 
   /** Takes a list just made private out of this device's older backups, and says how it went. */
+  /** Drops a key change that waits: the list becomes what the storage locations hold. */
+  async function cancelKeyChange(list: ListInfo) {
+    message = undefined;
+    try {
+      await ask<void>({ type: 'lists-key-change-cancel', listId: list.id });
+      message = { text: t.options.listKeyChangeCancelled(label(list)) };
+    } catch (error) {
+      fail(error);
+    }
+  }
+
   async function cleanBackups(list: ListInfo) {
     // Said in the section's live region, and next to the new key, where the user looks.
     const say = async (said: { text: string; error?: boolean }) => {
@@ -688,6 +710,17 @@
           {/if}
         </li>
       {/if}
+      {#if keyChangeWaits[list.id] !== undefined}
+        <!-- Its key changed here before this device read it: nothing went out. -->
+        <li class="panel">
+          <p class="message error">{t.options.listKeyChangeWaits}</p>
+          <div class="buttons">
+            <button type="button" class="btn" onclick={() => void cancelKeyChange(list)}>
+              {t.options.listKeyChangeCancel}
+            </button>
+          </div>
+        </li>
+      {/if}
       {#if keyless.includes(list.id)}
         <!-- Never in the clear: without its key here, backups and exports go without it. -->
         <li class="panel">
@@ -781,7 +814,10 @@
               </span>
             </label>
           {/if}
-          {#if statusOf(list.id) === 'unloaded'}
+          {#if locked.includes(list.id)}
+            <!-- Locked: the key of now is elsewhere; the lock text above says how to get past it. -->
+            <p class="hint">{t.options.listKeyLockedHint}</p>
+          {:else if statusOf(list.id) === 'unloaded'}
             <!-- A key change empties the storage locations and sends the list anew from what
                  this device read of it: nothing, for a list not loaded here. -->
             <p class="hint">{t.options.listKeyNeedsLoaded}</p>
@@ -791,18 +827,15 @@
               <button class="btn" type="button" onclick={() => void showKey(list)}>
                 {t.options.listShowKey}
               </button>
-              {#if statusOf(list.id) !== 'unloaded'}
+              {#if keyCanChange(list.id)}
                 <button class="btn" type="button" onclick={() => void makePrivate(list, true)}>
                   {t.options.listNewKey}
                 </button>
-                <!-- Locked here, the key of now is elsewhere: making it public waits for it. -->
-                {#if !locked.includes(list.id)}
-                  <button class="btn" type="button" onclick={() => void makePrivate(list, false)}>
-                    {t.options.listMakePublic}
-                  </button>
-                {/if}
+                <button class="btn" type="button" onclick={() => void makePrivate(list, false)}>
+                  {t.options.listMakePublic}
+                </button>
               {/if}
-            {:else if statusOf(list.id) !== 'unloaded'}
+            {:else if keyCanChange(list.id)}
               <button class="btn" type="button" onclick={() => void makePrivate(list, true)}>
                 {t.options.listMakePrivate}
               </button>

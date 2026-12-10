@@ -144,6 +144,9 @@ export default defineMessages({
     listBadKey: 'That is not a key (TBK-…). Check it for typos.',
     listGone: 'This list no longer exists.',
     listNotPrivate: 'This list is not private, so its backups stay as they are.',
+    listKeyChangeNotWaiting: 'The key change of this list does not wait any more.',
+    listKeyLocked:
+      'This list is locked on this device, so its key cannot change here. Enter its current key under “Join a private list” first.',
     listKeyNotLoaded:
       'Its key can change only while the list is loaded on this device. Set it to “Active” or “Read only”, wait for the next sync, and try again.',
     nextOnCloseStep: 'Tab by tab',
@@ -399,6 +402,9 @@ export default defineMessages({
     listBadKey: 'Das ist kein Schlüssel (TBK-…). Prüf ihn auf Tippfehler.',
     listGone: 'Diese Liste gibt es nicht mehr.',
     listNotPrivate: 'Diese Liste ist nicht privat, darum bleiben ihre Backups, wie sie sind.',
+    listKeyChangeNotWaiting: 'Der Schlüsselwechsel dieser Liste wartet nicht mehr.',
+    listKeyLocked:
+      'Diese Liste ist auf diesem Gerät gesperrt, darum lässt sich ihr Schlüssel hier nicht ändern. Gib zuerst unter „Einer privaten Liste beitreten“ ihren aktuellen Schlüssel ein.',
     listKeyNotLoaded:
       'Der Schlüssel der Liste lässt sich nur ändern, solange sie auf diesem Gerät geladen ist. Stell sie auf „Aktiv“ oder „Nur lesen“, warte den nächsten Abgleich ab und versuch es noch einmal.',
     nextOnCloseStep: 'Tab für Tab',

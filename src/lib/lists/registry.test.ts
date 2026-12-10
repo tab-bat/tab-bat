@@ -3,6 +3,7 @@ import { MAX_AHEAD_MS } from '../limits';
 import {
   asksStill,
   boundedMeta,
+  heldUnproven,
   listsAfterRound,
   locksAfterRound,
   mergeLists,
@@ -381,6 +382,20 @@ describe('list ids that are not list ids', () => {
       { id: listId('a'), name: 'A', updatedAt: 1 },
       { id: listId('private'), name: 'Old import' },
     ]);
+  });
+});
+
+describe('a held lock and a public description that opens', () => {
+  const a = listId('a');
+  it('private here, no proof: the lock holds; proven, public here, or not held: it does not', () => {
+    const opened = new Map([meta(a, 'A', 9)]);
+    expect(heldUnproven(opened, { a: 5 }, new Set([a]), new Set())).toEqual(['a']);
+    expect(heldUnproven(opened, { a: 5 }, new Set([a]), new Set([a]))).toEqual([]);
+    expect(heldUnproven(opened, { a: 5 }, new Set(), new Set())).toEqual([]);
+    expect(heldUnproven(opened, {}, new Set([a]), new Set())).toEqual([]);
+    // What opens is private (its key entered): not held by this.
+    const sealed = new Map([[a, { id: a, name: 'A', updatedAt: 9, private: true }]]);
+    expect(heldUnproven(sealed, { a: 5 }, new Set([a]), new Set())).toEqual([]);
   });
 });
 

@@ -9,6 +9,7 @@ import {
   listKeyWrongSetting,
   listJoinsSetting,
   listRequestsSetting,
+  listsRekeyWaitingSetting,
   lockedListsAtSetting,
   lockedListsSetting,
   removedDevicesSetting,
@@ -1966,6 +1967,50 @@ describe('lists new to this device arrive not loaded', () => {
     expect(ofA()).toEqual(before);
     expect(b.rekeyed.has(LIST)).toBe(true);
     expect(b.log).not.toHaveBeenCalledWith('list-place-cleared', expect.anything());
+    // Nothing of the change went out: the description is as A wrote it, A is not locked, and
+    // the settings here know the change waits (the list is public in the storage location).
+    const described = JSON.parse(
+      await openText(undefined, (await store.get(meta()))!, { context: `meta|${LIST}` }),
+    ) as { name: string; private?: boolean };
+    expect(described).toEqual(expect.objectContaining({ name: 'Holiday' }));
+    expect(described.private).toBeUndefined();
+    expect(store.files.has(secret())).toBe(false);
+    await a.round([place]);
+    expect(await a.as(() => lockedListsSetting.getValue())).toEqual([]);
+    expect(await b.as(() => listsRekeyWaitingSetting.getValue())).toEqual({ [LIST]: false });
+    // Cancelled (as the settings do): the mark goes, the list is public here again, and it is
+    // read as it is in the storage location.
+    b.rekeyed.delete(LIST);
+    b.setLists([{ id: LIST, name: 'Holiday', updatedAt: Date.now() }]);
+    await b.round([place]);
+    await b.round([place]);
+    expect(hasTab(b, 'Hotel')).toBe(true);
+    expect(await b.as(() => listsRekeyWaitingSetting.getValue())).toEqual({});
+    expect(ofA()).toEqual(before);
+  });
+
+  it('its key changed here while active, its record lost: the change waits while a storage location describes it', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B');
+    await b.round([place]);
+    // No record here (storing it failed when the list arrived), and loaded.
+    await b.sync.forget(LIST);
+    b.status.delete(LIST);
+    const ofA = () =>
+      [...store.files.keys()].filter((path) => path.startsWith(`lists/${LIST}/events/dev-A/`));
+    const before = ofA();
+    await b.keys.saveListKey(LIST, (await generateKey()).key);
+    b.setLists([{ id: LIST, name: 'Holiday', private: true, updatedAt: Date.now() }]);
+    b.rekeyed.add(LIST);
+    await b.round([place]);
+    expect(ofA()).toEqual(before);
+    expect(b.log).not.toHaveBeenCalledWith('list-place-cleared', expect.anything());
+    expect(b.rekeyed.has(LIST)).toBe(true);
+    expect(store.files.has(secret())).toBe(false);
   });
 
   it('its key changed here after a round read it: the change goes out, also when not loaded now', async () => {
@@ -2095,7 +2140,66 @@ describe('a list locked by a new key elsewhere', () => {
     expect(await lockedOn(a)).toEqual([]);
   });
 
-  it('a new key here after the lock: the list goes out with it, unlocked', async () => {
+  it('made public there: the lock holds until the key of now is entered here', async () => {
+    const { store, place, a, b, before, now, t0, files } = await newKeyOnA();
+    a.setLists([{ id: LIST, name: 'Secret', updatedAt: t0 + 2000 }]);
+    a.rekeyed.add(LIST);
+    await a.round([place]);
+    await b.round([place]);
+    await b.round([place]);
+    expect(await lockedOn(b)).toEqual([LIST]);
+    const described = async () =>
+      JSON.parse(
+        await openText(undefined, (await store.get(meta()))!, { context: `meta|${LIST}` }),
+      ) as { name: string; private?: boolean };
+    expect((await described()).private).toBeUndefined();
+    const sealed = (await store.get(secret()))!;
+    const opens = (key: CryptoKey) =>
+      openText(key, sealed, { context: `secret|${LIST}` }).then(
+        () => true,
+        () => false,
+      );
+    expect(await opens(before)).toBe(false);
+    expect(files().some((f) => f.includes('dev-B'))).toBe(false);
+    await a.round([place]);
+    expect(await lockedOn(a)).toEqual([]);
+    expect(a.lists()[0]?.private).toBeUndefined();
+    // The key of now entered here: the mark is proven, and the list follows to public.
+    await b.keys.addPendingListKey(now);
+    await b.round([place]);
+    expect(await lockedOn(b)).toEqual([]);
+    expect(b.lists()[0]?.private).toBeUndefined();
+    expect(await b.keys.pendingListKeys()).toEqual([]);
+    await a.round([place]);
+    expect(await lockedOn(a)).toEqual([]);
+    expect((await described()).private).toBeUndefined();
+  });
+
+  it('its own key change marked, the list not changed yet (a stop between): it goes out, unlocked', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Secret', private: true, updatedAt: 1 }]);
+    withTab(a);
+    await a.keys.saveListKey(LIST, (await generateKey()).key);
+    await a.round([place]);
+    await a.round([place]);
+    a.rekeyed.add(LIST);
+    const mine = (await generateKey()).key;
+    await a.keys.saveListKey(LIST, mine);
+    await a.round([place]);
+    await a.round([place]);
+    expect(await lockedOn(a)).toEqual([]);
+    expect(a.rekeyed.has(LIST)).toBe(false);
+    const opens = await openText(mine, (await store.get(secret()))!, {
+      context: `secret|${LIST}`,
+    }).then(
+      () => true,
+      () => false,
+    );
+    expect(opens).toBe(true);
+  });
+
+  it('a key change marked here before the lock was found: the list goes out with it, unlocked', async () => {
     const { place, b, before, t0, opensWith } = await newKeyOnA();
     const mine = (await generateKey()).key;
     await b.keys.saveListKey(LIST, mine);

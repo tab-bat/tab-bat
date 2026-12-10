@@ -111,11 +111,11 @@ export function neverRead(record: ListRecord): boolean {
  * Whether a key change made here can go out for a list: its old events leave every storage
  * location and the list goes out anew from its record, so the record must hold what they
  * hold. A record nothing was read into holds nothing (a list not loaded here, or loaded and
- * not read yet). Without a record, only a list active here is taken as complete: one made
- * here and not sent yet, whose entries are in the tree.
+ * not read yet). Without a record, only a list that never went out (`newHere`: active here,
+ * its entries in the tree, no storage location describes it) is complete.
  */
-export function rekeyCanGo(record: ListRecord | undefined, active: boolean): boolean {
-  return record ? !neverRead(record) : active;
+export function rekeyCanGo(record: ListRecord | undefined, newHere: boolean): boolean {
+  return record ? !neverRead(record) : newHere;
 }
 
 /**

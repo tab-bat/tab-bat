@@ -689,6 +689,16 @@ export const listsRekeyedSetting = storage.defineItem<ListId[]>('local:listsReke
 });
 
 /**
+ * Lists whose key change waits, as the last sync round found them: its record does not hold
+ * what the storage locations hold, so nothing of the list goes out. Per list, whether the
+ * storage locations hold it private (what the list becomes here if the change is cancelled).
+ */
+export const listsRekeyWaitingSetting = storage.defineItem<Record<string, boolean>>(
+  'local:listsRekeyWaiting',
+  { fallback: {} },
+);
+
+/**
  * Lists made private still to be taken out of this device's older backups, per list: which
  * storage locations still wait, and the request for the other devices (ids only, see
  * `src/lib/lists/backup-cleanups.ts`). Changed only by edits.
