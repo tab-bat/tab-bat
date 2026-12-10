@@ -1,9 +1,10 @@
 /* global chrome -- code run in the extension pages and its worker */
 // "Sort windows ›" in the context menu of a list's head and of a section heading, with a list
 // of real size: the developer menu's test list (450 windows, 6,300 tabs), its windows named
-// out of order and a section after the third. Sorting the list puts both parts in order, the
-// heading stays in place (chosen with the keys only); one undo takes it all back; sorting from the heading sorts only its
-// section. A window open in the browser stays open, and nothing opens or closes.
+// out of order and a section after the third. Sorting the list (chosen with the keys only)
+// puts both parts in order, the heading stays in place; one undo takes it all back; sorting
+// from the heading sorts only its section. A window open in the browser stays open, and
+// nothing opens or closes.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -132,7 +133,6 @@ test(
 
     // The whole list by name: the four windows before the section, and the rest after it.
     // With the keys only: the list's head focused, the menu key, ↓ and Enter.
-    const sorting = Date.now();
     await head.$eval('.list-toggle', (button) => button.focus());
     await tree.keyboard.press('ContextMenu');
     await chooseByKeys(tree, {
@@ -140,6 +140,8 @@ test(
       first: 'By name (A to Z)',
       choice: 'By name (A to Z)',
     });
+    // From the Enter on the order: the key presses before it are not counted.
+    const sorting = Date.now();
     const sorted = (top) => {
       const at = top.findIndex((n) => n.id === SECTION);
       return at === 4 && byName(top.slice(0, at)) && byName(top.slice(at + 1));

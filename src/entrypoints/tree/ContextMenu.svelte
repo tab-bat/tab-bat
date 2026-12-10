@@ -53,6 +53,33 @@
       : [],
   );
 
+  /** What the menu says above its entries: which list of choices, or how many are selected. */
+  const heading = $derived.by(() => {
+    const text = t.contextMenu;
+    switch (choosing) {
+      case 'merge':
+        return text.mergeWithHeading;
+      case 'color':
+        return text.colorHeading;
+      case 'insert':
+        return text.insertHeading;
+      case 'move':
+        return text.moveHeading;
+      case 'copyTo':
+        return text.copyToListHeading;
+      case 'moveAll':
+        return text.moveAllHeading;
+      case 'copyAll':
+        return text.copyAllHeading;
+      case 'sort':
+        return text.sortHeading;
+      case 'tabByTab':
+        return text.tabByTabHeading;
+      default:
+        return selection.length > 0 ? text.selectedCount(selection.length) : undefined;
+    }
+  });
+
   /** The groups that have something in them. */
   const shown = $derived(groups.filter((group) => group.length > 0));
 
@@ -86,8 +113,9 @@
     client.contextMenu = undefined;
   }
 
-  /** For the hints under greyed entries. */
+  /** For the hints under greyed entries, and the heading. */
   const uid = $props.id();
+  const headingId = `${uid}-heading`;
 
   function choose(item: MenuItem) {
     // Greyed: reachable by the keys, so that its reason is read, but it does nothing.
@@ -112,14 +140,25 @@
     if (choosing === undefined) openedFrom = undefined;
   }
 
-  /** ← in a list of choices does what "‹ Back" does. */
+  /**
+   * → on an entry with "›" opens its list of choices, as Enter does; ← in a list of choices
+   * does what "‹ Back" does.
+   */
   function onMenuKeydown(event: KeyboardEvent) {
-    if (event.key !== 'ArrowLeft' || choosing === undefined || composing(event)) return;
-    const back = shown.flat().find((i) => i.label === t.contextMenu.back);
-    if (!back) return;
+    if (composing(event) || !menu) return;
+    let item: MenuItem | undefined;
+    if (event.key === 'ArrowLeft' && choosing !== undefined) {
+      item = shown.flat().find((i) => i.label === t.contextMenu.back);
+    } else if (event.key === 'ArrowRight' && choosing === undefined) {
+      const at = menuItems(menu).indexOf(document.activeElement as HTMLElement);
+      const focused = at < 0 ? undefined : shown.flat()[at];
+      // Every entry that keeps the menu open opens a list of choices.
+      if (focused?.stay && !focused.disabled) item = focused;
+    }
+    if (!item) return;
     event.preventDefault();
     event.stopPropagation();
-    choose(back);
+    choose(item);
   }
 
   function onWindowPointerDown(event: PointerEvent) {
@@ -182,55 +221,45 @@
     {@attach focusFirst}
     {@attach measure}
   >
-    {#if choosing === 'merge'}
-      <div class="heading">{t.contextMenu.mergeWithHeading}</div>
-    {:else if choosing === 'color'}
-      <div class="heading">{t.contextMenu.colorHeading}</div>
-    {:else if choosing === 'insert'}
-      <div class="heading">{t.contextMenu.insertHeading}</div>
-    {:else if choosing === 'move'}
-      <div class="heading">{t.contextMenu.moveHeading}</div>
-    {:else if choosing === 'copyTo'}
-      <div class="heading">{t.contextMenu.copyToListHeading}</div>
-    {:else if choosing === 'moveAll'}
-      <div class="heading">{t.contextMenu.moveAllHeading}</div>
-    {:else if choosing === 'copyAll'}
-      <div class="heading">{t.contextMenu.copyAllHeading}</div>
-    {:else if choosing === 'sort'}
-      <div class="heading">{t.contextMenu.sortHeading}</div>
-    {:else if choosing === 'tabByTab'}
-      <div class="heading">{t.contextMenu.tabByTabHeading}</div>
-    {:else if selection.length > 0}
-      <div class="heading">{t.contextMenu.selectedCount(selection.length)}</div>
+    {#if heading !== undefined}
+      <div class="heading" id={headingId}>{heading}</div>
     {/if}
     <!-- Keyed by the list shown too: an entry of a list of choices never inherits the focus
          of the menu's entry that stood at its place. -->
-    {#each shown as group, groupIndex (`${choosing}:${groupIndex}`)}
-      {#if groupIndex > 0}<hr />{/if}
-      {#each group as item, index (`${choosing}:${groupIndex}:${index}`)}
-        {@const hintId = item.hint ? `${uid}-hint-${groupIndex}-${index}` : undefined}
-        <!-- A greyed entry is aria-disabled, not disabled: the keys reach it and a screen reader
+    <!-- A list of choices is a group named by its heading: a screen reader says which list
+         opened when the focus enters it. -->
+    <div
+      class="entries"
+      role={choosing === undefined ? 'none' : 'group'}
+      aria-labelledby={choosing === undefined ? undefined : headingId}
+    >
+      {#each shown as group, groupIndex (`${choosing}:${groupIndex}`)}
+        {#if groupIndex > 0}<hr />{/if}
+        {#each group as item, index (`${choosing}:${groupIndex}:${index}`)}
+          {@const hintId = item.hint ? `${uid}-hint-${groupIndex}-${index}` : undefined}
+          <!-- A greyed entry is aria-disabled, not disabled: the keys reach it and a screen reader
              reads its reason (the hint, also shown under the label for touch and keys). -->
-        <button
-          type="button"
-          role="menuitem"
-          class:danger={item.danger}
-          aria-disabled={item.disabled ? 'true' : undefined}
-          aria-describedby={hintId}
-          onclick={() => choose(item)}
-        >
-          <span class="label">
-            {#if item.color}<span class="swatch" style:background="var(--color-{item.color})"
-              ></span>{/if}{item.label}
-            {#if item.hint}
-              <!-- Hidden from the name; read as the entry's description. -->
-              <span class="hint" id={hintId} aria-hidden="true">{item.hint}</span>
-            {/if}
-          </span>
-          {#if item.key}<kbd>{item.key}</kbd>{/if}
-        </button>
+          <button
+            type="button"
+            role="menuitem"
+            class:danger={item.danger}
+            aria-disabled={item.disabled ? 'true' : undefined}
+            aria-describedby={hintId}
+            onclick={() => choose(item)}
+          >
+            <span class="label">
+              {#if item.color}<span class="swatch" style:background="var(--color-{item.color})"
+                ></span>{/if}{item.label}
+              {#if item.hint}
+                <!-- Hidden from the name; read as the entry's description. -->
+                <span class="hint" id={hintId} aria-hidden="true">{item.hint}</span>
+              {/if}
+            </span>
+            {#if item.key}<kbd>{item.key}</kbd>{/if}
+          </button>
+        {/each}
       {/each}
-    {/each}
+    </div>
   </div>
 {/if}
 
@@ -325,6 +354,11 @@
     margin-right: 0.5rem;
     border-radius: 50%;
     vertical-align: -0.05rem;
+  }
+
+  .entries {
+    display: flex;
+    flex-direction: column;
   }
 
   .heading {

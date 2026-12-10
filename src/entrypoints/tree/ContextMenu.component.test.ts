@@ -201,6 +201,10 @@ describe('the menu and the focus', () => {
     await tick();
     expect(screen.getByText(text.sortHeading)).toBeTruthy();
     expect(document.activeElement).toBe(item(text.sortByName));
+    // The choices are a group named by the heading: a screen reader says which list opened.
+    expect(
+      screen.getByRole('group', { name: text.sortHeading }).contains(item(text.sortByName)),
+    ).toBe(true);
     await fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(item(text.sortByTabs));
     // Back, then ← does the same.
@@ -212,8 +216,13 @@ describe('the menu and the focus', () => {
     await fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
     await tick();
     expect(document.activeElement).toBe(item(text.sortWindows));
-    await fireEvent.click(item(text.sortWindows));
+    // → opens it as Enter does; on an entry without "›" it does nothing.
+    await fireEvent.keyDown(item(text.sortWindows), { key: 'ArrowRight' });
     await tick();
+    expect(document.activeElement).toBe(item(text.sortByName));
+    await fireEvent.keyDown(item(text.sortByName), { key: 'ArrowRight' });
+    await tick();
+    expect(sent).toEqual([]);
     await fireEvent.click(item(text.sortByTabs));
     expect(sent).toEqual([{ type: 'sort-windows', listId: MAIN_LIST, by: 'tabs' }]);
   });
