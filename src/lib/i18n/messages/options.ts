@@ -386,23 +386,23 @@ export default defineMessages({
     } as Record<'off' | 'tree' | 'all', string>,
     searchHeading: 'Search',
     searchIntro:
-      'The search finds tabs by their title, address, note and window name. These settings make it smarter; each is switched on or off on its own, and everything stays on this device.',
+      'The search finds tabs by their title, address, note and window name. These settings make it smarter. You switch each on or off on its own, and everything stays on this device.',
     searchWords: 'Search in your own words',
     searchWordsHint:
-      'Filler words like “the tab where I read …” drop out, small typos count (in words of five letters or more), and not every word has to match: the best matches come first (Enter goes through them).',
+      'Filler words like “the tab where I read …” drop out, small typos count (in words of five letters or more), and not every word has to match. The best matches come first, and Enter goes through them.',
     searchPageText: 'Also search the text of pages',
     searchPageTextHint:
-      'Reads pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. Needs access to all pages, which the browser asks for now. Only pages that were open since then are found. Switched off, the text is deleted and the access given back.',
+      'Tab-Bat reads pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. This needs access to all pages, which the browser asks for now. Only pages that were open since then are found. When you switch it off, the text is deleted and the access given back.',
     searchPageTextUse: (pages: number, megabytes: number) =>
       `Now: ${plural(pages, 'page', 'pages')}, about ${megabytes} MB.`,
     searchPageTextBlocked:
-      'The browser does not allow Tab-Bat to read pages right now (after an update, or taken back in the browser): no new page text is kept until you allow it again. What was read stays.',
+      'The browser does not allow Tab-Bat to read pages right now (after an update, or taken back in the browser). Until you allow it again, no new page text is kept. What was read stays.',
     searchPageTextAllow: 'Allow again',
     privateHeading: 'Private windows',
     privateIntro:
       'Tab-Bat shows open private windows at the end of the tree, under “Private windows”, and does not save them there: not in a list, not in backups, not in the diagnostic log. Only what you keep in a list is saved, also in a private list that opens its windows privately (Lists).',
     privateNotAllowed:
-      'Private windows appear in Tab-Bat under “Private windows”, with everything a list can do, but not saved unless you keep them in a list. For that, allow Tab-Bat in private windows in the browser’s extension details.',
+      'Private windows appear in Tab-Bat under “Private windows”, with everything a list can do. They are not saved unless you keep them in a list. For that, allow Tab-Bat in private windows in the browser’s extension details.',
     privateMoveAsk: 'Ask before a window goes between private and normal',
     privateMoveAskHint:
       'When a window is moved from a private list into a normal one or back. Off after “Understood, do not ask again”.',
@@ -411,7 +411,7 @@ export default defineMessages({
       'When entries are moved or copied out of a private list or the private windows into another list, where they are stored without that list’s key. Off after “Understood, do not ask again”.',
     privateAsk: 'Offer to keep a private window when it closes',
     privateAskHint:
-      'For a fresh session without cookies whose tabs should stay: a notice then offers to keep its addresses as a saved window. Otherwise private windows are simply gone.',
+      'Useful for a fresh session without cookies whose tabs should stay. When a private window closes, a notice offers to keep its addresses as a saved window. Otherwise a closed private window is gone.',
     openWarningLabel: 'Ask before opening many tabs at once',
     openWarningBefore: 'from',
     openWarningUnit: 'tabs on',
@@ -420,7 +420,7 @@ export default defineMessages({
     newTabLegend: 'Ctrl+T puts the new tab',
     containers: 'Open saved tabs in their Firefox container',
     containersHint:
-      'A tab in a container (Work, Banking) opens there again, with its logins. Only on this device: other devices open it without a container. Firefox asks for the right to pass containers (it reads no cookies).',
+      'A tab in a container (Work, Banking) opens there again, with its logins. This applies only on this device, and other devices open the tab without a container. Firefox asks for the right to pass containers on (Tab-Bat reads no cookies).',
     newTabBelowChoice: 'Below the current tab',
     newTabBelowHint: 'In the tree, and right next to it in the tab strip.',
     newTabEndChoice: 'At the end of the window',
@@ -440,7 +440,7 @@ export default defineMessages({
       `Off: a click on the toolbar icon opens Tab-Bat.${quick ? ` ${quick} opens Tab-Bat with the quick list in it.` : ''}`,
     badgeSync: 'Show “!” on the toolbar icon when the sync needs attention',
     badgeSyncHint:
-      'When a storage location could not be synced, also while Tab-Bat tries again, so that you see it with the Tab-Bat window closed. Pointing at the icon says what the sync icon in Tab-Bat says: the storage location, what went wrong and since when. A failed save shows “!” in any case.',
+      'The “!” shows when a storage location could not be synced, also while Tab-Bat tries again. This way you see it even while the Tab-Bat window is closed. Pointing at the icon tells you what the sync icon in Tab-Bat says: the storage location, what went wrong and since when. A failed save shows “!” in any case.',
     badgeTabs: 'Show the number of open tabs on the toolbar icon',
     badgeTabsHint:
       'Tabs of private windows count only when Tab-Bat shows them. When there is a “!” to show, it comes first.',
@@ -464,7 +464,7 @@ export default defineMessages({
       `The archive contains ${plural(archived, 'window', 'windows')}. The ${dropped === 1 ? 'oldest one' : `${dropped} oldest`} will be deleted.`,
 
     cleanupIntro:
-      'Tab-Bat suggests now and then deleting saved tabs you have not used for a long time. Nothing is deleted without you; “Clean up …” in the ⋯ menu works at any time.',
+      'Tab-Bat suggests now and then deleting saved tabs you have not used for a long time. Nothing is deleted without you. “Clean up …” in the ⋯ menu works at any time.',
     cleanupSuggest: 'Suggest',
     cleanupInterval: (days: number): string =>
       days === 0
@@ -490,10 +490,10 @@ export default defineMessages({
       string
     >,
     downloadBackupLast: (at: string) => `Last one: ${at}`,
-    downloadBackupNone: 'None yet; the next one comes with the next backup.',
+    downloadBackupNone: 'None yet. The next one comes with the next backup.',
     downloadBackupError: (why: string) => `The last one did not complete: ${why}`,
     downloadBackupHint:
-      'A file under Downloads/Tab-Bat, without the browser asking. Outside the browser: it stays when Tab-Bat is removed. Handy where there is no storage location, above all in Firefox.',
+      'Tab-Bat saves a file under Downloads/Tab-Bat, without the browser asking. The file is outside the browser, so it stays when Tab-Bat is removed. This is handy where there is no storage location, above all in Firefox.',
     downloadBackupKeep: 'Files to keep',
     transferSyncOwn:
       'Through Tab-Bat’s sync (WebDAV, folder, Tab-Bat server; also between Chrome and Firefox)',
@@ -514,14 +514,14 @@ export default defineMessages({
     transferIn: 'Take over from another device',
     lists: 'Lists',
     devicesHint:
-      'The devices using the storage locations, with their active lists. Greyed out: not seen for a month. A removed device disappears from here; it comes back if it is used again.',
+      'The devices using the storage locations, with their active lists. A device not seen for a month is grayed out. A removed device disappears from here and comes back if it is used again.',
     deviceRemoveConfirm: (name: string) => `Remove “${name}” from the devices? Its lists stay.`,
     server: 'Tab-Bat server',
     serverIntro:
       'Your own Tab-Bat server is a storage location for the lists like WebDAV or a folder, and the quickest one: it tells the other devices right away. It uses the key below, like the other storage locations, unless encryption is off.',
     serverKey: 'The key',
     serverKeyHint:
-      'Your lists on the server are encrypted with the key. On the first device, make one; on the others, enter it.',
+      'Your lists on the server are encrypted with the key. Make one on the first device, and enter it on the others.',
     serverKeyEnter: 'Use this key',
     serverKeyMake: 'Make a new key (first device)',
     syncListsHint:
@@ -1222,23 +1222,23 @@ export default defineMessages({
     },
     searchHeading: 'Suche',
     searchIntro:
-      'Die Suche findet Tabs über Titel, Adresse, Notiz und Fensternamen. Diese Optionen machen sie klüger; jede wird einzeln ein- oder ausgeschaltet, und alles bleibt auf diesem Gerät.',
+      'Die Suche findet Tabs über Titel, Adresse, Notiz und Fensternamen. Diese Optionen machen sie klüger. Jede schaltest du einzeln ein oder aus, und alles bleibt auf diesem Gerät.',
     searchWords: 'Suche in eigenen Worten',
     searchWordsHint:
-      'Füllwörter wie „der Tab, wo ich … gelesen habe“ fallen weg, kleine Tippfehler zählen (in Wörtern ab fünf Buchstaben), und nicht jedes Wort muss passen: Die besten Treffer kommen zuerst (Enter geht sie durch).',
+      'Füllwörter wie „der Tab, wo ich … gelesen habe“ fallen weg, kleine Tippfehler zählen (in Wörtern ab fünf Buchstaben), und nicht jedes Wort muss passen. Die besten Treffer kommen zuerst, und Enter geht sie durch.',
     searchPageText: 'Auch im Text der Seiten suchen',
     searchPageTextHint:
-      'Liest Seiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. Braucht Zugriff auf alle Seiten; der Browser fragt jetzt danach. Gefunden werden nur Seiten, die seitdem offen waren. Ausgeschaltet wird der Text gelöscht und der Zugriff zurückgegeben.',
+      'Tab-Bat liest Seiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. Dafür braucht es Zugriff auf alle Seiten, und der Browser fragt jetzt danach. Gefunden werden nur Seiten, die seitdem offen waren. Schaltest du es aus, wird der Text gelöscht und der Zugriff zurückgegeben.',
     searchPageTextUse: (pages: number, megabytes: number) =>
       `Derzeit: ${plural(pages, 'Seite', 'Seiten')}, etwa ${megabytes} MB.`,
     searchPageTextBlocked:
-      'Der Browser erlaubt Tab-Bat gerade nicht, Seiten zu lesen (nach einem Update, oder im Browser zurückgenommen): Bis du es wieder erlaubst, kommt kein neuer Seitentext dazu. Was schon gelesen ist, bleibt.',
+      'Der Browser erlaubt Tab-Bat gerade nicht, Seiten zu lesen (nach einem Update, oder im Browser zurückgenommen). Bis du es wieder erlaubst, kommt kein neuer Seitentext dazu. Was schon gelesen ist, bleibt.',
     searchPageTextAllow: 'Wieder erlauben',
     privateHeading: 'Private Fenster',
     privateIntro:
       'Tab-Bat zeigt offene private Fenster am Ende des Baums unter „Private Fenster“ und speichert sie dort nicht: nicht in einer Liste, nicht in Backups, nicht im Diagnose-Protokoll. Gespeichert wird nur, was du in eine Liste übernimmst, auch in eine private Liste, die ihre Fenster privat öffnet (Listen).',
     privateNotAllowed:
-      'Private Fenster stehen in Tab-Bat unter „Private Fenster“, mit allem, was eine Liste kann, aber nicht gespeichert, außer du übernimmst sie in eine Liste. Dafür Tab-Bat in den Details der Erweiterung im Browser für private Fenster erlauben.',
+      'Private Fenster stehen in Tab-Bat unter „Private Fenster“, mit allem, was eine Liste kann. Gespeichert werden sie nicht, außer du übernimmst sie in eine Liste. Erlaube Tab-Bat dafür in den Details der Erweiterung im Browser für private Fenster.',
     privateMoveAsk: 'Fragen, bevor ein Fenster zwischen privat und normal wechselt',
     privateMoveAskHint:
       'Wenn ein Fenster aus einer privaten Liste in eine normale kommt oder umgekehrt. Aus nach „Verstanden, nicht mehr fragen“.',
@@ -1247,16 +1247,16 @@ export default defineMessages({
       'Wenn Einträge aus einer privaten Liste oder den privaten Fenstern in eine andere Liste verschoben oder kopiert werden, wo sie ohne den Schlüssel dieser Liste gespeichert werden. Aus nach „Verstanden, nicht mehr fragen“.',
     privateAsk: 'Beim Schließen eines privaten Fensters anbieten, es zu übernehmen',
     privateAskHint:
-      'Für eine frische Sitzung ohne Cookies, deren Tabs bleiben sollen: Ein Hinweis bietet dann an, die Adressen als gespeichertes Fenster zu übernehmen. Sonst sind private Fenster einfach weg.',
+      'Nützlich für eine frische Sitzung ohne Cookies, deren Tabs bleiben sollen. Schließt ein privates Fenster, bietet ein Hinweis an, seine Adressen als gespeichertes Fenster zu übernehmen. Sonst ist ein geschlossenes privates Fenster weg.',
     openWarningLabel: 'Vor dem Öffnen vieler Tabs auf einmal nachfragen',
     openWarningBefore: 'ab',
     openWarningUnit: 'Tabs',
     openWarningHint:
-      '0 fragt nie. Sehr große Fenster lassen sich außerdem auf „Nur einzeln öffnen“ stellen (Rechtsklick).',
+      '0 fragt nie. Sehr große Fenster kannst du auch auf „Nur einzeln öffnen“ stellen (Rechtsklick).',
     newTabLegend: 'Strg+T setzt den neuen Tab',
     containers: 'Gespeicherte Tabs in ihrer Tab-Umgebung öffnen',
     containersHint:
-      'Ein Tab in einer Tab-Umgebung (Arbeit, Bank) öffnet wieder dort, mit seinen Anmeldungen. Nur auf diesem Gerät: Andere Geräte öffnen ihn ohne Tab-Umgebung. Firefox fragt nach dem Recht, Tab-Umgebungen zu übergeben (Cookies liest Tab-Bat nicht).',
+      'Ein Tab in einer Tab-Umgebung (Arbeit, Bank) öffnet wieder dort, mit seinen Anmeldungen. Das gilt nur auf diesem Gerät, andere Geräte öffnen ihn ohne Tab-Umgebung. Firefox fragt nach dem Recht, Tab-Umgebungen zu übergeben (Cookies liest Tab-Bat nicht).',
     newTabBelowChoice: 'Unter den aktuellen Tab',
     newTabBelowHint: 'Im Baum, und in der Tab-Leiste direkt daneben.',
     newTabEndChoice: 'Ans Ende des Fensters',
@@ -1276,7 +1276,7 @@ export default defineMessages({
       `Aus: Ein Klick auf das Symbol in der Symbolleiste öffnet Tab-Bat.${quick ? ` ${quick} öffnet Tab-Bat mit der Schnellwahl darin.` : ''}`,
     badgeSync: '„!“ am Symbol in der Symbolleiste zeigen, wenn beim Abgleich etwas schiefging',
     badgeSyncHint:
-      'Wenn ein Speicherort nicht abgeglichen werden konnte, auch während Tab-Bat es erneut versucht, damit du es auch bei geschlossenem Tab-Bat-Fenster siehst. Zeigst du mit der Maus auf das Symbol, sagt es dasselbe wie das Abgleich-Symbol in Tab-Bat: den Speicherort, was schiefging und seit wann. Ein fehlgeschlagenes Speichern zeigt „!“ in jedem Fall.',
+      'Das „!“ erscheint, wenn ein Speicherort nicht abgeglichen werden konnte, auch während Tab-Bat es erneut versucht. So siehst du es auch bei geschlossenem Tab-Bat-Fenster. Zeigst du mit der Maus auf das Symbol, sagt es dasselbe wie das Abgleich-Symbol in Tab-Bat: den Speicherort, was schiefging und seit wann. Ein fehlgeschlagenes Speichern zeigt „!“ in jedem Fall.',
     badgeTabs: 'Anzahl der offenen Tabs am Symbol in der Symbolleiste zeigen',
     badgeTabsHint:
       'Tabs privater Fenster zählen nur, wenn Tab-Bat sie zeigt. Gibt es ein „!“ zu zeigen, geht es vor.',
@@ -1300,7 +1300,7 @@ export default defineMessages({
       `Das Archiv enthält ${archived} Fenster. ${dropped === 1 ? 'Das älteste wird' : `Die ${dropped} ältesten werden`} gelöscht.`,
 
     cleanupIntro:
-      'Tab-Bat schlägt ab und zu vor, gespeicherte Tabs zu löschen, die du lange nicht benutzt hast. Ohne dich wird nichts gelöscht; „Aufräumen …“ im Menü ⋯ geht jederzeit.',
+      'Tab-Bat schlägt ab und zu vor, gespeicherte Tabs zu löschen, die du lange nicht benutzt hast. Ohne dich wird nichts gelöscht. „Aufräumen …“ im Menü ⋯ geht jederzeit.',
     cleanupSuggest: 'Vorschlagen',
     cleanupInterval: (days: number) =>
       days === 0
@@ -1326,10 +1326,10 @@ export default defineMessages({
       string
     >,
     downloadBackupLast: (at: string) => `Zuletzt: ${at}`,
-    downloadBackupNone: 'Noch keines; das nächste kommt mit dem nächsten Backup.',
+    downloadBackupNone: 'Noch keines. Das nächste kommt mit dem nächsten Backup.',
     downloadBackupError: (why: string) => `Das letzte ist nicht fertig geworden: ${why}`,
     downloadBackupHint:
-      'Eine Datei unter Downloads/Tab-Bat, ohne dass der Browser fragt. Außerhalb des Browsers: Sie bleibt, wenn Tab-Bat entfernt wird. Praktisch, wo es keinen Speicherort gibt, vor allem in Firefox.',
+      'Tab-Bat legt eine Datei unter Downloads/Tab-Bat ab, ohne dass der Browser fragt. Sie liegt außerhalb des Browsers und bleibt deshalb, wenn Tab-Bat entfernt wird. Das ist praktisch, wo es keinen Speicherort gibt, vor allem in Firefox.',
     downloadBackupKeep: 'Dateien behalten',
     transferSyncOwn:
       'Über den Abgleich von Tab-Bat (WebDAV, Ordner, Tab-Bat-Server; auch zwischen Chrome und Firefox)',
@@ -1350,7 +1350,7 @@ export default defineMessages({
     transferIn: 'Von einem anderen Gerät übernehmen',
     lists: 'Listen',
     devicesHint:
-      'Die Geräte, die die Speicherorte nutzen, mit ihren aktiven Listen. Ausgegraut: seit einem Monat nicht gesehen. Ein entferntes Gerät verschwindet von hier; es kommt wieder, wenn es wieder benutzt wird.',
+      'Die Geräte, die die Speicherorte nutzen, mit ihren aktiven Listen. Ein Gerät, das seit einem Monat nicht gesehen wurde, ist ausgegraut. Ein entferntes Gerät verschwindet von hier und kommt wieder, wenn es wieder benutzt wird.',
     deviceRemoveConfirm: (name: string) =>
       `„${name}“ aus den Geräten entfernen? Seine Listen bleiben.`,
     server: 'Tab-Bat-Server',
@@ -1358,7 +1358,7 @@ export default defineMessages({
       'Ein eigener Tab-Bat-Server ist ein Speicherort für die Listen wie WebDAV oder ein Ordner, und der schnellste: Er sagt den anderen Geräten sofort Bescheid. Er nutzt den Schlüssel unten wie die anderen Speicherorte, außer die Verschlüsselung ist aus.',
     serverKey: 'Der Schlüssel',
     serverKeyHint:
-      'Deine Listen auf dem Server sind mit dem Schlüssel verschlüsselt. Auf dem ersten Gerät einen anlegen, auf den anderen den Schlüssel eingeben.',
+      'Deine Listen auf dem Server sind mit dem Schlüssel verschlüsselt. Leg auf dem ersten Gerät einen an und gib ihn auf den anderen ein.',
     serverKeyEnter: 'Diesen Schlüssel verwenden',
     serverKeyMake: 'Neuen Schlüssel anlegen (erstes Gerät)',
     syncListsHint:
