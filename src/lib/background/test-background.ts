@@ -359,10 +359,12 @@ export async function testBackground({
   };
   const actions = createBrowserActions(bg);
   const fromSession = kept ? Promise.resolve(kept.session) : stored;
-  const privateWindows = createPrivateWindowsController(bg, actions, {
-    get: (key) => fromSession.then((all) => (Object.hasOwn(all, key) ? { [key]: all[key] } : {})),
+  const sessionStore = {
+    get: (key: string) =>
+      fromSession.then((all) => (Object.hasOwn(all, key) ? { [key]: all[key] } : {})),
     set: keepInSession,
-  });
+  };
+  const privateWindows = createPrivateWindowsController(bg, actions, sessionStore);
   privateWindowsRef.current = privateWindows;
   // The page search as the tracker wires it, switched on; `pageTexts` notes every page
   // whose text would be asked of the browser. Nothing is stored: the browser gives none.
@@ -383,6 +385,7 @@ export async function testBackground({
     treeWindowId: () => Promise.resolve(null),
     hasBoundsEvent,
     noWindow: -1,
+    session: sessionStore,
   });
   /** The diagnostic file, as the tracker makes it: private lists left out too. */
   const diagnostics = () =>

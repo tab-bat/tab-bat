@@ -2,11 +2,12 @@
  * The other devices' trees below the own one: only the rows near the view are in the page,
  * as in the own tree.
  */
-import { fireEvent, render } from '@testing-library/svelte';
+import { fireEvent, render, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { RemoteTree } from '@/lib/background/sync-engine';
+import { t } from '@/lib/i18n';
 import { deepChainNodes } from '@/lib/test/hostile';
 import { remoteHitKey } from '@/lib/tree/remote-search';
 import type { TreeNode } from '@/lib/tree/types';
@@ -113,5 +114,49 @@ describe('the other devices’ trees', () => {
     expect(tabRows(view.container)).toBe(0);
     await fireEvent.click(toggle);
     expect(view.container.querySelectorAll('li.flat-window').length).toBe(0);
+  });
+});
+
+describe('a window set to one by one only in a read-only list', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => setTimeout(run));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('"Open as a new window here" opens its pinned tab and next tab, not all', async () => {
+    const tree = new TestTree();
+    tree.window('w', { name: 'Reading', locked: true, nextOnClose: 'order' });
+    tree.tab('p', 'w', { url: 'https://pinned.example/', title: 'Pinned', pinned: true });
+    tree.tab('a', 'w', { url: 'https://a.example/', title: 'A' });
+    tree.tab('b', 'w', { url: 'https://b.example/', title: 'B' });
+    const { client, sent } = connectedView(new TestTree().nodes);
+    client.remotes = [
+      {
+        machine: { id: 'other', name: 'Laptop', browser: 'Chrome', app: '1.0.0' },
+        writtenAt: Date.now(),
+        nodes: [...tree.nodes.values()],
+      },
+    ];
+    const view = render(RemoteMachines, { client });
+    await fireEvent.click(view.getByRole('button', { name: /Laptop/ }));
+    const row = view.container.querySelector('li.flat-window')!;
+    await fireEvent.click(
+      within(row as HTMLElement).getByRole('button', { name: t.tree.remoteOpenWindow }),
+    );
+    expect(sent).toEqual([
+      {
+        type: 'remote-open',
+        machineId: 'other',
+        tabs: [
+          { url: 'https://pinned.example/', title: 'Pinned' },
+          { url: 'https://a.example/', title: 'A' },
+        ],
+        asWindow: true,
+      },
+    ]);
   });
 });

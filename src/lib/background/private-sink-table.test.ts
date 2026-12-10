@@ -360,6 +360,7 @@ const deleteOne = (w: PrivateWorld) => send(w, { type: 'delete', nodeId: w.one }
 
 const messages: Record<FromViewMessage['type'], Row> = {
   ping: { noNode: 'answered on arrival, before the queue; it names nothing' },
+  'panel-window': { noNode: 'answered on arrival, before the queue; it names no entry' },
   activate: (w) => send(w, { type: 'activate', nodeId: w.one }),
   'save-close': (w) => send(w, { type: 'save-close', nodeId: w.one }),
   'save-close-others': (w) => send(w, { type: 'save-close-others', nodeIds: [w.one] }),

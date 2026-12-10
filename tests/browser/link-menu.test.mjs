@@ -201,9 +201,12 @@ test('add link to', { timeout: 180000 }, async (t) => {
     const [privateTab] = await s.run((id) => chrome.tabs.query({ windowId: id }), privateId);
     const url = pages.url('from-private');
     await click(`tb-link:fav:t:${office.id}`, url, { id: privateTab.id, incognito: true });
-    const target = await s.browser.waitForTarget((x) => x.url().includes('quicklist.html?link='), {
-      timeout: 10000,
-    });
+    const target = await s.browser.waitForTarget(
+      (x) => x.type() === 'page' && x.url().includes('quicklist.html?link='),
+      {
+        timeout: 10000,
+      },
+    );
     asked.add(target.url());
     const page = await target.page();
     // The question's own button (its text is in the browser's language).
@@ -222,7 +225,7 @@ test('add link to', { timeout: 180000 }, async (t) => {
     const url = pages.url('found');
     await click('tb-link:find', url, { id: tab.id, incognito: false });
     const target = await s.browser.waitForTarget(
-      (x) => x.url().includes('quicklist.html?link=') && !asked.has(x.url()),
+      (x) => x.type() === 'page' && x.url().includes('quicklist.html?link=') && !asked.has(x.url()),
       { timeout: 10000 },
     );
     const page = await target.page();

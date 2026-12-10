@@ -21,6 +21,27 @@ function saved(t: TestTree, id: string, extra: Parameters<TestTree['window']>[1]
   return w;
 }
 
+describe('one-by-one windows at start', () => {
+  it('open as opening them does: with a pinned tab or a next tab, else not', () => {
+    const t = new TestTree();
+    saved(t, 'pinned', { openAtStart: true, locked: true });
+    t.tab('pinned-p', 'pinned', { pinned: true });
+    saved(t, 'next', { openAtStart: true, locked: true, nextOnClose: 'order' });
+    saved(t, 'none', { openAtStart: true, locked: true });
+    const through = t.window('through', { openAtStart: true, locked: true, nextOnClose: 'random' });
+    expect(through.children).toEqual([]);
+    expect(windowsToOpenAtStart(t.nodes)).toEqual(['pinned', 'next']);
+  });
+
+  it('brought back by the browser (open): not opened again, still counted as marked', () => {
+    const t = new TestTree();
+    saved(t, 'back', { openAtStart: true, locked: true, chromeWindowId: 4 });
+    t.tab('back-p', 'back', { pinned: true, chromeTabId: 40 });
+    expect(markedAtStart(t.nodes).map((w) => w.id)).toEqual(['back']);
+    expect(windowsToOpenAtStart(t.nodes)).toEqual([]);
+  });
+});
+
 describe('which marked windows open at start', () => {
   it('opens marked saved windows in the order of the tree, and nothing unmarked', () => {
     const t = new TestTree();
@@ -126,13 +147,14 @@ describe('windows of a marked section when they close', () => {
     t.note('note', ROOT_ID);
     saved(t, 'archived', { archivedAt: 1 });
     saved(t, 'locked', { locked: true });
+    t.tab('locked-pinned', 'locked', { pinned: true });
     t.separator('s2');
     saved(t, 'after');
     t.separator('w1', ROOT_ID, { openAtStart: true, listId: listId('work') });
     saved(t, 'work-in', { listId: listId('work') });
     t.separator('ps', ROOT_ID, { openAtStart: true, listId: PRIVATE_LIST });
     saved(t, 'p', { listId: PRIVATE_LIST, chromeWindowId: 9 });
-    expect(sectionMembers(t.nodes)).toEqual(['in1', 'in2', 'work-in']);
+    expect(sectionMembers(t.nodes)).toEqual(['in1', 'in2', 'locked', 'work-in']);
     expect(sectionMembers(t.nodes)).toEqual(bySection(t.nodes));
     expect(inMarkedSection(t.nodes, 'note')).toBe(false);
     expect(inMarkedSection(t.nodes, 'missing')).toBe(false);
@@ -247,13 +269,14 @@ describe('what can carry the mark', () => {
     expect(canOpenAtStart(t.nodes, 'missing')).toBe(false);
   });
 
-  it('refuses archived and one-by-one windows and the private windows', () => {
+  it('refuses archived windows and the private windows; a one-by-one window can carry it', () => {
     const t = new TestTree();
     saved(t, 'a', { archivedAt: 1 });
     saved(t, 'l', { locked: true });
     saved(t, 'p', { listId: PRIVATE_LIST });
     t.separator('ps', ROOT_ID, { listId: PRIVATE_LIST });
-    for (const id of ['a', 'l', 'p', 'ps']) expect(canOpenAtStart(t.nodes, id)).toBe(false);
+    for (const id of ['a', 'p', 'ps']) expect(canOpenAtStart(t.nodes, id)).toBe(false);
+    expect(canOpenAtStart(t.nodes, 'l')).toBe(true);
   });
 });
 

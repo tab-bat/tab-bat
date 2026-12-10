@@ -39,12 +39,27 @@ test(
     requireFirefox();
     pages = await pageServer();
     const daily = pages.url('daily');
+    // A one-by-one window works tab by tab: at start its pinned tab and its next tab open.
+    const [pinned, first, second] = ['read-pinned', 'read-1', 'read-2'].map((p) => pages.url(p));
     const profile = firefoxProfile();
     const extension = firefoxExtensionCopy();
     s = await launchFirefox({ profile, extension });
     await s.send({
       type: 'import',
-      data: backupOf([{ id: 'daily', name: 'Daily', tabs: [{ id: 'd1', url: daily }] }]),
+      data: backupOf([
+        { id: 'daily', name: 'Daily', tabs: [{ id: 'd1', url: daily }] },
+        {
+          id: 'reading',
+          name: 'Reading',
+          locked: true,
+          nextOnClose: 'order',
+          tabs: [
+            { id: 'r0', url: pinned, pinned: true },
+            { id: 'r1', url: first },
+            { id: 'r2', url: second },
+          ],
+        },
+      ]),
     });
     const windowOf = async () => {
       const nodes = await s.nodes();
@@ -52,7 +67,8 @@ test(
       return tab && nodes.find((n) => n.id === tab.parentId);
     };
     const node = await waitFor(windowOf);
-    await s.send({ type: 'set-open-at-start', nodeIds: [node.id], on: true });
+    const reading = await waitFor(async () => (await s.nodes()).find((n) => n.name === 'Reading'));
+    await s.send({ type: 'set-open-at-start', nodeIds: [node.id, reading.id], on: true });
     await waitFor(async () => (await windowOf())?.openAtStart === true);
     await s.setStorage({ closeStartWindow: true });
     await s.close();
@@ -70,7 +86,12 @@ test(
     const started = await waitFor(
       async () => {
         const now = await tabs();
-        return now.includes(daily) && !now.includes('about:home');
+        return (
+          now.includes(daily) &&
+          now.includes(pinned) &&
+          now.includes(first) &&
+          !now.includes('about:home')
+        );
       },
       { timeout: 30000, every: 500, soft: true },
     );
@@ -82,6 +103,14 @@ test(
     const all = await windows();
     assert.equal(all.filter((w) => w.tabs.includes(daily)).length, 1, 'opened once');
     assert.deepEqual(
+      // The test's own page may open as a tab in it.
+      all
+        .filter((w) => w.tabs.includes(pinned))
+        .map((w) => w.tabs.filter((url) => url.startsWith('http'))),
+      [[pinned, first]],
+      'the one-by-one window opened once, with its pinned tab and its next tab only',
+    );
+    assert.deepEqual(
       all.filter((w) => w.tabs.includes('about:home')),
       [],
       'the start window with the home page closed',
@@ -89,7 +118,7 @@ test(
     // Firefox starts with one window: with it closed, the marked one is the only normal one
     // (the test's page opens as a tab in it).
     assert.deepEqual(
-      all.filter((w) => w.type === 'normal' && !w.tabs.includes(daily)),
+      all.filter((w) => w.type === 'normal' && !w.tabs.includes(daily) && !w.tabs.includes(pinned)),
       [],
       'no other window left',
     );

@@ -1059,6 +1059,8 @@ export function backupOf(windows) {
       createdAt: 0,
       parentId: 'root',
       ...(w.listId ? { listId: w.listId } : {}),
+      ...(w.locked ? { locked: true } : {}),
+      ...(w.nextOnClose ? { nextOnClose: w.nextOnClose } : {}),
     });
     for (const t of w.tabs) {
       nodes.push({
@@ -1069,7 +1071,7 @@ export function backupOf(windows) {
         children: [],
         parentId: w.id,
         chromeTabId: null,
-        pinned: false,
+        pinned: Boolean(t.pinned),
         active: Boolean(t.active),
         ...(t.container ? { container: t.container } : {}),
       });

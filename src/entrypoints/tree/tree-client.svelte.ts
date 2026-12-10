@@ -701,6 +701,7 @@ export class TreeClient {
     if (this.panelWindowId === undefined) this.findPanelWindow();
     const port = browser.runtime.connect({ name: TREE_VIEW_PORT });
     this.port = port;
+    this.announcePanel();
     port.onMessage.addListener((message: ToViewMessage) => this.receive(message));
     const heartbeat = setInterval(() => this.send({ type: 'ping' }), HEARTBEAT_INTERVAL_MS);
     port.onDisconnect.addListener(() => {
@@ -780,6 +781,13 @@ export class TreeClient {
   /** The browser window the side panel is in. */
   panelWindowId = $state<number | undefined>();
 
+  /** Tells the background which window this side panel is in, so that its shortcut can close it. */
+  private announcePanel(): void {
+    if (this.panel && this.panelWindowId !== undefined) {
+      this.send({ type: 'panel-window', windowId: this.panelWindowId });
+    }
+  }
+
   /** Asks the browser which window the side panel is in. */
   private findPanelWindow(): void {
     if (!this.panel) return;
@@ -787,6 +795,7 @@ export class TreeClient {
       .getCurrent()
       .then((window) => {
         this.panelWindowId = window.id;
+        this.announcePanel();
         this.showPanelStart();
       })
       // ignore: unknown window: the side panel follows no window.
@@ -1165,9 +1174,13 @@ export class TreeClient {
     const change = lockChange(this.nodes, ids);
     if (!change) return false;
     this.send(change.message);
-    // A locked window is often one to work through tab by tab: offered once.
+    // A locked window is often one to work through tab by tab: offered once. Otherwise it is
+    // said that its pinned tabs open with it.
     const single = change.suggestNext;
-    if (single !== undefined && !this.nextOnCloseKnown) {
+    const locking = change.message.type === 'set-locked' && change.message.locked;
+    if (locking && (single === undefined || this.nextOnCloseKnown)) {
+      this.showNotice(t.tree.lockPinned, { transient: true });
+    } else if (single !== undefined && !this.nextOnCloseKnown) {
       this.showNotice(t.tree.lockSuggestNext, {
         transient: true,
         action: {
@@ -1625,6 +1638,9 @@ export class TreeClient {
 
   private receive(message: ToViewMessage): void {
     switch (message.type) {
+      case 'close-panel':
+        if (this.panel) window.close();
+        break;
       case 'snapshot': {
         // Take in only what differs, so that a reconnect does not empty the view and
         // thousands of unchanged rows are not drawn again (unchanged entries stay the same).

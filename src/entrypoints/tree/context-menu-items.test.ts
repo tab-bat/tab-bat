@@ -13,6 +13,7 @@ import {
   type ListId,
   type NodeId,
   type TreeNode,
+  type WindowNode,
 } from '@/lib/tree/types';
 import { menuFor, type Choosing, type MenuClient, type MenuOptions } from './context-menu-items';
 import { listId } from '../../lib/tree/test-tree';
@@ -75,7 +76,8 @@ describe('the mark "Open at start" in the menu', () => {
     expect(items(client, 'w').map((i) => i.label)).toContain(text.openAtStart);
     expect(items(client, 's').map((i) => i.label)).toContain(text.openAtStart);
     expect(items(client, 'a').map((i) => i.label)).not.toContain(text.openAtStart);
-    expect(items(client, 'l').map((i) => i.label)).not.toContain(text.openAtStart);
+    // A one-by-one window opens at start as opening it does.
+    expect(items(client, 'l').map((i) => i.label)).toContain(text.openAtStart);
   });
 
   it('follows the mark: takes it off when all carry it, and acts on the selection', () => {
@@ -113,6 +115,33 @@ describe('menuFor', () => {
     expect(items).not.toContain(text.openAllTabs);
     expect(items).toContain(text.bringToFront);
     expect(items).toContain(text.unlock);
+  });
+
+  it('a closed one-by-one window offers to open it as it opens, named; with Enter', () => {
+    const entry = (window: Partial<WindowNode>, pinned: boolean) => {
+      const tree = new TestTree();
+      tree.window('w', { locked: true, ...window });
+      tree.tab('p', 'w', { pinned });
+      tree.tab('a', 'w');
+      const sent: unknown[] = [];
+      const client = stubClient(tree.nodes);
+      (client as { send: (m: unknown) => void }).send = (m) => sent.push(m);
+      const items = menuFor(client, { nodeId: 'w' }, options()).flat();
+      const open = items.find((i) =>
+        [text.openWithNext, text.openWithRandom, text.openPinned, text.open].includes(i.label),
+      );
+      open?.run();
+      return { label: open?.label, key: open?.key, sent };
+    };
+    expect(entry({ nextOnClose: 'order' }, true)).toMatchObject({
+      label: text.openWithNext,
+      key: 'Enter',
+      sent: [{ type: 'restore', nodeId: 'w' }],
+    });
+    expect(entry({ nextOnClose: 'random' }, false).label).toBe(text.openWithRandom);
+    expect(entry({}, true).label).toBe(text.openPinned);
+    // Nothing to open with it: no entry, as before.
+    expect(entry({}, false).label).toBeUndefined();
   });
 
   it('a window opened from the archive offers “Keep in the list”; a normal one does not', () => {

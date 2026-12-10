@@ -835,8 +835,11 @@ describe('TreeSync', () => {
 
       expect(sync.blockedByLock(id)).toBe(true);
       expect(sync.blockedByLock(tabId!)).toBe(false);
-      expect(sync.tabsToOpen(id)).toBe(3);
+      // Nothing to open with it: no pinned tab, not tab by tab.
+      expect(sync.tabsToOpen(id)).toBe(0);
       expect(sync.tabsToOpen(tabId!)).toBe(1);
+      sync.tree.update<WindowNode>(id, { nextOnClose: 'order' });
+      expect(sync.tabsToOpen(id)).toBe(1);
 
       sync.setLocked([id], false);
       expect(sync.blockedByLock(id)).toBe(false);
@@ -854,8 +857,7 @@ describe('TreeSync', () => {
       sync.setLocked([id], true);
 
       expect(sync.tabsToOpen(id, { all: true })).toBe(2);
-      expect(sync.blockedByLock(id)).toBe(false);
-      expect(sync.blockedByLock(id, { all: true })).toBe(true);
+      expect(sync.blockedByLock(id)).toBe(true);
     });
 
     it('still removes single tabs closed in a named window', () => {
