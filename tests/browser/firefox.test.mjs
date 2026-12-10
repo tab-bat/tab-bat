@@ -2,7 +2,8 @@
 // Firefox smoke flow: the test Firefox with the Firefox build as a temporary add-on (see
 // firefox.mjs). A window and tab appear in the tree, one opened from the archive goes back
 // there when closed, the window shows in "Add link to" on links, the tree
-// (a virtual list) draws its rows, a private window leaves no trace, and after a restart the
+// (a virtual list) draws its rows, a section is sorted once from its heading's menu and
+// undone, a private window leaves no trace, and after a restart the
 // tree is still there. Skipped without a test Firefox in `.browsers/` on a developer's
 // machine; on CI that fails.
 import { after, test } from 'node:test';
@@ -313,6 +314,84 @@ test(
       }
       assert.deepEqual(covered, [], 'no row the arrow keys reach is under the notice');
       await tree.keyboard.press('Escape');
+      await tree.close();
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+    });
+
+    await t.test('a section sorted once by name from its heading, and undone', async () => {
+      // The interface in English: the test reads the menu's labels.
+      await s.setStorage({ language: 'en' });
+      const nodes = await s.nodes();
+      const byId = new Map(nodes.map((n) => [n.id, n]));
+      const top = () => s.nodes().then((all) => all.find((n) => n.type === 'root').children);
+      // Three of the imported windows, in their order, named out of order; a section above.
+      const imported = (await top()).filter((id) =>
+        byId.get(byId.get(id)?.children?.[0])?.title?.startsWith('Firefox '),
+      );
+      const [a, b, c] = imported;
+      await s.send({
+        type: 'batch',
+        label: 'Rename',
+        messages: [
+          { type: 'rename', nodeId: a, name: 'Gamma' },
+          { type: 'rename', nodeId: b, name: 'alpha' },
+          { type: 'rename', nodeId: c, name: 'Beta' },
+        ],
+      });
+      const section = 'firefox-sort-section';
+      await s.send({
+        type: 'insert',
+        node: { id: section, type: 'separator', text: 'Sorted' },
+        parentId: 'root',
+      });
+      await s.send({ type: 'move', nodeId: section, targetId: a, position: 'before', alone: true });
+      const following = async (id) => {
+        const ids = await top();
+        return ids.slice(ids.indexOf(id) + 1, ids.indexOf(id) + 4);
+      };
+      assert.ok(
+        await waitFor(
+          async () => JSON.stringify(await following(section)) === JSON.stringify([a, b, c]),
+        ),
+        'the section above the three windows',
+      );
+      const original = await top();
+      const tree = await s.extensionPage('tree.html');
+      const heading = await tree.waitForSelector(`.tree .row[data-id="${section}"]`, {
+        timeout: 30000,
+      });
+      await heading.evaluate((row) => row.scrollIntoView({ block: 'center' }));
+      await heading.click({ button: 'right' });
+      const pick = async (label) => {
+        const item = await tree.waitForFunction(
+          (text) =>
+            [...document.querySelectorAll('.context-menu [role="menuitem"]')].find(
+              (button) => button.querySelector('.label')?.textContent.trim() === text,
+            ),
+          { timeout: 10000 },
+          label,
+        );
+        await item.click();
+      };
+      await pick('Sort windows ›');
+      await pick('By name (A to Z)');
+      assert.ok(
+        await waitFor(
+          async () => JSON.stringify(await following(section)) === JSON.stringify([b, c, a]),
+        ),
+        'alpha, Beta, Gamma: case does not count',
+      );
+      // Before the section, nothing moved.
+      const now = await top();
+      assert.deepEqual(
+        now.slice(0, now.indexOf(section)),
+        original.slice(0, original.indexOf(section)),
+      );
+      await s.send({ type: 'undo' });
+      assert.ok(
+        await waitFor(async () => JSON.stringify(await top()) === JSON.stringify(original)),
+        'one undo step takes it back',
+      );
       await tree.close();
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });

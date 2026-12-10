@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- "Sort windows ›" in the context menu of a list's head or a section heading puts the windows in order once, by name, by tab count or by last used. Each section is sorted on its own, notes move with the window above them, and the archive stays as it is. Undo takes it back.
 - Lists new to a device arrive there as "Not loaded" instead of read only, also when you set up a new device: nothing of them is in the tree, and a locked private list among them gives no sync warning. Under Settings → Lists you choose which ones to load; loaded, a list shows everything. The storage location settings say so, and again right after a storage location, the server or a setup code is set up, with a link to Settings → Lists. Lists already on a device keep their status.
 - The side panel shortcut (Alt+Shift+S) closes the panel again when it is open in the current window, as it already did for Firefox's sidebar.
 - Quick list (in the Tab-Bat window and the toolbar popup): the one-by-one mark and the private mark have names for screen readers, windows that work tab by tab show the tab-by-tab mark, and the tooltip of a closed one-by-one window says what a click opens (its next tab, a random tab, its pinned tabs, or nothing).

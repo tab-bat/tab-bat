@@ -14,6 +14,7 @@ import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
 import type { CollapseScope } from './tree/navigation';
+import type { SortWindowsBy } from './tree/sort-windows';
 import type { NextOpening } from './tree/next-tab';
 import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
 import type { UndoHistory } from './undo-history';
@@ -217,6 +218,11 @@ export type FromViewMessage =
   | { type: 'keep-tabs'; nodeIds: NodeId[] }
   /** Collapses or expands all windows or all sections at once, as one undo step. */
   | { type: 'collapse-all'; scope: CollapseScope; collapsed: boolean }
+  /**
+   * Sorts the windows of a list (each section on its own), or with `sectionId` of one
+   * section, once: one undo step, one save.
+   */
+  | { type: 'sort-windows'; listId: ListId; sectionId?: NodeId; by: SortWindowsBy }
   /** Adds the windows of an import file (already read and filtered) as saved windows. */
   /** With `replace`, everything in the tree goes first (after a backup). */
   | {

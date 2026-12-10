@@ -23,11 +23,18 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
-      '1.4': news({
-        title: 'One by one, with start tabs',
-        text: 'A window set to “Open tabs one by one only” opens with its pinned tabs and, tab by tab, its next tab, instead of not at all.',
-        help: 'controls',
-      }),
+      '1.4': news(
+        {
+          title: 'One by one, with start tabs',
+          text: 'A window set to “Open tabs one by one only” opens with its pinned tabs and, tab by tab, its next tab, instead of not at all.',
+          help: 'controls',
+        },
+        {
+          title: 'Sort windows once',
+          text: 'Right-click a list’s head or a section heading: “Sort windows ›” puts its windows in order by name, tab count or last used. Undo takes it back.',
+          help: 'lists',
+        },
+      ),
       '1.3': news(
         {
           title: 'Links keep their title',
@@ -188,11 +195,18 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
-      '1.4': news({
-        title: 'Einzeln, mit Start-Tabs',
-        text: 'Ein Fenster auf „Nur einzeln öffnen“ geht mit seinen angehefteten Tabs auf und Tab für Tab mit seinem nächsten Tab, statt gar nicht.',
-        help: 'controls',
-      }),
+      '1.4': news(
+        {
+          title: 'Einzeln, mit Start-Tabs',
+          text: 'Ein Fenster auf „Nur einzeln öffnen“ geht mit seinen angehefteten Tabs auf und Tab für Tab mit seinem nächsten Tab, statt gar nicht.',
+          help: 'controls',
+        },
+        {
+          title: 'Fenster einmal sortieren',
+          text: 'Rechtsklick auf den Kopf einer Liste oder eine Abschnittsüberschrift: „Fenster sortieren ›“ ordnet ihre Fenster nach Name, Anzahl der Tabs oder letzter Nutzung. Rückgängig nimmt es zurück.',
+          help: 'lists',
+        },
+      ),
       '1.3': news(
         {
           title: 'Links behalten ihren Titel',

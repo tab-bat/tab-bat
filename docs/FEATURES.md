@@ -45,7 +45,7 @@ Tab-Bat is a browser extension for Chrome and Firefox that shows all browser win
 
 - Separators (Shift+N, or "Insert › Separator") are lines with optional text, between tabs or between windows.
 - A separator between windows starts a section that groups the windows up to the next separator. "New section from here" in "Insert ›" starts one above a window. New windows appear above the first section.
-- Sections can be named, colored, collapsed and marked as favorite. Their context menu opens all their saved windows ("Open all windows") or closes all their open ones ("Close all windows and keep them").
+- Sections can be named, colored, collapsed and marked as favorite. Their context menu opens all their saved windows ("Open all windows") or closes all their open ones ("Close all windows and keep them"), and sorts their windows once ("Sort windows ›", see [Sorting windows](#sorting-windows)).
 - Deleting a section ("Remove section (keep windows)") removes only the heading; the windows stay.
 - Dragging a section heading (or Alt+↑/↓) moves the whole section with its windows. Shift while dragging (on a Mac also ⌘), or Alt+Shift+↑/↓, moves only the heading, even into a window. The context menu moves a section heading into the window below ("Move into the window below") and a separator inside a window back out ("Make section above the window").
 
@@ -99,7 +99,7 @@ Active lists each show under their own head ("My list" is the first list); read-
 
 - Right-click an entry (or Shift+F10) for all actions, grouped in the same order for every kind of entry: open and show, arrange, properties, insert, copy, and closing and deleting at the bottom. Keys that do the same are shown on the right.
 - Shift+right-click shows the browser's own menu instead (for example to inspect).
-- Right-clicking a list head offers "New window in this list" (for private windows "New private window"), collapse/expand, "Move all windows to ›", "Lists in the settings …" and "Copy all windows to ›"; the head of the private windows also offers "Keep all" and "Close all" (and no moving or copying of all).
+- Right-clicking a list head offers "New window in this list" (for private windows "New private window"), collapse/expand, "Move all windows to ›", "Sort windows ›", "Lists in the settings …" and "Copy all windows to ›"; the head of the private windows also offers "Keep all" and "Close all" (and no moving, copying or sorting of all).
 - Main entries by kind:
   - Window: Open / Bring to front / Open all tabs / Only bring to front (a closed one-by-one window: Open with the next tab / Open with a random tab / Open pinned tabs), Open without loading / Open and load all tabs, "Open the N tabs open last", Unload tabs, Open in a private window, New tab in this window, Move ›, Merge with ›, Rename, favorite, Open tabs one by one only, Open at start / Don't open at start, Tab by tab ›, Insert ›, Copy, Copy with structure, Copy into list ›, Close and keep, Delete / Close and delete.
   - Tab: Open / Show, Open in a private window, Open without loading (a saved tab of an open window), New tab below, Mute/Unmute tab, Unload tab, Unload the other tabs, Move ›, Move to new window, Add to new group, Pin/Unpin tab, No longer side by side, Flatten hierarchy, note on the tab, favorite, Insert ›, Copy, Copy with structure, Copy address, Close and keep, Close the other tabs and keep them, Delete, Delete with child tabs.
@@ -120,6 +120,14 @@ Active lists each show under their own head ("My list" is the first list); read-
 - "All windows" are the list's saved and open windows, its section headings and notes, not its archive: archived windows stay with their list, whose archive size decides how long they are kept.
 - Only active lists are offered, never the list the windows are in; the heads of a read-only list and of the private windows offer neither. Hundreds of windows go in one step (one save), and one undo takes it back.
 - To keep a list's windows before deleting it, move them first: the question when deleting a list says so.
+
+### Sorting windows
+
+- "Sort windows ›" in the context menu of a list's head puts the list's windows in order once: "By name (A to Z)", "By tab count (most first)" or "By last used (latest first)". Nothing keeps them sorted: windows added or moved later go where they always go, and the order stays as the user leaves it.
+- By name: the window's own name, compared as the interface language sorts (upper and lower case alike, numbers by their value: "Window 2" before "Window 10"); windows without a name come after the named ones. By tab count: all tabs of the window, also those in groups and nested ones. By last used: when the window was last in front in the browser on this device (the same as the quick list's "used last first"); windows never in front here, such as those from another device, come last.
+- Equal windows keep their order. Each section is sorted on its own and its heading stays in place, as do the windows before the first section among themselves. A note on the top level moves with the window above it; notes before the first window of a section stay at its start. Archived windows stay as they are.
+- The context menu of a section heading ("Sort windows ›") sorts only that section.
+- Offered where "Move all windows to ›" could be: not at the heads of read-only lists or of the private windows (nor at their sections), and only with at least two windows to put in order. One undo step takes it back, and it is saved and synced like any other move, hundreds of windows in one step.
 
 ### Moving without dragging
 
