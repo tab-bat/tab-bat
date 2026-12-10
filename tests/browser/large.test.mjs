@@ -250,6 +250,75 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
     }
     await view.click('.clear-search');
   });
+
+  // The state filter next to the search runs over the whole tree on each choice, like the
+  // search: "Only saved" keeps nearly every row, "Only open" almost none. Each must come
+  // without a long hold-up, and Esc in the search must clear it as fast.
+  await t.test('the state filter', async () => {
+    await view.waitForFunction(() => document.querySelector('.search .matches') === null);
+    // A fixed wait: what clearing the search leaves to do is not counted.
+    await sleep(500);
+    await longTasks();
+    const choose = async (label) => {
+      await view.click('.state-filter > button');
+      const item = await view.waitForFunction(
+        (text) =>
+          [...document.querySelectorAll('.state-items [role="menuitemradio"]')].find((button) =>
+            button.textContent.includes(text),
+          ),
+        {},
+        label,
+      );
+      const start = Date.now();
+      await item.click();
+      await view.waitForFunction(
+        (text) =>
+          document.querySelector('.state-filter > button')?.getAttribute('aria-label') ===
+          `Filter by state: ${text}`,
+        { polling: 20 },
+        label,
+      );
+      // The drawing after the choice is counted too: the next frame comes after it.
+      await view.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
+      return Date.now() - start;
+    };
+    const saved = await choose('Only saved');
+    const savedRows = await view.evaluate(
+      () => document.querySelectorAll('.tree .row[data-id]').length,
+    );
+    assert.ok(savedRows > 0, 'saved windows show');
+    const open = await choose('Only open');
+    // The window opened above is open; the imported ones are saved and hide.
+    assert.ok(
+      await waitFor(async () =>
+        view.evaluate(() => document.querySelectorAll('.tree .row[data-id]').length <= 20),
+      ),
+      'only the open window shows',
+    );
+    // A fixed wait: a long task still running ends and is counted.
+    await sleep(500);
+    const long = await longTasks();
+    await view.focus('.search input');
+    const escape = Date.now();
+    await view.keyboard.press('Escape');
+    await view.waitForFunction(
+      () =>
+        document.querySelector('.state-filter > button')?.getAttribute('aria-label') ===
+        'Filter by state',
+      { polling: 20 },
+    );
+    await view.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
+    const cleared = Date.now() - escape;
+    const said =
+      `state filter: only saved ${saved} ms, only open ${open} ms, Esc ${cleared} ms ` +
+      `(long tasks: ${long.join(', ') || 'none'})`;
+    console.log(said);
+    // As above: on the shared CI machines the times are only written down.
+    if (!process.env.CI) {
+      assert.ok(Math.max(saved, open, cleared) <= 500, said);
+      assert.ok(Math.max(0, ...long) <= 200, said);
+    }
+  });
 });
 
 // Changes of many entries at once, with the developer menu's biggest test list (1,000

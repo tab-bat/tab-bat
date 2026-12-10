@@ -28,9 +28,9 @@ interface Lock {
   packages: Record<string, { dependencies?: Record<string, string> }>;
 }
 
-describe('package.json overrides', () => {
-  const manifest = read('package.json') as Manifest;
-  const lock = read('package-lock.json') as Lock;
+describe.each(['.', 'website'])('package.json overrides in %s', (dir) => {
+  const manifest = read(`${dir}/package.json`) as Manifest;
+  const lock = read(`${dir}/package-lock.json`) as Lock;
 
   it('compares versions by their lowest number', () => {
     expect(atLeast(lowest('^10.2.2'), lowest('^11.0.10'))).toBe(false);
