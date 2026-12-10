@@ -1415,5 +1415,37 @@
     "pattern": "cleanedSoFar.set(listId, addCounts(cleanedSoFar.get(listId), result));",
     "mutation": "cleanedSoFar.set(listId, addCounts(undefined, result));",
     "tests": ["src/lib/background/sync-engine.test.ts"]
+  },
+  {
+    "id": "arrived-list-not-loaded",
+    "what": "a list new to this device arrives not loaded",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "export const ARRIVED_STATUS: ListStatus = 'unloaded';",
+    "mutation": "export const ARRIVED_STATUS: ListStatus = 'passive';",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "arrived-status-before-list",
+    "what": "a list new here has its status before it is among the lists, never counted as active in between",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "      await deps.setStatus(id, ARRIVED_STATUS);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "arrived-stale-record-dropped",
+    "what": "a list arriving again drops a record still in memory, so loading it does not send its entries as deleted",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "    for (const id of merged.arrived) {\n      await forget(id);",
+    "mutation": "    for (const id of merged.arrived) {",
+    "tests": ["src/lib/background/list-sync-saving.test.ts"]
+  },
+  {
+    "id": "unloaded-list-gets-record",
+    "what": "a list never read here still gets a record, so deleting it here goes out and it does not come back",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "            if (!(await records.load(list.id))) await store(await record(list.id, member, places));",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   }
 ]

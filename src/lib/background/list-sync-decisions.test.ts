@@ -46,6 +46,8 @@ function device(name: string, lists: ListInfo[] = []) {
   const tree = Tree.empty();
   let known = lists;
   const status = new Map<string, ListStatus>();
+  /** The status of each list as it was when a round changed the lists. */
+  const statusAtEdit: Map<string, ListStatus>[] = [];
   const deleted: string[] = [];
   const failing = { deletes: false };
   const rekeyed = new Set<ListId>();
@@ -61,6 +63,7 @@ function device(name: string, lists: ListInfo[] = []) {
     follow: () => undefined,
     lists: () => known,
     editLists: (change) => {
+      statusAtEdit.push(new Map(status));
       known = change(known);
       return Promise.resolve();
     },
@@ -120,6 +123,7 @@ function device(name: string, lists: ListInfo[] = []) {
     },
     self,
     status,
+    statusAtEdit,
     deleted,
     failing,
     rekeyed,
@@ -320,9 +324,12 @@ describe('lists from and to other devices', () => {
     expect(b.asks.at(-1)).toEqual([]);
     await a.round([place]);
     expect(a.lists().map((l) => l.id)).toEqual([LIST]);
+    // Back on A as a list from elsewhere: not loaded until A loads it.
+    expect(a.status.get(LIST)).toBe('unloaded');
+    a.status.set(LIST, 'passive');
     await a.round([place]);
-    // Back on A as a list from elsewhere: read only, with B's entries and all of its own,
-    // also the one from after its last snapshot (its record is new, its pack is read).
+    // Read only now, with B's entries and all of its own, also the one from after its last
+    // snapshot (its record is new, its pack is read).
     const titles = a.sync
       .passive()
       .flatMap((remote) => remote.nodes.flatMap((n) => (n.type === 'tab' ? [n.title] : [])));
@@ -423,17 +430,25 @@ describe('lists from and to other devices', () => {
     expect(b.lists().map((l) => l.id)).toEqual(['fresh']);
   });
 
-  it('new from elsewhere: read only; renamed there, the picture shows the new name', async () => {
+  it('new from elsewhere: not loaded, nothing of it read; set to read only, it shows all', async () => {
     const store = new MemoryStore();
     const place = placeOn(store);
     const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
     withTab(a);
     const b = device('B');
     await a.round([place]);
+    await b.round([place]);
+    expect(b.lists().map((l) => [l.id, l.name])).toEqual([[LIST, 'Holiday']]);
+    expect(b.status.get(LIST)).toBe('unloaded');
+    expect(b.tree.get('t')).toBeUndefined();
+    expect(b.sync.passive()).toEqual([]);
+    b.status.set(LIST, 'passive');
     expect(await b.round([place])).toBe(true);
-    expect(b.status.get(LIST)).toBe('passive');
     expect(b.tree.get('t')).toBeUndefined();
     expect(b.sync.passive().map((p) => p.machine.name)).toEqual(['Holiday']);
+    expect(b.sync.passive()[0]!.nodes.some((n) => n.type === 'tab' && n.title === 'Hotel')).toBe(
+      true,
+    );
     expect(await b.round([place])).toBe(false);
     a.setLists([{ id: LIST, name: 'Vacation', updatedAt: 2 }]);
     await a.round([place]);
@@ -468,7 +483,8 @@ describe('lists from and to other devices', () => {
     const b = device('B');
     await a.round([place]);
     await b.round([place]);
-    expect(b.status.get(LIST)).toBe('passive');
+    b.status.set(LIST, 'passive');
+    await b.round([place]);
     const nodes = b.sync.passive()[0]!.nodes;
     expect(nodes.filter((n) => n.type === 'tab')).toHaveLength(DEEP + 1);
     const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -487,6 +503,8 @@ describe('lists from and to other devices', () => {
     withTab(a);
     const b = device('B');
     await a.round([place]);
+    await b.round([place]);
+    b.status.set(LIST, 'passive');
     await b.round([place]);
     expect(b.sync.passive()).toHaveLength(1);
     b.status.set(LIST, 'unloaded');
@@ -1319,7 +1337,10 @@ describe('a read-only list a round does not read, after the background started a
     const { store, place, a, b, key } = await privateOnA();
     await b.keys.addPendingListKey(key);
     await b.round([place]);
-    expect(b.status.get(LIST)).toBe('passive');
+    // Joined, it arrives not loaded; set to read only here.
+    expect(b.status.get(LIST)).toBe('unloaded');
+    b.status.set(LIST, 'passive');
+    await b.round([place]);
     expect(shownTabs(b)).toEqual(['Hotel']);
     b.restart();
     expect(b.sync.passive()).toEqual([]);
@@ -1403,6 +1424,9 @@ describe('a list made private elsewhere, one place still holding it as it was', 
     const b = device('B');
     await b.round([server, dav]);
     expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, name: 'Holiday' })]);
+    // Arrived not loaded; B reads it (read only), as after choosing so in the settings.
+    b.status.set(LIST, 'passive');
+    await b.round([server, dav]);
     return { server, dav, a, b };
   }
   /** A makes the list private (or public), with a new key, the round reaching only `reached`. */
@@ -1668,7 +1692,8 @@ describe('a list made private elsewhere, one place still holding it as it was', 
     await noDeletion(server, dav);
     expect(b.lists()).toEqual([expect.objectContaining({ id: LIST, name: 'Holiday' })]);
     expect(b.lists()[0]?.private).toBeUndefined();
-    expect(b.status.get(LIST)).toBe('passive');
+    // Like any list new here: not loaded.
+    expect(b.status.get(LIST)).toBe('unloaded');
     expect(b.log).toHaveBeenCalledWith('list-locked-deletion-dropped', { list: LIST });
     await a.round([server, dav]);
     expect(a.deleted).toEqual([]);
@@ -1709,5 +1734,204 @@ describe('a list made private elsewhere, one place still holding it as it was', 
     expect(a.lists()[0]?.private).toBe(true);
     expect((await described(server)).private).toBe(true);
     expect(a.log).toHaveBeenCalledWith('list-rekeyed', { list: LIST, here: true });
+  });
+});
+
+describe('lists new to this device arrive not loaded', () => {
+  const OTHER = listId('22222222-3333-4444-5555-666666666666');
+
+  it('a device set up later finds the lists of the others not loaded, its own stays active', async () => {
+    const place = placeOn(new MemoryStore());
+    const a = device('A', [
+      { id: LIST, name: 'Holiday', updatedAt: 1 },
+      { id: OTHER, name: 'Work', updatedAt: 1 },
+    ]);
+    withTab(a);
+    await a.round([place]);
+    const own = listId('33333333-4444-5555-6666-777777777777');
+    const b = device('B', [{ id: own, name: 'Mine', updatedAt: 1 }]);
+    await b.round([place]);
+    const ids = b.lists().map((l) => l.id);
+    expect(ids.sort()).toEqual([LIST, OTHER, own].sort());
+    expect(b.status.get(LIST)).toBe('unloaded');
+    expect(b.status.get(OTHER)).toBe('unloaded');
+    // Its own list has no status: active.
+    expect(b.status.has(own)).toBe(false);
+    // Not loaded before the lists show it: a list without a status counts as active.
+    expect(b.statusAtEdit.at(-1)?.get(LIST)).toBe('unloaded');
+    expect(b.statusAtEdit.at(-1)?.get(OTHER)).toBe('unloaded');
+    expect(b.sync.passive()).toEqual([]);
+    expect(b.tree.get('t')).toBeUndefined();
+    // On A, B's list arrives not loaded too; A's own lists keep their status.
+    await a.round([place]);
+    expect(a.status.get(own)).toBe('unloaded');
+    expect(a.status.has(LIST)).toBe(false);
+  });
+
+  it('lists already here keep their status, round after round', async () => {
+    const place = placeOn(new MemoryStore());
+    const a = device('A', [
+      { id: LIST, name: 'Holiday', updatedAt: 1 },
+      { id: OTHER, name: 'Work', updatedAt: 1 },
+    ]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B');
+    await b.round([place]);
+    b.status.set(LIST, 'passive');
+    b.status.delete(OTHER);
+    await b.round([place]);
+    // Renamed on A: no list new here, nothing set again.
+    a.setLists([
+      { id: LIST, name: 'Vacation', updatedAt: 2 },
+      { id: OTHER, name: 'Job', updatedAt: 2 },
+    ]);
+    await a.round([place]);
+    await b.round([place]);
+    expect(b.status.get(LIST)).toBe('passive');
+    expect(b.status.has(OTHER)).toBe(false);
+    const names = b.lists().map((l) => l.name);
+    expect(names.sort()).toEqual(['Job', 'Vacation']);
+  });
+
+  it('loaded later, it shows everything; nothing of it is sent as deleted', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B');
+    await b.round([place]);
+    await b.round([place]);
+    expect(b.status.get(LIST)).toBe('unloaded');
+    expect(hasTab(b, 'Hotel')).toBe(false);
+    b.status.delete(LIST);
+    await b.round([place]);
+    expect(hasTab(b, 'Hotel')).toBe(true);
+    // Nothing B sent says an entry is gone, and A keeps everything.
+    const sent: RoomEvent[] = [];
+    for (const [path, text] of store.files) {
+      if (!path.startsWith(`lists/${LIST}/events/dev-B/`)) continue;
+      sent.push(...(JSON.parse(await openText(undefined, text)) as RoomEvent[]));
+    }
+    expect(sent.filter((e) => e.deleted)).toEqual([]);
+    await a.round([place]);
+    expect(hasTab(a, 'Hotel')).toBe(true);
+  });
+
+  it('deleted here without ever being loaded: the deletion goes out, the list does not come back', async () => {
+    const place = placeOn(new MemoryStore());
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B', [{ id: OTHER, name: 'Mine', updatedAt: 1 }]);
+    await b.round([place]);
+    expect(b.status.get(LIST)).toBe('unloaded');
+    // Deleted here (as the settings do).
+    b.setLists(b.lists().filter((l) => l.id !== LIST));
+    await b.round([place]);
+    await b.round([place]);
+    expect(b.lists().map((l) => l.id)).toEqual([OTHER]);
+    const there = JSON.parse(
+      await openText(undefined, (await place.store.get(meta()))!, { context: `meta|${LIST}` }),
+    ) as { deletedAt?: number };
+    expect(there.deletedAt).toEqual(expect.any(Number));
+    // Only that list: B's own one is untouched, there and on A.
+    const other = JSON.parse(
+      await openText(undefined, (await place.store.get(meta(OTHER)))!, {
+        context: `meta|${OTHER}`,
+      }),
+    ) as { name: string; deletedAt?: number };
+    expect(other).toMatchObject({ name: 'Mine' });
+    expect(other.deletedAt).toBeUndefined();
+    await a.round([place]);
+    expect(a.lists().some((l) => l.id === OTHER)).toBe(true);
+  });
+
+  it('not loaded, then read only, then active: everything shows, nothing is sent as deleted', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B');
+    await b.round([place]);
+    expect(b.status.get(LIST)).toBe('unloaded');
+    b.status.set(LIST, 'passive');
+    await b.round([place]);
+    expect(JSON.stringify(b.sync.passive())).toContain('Hotel');
+    b.status.delete(LIST);
+    await b.round([place]);
+    expect(hasTab(b, 'Hotel')).toBe(true);
+    expect(b.sync.passive()).toEqual([]);
+    await b.round([place]);
+    const sent: RoomEvent[] = [];
+    for (const [path, text] of store.files) {
+      if (!path.startsWith(`lists/${LIST}/events/dev-B/`)) continue;
+      sent.push(...(JSON.parse(await openText(undefined, text)) as RoomEvent[]));
+    }
+    expect(sent.filter((e) => e.deleted)).toEqual([]);
+    await a.round([place]);
+    expect(hasTab(a, 'Hotel')).toBe(true);
+  });
+
+  it('never loaded, set to read only in a round that does not read it: not shown as an empty list', async () => {
+    const place = placeOn(new MemoryStore());
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B');
+    await b.round([place]);
+    b.status.set(LIST, 'passive');
+    // No place opened, before and after the background starts anew.
+    await b.round([]);
+    expect(b.sync.passive()).toEqual([]);
+    b.restart();
+    await b.round([]);
+    expect(b.sync.passive()).toEqual([]);
+    // Read once a place answers.
+    await b.round([place]);
+    expect(JSON.stringify(b.sync.passive())).toContain('Hotel');
+  });
+
+  it('its record not made for a list not loaded: said in the log, not in the sync warning', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B');
+    const failing: ListPlace = {
+      ...place,
+      log: Object.assign(Object.create(place.log) as FileLog, {
+        lastSeq: () => Promise.reject(new Error('offline')),
+      }),
+    };
+    await b.round([failing]);
+    expect(b.status.get(LIST)).toBe('unloaded');
+    expect(b.sync.listErrors().has(LIST)).toBe(false);
+    expect(b.log).toHaveBeenCalledWith('list-error', { list: LIST, message: expect.any(String) });
+    expect(await b.records.load(LIST)).toBeUndefined();
+    // The next round makes it.
+    await b.round([place]);
+    expect(await b.records.load(LIST)).toBeDefined();
+  });
+
+  it('a private list arrives not loaded; locked there later, it gives no warning', async () => {
+    const { place, a, b, key } = await privateOnA();
+    await b.keys.addPendingListKey(key);
+    await b.round([place]);
+    expect(b.lists().map((l) => [l.id, l.private])).toEqual([[LIST, true]]);
+    expect(b.status.get(LIST)).toBe('unloaded');
+    expect(b.sync.passive()).toEqual([]);
+    // A gives it a new key: locked on B, which has the old one, but not loaded there.
+    await a.keys.saveListKey(LIST, (await generateKey()).key);
+    a.setLists([{ id: LIST, name: 'Secret', private: true, updatedAt: Date.now() }]);
+    a.rekeyed.add(LIST);
+    await a.round([place]);
+    await b.round([place]);
+    expect(await b.as(() => lockedListsSetting.getValue())).toEqual([LIST]);
+    expect(b.sync.lockedLoaded()).toEqual([]);
+    expect(b.lists().map((l) => l.id)).toEqual([LIST]);
   });
 });

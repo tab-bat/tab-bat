@@ -129,6 +129,12 @@ describe('connecting the Tab-Bat server', () => {
     const section = await connectServer();
     expect(within(section).getByText(/this device made its key/)).toBeTruthy();
     expect(await loadSyncKey()).toBeDefined();
+    // Right after it is set up: lists from other devices arrive not loaded, and the way there.
+    expect(within(section).getByText(/arrive on this device as “Not loaded”/)).toBeTruthy();
+    const link = within(section).getByRole('link', {
+      name: 'Choose under Lists which ones to load here',
+    });
+    expect(link.getAttribute('href')).toBe('#lists');
   });
 
   // Was a bug (#190): a key check there that this version cannot read counted as none, and
@@ -484,6 +490,9 @@ describe('“None” meets an encrypted storage location while a key is here', (
     const before = new Map(files);
     const section = await connectWithNone();
     await within(section).findByText(/goes on encrypting with it/);
+    expect(
+      within(section).getByRole('link', { name: 'Choose under Lists which ones to load here' }),
+    ).toBeTruthy();
     expect(asking.current).toBeUndefined();
     expect(await rawOf(await loadSyncKey())).toEqual(await rawOf(key));
     const saved = await syncSetting.getValue();

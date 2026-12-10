@@ -36,6 +36,7 @@
   import { placeKeyState, placeKeyText, type PlaceKeyState } from '@/lib/sync/place-key';
   import { syncState, syncStateLine, syncStateShort } from '@/lib/sync/sync-state';
   import Section from './Section.svelte';
+  import ListsArriveHint from './parts/ListsArriveHint.svelte';
   import { when } from './time';
   import { forgetName, onForgotten, sendForget } from './forget-place';
 
@@ -109,7 +110,8 @@
   let url = $state('');
   let token = $state('');
   let busy = $state(false);
-  let message = $state<{ text: string; error?: boolean } | undefined>();
+  /** `setUp`: the server was set up; the hint on lists from other devices follows. */
+  let message = $state<{ text: string; error?: boolean; setUp?: boolean } | undefined>();
   let code = $state('');
   let passphrase = $state('');
   let newCode = $state<string | undefined>();
@@ -169,6 +171,7 @@
           ? { text: `${connected} ${t.options.placeCheckUnreadable}`, error: true }
           : {
               text: asks ? `${connected} ${placeKeyText(asks.state, asks.kind, false)}` : connected,
+              setUp: true,
             };
         // ignore: the background syncs on its own schedule anyway.
         void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
@@ -337,7 +340,7 @@
       hasKey = true;
       if (keyState) keyState = { ...keyState, state: 'fits' };
       code = '';
-      message = { text: t.options.syncKeySaved };
+      message = { text: t.options.syncKeySaved, setUp: true };
       // ignore: the background syncs on its own schedule anyway.
       void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
     } catch (error) {
@@ -537,6 +540,9 @@
   <p class="message" class:error={message?.error} id="server-message" role="status" tabindex="-1">
     {message?.text ?? ''}
   </p>
+  {#if message?.setUp}
+    <ListsArriveHint />
+  {/if}
   {#if on && localRead && asking && unusedKeyFits}
     <h4>{t.options.serverKey}</h4>
     <p class="hint">{t.options.serverKeyHereUnused}</p>

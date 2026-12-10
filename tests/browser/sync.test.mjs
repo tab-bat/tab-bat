@@ -88,7 +88,7 @@ async function arrives(on, check, timeout = 20000) {
 }
 
 /**
- * A list from elsewhere comes read only (passive); switched on here as in the settings.
+ * A list from elsewhere arrives not loaded; switched on here as in the settings.
  * Waits until the device knows it.
  */
 async function activate(s, listId) {
@@ -127,6 +127,52 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     ]),
   });
   await waitFor(async () => windowNamed(await a.nodes(), 'Shared'));
+
+  await t.test('B, set up second, finds A’s list not loaded and loads it', async () => {
+    const listOfA = await waitFor(async () => {
+      await rounds([a], 'server');
+      const now = (await a.storage('lists')).lists;
+      return now && !now.some((l) => l.id === 'main') ? now[0].id : undefined;
+    });
+    assert.ok(listOfA, 'the first list of A has an id of its own');
+    const known = await waitFor(
+      async () => {
+        await bothRounds();
+        return ((await b.storage('lists')).lists ?? []).some((l) => l.id === listOfA);
+      },
+      { timeout: 20000, every: 600 },
+    );
+    assert.ok(known, 'B knows the list of A');
+    // Not loaded: nothing of it in B's tree, not even as a read-only list, and B's own list
+    // stays active.
+    const { listStatus = {} } = await b.storage('listStatus');
+    assert.equal(listStatus[listOfA], 'unloaded');
+    const ownOfB = ((await b.storage('lists')).lists ?? []).find((l) => l.id !== listOfA);
+    assert.ok(ownOfB && !(ownOfB.id in listStatus), 'B’s own list stays active');
+    await b.messages();
+    await bothRounds();
+    assert.equal(windowNamed(await b.nodes(), 'Shared'), undefined, 'not in B’s tree');
+    const shownOnB = async () => {
+      const sent = (await b.messages()).filter((m) => m.type === 'remotes');
+      return sent.at(-1)?.remotes.find((r) => r.machine.id === `list:${listOfA}`);
+    };
+    assert.equal(await shownOnB(), undefined, 'not shown read only on B');
+    // No sync warning for it.
+    const { syncStatus } = await b.storage('syncStatus');
+    assert.equal(syncStatus?.errors?.locked, undefined);
+    // Set to read only as in Settings → Lists: everything of it shows.
+    await b.ask({ type: 'lists-status', listId: listOfA, status: 'passive' });
+    const shown = await waitFor(
+      async () => {
+        await rounds([b], 'server');
+        const list = await shownOnB();
+        return list && windowNamed(list.nodes, 'Shared') ? list : undefined;
+      },
+      { timeout: 30000, every: 600 },
+    );
+    assert.ok(shown, 'B shows it read only, with its window');
+    assert.deepEqual(tabsBelow(shown.nodes, windowNamed(shown.nodes, 'Shared').id), urls);
+  });
 
   await t.test('a new window arrives on the other device', async () => {
     // A's first list gets an id of its own at the first round.
@@ -564,6 +610,8 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
         { timeout: 30000, every: 600 },
       );
       assert.ok(seen, 'B has the list');
+      // Arrived not loaded; set to read only on B as in the settings.
+      await b.ask({ type: 'lists-status', listId: work, status: 'passive' });
       // Read only on B: shown with its window, as the rounds send it to the views.
       const shownOnB = async () => {
         await rounds([b], 'server');
