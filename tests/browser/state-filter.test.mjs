@@ -1,10 +1,11 @@
 /* global chrome -- code run in the extension pages */
 // The state filter next to the search, in the real tree view: by keyboard only, from the
 // search field on (Tab to the button, Enter opens the menu, arrows and Enter choose), its
-// name and a status say the filter that is on, only the entries in that state show, a
-// search narrows it further, and Esc in the search clears both. At 320 px, in English and
-// German, the search bar keeps its buttons inside the page. Screenshots of each language at
-// 320 px go to the folder named by SHOTS_DIR, when it is set.
+// name and a status say the filter that is on, only the entries in that state show, ← and
+// → fold and unfold a window it shows, a search narrows it further, and Esc in the search
+// clears both. At 320 px, in English and German, the search bar keeps its buttons inside the
+// page. Screenshots of each language at 320 px go to the folder named by SHOTS_DIR, when it
+// is set.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -103,6 +104,22 @@ test(
         return has(rows, 'Reading') && has(rows, 'Archive later') && !has(rows, 'open-page');
       }),
       `only the saved windows show: ${JSON.stringify(await shown())}`,
+    );
+
+    // The filter shows a window folded as it is: ← and → fold and unfold it, as the twisty does.
+    const later = (await s.nodes()).find((n) => n.name === 'Archive later');
+    const folded = async () => (await s.nodes()).find((n) => n.id === later.id).collapsed === true;
+    assert.equal(await folded(), false);
+    await (await tree.waitForSelector(`.row[data-id="${later.id}"] .main`)).focus();
+    await tree.keyboard.press('ArrowLeft');
+    assert.ok(
+      await waitFor(async () => (await folded()) && !has(await shown(), 'Later one')),
+      '← folds the window under the filter',
+    );
+    await tree.keyboard.press('ArrowRight');
+    assert.ok(
+      await waitFor(async () => !(await folded()) && has(await shown(), 'Later one')),
+      '→ unfolds it again',
     );
 
     // A search finds only what the filter leaves.

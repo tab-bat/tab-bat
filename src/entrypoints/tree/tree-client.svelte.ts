@@ -443,6 +443,14 @@ export class TreeClient {
   expandedNow(node: TreeNode): boolean {
     return this.search.expandedNow(node);
   }
+
+  /**
+   * Whether folding and unfolding an entry shows now: without a filter, and under a state
+   * filter alone for what it shows folded as it is.
+   */
+  foldsNow(node: TreeNode): boolean {
+    return this.search.folds(node);
+  }
   /** Whether the archive is expanded. Remembered per browser profile. */
   archiveOpen = $state(readFlag(ARCHIVE_OPEN_KEY));
   /** The active tab of the browser window used last, and whether the list follows it. */

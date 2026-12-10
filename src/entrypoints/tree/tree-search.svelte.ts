@@ -57,6 +57,18 @@ export function nextHit(
   return hits[(index + direction + hits.length) % hits.length];
 }
 
+/**
+ * Whether folding and unfolding an entry shows now: always without a filter; under a state
+ * filter alone for the entries it shows folded as they are, not for those it opened to lead
+ * to a match (`FilterResult.opened`); never in a search, which opens all it shows. A
+ * section never folds under a filter: its windows show where the filter leaves them.
+ */
+export function foldsNow(filter: FilterResult | undefined, node: TreeNode): boolean {
+  if (!filter) return true;
+  if (node.type === 'separator') return false;
+  return filter.opened !== undefined && !filter.opened.has(node.id);
+}
+
 /** What the search reads of the view. */
 export interface SearchView {
   readonly nodes: ReadonlyMap<NodeId, TreeNode>;
@@ -179,5 +191,10 @@ export class TreeSearch {
     if (!this.filter) return false;
     if (this.inContext) return this.filter.visible.has(node.id);
     return this.filter.opened?.has(node.id) ?? true;
+  }
+
+  /** Whether folding and unfolding an entry shows now (see `foldsNow`). */
+  folds(node: TreeNode): boolean {
+    return foldsNow(this.filter, node);
   }
 }

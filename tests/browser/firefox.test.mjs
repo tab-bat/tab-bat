@@ -3,10 +3,10 @@
 // firefox.mjs). A window and tab appear in the tree, one opened from the archive goes back
 // there when closed, the window shows in "Add link to" on links, the tree
 // (a virtual list) draws its rows, a section is sorted once from its heading's menu and
-// undone, the state filter shows only the open window and Esc clears it, a tab closed beside
-// a pinned tab of a one-by-one window does not come back when the next opens, a private
-// window leaves no trace, and after a restart the
-// tree is still there. Skipped without a test Firefox in `.browsers/` on a developer's
+// undone, the state filter shows only the open window, ← and → fold and unfold it, and Esc
+// clears it, a tab closed beside a pinned tab of a one-by-one window does not come back when
+// the next opens, a private window leaves no trace, and after a restart the tree is still
+// there. Skipped without a test Firefox in `.browsers/` on a developer's
 // machine; on CI that fails.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -471,6 +471,29 @@ test(
         (await titles()).some((text) => text.includes(plain)),
         'the open tab shows',
       );
+      // The filter shows the open window folded as it is: ← folds it, → unfolds it again.
+      // (Other windows' tabs and the window's own name may hold the text too: one tab row.)
+      const [tabId, windowId] = await tree.$$eval(
+        '.tree .row[data-id]',
+        (all, text) => {
+          const at = all.findIndex(
+            (row) => !row.matches('.window') && row.textContent.includes(text),
+          );
+          const owner = all
+            .slice(0, at)
+            .reverse()
+            .find((row) => row.matches('.window'));
+          return [all[at]?.dataset.id, owner?.dataset.id];
+        },
+        plain,
+      );
+      assert.ok(tabId && windowId, 'the open tab and its window have rows');
+      await (await tree.waitForSelector(`.row[data-id="${windowId}"] .main`)).focus();
+      const tabShows = async () => (await tree.$(`.row[data-id="${tabId}"]`)) !== null;
+      await tree.keyboard.press('ArrowLeft');
+      assert.ok(await waitFor(async () => !(await tabShows())), '← folds the window');
+      await tree.keyboard.press('ArrowRight');
+      assert.ok(await waitFor(tabShows), '→ unfolds it again');
       await tree.focus('.search input');
       await tree.keyboard.press('Escape');
       assert.ok(
