@@ -11,7 +11,8 @@ export type OptionsOpening =
   | { kind: 'window'; url: string };
 
 type TabSeen = Pick<Browser.tabs.Tab, 'active'> & { lastAccessed?: number };
-type WindowSeen = Pick<Browser.windows.Window, 'id' | 'type' | 'incognito' | 'focused'> & {
+type WindowSeen = Pick<Browser.windows.Window, 'id' | 'type' | 'incognito'> & {
+  focused?: boolean;
   tabs?: TabSeen[];
 };
 
