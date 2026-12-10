@@ -74,7 +74,7 @@ export default defineMessages({
       'open-tree': 'Open Tab-Bat',
       'quick-list': 'Quick list of open and named windows and favorites',
       'side-panel':
-        'Tab-Bat in the side panel, at the current window. When you go from there to another window, the panel comes along',
+        'Tab-Bat in the side panel, at the current window: open or close it. When you go from there to another window, the panel comes along',
       'new-tab-other':
         'New tab, alternative behavior: below when Ctrl+T goes to the end, and the other way round',
       'save-close-all': 'Close all windows and keep them',
@@ -158,7 +158,7 @@ export default defineMessages({
       'open-tree': 'Tab-Bat öffnen',
       'quick-list': 'Schnellwahl der offenen und benannten Fenster und Favoriten',
       'side-panel':
-        'Tab-Bat in der Seitenleiste, beim aktuellen Fenster. Gehst du von dort in ein anderes Fenster, kommt die Leiste mit',
+        'Tab-Bat in der Seitenleiste, beim aktuellen Fenster: öffnen oder schließen. Gehst du von dort in ein anderes Fenster, kommt die Leiste mit',
       'new-tab-other':
         'Neuer Tab, Alternativverhalten: darunter, wenn Strg+T ans Ende setzt, und umgekehrt',
       'save-close-all': 'Alle Fenster schließen und behalten',

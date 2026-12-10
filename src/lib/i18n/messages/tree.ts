@@ -273,7 +273,7 @@ export default defineMessages({
     remoteNeedsKey: 'verschlüsselt: Schlüssel in den Einstellungen einrichten',
     remoteWrongKey: 'mit einem anderen Schlüssel verschlüsselt',
     remoteDamaged: 'nicht lesbar',
-    noJumpBack: 'Noch kein Sprung, von dem es zurückgeht.',
+    noJumpBack: 'Noch kein Sprung zum Zurückgehen.',
     noLastOpen: 'Für dieses Fenster ist nicht bekannt, welche Tabs zuletzt offen waren.',
     moveModeNotice: (count: number, heads: boolean) =>
       `${count === 1 ? '1 Eintrag' : `${count} Einträge`} verschieben: dorthin klicken, wo ${count === 1 ? 'er' : 'sie'} hin ${count === 1 ? 'soll' : 'sollen'}, oder eine Zeile${heads ? ' oder den Kopf einer Liste' : ''} wählen und Enter drücken. Esc bricht ab.`,

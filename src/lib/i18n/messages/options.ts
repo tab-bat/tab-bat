@@ -400,9 +400,9 @@ export default defineMessages({
     searchPageTextAllow: 'Allow again',
     privateHeading: 'Private windows',
     privateIntro:
-      'Tab-Bat shows open private windows at the end of the tree, under “Private windows”, and does not save them there: not in a list, not in backups, not in the diagnostic log. Only what you keep in a list is saved, also in a private list that opens its windows privately (Lists).',
+      'Tab-Bat shows open private windows at the end of the tree, under “Private windows”, and does not save them there: not in a list, not in backups, not in the diagnostic log. Only what you keep in a list is saved, also in a private list that opens its windows privately (Lists), and a link or page you add from a private window after Tab-Bat asks.',
     privateNotAllowed:
-      'Private windows appear in Tab-Bat under “Private windows”, with everything a list can do. They are not saved unless you keep them in a list. For that, allow Tab-Bat in private windows in the browser’s extension details.',
+      'Private windows appear in Tab-Bat under “Private windows”, with everything a list can do. They are not saved unless you keep one in a list or add a link or page from one. For that, allow Tab-Bat in private windows in the browser’s extension details.',
     privateMoveAsk: 'Ask before a window goes between private and normal',
     privateMoveAskHint:
       'When a window is moved from a private list into a normal one or back. Off after “Understood, do not ask again”.',
@@ -1242,9 +1242,9 @@ export default defineMessages({
     searchPageTextAllow: 'Wieder erlauben',
     privateHeading: 'Private Fenster',
     privateIntro:
-      'Tab-Bat zeigt offene private Fenster am Ende des Baums unter „Private Fenster“ und speichert sie dort nicht: nicht in einer Liste, nicht in Backups, nicht im Diagnose-Protokoll. Gespeichert wird nur, was du in eine Liste übernimmst, auch in eine private Liste, die ihre Fenster privat öffnet (Listen).',
+      'Tab-Bat zeigt offene private Fenster am Ende des Baums unter „Private Fenster“ und speichert sie dort nicht: nicht in einer Liste, nicht in Backups, nicht im Diagnose-Protokoll. Gespeichert wird nur, was du in eine Liste übernimmst, auch in eine private Liste, die ihre Fenster privat öffnet (Listen), und ein Link oder eine Seite, die du nach der Nachfrage von Tab-Bat aus einem privaten Fenster hinzufügst.',
     privateNotAllowed:
-      'Private Fenster stehen in Tab-Bat unter „Private Fenster“, mit allem, was eine Liste kann. Gespeichert werden sie nicht, außer du übernimmst sie in eine Liste. Erlaube Tab-Bat dafür in den Details der Erweiterung im Browser für private Fenster.',
+      'Private Fenster stehen in Tab-Bat unter „Private Fenster“, mit allem, was eine Liste kann. Gespeichert werden sie nicht, außer du übernimmst eines in eine Liste oder fügst einen Link oder eine Seite daraus hinzu. Erlaube Tab-Bat dafür in den Details der Erweiterung im Browser für private Fenster.',
     privateMoveAsk: 'Fragen, bevor ein Fenster zwischen privat und normal wechselt',
     privateMoveAskHint:
       'Wenn ein Fenster aus einer privaten Liste in eine normale kommt oder umgekehrt. Aus nach „Verstanden, nicht mehr fragen“.',

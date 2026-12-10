@@ -128,7 +128,7 @@ export default defineMessages({
     privateAllowed:
       'Tab-Bat zeigt sie am Ende des Baums und speichert sie nur, wenn du sie in eine Liste übernimmst.',
     privateNotAllowed:
-      'Tab-Bat sieht sie noch nicht. Damit sie im Baum stehen (gespeichert nur, wenn du sie übernimmst), erlaube Tab-Bat private Fenster in den Details der Erweiterung im Browser.',
+      'Tab-Bat sieht sie noch nicht. Damit sie im Baum stehen (gespeichert nur, wenn du sie übernimmst), erlaube Tab-Bat in den Details der Erweiterung im Browser, in privaten Fenstern zu laufen.',
     backupTitle: 'Mehrere Geräte oder ein Backup außerhalb des Browsers?',
     backupText: (folder: boolean) =>
       `Richte einen Speicherort ein: ${folder ? 'einen Ordner, WebDAV' : 'WebDAV'} oder einen Tab-Bat-Server.`,
