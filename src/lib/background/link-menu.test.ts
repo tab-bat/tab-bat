@@ -899,6 +899,14 @@ describe('the page menu', () => {
     expect(s.state.sync.tree.get('o1')).toMatchObject({ chromeTabId: 10 });
   });
 
+  it("Firefox: goes into the container most of the target's tabs are in", async () => {
+    const s = setup();
+    s.commit.enqueue(() => void s.state.sync.tree.update<TabNode>('o1', { container: 'work' }));
+    await s.settle();
+    await s.pageClick('tb-page:open:t:o');
+    expect(s.pagesIn('o')).toMatchObject([{ container: 'work' }]);
+  });
+
   it('saves it in a saved target; the targets used last are those of the link menu', async () => {
     const s = setup();
     await s.pageClick('tb-page:fav:t:l');
