@@ -18,7 +18,7 @@ Auf deinem Gerät, im Browserprofil, lesbar nur für Tab-Bat (und für alles, wa
 - **Der Text von Seiten,** nur wenn du „Auch im Text der Seiten suchen“ einschaltest (standardmäßig aus): ein kurzer Teil jeder seitdem geladenen Seite (ihre Beschreibung, ihre Überschriften oder sonst ihr Anfang), für die Suche. Er verlässt nie das Gerät und wird gelöscht, wenn du die Suche ausschaltest. Seiten in privaten Fenstern und Seiten privater Listen werden nie gelesen.
 - **Das Diagnose-Protokoll:** die letzten 500 Ereignisse, im Datenspeicher des Browsers für diese Erweiterung (auch über Neustarts des Browsers hinweg), siehe unten.
 
-**Private Fenster** stehen im Baum, solange sie offen sind, und werden nur im Arbeitsspeicher gehalten. Sie gelangen nie in die Datenbank, Backups, Speicherorte, das Diagnose-Protokoll, die Suche im Text der Seiten, die Vorschläge der Adressleiste, das Rechtsklick-Menü des Browsers oder Caches, außer du übernimmst ein Fenster ausdrücklich in eine Liste oder lässt eine private Liste in privaten Fenstern öffnen. Dann werden die Fenster dieser Liste in ihr gespeichert, mit ihrem Schlüssel versiegelt.
+**Private Fenster** stehen im Baum, solange sie offen sind, und werden nur im Arbeitsspeicher gehalten. Sie gelangen nie in die Datenbank, Backups, Speicherorte, das Diagnose-Protokoll, die Suche im Text der Seiten, die Vorschläge der Adressleiste, das Rechtsklick-Menü des Browsers oder Caches, außer du übernimmst ein Fenster ausdrücklich in eine Liste oder lässt eine private Liste in privaten Fenstern öffnen. Im zweiten Fall speichert die private Liste ihre Fenster, mit ihrem eigenen Schlüssel versiegelt.
 
 ## Was den Browser verlässt
 

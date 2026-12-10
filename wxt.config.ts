@@ -217,8 +217,9 @@ export default defineConfig({
       'unlimitedStorage',
       // A sync round every few minutes, also while the background sleeps.
       'alarms',
-      // contextMenus (Chrome): "Tab-Bat: Add link to" in the menu on links; no warning on
-      // install (checked with management.getPermissionWarningsByManifest, decision 0015).
+      // contextMenus (Chrome): "Tab-Bat: Add link to" in the menu on links and "Tab-Bat: Add
+      // this page to" in the menu on pages; no warning on install (checked with
+      // management.getPermissionWarningsByManifest, decision 0015).
       ...(browser === 'chrome' ? ['system.display', 'favicon', 'sidePanel', 'contextMenus'] : []),
       // activeTab and scripting (Chrome): "Add link to" reads the link's label in the tab the
       // menu was used in, as Chrome gives no link text with the click (Firefox does). Only

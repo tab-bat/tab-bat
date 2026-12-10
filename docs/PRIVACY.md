@@ -18,7 +18,7 @@ On your device, in the browser profile, readable only by Tab-Bat (and by anythin
 - **The text of pages,** only if you switch on "Also search the text of pages" (off by default): a short part of each page loaded since then (its description, headings, or else its beginning), for the search. It never leaves the device and is deleted when you switch the search off. Pages in private windows and pages of private lists are never read.
 - **The diagnostic log:** the latest 500 events, kept in the browser's storage for this extension (also across restarts of the browser), see below.
 
-**Private windows** appear in the tree while they are open and are kept in memory only. They never reach the database, backups, storage locations, the diagnostic log, the page search, the address bar suggestions, the browser's right-click menu or caches, unless you explicitly keep a window in a list or set a private list to open in private windows. In that case the list's windows are stored in it, sealed with the list's key.
+**Private windows** appear in the tree while they are open and are kept in memory only. They never reach the database, backups, storage locations, the diagnostic log, the page search, the address bar suggestions, the browser's right-click menu or caches, unless you explicitly keep a window in a list, or set a private list to open in private windows. In the second case that private list stores its windows, sealed with its own key.
 
 ## What leaves the browser
 

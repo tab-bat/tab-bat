@@ -17,7 +17,7 @@ Tab-Bat
 At most 250 characters.
 
 ```text
-Zeigt alle deine Fenster und Tabs als einen Baum und hebt geschlossene Fenster auf. Gespeicherte Fenster, Listen, private Listen, Backups und Abgleich über einen Speicherort deiner Wahl. Open Source, keine Analyse.
+Zeigt alle deine Fenster und Tabs als einen Baum und hebt geschlossene Fenster auf: gespeicherte Fenster, Listen, private Listen, Backups und Abgleich über einen Speicherort deiner Wahl. Open Source, keine Analyse.
 ```
 
 ### Description
@@ -30,12 +30,12 @@ WAS ES KANN
 • Der Baum: Fenster und Tabs, Tabs unter dem Tab, aus dem sie kamen, Notizen, Trenner und Abschnitte, und die Tabgruppen des Browsers.
 • Schließen und behalten: Geschlossene Fenster werden aufgehoben. Benannte und favorisierte bleiben dauerhaft als gespeicherte Fenster, die anderen eine Zeit lang im Archiv. Ein Klick öffnet sie wieder, als Ganzes oder Tab für Tab.
 • Arbeitsspeicher und Start: Entlade Tabs, die du gerade nicht brauchst, und öffne ein großes gespeichertes Fenster, ohne seine Tabs zu laden. Fenster und Abschnitte mit „Beim Start öffnen“ gehen auf, wenn der Browser startet.
-• Listen: Fenster gehören zu Listen, zum Beispiel „Arbeit“ und „Zuhause“. Jedes Gerät wählt, welche Listen es lädt.
+• Listen: Fenster gehören zu Listen, zum Beispiel „Arbeit“ und „Zuhause“. Jedes Gerät wählt, welche Listen es lädt. „Fenster sortieren ›“ ordnet die Fenster einer Liste oder eines Abschnitts einmal, nach Name, Anzahl der Tabs oder letzter Nutzung. Listen, die neu auf ein Gerät kommen, sind dort erst nicht geladen, bis du sie lädst.
 • Private Fenster stehen im Baum, solange sie offen sind. Gespeichert werden sie nie, außer du übernimmst eines in eine Liste. Eine private Liste hat einen eigenen Schlüssel. (Damit Tab-Bat private Fenster sieht, erlaube ihm, in privaten Fenstern zu laufen.)
-• Suche im Baum, und aus der Adressleiste mit dem Stichwort „tb“. Wenn du es einschaltest, sucht Tab-Bat auch im Text der Seiten, die du lädst. Das ist standardmäßig aus, und der Text bleibt auf deinem Gerät.
+• Suche im Baum, und aus der Adressleiste mit dem Stichwort „tb“. Wenn du es einschaltest, sucht Tab-Bat auch im Text der Seiten, die du lädst. Das ist standardmäßig aus, und der Text bleibt auf deinem Gerät. „Nach Zustand filtern“ neben der Suche zeigt nur offene, nur gespeicherte Einträge oder nur Favoriten.
 • Auch für große Bäume: Hunderte Fenster und Tausende Tabs bleiben flüssig.
 • Favoriten und eine Schnellwahl (Alt+Umschalt+F), Tastenkürzel für fast alles, Rückgängig und Wiederholen.
-• Link hinzufügen zu: Ein Rechtsklick auf einen Link in einer Seite bringt ihn in ein Fenster oder eine Tabgruppe. Ist das Fenster offen, geht der Link dort im Hintergrund auf, sonst wird er für später gespeichert.
+• Link oder Seite hinzufügen: Ein Rechtsklick auf einen Link in einer Seite bringt ihn in ein Fenster oder eine Tabgruppe. Ist das Fenster offen, geht der Link dort im Hintergrund auf, sonst wird er für später gespeichert. Ein Rechtsklick in die Seite selbst fügt auf dieselbe Weise eine Kopie der Seite hinzu, und die Seite bleibt offen.
 • Der Baum in der Seitenleiste von Firefox, „Neuer Tab darunter“ im Menü der Tableiste, und auf Wunsch öffnen gespeicherte Tabs wieder in ihrer Tab-Umgebung.
 • Abgleich ohne Konto: Ein Speicherort, den du wählst, hält deine Listen außerhalb des Browsers und gleicht sie zwischen deinen Geräten ab. Das geht auch zwischen Firefox und Chrome. In Firefox ist das ein WebDAV-Server oder ein Tab-Bat-Server, den du selbst betreibst (ein lokaler Ordner geht nur in Chrome). Standardmäßig wird alles auf deinem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben.
 • Sicherheitsnetz: automatische Backups und auf Wunsch ein Backup in den Download-Ordner. Export und Import, auch von Lesezeichen-Dateien und den Exportdateien der am Ende genannten Erweiterung.
@@ -76,14 +76,13 @@ AMO keeps one set of screenshots for all languages; only their captions are per 
 The German release notes of the version, added after the upload (see [README](README.md)); same source and rules as in [firefox-en.md](firefox-en.md#version-notes).
 
 ```text
-Neu in 1.3:
-• Wird eine Liste privat, kann Tab-Bat ihre lesbaren Kopien auch aus älteren Backups entfernen, auf jedem Gerät: aus den automatischen und aus denen in den Speicherorten, auch wenn einer gerade nicht erreichbar ist.
-• Das Symbol in der Symbolleiste zeigt „!“, wenn beim Abgleich etwas schiefging, mit einem Tooltip, der sagt, was; es kann auch die Anzahl der offenen Tabs zeigen.
-• Verlauf der Schritte: Der Knopf neben Rückgängig und Wiederholen zeigt die Schritte und wie lange sie her sind; ein Klick geht auf einmal zu jedem davon zurück.
-• Der Import zeigt die Fenster eines Backups unter der Liste, aus der sie kommen, jede Liste mit einem Kästchen.
-• Tabs und Fenster auf den Kopf einer Liste legen, mit der Maus oder mit Strg+X, auch bei einer leeren Liste; die Pfeiltasten halten auf den Köpfen.
-• Tab für Tab: Erst das Schließen des letzten offenen Tabs öffnet den nächsten; angeheftete Tabs bleiben.
-• Offene Fenster werden strenger mit gespeicherten verknüpft, sehr große Listen gleichen mit jedem Speicherort ab, dazu Fehlerbehebungen.
+Neu in 1.4:
+• Fenster einmal sortieren: Klicke mit rechts auf den Kopf einer Liste oder eine Abschnittsüberschrift und wähle „Fenster sortieren ›“. Das ordnet ihre Fenster nach Name, Anzahl der Tabs oder letzter Nutzung, und Rückgängig nimmt es zurück.
+• Nach Zustand filtern: Der Knopf neben der Suche zeigt nur offene Einträge, nur gespeicherte oder nur Favoriten, auch zusammen mit einer Suche.
+• „Tab-Bat: Diese Seite hinzufügen zu ›“ im Menü einer Seite fügt eine Kopie der Seite einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht. Die Seite bleibt offen.
+• Ein Fenster auf „Nur einzeln öffnen“ geht jetzt mit seinen angehefteten Tabs auf, Tab für Tab auch mit seinem nächsten Tab. Bisher ging es gar nicht auf.
+• Listen, die neu auf ein Gerät kommen, sind dort „Nicht geladen“. Unter Einstellungen → Listen wählst du, welche du lädst.
+• Dazu Fehlerbehebungen bei privaten Listen, beim Abgleich und bei Backups.
 ```
 
 ## Privacy policy
