@@ -42,6 +42,8 @@ async function setup(initial: ListInfo[] = [{ id: MAIN_LIST, name: 'Main', archi
     rekeyed: () => Promise.resolve([]),
     editRekeyed: () => Promise.resolve(),
     archiveSize: () => Promise.resolve(50),
+    editArrived: () => Promise.resolve(),
+    syncStatus: () => Promise.resolve({}),
   };
   const log = () => undefined;
   const commit: Commit = new Commit({

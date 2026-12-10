@@ -536,6 +536,12 @@ export default defineMessages({
     listActive: 'Active',
     listPassive: 'Read only',
     listUnloaded: 'Not loaded',
+    listsArrived: (count: number) =>
+      count === 1
+        ? 'A list from another device arrived here as “Not loaded”. Its row says “New here”.'
+        : `${count} lists from other devices arrived here as “Not loaded”. Their rows say “New here”.`,
+    listsArrivedHide: 'Hide note',
+    listNewHere: 'New here',
     listRename: 'Rename …',
     listPrivate: 'Private: only devices with its key see this list',
     listPrivateMore: 'Private …',
@@ -1373,6 +1379,12 @@ export default defineMessages({
     listActive: 'Aktiv',
     listPassive: 'Nur lesen',
     listUnloaded: 'Nicht geladen',
+    listsArrived: (count: number) =>
+      count === 1
+        ? 'Eine Liste von einem anderen Gerät ist hier als „Nicht geladen“ angekommen. Die Zeile dieser Liste zeigt „Neu hier“.'
+        : `${count} Listen von anderen Geräten sind hier als „Nicht geladen“ angekommen. Die Zeilen dieser Listen zeigen „Neu hier“.`,
+    listsArrivedHide: 'Hinweis ausblenden',
+    listNewHere: 'Neu hier',
     listRename: 'Umbenennen …',
     listPrivate: 'Privat: nur Geräte mit ihrem Schlüssel sehen diese Liste',
     listPrivateMore: 'Privat …',

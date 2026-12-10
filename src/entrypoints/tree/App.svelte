@@ -32,6 +32,7 @@
   import { handleTreeKey, listHeadAt, ownsPaste, routeKey } from './keyboard';
   import { keepClearOfNotice, TreeClient } from './tree-client.svelte';
   import { ContainerOffer } from './container-offer';
+  import { ArrivedNote } from './arrived-note';
 
   const version = appVersion();
   const client = new TreeClient();
@@ -65,6 +66,12 @@
   $effect(() => {
     if (!client.loaded || client.panel) return;
     void containerOffer.check(client);
+  });
+  // Lists that arrived later, not loaded: said once, quietly, with the way to the settings.
+  const arrivedNote = new ArrivedNote(client);
+  $effect(() => {
+    if (!client.loaded) return;
+    return arrivedNote.watch();
   });
   /** Whether the small menu for collapsing and expanding everything is open. */
   let collapseOpen = $state(false);

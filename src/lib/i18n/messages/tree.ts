@@ -46,6 +46,11 @@ export default defineMessages({
         ? 'A setting from another device is waiting for you. Tab-Bat did not take it over by itself.'
         : `${count} settings from another device are waiting for you. Tab-Bat did not take them over by itself.`,
     settingsWaitingShow: 'Show',
+    listsArrived: (count: number) =>
+      count === 1
+        ? 'A list from another device arrived here as “Not loaded”. It shows nothing in the tree until you load it under Settings → Lists.'
+        : `${count} lists from other devices arrived here as “Not loaded”. They show nothing in the tree until you load them under Settings → Lists.`,
+    listsArrivedShow: 'Show',
     startWindowClosed:
       'Tab-Bat closed the browser’s empty start window. To keep it, switch off “Close the browser’s empty start window” in the settings.',
     startWindowClosedSetting: 'Settings',
@@ -194,6 +199,11 @@ export default defineMessages({
         ? 'Eine Einstellung von einem anderen Gerät wartet auf dich. Tab-Bat hat sie nicht von selbst übernommen.'
         : `${count} Einstellungen von einem anderen Gerät warten auf dich. Tab-Bat hat sie nicht von selbst übernommen.`,
     settingsWaitingShow: 'Anzeigen',
+    listsArrived: (count: number) =>
+      count === 1
+        ? 'Eine Liste von einem anderen Gerät ist hier als „Nicht geladen“ angekommen. Im Baum zeigt sie nichts, bis du sie unter Einstellungen → Listen lädst.'
+        : `${count} Listen von anderen Geräten sind hier als „Nicht geladen“ angekommen. Im Baum zeigen sie nichts, bis du sie unter Einstellungen → Listen lädst.`,
+    listsArrivedShow: 'Anzeigen',
     startWindowClosed:
       'Tab-Bat hat das leere Startfenster des Browsers geschlossen. Soll es bleiben, schalte in den Einstellungen „Das leere Startfenster des Browsers schließen“ aus.',
     startWindowClosedSetting: 'Einstellungen',
