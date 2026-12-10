@@ -26,14 +26,14 @@ export default defineMessages({
       `Closed in the browser but kept in the list, in gray text with a gray icon. ${click} reopens it in its place.`,
     archive: 'Archive',
     archiveText:
-      'Unnamed windows you close in the browser go to the archive at the end of the tree, on a gray ground (unless you switched the archive off). Named windows stay at the top. How many closed windows a list keeps is set per list: Settings → Lists → More …. The archive never deletes a window you named, marked as favorite, set to “Open tabs one by one only”, or that holds a note or a tab with a note or favorite mark. A window you open from the archive shows “From archive” and a dashed frame: when you close it, it goes back to the top of the archive with all its tabs, also the ones you opened. Naming it, marking it as favorite, adding a tab or a note, working through it tab by tab, or moving it makes it a normal window. “Keep in the list” (in its context menu, or a click on the mark) and “Close and keep” keep it whole: closed, it stays in the list with all its tabs, like a named window. Just after you close a window in the browser, a mark with a dashed frame says for a moment what becomes of it.',
+      'Unnamed windows you close in the browser go to the archive at the end of the tree, on a gray background (unless you switched the archive off). Named windows stay at the top. How many closed windows a list keeps is set per list, under Settings → Lists → More …. The archive never deletes a window that you named, marked as favorite or set to “Open tabs one by one only”, or that holds a note or a tab with a note or favorite mark. A window you open from the archive shows “From archive” and a dashed frame. When you close it, it goes back to the top of the archive with all its tabs, also the ones you opened. It becomes a normal window when you name it, mark it as favorite, add a tab or a note, work through it tab by tab, or move it. “Keep in the list” (in its context menu, or a click on the mark) and “Close and keep” keep it whole. Once closed, it stays in the list with all its tabs, like a named window. Just after you close a window in the browser, a mark with a dashed frame says for a moment what becomes of it.',
     cleanup: 'Clean up',
     cleanupText:
-      '“Clean up …” in the ⋯ menu lists saved tabs you have not used for a long time; delete them or keep them. Tab-Bat also suggests it now and then (see Settings). Entries with a note or a favorite mark always stay.',
+      '“Clean up …” in the ⋯ menu lists saved tabs you have not used for a long time, and you delete them or keep them. Tab-Bat also suggests it now and then (see Settings). Entries with a note or a favorite mark always stay.',
     cleanupDuplicatesText:
-      'The second tab of “Clean up …”, “Duplicate tabs”, finds the same address more than once within a list. The part after # never counts, the part after ? if you like; private windows are left out. It keeps one of each (“Keep none” deletes them all): one in a window that stays (saved, named or favorite) first, then open before saved, with a note or favorite before without.',
+      'The second tab of “Clean up …”, “Duplicate tabs”, finds the same address more than once within a list. The part after # never counts, and you can leave out the part after ? as well. Private windows are left out. It keeps one of each (“Keep none” deletes them all). First choice is one in a window that stays (saved, named or favorite), then open comes before saved, and with a note or favorite before without.',
     cleanupShowText:
-      'The “Show in the tree” button next to an entry shows it in the tree, with everything around it; “Back to clean-up” at the bottom brings the list back, with your choice.',
+      'The “Show in the tree” button next to an entry shows it in the tree, with everything around it. “Back to clean-up” at the bottom brings the list back, with your choice.',
 
     controlsHeading: 'Controls',
     clickItem: (click: string): HelpPart[] => [
@@ -50,19 +50,19 @@ export default defineMessages({
       kbd('Ctrl'),
       '+',
       kbd('A'),
-      ' selects the whole window; pressed again, its list, all lists that are not private, then also the private lists, then also the private windows, then everything with the archive (on the head of a list: that list first). What is private comes last, so that a move or Delete right after does not take it along by surprise; moving or copying it out still asks first. Only what is shown counts, not a collapsed list or the closed archive. Dragging, the context menu and keys then apply to all selected entries.',
+      ' selects the whole window. Pressed again, it selects its list, then all lists that are not private, then also the private lists, then also the private windows, then everything with the archive (on the head of a list, that list comes first). What is private comes last, so that a move or Delete right after does not take it along by surprise. Moving or copying it out still asks first. Only what is shown counts, not a collapsed list or the closed archive. Dragging, the context menu and keys then apply to all selected entries.',
     ],
     rightClickItem: [b('Right-click'), ': context menu with all actions.'] as HelpPart[],
     dragItem: [
       b('Drag'),
-      ': reorder tabs and windows. A tab dropped on the middle of a tab becomes its child tab; a window dropped on the middle of a window merges the two. Links from a web page, the address bar or another program can be dragged in too: they become tabs at the mark, open in a window that is open, otherwise saved for later.',
+      ': reorder tabs and windows. A tab dropped on the middle of a tab becomes its child tab, and a window dropped on the middle of a window merges the two. Links from a web page, the address bar or another program can be dragged in too. They become tabs at the mark, open in a window that is open, otherwise saved for later.',
     ] as HelpPart[],
-    closeText: ' closes it in the browser; the entry stays saved.',
+    closeText: ' closes it in the browser, and the entry stays saved.',
     closeOthersText:
-      '“Close the other tabs and keep them” (right-click a tab) closes every other open tab of its window, pinned ones and those in tab groups too; the selected tabs stay open. Each closed tab stays saved where it was: a pinned one is pinned again when you open it, and undo opens them all again.',
+      '“Close the other tabs and keep them” (right-click a tab) closes every other open tab of its window, pinned ones and those in tab groups too. The selected tabs stay open. Each closed tab stays saved where it was. A pinned one is pinned again when you open it, and undo opens them all again.',
     delete: 'Delete',
     deleteText: [
-      ' deletes it from the list; open entries are closed in the browser as well. Child tabs move up; with ',
+      ' deletes it from the list, and open entries are closed in the browser as well. Child tabs move up. With ',
       kbd('Shift'),
       ' they are deleted too.',
     ] as HelpPart[],
@@ -72,38 +72,38 @@ export default defineMessages({
     favoriteText:
       ' (or F) marks a window, tab, tab group or section as a favorite. A favorite window, or one with a favorite tab group, stays in the list when you close it, like a named window. All favorites show in the quick list.',
     privateText:
-      'Private windows show under their own head “Private windows” if the browser allows Tab-Bat in them, with everything a list can do, but never saved. Right-click the head to keep them all in a list or close them all; Ctrl+drag copies one into a list. A private list can open its windows privately (settings, Lists).',
+      'Private windows show under their own head “Private windows” if the browser allows Tab-Bat in them. They have everything a list can do, but they are never saved. Right-click the head to keep them all in a list or close them all, or Ctrl+drag one to copy it into a list. A private list can open its windows privately (Settings → Lists).',
     lock: 'One by one',
     lockText:
-      ' a window set to “Open tabs one by one only” (right-click) never opens as a whole: for windows with very many tabs. Opening it (click, Enter, the quick list, the address bar, its context menu) opens its pinned tabs, which are its start tabs, and, if it works tab by tab, its next tab; without either, nothing opens. Open, it only comes to the front. Its tabs still open one by one or as a selection, and a saved tab group of it opens as a whole group. Before more tabs than set in the settings open at once, Tab-Bat asks.',
+      ' a window set to “Open tabs one by one only” (right-click) never opens as a whole. This is for windows with very many tabs. When you open it (click, Enter, the quick list, the address bar, its context menu), its pinned tabs open, which are its start tabs, and, if it works tab by tab, its next tab. Without either, nothing opens. If it is already open, it only comes to the front. Its tabs still open one by one or as a selection, and a saved tab group in it opens as a whole group. Before more tabs than set in the settings open at once, Tab-Bat asks.',
     openAtStart: 'Open at start',
     openAtStartText:
-      ' a window or section marked “Open at start” (right-click; “Don’t open at start” takes the mark off) opens when the browser starts: a window the browser brings back itself does not open twice, and a marked window, like every window of a marked section, stays in the list when you close it, so that it opens at the next start too. A window set to “Open tabs one by one only” opens at start as opening it does, with its pinned tabs and, tab by tab, its next tab. Without either it stays closed. In the settings (The Tab-Bat window), “Close the browser’s empty start window” closes the window with only a new tab that the browser starts with, as soon as the Tab-Bat window or a marked window is open, within the first seconds (later you may be using its new tab); nothing closes while other windows are open, nor a start page you chose in the browser’s settings. Both only when the browser starts, not when Tab-Bat is switched on again or updated while the browser runs.',
+      ' a window or section marked “Open at start” (right-click, and “Don’t open at start” takes the mark off) opens when the browser starts. A window the browser brings back itself does not open twice. A marked window, like every window of a marked section, stays in the list when you close it, so that it opens at the next start too. A window set to “Open tabs one by one only” opens at start as it does when you open it, with its pinned tabs and, tab by tab, its next tab. Without either it stays closed. In the settings (The Tab-Bat window), “Close the browser’s empty start window” closes the window that the browser starts with if it holds only a new tab. It does so as soon as the Tab-Bat window or a marked window is open, and only within the first seconds, as later you may be using its new tab. Nothing closes while other windows are open, nor a start page you chose in the browser’s settings. Both happen only when the browser starts, not when Tab-Bat is switched on again or updated while the browser runs.',
     quickList: 'Quick list',
     quickListText:
-      ' in the toolbar (or Alt+Shift+F anywhere in the browser) lists the favorites, the open windows and the closed named ones. Enter goes to a window, Shift+Enter or a right-click shows it in the tree. A click does what it does in the tree: in double-click mode it shows the window, a double-click goes to it. Marks show windows set to one by one only and those that work tab by tab; the tooltip of a closed one-by-one window says what a click opens.',
+      ' in the toolbar (or Alt+Shift+F anywhere in the browser) lists the favorites, the open windows and the closed named ones. Enter goes to a window, and Shift+Enter or a right-click shows it in the tree. A click does what it does in the tree: in double-click mode it shows the window, and a double-click goes to it. Marks show windows set to one by one only and those that work tab by tab. The tooltip of a closed one-by-one window says what a click opens.',
     buttonsHint: 'The buttons appear when you hover over an entry.',
     closeAllText:
-      '“Close all windows and keep them” in the ⋯ menu closes all windows in the browser; they stay saved. “Close all windows, keep them and quit”, at the very end of the menu, then quits the browser too.',
+      '“Close all windows and keep them” in the ⋯ menu closes all windows in the browser, and they stay saved. “Close all windows, keep them and quit”, at the very end of the menu, then quits the browser too.',
     moveItem: [
       b('Move without dragging'),
       ': ',
       kbd('Ctrl'),
       '+',
       kbd('X'),
-      ' or Move › With a click in the context menu picks up the selected entries; a click (or ',
+      ' or Move › With a click in the context menu picks up the selected entries. A click (or ',
       kbd('Enter'),
       ' or ',
       kbd('Ctrl'),
       '+',
       kbd('V'),
-      ' on the chosen row) puts them next to a row, on a list’s head at the end of that list (also of an empty one; tabs in a new saved window there), ',
+      ' on the chosen row) puts them next to a row. On a list’s head it puts them at the end of that list, also of an empty one, and tabs go into a new saved window there. ',
       kbd('Esc'),
-      ' cancels. Open tabs moved into a closed window open the window with just these tabs; Settings → New and moved tabs can open all its tabs or close the moved ones instead.',
+      ' cancels. Open tabs moved into a closed window open the window with just these tabs. Under Settings → New and moved tabs, you can choose instead to open all its tabs or to close the moved ones.',
     ] as HelpPart[],
     addLinkItem: [
       b('Add link to'),
-      ': right-click a link in a page, then “Tab-Bat: Add link to ›” and a target: a window or tab group used last, a favorite, a window set to “Open tabs one by one only”, an open window, or “Find a target …” to search them all. A window open here gets the link opened in the background (unless it opens tabs one by one only); any other target gets it as a saved tab at its end. A link from a private window goes into a normal list only after Tab-Bat asks. In Firefox the link opens in the container that most of the target’s tabs are in. A right-click on the page itself shows “Tab-Bat: Add this page to ›”. It adds a copy of the page to the same targets in the same way, and the page stays open where it is. Settings → New and moved tabs can turn each of the two menus off.',
+      ': right-click a link in a page, then choose “Tab-Bat: Add link to ›” and a target. The targets are a window or tab group used last, a favorite, a window set to “Open tabs one by one only”, an open window, or “Find a target …” to search them all. A window open here gets the link opened in the background, unless it opens tabs one by one only. Any other target gets it as a saved tab at its end. A link from a private window goes into a normal list only after Tab-Bat asks. In Firefox the link opens in the container that most of the target’s tabs are in. A right-click on the page itself shows “Tab-Bat: Add this page to ›”. It adds a copy of the page to the same targets in the same way, and the page stays open where it is. Under Settings → New and moved tabs, you can turn each of the two menus off.',
     ] as HelpPart[],
     lastOpenItem: [
       b('Open the tabs open last'),
@@ -117,15 +117,15 @@ export default defineMessages({
     ] as HelpPart[],
     splitItem: [
       b('Side by side'),
-      ' (Chrome only): select two tabs, then “Show side by side” in the context menu shows them in Chrome’s split view. In the tree a frame joins the two; “No longer side by side” ends it.',
+      ' (Chrome only): select two tabs, then choose “Show side by side” in the context menu to show them in Chrome’s split view. In the tree a frame joins the two. “No longer side by side” ends it.',
     ] as HelpPart[],
     soundItem: [
       b('Pinned and sound'),
-      ': a pin marks a tab pinned in the browser (it opens pinned again); “Pin tab” and “Unpin tab” in the context menu switch it. A loudspeaker shows an open tab that plays sound, crossed out when it is muted; a click on it, or “Mute tab” in the context menu, switches.',
+      ': a pin marks a tab pinned in the browser, and it opens pinned again. “Pin tab” and “Unpin tab” in the context menu switch it. A loudspeaker shows an open tab that plays sound, crossed out when it is muted. A click on it, or “Mute tab” in the context menu, switches it.',
     ] as HelpPart[],
     unloadItem: [
       b('Unloaded tabs'),
-      ': a moon marks an open tab that is unloaded. It stays in the browser’s tab strip with its title but takes almost no memory, and its page loads when you go to it. “Unload tab”, “Unload tabs” (of a window, a tab group or a selection) and “Unload the other tabs” in the context menu unload them; the active tab stays loaded, and so do tabs that play sound unless you unload such a tab alone. Pinned tabs unload too. What was typed into a page and not sent may be lost. “Open without loading” opens a saved window with only its active tab loaded (pinned tabs, new tab pages and addresses that are not on the web load as well), or a saved tab or tab group of an open window behind the active one; Settings → Clicking and opening → “When a saved window opens” makes that the default for windows, and the menu then offers “Open and load all tabs”. In Chrome such a tab shows its address in the browser’s tab strip until it loads; in Tab-Bat it keeps its title and icon.',
+      ': a moon marks an open tab that is unloaded. It stays in the browser’s tab strip with its title but takes almost no memory, and its page loads when you go to it. “Unload tab”, “Unload tabs” (of a window, a tab group or a selection) and “Unload the other tabs” in the context menu unload tabs. The active tab stays loaded, and so do tabs that play sound, unless you unload such a tab alone. Pinned tabs unload too. What was typed into a page and not sent may be lost. “Open without loading” opens a saved window with only its active tab loaded. Pinned tabs, new tab pages and addresses that are not on the web load as well. In an open window, it opens a saved tab or tab group behind the active one. Under Settings → Clicking and opening → “When a saved window opens”, you can make that the default for windows, and the menu then shows “Open and load all tabs”. In Chrome such a tab shows its address in the browser’s tab strip until it loads. In Tab-Bat it keeps its title and icon.',
     ] as HelpPart[],
     /** Shown in Firefox only. */
     containerItem: [
@@ -153,42 +153,43 @@ export default defineMessages({
             kbd('Shift'),
             '+',
             kbd('S'),
-            ' (or “In the side panel” at the bottom of the quick list) shows Tab-Bat in the browser’s side panel, anywhere in the browser, starting at the current window; the same keys close it again. ',
+            ' (or “In the side panel” at the bottom of the quick list) shows Tab-Bat in the browser’s side panel, anywhere in the browser, starting at the current window. The same keys close it again. ',
             b('Docking'),
             ' (Settings → The Tab-Bat window → Docking) keeps the Tab-Bat window at the left edge of its screen, and browser windows next to it if you like.',
           ],
     placeholderItem:
-      'Addresses that can run code or come from elsewhere (data:, blob:, javascript:, view-source:, pages of other extensions), and most of the browser’s own pages, do not open directly: a placeholder page says why and offers “Open anyway”. Not in a private window: there such a tab stays saved and does not open.',
+      'Addresses that can run code or come from elsewhere (data:, blob:, javascript:, view-source:, pages of other extensions), and most of the browser’s own pages, do not open directly. Instead a placeholder page says why and offers “Open anyway”. In a private window there is no placeholder page: such a tab stays saved and does not open.',
     newsText:
-      'After an update that brings something new, a line at the top of the tree says once what is new on this device; “More” lists it with links to the help, × hides it. Small fixes show nothing. “Show what is new” lists the news of every version at any time, as does Settings → What is new.',
+      'After an update that brings something new, a line at the top of the tree says once what is new on this device. “More” lists it with links to the help, and × hides the line. Small fixes show nothing. “Show what is new” lists the news of every version at any time, as does Settings → What is new.',
     showActive: 'Show active tab',
     showActiveText:
-      ' next to the search shows the active tab of the last used window and expands whatever hides it. With “Follow the active tab” in the ⋯ menu, or Shift+click (Shift+Enter) on the button, the tree keeps up with every tab switch; the button is then highlighted, and the same again switches it off.',
+      ' next to the search shows the active tab of the last used window and expands whatever hides it. With “Follow the active tab” in the ⋯ menu, or Shift+click (Shift+Enter) on the button, the tree keeps up with every tab switch. The button is then highlighted, and the same again switches it off.',
     omniboxItem: [
       b('From the address bar'),
       ': type ',
       kbd('tb'),
-      ' and a space, then what you are looking for. The browser suggests matching tabs and windows; picking one brings it to the front or opens it, Enter without picking shows the matches here. Private windows and private lists are never suggested.',
+      ' and a space, then what you are looking for. The browser suggests matching tabs and windows. Picking one brings it to the front or opens it, and Enter without picking shows the matches here. Private windows and private lists are never suggested.',
     ] as HelpPart[],
     searchModes: 'Search',
     searchModesText:
-      'While searching, the button next to the arrows switches between showing only the matches and showing them highlighted in the whole tree. Enter and Shift+Enter go from match to match; clearing the search keeps the chosen entry in view.',
+      'While you search, the button next to the arrows switches between showing only the matches and showing them highlighted in the whole tree. Enter and Shift+Enter go from match to match. When you clear the search, the chosen entry stays in view.',
     stateFilter: 'Filter by state',
     stateFilterText:
-      ' next to the search shows only open entries, only saved ones or only favorites. A window in that state shows with everything in it, folded as it is. Of other windows only the tabs in that state show, with the tabs and groups they are in. Favorite tab groups and sections show whole. The archive, read-only lists and other devices’ trees do not show while a filter is on. A search typed as well finds only what the filter leaves and always shows only its matches. Esc in the search, or its ✕, clears the search and the filter together. After a reload all entries show again.',
+      ' next to the search shows only open entries, only saved ones or only favorites. A window in that state shows with everything in it, folded as it is. Of other windows only the tabs in that state show, with the tabs and groups they are in. Favorite tab groups and sections show whole. The archive, read-only lists and other devices’ trees do not show while a filter is on. If you also type a search, it finds only what the filter leaves and always shows only its matches. Esc in the search, or its ✕, clears the search and the filter together. After a reload all entries show again.',
     openWindows: 'Previous / next open window',
     openWindowsText:
       ' jump to the open windows one after another and show each one’s active tab, even if it is far down below saved tabs.',
     collapseAll: 'Collapse or expand all',
-    collapseAllText: ' folds or unfolds all windows or all sections at once; Undo takes it back.',
+    collapseAllText:
+      ' folds or unfolds all windows or all sections at once, and Undo takes it back.',
 
     groupsHeading: 'Tab groups',
     groupsSync:
-      'The browser’s tab groups appear in the tree as colored entries in the window, and Tab-Bat keeps them in sync both ways: renaming, color, collapsing and dragging tabs in or out also apply in the browser.',
+      'The browser’s tab groups appear in the tree as colored entries in the window. Tab-Bat keeps them in sync both ways: when you rename a group, change its color, collapse it or drag tabs in or out, that applies in the browser too.',
     groupsNew: [
-      'New group: select tabs, then “Group tabs” in the context menu. Ungrouping leaves the tabs in place; with ',
+      'To make a new group, select tabs, then choose “Group tabs” in the context menu. Ungrouping leaves the tabs in place. If you hold ',
       kbd('Shift'),
-      ' while deleting, they go too.',
+      ' while deleting, the tabs are deleted too.',
     ] as HelpPart[],
     groupsClosed:
       'Closed groups stay saved and come back with their name and color when their tabs are reopened.',
@@ -205,7 +206,7 @@ export default defineMessages({
       kbd('Ctrl'),
       '+',
       kbd('Enter'),
-      ' saves. Only Tab-Bat sees notes; a window with notes keeps them when you close it, its other open tabs go to the archive (name the window to keep it whole).',
+      ' saves. Only Tab-Bat sees notes. A window with notes keeps them when you close it, and its other open tabs go to the archive. To keep the window whole, name it.',
     ],
     separatorsItem: [
       b('Separators'),
@@ -217,7 +218,7 @@ export default defineMessages({
     ] as HelpPart[],
     sectionsItem: [
       b('Sections'),
-      ': a separator between windows starts a section that groups the windows up to the next separator. You can name it, give it a color and collapse it; its context menu opens or closes all its windows, or sorts them once (“Sort windows ›”). New windows appear above the first section. Deleting only removes the section; the windows stay.',
+      ': a separator between windows starts a section that groups the windows up to the next separator. You can name it, give it a color and collapse it. Its context menu opens or closes all its windows, or sorts them once (“Sort windows ›”). New windows appear above the first section. Deleting a section only removes the section, and the windows stay.',
     ] as HelpPart[],
     sectionsMove: [
       'Dragging a section heading (or ',
@@ -240,14 +241,14 @@ export default defineMessages({
       kbd('Ctrl'),
       '+',
       kbd('V'),
-      ', below the current entry, or with a list’s head focused (the arrow keys stop there) at the end of that list. Plain lists of addresses can be pasted too; tabs without a window get a new one. Favicons, pinning and colors are not copied.',
+      '. It goes below the current entry or, with a list’s head focused (the arrow keys stop there), at the end of that list. Plain lists of addresses can be pasted too, and tabs without a window get a new one. Favicons, pinning and colors are not copied.',
     ] as HelpPart[],
     copyStructure:
-      '“Copy with structure” in the context menu copies the entries as one line of text that only Tab-Bat reads: pasted into Tab-Bat (here or on another device), they come back with windows, child tabs, notes, groups, colors and pinning. It is not encrypted: whoever has the text sees the addresses.',
+      '“Copy with structure” in the context menu copies the entries as one line of text that only Tab-Bat reads. When you paste it into Tab-Bat (here or on another device), the entries come back with windows, child tabs, notes, groups, colors and pinning. The text is not encrypted. Whoever has it sees the addresses.',
 
     tabByTabHeading: 'Tab by tab',
     tabByTabText:
-      'For windows full of tabs to work through: “Tab by tab ›” in the context menu of a window opens a random saved tab, or switches on that closing its last open tab (in the browser or in Tab-Bat) opens the next saved one, or a random one; a tab opened beside it, by the page or by you, just closes. Pinned tabs stay where they are: with only pinned tabs left, the window stays open and the next tab opens in it. Pinned tabs are the window’s start tabs, never its next or a random tab. In order, after the last saved tab it goes on from the top, with the short note “Back to the top of the window”; when no saved tab is left, Tab-Bat says so. When the active tab closes while more than one other tab stays open, the first one comes to the front (with “the next one”) or a random one (with “a random one”), never a pinned one. A mark at the window shows that it is on; choosing the same entry again switches it off. When you close the last open tab, the browser closes the window with it, and Tab-Bat opens it again with the next tab a moment later: until then, the window’s row and its head at the top of the list show “Opening the next tab …”, and the next tab’s row shows “Opens in a moment”; following the active tab brings that tab into view. “Close and delete, without opening the next” finishes a tab without opening another.',
+      'Tab by tab is for windows full of tabs to work through. “Tab by tab ›” in the context menu of a window opens a random saved tab. It can also switch on that the next saved tab, or a random one, opens when you close the window’s last open tab (in the browser or in Tab-Bat). A tab opened beside it, by the page or by you, just closes. Pinned tabs stay where they are. When only pinned tabs are left, the window stays open and the next tab opens in it. Pinned tabs are the window’s start tabs, never its next or a random tab. In order, after the last saved tab it goes on from the top, with the short note “Back to the top of the window”. When no saved tab is left, Tab-Bat says so. When the active tab closes, the first one comes to the front (with “the next one”) or a random one (with “a random one”). This happens only while more than one other tab stays open, and a pinned tab never comes to the front. A mark at the window shows that it is on, and choosing the same entry again switches it off. When you close the last open tab, the browser closes the window with it, and a moment later Tab-Bat opens it again with the next tab. Until then, the window’s row and its head at the top of the list show “Opening the next tab …”, and the next tab’s row shows “Opens in a moment”. If you follow the active tab, that tab comes into view. “Close and delete, without opening the next” finishes a tab without opening another.',
 
     listsHeading: 'Lists and devices',
     listsText:
@@ -274,22 +275,22 @@ export default defineMessages({
       kbd('Ctrl'),
       '+',
       kbd('Y'),
-      ' redoes it. The button beside them opens the history: the steps to undo above the line “Now”, those to redo below it, each with how long ago; a click goes back (or forward) to that step, taking every step up to it at once. The last 30 steps each way are kept until the browser closes.',
+      ' redoes it. The button beside them opens the history. The steps to undo are above the line “Now” and those to redo below it, each with how long ago it was. A click goes back (or forward) to that step and takes every step up to it at once. The last 30 steps each way are kept until the browser closes.',
     ] as HelpPart[],
     backupsText:
-      'Automatic backups in this browser (⋯ → Automatic backups) protect against a mistake, also against an update that goes wrong: one is made before every update of Tab-Bat (“before the update to …”). A backup into the download folder also survives a new browser, a storage location also the loss of the device: each one keeps a backup of every device a day, the last 14. ⋯ → Backup from a storage location lists them for every storage location (folder, WebDAV and Tab-Bat server) and device; “Add” brings the windows of one back, each into its list, and asks for the key of the storage location if this device does not have it. Settings → Data and devices → Where your backups are shows what you are protected against.',
+      'Automatic backups in this browser (⋯ → Automatic backups) protect against a mistake, also against an update that goes wrong. One is made before every update of Tab-Bat (“before the update to …”). A backup into the download folder also survives a new browser. A backup in a storage location also survives the loss of the device: each storage location keeps a backup of every device a day, the last 14. ⋯ → Backup from a storage location lists them for every storage location (folder, WebDAV and Tab-Bat server) and device. “Add” brings the windows of one back, each into its list, and asks for the key of the storage location if this device does not have it. Settings → Data and devices → Where your backups are shows what you are protected against.',
     bookmarksText:
-      '“Export as bookmarks” in the ⋯ menu writes a bookmark file that browsers, OneTab and Session Buddy can import: windows, groups and sections as folders, tabs as bookmarks. “Import …” reads such files too: a folder with bookmarks becomes a saved window. Private lists are not exported, nor tabs whose address would run code.',
+      '“Export as bookmarks” in the ⋯ menu writes a bookmark file that browsers, OneTab and Session Buddy can import. Windows, groups and sections become folders, and tabs become bookmarks. “Import …” reads such files too, and a folder with bookmarks becomes a saved window. Private lists are not exported, nor tabs whose address would run code.',
 
     importText:
-      '“Import …” in the ⋯ menu reads Tab-Bat exports and backups (from Tab-Bat 0.48.12 on), and Tabs Outliner exports (made there with “Export to file”): its groups become sections, and notes, separators and nesting come along. A Tab-Bat backup lists its windows under the list they come from, each list with a checkbox that chooses or leaves all its windows; an encrypted private list shows as “Private list”, with its name and windows once its key opened it. It also reads the daily backup a storage location keeps for each device, as a file (in its folder “backups”, one folder per device; easier: ⋯ → Backup from a storage location): pick the file, and Tab-Bat opens it with the key of the storage location, or asks for the key if this device does not have it. A backup too large for one file lies in several beside it (the same name with .part1-…, .part2-… and so on): pick them together. OneTab’s list (“Import / Export URLs” there, or a group copied there) comes along too: paste its text into the tree, or save it as a text file and import that; so does OneTab’s export as a web page (HTML). Each group becomes a saved window, named like the group, with the titles of its tabs. So does Session Buddy’s export as JSON: its collections become sections, their windows saved windows; tabs from private windows stay out. Afterwards “Link open windows to saved ones” in the ⋯ menu links windows that are open to the saved entries that match them, by the same rule as at the browser’s start: at least half of the pages of the larger window in common (a saved window also counts by the tabs that were open when it closed alone; here one is enough, at the start it takes two), and clearly better than the next match. When in doubt a window is not linked and stays as it is; a notice says how many were linked and how many had no clear match.',
+      '“Import …” in the ⋯ menu reads Tab-Bat exports and backups (from Tab-Bat 0.48.12 on), and Tabs Outliner exports (made there with “Export to file”). The groups of Tabs Outliner become sections, and notes, separators and nesting come along. A Tab-Bat backup lists its windows under the list they come from. Each list has a checkbox that chooses or leaves all its windows. An encrypted private list shows as “Private list”, with its name and windows once its key has opened it. “Import …” also reads the daily backup a storage location keeps for each device, as a file. The file is in the storage location’s folder “backups”, one folder per device, but ⋯ → Backup from a storage location is easier. Pick the file, and Tab-Bat opens it with the key of the storage location, or asks for the key if this device does not have it. A backup too large for one file lies in several beside it (the same name with .part1-…, .part2-… and so on). Pick them together. OneTab’s list (“Import / Export URLs” there, or a group copied there) comes along too: paste its text into the tree, or save it as a text file and import that. OneTab’s export as a web page (HTML) works as well. Each group becomes a saved window, named like the group, with the titles of its tabs. Session Buddy’s export as JSON works too. Its collections become sections and their windows saved windows, and tabs from private windows stay out. Afterwards “Link open windows to saved ones” in the ⋯ menu links windows that are open to the saved entries that match them. It uses the same rule as at the browser’s start: at least half of the pages of the larger window are in common, and the match is clearly better than the next one. (A saved window also counts by the tabs that were open when it closed alone. Here one is enough, at the start it takes two.) When in doubt, a window is not linked and stays as it is. A notice says how many were linked and how many had no clear match.',
     storedText: [
       b('Stored in this browser'),
-      ' (on this device): your lists, the settings, the automatic backups, the access to your storage locations with their key and, only while “Also search the text of pages” is on, the text of pages. Removing Tab-Bat deletes all of it. A storage location gets your lists, one backup of each device a day and, if you choose, your settings, encrypted by default; files you save (exports, settings files, the backup into the download folder) stay where you save them. Private windows are kept in memory only and reach none of these, unless you keep one in a list or let a private list open its windows privately. Nothing goes to the developer.',
+      ' (on this device): your lists, the settings, the automatic backups, the access to your storage locations with their key and, only while “Also search the text of pages” is on, the text of pages. Removing Tab-Bat deletes all of it. A storage location gets your lists, one backup of each device a day and, if you choose, your settings, encrypted by default. Files you save (exports, settings files, the backup into the download folder) stay where you save them. Private windows are kept in memory only and reach none of these, unless you keep one in a list or let a private list open its windows privately. Nothing goes to the developer.',
     ] as HelpPart[],
     permissionsText: [
       b('Permissions'),
-      ' held always, as Tab-Bat cannot work without them: tabs, tab groups, keeping its data in the browser (also beyond the usual limit) and alarms (a sync round every few minutes); in Chrome also display information (window positions), favicons, the side panel, the menus on links and pages (“Add link to”, “Add this page to”) and, for the menu on links, reading the label of the link you used it on in that one tab; in Firefox menus (on links, on pages and on the tab strip). Everything else is asked for only in the click that needs it, also when you take over settings that need it from a settings file, a setup code or another device: access to the address of a WebDAV or Tab-Bat server when you connect it (in Firefox together with the consent to share “browsing activity”), access to all pages and to reading them when you switch on “Also search the text of pages”, downloads for the backup into the download folder, and in Firefox cookies for “Open saved tabs in their Firefox container” (Tab-Bat reads no cookies). Switching a feature off, or removing its storage location, gives its permission back.',
+      ' held always, as Tab-Bat cannot work without them: tabs, tab groups, keeping its data in the browser (also beyond the usual limit) and alarms (a sync round every few minutes). In Chrome they also include display information (window positions), favicons, the side panel, the menus on links and pages (“Add link to”, “Add this page to”) and, for the menu on links, reading the label of the link you used it on, in that one tab. In Firefox they also include menus (on links, on pages and on the tab strip). Everything else is asked for only in the click that needs it, also when you take over settings that need it from a settings file, a setup code or another device. That is access to the address of a WebDAV or Tab-Bat server when you connect it (in Firefox together with the consent to share “browsing activity”), access to all pages and to reading them when you switch on “Also search the text of pages”, downloads for the backup into the download folder, and in Firefox cookies for “Open saved tabs in their Firefox container” (Tab-Bat reads no cookies). When you switch a feature off, or remove its storage location, Tab-Bat gives its permission back.',
     ] as HelpPart[],
     privacyText:
       'The privacy policy says it in full, with what a storage location still sees and why Tab-Bat holds each permission:',
@@ -306,7 +307,7 @@ export default defineMessages({
       kbd('Ctrl'),
       '+',
       kbd('F'),
-      ' goes to the field at its top, which searches the help: only the parts with a match stay, ',
+      ' goes to the field at its top, which searches the help. Only the parts with a match stay, ',
       kbd('Enter'),
       ' goes to the next match (',
       kbd('Shift'),
@@ -326,28 +327,28 @@ export default defineMessages({
       ' goes to the search. It finds tabs by title, address, note and window name, also in read-only lists.',
     ] as HelpPart[],
     searchWordsText:
-      '“Search in your own words” (Settings → Search, on at first): filler words like “the tab where I read …” drop out, small typos count in words of five letters or more, not every word has to match, and the best matches come first, exact ones before those with a typo. Switched off, every word has to match as you typed it.',
+      '“Search in your own words” (Settings → Search, on at first): filler words like “the tab where I read …” drop out, and small typos count in words of five letters or more. Not every word has to match, and the best matches come first, exact ones before those with a typo. When it is switched off, every word has to match as you typed it.',
     searchPageTextText:
-      '“Also search the text of pages” (Settings → Search, off at first): Tab-Bat reads web pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. Only pages opened since then are found; pages are never fetched. It needs access to all pages and the permission to read them, which the browser asks for when you switch it on; switched off, the text is deleted and the access given back. Never in private windows, and never for tabs of private lists.',
+      '“Also search the text of pages” (Settings → Search, off at first): Tab-Bat reads web pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. It never does this in private windows, and never for tabs of private lists. Only pages opened since then are found, and pages are never fetched. It needs access to all pages and the permission to read them, which the browser asks for when you switch it on. When you switch it off, the text is deleted and the access given back.',
 
     quickListHeading: 'Quick list',
     quickListIconText:
-      'With “Show the quick list at the toolbar icon” (Settings → The Tab-Bat window, on at first), the icon and the shortcut open it as a small window at the toolbar, where you can also name the current window, mark it as a favorite or choose its list; at its bottom, “Show in Tab-Bat” shows the window in the Tab-Bat window or in the side panel (Firefox: sidebar). Switched off, the icon opens Tab-Bat, and the shortcut shows the quick list inside it.',
+      'With “Show the quick list at the toolbar icon” (Settings → The Tab-Bat window, on at first), the icon and the shortcut open it as a small window at the toolbar. There you can also name the current window, mark it as a favorite or choose its list. At its bottom, “Show in Tab-Bat” shows the window in the Tab-Bat window or in the side panel (Firefox: sidebar). When it is switched off, the icon opens Tab-Bat, and the shortcut shows the quick list inside it.',
 
     privateHeading: 'Private windows',
     privateKeepText:
-      'With “Offer to keep a private window when it closes” (Settings → Private windows), a notice offers to keep its addresses as a saved window; otherwise a closed private window is gone. Nothing from a private window is saved, synced, backed up or searched by page text unless you take it into a list.',
+      'With “Offer to keep a private window when it closes” (Settings → Private windows), a notice offers to keep its addresses as a saved window. Otherwise a closed private window is gone. Nothing from a private window is saved, synced, backed up or searched by page text unless you take it into a list.',
 
     bugsHeading: 'Reporting bugs',
     bugsText:
       'If Tab-Bat behaves oddly, “Save diagnostic log …” in the ⋯ menu helps. The file contains the latest events with identifiers, but no page titles or addresses.',
     bugsReport:
-      'Found a bug, or missing something? Tell us on GitHub, with the diagnostic log if it helps:',
+      'Found a bug, or missing something? Report it on GitHub, with the diagnostic log if it helps:',
     bugsLink: 'Tab-Bat’s issues on GitHub',
 
     labsHeading: 'Labs',
     labsText:
-      'Settings → Advanced → Labs has experiments: new ways of doing something, switched on or off on this device only. Each says what it changes; one that starts switched on says so. An experiment may change or go away in a later version; one that proves itself becomes a normal part of Tab-Bat. If something behaves oddly while one is on, switch it off and say so in a bug report.',
+      'Settings → Advanced → Labs has experiments: new ways of doing something, switched on or off on this device only. Each says what it changes, and one that starts switched on says so. An experiment may change or go away in a later version, and one that proves itself becomes a normal part of Tab-Bat. If something behaves oddly while one is on, switch it off and say so in a bug report.',
 
     shortcutsHeading: 'Keyboard shortcuts',
     settings: 'Settings …',
@@ -367,19 +368,19 @@ export default defineMessages({
       `Im Browser geschlossen, aber in der Liste behalten, mit grauer Schrift und grauem Symbol. ${click} öffnet es wieder an seinem Platz.`,
     archive: 'Archiv',
     archiveText:
-      'Fenster ohne Namen, die du im Browser schließt, landen im Archiv am Ende des Baums, auf grauem Grund (außer du hast das Archiv abgeschaltet). Benannte Fenster bleiben oben. Wie viele geschlossene Fenster eine Liste behält, stellst du je Liste ein: Einstellungen → Listen → Mehr …. Das Archiv löscht nie ein Fenster, das du benannt, als Favorit markiert oder auf „Nur einzeln öffnen“ gestellt hast oder das eine Notiz oder einen Tab mit Notiz oder Favoritenmarke enthält. Ein Fenster, das du aus dem Archiv öffnest, zeigt „Aus dem Archiv“ und einen gestrichelten Rahmen: Schließt du es, geht es mit allen Tabs zurück oben ins Archiv, auch mit denen, die du geöffnet hast. Benennen, als Favorit markieren, einen Tab oder eine Notiz hinzufügen, Tab für Tab durchgehen oder verschieben macht es zu einem normalen Fenster. „In der Liste behalten“ (im Kontextmenü oder Klick auf die Markierung) und „Schließen und behalten“ behalten es ganz: Geschlossen bleibt es mit allen Tabs in der Liste, wie ein benanntes Fenster. Gleich nachdem du ein Fenster im Browser geschlossen hast, sagt eine Markierung mit gestricheltem Rahmen einen Moment lang, was aus ihm wird.',
+      'Schließt du ein Fenster ohne Namen im Browser, kommt es ins Archiv am Ende des Baums, auf grauem Grund (außer du hast das Archiv abgeschaltet). Benannte Fenster bleiben oben. Wie viele geschlossene Fenster eine Liste behält, stellst du je Liste ein, unter Einstellungen → Listen → Mehr …. Das Archiv löscht nie ein Fenster, das du benannt, als Favorit markiert oder auf „Nur einzeln öffnen“ gestellt hast oder das eine Notiz oder einen Tab mit Notiz oder Favoritenmarke enthält. Ein Fenster, das du aus dem Archiv öffnest, zeigt „Aus dem Archiv“ und einen gestrichelten Rahmen. Schließt du es, geht es mit allen Tabs zurück oben ins Archiv, auch mit denen, die du geöffnet hast. Zu einem normalen Fenster wird es, wenn du es benennst, als Favorit markierst, einen Tab oder eine Notiz hinzufügst, es Tab für Tab durchgehst oder verschiebst. „In der Liste behalten“ (im Kontextmenü oder per Klick auf die Markierung) und „Schließen und behalten“ behalten es ganz. Geschlossen bleibt es dann mit allen Tabs in der Liste, wie ein benanntes Fenster. Gleich nachdem du ein Fenster im Browser geschlossen hast, sagt eine Markierung mit gestricheltem Rahmen einen Moment lang, was aus ihm wird.',
     cleanup: 'Aufräumen',
     cleanupText:
-      '„Aufräumen …“ im Menü ⋯ listet gespeicherte Tabs, die du lange nicht benutzt hast; du löschst oder behältst sie. Tab-Bat schlägt das auch ab und zu vor (siehe Einstellungen). Einträge mit Notiz oder Favoritenmarke bleiben immer.',
+      '„Aufräumen …“ im Menü ⋯ listet gespeicherte Tabs, die du lange nicht benutzt hast, und du löschst oder behältst sie. Tab-Bat schlägt das Aufräumen auch ab und zu vor (siehe Einstellungen). Einträge mit Notiz oder Favoritenmarke bleiben immer.',
     cleanupDuplicatesText:
-      'Der zweite Reiter von „Aufräumen …“, „Doppelte Tabs“, findet dieselbe Adresse mehrfach in einer Liste. Was nach # kommt, zählt nie, was nach ? kommt, wahlweise; private Fenster bleiben außen vor. Es bleibt je eine („Keinen behalten“ löscht alle): zuerst eine in einem Fenster, das bleibt (gespeichert, benannt oder Favorit), dann offen vor gespeichert, mit Notiz oder Favorit vor ohne.',
+      'Der zweite Reiter von „Aufräumen …“, „Doppelte Tabs“, findet dieselbe Adresse mehrfach in einer Liste. Was nach # kommt, zählt nie, und was nach ? kommt, kannst du auch außer Acht lassen. Private Fenster bleiben außen vor. Von jeder Adresse bleibt ein Tab („Keinen behalten“ löscht alle). Vorrang hat zuerst ein Tab in einem Fenster, das bleibt (gespeichert, benannt oder Favorit), dann offen vor gespeichert und mit Notiz oder Favorit vor ohne.',
     cleanupShowText:
-      'Der Knopf „Im Baum zeigen“ neben einem Eintrag zeigt ihn im Baum, mit allem, was ihn umgibt; „Zurück zum Aufräumen“ unten bringt die Liste wieder, mit deiner Auswahl.',
+      'Der Knopf „Im Baum zeigen“ neben einem Eintrag zeigt ihn im Baum, mit allem, was ihn umgibt. „Zurück zum Aufräumen“ unten bringt die Liste wieder, mit deiner Auswahl.',
 
     controlsHeading: 'Bedienung',
     clickItem: (click: string): HelpPart[] => [
       b(click),
-      ' auf einen Eintrag: öffnen oder nach vorn holen. Bei einem Fenster, von dem nur einige Tabs offen sind, je nach Einstellung auch die übrigen Tabs öffnen.',
+      ' auf einen Eintrag öffnet ihn oder holt ihn nach vorn. Bei einem Fenster, von dem nur einige Tabs offen sind, öffnet er je nach Einstellung auch die übrigen Tabs.',
     ],
     selectItem: (double: boolean): HelpPart[] => [
       b('Auswählen'),
@@ -387,23 +388,23 @@ export default defineMessages({
       kbd('Strg'),
       '+Klick weitere, ',
       kbd('Umschalt'),
-      '+Klick einen Bereich. Oder einen Rahmen auf freier Fläche aufziehen. ',
+      '+Klick einen Bereich. Oder du ziehst einen Rahmen auf freier Fläche auf. ',
       kbd('Strg'),
       '+',
       kbd('A'),
-      ' wählt das ganze Fenster aus; noch einmal gedrückt seine Liste, alle Listen, die nicht privat sind, dann auch die privaten Listen, dann auch die privaten Fenster, dann alles mit dem Archiv (auf dem Kopf einer Liste: zuerst diese Liste). Was privat ist, kommt zuletzt, damit ein Verschieben oder Entf gleich danach es nicht unversehens mitnimmt; vor dem Verschieben oder Kopieren aus einer privaten Liste hinaus fragt Tab-Bat weiterhin. Es zählt nur, was zu sehen ist, keine zugeklappte Liste und nicht das geschlossene Archiv. Ziehen, Kontextmenü und Tasten wirken dann auf alle ausgewählten.',
+      ' wählt das ganze Fenster aus. Drückst du es noch einmal, wählt es seine Liste aus, dann alle Listen, die nicht privat sind, dann auch die privaten Listen, dann auch die privaten Fenster, dann alles mit dem Archiv (auf dem Kopf einer Liste zuerst diese Liste). Was privat ist, kommt zuletzt, damit ein Verschieben oder Entf gleich danach es nicht unversehens mitnimmt. Verschiebst oder kopierst du es aus einer privaten Liste hinaus, fragt Tab-Bat weiterhin vorher. Es zählt nur, was zu sehen ist, keine zugeklappte Liste und nicht das geschlossene Archiv. Ziehen, Kontextmenü und Tasten wirken dann auf alle ausgewählten Einträge.',
     ],
     rightClickItem: [b('Rechtsklick'), ': Kontextmenü mit allen Aktionen.'],
     dragItem: [
       b('Ziehen'),
-      ': Tabs und Fenster umsortieren. Ein Tab auf die Mitte eines Tabs wird zum Unter-Tab, ein Fenster auf die Mitte eines Fensters führt beide zusammen. Auch Links aus einer Webseite, der Adressleiste oder einem anderen Programm lassen sich hineinziehen: Sie werden an der Marke zu Tabs, offen in einem offenen Fenster, sonst gespeichert für später.',
+      ': Tabs und Fenster umsortieren. Ziehst du einen Tab auf die Mitte eines Tabs, wird er zum Unter-Tab. Ziehst du ein Fenster auf die Mitte eines Fensters, führt Tab-Bat beide zusammen. Auch Links aus einer Webseite, der Adressleiste oder einem anderen Programm kannst du hineinziehen. Sie werden an der Marke zu Tabs, offen in einem offenen Fenster, sonst gespeichert für später.',
     ],
     closeText: ' schließt im Browser, der Eintrag bleibt gespeichert.',
     closeOthersText:
-      '„Andere Tabs schließen und behalten“ (Rechtsklick auf einen Tab) schließt alle anderen offenen Tabs seines Fensters, auch angeheftete und die in Tabgruppen; die ausgewählten Tabs bleiben offen. Die geschlossenen Tabs bleiben an ihrem Platz gespeichert: Ein angehefteter ist wieder angeheftet, wenn du ihn öffnest, und Rückgängig öffnet sie alle wieder.',
+      '„Andere Tabs schließen und behalten“ (Rechtsklick auf einen Tab) schließt alle anderen offenen Tabs seines Fensters, auch angeheftete und die in Tabgruppen. Die ausgewählten Tabs bleiben offen. Die geschlossenen Tabs bleiben an ihrem Platz gespeichert. Ein angehefteter ist wieder angeheftet, wenn du ihn öffnest, und Rückgängig öffnet sie alle wieder.',
     delete: 'Löschen',
     deleteText: [
-      ' löscht aus der Liste, offene Einträge werden dabei auch im Browser geschlossen. Unter-Tabs rücken hoch, mit ',
+      ' löscht aus der Liste, offene Einträge werden dabei auch im Browser geschlossen. Unter-Tabs rücken hoch. Mit ',
       kbd('Umschalt'),
       ' werden sie mitgelöscht.',
     ],
@@ -411,40 +412,40 @@ export default defineMessages({
     renameText: ' benennt ein Fenster. Benannte Fenster bleiben beim Schließen in der Liste.',
     favorite: 'Favorit',
     favoriteText:
-      ' (oder F) markiert ein Fenster, einen Tab, eine Tabgruppe oder einen Abschnitt als Favorit. Ein Fenster als Favorit, oder eines mit einer Tabgruppe als Favorit, bleibt beim Schließen in der Liste wie ein benanntes Fenster. Alle Favoriten erscheinen in der Schnellwahl.',
+      ' (oder F) markiert ein Fenster, einen Tab, eine Tabgruppe oder einen Abschnitt als Favorit. Ein Fenster als Favorit oder eines mit einer Tabgruppe als Favorit bleibt beim Schließen in der Liste, wie ein benanntes Fenster. Alle Favoriten erscheinen in der Schnellwahl.',
     privateText:
-      'Private Fenster stehen unter einem eigenen Kopf „Private Fenster“, wenn der Browser Tab-Bat dort erlaubt, mit allem, was eine Liste kann, aber nie gespeichert. Ein Rechtsklick auf den Kopf übernimmt alle in eine Liste oder schließt alle; Strg+Ziehen kopiert eines in eine Liste. Eine private Liste kann ihre Fenster privat öffnen (Einstellungen, Listen).',
+      'Private Fenster stehen unter einem eigenen Kopf „Private Fenster“, wenn der Browser Tab-Bat dort erlaubt. Sie können alles, was eine Liste kann, werden aber nie gespeichert. Mit einem Rechtsklick auf den Kopf übernimmst du alle in eine Liste oder schließt alle, mit Strg+Ziehen kopierst du eines in eine Liste. Eine private Liste kann ihre Fenster privat öffnen (Einstellungen → Listen).',
     lock: 'Einzeln öffnen',
     lockText:
-      ' ein Fenster mit „Nur einzeln öffnen“ (Rechtsklick) öffnet sich nie als Ganzes: für Fenster mit sehr vielen Tabs. Öffnest du es (Klick, Enter, Schnellwahl, Adressleiste, sein Kontextmenü), gehen seine angehefteten Tabs auf, seine Start-Tabs, und Tab für Tab dazu sein nächster Tab; ohne beides geht nichts auf. Ist es offen, kommt es nur nach vorn. Seine Tabs öffnen sich weiter einzeln oder als Auswahl, eine gespeicherte Tabgruppe darin als ganze Gruppe. Bevor mehr Tabs auf einmal aufgehen als in den Einstellungen festgelegt, fragt Tab-Bat nach.',
+      ' ein Fenster mit „Nur einzeln öffnen“ (Rechtsklick) öffnet sich nie als Ganzes. Das ist für Fenster mit sehr vielen Tabs gedacht. Öffnest du es (Klick, Enter, Schnellwahl, Adressleiste, sein Kontextmenü), gehen seine angehefteten Tabs auf, also seine Start-Tabs, und Tab für Tab dazu sein nächster Tab. Ohne beides geht nichts auf. Ist es schon offen, kommt es nur nach vorn. Seine Tabs öffnen sich weiter einzeln oder als Auswahl, eine gespeicherte Tabgruppe darin als ganze Gruppe. Bevor mehr Tabs auf einmal aufgehen als in den Einstellungen festgelegt, fragt Tab-Bat nach.',
     openAtStart: 'Beim Start öffnen',
     openAtStartText:
-      ' ein Fenster oder Abschnitt mit „Beim Start öffnen“ (Rechtsklick; „Nicht mehr beim Start öffnen“ nimmt die Markierung weg) öffnet sich beim Start des Browsers: Ein Fenster, das der Browser selbst wiederherstellt, öffnet sich nicht doppelt, und ein markiertes Fenster bleibt wie jedes Fenster eines markierten Abschnitts in der Liste, wenn du es schließt, damit es sich auch beim nächsten Start öffnet. Ein Fenster mit „Nur einzeln öffnen“ öffnet sich beim Start so, wie es sich beim Öffnen öffnet, mit seinen angehefteten Tabs und Tab für Tab mit seinem nächsten Tab. Ohne beides bleibt es zu. In den Einstellungen (Das Tab-Bat-Fenster) schließt „Das leere Startfenster des Browsers schließen“ das Fenster mit nur einem neuen Tab, mit dem der Browser startet, sobald das Tab-Bat-Fenster oder ein markiertes Fenster offen ist, in den ersten Sekunden (danach nutzt du seinen neuen Tab vielleicht schon); solange andere Fenster offen sind, schließt sich nichts, auch keine Startseite, die du in den Einstellungen des Browsers gewählt hast. Beides nur beim Start des Browsers, nicht wenn Tab-Bat bei laufendem Browser wieder eingeschaltet oder aktualisiert wird.',
+      ' ein Fenster oder Abschnitt mit „Beim Start öffnen“ (Rechtsklick, „Nicht mehr beim Start öffnen“ nimmt die Markierung weg) öffnet sich beim Start des Browsers. Ein Fenster, das der Browser selbst wiederherstellt, öffnet sich nicht doppelt. Ein markiertes Fenster bleibt, wie jedes Fenster eines markierten Abschnitts, in der Liste, wenn du es schließt, damit es sich auch beim nächsten Start öffnet. Ein Fenster mit „Nur einzeln öffnen“ öffnet sich beim Start so, wie wenn du es öffnest, mit seinen angehefteten Tabs und Tab für Tab mit seinem nächsten Tab. Ohne beides bleibt es zu. In den Einstellungen (Das Tab-Bat-Fenster) schließt „Das leere Startfenster des Browsers schließen“ das Fenster, mit dem der Browser startet, wenn darin nur ein neuer Tab ist. Das geschieht, sobald das Tab-Bat-Fenster oder ein markiertes Fenster offen ist, und nur in den ersten Sekunden, denn danach nutzt du seinen neuen Tab vielleicht schon. Solange andere Fenster offen sind, schließt sich nichts, auch keine Startseite, die du in den Einstellungen des Browsers gewählt hast. Beides gilt nur beim Start des Browsers, nicht wenn Tab-Bat bei laufendem Browser wieder eingeschaltet oder aktualisiert wird.',
     quickList: 'Schnellwahl',
     quickListText:
-      ' in der Werkzeugleiste (oder Alt+Umschalt+F überall im Browser) listet die Favoriten, die offenen und die geschlossenen benannten Fenster. Enter wechselt zum Fenster, Umschalt+Enter oder ein Rechtsklick zeigt es im Baum. Ein Klick wirkt wie im Baum: Im Doppelklick-Modus zeigt er das Fenster, ein Doppelklick wechselt hin. Zeichen zeigen Fenster mit „Nur einzeln öffnen“ und solche, die Tab für Tab laufen; der Tooltip eines geschlossenen Einzeln-Fensters sagt, was ein Klick öffnet.',
+      ' in der Werkzeugleiste (oder Alt+Umschalt+F überall im Browser) listet die Favoriten, die offenen und die geschlossenen benannten Fenster. Enter wechselt zum Fenster, Umschalt+Enter oder ein Rechtsklick zeigt es im Baum. Ein Klick wirkt wie im Baum: Im Doppelklick-Modus zeigt er das Fenster, ein Doppelklick wechselt hin. Zeichen zeigen Fenster mit „Nur einzeln öffnen“ und solche, die Tab für Tab laufen. Der Tooltip eines geschlossenen Einzeln-Fensters sagt, was ein Klick öffnet.',
     buttonsHint: 'Die Knöpfe erscheinen, wenn die Maus über einem Eintrag steht.',
     closeAllText:
-      '„Alle Fenster schließen und behalten“ im Menü ⋯ schließt alle Fenster im Browser; sie bleiben gespeichert. „Alle Fenster schließen, behalten und beenden“ ganz am Ende des Menüs beendet danach auch den Browser.',
+      '„Alle Fenster schließen und behalten“ im Menü ⋯ schließt alle Fenster im Browser, und sie bleiben gespeichert. „Alle Fenster schließen, behalten und beenden“ ganz am Ende des Menüs beendet danach auch den Browser.',
     moveItem: [
       b('Verschieben ohne Ziehen'),
       ': ',
       kbd('Strg'),
       '+',
       kbd('X'),
-      ' oder Verschieben › Per Klick im Kontextmenü nimmt die ausgewählten Einträge auf; ein Klick (oder ',
+      ' oder Verschieben › Per Klick im Kontextmenü nimmt die ausgewählten Einträge auf. Ein Klick (oder ',
       kbd('Enter'),
       ' oder ',
       kbd('Strg'),
       '+',
       kbd('V'),
-      ' auf der gewählten Zeile) setzt sie neben eine Zeile, auf dem Kopf einer Liste ans Ende dieser Liste (auch einer leeren; Tabs in ein neues gespeichertes Fenster dort), ',
+      ' auf der gewählten Zeile) setzt sie neben eine Zeile. Auf dem Kopf einer Liste kommen sie ans Ende dieser Liste, auch einer leeren, und Tabs dort in ein neues gespeichertes Fenster. ',
       kbd('Esc'),
-      ' bricht ab. Offene Tabs, die in ein geschlossenes Fenster kommen, öffnen das Fenster nur mit diesen Tabs; unter Einstellungen → Neue und verschobene Tabs lassen sich stattdessen alle seine Tabs öffnen oder die verschobenen schließen.',
+      ' bricht ab. Offene Tabs, die in ein geschlossenes Fenster kommen, öffnen das Fenster nur mit diesen Tabs. Unter Einstellungen → Neue und verschobene Tabs kannst du stattdessen alle seine Tabs öffnen oder die verschobenen schließen lassen.',
     ],
     addLinkItem: [
       b('Link hinzufügen zu'),
-      ': Rechtsklick auf einen Link in einer Seite, dann „Tab-Bat: Link hinzufügen zu ›“ und ein Ziel: ein zuletzt benutztes Fenster oder eine Tabgruppe, ein Favorit, ein Fenster mit „Nur einzeln öffnen“, ein offenes Fenster oder „Ziel suchen …“, um alle zu durchsuchen. Ein hier offenes Fenster bekommt den Link im Hintergrund geöffnet (außer es öffnet Tabs nur einzeln); jedes andere Ziel bekommt ihn als gespeicherten Tab an seinem Ende. Ein Link aus einem privaten Fenster kommt erst nach einer Nachfrage von Tab-Bat in eine normale Liste. In Firefox öffnet sich der Link in der Tab-Umgebung, in der die meisten Tabs des Ziels sind. Ein Rechtsklick in die Seite selbst zeigt „Tab-Bat: Diese Seite hinzufügen zu ›“. Damit kommt eine Kopie der Seite auf dieselbe Weise zu denselben Zielen, und die Seite bleibt offen, wo sie ist. Unter Einstellungen → Neue und verschobene Tabs lässt sich jedes der beiden Menüs ausschalten.',
+      ': Rechtsklick auf einen Link in einer Seite, dann „Tab-Bat: Link hinzufügen zu ›“ und ein Ziel wählen. Zur Wahl stehen ein zuletzt benutztes Fenster oder eine Tabgruppe, ein Favorit, ein Fenster mit „Nur einzeln öffnen“, ein offenes Fenster oder „Ziel suchen …“, um alle zu durchsuchen. In einem hier offenen Fenster öffnet sich der Link im Hintergrund, außer das Fenster öffnet Tabs nur einzeln. Jedes andere Ziel bekommt ihn als gespeicherten Tab an seinem Ende. Ein Link aus einem privaten Fenster kommt erst nach einer Nachfrage von Tab-Bat in eine normale Liste. In Firefox öffnet sich der Link in der Tab-Umgebung, in der die meisten Tabs des Ziels sind. Ein Rechtsklick in die Seite selbst zeigt „Tab-Bat: Diese Seite hinzufügen zu ›“. Damit kommt eine Kopie der Seite auf dieselbe Weise zu denselben Zielen, und die Seite bleibt offen, wo sie ist. Unter Einstellungen → Neue und verschobene Tabs kannst du jedes der beiden Menüs ausschalten.',
     ] as HelpPart[],
     lastOpenItem: [
       b('Zuletzt offene Tabs öffnen'),
@@ -458,15 +459,15 @@ export default defineMessages({
     ],
     splitItem: [
       b('Nebeneinander'),
-      ' (nur Chrome): Zwei Tabs auswählen, dann „Nebeneinander zeigen“ im Kontextmenü zeigt sie in der geteilten Ansicht von Chrome. Im Baum verbindet ein Rahmen die beiden; „Nicht mehr nebeneinander“ beendet es.',
+      ' (nur Chrome): Wähle zwei Tabs aus, dann zeigt „Nebeneinander zeigen“ im Kontextmenü sie in der geteilten Ansicht von Chrome. Im Baum verbindet ein Rahmen die beiden. „Nicht mehr nebeneinander“ beendet es.',
     ],
     soundItem: [
       b('Angeheftet und Ton'),
-      ': Eine Nadel zeigt einen Tab, der im Browser angeheftet ist (er öffnet sich auch wieder angeheftet); „Tab anheften“ und „Tab lösen“ im Kontextmenü schalten um. Ein Lautsprecher zeigt einen offenen Tab, der Ton abspielt, durchgestrichen, wenn er stummgeschaltet ist; ein Klick darauf oder „Tab stummschalten“ im Kontextmenü schaltet um.',
+      ': Eine Nadel zeigt einen Tab, der im Browser angeheftet ist, und er öffnet sich auch wieder angeheftet. „Tab anheften“ und „Tab lösen“ im Kontextmenü schalten um. Ein Lautsprecher zeigt einen offenen Tab, der Ton abspielt, durchgestrichen, wenn er stummgeschaltet ist. Ein Klick darauf oder „Tab stummschalten“ im Kontextmenü schaltet um.',
     ],
     unloadItem: [
       b('Entladene Tabs'),
-      ': Ein Mond zeigt einen offenen Tab, der entladen ist. Er bleibt mit seinem Titel in der Tableiste des Browsers, braucht aber kaum Arbeitsspeicher, und seine Seite lädt, wenn du zu ihm gehst. „Tab entladen“, „Tabs entladen“ (eines Fensters, einer Tabgruppe oder einer Auswahl) und „Andere Tabs entladen“ im Kontextmenü entladen sie; der aktive Tab bleibt geladen, ebenso Tabs, die Ton abspielen, außer du entlädst so einen Tab allein. Angeheftete Tabs werden auch entladen. Was in eine Seite getippt und nicht abgeschickt wurde, kann verloren gehen. „Öffnen ohne zu laden“ öffnet ein gespeichertes Fenster, in dem nur der aktive Tab lädt (angeheftete Tabs, neue Tabs und Adressen, die nicht im Web liegen, laden auch), oder einen gespeicherten Tab oder eine gespeicherte Tabgruppe eines offenen Fensters hinter dem aktiven; Einstellungen → Klicken und Öffnen → „Wenn sich ein gespeichertes Fenster öffnet“ macht das zum Standard für Fenster, und das Menü bietet dann „Öffnen und alle Tabs laden“. In Chrome zeigt so ein Tab in der Tableiste des Browsers seine Adresse, bis er lädt; in Tab-Bat behält er Titel und Symbol.',
+      ': Ein Mond zeigt einen offenen Tab, der entladen ist. Er bleibt mit seinem Titel in der Tableiste des Browsers, braucht aber kaum Arbeitsspeicher, und seine Seite lädt, wenn du zu ihm gehst. „Tab entladen“, „Tabs entladen“ (eines Fensters, einer Tabgruppe oder einer Auswahl) und „Andere Tabs entladen“ im Kontextmenü entladen Tabs. Der aktive Tab bleibt geladen, und Tabs, die Ton abspielen, bleiben es auch, außer du entlädst so einen Tab allein. Angeheftete Tabs werden auch entladen. Was in eine Seite getippt und nicht abgeschickt wurde, kann verloren gehen. „Öffnen ohne zu laden“ öffnet ein gespeichertes Fenster, in dem nur der aktive Tab lädt. Angeheftete Tabs, neue Tabs und Adressen, die nicht im Web liegen, laden auch. In einem offenen Fenster öffnet es einen gespeicherten Tab oder eine gespeicherte Tabgruppe hinter dem aktiven Tab. Unter Einstellungen → Klicken und Öffnen → „Wenn sich ein gespeichertes Fenster öffnet“ kannst du das zum Standard für Fenster machen, und das Menü zeigt dann „Öffnen und alle Tabs laden“. In Chrome zeigt so ein Tab in der Tableiste des Browsers seine Adresse, bis er lädt. In Tab-Bat behält er Titel und Symbol.',
     ],
     containerItem: [
       b('Tab-Umgebungen'),
@@ -492,43 +493,43 @@ export default defineMessages({
             kbd('Umschalt'),
             '+',
             kbd('S'),
-            ' (oder „In der Seitenleiste“ ganz unten in der Schnellwahl) zeigt Tab-Bat in der Seitenleiste des Browsers, überall im Browser, beim aktuellen Fenster; dieselben Tasten schließen sie wieder. ',
+            ' (oder „In der Seitenleiste“ ganz unten in der Schnellwahl) zeigt Tab-Bat in der Seitenleiste des Browsers, überall im Browser, beim aktuellen Fenster. Dieselben Tasten schließen sie wieder. ',
             b('Andocken'),
             ' (Einstellungen → Das Tab-Bat-Fenster → Andocken) hält das Tab-Bat-Fenster am linken Rand seines Bildschirms, auf Wunsch die Browserfenster daneben.',
           ],
     placeholderItem:
-      'Adressen, die Code ausführen können oder von anderswo stammen (data:, blob:, javascript:, view-source:, Seiten anderer Erweiterungen), und die meisten eigenen Seiten des Browsers öffnen sich nicht direkt: Eine Platzhalterseite sagt, warum, und bietet „Trotzdem öffnen“ an. Nicht in einem privaten Fenster: Dort bleibt ein solcher Tab gespeichert und öffnet sich nicht.',
+      'Adressen, die Code ausführen können oder von anderswo stammen (data:, blob:, javascript:, view-source:, Seiten anderer Erweiterungen), und die meisten eigenen Seiten des Browsers öffnen sich nicht direkt. Stattdessen sagt eine Platzhalterseite, warum, und bietet „Trotzdem öffnen“ an. In einem privaten Fenster gibt es keine Platzhalterseite: Dort bleibt ein solcher Tab gespeichert und öffnet sich nicht.',
     newsText:
-      'Nach einem Update, das Neues bringt, sagt eine Zeile oben im Baum einmal auf diesem Gerät, was neu ist; „Mehr“ listet es mit Links in die Hilfe, × blendet sie aus. Kleine Korrekturen zeigen nichts. „Zeigen, was neu ist“ listet die Neuigkeiten aller Versionen jederzeit, ebenso Einstellungen → Neuigkeiten.',
+      'Nach einem Update, das Neues bringt, sagt eine Zeile oben im Baum einmal auf diesem Gerät, was neu ist. „Mehr“ listet es mit Links in die Hilfe, × blendet die Zeile aus. Kleine Korrekturen zeigen nichts. „Zeigen, was neu ist“ listet jederzeit die Neuigkeiten aller Versionen, genau wie Einstellungen → Neuigkeiten.',
     showActive: 'Aktiven Tab zeigen',
     showActiveText:
-      ' neben der Suche zeigt den aktiven Tab des zuletzt benutzten Fensters und klappt dafür auf, was ihn verdeckt. Mit „Dem aktiven Tab folgen“ im Menü ⋯ oder Umschalt+Klick (Umschalt+Enter) auf den Knopf läuft der Baum bei jedem Tab-Wechsel mit; der Knopf ist dann hervorgehoben, und dasselbe noch einmal schaltet es aus.',
+      ' neben der Suche zeigt den aktiven Tab des zuletzt benutzten Fensters und klappt dafür auf, was ihn verdeckt. Mit „Dem aktiven Tab folgen“ im Menü ⋯ oder Umschalt+Klick (Umschalt+Enter) auf den Knopf läuft der Baum bei jedem Tab-Wechsel mit. Der Knopf ist dann hervorgehoben, und dasselbe noch einmal schaltet es aus.',
     omniboxItem: [
       b('Aus der Adressleiste'),
-      ': ',
+      ': Tippe ',
       kbd('tb'),
-      ' und ein Leerzeichen tippen, dann das Gesuchte. Der Browser schlägt passende Tabs und Fenster vor; die Auswahl holt sie nach vorn oder öffnet sie, Enter ohne Auswahl zeigt die Treffer hier. Private Fenster und private Listen werden nie vorgeschlagen.',
+      ' und ein Leerzeichen, dann das Gesuchte. Der Browser schlägt passende Tabs und Fenster vor. Wählst du einen Vorschlag, kommt er nach vorn oder öffnet sich, und Enter ohne Auswahl zeigt die Treffer hier. Private Fenster und private Listen werden nie vorgeschlagen.',
     ],
     searchModes: 'Suche',
     searchModesText:
-      'Während einer Suche schaltet der Knopf neben den Pfeilen um: nur die Treffer zeigen oder sie hervorgehoben im ganzen Baum. Enter und Umschalt+Enter gehen von Treffer zu Treffer; nach dem Leeren der Suche bleibt der gewählte Eintrag im Bild.',
+      'Während du suchst, schaltet der Knopf neben den Pfeilen zwischen zwei Ansichten um: nur die Treffer oder die Treffer hervorgehoben im ganzen Baum. Enter und Umschalt+Enter gehen von Treffer zu Treffer. Leerst du die Suche, bleibt der gewählte Eintrag im Bild.',
     stateFilter: 'Nach Zustand filtern',
     stateFilterText:
-      ' neben der Suche zeigt nur offene Einträge, nur gespeicherte oder nur Favoriten. Ein Fenster in diesem Zustand erscheint mit allem, was darin ist, so zugeklappt, wie es ist. Von anderen Fenstern erscheinen nur die Tabs in diesem Zustand, mit den Tabs und Gruppen, in denen sie stecken. Tabgruppen und Abschnitte, die Favoriten sind, erscheinen ganz. Das Archiv, lesende Listen und die Bäume anderer Geräte bleiben ausgeblendet, solange ein Filter an ist. Eine Suche dazu findet nur, was der Filter übrig lässt, und zeigt immer nur die Treffer. Esc in der Suche oder ihr ✕ leert Suche und Filter zusammen. Nach dem Neuladen sind wieder alle Einträge zu sehen.',
+      ' neben der Suche zeigt nur offene Einträge, nur gespeicherte oder nur Favoriten. Ein Fenster in diesem Zustand erscheint mit allem, was darin ist, so zugeklappt, wie es ist. Von anderen Fenstern erscheinen nur die Tabs in diesem Zustand, mit den Tabs und Gruppen, in denen sie stecken. Tabgruppen und Abschnitte, die Favoriten sind, erscheinen ganz. Das Archiv, lesende Listen und die Bäume anderer Geräte bleiben ausgeblendet, solange ein Filter an ist. Suchst du zusätzlich, findet die Suche nur, was der Filter übrig lässt, und zeigt immer nur die Treffer. Esc in der Suche oder ihr ✕ leert Suche und Filter zusammen. Lädst du neu, sind wieder alle Einträge zu sehen.',
     openWindows: 'Voriges / nächstes offenes Fenster',
     openWindowsText:
       ' springen der Reihe nach zu den offenen Fenstern und zeigen jeweils deren aktiven Tab, auch wenn er weit unten unter gespeicherten Tabs liegt.',
     collapseAll: 'Alles auf- oder zuklappen',
     collapseAllText:
-      ' klappt alle Fenster oder alle Abschnitte auf einmal zu oder auf; Rückgängig nimmt es zurück.',
+      ' klappt alle Fenster oder alle Abschnitte auf einmal zu oder auf, und Rückgängig nimmt es zurück.',
 
     groupsHeading: 'Tabgruppen',
     groupsSync:
-      'Die Tabgruppen des Browsers erscheinen im Baum als farbige Einträge im Fenster, und Tab-Bat hält sie in beide Richtungen gleich: Umbenennen, Farbe, Zuklappen und Tabs hinein- oder herausziehen wirken auch im Browser.',
+      'Die Tabgruppen des Browsers erscheinen im Baum als farbige Einträge im Fenster. Tab-Bat hält sie in beide Richtungen gleich: Benennst du eine Gruppe um, änderst ihre Farbe, klappst sie zu oder ziehst Tabs hinein oder heraus, gilt das auch im Browser.',
     groupsNew: [
-      'Neue Gruppe: Tabs auswählen, Kontextmenü „Als Gruppe zusammenfassen“. Auflösen lässt die Tabs stehen, mit ',
+      'Für eine neue Gruppe wählst du Tabs aus, dann „Als Gruppe zusammenfassen“ im Kontextmenü. Auflösen lässt die Tabs stehen. Hältst du beim Löschen ',
       kbd('Umschalt'),
-      ' beim Löschen gehen sie mit.',
+      ' gedrückt, werden die Tabs mitgelöscht.',
     ],
     groupsClosed:
       'Geschlossene Gruppen bleiben gespeichert und kommen mit Name und Farbe zurück, wenn ihre Tabs wieder geöffnet werden.',
@@ -536,16 +537,16 @@ export default defineMessages({
     notesHeading: 'Notizen, Trenner und Abschnitte',
     notesItem: (click: string): HelpPart[] => [
       b('Notizen'),
-      ' halten fest, warum etwas offen ist („Preis vergleichen“). Einfügen mit ',
+      ' halten fest, warum etwas offen ist („Preis vergleichen“). Du fügst eine mit ',
       kbd('N'),
-      ' oder über das Kontextmenü, direkt unter dem aktuellen Eintrag. ',
+      ' oder über das Kontextmenü ein, direkt unter dem aktuellen Eintrag. ',
       `${click} oder `,
       kbd('F2'),
       ' bearbeitet sie, ',
       kbd('Strg'),
       '+',
       kbd('Enter'),
-      ' speichert. Notizen sieht nur Tab-Bat; ein Fenster mit Notizen behält sie beim Schließen, seine übrigen offenen Tabs kommen ins Archiv (benenne das Fenster, um es ganz zu behalten).',
+      ' speichert. Notizen sieht nur Tab-Bat. Ein Fenster mit Notizen behält sie beim Schließen, und seine übrigen offenen Tabs kommen ins Archiv. Um das Fenster ganz zu behalten, benenne es.',
     ],
     separatorsItem: [
       b('Trenner'),
@@ -557,18 +558,18 @@ export default defineMessages({
     ],
     sectionsItem: [
       b('Abschnitte'),
-      ': Ein Trenner zwischen Fenstern beginnt einen Abschnitt, der die Fenster bis zum nächsten Trenner zusammenfasst. Er lässt sich benennen, einfärben und zuklappen; im Kontextmenü öffnet oder schließt er alle seine Fenster oder sortiert sie einmal („Fenster sortieren ›“). Neue Fenster erscheinen oberhalb des ersten Abschnitts. Löschen löst nur den Abschnitt auf, die Fenster bleiben.',
+      ': Ein Trenner zwischen Fenstern beginnt einen Abschnitt, der die Fenster bis zum nächsten Trenner zusammenfasst. Du kannst ihn benennen, einfärben und zuklappen. Sein Kontextmenü öffnet oder schließt alle seine Fenster oder sortiert sie einmal („Fenster sortieren ›“). Neue Fenster erscheinen oberhalb des ersten Abschnitts. Löschst du einen Abschnitt, löst sich nur der Abschnitt auf, und die Fenster bleiben.',
     ],
     sectionsMove: [
-      'Zieht man die Überschrift eines Abschnitts (oder ',
+      'Ziehst du die Überschrift eines Abschnitts (oder drückst ',
       kbd('Alt'),
-      '+Pfeile), wandert der ganze Abschnitt mit seinen Fenstern. Mit gedrückter ',
+      '+Pfeile), wandert der ganze Abschnitt mit seinen Fenstern. Hältst du beim Ziehen ',
       kbd('Umschalt'),
-      '-Taste beim Ziehen (oder ',
+      ' gedrückt (oder drückst ',
       kbd('Alt'),
       '+',
       kbd('Umschalt'),
-      '+Pfeile) wandert nur die Überschrift, auch in ein Fenster hinein. Das Kontextmenü verschiebt sie in das Fenster darunter und zurück.',
+      '+Pfeile), wandert nur die Überschrift, auch in ein Fenster hinein. Das Kontextmenü verschiebt sie in das Fenster darunter und zurück.',
     ],
 
     copyHeading: 'Kopieren und Einfügen',
@@ -576,18 +577,18 @@ export default defineMessages({
       kbd('Strg'),
       '+',
       kbd('C'),
-      ' kopiert die ausgewählten Einträge als Markdown: Abschnitte als Überschriften, Fenster als Unterüberschriften, Tabs als Links, Notizen als Text. Das lässt sich in Notizen-Programme übernehmen und mit ',
+      ' kopiert die ausgewählten Einträge als Markdown: Abschnitte als Überschriften, Fenster als Unterüberschriften, Tabs als Links, Notizen als Text. Das kannst du in Notizen-Programme übernehmen und mit ',
       kbd('Strg'),
       '+',
       kbd('V'),
-      ' wieder einfügen, unter dem aktuellen Eintrag, oder mit dem Fokus auf dem Kopf einer Liste (die Pfeiltasten halten dort) ans Ende dieser Liste. Auch einfache Listen von Adressen lassen sich einfügen; Tabs ohne Fenster bekommen ein neues. Favicons, Anheften und Farben kommen nicht mit.',
+      ' wieder einfügen. Es kommt unter den aktuellen Eintrag oder, mit dem Fokus auf dem Kopf einer Liste (die Pfeiltasten halten dort), ans Ende dieser Liste. Auch einfache Listen von Adressen kannst du einfügen, und Tabs ohne Fenster bekommen ein neues. Favicons, Anheften und Farben kommen nicht mit.',
     ],
     copyStructure:
-      '„Mit Struktur kopieren“ im Kontextmenü kopiert die Einträge als eine Zeile Text, die nur Tab-Bat liest: In Tab-Bat eingefügt (hier oder auf einem anderen Gerät), kommen sie mit Fenstern, Unter-Tabs, Notizen, Gruppen, Farben und Anheften zurück. Der Text ist nicht verschlüsselt: Wer ihn hat, sieht die Adressen.',
+      '„Mit Struktur kopieren“ im Kontextmenü kopiert die Einträge als eine Zeile Text, die nur Tab-Bat liest. Fügst du sie in Tab-Bat ein (hier oder auf einem anderen Gerät), kommen die Einträge mit Fenstern, Unter-Tabs, Notizen, Gruppen, Farben und Anheften zurück. Der Text ist nicht verschlüsselt. Wer ihn hat, sieht die Adressen.',
 
     tabByTabHeading: 'Tab für Tab',
     tabByTabText:
-      'Für Fenster voller Tabs, die du abarbeiten willst: „Tab für Tab ›“ im Kontextmenü eines Fensters öffnet einen zufälligen gespeicherten Tab, oder es schaltet ein, dass nach dem Schließen seines letzten offenen Tabs (im Browser oder in Tab-Bat) der nächste gespeicherte aufgeht oder ein zufälliger; ein daneben geöffneter Tab, von der Seite oder von dir, schließt nur. Angeheftete Tabs bleiben, wo sie sind: Sind nur noch angeheftete Tabs offen, bleibt das Fenster offen und der nächste Tab geht darin auf. Angeheftete Tabs sind die Start-Tabs des Fensters, nie sein nächster oder ein zufälliger Tab. Der Reihe nach geht es nach dem letzten gespeicherten Tab oben weiter, mit dem kurzen Hinweis „Wieder oben im Fenster“; ist kein gespeicherter Tab mehr übrig, sagt Tab-Bat das. Schließt der aktive Tab, während mehr als ein anderer Tab offen bleibt, kommt der erste nach vorn (bei „den nächsten“) oder ein zufälliger (bei „einen zufälligen“), nie ein angehefteter. Ein Zeichen am Fenster zeigt, dass es an ist; derselbe Eintrag noch einmal schaltet es aus. Schließt du den letzten offenen Tab, schließt der Browser das Fenster mit, und Tab-Bat öffnet es einen Moment später mit dem nächsten Tab wieder: bis dahin zeigen die Zeile des Fensters und sein Kopf oben in der Liste „Nächster Tab geht auf …“, und die Zeile des nächsten Tabs zeigt „Geht gleich auf“; folgt die Liste dem aktiven Tab, holt sie diesen Tab ins Bild. „Schließen und löschen, ohne nächsten zu öffnen“ erledigt einen Tab, ohne einen weiteren zu öffnen.',
+      'Tab für Tab ist für Fenster voller Tabs, die du abarbeiten willst. „Tab für Tab ›“ im Kontextmenü eines Fensters öffnet einen zufälligen gespeicherten Tab. Oder es schaltet ein, dass der nächste gespeicherte Tab oder ein zufälliger aufgeht, wenn du den letzten offenen Tab des Fensters schließt (im Browser oder in Tab-Bat). Ein daneben geöffneter Tab, von der Seite oder von dir, schließt nur. Angeheftete Tabs bleiben, wo sie sind. Sind nur noch angeheftete Tabs offen, bleibt das Fenster offen, und der nächste Tab geht darin auf. Angeheftete Tabs sind die Start-Tabs des Fensters, nie sein nächster oder ein zufälliger Tab. Der Reihe nach geht es nach dem letzten gespeicherten Tab oben weiter, mit dem kurzen Hinweis „Wieder oben im Fenster“. Ist kein gespeicherter Tab mehr übrig, sagt Tab-Bat das. Schließt der aktive Tab, kommt der erste nach vorn (bei „den nächsten“) oder ein zufälliger (bei „einen zufälligen“). Das gilt nur, solange mehr als ein anderer Tab offen bleibt, und ein angehefteter kommt nie nach vorn. Ein Zeichen am Fenster zeigt, dass es an ist, und derselbe Eintrag noch einmal schaltet es aus. Schließt du den letzten offenen Tab, schließt der Browser das Fenster mit, und Tab-Bat öffnet es einen Moment später mit dem nächsten Tab wieder. Bis dahin zeigen die Zeile des Fensters und sein Kopf oben in der Liste „Nächster Tab geht auf …“, und die Zeile des nächsten Tabs zeigt „Geht gleich auf“. Folgt die Liste dem aktiven Tab, holt sie diesen Tab ins Bild. „Schließen und löschen, ohne nächsten zu öffnen“ erledigt einen Tab, ohne einen weiteren zu öffnen.',
 
     listsHeading: 'Listen und Geräte',
     listsText:
@@ -614,22 +615,22 @@ export default defineMessages({
       kbd('Strg'),
       '+',
       kbd('Y'),
-      ' stellt sie wieder her. Der Knopf daneben öffnet den Verlauf: die Schritte zum Rückgängigmachen über der Linie „Jetzt“, die zum Wiederholen darunter, jeweils mit der Zeit, die seitdem vergangen ist; ein Klick geht zu diesem Schritt zurück (oder vor) und nimmt dabei alle Schritte bis dorthin auf einmal. Die letzten 30 Schritte in jede Richtung bleiben, bis der Browser schließt.',
+      ' stellt sie wieder her. Der Knopf daneben öffnet den Verlauf. Über der Linie „Jetzt“ stehen die Schritte zum Rückgängigmachen, darunter die zum Wiederholen, jeweils mit der Zeit, die seitdem vergangen ist. Ein Klick geht zu diesem Schritt zurück (oder vor) und nimmt dabei alle Schritte bis dorthin auf einmal. Die letzten 30 Schritte in jede Richtung bleiben, bis der Browser schließt.',
     ],
     backupsText:
-      'Automatische Backups in diesem Browser (⋯ → Automatische Backups) schützen gegen Versehen, auch gegen ein Update, das schiefgeht: Vor jedem Update von Tab-Bat entsteht eins („vor dem Update auf …“). Ein Backup in den Download-Ordner übersteht auch einen neuen Browser, ein Speicherort auch den Verlust des Geräts: Jeder hält von jedem Gerät ein Backup am Tag, die letzten 14. ⋯ → Backup aus einem Speicherort zeigt sie für jeden Speicherort (Ordner, WebDAV und Tab-Bat-Server) und jedes Gerät; „Hinzufügen“ holt die Fenster eines davon zurück, jedes in seine Liste, und fragt nach dem Schlüssel des Speicherorts, wenn er auf diesem Gerät nicht liegt. Einstellungen → Daten und Geräte → Wo deine Backups liegen zeigt, wogegen du geschützt bist.',
+      'Automatische Backups in diesem Browser (⋯ → Automatische Backups) schützen gegen Versehen, auch gegen ein Update, das schiefgeht. Vor jedem Update von Tab-Bat entsteht eins („vor dem Update auf …“). Ein Backup in den Download-Ordner übersteht auch einen neuen Browser. Ein Backup im Speicherort übersteht auch den Verlust des Geräts: Jeder Speicherort bewahrt von jedem Gerät ein Backup am Tag auf, die letzten 14. ⋯ → Backup aus einem Speicherort zeigt sie für jeden Speicherort (Ordner, WebDAV und Tab-Bat-Server) und jedes Gerät. „Hinzufügen“ holt die Fenster eines davon zurück, jedes in seine Liste, und fragt nach dem Schlüssel des Speicherorts, wenn er auf diesem Gerät nicht liegt. Einstellungen → Daten und Geräte → Wo deine Backups liegen zeigt, wogegen du geschützt bist.',
     bookmarksText:
-      '„Als Lesezeichen exportieren“ im Menü ⋯ schreibt eine Lesezeichen-Datei, die Browser, OneTab und Session Buddy importieren können: Fenster, Gruppen und Abschnitte als Ordner, Tabs als Lesezeichen. „Importieren …“ liest solche Dateien auch: Ein Ordner mit Lesezeichen wird ein gespeichertes Fenster. Private Listen werden nicht exportiert, ebenso wenig Tabs, deren Adresse Code ausführen würde.',
+      '„Als Lesezeichen exportieren“ im Menü ⋯ schreibt eine Lesezeichen-Datei, die Browser, OneTab und Session Buddy importieren können. Fenster, Gruppen und Abschnitte werden darin zu Ordnern, Tabs zu Lesezeichen. „Importieren …“ liest solche Dateien auch, und ein Ordner mit Lesezeichen wird ein gespeichertes Fenster. Private Listen werden nicht exportiert, und Tabs, deren Adresse Code ausführen würde, auch nicht.',
 
     importText:
-      '„Importieren …“ im Menü ⋯ liest Exporte und Backups von Tab-Bat (ab Tab-Bat 0.48.12) und Exporte von Tabs Outliner (dort mit „Export to file“ gemacht): Seine Gruppen werden Abschnitte, Notizen, Trenner und Verschachtelung kommen mit. Ein Backup von Tab-Bat zeigt seine Fenster unter der Liste, aus der sie kommen, jede Liste mit einem Kästchen, das alle ihre Fenster auswählt oder abwählt; eine verschlüsselte private Liste steht dort als „Private Liste“, mit Namen und Fenstern, sobald ihr Schlüssel sie geöffnet hat. Er liest auch das tägliche Backup, das ein Speicherort für jedes Gerät aufhebt, als Datei (in seinem Ordner „backups“, ein Ordner pro Gerät; einfacher: ⋯ → Backup aus einem Speicherort): Wähle die Datei, und Tab-Bat öffnet sie mit dem Schlüssel des Speicherorts oder fragt nach ihm, wenn er auf diesem Gerät nicht liegt. Ein Backup, das für eine Datei zu groß ist, liegt in mehreren daneben (gleicher Name mit .part1-…, .part2-… usw.): Wähle sie zusammen aus. Auch die Liste aus OneTab („Import / Export URLs“ dort, oder eine dort kopierte Gruppe) kommt mit: Füge ihren Text in den Baum ein oder speichere ihn als Textdatei und importiere diese; ebenso der Export von OneTab als Webseite (HTML). Jede Gruppe wird ein gespeichertes Fenster, benannt wie die Gruppe, mit den Titeln ihrer Tabs. Ebenso der Export von Session Buddy als JSON: Seine Sammlungen werden Abschnitte, ihre Fenster gespeicherte Fenster; Tabs aus privaten Fenstern bleiben draußen. Danach verknüpft „Offene Fenster mit gespeicherten verknüpfen“ im Menü ⋯ offene Fenster mit den gespeicherten Einträgen, die zu ihnen passen, nach derselben Regel wie beim Start des Browsers: mindestens die Hälfte der Seiten des größeren Fensters gemeinsam (ein gespeichertes Fenster zählt auch allein mit den Tabs, die beim Schließen offen waren; hier reicht einer, beim Start braucht es zwei), und deutlich besser als die nächste Entsprechung. Im Zweifel wird ein Fenster nicht verknüpft und bleibt, wie es ist; eine Meldung sagt, wie viele verknüpft wurden und wie viele keine eindeutige Entsprechung hatten.',
+      '„Importieren …“ im Menü ⋯ liest Exporte und Backups von Tab-Bat (ab Tab-Bat 0.48.12) und Exporte von Tabs Outliner (dort mit „Export to file“ gemacht). Aus den Gruppen von Tabs Outliner werden Abschnitte; Notizen, Trenner und Verschachtelung kommen mit. Ein Backup von Tab-Bat zeigt seine Fenster unter der Liste, aus der sie kommen. Jede Liste hat ein Kästchen, das alle ihre Fenster auswählt oder abwählt. Eine verschlüsselte private Liste steht dort als „Private Liste“, mit Namen und Fenstern, sobald ihr Schlüssel sie geöffnet hat. „Importieren …“ liest auch das tägliche Backup, das ein Speicherort für jedes Gerät aufhebt, als Datei. Die Datei liegt im Ordner „backups“ des Speicherorts, ein Ordner pro Gerät. Einfacher geht es über ⋯ → Backup aus einem Speicherort. Wähle die Datei, und Tab-Bat öffnet sie mit dem Schlüssel des Speicherorts oder fragt nach ihm, wenn er auf diesem Gerät nicht liegt. Ein Backup, das für eine Datei zu groß ist, liegt in mehreren daneben (gleicher Name mit .part1-…, .part2-… usw.). Wähle sie zusammen aus. Auch die Liste aus OneTab („Import / Export URLs“ dort oder eine dort kopierte Gruppe) kommt mit: Füge ihren Text in den Baum ein oder speichere ihn als Textdatei und importiere diese. Den Export von OneTab als Webseite (HTML) liest Tab-Bat auch. Jede Gruppe wird ein gespeichertes Fenster, benannt wie die Gruppe, mit den Titeln ihrer Tabs. Auch den Export von Session Buddy als JSON liest Tab-Bat. Seine Sammlungen werden Abschnitte, ihre Fenster gespeicherte Fenster, und Tabs aus privaten Fenstern bleiben draußen. Danach verknüpft „Offene Fenster mit gespeicherten verknüpfen“ im Menü ⋯ offene Fenster mit den gespeicherten Einträgen, die zu ihnen passen. Dabei gilt dieselbe Regel wie beim Start des Browsers: Mindestens die Hälfte der Seiten des größeren Fensters ist gemeinsam, und die Entsprechung ist deutlich besser als die nächste. (Ein gespeichertes Fenster zählt auch allein mit den Tabs, die beim Schließen offen waren. Hier reicht einer, beim Start braucht es zwei.) Im Zweifel wird ein Fenster nicht verknüpft und bleibt, wie es ist. Eine Meldung sagt, wie viele verknüpft wurden und wie viele keine eindeutige Entsprechung hatten.',
     storedText: [
       b('In diesem Browser gespeichert'),
-      ' (auf diesem Gerät): deine Listen, die Einstellungen, die automatischen Backups, der Zugang zu deinen Speicherorten mit ihrem Schlüssel und, nur solange „Auch im Text der Seiten suchen“ an ist, der Text von Seiten. Entfernst du Tab-Bat, ist all das gelöscht. Ein Speicherort bekommt deine Listen, von jedem Gerät ein Backup am Tag und, wenn du willst, deine Einstellungen, standardmäßig verschlüsselt; Dateien, die du speicherst (Exporte, Einstellungsdateien, das Backup in den Download-Ordner), bleiben, wo du sie speicherst. Private Fenster hält Tab-Bat nur im Arbeitsspeicher, und sie erreichen nichts davon, außer du behältst eins in einer Liste oder lässt eine private Liste ihre Fenster privat öffnen. Nichts geht an den Entwickler.',
+      ' (auf diesem Gerät): deine Listen, die Einstellungen, die automatischen Backups, der Zugang zu deinen Speicherorten mit ihrem Schlüssel und, nur solange „Auch im Text der Seiten suchen“ an ist, der Text von Seiten. Entfernst du Tab-Bat, ist all das gelöscht. Ein Speicherort bekommt deine Listen, von jedem Gerät ein Backup am Tag und, wenn du willst, deine Einstellungen, standardmäßig verschlüsselt. Dateien, die du speicherst (Exporte, Einstellungsdateien, das Backup in den Download-Ordner), bleiben, wo du sie speicherst. Private Fenster hält Tab-Bat nur im Arbeitsspeicher, und sie erreichen nichts davon, außer du behältst eins in einer Liste oder lässt eine private Liste ihre Fenster privat öffnen. Nichts geht an den Entwickler.',
     ] as HelpPart[],
     permissionsText: [
       b('Berechtigungen'),
-      ', die Tab-Bat immer hat, weil es ohne sie nicht arbeiten kann: Tabs, Tabgruppen, Daten im Browser ablegen (auch über die übliche Grenze hinaus) und Alarme (eine Abgleichsrunde alle paar Minuten); in Chrome auch Bildschirminformationen (Fensterpositionen), Favicons, die Seitenleiste, die Menüs auf Links und Seiten („Link hinzufügen zu“, „Diese Seite hinzufügen zu“) und, für das Menü auf Links, das Lesen der Beschriftung des Links, auf dem du es benutzt hast, in diesem einen Tab; in Firefox Menüs (auf Links, auf Seiten und in der Tableiste). Alles andere wird erst bei dem Klick erfragt, der es braucht, auch wenn du Einstellungen, die es brauchen, aus einer Einstellungsdatei, einem Einrichtungscode oder von einem anderen Gerät übernimmst: Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers beim Verbinden (in Firefox zusammen mit der Zustimmung, „Surf-Aktivität“ zu teilen), Zugriff auf alle Seiten und darauf, sie zu lesen, beim Einschalten von „Auch im Text der Seiten suchen“, Downloads für das Backup in den Download-Ordner und in Firefox Cookies für „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“ (Tab-Bat liest keine Cookies). Schaltest du eine Funktion aus oder entfernst ihren Speicherort, gibt Tab-Bat ihre Berechtigung zurück.',
+      ', die Tab-Bat immer hat, weil es ohne sie nicht arbeiten kann: Tabs, Tabgruppen, Daten im Browser ablegen (auch über die übliche Grenze hinaus) und Alarme (eine Abgleichsrunde alle paar Minuten). In Chrome kommen dazu Bildschirminformationen (Fensterpositionen), Favicons, die Seitenleiste, die Menüs auf Links und Seiten („Link hinzufügen zu“, „Diese Seite hinzufügen zu“) und, für das Menü auf Links, das Lesen der Beschriftung des Links, auf dem du es benutzt hast, in diesem einen Tab. In Firefox kommen Menüs dazu (auf Links, auf Seiten und in der Tableiste). Alles andere erfragt Tab-Bat erst bei dem Klick, der es braucht, auch wenn du Einstellungen, die es brauchen, aus einer Einstellungsdatei, einem Einrichtungscode oder von einem anderen Gerät übernimmst. Das sind der Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers, wenn du ihn verbindest (in Firefox zusammen mit der Zustimmung, „Surf-Aktivität“ zu teilen), der Zugriff auf alle Seiten und darauf, sie zu lesen, wenn du „Auch im Text der Seiten suchen“ einschaltest, Downloads für das Backup in den Download-Ordner und in Firefox Cookies für „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“ (Tab-Bat liest keine Cookies). Schaltest du eine Funktion aus oder entfernst ihren Speicherort, gibt Tab-Bat ihre Berechtigung zurück.',
     ] as HelpPart[],
     privacyText:
       'Ausführlich steht es in der Datenschutzerklärung, mit dem, was ein Speicherort trotzdem sieht, und wozu Tab-Bat jede Berechtigung braucht:',
@@ -646,7 +647,7 @@ export default defineMessages({
       kbd('Strg'),
       '+',
       kbd('F'),
-      ' in das Feld ganz oben, das die Hilfe durchsucht: Nur die Teile mit einem Treffer bleiben, ',
+      ' in das Feld ganz oben, das die Hilfe durchsucht. Nur die Teile mit einem Treffer bleiben, ',
       kbd('Enter'),
       ' springt zum nächsten Treffer (',
       kbd('Umschalt'),
@@ -666,28 +667,28 @@ export default defineMessages({
       ' springt in die Suche. Sie findet Tabs nach Titel, Adresse, Notiz und Fenstername, auch in lesenden Listen.',
     ],
     searchWordsText:
-      '„Suche in eigenen Worten“ (Einstellungen → Suche, anfangs an): Füllwörter wie „der Tab, wo ich … gelesen habe“ fallen weg, kleine Tippfehler zählen in Wörtern ab fünf Buchstaben, nicht jedes Wort muss passen, und die besten Treffer kommen zuerst, genaue vor solchen mit Tippfehler. Ausgeschaltet muss jedes Wort so passen, wie du es getippt hast.',
+      '„Suche in eigenen Worten“ (Einstellungen → Suche, anfangs an): Füllwörter wie „der Tab, wo ich … gelesen habe“ fallen weg, und kleine Tippfehler zählen in Wörtern ab fünf Buchstaben. Nicht jedes Wort muss passen, und die besten Treffer kommen zuerst, genaue vor solchen mit Tippfehler. Ist sie ausgeschaltet, muss jedes Wort so passen, wie du es getippt hast.',
     searchPageTextText:
-      '„Auch im Text der Seiten suchen“ (Einstellungen → Suche, anfangs aus): Tab-Bat liest Webseiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. Gefunden werden nur Seiten, die seitdem offen waren; Seiten werden nie abgerufen. Dafür braucht es Zugriff auf alle Seiten und die Erlaubnis, sie zu lesen, die der Browser beim Einschalten erfragt; ausgeschaltet wird der Text gelöscht und der Zugriff zurückgegeben. Nie in privaten Fenstern und nie für Tabs privater Listen.',
+      '„Auch im Text der Seiten suchen“ (Einstellungen → Suche, anfangs aus): Tab-Bat liest Webseiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. In privaten Fenstern tut es das nie, und nie für Tabs privater Listen. Gefunden werden nur Seiten, die seitdem offen waren, und Seiten werden nie abgerufen. Dafür braucht Tab-Bat Zugriff auf alle Seiten und die Erlaubnis, sie zu lesen, die der Browser beim Einschalten erfragt. Schaltest du es aus, wird der Text gelöscht und der Zugriff zurückgegeben.',
 
     quickListHeading: 'Schnellwahl',
     quickListIconText:
-      'Mit „Schnellwahl am Symbol in der Symbolleiste zeigen“ (Einstellungen → Das Tab-Bat-Fenster, anfangs an) öffnen das Symbol und das Tastenkürzel sie als kleines Fenster an der Symbolleiste; dort kannst du auch das aktuelle Fenster benennen, als Favorit markieren oder seine Liste wählen, und ganz unten zeigt „In Tab-Bat zeigen“ das Fenster im Tab-Bat-Fenster oder in der Seitenleiste. Ausgeschaltet öffnet das Symbol Tab-Bat, und das Tastenkürzel zeigt die Schnellwahl darin.',
+      'Mit „Schnellwahl am Symbol in der Symbolleiste zeigen“ (Einstellungen → Das Tab-Bat-Fenster, anfangs an) öffnen das Symbol und das Tastenkürzel sie als kleines Fenster an der Symbolleiste. Dort kannst du auch das aktuelle Fenster benennen, als Favorit markieren oder seine Liste wählen. Ganz unten zeigt „In Tab-Bat zeigen“ das Fenster im Tab-Bat-Fenster oder in der Seitenleiste. Ist die Einstellung aus, öffnet das Symbol Tab-Bat, und das Tastenkürzel zeigt die Schnellwahl darin.',
 
     privateHeading: 'Private Fenster',
     privateKeepText:
-      'Mit „Beim Schließen eines privaten Fensters anbieten, es zu übernehmen“ (Einstellungen → Private Fenster) bietet ein Hinweis an, seine Adressen als gespeichertes Fenster zu behalten; sonst ist ein geschlossenes privates Fenster weg. Nichts aus einem privaten Fenster wird gespeichert, abgeglichen, gesichert oder im Seitentext durchsucht, solange du es nicht in eine Liste übernimmst.',
+      'Mit „Beim Schließen eines privaten Fensters anbieten, es zu übernehmen“ (Einstellungen → Private Fenster) bietet ein Hinweis an, seine Adressen als gespeichertes Fenster zu behalten. Sonst ist ein geschlossenes privates Fenster weg. Nichts aus einem privaten Fenster wird gespeichert, abgeglichen, gesichert oder im Seitentext durchsucht, solange du es nicht in eine Liste übernimmst.',
 
     bugsHeading: 'Fehler melden',
     bugsText:
       'Verhält sich Tab-Bat seltsam, hilft „Diagnose-Protokoll speichern …“ im Menü ⋯. Die Datei enthält die letzten Ereignisse mit Kennungen, aber keine Seitentitel oder Adressen.',
     bugsReport:
-      'Einen Fehler gefunden oder fehlt dir etwas? Schreib es uns auf GitHub, wenn es hilft, mit dem Diagnose-Protokoll:',
+      'Einen Fehler gefunden oder fehlt dir etwas? Melde es auf GitHub, wenn es hilft, mit dem Diagnose-Protokoll:',
     bugsLink: 'Die Issues von Tab-Bat auf GitHub',
 
     labsHeading: 'Labor',
     labsText:
-      'Unter Einstellungen → Erweitert → Labor gibt es Experimente: neue Wege, etwas zu tun, nur auf diesem Gerät ein- oder ausgeschaltet. Jedes sagt, was es ändert; eines, das anfangs an ist, sagt das dazu. Ein Experiment kann sich in einer späteren Version ändern oder wegfallen; eines, das sich bewährt, wird ein normaler Teil von Tab-Bat. Verhält sich etwas seltsam, während eines an ist, schalte es aus und schreib es in einen Fehlerbericht.',
+      'Unter Einstellungen → Erweitert → Labor gibt es Experimente: neue Wege, etwas zu tun, nur auf diesem Gerät ein- oder ausgeschaltet. Jedes sagt, was es ändert, und eines, das anfangs an ist, sagt das dazu. Ein Experiment kann sich in einer späteren Version ändern oder wegfallen, und eines, das sich bewährt, wird ein normaler Teil von Tab-Bat. Verhält sich etwas seltsam, während eines an ist, schalte es aus und schreib es in einen Fehlerbericht.',
 
     shortcutsHeading: 'Tastenkürzel',
     settings: 'Einstellungen …',
