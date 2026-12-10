@@ -30,6 +30,7 @@ import {
 } from '@/lib/settings';
 import type { BackupInfo } from '@/lib/storage/db';
 import type { FilterResult } from '@/lib/tree/filter';
+import type { StateFilter } from '@/lib/tree/state-filter';
 import { snapshotChanges } from '@/lib/tree/snapshot';
 import { parseMarkdown, toMarkdown } from '@/lib/tree/markdown';
 import { isOneTabText, oneTabItems } from '@/lib/import/onetab';
@@ -355,24 +356,45 @@ export class TreeClient {
   }
 
   setSearch(text: string, { now = false } = {}): void {
-    this.search.type(text, now, (query) => this.applyQuery(query));
+    this.search.type(text, now, (query) => this.keepingPlace(() => this.search.setQuery(query)));
+  }
+
+  /** The state filter next to the search: only open, saved or favorite entries, or all. */
+  get stateFilter(): StateFilter {
+    return this.search.state;
+  }
+
+  setStateFilter(state: StateFilter): void {
+    this.keepingPlace(() => {
+      this.search.state = state;
+      this.search.currentHit = undefined;
+    });
+  }
+
+  /** Clears the search and the state filter together (Esc in the search, its ✕). */
+  clearSearch(): void {
+    this.keepingPlace(() => {
+      this.search.state = 'all';
+      this.search.type('', true, (query) => this.search.setQuery(query));
+    });
   }
 
   /**
-   * Runs the search. Clearing it keeps the place: the chosen entry stays in view (with
-   * whatever hid it opened), or else the row that was at the top of the list stays there.
+   * Changes the search or the state filter. Ending the filtering keeps the place: the chosen
+   * entry stays in view (with whatever hid it opened), or else the row that was at the top
+   * of the list stays there.
    */
-  private applyQuery(text: string): void {
-    const clearing = this.query.trim() !== '' && text.trim() === '';
+  private keepingPlace(change: () => void): void {
     // Only an entry the search showed: an old selection somewhere else does not count.
     const shown = (id: NodeId | undefined) =>
       id !== undefined && this.filter !== undefined && !this.searchHides(id) ? id : undefined;
-    const chosen = clearing
-      ? (shown(this.focusId) ?? shown([...this.selection].at(-1)))
-      : undefined;
+    const before = this.filter !== undefined;
+    const chosen = before ? (shown(this.focusId) ?? shown([...this.selection].at(-1))) : undefined;
+    change();
+    const clearing = before && this.filter === undefined;
+    // The rows are drawn anew only after this step, so the top row is still the old one.
     const anchor = clearing && chosen === undefined ? topVisibleRow() : undefined;
-    this.search.setQuery(text);
-    if (chosen !== undefined && this.nodes.has(chosen)) {
+    if (clearing && chosen !== undefined && this.nodes.has(chosen)) {
       void tick().then(() => this.reveal(chosen, { keepFocus: true }));
     } else if (anchor) {
       void tick().then(() => {
@@ -432,8 +454,9 @@ export class TreeClient {
   readonly order: NodeId[] = $derived(
     visibleOrder(this.nodes, {
       visible: this.filter?.visible,
+      opened: this.filter?.opened,
       archiveOpen: this.archiveOpen,
-      inContext: this.searchMode === 'context',
+      inContext: this.inContext,
       hiddenLists: this.hiddenLists,
     }),
   );
@@ -1443,7 +1466,7 @@ export class TreeClient {
     // Gone meanwhile (for example deleted on another device): nothing to show.
     if (!plan) return;
     if (remember) this.rememberSpot();
-    if (this.filter && !this.filter.visible.has(id)) this.setSearch('', { now: true });
+    if (this.filter && !this.filter.visible.has(id)) this.clearSearch();
     for (const nodeId of plan.unfold) {
       this.send({ type: 'set-collapsed', nodeId, collapsed: false });
     }

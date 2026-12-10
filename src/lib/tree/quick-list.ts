@@ -2,6 +2,7 @@ import { autoWindowLabel, tabsOf, type WindowLabelMode } from './labels';
 import { groupsOf, linkTarget } from './link-targets';
 import type { NextOnClose } from './next-tab';
 import { oneByOneOpens, type OneByOneOpens } from './open-window';
+import { inState } from './state-filter';
 import {
   ROOT_ID,
   type GroupNode,
@@ -118,8 +119,9 @@ export function quickList(
     }
     if (node?.type !== 'window' || node.archivedAt !== undefined) continue;
     if (targets && !linkTarget(nodes, id)) continue;
-    const open = node.chromeWindowId !== null;
-    const favorite = node.favoriteAt !== undefined;
+    // The same states as the tree's state filter.
+    const open = inState(node, 'open');
+    const favorite = inState(node, 'favorites');
     const key: QuickSectionKey = !sort.grouped
       ? 'all'
       : favorite

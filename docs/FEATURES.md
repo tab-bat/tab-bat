@@ -217,7 +217,7 @@ The keys in the tree, while not typing in a field (also listed in the help and i
 | Shift+F10                   | Context menu                                                            |
 | Ctrl+F or /                 | Search                                                                  |
 | Enter / Shift+Enter         | In the search: next / previous match                                    |
-| Esc                         | Clear search or selection                                               |
+| Esc                         | Clear search and state filter, or selection                             |
 | Ctrl+Z / Ctrl+Y             | Undo / redo (Ctrl+Shift+Z redoes too)                                   |
 | ?                           | Help                                                                    |
 
@@ -299,6 +299,9 @@ Some addresses do not open directly; a Tab-Bat page stands in for the tab, which
 - Ctrl+F or / focuses the search. It finds tabs by title, address, note and window name, in your own words (below) or, with that switched off, where every word matches as typed. The number of matches shows, plus how many are in read-only lists.
 - Two modes, switched with the button next to the arrows, which remembers the choice: only the matches with their windows (default), or the matches highlighted in the whole tree. Enter / Shift+Enter (or the arrows) go from match to match. Clearing the search (Esc) keeps the chosen entry in view.
 - Read-only lists are searched too.
+- "Filter by state" next to the search (a button with a menu): "All entries" (default), "Only open", "Only saved" or "Only favorites". A window in that state shows with everything in it, folded as it is, like a window whose name the search finds; of the other windows only the tabs in that state show, with the tabs and tab groups they are in, which open to show them. Favorite tab groups and sections show with everything in them; a window shown brings its section's heading. The archive and notes outside windows do not show (except inside a favorite section). Saved means closed and kept: an archived window is neither open nor saved. Read-only lists and other devices' trees are searched as before but not filtered by state.
+- With a search too, an entry shows where both show it: the search finds only what the filter leaves, and always shows only its matches (the button for the whole tree is hidden meanwhile); entries then open as in any search. The matches are counted and gone through as in a search.
+- The button is highlighted while a filter is on (accent color and a bar under the icon) and its name says which ("Filter by state: Only open"); screen readers hear each change. Esc in the search, or its ✕ ("Clear the search and the filter"), clears the search and the filter at once. The filter is not kept: after a reload or in a new Tab-Bat window all entries show. Private windows are filtered like the others; nothing of the filter is stored.
 
 ### Search in your own words
 

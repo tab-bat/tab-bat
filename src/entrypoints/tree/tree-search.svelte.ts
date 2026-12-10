@@ -8,6 +8,7 @@ import { loadPageTexts } from '@/lib/page-text';
 import { searchModeSetting, searchWordsSetting, type SearchMode } from '@/lib/settings';
 import { filterTree, lowerPageTexts, type FilterResult } from '@/lib/tree/filter';
 import { remoteHits, searchWords } from '@/lib/tree/remote-search';
+import type { StateFilter } from '@/lib/tree/state-filter';
 import type { NodeId, TreeNode } from '@/lib/tree/types';
 
 /** How long the search waits after the last key before filtering. */
@@ -73,16 +74,27 @@ export class TreeSearch {
   pageText = $state(false);
   /** The page texts by address in lower case, loaded when a search starts (stage 3). */
   private pageTexts = $state<ReadonlyMap<string, string> | undefined>();
+  /**
+   * The state filter next to the search (only open, saved or favorite entries). Like the
+   * query, it is not remembered: a reload shows everything again.
+   */
+  state = $state<StateFilter>('all');
   readonly filter = $derived.by(() =>
     filterTree(this.view.nodes, this.query, {
       smart: this.words,
       pageText: this.pageText ? this.pageTexts : undefined,
+      state: this.state,
     }),
   );
   /** How the search shows its matches (see the setting). */
   mode = $state<SearchMode>(searchModeSetting.fallback);
-  /** Whether a search is on and shows its matches in the whole list. */
-  readonly inContext = $derived(this.filter !== undefined && this.mode === 'context');
+  /**
+   * Whether a search is on and shows its matches in the whole list. A state filter always
+   * shows only what it leaves: it is there to make the list shorter.
+   */
+  readonly inContext = $derived(
+    this.filter !== undefined && this.mode === 'context' && this.state === 'all',
+  );
   /** The match Next and Previous went to last. */
   currentHit = $state<NodeId | undefined>();
   /**
@@ -153,10 +165,14 @@ export class TreeSearch {
     return this.filter !== undefined && !this.inContext && !this.filter.visible.has(id);
   }
 
-  /** Whether an entry shows its children now: expanded, or opened by the search. */
+  /**
+   * Whether an entry shows its children now: expanded, or opened by the search; a state
+   * filter alone opens only what hides a match (`FilterResult.opened`).
+   */
   expandedNow(node: TreeNode): boolean {
     if (!node.collapsed) return true;
     if (!this.filter) return false;
-    return !this.inContext || this.filter.visible.has(node.id);
+    if (this.inContext) return this.filter.visible.has(node.id);
+    return this.filter.opened?.has(node.id) ?? true;
   }
 }

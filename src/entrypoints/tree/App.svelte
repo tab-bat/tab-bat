@@ -24,6 +24,7 @@
   import RemoteMachines from './RemoteMachines.svelte';
   import StickyWindow from './StickyWindow.svelte';
   import ShowActiveButton from './ShowActiveButton.svelte';
+  import StateFilterButton from './StateFilterButton.svelte';
   import SyncBadge from './SyncBadge.svelte';
   import UndoHistory from './UndoHistory.svelte';
   import VirtualTree from './VirtualTree.svelte';
@@ -164,9 +165,10 @@
       event.preventDefault();
       client.setSearch(client.searchText, { now: true });
       client.goToHit(event.shiftKey ? -1 : 1, { keepFocus: true });
-    } else if (event.key === 'Escape' && client.searchText) {
+    } else if (event.key === 'Escape' && (client.searchText || client.stateFilter !== 'all')) {
+      // One key clears both: the search and the state filter next to it.
       event.preventDefault();
-      client.setSearch('', { now: true });
+      client.clearSearch();
     } else if (event.key === 'ArrowDown') {
       // On into the results, once the search has caught up with the typing.
       client.setSearch(client.searchText, { now: true });
@@ -426,14 +428,16 @@
         onkeydown={onSearchKeydown}
       />
       <!-- Our own ✕: Firefox shows none in a search field, Chrome's is hidden for the same look. -->
-      {#if client.searchText}
+      {#if client.searchText || client.stateFilter !== 'all'}
+        {@const clearLabel =
+          client.stateFilter === 'all' ? t.tree.clearSearch : t.tree.clearSearchAndFilter}
         <button
           type="button"
           class="clear-search"
-          aria-label={t.tree.clearSearch}
-          title={t.tree.clearSearch}
+          aria-label={clearLabel}
+          title={clearLabel}
           onclick={() => {
-            client.setSearch('');
+            client.clearSearch();
             searchInput?.focus();
           }}
         >
@@ -441,6 +445,7 @@
         </button>
       {/if}
     </span>
+    <StateFilterButton {client} />
     {#if client.filter}
       <!-- While searching: the matches, Next/Previous and how they are shown. -->
       <span class="matches" title={t.tree.matches(client.filter.tabCount)}>
@@ -472,16 +477,20 @@
       >
         <Icon name="hit-down" />
       </button>
-      <button
-        type="button"
-        class="tool mode"
-        title={client.searchMode === 'context' ? t.tree.modeContextTitle : t.tree.modeFilterTitle}
-        aria-label={t.tree.searchMode}
-        aria-pressed={client.searchMode === 'context'}
-        onclick={() => client.setSearchMode(client.searchMode === 'context' ? 'filter' : 'context')}
-      >
-        <Icon name={client.searchMode === 'context' ? 'search-context' : 'search-filter'} />
-      </button>
+      <!-- A state filter always shows only what it leaves (see TreeSearch.inContext). -->
+      {#if client.stateFilter === 'all'}
+        <button
+          type="button"
+          class="tool mode"
+          title={client.searchMode === 'context' ? t.tree.modeContextTitle : t.tree.modeFilterTitle}
+          aria-label={t.tree.searchMode}
+          aria-pressed={client.searchMode === 'context'}
+          onclick={() =>
+            client.setSearchMode(client.searchMode === 'context' ? 'filter' : 'context')}
+        >
+          <Icon name={client.searchMode === 'context' ? 'search-context' : 'search-filter'} />
+        </button>
+      {/if}
     {:else}
       <!-- Moving around the list: the active tab, the open windows, folding. -->
       <ShowActiveButton {client} />

@@ -115,6 +115,32 @@ describe('the search', () => {
     expect(s.expandedNow(banana)).toBe(false);
   });
 
+  it('a state filter always filters, and opens only what hides a match', () => {
+    // Banana is open and folded, with the saved apricot below it; the rest is saved.
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('apple', 'w', { title: 'Apple pie' });
+    tree.tab('banana', 'w', { title: 'Banana bread', collapsed: true, chromeTabId: 2 });
+    tree.tab('apricot', 'banana', { title: 'Apricot jam' });
+    tree.tab('cherry', 'w', { title: 'Cherry cake' });
+    const nodes = tree.nodes;
+    const s = new TreeSearch({ nodes, order, remotes: [] });
+    s.mode = 'context';
+    s.state = 'saved';
+    expect(s.inContext).toBe(false);
+    expect(s.hides('banana')).toBe(false);
+    // Banana opens to show the saved apricot below it.
+    expect(s.expandedNow(nodes.get('banana')!)).toBe(true);
+    s.state = 'open';
+    // The open window shows whole, folded as it is.
+    expect(s.hides('apricot')).toBe(false);
+    expect(s.expandedNow(nodes.get('banana')!)).toBe(false);
+    // With a search too, everything it shows is open, as in any search.
+    s.setQuery('apricot');
+    expect(s.expandedNow(nodes.get('banana')!)).toBe(true);
+    expect(s.hides('cherry')).toBe(true);
+  });
+
   it('remembers how it shows its matches', async () => {
     const s = search();
     s.currentHit = 'apple';
