@@ -374,7 +374,7 @@ export default defineMessages({
     syncNotRunning: 'The background of Tab-Bat does not answer. Try again in a moment.',
     dockHeading: 'Docking',
     dockIntro:
-      'Docking puts Tab-Bat at the left edge of its screen, at full height. It does so when Tab-Bat opens, after you move or resize it, and when the screens change. The width you give it is kept for each screen size. Docking does not work under Wayland on Linux.',
+      'Docking puts Tab-Bat at the left edge of its screen, at full height. It does so when Tab-Bat opens, when the screens change, and after you move or resize it. The width you give it is kept for each screen size. Docking does not work under Wayland on Linux.',
     dockModes: { off: 'Off', tree: 'Tab-Bat only', all: 'Tab-Bat and browser windows' } as Record<
       'off' | 'tree' | 'all',
       string
@@ -606,7 +606,7 @@ export default defineMessages({
             ? `${failed} backups could not be changed and still hold it.`
             : '',
         notReached.length > 0
-          ? `Still waiting for: ${notReached.join(', ')}. Each is cleaned as soon as a sync reaches it. With encryption on, this works only while its key is on this device, and one that is switched off is cleaned once it is on again.`
+          ? `Still waiting for: ${notReached.join(', ')}. Each is cleaned as soon as a sync reaches it. With encryption on, this works only while the key of the storage locations is on this device, and one that is switched off is cleaned once it is on again.`
           : '',
       ]
         .filter(Boolean)
@@ -713,7 +713,7 @@ export default defineMessages({
     listDeleteAsked: (name: string) =>
       `Delete “${name}” here as well? It was deleted on another device. A backup is made first.`,
     listDeletedThere: (name: string, device: string, ago: string) =>
-      `“${name}” was deleted on ${device} (${ago}), but you use it here. If you keep it, it comes back on all devices. Or you delete it here as well.`,
+      `“${name}” was deleted on ${device} (${ago}), but you use it here. If you keep it, it comes back on all devices. Or delete it here as well.`,
     listKeepDeleted: 'Keep (for all devices)',
     listDeleteHereToo: 'Delete here as well',
     listKeptDeleted: (name: string) => `“${name}” stays, and comes back on the other devices.`,
@@ -806,11 +806,11 @@ export default defineMessages({
     transferNotSettings:
       'This is not a Tab-Bat settings file or setup code. Choose the file made under “As a file or setup code”, or paste the whole setup code.',
     transferAsksAccess: (names: string[]) =>
-      `When taking over, the browser asks for the access needed by ${names.map((name) => `“${name}”`).join(', ')}. If it is not given, that stays as it is here.`,
+      `When taking over, the browser asks for the access needed by ${names.map((name) => `“${name}”`).join(', ')}. If it is not given, ${names.length === 1 ? 'that setting stays as it is here.' : 'those settings stay as they are here.'}`,
     transferLeftOut: (names: string[]) =>
       `Left out, as the browser did not give the access it needs: ${names.map((name) => `“${name}”`).join(', ')}. Switch it on later in its section of the settings, and the browser asks then.`,
     transferAccessRefused: (names: string[]) =>
-      `Nothing taken over: the browser did not give the access. It was asked for the storage locations together with the access for ${names.map((name) => `“${name}”`).join(', ')}. Take over again to ask only for the storage locations; that then stays as it is here.`,
+      `Nothing taken over: the browser did not give the access. It was asked for the storage locations together with the access for ${names.map((name) => `“${name}”`).join(', ')}. Take over again to ask only for the storage locations. ${names.length === 1 ? 'That setting then stays as it is here.' : 'Those settings then stay as they are here.'}`,
     backUp: 'Back up',
     everyMinutes: (minutes: number) => `every ${minutes} minutes`,
     hourly: 'hourly',
@@ -952,7 +952,7 @@ export default defineMessages({
     openLoadAllHint: '„Öffnen ohne zu laden“ gibt es dann im Kontextmenü.',
     openUnloaded: 'Nur den aktiven Tab laden',
     openUnloadedHint:
-      'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst. Große Fenster öffnen sich so schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
+      'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst. Große Fenster öffnen sich dadurch schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
     openUnloadedChrome:
       'In Chrome laden die Tabs trotzdem kurz an. Chrome kann keinen Tab entladen öffnen, deshalb entlädt Tab-Bat jeden, sobald er seine Adresse hat. Das spart Arbeitsspeicher, aber nicht das erste Laden.',
     moveIntoSavedLegend: 'Offene Tabs in ein geschlossenes Fenster verschieben',
@@ -1063,7 +1063,7 @@ export default defineMessages({
     },
     syncCode: 'Schlüssel deiner anderen Geräte',
     syncCodeHint:
-      'Lass es zum Start leer. Wenn du verbindest, erzeugt Tab-Bat für einen leeren Speicherort einen neuen Schlüssel und fragt bei einem schon genutzten nach dessen Schlüssel. Ohne den Schlüssel kann niemand die Daten im Speicherort lesen.',
+      'Lass das Feld zum Start leer. Wenn du verbindest, erzeugt Tab-Bat für einen leeren Speicherort einen neuen Schlüssel und fragt bei einem schon genutzten nach dessen Schlüssel. Ohne den Schlüssel kann niemand die Daten im Speicherort lesen.',
     syncPassphrase: 'Passphrase',
     syncPassphraseAgain: 'Passphrase wiederholen',
     syncPassphraseHint:
@@ -1213,7 +1213,7 @@ export default defineMessages({
     syncNotRunning: 'Der Hintergrund von Tab-Bat antwortet nicht. Versuch es gleich noch einmal.',
     dockHeading: 'Andocken',
     dockIntro:
-      'Andocken stellt Tab-Bat an den linken Rand seines Bildschirms, in voller Höhe. Das geschieht, wenn Tab-Bat aufgeht, nachdem du es verschoben oder in der Größe geändert hast, und wenn sich die Bildschirme ändern. Die Breite, die du ihm gibst, merkt es sich je Bildschirmgröße. Unter Wayland (Linux) geht Andocken nicht.',
+      'Andocken stellt Tab-Bat an den linken Rand seines Bildschirms, in voller Höhe. Das geschieht, wenn Tab-Bat aufgeht, wenn sich die Bildschirme ändern und nachdem du es verschoben oder in der Größe geändert hast. Die Breite, die du ihm gibst, merkt es sich je Bildschirmgröße. Unter Wayland (Linux) geht Andocken nicht.',
     dockModes: { off: 'Aus', tree: 'Nur Tab-Bat', all: 'Tab-Bat und Browserfenster' },
     dockHints: {
       off: '',
@@ -1444,7 +1444,7 @@ export default defineMessages({
             ? `${failed} Backups ließen sich nicht ändern und enthalten sie noch.`
             : '',
         notReached.length > 0
-          ? `Wartet noch auf: ${notReached.join(', ')}. Jeder wird bereinigt, sobald ein Abgleich ihn erreicht. Mit Verschlüsselung geht das nur, solange der Schlüssel auf diesem Gerät ist, und ein ausgeschalteter wird erst bereinigt, wenn er wieder eingeschaltet ist.`
+          ? `Wartet noch auf: ${notReached.join(', ')}. Jeder wird bereinigt, sobald ein Abgleich ihn erreicht. Mit Verschlüsselung geht das nur, solange der Schlüssel der Speicherorte auf diesem Gerät ist, und ein ausgeschalteter wird erst bereinigt, wenn er wieder eingeschaltet ist.`
           : '',
       ]
         .filter(Boolean)
@@ -1645,11 +1645,11 @@ export default defineMessages({
     transferNotSettings:
       'Das ist keine Einstellungsdatei und kein Einrichtungscode von Tab-Bat. Wähle die Datei, die unter „Als Datei oder Einrichtungscode“ entstanden ist, oder füge den ganzen Einrichtungscode ein.',
     transferAsksAccess: (names: string[]) =>
-      `Beim Übernehmen fragt der Browser nach dem Zugriff für ${names.map((name) => `„${name}“`).join(', ')}. Gibt er ihn nicht, bleibt das hier, wie es ist.`,
+      `Beim Übernehmen fragt der Browser nach dem Zugriff für ${names.map((name) => `„${name}“`).join(', ')}. Gibt er ihn nicht, ${names.length === 1 ? 'bleibt diese Einstellung hier, wie sie ist.' : 'bleiben diese Einstellungen hier, wie sie sind.'}`,
     transferLeftOut: (names: string[]) =>
       `Ausgelassen, weil der Browser den nötigen Zugriff nicht gegeben hat: ${names.map((name) => `„${name}“`).join(', ')}. Schalte es später in seinem Abschnitt der Einstellungen ein, dann fragt der Browser.`,
     transferAccessRefused: (names: string[]) =>
-      `Nichts übernommen: Der Browser hat den Zugriff nicht gegeben. Gefragt wurde für die Speicherorte zusammen mit dem Zugriff für ${names.map((name) => `„${name}“`).join(', ')}. Übernimm noch einmal, um nur für die Speicherorte zu fragen; das bleibt dann hier, wie es ist.`,
+      `Nichts übernommen: Der Browser hat den Zugriff nicht gegeben. Gefragt wurde für die Speicherorte zusammen mit dem Zugriff für ${names.map((name) => `„${name}“`).join(', ')}. Übernimm noch einmal, um nur für die Speicherorte zu fragen. ${names.length === 1 ? 'Diese Einstellung bleibt dann hier, wie sie ist.' : 'Diese Einstellungen bleiben dann hier, wie sie sind.'}`,
     backUp: 'Sichern',
     everyMinutes: (minutes: number) => `alle ${minutes} Minuten`,
     hourly: 'stündlich',
