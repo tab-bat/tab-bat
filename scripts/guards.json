@@ -1471,5 +1471,13 @@
     "pattern": "else if (units.length > 0) units.at(-1)!.ids.push(id);",
     "mutation": "else if (units.length > 0) void id;",
     "tests": ["src/lib/tree/sort-windows.test.ts", "src/lib/background/sort-windows.test.ts"]
+  },
+  {
+    "id": "closed-tab-not-taken-again",
+    "what": "a read of a window that still lists a tab whose close was handled makes no new entry for it",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    remember(this.closedTabs, tabId, { at: this.now() }, TreeSync.FRESH_MS);",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
   }
 ]

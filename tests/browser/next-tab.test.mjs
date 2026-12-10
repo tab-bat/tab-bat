@@ -434,6 +434,50 @@ test('one by one, tab by tab: opening the window opens its pinned tabs and its n
   assert.deepEqual(s.errors, []);
 });
 
+// One by one, kept open by its pinned tab: the closed tab does not come back with the read of
+// the window that the next tab's opening brings (Firefox still lists a closing tab), so the
+// next close brings the next tab again.
+test('one by one, tab by tab: a tab closed beside a pinned tab does not come back', async () => {
+  await s.send({
+    type: 'import',
+    target: 'keep',
+    data: backupOf([
+      {
+        id: 'ghost',
+        name: 'Closed stays closed',
+        locked: true,
+        nextOnClose: 'order',
+        tabs: [
+          { id: 'gp', url: pages.url('ghost-pinned'), pinned: true, active: true },
+          { id: 'ga', url: pages.url('ghost-a') },
+          { id: 'gb', url: pages.url('ghost-b') },
+          { id: 'gc', url: pages.url('ghost-c') },
+        ],
+      },
+    ]),
+  });
+  await waitFor(async () => (await s.nodes()).some((n) => n.name === 'Closed stays closed'));
+  const nodes = await s.nodes();
+  const windowId = nodes.find((n) => n.name === 'Closed stays closed').id;
+  const [a, b, c] = ['ghost-a', 'ghost-b', 'ghost-c'].map(
+    (name) => nodes.find((n) => n.url === pages.url(name)).id,
+  );
+  await s.send({ type: 'restore', nodeId: windowId });
+  assert.ok(await waitFor(async () => (await node(a))?.chromeTabId != null), 'A opened');
+  const withUrl = async (name) => (await s.nodes()).filter((n) => n.url === pages.url(name));
+
+  await s.run(async (id) => chrome.tabs.remove(id), (await node(a)).chromeTabId);
+  assert.ok(await waitFor(async () => (await node(b))?.chromeTabId != null), 'B opened');
+  await sleep(1000);
+  assert.deepEqual(await withUrl('ghost-a'), [], 'A is not back');
+
+  await s.run(async (id) => chrome.tabs.remove(id), (await node(b)).chromeTabId);
+  assert.ok(await waitFor(async () => (await node(c))?.chromeTabId != null), 'C opened');
+  assert.deepEqual(await withUrl('ghost-a'), []);
+  assert.deepEqual(await withUrl('ghost-b'), []);
+  assert.deepEqual(s.errors, []);
+});
+
 // The same while the background sleeps: the close wakes it, and it still knows which tab was
 // in front (kept in the session), so the leftmost comes to the front, not the browser's choice.
 // Last in this file: it closes the views.
