@@ -3010,3 +3010,81 @@ describe('a tab the browser replaces with a new id (Chrome unloading it)', () =>
     });
   }
 });
+
+describe('a read of the window that still lists a tab just closed (Firefox)', () => {
+  /** Window 1: pinned tab 10, tab 11; tab 11 closes, tab 12 opens in its place. */
+  function opened() {
+    const clock = { now: 0 };
+    const sync = new TreeSync(Tree.empty(), {
+      newId: () => `n${++idCounter}`,
+      now: () => clock.now,
+    });
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1, { pinned: true }), tab(11, 1)] });
+    return { sync, clock };
+  }
+  const lateRead: BrowserWindow = {
+    id: 1,
+    tabs: [tab(10, 1, { pinned: true }), tab(11, 1), tab(12, 1)],
+  };
+  const entriesOf11 = (sync: TreeSync) =>
+    [...sync.tree.all()].filter((n) => n.type === 'tab' && n.url === 'https://example.com/11');
+
+  it('does not bring the closed tab back as a new entry', () => {
+    const { sync } = opened();
+    sync.tabRemoved(11);
+    sync.syncWindow(lateRead);
+    expect(sync.nodeOfTab(11)).toBeUndefined();
+    expect(entriesOf11(sync)).toHaveLength(0);
+    expect(shape(sync)).toEqual([[1, [10, 12]]]);
+  });
+
+  it('a kept entry of the closed tab stays saved, once, and does not take it again', () => {
+    const { sync } = opened();
+    const kept = sync.nodeOfTab(11)!.id;
+    sync.rename(kept, 'Keep');
+    sync.tabRemoved(11);
+    sync.syncWindow(lateRead);
+    expect(sync.tree.get(kept)).toMatchObject({ chromeTabId: null });
+    expect(sync.nodeOfTab(11)).toBeUndefined();
+    expect(entriesOf11(sync)).toHaveLength(1);
+    expect(shape(sync)).toEqual([[1, [10, null, 12]]]);
+  });
+
+  it('the late read in a reconcile does not bring it back either', () => {
+    const { sync } = opened();
+    sync.tabRemoved(11);
+    sync.reconcile([lateRead]);
+    expect(entriesOf11(sync)).toHaveLength(0);
+    expect(shape(sync)).toEqual([[1, [10, 12]]]);
+  });
+
+  it('a window read with nothing but the closed tab makes no window entry', () => {
+    const { sync } = opened();
+    sync.tabRemoved(11);
+    sync.syncWindow(win(2, [11]));
+    expect(shape(sync)).toEqual([[1, [10]]]);
+  });
+
+  it('a tab closed with its window is left out of a late read too', () => {
+    const { sync } = opened();
+    sync.tabRemoved(11, { isWindowClosing: true });
+    sync.syncWindow(lateRead);
+    expect(sync.nodeOfTab(11)).toBeDefined();
+    expect(entriesOf11(sync)).toHaveLength(1);
+  });
+
+  it('in a new session the same id is a new tab and is taken in', () => {
+    const { sync } = opened();
+    sync.tabRemoved(11);
+    sync.reconcile([lateRead], { newSession: true });
+    expect(sync.nodeOfTab(11)).toBeDefined();
+  });
+
+  it('long after the close, the id is no longer held back', () => {
+    const { sync, clock } = opened();
+    sync.tabRemoved(11);
+    clock.now += 16_000;
+    sync.syncWindow(lateRead);
+    expect(sync.nodeOfTab(11)).toBeDefined();
+  });
+});
