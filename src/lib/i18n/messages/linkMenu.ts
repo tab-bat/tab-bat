@@ -30,18 +30,18 @@ export default defineMessages({
     askPrivateWindow: 'Add a link from a private window?',
     askPrivateList: (list: string) => `Add a link from the private list “${list}”?`,
     askText: (target: string) =>
-      `It goes to “${target}”, outside the private windows and lists: stored and synced there like every entry of that list.`,
+      `It goes to “${target}”, outside the private windows and lists. There it is stored and synced like every entry of that list.`,
     add: 'Add link',
     gone: 'This link is no longer waiting here. Right-click it again in the page.',
     close: 'Close',
     optionOn: 'Offer “Add link to” in the browser’s right-click menu',
     optionOnHint:
-      'Right-click a link in a page: “Tab-Bat: Add link to ›” adds it to a window or tab group. A window open here gets it opened in the background; a closed one, or one set to open tabs one by one only, gets it as a saved tab.',
+      'When you right-click a link in a page, “Tab-Bat: Add link to ›” adds it to a window or tab group. A window that is open here gets it as a tab opened in the background. A closed window, or one set to open tabs one by one only, gets it as a saved tab.',
     recentLabel: 'Targets used last at the top of these menus',
     recentHint: 'From 0 to 10. Favorites (windows and tab groups) come next.',
     pageOptionOn: 'Offer “Add this page to” in the browser’s right-click menu',
     pageOptionOnHint:
-      'Right-click a page: “Tab-Bat: Add this page to ›” adds a copy of it to a window or tab group, with the same targets as “Add link to”. The page stays open where it is.',
+      'When you right-click a page, “Tab-Bat: Add this page to ›” adds a copy of it to a window or tab group. The targets are the same as for “Add link to”, and the page stays open where it is.',
     /** The texts of "Add this page to", where they differ from those of a link. */
     page: {
       root: 'Tab-Bat: Add this page to',
@@ -58,7 +58,7 @@ export default defineMessages({
       askPrivateWindow: 'Add a page from a private window?',
       askPrivateList: (list: string) => `Add a page from the private list “${list}”?`,
       askText: (target: string) =>
-        `It goes to “${target}”, outside the private windows and lists: stored and synced there like every entry of that list.`,
+        `It goes to “${target}”, outside the private windows and lists. There it is stored and synced like every entry of that list.`,
       add: 'Add page',
       gone: 'This page is no longer waiting here. Right-click it again.',
     },
@@ -78,7 +78,7 @@ export default defineMessages({
     targetGone:
       'Dieses Ziel gibt es nicht mehr. Klicke den Link noch einmal mit rechts an und wähle ein anderes.',
     noWindow:
-      'Tab-Bat konnte sein Fenster zum Wählen des Ziels nicht öffnen. Versuche es noch einmal.',
+      'Tab-Bat konnte das Fenster, in dem du das Ziel wählst, nicht öffnen. Versuche es noch einmal.',
     windowTitle: 'Link hinzufügen zu',
     pickHeading: 'Wohin soll der Link?',
     savedWindows: 'Gespeicherte Fenster',
@@ -86,18 +86,18 @@ export default defineMessages({
     askPrivateWindow: 'Link aus einem privaten Fenster hinzufügen?',
     askPrivateList: (list: string) => `Link aus der privaten Liste „${list}“ hinzufügen?`,
     askText: (target: string) =>
-      `Er kommt nach „${target}“, außerhalb der privaten Fenster und Listen: dort gespeichert und abgeglichen wie jeder Eintrag dieser Liste.`,
+      `Er kommt nach „${target}“, außerhalb der privaten Fenster und Listen. Dort wird er gespeichert und abgeglichen wie jeder Eintrag dieser Liste.`,
     add: 'Link hinzufügen',
     gone: 'Dieser Link wartet hier nicht mehr. Klicke ihn in der Seite noch einmal mit rechts an.',
     close: 'Schließen',
     optionOn: '„Link hinzufügen zu“ im Rechtsklick-Menü des Browsers anbieten',
     optionOnHint:
-      'Rechtsklick auf einen Link in einer Seite: „Tab-Bat: Link hinzufügen zu ›“ fügt ihn einem Fenster oder einer Tabgruppe hinzu. Ein hier offenes Fenster bekommt ihn im Hintergrund geöffnet; ein geschlossenes, oder eines, das Tabs nur einzeln öffnet, als gespeicherten Tab.',
+      'Klickst du in einer Seite mit rechts auf einen Link, fügt „Tab-Bat: Link hinzufügen zu ›“ ihn einem Fenster oder einer Tabgruppe hinzu. Ein Fenster, das hier offen ist, bekommt ihn als Tab, der im Hintergrund geöffnet wird. Ein geschlossenes Fenster oder eines, das Tabs nur einzeln öffnet, bekommt ihn als gespeicherten Tab.',
     recentLabel: 'Zuletzt benutzte Ziele oben in diesen Menüs',
     recentHint: 'Von 0 bis 10. Danach kommen die Favoriten (Fenster und Tabgruppen).',
     pageOptionOn: '„Diese Seite hinzufügen zu“ im Rechtsklick-Menü des Browsers anbieten',
     pageOptionOnHint:
-      'Rechtsklick in eine Seite: „Tab-Bat: Diese Seite hinzufügen zu ›“ fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, mit denselben Zielen wie „Link hinzufügen zu“. Die Seite bleibt offen, wo sie ist.',
+      'Klickst du mit rechts in eine Seite, fügt „Tab-Bat: Diese Seite hinzufügen zu ›“ eine Kopie davon einem Fenster oder einer Tabgruppe hinzu. Die Ziele sind dieselben wie bei „Link hinzufügen zu“, und die Seite bleibt offen, wo sie ist.',
     page: {
       root: 'Tab-Bat: Diese Seite hinzufügen zu',
       windowTitle: 'Diese Seite hinzufügen zu',
@@ -114,7 +114,7 @@ export default defineMessages({
       askPrivateWindow: 'Seite aus einem privaten Fenster hinzufügen?',
       askPrivateList: (list: string) => `Seite aus der privaten Liste „${list}“ hinzufügen?`,
       askText: (target: string) =>
-        `Sie kommt nach „${target}“, außerhalb der privaten Fenster und Listen: dort gespeichert und abgeglichen wie jeder Eintrag dieser Liste.`,
+        `Sie kommt nach „${target}“, außerhalb der privaten Fenster und Listen. Dort wird sie gespeichert und abgeglichen wie jeder Eintrag dieser Liste.`,
       add: 'Seite hinzufügen',
       gone: 'Diese Seite wartet hier nicht mehr. Klicke noch einmal mit rechts in die Seite.',
     },
