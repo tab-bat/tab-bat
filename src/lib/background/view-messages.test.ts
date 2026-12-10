@@ -427,6 +427,37 @@ describe('how many tabs a window set to one by one only opens', () => {
   });
 });
 
+describe('the panel window and a random tab', () => {
+  it('the panel window names no entry: nothing changes, nothing is told', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    const before = ids(t);
+    const shown = t.views.length;
+    await t.fromView({ type: 'panel-window', windowId: 7 });
+    expect(ids(t)).toEqual(before);
+    expect(t.views).toHaveLength(shown);
+  });
+
+  it('opens one saved tab of the window, and says so when none is left', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'reading', ['r0', 'r1']);
+    vi.spyOn(browser.system.display, 'getInfo').mockImplementation((() =>
+      Promise.resolve([])) as never);
+    await t.fromView({ type: 'open-random-tab', nodeId: 'reading' });
+    await t.settle();
+    const live = ['r0', 'r1'].filter((id) => {
+      const tab = t.state.sync.tree.get(id);
+      return tab?.type === 'tab' && tab.chromeTabId !== null;
+    });
+    expect(live).toHaveLength(1);
+    expect(t.views).not.toContainEqual({ type: 'notice', message: texts.background.nextTabNone });
+
+    await savedWindow(t, 'empty', []);
+    await t.fromView({ type: 'open-random-tab', nodeId: 'empty' });
+    expect(t.views).toContainEqual({ type: 'notice', message: texts.background.nextTabNone });
+  });
+});
+
 describe('unloading tabs', () => {
   it('unloads the tabs the tree names now, not the active one, and says how many', async () => {
     const t = await testBackground();
