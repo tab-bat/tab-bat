@@ -80,8 +80,8 @@ Neu in 1.4:
 • Fenster einmal sortieren: Klicke mit rechts auf den Kopf einer Liste oder eine Abschnittsüberschrift und wähle „Fenster sortieren ›“. Das ordnet ihre Fenster nach Name, Anzahl der Tabs oder letzter Nutzung, und Rückgängig nimmt es zurück.
 • Nach Zustand filtern: Der Knopf neben der Suche zeigt nur offene Einträge, nur gespeicherte oder nur Favoriten, auch zusammen mit einer Suche.
 • „Tab-Bat: Diese Seite hinzufügen zu ›“ im Menü einer Seite fügt eine Kopie der Seite einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht. Die Seite bleibt offen.
-• Ein Fenster auf „Nur einzeln öffnen“ geht jetzt mit seinen angehefteten Tabs auf, Tab für Tab auch mit seinem nächsten Tab. Bisher ging es gar nicht auf.
-• Listen, die neu auf ein Gerät kommen, sind dort „Nicht geladen“. Unter Einstellungen → Listen wählst du, welche du lädst.
+• Ein Fenster auf „Nur einzeln öffnen“ geht jetzt mit seinen angehefteten Tabs auf und, wenn es Tab für Tab abgearbeitet wird, mit seinem nächsten Tab, auch mit „Beim Start öffnen“. Bisher ging es gar nicht auf.
+• Listen, die neu auf ein Gerät kommen, auch wenn du ein neues Gerät einrichtest, kommen dort als „Nicht geladen“ an und zeigen nichts im Baum. Unter Einstellungen → Listen wählst du, welche du lädst. Kommen später Listen an, sagt ein Hinweis, wie viele.
 • Dazu Fehlerbehebungen bei privaten Listen, beim Abgleich und bei Backups.
 ```
 

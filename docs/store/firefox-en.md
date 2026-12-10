@@ -131,8 +131,8 @@ New in 1.4:
 • Sort windows once: right-click a list's head or a section heading and choose "Sort windows ›" to put its windows in order by name, tab count or last used. Undo takes it back.
 • Filter by state: the button next to the search shows only open entries, only saved ones or only favorites, also together with a search.
 • "Tab-Bat: Add this page to ›" in the menu on a page adds a copy of the page to a window or tab group, as "Add link to" does for links. The page stays open.
-• A window set to "Open tabs one by one only" now opens with its pinned tabs, and tab by tab also with its next tab. Before, it did not open at all.
-• Lists new to a device arrive there as "Not loaded". Under Settings → Lists you choose which ones to load.
+• A window set to "Open tabs one by one only" now opens with its pinned tabs and, if it works tab by tab, with its next tab, also with "Open at start". Before, it did not open at all.
+• Lists new to a device, also when you set up a new device, arrive there as "Not loaded" and show nothing in the tree. Under Settings → Lists you choose which ones to load. When lists arrive later, a notice says how many.
 • Plus fixes for private lists, sync and backups.
 ```
 
