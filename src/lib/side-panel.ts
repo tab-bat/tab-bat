@@ -9,7 +9,11 @@ import { browserFeatures } from './platform';
 export const SIDE_PANEL_QUERY = 'panel=1';
 
 export type PanelApi = {
-  sidePanel?: { open(options: { windowId: number }): Promise<void> };
+  sidePanel?: {
+    open(options: { windowId: number }): Promise<void>;
+    /** Chrome 141 and newer. */
+    close?(options: { windowId: number }): Promise<void>;
+  };
   sidebarAction?: { open(): Promise<void>; toggle(): Promise<void> };
 };
 
@@ -34,6 +38,74 @@ export function openSidePanel(
     void opening?.catch(() => undefined);
   }
   return panel !== 'none';
+}
+
+/**
+ * The browser window of each open side panel, by the connection of its page. Only a page
+ * outside a tab is a panel: the tree page opened in a tab with `?panel=1` is not, and the
+ * shortcut must not close it.
+ */
+export class PanelWindows<Port> {
+  private readonly byPort = new Map<Port, number>();
+
+  announce(port: Port, windowId: number, inTab: boolean): void {
+    if (!inTab) this.byPort.set(port, windowId);
+  }
+
+  forget(port: Port): void {
+    this.byPort.delete(port);
+  }
+
+  windows(): number[] {
+    return [...this.byPort.values()];
+  }
+
+  portsIn(windowId: number): Port[] {
+    return [...this.byPort].filter(([, id]) => id === windowId).map(([port]) => port);
+  }
+}
+
+/** What the side panel shortcut does in a window. */
+export type PanelToggle = 'open' | 'close' | 'ask-page' | 'none';
+
+/**
+ * What the shortcut does for a window: close the panel when it shows there, else open it.
+ * Chrome closes it with `sidePanel.close` (141 and newer); without that, the page in the
+ * panel is asked to close itself. Firefox toggles its sidebar, which knows by itself.
+ */
+export function panelToggle(
+  windowId: number | undefined,
+  openWindows: Iterable<number>,
+  api: PanelApi = browser as unknown as PanelApi,
+): PanelToggle {
+  const panel = browserFeatures(api).panel;
+  if (panel === 'none') return 'none';
+  if (panel === 'sidebar' || windowId === undefined) return 'open';
+  if (![...openWindows].includes(windowId)) return 'open';
+  return api.sidePanel?.close ? 'close' : 'ask-page';
+}
+
+/**
+ * The shortcut: opens or closes the side panel of a window. Opening must happen right in the
+ * key press, so the decision uses only what the background already knows. `askPage` tells the
+ * page in that window's panel to close itself. False when the browser has no side panel.
+ */
+export function toggleSidePanel(
+  windowId: number | undefined,
+  openWindows: Iterable<number>,
+  askPage: (windowId: number) => void,
+  api: PanelApi = browser as unknown as PanelApi,
+): boolean {
+  const action = panelToggle(windowId, openWindows, api);
+  if (action === 'close' && windowId !== undefined) {
+    // ignore: the panel closed meanwhile.
+    void api.sidePanel?.close?.({ windowId }).catch(() => undefined);
+  } else if (action === 'ask-page' && windowId !== undefined) {
+    askPage(windowId);
+  } else if (action === 'open') {
+    openSidePanel(windowId, { toggle: true }, api);
+  }
+  return action !== 'none';
 }
 
 /** Whether this page is the list in a side panel. */

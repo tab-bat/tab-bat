@@ -23,6 +23,8 @@ export const TREE_VIEW_PORT = 'tree-view';
 
 /** Messages from the background script to a tree view. */
 export type ToViewMessage =
+  /** The side panel closes itself (the shortcut, in a Chrome without `sidePanel.close`). */
+  | { type: 'close-panel' }
   | { type: 'snapshot'; nodes: TreeNode[] }
   | { type: 'patch'; upserts: TreeNode[]; deletes: NodeId[] }
   /** A message for the user; a `transient` one only confirms something and may close itself. */
@@ -89,6 +91,8 @@ export interface LinkWaiting {
 export type FromViewMessage =
   /** Keeps the service worker running while a view is open. Needs no answer. */
   | { type: 'ping' }
+  /** The side panel says which browser window it is in, so that its shortcut can close it. */
+  | { type: 'panel-window'; windowId: number }
   /** Brings an open tab or window to the front. */
   | { type: 'activate'; nodeId: NodeId }
   /** Closes an open tab or window in the browser but keeps it in the tree. */

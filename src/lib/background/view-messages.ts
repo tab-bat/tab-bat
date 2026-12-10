@@ -142,6 +142,7 @@ export function createViewMessages(
   const handlers: ViewHandlers = {
     // Answered by its arrival alone, before the queue (see the port's listener).
     ping: () => undefined,
+    'panel-window': () => undefined,
     activate: async (message) => activate(message.nodeId),
     'save-close': async (message) => {
       const title = titleOf(message.nodeId);

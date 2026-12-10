@@ -229,7 +229,7 @@ Shortcuts anywhere in the browser (changeable in the browser's extension shortcu
 | ----------- | --------------------------------------------------------------------------------------------------------------------------- |
 | Alt+Shift+Q | Open Tab-Bat                                                                                                                |
 | Alt+Shift+F | Quick list                                                                                                                  |
-| Alt+Shift+S | Tab-Bat in the side panel, at the current window (Firefox: opens or closes the sidebar)                                     |
+| Alt+Shift+S | Tab-Bat in the side panel, at the current window; pressed again, it closes the panel (Firefox: opens or closes the sidebar) |
 | Alt+Shift+T | New tab, alternative behavior (Firefox only; Chrome keeps this key for itself: choose one in chrome://extensions/shortcuts) |
 | (not set)   | Close all windows and keep them                                                                                             |
 | (not set)   | Close all windows, keep them and quit                                                                                       |
@@ -520,7 +520,7 @@ Settings → Appearance → Colors: like the system (default; light or dark), th
 
 ### Side panel
 
-Alt+Shift+S, "In the side panel" at the bottom of the quick list, or the browser's side panel menu shows Tab-Bat in the browser's side panel (Chrome) or sidebar (Firefox), anywhere in the browser: the whole tree, as in the tree window, with the archive and the other devices' trees. It opens at the current window (its active tab, or its row where the tab is folded away), without unfolding or selecting anything; in Chrome, moving to another window from there takes the panel along (Firefox cannot open the sidebar in another window). The setup shows only in the tree window. In a browser without a side panel for extensions (some Chromium browsers), the shortcut opens the tree window instead and says so.
+Alt+Shift+S, "In the side panel" at the bottom of the quick list, or the browser's side panel menu shows Tab-Bat in the browser's side panel (Chrome) or sidebar (Firefox), anywhere in the browser: the whole tree, as in the tree window, with the archive and the other devices' trees. It opens at the current window (its active tab, or its row where the tab is folded away), without unfolding or selecting anything; in Chrome, moving to another window from there takes the panel along (Firefox cannot open the sidebar in another window). The setup shows only in the tree window. The shortcut closes the panel again when it shows in the current window: Chrome 141 and newer close it with `sidePanel.close`; in an older Chrome the background asks the page in the panel to close itself (`window.close()`). The background knows which windows show a panel from the panel's own connection, so a panel that is open but not yet connected (right after it opened, or just after the background restarted) is opened again, not closed. In a browser without a side panel for extensions (some Chromium browsers), the shortcut opens the tree window instead and says so.
 
 ### Docking (Chrome only)
 
