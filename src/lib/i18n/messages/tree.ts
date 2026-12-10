@@ -184,7 +184,7 @@ export default defineMessages({
     closeAll: 'Alle Fenster schließen und behalten',
     closeAllQuit: 'Alle Fenster schließen, behalten und beenden',
     closeAllQuitTitle:
-      'Schließt alle Fenster, die gespeichert bleiben, dann auch Tab-Bat, und der Browser beendet sich. Darf Chrome Apps im Hintergrund ausführen, läuft er unsichtbar weiter. Auf dem Mac beendest du ihn mit ⌘Q.',
+      'Schließt alle Fenster (sie bleiben gespeichert), dann auch Tab-Bat, und der Browser beendet sich. Darf Chrome Apps im Hintergrund ausführen, läuft er unsichtbar weiter. Auf dem Mac beendest du ihn mit ⌘Q.',
     searchPlaceholder: 'Suchen (Strg+F)',
     searchLabel: 'Tabs und Fenster durchsuchen',
     matches: (count: number) => `${count} Treffer`,
@@ -263,7 +263,7 @@ export default defineMessages({
     remoteNeedsKey: 'verschlüsselt: Schlüssel in den Einstellungen einrichten',
     remoteWrongKey: 'mit einem anderen Schlüssel verschlüsselt',
     remoteDamaged: 'nicht lesbar',
-    noJumpBack: 'Noch kein Sprung, zu dem es zurückgeht.',
+    noJumpBack: 'Noch kein Sprung, von dem es zurückgeht.',
     noLastOpen: 'Für dieses Fenster ist nicht bekannt, welche Tabs zuletzt offen waren.',
     moveModeNotice: (count: number, heads: boolean) =>
       `${count === 1 ? '1 Eintrag' : `${count} Einträge`} verschieben: dorthin klicken, wo ${count === 1 ? 'er' : 'sie'} hin ${count === 1 ? 'soll' : 'sollen'}, oder eine Zeile${heads ? ' oder den Kopf einer Liste' : ''} wählen und Enter drücken. Esc bricht ab.`,

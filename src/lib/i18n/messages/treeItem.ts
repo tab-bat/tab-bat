@@ -78,7 +78,7 @@ export default defineMessages({
       'Opened from the archive: when you close it, it goes back to the archive with all its tabs. Click to keep it in the list.',
     /** Read after the mark's word by screen readers. */
     fromArchiveState:
-      'goes back to the archive when closed, unless “Keep in the list” in the context menu keeps it',
+      'goes back to the archive when closed, unless you keep it with “Keep in the list” in the context menu',
     /**
      * The mark of a window just closed in the browser, for the moment before Tab-Bat decides
      * what becomes of it: what that will be. A few words, it sits in the row.
@@ -169,7 +169,7 @@ export default defineMessages({
     fromArchiveTitle:
       'Aus dem Archiv geöffnet: Beim Schließen geht es mit allen Tabs zurück ins Archiv. Klick behält es in der Liste.',
     fromArchiveState:
-      'geht beim Schließen zurück ins Archiv, außer „In der Liste behalten“ im Kontextmenü behält es',
+      'geht beim Schließen zurück ins Archiv, außer du behältst es mit „In der Liste behalten“ im Kontextmenü',
     closing: {
       archive: 'Geht ins Archiv',
       keep: 'Bleibt in der Liste',

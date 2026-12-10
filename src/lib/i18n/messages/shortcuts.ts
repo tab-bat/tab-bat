@@ -61,7 +61,7 @@ export default defineMessages({
     treeIntro: 'While you are not typing in an input field:',
     notSet: 'not set',
     browserUnknown:
-      'The browser did not say which keys are set. Its extension shortcuts show them.',
+      'The browser did not say which keys are set. You can see them in its extension shortcuts.',
     changeChrome:
       'The browser assigns these keys. You can set or change them at chrome://extensions/shortcuts (copy the address into the address bar).',
     changeFirefox:
