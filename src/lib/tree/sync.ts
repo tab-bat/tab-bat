@@ -768,8 +768,21 @@ export class TreeSync {
   adoptOpenWindows(
     candidateIds: NodeId[],
     preferred: ReadonlySet<NodeId> = new Set(),
-    { openIds, lastOpenRule = 'exact' }: { openIds?: NodeId[]; lastOpenRule?: LastOpenRule } = {},
+    options: { openIds?: NodeId[]; lastOpenRule?: LastOpenRule } = {},
   ): { linked: number; unclear: number } {
+    const { linked, unclear } = this.takeOverMatches(candidateIds, preferred, options);
+    return { linked, unclear };
+  }
+
+  /**
+   * `adoptOpenWindows`, and which saved windows took over an open one found by all their tabs,
+   * not only by those open when they closed (`byAllTabs`).
+   */
+  private takeOverMatches(
+    candidateIds: NodeId[],
+    preferred: ReadonlySet<NodeId>,
+    { openIds, lastOpenRule = 'exact' }: { openIds?: NodeId[]; lastOpenRule?: LastOpenRule },
+  ): { linked: number; unclear: number; byAllTabs: Set<NodeId> } {
     const open = [...this.windowNodes]
       .filter(([, nodeId]) => !openIds || openIds.includes(nodeId))
       // Only windows that are nothing but open tabs, as the browser or another program just
@@ -810,11 +823,13 @@ export class TreeSync {
       lastOpenRule,
     });
     const unclear = unclearWindows(openWindows, savedWindows, pairs, { mayPair }).length;
-    for (const { open: openId, saved: savedId } of pairs) {
+    const byAllTabs = new Set<NodeId>();
+    for (const { open: openId, saved: savedId, byAllTabs: byAll } of pairs) {
       this.takeOverWindow(openId, savedId);
       this.adopted.push(savedId);
+      if (byAll) byAllTabs.add(savedId);
     }
-    return { linked: pairs.length, unclear };
+    return { linked: pairs.length, unclear, byAllTabs };
   }
 
   /** An open window without a name that holds only open tabs. */
@@ -1251,7 +1266,7 @@ export class TreeSync {
           ? [n.id]
           : [],
       );
-    const adopted = this.adoptOpenWindows(candidates, new Set(), {
+    const adopted = this.takeOverMatches(candidates, new Set(), {
       openIds: [windowNodeId],
       lastOpenRule: 'exact',
     });
@@ -1259,9 +1274,12 @@ export class TreeSync {
       return;
     }
     // The window is still filling in (another program opens its tabs one by one): its other
-    // saved tabs take the tabs that come with their addresses, while the window is new.
+    // saved tabs take the tabs that come with their addresses, while the window is new. Not
+    // for a window found by just the tabs open when it closed (a reopen from the browser's
+    // history): it shows all of them already, nothing else is on the way, and a tab the user
+    // opens in it must not take a saved entry.
     const savedId = chromeWindowId === null ? undefined : this.windowNodes.get(chromeWindowId);
-    if (savedId === undefined) return;
+    if (savedId === undefined || !adopted.byAllTabs.has(savedId)) return;
     for (const n of this.tree.descendantsOf(savedId)) {
       if (n.type === 'tab' && n.chromeTabId === null) this.openingTabs.set(n.id, since);
     }
