@@ -87,6 +87,10 @@ describe('the rules of the search', () => {
     expect(foldsNow(saved, window)).toBe(true);
     expect(foldsNow(saved, section)).toBe(false);
     expect(foldsNow(filterTree(nodes, 't'), window)).toBe(false);
+    // In the whole list only what leads to a match is held open; sections fold.
+    expect(foldsNow(filterTree(nodes, 't'), window, true)).toBe(false);
+    expect(foldsNow(filterTree(nodes, 't'), section, true)).toBe(true);
+    expect(foldsNow(filterTree(nodes, 'nothing here'), window, true)).toBe(true);
   });
 });
 

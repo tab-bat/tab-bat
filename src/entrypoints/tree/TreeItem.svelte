@@ -214,11 +214,14 @@
   /** Whether folding shows now: not where a search or the state filter holds the row open. */
   const folds = $derived(node !== undefined && client.foldsNow(node));
   /**
-   * Whether the row shows open, for the twisty and screen readers: a filter that only shows
-   * what it leaves hides no window behind a section's heading, folded or not.
+   * Whether the row shows open, for the twisty and screen readers. A section's heading: a
+   * filter that only shows what it leaves hides no window behind it, folded or not; a search
+   * in the whole list hides its windows without a match while it is folded.
    */
   const shownOpen = $derived(
-    expanded || (node?.type === 'separator' && client.filter !== undefined && !client.inContext),
+    node?.type === 'separator' && client.filter !== undefined
+      ? !client.inContext || !node.collapsed
+      : expanded,
   );
   const searchHit = $derived(client.inContext && client.filter?.hits.has(id) === true);
   const currentSearchHit = $derived(marks.currentHit);
@@ -648,6 +651,7 @@
               : t.treeItem.expand}
           aria-expanded={shownOpen}
           aria-disabled={folds ? undefined : 'true'}
+          title={folds ? undefined : t.treeItem.heldOpen}
           onclick={toggleCollapsed}
         >
           <Icon name="chevron" />

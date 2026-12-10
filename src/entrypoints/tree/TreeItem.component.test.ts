@@ -616,4 +616,43 @@ describe('the twisty under a filter', () => {
     await fireEvent.click(head());
     expect(folds(sent)).toEqual([]);
   });
+
+  it('in the whole tree, a window without a match folds and unfolds as without a search', async () => {
+    const { client, sent } = folded();
+    client.setSearchMode('context');
+    draw(client, 'w');
+    client.setSearch('nothing like it', { now: true });
+    await tick();
+    expect(client.inContext).toBe(true);
+    expect(twisty().getAttribute('aria-expanded')).toBe('false');
+    expect(twisty().getAttribute('aria-disabled')).toBeNull();
+    expect(twisty().title).toBe('');
+    await fireEvent.click(twisty());
+    expect(folds(sent)).toEqual([{ type: 'set-collapsed', nodeId: 'w', collapsed: false }]);
+    // One holding a match stays open, and the arrow says why.
+    client.setSearch('example', { now: true });
+    await tick();
+    expect(twisty().getAttribute('aria-disabled')).toBe('true');
+    expect(twisty().title).toBe('Stays open while the search or the filter shows something in it');
+  });
+
+  it('in the whole tree, a section heading folds and says what it shows', async () => {
+    const tree = new TestTree();
+    tree.separator('s', undefined, { collapsed: true });
+    tree.window('w', { chromeWindowId: 1, name: 'Work' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Example' });
+    tree.window('v', { chromeWindowId: 2, name: 'Other' });
+    tree.tab('c', 'v', { chromeTabId: 11, title: 'Elsewhere' });
+    const { client, sent } = connectedView(tree.nodes);
+    client.setSearchMode('context');
+    draw(client, 's', 'w', 'v');
+    client.setSearch('example', { now: true });
+    await tick();
+    const head = () => document.querySelector<HTMLButtonElement>('.row[data-id="s"] .toggle')!;
+    // Folded with a match in it: the match shows, the arrow says folded and unfolds it.
+    expect(head().getAttribute('aria-expanded')).toBe('false');
+    expect(head().getAttribute('aria-disabled')).toBeNull();
+    await fireEvent.click(head());
+    expect(folds(sent)).toEqual([{ type: 'set-collapsed', nodeId: 's', collapsed: false }]);
+  });
 });
