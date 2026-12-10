@@ -224,7 +224,7 @@ export default defineMessages({
         },
         {
           title: 'Neue Listen kommen nicht geladen an',
-          text: 'Listen, die neu auf ein Gerät kommen, auch wenn du ein neues Gerät einrichtest, kommen dort als „Nicht geladen“ an und zeigen nichts im Baum. Unter Einstellungen → Listen wählst du, welche du lädst. Kommen später Listen an, sagt ein Hinweis, wie viele.',
+          text: 'Neue Listen kommen auf einem Gerät als „Nicht geladen“ an, auch wenn du es neu einrichtest, und zeigen dort nichts im Baum. Unter Einstellungen → Listen wählst du, welche du lädst. Kommen später Listen an, sagt ein Hinweis, wie viele.',
           help: 'lists',
         },
         {
