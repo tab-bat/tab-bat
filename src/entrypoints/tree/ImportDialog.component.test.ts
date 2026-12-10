@@ -188,7 +188,7 @@ describe('importing from OneTab and Session Buddy', () => {
     expect(screen.getByText('First page')).toBeTruthy();
     expect(screen.getByText('Second page')).toBeTruthy();
     expect(document.body.textContent).toContain(
-      '1 line is skipped that Tab-Bat does not import (without an address or with a special address, for example).',
+      'Tab-Bat skips 1 line it does not import (without an address or with a special address, for example).',
     );
     expect(imports(sent)).toEqual([]);
   });
@@ -208,7 +208,7 @@ describe('importing from OneTab and Session Buddy', () => {
     expect(screen.getByText('First page')).toBeTruthy();
     expect(screen.queryByText('My tree')).toBeNull();
     expect(document.body.textContent).toContain(
-      '1 line is skipped that Tab-Bat does not import (without an address or with a special address, for example).',
+      'Tab-Bat skips 1 line it does not import (without an address or with a special address, for example).',
     );
   });
 
@@ -235,7 +235,7 @@ describe('importing from OneTab and Session Buddy', () => {
     expect(screen.getByText('Dogs')).toBeTruthy();
     expect(screen.queryByText('Hidden')).toBeNull();
     expect(document.body.textContent).toContain(
-      '1 tab is skipped that Tab-Bat does not import (from private windows, with a special address or of the Tab-Bat window, for example).',
+      'Tab-Bat skips 1 tab it does not import (from private windows, with a special address or of the Tab-Bat window, for example).',
     );
   });
 });
