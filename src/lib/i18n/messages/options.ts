@@ -35,7 +35,7 @@ export default defineMessages({
     otherDevices: 'Other devices',
     alsoSync: 'Also sync these settings',
     alsoSyncIntro:
-      'The chosen settings go to your other installations that use the same storage location; per setting, the one changed last wins. A change that drops a question, deletes sooner or more, or keeps the text of pages waits for you until you take it over or keep yours. Passwords and keys never go along. The sync icon at the heading of each section switches the same.',
+      'The chosen settings go to your other installations that use the same storage location. For each setting, the one changed last wins. Some changes wait until you take them over or keep yours: those that drop a question, delete sooner or more, or keep the text of pages. Passwords and keys never go along. The sync icon at the heading of each section switches the same settings.',
     takeAlong: 'Take along as a file',
     takeAlongIntro:
       'Set up another device or browser like this one, with a file or a setup code. Nothing about this device goes along (window positions, its device name).',
@@ -43,7 +43,7 @@ export default defineMessages({
     exportIntro: 'All lists as one file, to keep or to import elsewhere.',
     backupOverview: 'Where your backups are',
     backupOverviewHint:
-      'A backup in this browser helps against slips. A file in the download folder or a storage location also survives reinstalling the browser; one on another device or a server also survives losing this device.',
+      'A backup in this browser helps against slips. A file in the download folder or a storage location also survives reinstalling the browser. A storage location on another device or a server also survives losing this device.',
     backupOverviewNotRead: 'The backups in this browser could not be read.',
     lineBrowser: 'In this browser',
     lineDownload: 'Download folder',
@@ -54,7 +54,7 @@ export default defineMessages({
     forgetPlace: 'Forget this storage location …',
     forgetPlaceTitle: (name: string) => `Forget ${name} on this device?`,
     forgetPlaceText:
-      'This device stops syncing with it and forgets its address, login or folder, its status and times, and the access the browser gave for it. Nothing is deleted in the storage location itself: the lists, backups and other devices’ files stay there. The lists on this device stay as they are, and so does the key. Connecting again later works as on a new device: first the address (or the folder), then the key.',
+      'This device stops syncing with it and forgets its address, login or folder, its status and times, and the access the browser gave for it. Nothing is deleted in the storage location itself. The lists, backups and other devices’ files stay there. The lists on this device stay as they are, and so does the key. If you connect it again later, it works as on a new device: you enter the address (or choose the folder) first, then the key.',
     forgetPlaceAction: 'Forget',
     forgetPlaceDone: (name: string) =>
       `${name} is forgotten on this device. Nothing was deleted in it.`,
@@ -64,9 +64,9 @@ export default defineMessages({
       'This device forgets every storage location, as “Forget this storage location …” does for one. Nothing is deleted in the storage locations, and the lists on this device stay as they are.',
     forgetAllNone: 'No storage location is set up on this device.',
     forgetAllKey: 'Also remove the key from this device',
-    forgetAllKeyShown: 'The key, to keep before it goes from this device:',
+    forgetAllKeyShown: 'Keep the key before it is removed from this device:',
     forgetAllKeyPassphrase:
-      'This device uses a passphrase: to connect again, you need that passphrase once more.',
+      'This device uses a passphrase. To connect again, you need that passphrase once more.',
     forgetAllKeyNotShown:
       'This device cannot show its key (it was set up with a Tab-Bat older than 0.29).',
     forgetAllKeyWarning:
@@ -74,12 +74,12 @@ export default defineMessages({
     forgetAll: 'Forget all storage locations …',
     forgetAllTitle: 'Forget all storage locations on this device?',
     forgetAllText: (names: string, key: boolean) =>
-      `This device forgets ${names}: it stops syncing with them and forgets their addresses, logins and folders, their status and times, and the access the browser gave for them. Nothing is deleted in the storage locations themselves, and the lists on this device stay as they are. ${key ? 'The key is removed from this device too: without it, the lists and backups in the storage locations can no longer be read from here.' : 'The key stays on this device.'} Connecting again later works as on a new device: first the address (or the folder), then the key.`,
+      `This device forgets ${names}. It stops syncing with them and forgets their addresses, logins and folders, their status and times, and the access the browser gave for them. Nothing is deleted in the storage locations themselves, and the lists on this device stay as they are. ${key ? 'The key is removed from this device too. Without it, the lists and backups in the storage locations can no longer be read from here.' : 'The key stays on this device.'} If you connect again later, it works as on a new device: you enter the address (or choose the folder) first, then the key.`,
     forgetAllAction: 'Forget all',
     forgetAllDone: (key: boolean): string =>
       key
         ? 'All storage locations and the key are forgotten on this device. Nothing was deleted in the storage locations.'
-        : 'All storage locations are forgotten on this device; the key stays. Nothing was deleted in the storage locations.',
+        : 'All storage locations are forgotten on this device, and the key stays. Nothing was deleted in the storage locations.',
     forgetKeyOnly: 'Remove the key from this device …',
     forgetKeyTitle: 'Remove the key from this device?',
     forgetKeyText:
@@ -94,9 +94,9 @@ export default defineMessages({
     backupsKeptCount: (count: number) => `${count} kept`,
     backupsKeptAtMost: (count: number) => `up to ${count} kept`,
     shortcutsIntro:
-      'Nothing to set here: the keys of the tree, and the shortcuts anywhere in the browser, which the browser itself lets you change.',
+      'The keys of the tree and the shortcuts that work anywhere in the browser. There is nothing to set here. The browser itself lets you change those shortcuts.',
     newsIntro:
-      'What each version brought, newest first. After an update that brings something new, a line at the top of the tree also says it once on this device.',
+      'What each version brought, newest first. After an update that brings something new, a line at the top of the tree also says so, once on this device.',
     newTabs: 'New and moved tabs',
     tabBatWindow: 'The Tab-Bat window',
     cleanupOld: 'Clean up old tabs',
@@ -117,12 +117,12 @@ export default defineMessages({
     openLoadAllHint: '“Open without loading” is then in the context menu.',
     openUnloaded: 'Load only the active tab',
     openUnloadedHint:
-      'The other tabs show their titles but load when you go to them: big windows open fast and take little memory. “Open and load all tabs” is then in the context menu.',
+      'The other tabs show their titles but load only when you go to them. Big windows open fast and take little memory. “Open and load all tabs” is then in the context menu.',
     openUnloadedChrome:
-      'In Chrome the tabs still start to load for a moment: Chrome cannot open a tab unloaded, so Tab-Bat unloads each one as soon as it has its address. It saves memory, not the first loading.',
+      'In Chrome the tabs still start to load for a moment. Chrome cannot open a tab unloaded, so Tab-Bat unloads each one as soon as it has its address. This saves memory, but not the first loading.',
     moveIntoSavedLegend: 'Open tabs moved into a closed window',
     moveIntoSavedOpenMoved: 'Open the window with these tabs',
-    moveIntoSavedOpenMovedHint: 'They stay open; the other tabs of the window stay closed.',
+    moveIntoSavedOpenMovedHint: 'They stay open, and the other tabs of the window stay closed.',
     moveIntoSavedOpenAll: 'Open the window with all its tabs',
     moveIntoSavedOpenAllHint: 'The moved tabs stay open, the others open too.',
     moveIntoSavedClose: 'Close them, the window stays closed',
@@ -168,7 +168,7 @@ export default defineMessages({
       'Otherwise open Tab-Bat from its icon in the toolbar (in the quick list there: “In the Tab-Bat window”).',
     closeStartWindow: 'Close the browser’s empty start window',
     closeStartWindowHint:
-      'When the browser starts with one window that shows only a new tab, Tab-Bat closes it as soon as its own window, or a window marked “Open at start”, is open. Nothing closes while other windows are open (as when the browser brings back the last session), nor a window with more than the new tab, nor one you open later. A start page you chose in the browser’s settings stays open too: the browser shows it because you asked for it. To have the window closed, let the browser start with the new tab page.',
+      'When the browser starts with one window that shows only a new tab, Tab-Bat closes it as soon as its own window, or a window marked “Open at start”, is open. Nothing closes while other windows are open (as when the browser brings back the last session). A window with more than the new tab stays open, and so does one you open later. A start page you chose in the browser’s settings stays open too, because the browser shows it at your request. To have the window closed, let the browser start with the new tab page.',
     windowLabel: 'Unnamed windows show',
     windowLabelChoices: {
       domains: 'Their sites',
@@ -375,7 +375,7 @@ export default defineMessages({
     syncNotRunning: 'The background of Tab-Bat does not answer. Try again in a moment.',
     dockHeading: 'Docking',
     dockIntro:
-      'Tab-Bat at the left edge of its screen, at full height: when it opens, after you moved or resized it, and when the screens change. The width you give it is kept for each screen size. Not under Wayland on Linux.',
+      'Docking puts Tab-Bat at the left edge of its screen, at full height. It does so when Tab-Bat opens, after you move or resize it, and when the screens change. The width you give it is kept for each screen size. Docking does not work under Wayland on Linux.',
     dockModes: { off: 'Off', tree: 'Tab-Bat only', all: 'Tab-Bat and browser windows' } as Record<
       'off' | 'tree' | 'all',
       string
@@ -871,7 +871,7 @@ export default defineMessages({
     otherDevices: 'Andere Geräte',
     alsoSync: 'Auch diese Einstellungen abgleichen',
     alsoSyncIntro:
-      'Die gewählten Einstellungen gehen an deine anderen Installationen mit demselben Speicherort; je Einstellung gewinnt die zuletzt geänderte. Eine Änderung, die eine Rückfrage abschaltet, früher oder mehr löscht oder Seitentexte behält, wartet auf dich, bis du sie übernimmst oder deine behältst. Passwörter und Schlüssel gehen nie mit. Das Abgleich-Symbol an der Überschrift jedes Abschnitts schaltet dasselbe.',
+      'Die gewählten Einstellungen gehen an deine anderen Installationen mit demselben Speicherort. Je Einstellung gewinnt die zuletzt geänderte. Manche Änderungen warten auf dich, bis du sie übernimmst oder deine behältst: solche, die eine Rückfrage abschalten, früher oder mehr löschen oder Seitentexte behalten. Passwörter und Schlüssel gehen nie mit. Das Abgleich-Symbol an der Überschrift jedes Abschnitts schaltet dieselben Einstellungen.',
     takeAlong: 'Als Datei mitnehmen',
     takeAlongIntro:
       'Ein anderes Gerät oder einen anderen Browser wie diesen einrichten, mit einer Datei oder einem Einrichtungscode. Nichts über dieses Gerät geht mit (Fensterpositionen, sein Gerätename).',
@@ -879,7 +879,7 @@ export default defineMessages({
     exportIntro: 'Alle Listen als eine Datei, zum Aufheben oder um sie anderswo zu importieren.',
     backupOverview: 'Wo deine Backups liegen',
     backupOverviewHint:
-      'Ein Backup in diesem Browser hilft gegen Versehen. Eine Datei im Download-Ordner oder ein Speicherort übersteht auch eine Neuinstallation des Browsers; einer auf einem anderen Gerät oder einem Server auch den Verlust dieses Geräts.',
+      'Ein Backup in diesem Browser hilft gegen Versehen. Eine Datei im Download-Ordner oder ein Speicherort übersteht auch eine Neuinstallation des Browsers. Liegt der Speicherort auf einem anderen Gerät oder einem Server, übersteht er auch den Verlust dieses Geräts.',
     backupOverviewNotRead: 'Die Backups in diesem Browser ließen sich nicht lesen.',
     lineBrowser: 'In diesem Browser',
     lineDownload: 'Download-Ordner',
@@ -890,7 +890,7 @@ export default defineMessages({
     forgetPlace: 'Diesen Speicherort vergessen …',
     forgetPlaceTitle: (name: string) => `${name} auf diesem Gerät vergessen?`,
     forgetPlaceText:
-      'Dieses Gerät gleicht nicht mehr mit ihm ab und vergisst seine Adresse, Anmeldung oder seinen Ordner, seinen Stand und seine Zeiten und den Zugriff, den der Browser dafür gegeben hat. Im Speicherort selbst wird nichts gelöscht: Die Listen, Backups und Dateien anderer Geräte bleiben dort. Die Listen auf diesem Gerät bleiben, wie sie sind, ebenso der Schlüssel. Später wieder verbinden geht wie auf einem neuen Gerät: erst die Adresse (oder den Ordner), dann den Schlüssel.',
+      'Dieses Gerät gleicht nicht mehr mit ihm ab und vergisst seine Adresse, Anmeldung oder seinen Ordner, seinen Stand und seine Zeiten und den Zugriff, den der Browser dafür gegeben hat. Im Speicherort selbst wird nichts gelöscht. Die Listen, Backups und Dateien anderer Geräte bleiben dort. Die Listen auf diesem Gerät bleiben, wie sie sind, und der Schlüssel auch. Verbindest du ihn später wieder, geht es wie auf einem neuen Gerät: Du gibst zuerst die Adresse ein (oder wählst den Ordner), dann den Schlüssel.',
     forgetPlaceAction: 'Vergessen',
     forgetPlaceDone: (name: string) =>
       `${name} ist auf diesem Gerät vergessen. Darin wurde nichts gelöscht.`,
@@ -900,9 +900,9 @@ export default defineMessages({
       'Dieses Gerät vergisst alle Speicherorte, so wie „Diesen Speicherort vergessen …“ einen. In den Speicherorten wird nichts gelöscht, und die Listen auf diesem Gerät bleiben, wie sie sind.',
     forgetAllNone: 'Auf diesem Gerät ist kein Speicherort eingerichtet.',
     forgetAllKey: 'Auch den Schlüssel von diesem Gerät entfernen',
-    forgetAllKeyShown: 'Der Schlüssel, zum Aufheben, bevor er von diesem Gerät geht:',
+    forgetAllKeyShown: 'Heb den Schlüssel auf, bevor er von diesem Gerät entfernt wird:',
     forgetAllKeyPassphrase:
-      'Dieses Gerät nutzt eine Passphrase: Um wieder zu verbinden, brauchst du diese Passphrase noch einmal.',
+      'Dieses Gerät nutzt eine Passphrase. Um wieder zu verbinden, brauchst du diese Passphrase noch einmal.',
     forgetAllKeyNotShown:
       'Dieses Gerät kann seinen Schlüssel nicht zeigen (er wurde mit einem Tab-Bat vor 0.29 eingerichtet).',
     forgetAllKeyWarning:
@@ -910,12 +910,12 @@ export default defineMessages({
     forgetAll: 'Alle Speicherorte vergessen …',
     forgetAllTitle: 'Alle Speicherorte auf diesem Gerät vergessen?',
     forgetAllText: (names: string, key: boolean) =>
-      `Dieses Gerät vergisst ${names}: Es gleicht nicht mehr mit ihnen ab und vergisst ihre Adressen, Anmeldungen und Ordner, ihren Stand und ihre Zeiten und den Zugriff, den der Browser dafür gegeben hat. In den Speicherorten selbst wird nichts gelöscht, und die Listen auf diesem Gerät bleiben, wie sie sind. ${key ? 'Auch der Schlüssel wird von diesem Gerät entfernt: Ohne ihn lassen sich die Listen und Backups in den Speicherorten von hier aus nicht mehr lesen.' : 'Der Schlüssel bleibt auf diesem Gerät.'} Später wieder verbinden geht wie auf einem neuen Gerät: erst die Adresse (oder den Ordner), dann den Schlüssel.`,
+      `Dieses Gerät vergisst ${names}. Es gleicht nicht mehr mit ihnen ab und vergisst ihre Adressen, Anmeldungen und Ordner, ihren Stand und ihre Zeiten und den Zugriff, den der Browser dafür gegeben hat. In den Speicherorten selbst wird nichts gelöscht, und die Listen auf diesem Gerät bleiben, wie sie sind. ${key ? 'Auch der Schlüssel wird von diesem Gerät entfernt. Ohne ihn lassen sich die Listen und Backups in den Speicherorten von hier aus nicht mehr lesen.' : 'Der Schlüssel bleibt auf diesem Gerät.'} Verbindest du später wieder, geht es wie auf einem neuen Gerät: Du gibst zuerst die Adresse ein (oder wählst den Ordner), dann den Schlüssel.`,
     forgetAllAction: 'Alle vergessen',
     forgetAllDone: (key: boolean): string =>
       key
         ? 'Alle Speicherorte und der Schlüssel sind auf diesem Gerät vergessen. In den Speicherorten wurde nichts gelöscht.'
-        : 'Alle Speicherorte sind auf diesem Gerät vergessen; der Schlüssel bleibt. In den Speicherorten wurde nichts gelöscht.',
+        : 'Alle Speicherorte sind auf diesem Gerät vergessen, der Schlüssel bleibt. In den Speicherorten wurde nichts gelöscht.',
     forgetKeyOnly: 'Schlüssel von diesem Gerät entfernen …',
     forgetKeyTitle: 'Schlüssel von diesem Gerät entfernen?',
     forgetKeyText:
@@ -930,9 +930,9 @@ export default defineMessages({
     backupsKeptCount: (count: number) => `${count} aufbewahrt`,
     backupsKeptAtMost: (count: number) => `bis zu ${count} aufbewahrt`,
     shortcutsIntro:
-      'Hier gibt es nichts einzustellen: die Tasten im Baum und die Kürzel überall im Browser, die der Browser selbst ändern lässt.',
+      'Die Tasten im Baum und die Kürzel, die überall im Browser gelten. Hier gibt es nichts einzustellen. Diese Kürzel kannst du im Browser selbst ändern.',
     newsIntro:
-      'Was jede Version gebracht hat, die neueste zuerst. Nach einem Update, das Neues bringt, weist außerdem eine Zeile oben im Baum einmal auf diesem Gerät darauf hin.',
+      'Was jede Version gebracht hat, die neueste zuerst. Nach einem Update, das Neues bringt, weist auch eine Zeile oben im Baum darauf hin, einmal auf diesem Gerät.',
     newTabs: 'Neue und verschobene Tabs',
     tabBatWindow: 'Das Tab-Bat-Fenster',
     cleanupOld: 'Alte Tabs aufräumen',
@@ -942,7 +942,7 @@ export default defineMessages({
       'Ein Doppelklick öffnet einen Tab oder ein Fenster oder holt es nach vorn. Ein einfacher Klick wählt aus, mit Strg oder Umschalt mehrere.',
     singleClick: 'Einfachklick',
     singleClickHint:
-      'Ein Klick öffnet einen Tab oder ein Fenster oder holt es nach vorn, wie bei einem Link. Auswählen geht mit Strg oder Umschalt.',
+      'Ein Klick öffnet einen Tab oder ein Fenster oder holt es nach vorn, wie bei einem Link. Auswählen kannst du mit Strg oder Umschalt.',
     partialLegend: 'Ein Fenster, von dem nur einige Tabs offen sind',
     openAll: 'Übrige Tabs auch öffnen',
     openAllHint: 'Das Fenster im Browser entspricht danach wieder Tab-Bat.',
@@ -953,13 +953,13 @@ export default defineMessages({
     openLoadAllHint: '„Öffnen ohne zu laden“ gibt es dann im Kontextmenü.',
     openUnloaded: 'Nur den aktiven Tab laden',
     openUnloadedHint:
-      'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst: Große Fenster öffnen sich schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
+      'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst. Große Fenster öffnen sich so schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
     openUnloadedChrome:
-      'In Chrome laden die Tabs trotzdem kurz an: Chrome kann keinen Tab entladen öffnen, deshalb entlädt Tab-Bat jeden, sobald er seine Adresse hat. Das spart Arbeitsspeicher, aber nicht das erste Laden.',
+      'In Chrome laden die Tabs trotzdem kurz an. Chrome kann keinen Tab entladen öffnen, deshalb entlädt Tab-Bat jeden, sobald er seine Adresse hat. Das spart Arbeitsspeicher, aber nicht das erste Laden.',
     moveIntoSavedLegend: 'Offene Tabs in ein geschlossenes Fenster verschieben',
     moveIntoSavedOpenMoved: 'Fenster mit diesen Tabs öffnen',
     moveIntoSavedOpenMovedHint:
-      'Sie bleiben offen, die übrigen Tabs des Fensters bleiben geschlossen.',
+      'Sie bleiben offen, und die übrigen Tabs des Fensters bleiben geschlossen.',
     moveIntoSavedOpenAll: 'Fenster mit allen Tabs öffnen',
     moveIntoSavedOpenAllHint: 'Die verschobenen Tabs bleiben offen, die übrigen gehen auch auf.',
     moveIntoSavedClose: 'Tabs schließen, Fenster bleibt geschlossen',
@@ -1004,7 +1004,7 @@ export default defineMessages({
       'Sonst öffnest du Tab-Bat über das Symbol in der Symbolleiste (in der Schnellwahl dort: „Im Tab-Bat-Fenster“).',
     closeStartWindow: 'Das leere Startfenster des Browsers schließen',
     closeStartWindowHint:
-      'Startet der Browser mit einem Fenster, das nur einen neuen Tab zeigt, schließt Tab-Bat es, sobald sein eigenes Fenster oder ein mit „Beim Start öffnen“ markiertes Fenster offen ist. Nichts schließt sich, solange andere Fenster offen sind (etwa wenn der Browser die letzte Sitzung zurückholt), auch kein Fenster mit mehr als dem neuen Tab und keins, das du später öffnest. Auch eine Startseite, die du in den Einstellungen des Browsers gewählt hast, bleibt offen: Der Browser zeigt sie, weil du es so eingestellt hast. Soll sich das Fenster schließen, lass den Browser mit der Seite „Neuer Tab“ starten.',
+      'Startet der Browser mit einem Fenster, das nur einen neuen Tab zeigt, schließt Tab-Bat es, sobald sein eigenes Fenster oder ein mit „Beim Start öffnen“ markiertes Fenster offen ist. Nichts schließt sich, solange andere Fenster offen sind (etwa wenn der Browser die letzte Sitzung zurückholt). Ein Fenster mit mehr als dem neuen Tab bleibt offen, ebenso eines, das du später öffnest. Auch eine Startseite, die du in den Einstellungen des Browsers gewählt hast, bleibt offen. Der Browser zeigt sie, weil du es so eingestellt hast. Soll sich das Fenster schließen, lass den Browser mit der Seite „Neuer Tab“ starten.',
     windowLabel: 'Unbenannte Fenster zeigen',
     windowLabelChoices: {
       domains: 'Die Namen ihrer Seiten',
@@ -1214,7 +1214,7 @@ export default defineMessages({
     syncNotRunning: 'Der Hintergrund von Tab-Bat antwortet nicht. Versuch es gleich noch einmal.',
     dockHeading: 'Andocken',
     dockIntro:
-      'Tab-Bat am linken Rand seines Bildschirms, in voller Höhe: wenn es aufgeht, nachdem du es verschoben oder in der Größe geändert hast, und wenn sich die Bildschirme ändern. Die Breite, die du ihm gibst, merkt es sich je Bildschirmgröße. Nicht unter Wayland (Linux).',
+      'Andocken stellt Tab-Bat an den linken Rand seines Bildschirms, in voller Höhe. Das geschieht, wenn Tab-Bat aufgeht, nachdem du es verschoben oder in der Größe geändert hast, und wenn sich die Bildschirme ändern. Die Breite, die du ihm gibst, merkt es sich je Bildschirmgröße. Unter Wayland (Linux) geht Andocken nicht.',
     dockModes: { off: 'Aus', tree: 'Nur Tab-Bat', all: 'Tab-Bat und Browserfenster' },
     dockHints: {
       off: '',
