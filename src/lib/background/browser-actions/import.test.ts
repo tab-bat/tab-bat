@@ -79,8 +79,58 @@ describe('opening tabs from elsewhere', () => {
       'https://example.com/a',
       expect.stringContaining('placeholder'),
     ]);
+    // As tabs, with no normal window open: a new normal window, refused as well.
     await t.actions.openFromRemote('machine-2', tabs, false);
-    expect(createTab).toHaveBeenCalledTimes(2);
+    expect(createTab).not.toHaveBeenCalled();
+    expect(createWindow).toHaveBeenCalledTimes(2);
+    expect(t.views).toContainEqual({ type: 'notice', message: texts.background.tabsNotOpened(2) });
+  });
+
+  it('elsewhere, as tabs: never into a private window, a new normal window without one', async () => {
+    const t = await testBackground({ lists });
+    // A private window used last, beside a normal one: the normal one takes them.
+    vi.spyOn(browser.windows, 'getLastFocused').mockResolvedValue({
+      id: 9,
+      type: 'normal',
+      incognito: true,
+    } as never);
+    const getAll = vi.spyOn(browser.windows, 'getAll').mockResolvedValue([
+      { id: 9, type: 'normal', incognito: true },
+      { id: 5, type: 'normal', incognito: false },
+    ] as never);
+    vi.spyOn(browser.windows, 'update').mockResolvedValue({} as never);
+    const createTab = vi
+      .spyOn(browser.tabs, 'create')
+      .mockImplementation(async ({ windowId }) => ({ windowId }) as never);
+    const createWindow = vi.spyOn(browser.windows, 'create').mockResolvedValue({ id: 6 } as never);
+    const tabs = [{ url: 'https://example.com/a', title: 'A' }];
+    await t.actions.openFromRemote('machine-2', tabs, false);
+    expect(createTab).toHaveBeenCalledWith({ windowId: 5, url: 'https://example.com/a' });
+
+    // Only private windows (or only the Tab-Bat window): a new normal window holds them.
+    getAll.mockResolvedValue([{ id: 9, type: 'normal', incognito: true }] as never);
+    createTab.mockClear();
+    await t.actions.openFromRemote('machine-2', tabs, false);
+    expect(createTab).not.toHaveBeenCalled();
+    expect(createWindow).toHaveBeenCalledWith(
+      expect.objectContaining({ url: ['https://example.com/a'], incognito: false }),
+    );
+    expect(t.views.filter((m) => m.type === 'notice')).toEqual([]);
+  });
+
+  it('elsewhere, as tabs: when nothing could open, a notice says so', async () => {
+    const t = await testBackground({ lists });
+    vi.spyOn(browser.windows, 'getLastFocused').mockRejectedValue(new Error('none'));
+    vi.spyOn(browser.windows, 'getAll').mockResolvedValue([] as never);
+    vi.spyOn(browser.windows, 'create').mockRejectedValue(new Error('no'));
+    await t.actions.openFromRemote('machine-2', [{ url: 'https://a.example/', title: 'A' }], false);
+    expect(t.views).toContainEqual({ type: 'notice', message: texts.background.tabNotOpened('A') });
+    const two = [
+      { url: 'https://a.example/', title: 'A' },
+      { url: 'https://b.example/', title: 'B' },
+    ];
+    await t.actions.openFromRemote('machine-2', two, false);
+    expect(t.views).toContainEqual({ type: 'notice', message: texts.background.tabsNotOpened(2) });
   });
 });
 

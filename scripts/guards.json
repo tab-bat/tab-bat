@@ -1479,5 +1479,13 @@
     "pattern": "    remember(this.closedTabs, tabId, { at: this.now() }, TreeSync.FRESH_MS);",
     "mutation": "",
     "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "new-tab-not-private-window",
+    "what": "a new tab of the settings or of another device's list never goes into a private window",
+    "file": "src/lib/normal-window.ts",
+    "pattern": "w?.id !== undefined && w.type === 'normal' && !w.incognito;",
+    "mutation": "w?.id !== undefined && w.type === 'normal';",
+    "tests": ["src/lib/normal-window.test.ts", "src/lib/background/browser-actions/import.test.ts"]
   }
 ]
