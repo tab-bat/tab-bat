@@ -231,7 +231,7 @@ describe('settings from another device that wait', () => {
     client.watchSettings();
     await vi.waitFor(() =>
       expect(client.notice).toBe(
-        'A setting from another device waits for you: it was not taken over by itself.',
+        'A setting from another device is waiting for you. Tab-Bat did not take it over by itself.',
       ),
     );
     expect(client.noticeAction?.label).toBe('Show');
