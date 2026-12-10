@@ -94,7 +94,15 @@
   const arrived = $derived(arrivedHere(arrivedStored, lists, status, hidden));
   async function hideArrived() {
     message = undefined;
-    await ask({ type: 'lists-arrived-seen', listIds: arrived }).catch(fail);
+    try {
+      await ask({ type: 'lists-arrived-seen', listIds: arrived });
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    // The button goes with the line: the focus comes to the section's title, not the page.
+    await tick();
+    document.querySelector<HTMLElement>('#lists button.title')?.focus();
   }
 
   let newName = $state('');
@@ -522,6 +530,10 @@
     }
     const next = $state.snapshot(hidden).filter((id) => id !== list.id);
     await hiddenListsSetting.setValue(on ? [...next, list.id] : next);
+    // Set aside by the user: the note on it as a list that arrived has done its work, and it
+    // does not come back as new when shown again.
+    // ignore: not told: the list is hidden all the same; its note stays until closed.
+    if (on) await ask({ type: 'lists-arrived-seen', listIds: [list.id] }).catch(() => undefined);
   }
 
   let leaveDialog = $state<LeaveDialog>();

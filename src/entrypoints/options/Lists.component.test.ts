@@ -299,6 +299,29 @@ describe('lists that arrived later: the quiet note in Settings → Lists', () =>
     expect(asked.find((m) => m.type === 'lists-arrived-seen')?.listIds).toEqual([PLANS, TRIP]);
     expect(await arrivedListsSetting.getValue()).toEqual([]);
     expect(screen.queryByText(t.options.listNewHere)).toBeNull();
+    // The button went with the line: the focus is on the Lists heading, not on the page.
+    await vi.waitFor(() =>
+      expect(document.activeElement).toBe(document.querySelector('#lists button.title')),
+    );
+  });
+
+  it('a list hidden here leaves the note, and is not new when shown again', async () => {
+    const asked = answering();
+    render(App);
+    const row = await vi.waitFor(() => rowOf('Holiday plans'));
+    await fireEvent.click(within(row).getByRole('button', { name: t.options.listMore }));
+    await fireEvent.click(
+      await within(document.getElementById('lists')!).findByRole('button', {
+        name: t.options.listHide,
+      }),
+    );
+    await vi.waitFor(() =>
+      expect(asked.find((m) => m.type === 'lists-arrived-seen')?.listIds).toEqual([PLANS]),
+    );
+    expect(await arrivedListsSetting.getValue()).toEqual([TRIP]);
+    await hiddenListsSetting.setValue([]);
+    await vi.waitFor(() => expect(screen.getByText(t.options.listsArrived(1))).toBeTruthy());
+    expect(within(rowOf('Holiday plans')).queryByText(t.options.listNewHere)).toBeNull();
   });
 
   it('a list hidden here, or loaded since, is not counted', async () => {

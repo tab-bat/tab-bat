@@ -1677,6 +1677,20 @@ describe('lists controller: the quiet note on lists that arrived later', () => {
     expect(logged).toContain('lists-arrived-note-failed');
   });
 
+  it('a noted list that goes here (deleted elsewhere) leaves the note; one not here yet stays', async () => {
+    const t = await setup(lists);
+    const LATER = listId('list-later');
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    await t.ctl.setStatus(LATER, 'unloaded');
+    expect(t.values.arrived).toEqual([OTHER, LATER]);
+    // As a round applies a deletion from elsewhere; LATER is noted, its list not written yet.
+    await t.ctl.editLists((now) => now.filter((list) => list.id !== OTHER));
+    expect(t.values.arrived).toEqual([LATER]);
+    // A change that takes no list away leaves the note as it is.
+    await t.ctl.editLists((now) => now.map((list) => ({ ...list, name: `${list.name}!` })));
+    expect(t.values.arrived).toEqual([LATER]);
+  });
+
   it('the note closed in a view: only the lists it named go, and only list ids count', async () => {
     const t = await setup(lists);
     await t.ctl.setStatus(OTHER, 'unloaded');

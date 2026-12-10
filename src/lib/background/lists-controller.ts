@@ -965,6 +965,17 @@ export class ListsController {
           this.log('backups-clean-public-error', { message: errorKind(error) });
         });
     }
+    // Lists gone here (deleted here or elsewhere): the note on them goes too, after the lists
+    // are written. Only those that went: a list noted in this round may not be here yet.
+    const gone = before.filter((list) => !after.some((l) => l.id === list.id)).map((l) => l.id);
+    if (gone.length > 0) {
+      try {
+        await this.arrivedSeen(gone);
+      } catch (error) {
+        // ignore: an id left over names no list here; the views show only lists that are here.
+        this.log('lists-arrived-note-failed', { message: errorKind(error) });
+      }
+    }
     return { before, after };
   }
 
