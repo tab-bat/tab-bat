@@ -185,7 +185,7 @@ describe('taking the Tab-Bat server over from a setup code', () => {
     render(SettingsIn);
     await unlockCode(davAndServer);
     await screen.findByText(
-      'The Tab-Bat server https://tabbat.example/ is set up here but switched off; taking over switches it on.',
+      'The Tab-Bat server https://tabbat.example/ is set up here but switched off. Taking over switches it on.',
     );
     expect(screen.queryByText(/stops using the Tab-Bat server/)).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));

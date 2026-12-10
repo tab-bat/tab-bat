@@ -768,8 +768,8 @@ export default defineMessages({
       count === 0
         ? 'Nothing kept: the change no longer waits.'
         : count === 1
-          ? 'Kept. The same change is not offered again; a later one is.'
-          : `${count} settings kept. The same changes are not offered again; later ones are.`,
+          ? 'Kept. The same change is not offered again, but a later one is.'
+          : `${count} settings kept. The same changes are not offered again, but later ones are.`,
     transferChanges: (count: number) =>
       count === 1 ? '1 setting changes:' : `${count} settings change:`,
     transferWarnings: {
@@ -787,11 +787,11 @@ export default defineMessages({
     transferReplacesServer: (url: string) =>
       `This device then stops using the Tab-Bat server ${url} and uses the one from the file instead.`,
     transferEncryptsStaying: (places: string) =>
-      `This device is set to “None”; it then encrypts with the key from the file. Staying here as they are, without encryption: ${places}. This device then writes encrypted files there that your devices without encryption cannot read, and no longer reads their files there. To use the key there too, connect each again in its section (your devices without encryption are then asked for the key); to keep them without encryption, cancel.`,
+      `This device is set to “None”. It then encrypts with the key from the file. Staying here as they are, without encryption: ${places}. This device then writes encrypted files there that your devices without encryption cannot read, and no longer reads their files there. To use the key there too, connect each again in its section (your devices without encryption are then asked for the key). To keep them without encryption, cancel.`,
     transferNoneMeetsServer: (url: string) =>
-      `The file sets this device to “None”. The Tab-Bat server ${url} stays here: if it is encrypted, it gets nothing more from this device. The key stays on this device; if the server is encrypted with it, the server’s section offers to use it again.`,
+      `The file sets this device to “None”. The Tab-Bat server ${url} stays here. If it is encrypted, it gets nothing more from this device. The key stays on this device. If the server is encrypted with it, the server’s section offers to use it again.`,
     transferSwitchesOnServer: (url: string) =>
-      `The Tab-Bat server ${url} is set up here but switched off; taking over switches it on.`,
+      `The Tab-Bat server ${url} is set up here but switched off. Taking over switches it on.`,
     transferServerPlace: (url: string, on: boolean) =>
       `Tab-Bat server ${url}${on ? '' : ' (switched off)'}`,
     transferHasAccess: 'It contains the access to the storage locations. Enter its password:',
@@ -808,7 +808,7 @@ export default defineMessages({
     transferAsksAccess: (names: string[]) =>
       `When taking over, the browser asks for the access needed by ${names.map((name) => `“${name}”`).join(', ')}. If it is not given, that stays as it is here.`,
     transferLeftOut: (names: string[]) =>
-      `Left out, as the browser did not give the access it needs: ${names.map((name) => `“${name}”`).join(', ')}. Switch it on later in its section of the settings; the browser asks then.`,
+      `Left out, as the browser did not give the access it needs: ${names.map((name) => `“${name}”`).join(', ')}. Switch it on later in its section of the settings, and the browser asks then.`,
     transferAccessRefused: (names: string[]) =>
       `Nothing taken over: the browser did not give the access. It was asked for the storage locations together with the access for ${names.map((name) => `“${name}”`).join(', ')}. Take over again to ask only for the storage locations; that then stays as it is here.`,
     backUp: 'Back up',
@@ -818,7 +818,7 @@ export default defineMessages({
     everyHours: (hours: number) => `every ${hours} hours`,
     keepBackupsLabel: 'Backups to keep',
     keepBackupsHint:
-      'The newest ones; besides them one a day for the last 14 days and one a week for the last 8 weeks. Backups made before deleting (a list, everything) stay a month.',
+      'The newest ones, and besides them one a day for the last 14 days and one a week for the last 8 weeks. Backups made before deleting (a list, everything) stay a month.',
     shortcuts: 'Keyboard shortcuts',
 
     startOver: 'Start over',
@@ -829,7 +829,7 @@ export default defineMessages({
     confirmClear: (windows: number, tabs: number) =>
       `Delete ${windows === 1 ? 'the window' : `all ${windows} windows`} with ${plural(tabs, 'tab', 'tabs')}, plus notes, sections and the archive, from Tab-Bat?\n\n` +
       'Open windows stay open in the browser and then appear as new entries. ' +
-      'Tab-Bat first creates an automatic backup; Undo in the Tab-Bat window brings everything back.',
+      'Tab-Bat first creates an automatic backup. Undo in the Tab-Bat window brings everything back.',
     deleting: 'Deleting …',
     deleted: 'Deleted. Undo in the Tab-Bat window (Ctrl+Z).',
 
@@ -1627,11 +1627,11 @@ export default defineMessages({
     transferReplacesServer: (url: string) =>
       `Dieses Gerät nutzt dann nicht mehr den Tab-Bat-Server ${url}, sondern den aus der Datei.`,
     transferEncryptsStaying: (places: string) =>
-      `Dieses Gerät ist auf „Keine“ eingestellt; es verschlüsselt dann mit dem Schlüssel aus der Datei. Hier bleiben, wie sie sind, ohne Verschlüsselung: ${places}. Dieses Gerät schreibt dann verschlüsselte Dateien dorthin, die deine Geräte ohne Verschlüsselung nicht lesen können, und liest ihre Dateien dort nicht mehr. Um den Schlüssel auch dort zu nutzen, verbinde jeden in seinem Abschnitt neu (deine Geräte ohne Verschlüsselung werden dann nach dem Schlüssel gefragt); um sie ohne Verschlüsselung zu lassen, brich ab.`,
+      `Dieses Gerät ist auf „Keine“ eingestellt. Es verschlüsselt dann mit dem Schlüssel aus der Datei. Hier bleiben, wie sie sind, ohne Verschlüsselung: ${places}. Dieses Gerät schreibt dann verschlüsselte Dateien dorthin, die deine Geräte ohne Verschlüsselung nicht lesen können, und liest ihre Dateien dort nicht mehr. Um den Schlüssel auch dort zu nutzen, verbinde jeden in seinem Abschnitt neu (deine Geräte ohne Verschlüsselung werden dann nach dem Schlüssel gefragt). Um sie ohne Verschlüsselung zu lassen, brich ab.`,
     transferNoneMeetsServer: (url: string) =>
-      `Die Datei stellt dieses Gerät auf „Keine“. Der Tab-Bat-Server ${url} bleibt hier: Ist er verschlüsselt, bekommt er von diesem Gerät nichts mehr. Der Schlüssel bleibt auf diesem Gerät; ist der Server damit verschlüsselt, bietet sein Abschnitt an, ihn wieder zu nutzen.`,
+      `Die Datei stellt dieses Gerät auf „Keine“. Der Tab-Bat-Server ${url} bleibt hier. Ist er verschlüsselt, bekommt er von diesem Gerät nichts mehr. Der Schlüssel bleibt auf diesem Gerät. Ist der Server damit verschlüsselt, bietet sein Abschnitt an, ihn wieder zu nutzen.`,
     transferSwitchesOnServer: (url: string) =>
-      `Der Tab-Bat-Server ${url} ist hier eingerichtet, aber ausgeschaltet; beim Übernehmen wird er eingeschaltet.`,
+      `Der Tab-Bat-Server ${url} ist hier eingerichtet, aber ausgeschaltet. Beim Übernehmen wird er eingeschaltet.`,
     transferServerPlace: (url: string, on: boolean) =>
       `Tab-Bat-Server ${url}${on ? '' : ' (ausgeschaltet)'}`,
     transferHasAccess: 'Darin ist der Zugang zu den Speicherorten. Gib sein Passwort ein:',
@@ -1647,7 +1647,7 @@ export default defineMessages({
     transferAsksAccess: (names: string[]) =>
       `Beim Übernehmen fragt der Browser nach dem Zugriff für ${names.map((name) => `„${name}“`).join(', ')}. Gibt er ihn nicht, bleibt das hier, wie es ist.`,
     transferLeftOut: (names: string[]) =>
-      `Ausgelassen, weil der Browser den nötigen Zugriff nicht gegeben hat: ${names.map((name) => `„${name}“`).join(', ')}. Schalte es später in seinem Abschnitt der Einstellungen ein; der Browser fragt dann.`,
+      `Ausgelassen, weil der Browser den nötigen Zugriff nicht gegeben hat: ${names.map((name) => `„${name}“`).join(', ')}. Schalte es später in seinem Abschnitt der Einstellungen ein, dann fragt der Browser.`,
     transferAccessRefused: (names: string[]) =>
       `Nichts übernommen: Der Browser hat den Zugriff nicht gegeben. Gefragt wurde für die Speicherorte zusammen mit dem Zugriff für ${names.map((name) => `„${name}“`).join(', ')}. Übernimm noch einmal, um nur für die Speicherorte zu fragen; das bleibt dann hier, wie es ist.`,
     backUp: 'Sichern',
@@ -1657,7 +1657,7 @@ export default defineMessages({
     everyHours: (hours: number) => `alle ${hours} Stunden`,
     keepBackupsLabel: 'Backups behalten',
     keepBackupsHint:
-      'Die neuesten; dazu je eines pro Tag der letzten 14 Tage und je eines pro Woche der letzten 8 Wochen. Backups vor dem Löschen (einer Liste, von allem) bleiben einen Monat.',
+      'Die neuesten, dazu je eines pro Tag der letzten 14 Tage und je eines pro Woche der letzten 8 Wochen. Backups vor dem Löschen (einer Liste, von allem) bleiben einen Monat.',
     shortcuts: 'Tastenkürzel',
 
     startOver: 'Neu anfangen',
@@ -1668,7 +1668,7 @@ export default defineMessages({
     confirmClear: (windows: number, tabs: number) =>
       `${windows === 1 ? 'Das Fenster' : `Alle ${windows} Fenster`} mit ${plural(tabs, 'Tab', 'Tabs')}, dazu Notizen, Abschnitte und das Archiv aus Tab-Bat löschen?\n\n` +
       'Offene Fenster bleiben im Browser offen und erscheinen danach als neue Einträge. ' +
-      'Vorher legt Tab-Bat ein automatisches Backup an; Rückgängig im Tab-Bat-Fenster holt alles zurück.',
+      'Vorher legt Tab-Bat ein automatisches Backup an. Rückgängig im Tab-Bat-Fenster holt alles zurück.',
     deleting: 'Lösche …',
     deleted: 'Gelöscht. Rückgängig geht im Tab-Bat-Fenster (Strg+Z).',
 
