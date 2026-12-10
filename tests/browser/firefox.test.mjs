@@ -3,7 +3,8 @@
 // firefox.mjs). A window and tab appear in the tree, one opened from the archive goes back
 // there when closed, the window shows in "Add link to" on links, the tree
 // (a virtual list) draws its rows, a section is sorted once from its heading's menu and
-// undone, the state filter shows only the open window and Esc clears it, a private
+// undone, the state filter shows only the open window and Esc clears it, a tab closed beside
+// a pinned tab of a one-by-one window does not come back when the next opens, a private
 // window leaves no trace, and after a restart the
 // tree is still there. Skipped without a test Firefox in `.browsers/` on a developer's
 // machine; on CI that fails.
@@ -221,6 +222,53 @@ test(
           [false, true],
         ]);
         assert.equal((await byUrl(`startb${plain}`)).chromeTabId, null, 'the other stays saved');
+      },
+    );
+
+    await t.test(
+      'one by one: a tab closed beside a pinned tab does not come back with the next',
+      async () => {
+        await s.send({
+          type: 'import',
+          target: 'keep',
+          data: backupOf([
+            {
+              id: 'ghost',
+              name: `Ghost ${plain}`,
+              locked: true,
+              nextOnClose: 'order',
+              tabs: [
+                { id: 'gp', url: pages.url(`ghostp${plain}`), pinned: true, active: true },
+                { id: 'ga', url: pages.url(`ghosta${plain}`) },
+                { id: 'gb', url: pages.url(`ghostb${plain}`) },
+                { id: 'gc', url: pages.url(`ghostc${plain}`) },
+              ],
+            },
+          ]),
+        });
+        const withUrl = async (name) =>
+          (await s.nodes()).filter((n) => n.type === 'tab' && n.url === pages.url(name));
+        const byUrl = async (name) => (await withUrl(name))[0];
+        const pinned = await waitFor(() => byUrl(`ghostp${plain}`));
+        await s.send({ type: 'restore', nodeId: pinned.parentId });
+        const a = await waitFor(async () => (await byUrl(`ghosta${plain}`))?.chromeTabId);
+        assert.ok(a, 'the next tab opened');
+        // Closed in the browser: B opens in the same window, beside the pinned tab.
+        await s.run((id) => chrome.tabs.remove(id), a);
+        const b = await waitFor(async () => (await byUrl(`ghostb${plain}`))?.chromeTabId, {
+          timeout: 10000,
+        });
+        assert.ok(b, 'B opened');
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        assert.deepEqual(await withUrl(`ghosta${plain}`), [], 'A is not back');
+        // The next close brings C, since no stray open entry counts as an open tab.
+        await s.run((id) => chrome.tabs.remove(id), b);
+        const c = await waitFor(async () => (await byUrl(`ghostc${plain}`))?.chromeTabId, {
+          timeout: 10000,
+        });
+        assert.ok(c, 'C opened');
+        assert.deepEqual(await withUrl(`ghosta${plain}`), []);
+        assert.deepEqual(await withUrl(`ghostb${plain}`), []);
       },
     );
 

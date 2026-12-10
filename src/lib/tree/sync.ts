@@ -337,6 +337,12 @@ export class TreeSync {
    * `giveUpTab`).
    */
   private readonly madeForTabs = new Map<NodeId, { tabId: number; at: number }>();
+  /**
+   * Browser tabs whose close was reported recently, with the time, oldest first. A read of
+   * the window right after (Firefox lists a tab while it is still closing) must not bring
+   * such a tab back as a new entry; the browser does not give its ids again in a session.
+   */
+  private readonly closedTabs = new Map<number, { at: number }>();
   /** Saved windows that took over an open window since the last `takeAdopted`. */
   private adopted: NodeId[] = [];
   /**
@@ -608,6 +614,8 @@ export class TreeSync {
     windows: BrowserWindow[],
     { newSession = false, waking = false }: { newSession?: boolean; waking?: boolean } = {},
   ): void {
+    // In a new session the old ids mean nothing: a new tab may get one of them.
+    if (newSession) this.closedTabs.clear();
     // What is open at this point was open before; it is not being opened by someone else.
     this.reconciling = true;
     try {
@@ -1353,8 +1361,9 @@ export class TreeSync {
    * Brings one window in line with the browser: creates missing nodes, moves tabs that
    * came from other windows or groups and restores the tab order.
    */
-  syncWindow(browserWindow: BrowserWindow): void {
-    if (this.closingByUs.has(browserWindow.id)) return;
+  syncWindow(read: BrowserWindow): void {
+    if (this.closingByUs.has(read.id)) return;
+    const browserWindow = this.withoutClosedTabs(read);
     let windowNodeId = this.windowNodes.get(browserWindow.id);
     if (windowNodeId === undefined) {
       if (browserWindow.tabs.length === 0) return;
@@ -1433,6 +1442,24 @@ export class TreeSync {
     this.restoreTabOrder(windowNodeId, browserWindow);
     this.fitNesting(windowNodeId, browserWindow);
     this.adoptIfFresh(windowNodeId);
+  }
+
+  /**
+   * The window as read, without the tabs whose close was reported already and that have no
+   * entry any more: a read that came too late, not tabs to take in again.
+   */
+  private withoutClosedTabs(browserWindow: BrowserWindow): BrowserWindow {
+    const tabs = browserWindow.tabs.filter((tab) => !this.isClosedTab(tab.id));
+    return tabs.length === browserWindow.tabs.length ? browserWindow : { ...browserWindow, tabs };
+  }
+
+  private isClosedTab(tabId: number): boolean {
+    const closed = this.closedTabs.get(tabId);
+    return (
+      closed !== undefined &&
+      this.now() - closed.at <= TreeSync.FRESH_MS &&
+      !this.tabNodes.has(tabId)
+    );
   }
 
   /**
@@ -1701,6 +1728,7 @@ export class TreeSync {
    * to `windowRemoved`, which decides whether they are kept.
    */
   tabRemoved(tabId: number, { isWindowClosing = false }: { isWindowClosing?: boolean } = {}): void {
+    remember(this.closedTabs, tabId, { at: this.now() }, TreeSync.FRESH_MS);
     if (isWindowClosing) return;
     const nodeId = this.tabNodes.get(tabId);
     if (nodeId === undefined) return;
