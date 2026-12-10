@@ -1,6 +1,6 @@
 /**
  * "Tab-Bat: Add link to ›" in the browser's menu on a link, and "Tab-Bat: Add this page to ›" on
- * a page (Firefox: on a tab of the tab strip too): which targets the menus offer and in which
+ * a page: which targets the menus offer and in which
  * order, what becomes of the link or page at each target, and what is said about its source.
  * Both menus are the same but for their ids and titles; a page is added as a copy, like a link,
  * and stays open where it is. A target is a window (open or saved) or a tab group in one. Pure:
@@ -38,7 +38,7 @@ export const MENU_LABEL_MAX = 60;
 /** Characters of a link's title, as it is saved. */
 export const LINK_TITLE_MAX = 1000;
 
-/** Which of the two menus: on a link, or on a page (and Firefox's tab strip). */
+/** Which of the two menus: on a link, or on a page. */
 export type MenuKind = 'link' | 'page';
 
 /** The id of each menu's own entry in the browser's menu; everything of it starts with it. */
@@ -150,9 +150,9 @@ export function menuLink(url: unknown, text: unknown): MenuLink | undefined {
 }
 
 /**
- * The page the menu on a page was used on: the tab's address and title (Firefox's tab strip
- * names the tab right-clicked, which need not be the one in front); without a tab address, the
- * address the click names, with itself as the title. Undefined if it is none Tab-Bat takes.
+ * The page the menu on a page was used on: the tab's address and title; without a tab address
+ * (a tab still at its first navigation, or none named), the address the click names, with
+ * itself as the title. Undefined if it is none Tab-Bat takes.
  */
 export function menuPage(
   tab: { url?: unknown; title?: unknown } | undefined,

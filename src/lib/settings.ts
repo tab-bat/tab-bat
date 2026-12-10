@@ -190,7 +190,7 @@ export const linkMenuSetting = storage.defineItem<boolean>('local:linkMenu', {
 });
 
 /**
- * Whether the browser's menu on a page (Firefox: on a tab too) offers "Tab-Bat: Add this page
+ * Whether the browser's menu on a page offers "Tab-Bat: Add this page
  * to ›", with the targets of "Add link to". A setting of its own: this menu shows on every
  * right-click in a page, far more often than the one on links.
  */

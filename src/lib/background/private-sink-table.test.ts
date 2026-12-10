@@ -626,7 +626,7 @@ const shortcuts: Record<string, Row> = {
   'the link menu: a private link to a target found': async (w) => {
     await linkWaiting(w);
   },
-  // The browser's menu on a private page (Firefox: on its tab): the page itself, likewise.
+  // The browser's menu on a private page: the page itself, likewise.
   'the page menu: a private page to a normal window': async (w) => {
     w.t.links.clicked(
       { menuItemId: `tb-page:open:t:${w.normalWindow}` },

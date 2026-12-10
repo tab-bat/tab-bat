@@ -41,7 +41,7 @@ export default defineMessages({
     recentHint: 'From 0 to 10. Favorites (windows and tab groups) come next.',
     pageOptionOn: 'Offer “Add this page to” in the browser’s right-click menu',
     pageOptionOnHint:
-      'Right-click a page, in Firefox also a tab: “Tab-Bat: Add this page to ›” adds a copy of it to a window or tab group, with the same targets as “Add link to”. The page stays open where it is.',
+      'Right-click a page: “Tab-Bat: Add this page to ›” adds a copy of it to a window or tab group, with the same targets as “Add link to”. The page stays open where it is.',
     /** The texts of "Add this page to", where they differ from those of a link. */
     page: {
       root: 'Tab-Bat: Add this page to',
@@ -97,7 +97,7 @@ export default defineMessages({
     recentHint: 'Von 0 bis 10. Danach kommen die Favoriten (Fenster und Tabgruppen).',
     pageOptionOn: '„Diese Seite hinzufügen zu“ im Rechtsklick-Menü des Browsers anbieten',
     pageOptionOnHint:
-      'Rechtsklick in eine Seite, in Firefox auch auf einen Tab: „Tab-Bat: Diese Seite hinzufügen zu ›“ fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, mit denselben Zielen wie „Link hinzufügen zu“. Die Seite bleibt offen, wo sie ist.',
+      'Rechtsklick in eine Seite: „Tab-Bat: Diese Seite hinzufügen zu ›“ fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, mit denselben Zielen wie „Link hinzufügen zu“. Die Seite bleibt offen, wo sie ist.',
     page: {
       root: 'Tab-Bat: Diese Seite hinzufügen zu',
       windowTitle: 'Diese Seite hinzufügen zu',

@@ -450,8 +450,6 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     ampersands: isFirefox,
     on: () => linkMenuSetting.getValue(),
     pageOn: () => pageMenuSetting.getValue(),
-    // Firefox lets extensions into the menu of the tab strip too; Chrome does not.
-    pageContexts: isFirefox ? ['page', 'tab'] : ['page'],
     recentCount: async () =>
       parseLinkRecent(await linkMenuRecentSetting.getValue()) ?? DEFAULT_LINK_RECENT,
     used: linkTargetsUsedSetting,
@@ -478,7 +476,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   );
   // Firefox says on which tab the menu opens: a private page marks the targets (Chrome cannot).
   menus?.onShown?.addListener((info, tab) => {
-    if (info.contexts.some((context) => ['link', 'page', 'tab'].includes(context))) {
+    if (info.contexts.some((context) => context === 'link' || context === 'page')) {
       linkMenu.shown(tab as LinkSourceTab | undefined);
     }
   });

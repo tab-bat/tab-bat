@@ -1,6 +1,6 @@
 /**
  * "Tab-Bat: Add link to ›" in the browser's menu on links, and "Tab-Bat: Add this page to ›" on
- * pages (Firefox: on a tab of the tab strip too), out of the tracker so that they can be tested:
+ * pages, out of the tracker so that they can be tested:
  * the menus kept as the tree is, what a click on them does, and the links and pages that wait in
  * Tab-Bat's small window, to find a target for or to ask about first. Both menus have the same
  * targets, marks, questions and targets used last; a page is added as a copy, like a link, and
@@ -43,8 +43,8 @@ import type { OpeningActions } from './browser-actions/opening';
 import type { Undoable } from './commit';
 import type { Background } from './context';
 
-/** Where in the browser a menu shows: on links, on pages, on a tab of the tab strip (Firefox). */
-export type MenuContext = 'link' | 'page' | 'tab';
+/** Where in the browser a menu shows: on links, or on pages. */
+export type MenuContext = 'link' | 'page';
 
 /** An entry of the browser's menu, as `contextMenus.create` (Chrome) and `menus.create` take it. */
 export interface MenuItem {
@@ -126,8 +126,6 @@ export interface LinkMenuDeps {
   on(): Promise<boolean>;
   pageOn(): Promise<boolean>;
   recentCount(): Promise<number>;
-  /** Where the menu on pages shows: Chrome on pages, Firefox on the tab strip's tabs too. */
-  pageContexts: readonly MenuContext[];
   /** The targets used last on this device (`usedTargetsOf` reads it). */
   used: StoredValue<unknown>;
   /** Opens Tab-Bat's small window for a link or page waiting under this token. */
@@ -155,8 +153,8 @@ export interface LinkClick {
 }
 
 /**
- * The tab the menu was used in, as far as the browser says: on the tab strip (Firefox), the tab
- * right-clicked. Its address and title are the page the menu on pages adds.
+ * The tab the menu was used in, as far as the browser says. Its address and title are the page
+ * the menu on pages adds.
  */
 export interface LinkSourceTab {
   id?: number;
@@ -312,7 +310,7 @@ export function createLinkMenu(
       await menus.remove(MENU_ROOTS.link);
       await menus.remove(MENU_ROOTS.page);
       if (models.link) await create(menus, models.link, ['link']);
-      if (models.page) await create(menus, models.page, deps.pageContexts);
+      if (models.page) await create(menus, models.page, ['page']);
       builtMarks = marked;
       return true;
     } catch (error) {
@@ -346,8 +344,7 @@ export function createLinkMenu(
   }
 
   /**
-   * Firefox: the menu is about to show on a link or a page of this tab, or on this tab in the
-   * tab strip. A page kept private marks every target (all of normal lists) with ⚠; the menu
+   * Firefox: the menu is about to show on a link or a page of this tab. A page kept private marks every target (all of normal lists) with ⚠; the menu
    * shows the change at once.
    */
   function shown(tab: LinkSourceTab | undefined): void {

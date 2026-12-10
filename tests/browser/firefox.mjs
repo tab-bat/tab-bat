@@ -398,9 +398,9 @@ class FirefoxSession extends Session {
   }
 
   /**
-   * Opens the menu of the tab strip on the tab at `index` of a window and returns Tab-Bat's
-   * entries in it, each as "<label of the submenu it is in> > <label>". The tab is selected
-   * first: opened without the pointer, the menu is about the selected tab.
+   * Opens the menu of the tab strip on the tab at `index` of a window and returns the labels
+   * of Tab-Bat's entries in it. The tab is selected first: opened without the pointer, the
+   * menu is about the selected tab.
    */
   async openTabMenu(context, index) {
     return this.inChrome(
@@ -415,9 +415,9 @@ class FirefoxSession extends Session {
           new Promise((r) => setTimeout(() => r(false), 5000)),
         ]);
         if (!opened) throw new Error(`the tab strip menu did not open (state: ${menu.state})`);
-        return [...menu.querySelectorAll('menu, menuitem')]
+        return [...menu.querySelectorAll('menuitem')]
           .filter((item) => item.id.startsWith('tab-bat'))
-          .map((item) => `${item.parentElement?.parentElement?.label ?? ''} > ${item.label}`);
+          .map((item) => item.label);
       },
       index,
     );
@@ -433,14 +433,7 @@ class FirefoxSession extends Session {
           (entry) => entry.id.startsWith('tab-bat') && entry.label === wanted,
         );
         if (!item) return false;
-        if (item.parentElement === menu) {
-          menu.activateItem(item);
-          return true;
-        }
-        // An entry in a closed submenu (Tab-Bat's entries under "Tab-Bat ›") cannot be
-        // activated: its command is sent, as a click on it would, and the menu closed.
-        item.doCommand();
-        menu.hidePopup();
+        menu.activateItem(item);
         return true;
       },
       label,

@@ -145,7 +145,6 @@ function setup(start: Faults = {}) {
         return faults.on!;
       },
       pageOn: async () => faults.pageOn!,
-      pageContexts: ['page', 'tab'],
       recentCount: async () => 3,
       used: {
         getValue: async () => used,
@@ -838,7 +837,7 @@ describe('the link menu counts tabs', () => {
 });
 
 describe('the page menu', () => {
-  it('has the targets of the link menu under its own ids, on pages and tabs only', async () => {
+  it('has the targets of the link menu under its own ids, on pages only', async () => {
     const s = setup();
     await s.links.build();
     const page = [...s.items.values()].filter((item) => item.id.startsWith('tb-page'));
@@ -851,10 +850,10 @@ describe('the page menu', () => {
     );
     expect(s.items.get('tb-page')).toMatchObject({
       title: 'Tab-Bat: Add this page to',
-      contexts: ['page', 'tab'],
+      contexts: ['page'],
       documentUrlPatterns: PAGE_MENU_PATTERNS,
     });
-    expect(page.every((item) => item.contexts.join() === 'page,tab')).toBe(true);
+    expect(page.every((item) => item.contexts.join() === 'page')).toBe(true);
     // Only the top entry carries the pages; the menu on links shows on every page.
     expect(page.filter((item) => item.documentUrlPatterns)).toHaveLength(1);
     expect(link.every((item) => item.contexts.join() === 'link' && !item.documentUrlPatterns)).toBe(
@@ -922,7 +921,7 @@ describe('the page menu', () => {
 
   it("takes the tab's address and title, else the click's; only web pages and files", async () => {
     const s = setup();
-    // Firefox's tab strip: the tab right-clicked, whatever page the click names.
+    // The tab's own address, whatever page the click names.
     await s.pageClick(
       'tb-page:fav:t:l',
       { id: 10, incognito: false, url: PAGE, title: '  A \n page ' },

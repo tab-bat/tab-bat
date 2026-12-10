@@ -10,6 +10,9 @@
 // wrapped to note them.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
   extensionCopy,
   launch,
@@ -150,6 +153,39 @@ test('add this page to', { timeout: 180000 }, async (t) => {
     assert.ok(await waitFor(async () => (await withUrl(tab.url)).length === 1), 'added');
     assert.equal((await withUrl(tab.url))[0].parentId, office.id);
     await s.run((id) => chrome.windows.remove(id), privateId);
+  });
+
+  // Whether Chrome shows the menu on a file page cannot be seen headless; what a click there
+  // does can.
+  await t.test('a local file: added like a file link', async () => {
+    const dir = tempDir('file');
+    writeFileSync(join(dir, 'notes.html'), '<title>Notes</title><p>Notes</p>');
+    const fileUrl = pathToFileURL(join(dir, 'notes.html')).href;
+    const page = await s.browser.newPage();
+    await page.goto(fileUrl);
+    const tab = await waitFor(async () =>
+      (await s.run(() => chrome.tabs.query({}))).find((x) => x.url === fileUrl),
+    );
+    assert.ok(tab, 'the extension sees the file tab and its address');
+    await click(`tb-page:open:t:${office.id}`, tab);
+    assert.ok(
+      await waitFor(async () =>
+        (await withUrl(fileUrl)).some((n) => n.parentId === office.id && n.chromeTabId !== null),
+      ),
+      'the copy is in Office and open',
+    );
+    const copy = (await withUrl(fileUrl)).find((n) => n.parentId === office.id);
+    assert.equal(copy.title, 'Notes');
+    const opened = await s.run((id) => chrome.tabs.get(id), copy.chromeTabId);
+    // The test Chrome gives an unpacked extension file access: the copy opens the file. Without
+    // it, opening refuses the address and the placeholder page explains it (`opening.ts`).
+    const access = await s.inWorker(() => chrome.extension.isAllowedFileSchemeAccess());
+    assert.match(
+      opened.pendingUrl ?? opened.url,
+      access ? /^file:/ : /placeholder\.html/,
+      `file access ${access}`,
+    );
+    await page.close();
   });
 
   await t.test('switched off, only the menu on pages is gone', async () => {

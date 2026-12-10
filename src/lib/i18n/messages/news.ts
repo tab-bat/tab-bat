@@ -31,7 +31,7 @@ export default defineMessages({
         },
         {
           title: 'Add this page to',
-          text: 'Right-click a page (in Firefox also a tab): “Tab-Bat: Add this page to ›” adds a copy of it to a window or tab group, as “Add link to” does for links.',
+          text: 'Right-click a page: “Tab-Bat: Add this page to ›” adds a copy of it to a window or tab group, as “Add link to” does for links.',
           help: 'controls',
         },
       ),
@@ -203,7 +203,7 @@ export default defineMessages({
         },
         {
           title: 'Diese Seite hinzufügen zu',
-          text: 'Rechtsklick in eine Seite (in Firefox auch auf einen Tab): „Tab-Bat: Diese Seite hinzufügen zu ›“ fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
+          text: 'Rechtsklick in eine Seite: „Tab-Bat: Diese Seite hinzufügen zu ›“ fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
           help: 'controls',
         },
       ),
