@@ -528,7 +528,7 @@ export default defineMessages({
       'All lists go into the storage locations set up here. Lists from other devices arrive on this device as “Not loaded”.',
     syncListsChoose: 'Choose under Lists which ones to load here',
     listsIntro:
-      'Several lists of windows, for example work and home. Active lists are in Tab-Bat on this device, each under its head; read-only ones show at the bottom; lists that are not loaded stay saved, but out of the way. A list from another device arrives here as “Not loaded”: set it to “Read only” or “Active” to see it.',
+      'Several lists of windows, for example work and home. Active lists are in Tab-Bat on this device, each under its head. Read-only lists show at the bottom, and lists that are not loaded stay saved but out of the way. A list from another device arrives here as “Not loaded”. To see it, set it to “Read only” or “Active”.',
     listsHint:
       'The dot marks the list that takes new windows the browser opens on its own (at start, from other programs). Windows you open from a window of a list stay in that list.',
     listMain: 'My list',
@@ -546,7 +546,7 @@ export default defineMessages({
     listMakePrivate: 'Make private',
     listOpenPrivately: 'Open in the browser privately',
     listOpenPrivatelyHint:
-      'Its windows open as private windows: nothing of them in the browser history, logins and cookies end with the window. The list itself is saved (encrypted) and goes along to your devices that have its key. Switched off, its open private windows close and stay saved in the list.',
+      'Its windows open as private windows. Nothing of them goes into the browser history, and logins and cookies end with the window. The list itself is saved (encrypted) and goes along to your devices that have its key. When you switch this off, its open private windows close and stay saved in the list.',
     listDefaultPrivate: 'New private windows go into',
     listDefaultPrivateNone: 'Private windows (never saved)',
     listMakePublic: 'Make public again',
@@ -555,26 +555,26 @@ export default defineMessages({
     listHide: 'Hide on this device',
     listLeave: 'Leave …',
     listKeyWrong:
-      'This key opens none of the private lists in your storage locations. Mistyped? Please check it and enter it again.',
+      'This key opens none of the private lists in your storage locations. Check it for typos and enter it again.',
     listHidePrivateHint:
-      'Hidden, the list and its key stay on this device, just out of sight. To remove them from here: “Leave …”.',
+      'A hidden list stays on this device with its key, only out of sight. To remove both from here, use “Leave …”.',
     listLocked:
-      'Locked: the key of this list was changed on another device. Its entries stay here, but nothing is synced. Enter the new key below under “Join a private list”, or remove the list here with “Leave …”. A key is found only in a storage location that holds the private list: set that one up here too. Without the key: if the list is active here, you can copy its windows into another active list (right-click its head: “Copy all windows to ›”, without its archive); a read-only list stays shown as it was last synced here. Set to “Not loaded” (or hidden), it stays here without the sync warning about it.',
+      'Locked: the key of this list was changed on another device. Its entries stay here, but nothing is synced. Enter the new key below under “Join a private list”, or remove the list here with “Leave …”. A key is found only in a storage location that holds the private list, so set that one up here too. Without the key, you can still copy the windows of a list that is active here into another active list (right-click its head, then “Copy all windows to ›”; its archive stays behind). A read-only list stays shown as it was last synced here. Set to “Not loaded” (or hidden), it stays here, and the sync no longer warns about it.',
     listLockedBackups:
       'Backups and exports made on this device keep it sealed with the key it had before: that key opens them, the new one does not.',
     listLockedMadePrivate:
-      'Locked: this list was made private on another device, and its key is not on this device. Its entries stay here, but nothing is synced. Enter its key below under “Join a private list”. A key is found only in a storage location that holds the private list: set that one up here too. Without the key: if the list is active here, you can copy its windows into another active list (right-click its head: “Copy all windows to ›”, without its archive); a read-only list stays shown as it was last synced here, and “Copy into my list” on one of its windows copies that window. Not needed on this device? Set it to “Not loaded” (or hide it): it stays here as it is, and the sync no longer warns about it.',
+      'Locked: this list was made private on another device, and its key is not on this device. Its entries stay here, but nothing is synced. Enter its key below under “Join a private list”. A key is found only in a storage location that holds the private list, so set that one up here too. Without the key, you can still copy the windows of a list that is active here into another active list (right-click its head, then “Copy all windows to ›”; its archive stays behind). A read-only list stays shown as it was last synced here, and “Copy into my list” on one of its windows copies that window. If you do not need the list on this device, set it to “Not loaded” (or hide it). It stays here as it is, and the sync no longer warns about it.',
     listLockedMadePrivateBackups:
-      'Backups and exports made on this device hold it readable without its key, as it is here: it was public here. Once its key is entered here, a removal from older backups asked for on another device (“Make private and remove from older backups”) also cleans this device’s backups.',
+      'Backups and exports made on this device hold it readable without its key, as it is here, because it was public here. Once its key is entered here, a removal from older backups asked for on another device (“Make private and remove from older backups”) also cleans this device’s backups.',
     listWithoutKey:
-      'The key of this list is not on this device: backups and exports made here leave the list out (never in the clear). Enter its key below under “Join a private list”.',
+      'The key of this list is not on this device, so backups and exports made here leave the list out (never in the clear). Enter its key below under “Join a private list”.',
     listLeaveConfirm: (name: string) =>
-      `Leave “${name}” on this device? It goes from here with its key; your other devices that have it keep it. Back only with a new invitation or the key. If no other device has the list and the key is not written down, it is lost. Its open windows stay open under “Private windows” and are saved nowhere.`,
+      `Leave “${name}” on this device? It goes from here with its key, and your other devices that have it keep it. It comes back only with a new invitation or the key. If no other device has the list and the key is not written down, it is lost. Its open windows stay open under “Private windows” and are saved nowhere.`,
     listLeft: (name: string) => `You left “${name}” on this device.`,
     listLeaveKept: (name: string) => `“${name}” stays on this device.`,
     leaveSavedTitle: 'Is the copy saved?',
     leaveSavedText: (name: string) =>
-      `Check that the file is in your download folder or where you saved it. Leave “${name}” only then: without the file, its key or another device that has it, the list cannot come back.`,
+      `Check that the file is in your download folder or where you saved it. Leave “${name}” only then. Without the file, its key or another device that has it, the list cannot come back.`,
     leaveSavedAction: 'File saved, leave now',
     listUnhide: 'Show again',
     listsHidden: (count: number) => `Hidden on this device (${count})`,
@@ -582,7 +582,7 @@ export default defineMessages({
     listKeyWriteDown:
       'Write this key down and keep it safe. Without it the list is lost once no device has it any more.',
     listPrivateConfirm: (name: string) =>
-      `Make “${name}” private? It gets its own key. On your other devices it is locked until you enter the key there.\n\n“Make private”: older backups (here and in the storage locations) still hold it as it was until now.\n\n“Make private and remove from older backups”: the removal cannot be undone. Besides making the list private, it takes it out of this device’s automatic backups (those kept before deleting too) and of this device’s daily backups in the storage locations; the rest of each backup stays. A storage location that cannot be reached now, or is switched off, is cleaned as soon as a sync reaches it again. Your other devices that have the list do the same with their own backups when they next sync, a device without its key only once its key is entered there (devices with an older Tab-Bat keep it in theirs until they are replaced). Backup files in your download folder, and a Tab-Bat server’s own backups of its database, stay as they are.`,
+      `Make “${name}” private? It gets its own key. On your other devices it is locked until you enter the key there.\n\n“Make private”: older backups (here and in the storage locations) still hold it as it was until now.\n\n“Make private and remove from older backups”: the removal cannot be undone. Besides making the list private, it takes it out of this device’s automatic backups (those kept before deleting too) and of this device’s daily backups in the storage locations. The rest of each backup stays. A storage location that cannot be reached now, or is switched off, is cleaned as soon as a sync reaches it again. Your other devices that have the list do the same with their own backups when they next sync. A device without its key does so only once its key is entered there, and devices with an older Tab-Bat keep it in their backups until those are replaced. Backup files in your download folder, and a Tab-Bat server’s own backups of its database, stay as they are.`,
     listMakePrivateClean: 'Make private and remove from older backups',
     listCleaning: (name: string) => `Removing “${name}” from this device’s older backups …`,
     listCleanBrowser: 'the automatic backups in the browser',
@@ -606,25 +606,25 @@ export default defineMessages({
             ? `${failed} backups could not be changed and still hold it.`
             : '',
         notReached.length > 0
-          ? `Still waiting for: ${notReached.join(', ')}. Each is cleaned as soon as a sync reaches it; with encryption on, only while its key is on this device; one that is switched off once it is on again.`
+          ? `Still waiting for: ${notReached.join(', ')}. Each is cleaned as soon as a sync reaches it. With encryption on, this works only while its key is on this device, and one that is switched off is cleaned once it is on again.`
           : '',
       ]
         .filter(Boolean)
         .join(' '),
     listNewKeyConfirm: (name: string) =>
-      `Give “${name}” a new key? On devices without the new key it is locked: their copy stays there, but nothing new reaches them. Older backups still hold it with the old key, and this device forgets that key: write it down first (“Show key”) to open them later.`,
+      `Give “${name}” a new key? On devices without the new key it is locked. Their copy stays there, but nothing new reaches them. Older backups still hold it with the old key, and this device forgets that key. To open them later, write it down first (“Show key”).`,
     listPublicConfirm: (name: string, openPrivately: boolean) =>
       `Make “${name}” public again? Every device with access to your storage location sees it then.${openPrivately ? ' Its open private windows close and stay in it, saved.' : ''}`,
     listEnterKey: 'Join a private list: invitation code or key',
     listEnterKeyHint:
-      'With an invitation code (TBL-…) a device that has the list confirms; with the key (TBK-…) it works right away. The list appears after the next sync as “Not loaded”: set it above to “Read only” or “Active”.',
+      'With an invitation code (TBL-…), a device that has the list confirms. With the key (TBK-…), it works right away. The list appears after the next sync as “Not loaded”. Set it above to “Read only” or “Active”.',
     listEnterKeyButton: 'Join',
     listInviteHint:
       'Invitation code: enter it on the other device under “Join a private list”, then confirm on both devices. It does not contain the key.',
     listJoinWaiting: 'Waiting for a device that has the list to answer …',
     listJoinOwnCode: (from: string) => `Compare with ${from}:`,
     listJoinConfirmHint:
-      'Only if the other device shows exactly this comparison code, confirm here and there.',
+      'Confirm here and there only if the other device shows exactly this comparison code.',
     listJoinConfirm: 'Same comparison code: confirm',
     listJoinConfirmed: 'Confirmed here. Now confirm on the other device too …',
     listJoinCancel: 'Cancel',
@@ -647,7 +647,7 @@ export default defineMessages({
     leaveCopyLegend: 'Take a copy along',
     leaveCopyPassphrase: 'As a file, sealed with a passphrase (recommended)',
     leaveCopyPassphraseHint:
-      'Importing it later needs only this passphrase, not the list’s key. Tab-Bat does not keep it; without it the file cannot be opened.',
+      'To import it later, you need only this passphrase, not the list’s key. Tab-Bat does not keep the passphrase. Without it, the file cannot be opened.',
     leavePassphrase: 'Passphrase',
     leavePassphraseAgain: 'Passphrase again',
     leavePassphraseMismatch: 'The two do not match.',
@@ -698,7 +698,7 @@ export default defineMessages({
       'This address is not encrypted (http://). The password or token goes over the network in plain text, and without a key your tabs too. ',
     insecureHint:
       'Not encrypted: password or token go over the network in plain text. Use https:// if you can.',
-    serverOlder: 'The server is older than this Tab-Bat; an update of the server is recommended.',
+    serverOlder: 'The server is older than this Tab-Bat. Updating the server is recommended.',
     serverConnected: 'Connected to the server.',
     serverFailed: (reason: string) => `The server does not answer as expected: ${reason}`,
     serverKeyLabel: 'Key',
@@ -713,7 +713,7 @@ export default defineMessages({
     listDeleteAsked: (name: string) =>
       `Delete “${name}” here as well? It was deleted on another device. A backup is made first.`,
     listDeletedThere: (name: string, device: string, ago: string) =>
-      `“${name}” was deleted on ${device} (${ago}), but you use it here. Keep it, and it comes back on all devices; or delete it here as well.`,
+      `“${name}” was deleted on ${device} (${ago}), but you use it here. If you keep it, it comes back on all devices. Or you delete it here as well.`,
     listKeepDeleted: 'Keep (for all devices)',
     listDeleteHereToo: 'Delete here as well',
     listKeptDeleted: (name: string) => `“${name}” stays, and comes back on the other devices.`,
@@ -1365,7 +1365,7 @@ export default defineMessages({
       'Alle Listen kommen in die hier eingerichteten Speicherorte. Listen von anderen Geräten kommen auf diesem Gerät als „Nicht geladen“ an.',
     syncListsChoose: 'Unter Listen wählen, welche hier geladen werden',
     listsIntro:
-      'Mehrere Listen von Fenstern, zum Beispiel Arbeit und Zuhause. Aktive Listen stehen auf diesem Gerät in Tab-Bat, jede unter ihrem Kopf; lesende stehen unten; nicht geladene bleiben gespeichert, aber aus dem Weg. Eine Liste von einem anderen Gerät kommt hier als „Nicht geladen“ an. Stell sie auf „Nur lesen“ oder „Aktiv“, um sie zu sehen.',
+      'Mehrere Listen von Fenstern, zum Beispiel Arbeit und Zuhause. Aktive Listen stehen auf diesem Gerät in Tab-Bat, jede unter ihrem Kopf. Lesende Listen stehen unten, nicht geladene bleiben gespeichert, aber aus dem Weg. Eine Liste von einem anderen Gerät kommt hier als „Nicht geladen“ an. Stell sie auf „Nur lesen“ oder „Aktiv“, um sie zu sehen.',
     listsHint:
       'Der Punkt markiert die Liste, die neue Fenster bekommt, die der Browser von sich aus öffnet (beim Start, aus anderen Programmen). Fenster, die du aus einem Fenster einer Liste öffnest, bleiben in dieser Liste.',
     listMain: 'Meine Liste',
@@ -1383,7 +1383,7 @@ export default defineMessages({
     listMakePrivate: 'Privat machen',
     listOpenPrivately: 'Im Browser privat öffnen',
     listOpenPrivatelyHint:
-      'Die Fenster der Liste gehen als private Fenster auf: nichts davon im Verlauf, Anmeldungen und Cookies enden mit dem Fenster. Die Liste selbst wird gespeichert (verschlüsselt) und kommt auf deine Geräte mit, die ihren Schlüssel haben. Ausgeschaltet schließen sich ihre offenen privaten Fenster und bleiben gespeichert in der Liste.',
+      'Die Fenster der Liste gehen als private Fenster auf. Nichts davon kommt in den Verlauf, und Anmeldungen und Cookies enden mit dem Fenster. Die Liste selbst wird gespeichert (verschlüsselt) und kommt auf deine Geräte mit, die ihren Schlüssel haben. Schaltest du es aus, schließen sich ihre offenen privaten Fenster und bleiben in der Liste gespeichert.',
     listDefaultPrivate: 'Neue private Fenster kommen in',
     listDefaultPrivateNone: 'Private Fenster (nie gespeichert)',
     listMakePublic: 'Wieder öffentlich machen',
@@ -1392,26 +1392,26 @@ export default defineMessages({
     listHide: 'Auf diesem Gerät ausblenden',
     listLeave: 'Verlassen …',
     listKeyWrong:
-      'Dieser Schlüssel öffnet keine der privaten Listen in deinen Speicherorten. Vertippt? Bitte prüfen und noch einmal eingeben.',
+      'Dieser Schlüssel öffnet keine der privaten Listen in deinen Speicherorten. Prüf ihn auf Tippfehler und gib ihn noch einmal ein.',
     listHidePrivateHint:
-      'Ausgeblendet bleiben Liste und Schlüssel auf diesem Gerät, nur nicht sichtbar. Zum Entfernen von hier: „Verlassen …“.',
+      'Eine ausgeblendete Liste bleibt mit ihrem Schlüssel auf diesem Gerät, nur nicht sichtbar. Um beide von hier zu entfernen, nimm „Verlassen …“.',
     listLocked:
-      'Gesperrt: Der Schlüssel dieser Liste wurde auf einem anderen Gerät gewechselt. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ den neuen Schlüssel ein, oder entferne die Liste hier mit „Verlassen …“. Ein Schlüssel wird nur in einem Speicherort gefunden, der die private Liste enthält: Richte diesen auch hier ein. Ohne Schlüssel: Ist die Liste hier aktiv, kannst du ihre Fenster in eine andere aktive Liste kopieren (Rechtsklick auf ihren Kopf: „Alle Fenster kopieren nach ›“, ohne ihr Archiv); eine nur gelesene Liste bleibt so angezeigt, wie sie hier zuletzt abgeglichen wurde. Auf „Nicht geladen“ gestellt (oder ausgeblendet), bleibt sie hier, ohne dass der Abgleich wegen ihr warnt.',
+      'Gesperrt: Der Schlüssel dieser Liste wurde auf einem anderen Gerät gewechselt. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ den neuen Schlüssel ein, oder entferne die Liste hier mit „Verlassen …“. Ein Schlüssel wird nur in einem Speicherort gefunden, der die private Liste enthält. Richte diesen also auch hier ein. Ohne Schlüssel kannst du die Fenster einer Liste, die hier aktiv ist, trotzdem in eine andere aktive Liste kopieren (Rechtsklick auf ihren Kopf, dann „Alle Fenster kopieren nach ›“; ihr Archiv bleibt zurück). Eine nur gelesene Liste bleibt so angezeigt, wie sie hier zuletzt abgeglichen wurde. Auf „Nicht geladen“ gestellt (oder ausgeblendet), bleibt sie hier, und der Abgleich warnt nicht mehr wegen ihr.',
     listLockedBackups:
       'Backups und Exporte von diesem Gerät behalten sie mit dem bisherigen Schlüssel versiegelt: Den brauchst du, um sie zu öffnen, der neue öffnet sie nicht.',
     listLockedMadePrivate:
-      'Gesperrt: Diese Liste wurde auf einem anderen Gerät privat gemacht, und ihr Schlüssel ist nicht auf diesem Gerät. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ ihren Schlüssel ein. Ein Schlüssel wird nur in einem Speicherort gefunden, der die private Liste enthält: Richte diesen auch hier ein. Ohne Schlüssel: Ist die Liste hier aktiv, kannst du ihre Fenster in eine andere aktive Liste kopieren (Rechtsklick auf ihren Kopf: „Alle Fenster kopieren nach ›“, ohne ihr Archiv); eine nur gelesene Liste bleibt so angezeigt, wie sie hier zuletzt abgeglichen wurde, und „In meine Liste übernehmen“ an einem ihrer Fenster kopiert dieses Fenster. Brauchst du sie auf diesem Gerät nicht? Stelle sie auf „Nicht geladen“ (oder blende sie aus): Sie bleibt hier, wie sie ist, und der Abgleich warnt nicht mehr wegen ihr.',
+      'Gesperrt: Diese Liste wurde auf einem anderen Gerät privat gemacht, und ihr Schlüssel ist nicht auf diesem Gerät. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ ihren Schlüssel ein. Ein Schlüssel wird nur in einem Speicherort gefunden, der die private Liste enthält. Richte diesen also auch hier ein. Ohne Schlüssel kannst du die Fenster einer Liste, die hier aktiv ist, trotzdem in eine andere aktive Liste kopieren (Rechtsklick auf ihren Kopf, dann „Alle Fenster kopieren nach ›“; ihr Archiv bleibt zurück). Eine nur gelesene Liste bleibt so angezeigt, wie sie hier zuletzt abgeglichen wurde, und „In meine Liste übernehmen“ an einem ihrer Fenster kopiert dieses Fenster. Brauchst du die Liste auf diesem Gerät nicht, stell sie auf „Nicht geladen“ (oder blende sie aus). Sie bleibt hier, wie sie ist, und der Abgleich warnt nicht mehr wegen ihr.',
     listLockedMadePrivateBackups:
-      'Backups und Exporte von diesem Gerät enthalten sie lesbar ohne ihren Schlüssel, so wie sie hier ist: Hier war sie öffentlich. Sobald ihr Schlüssel hier eingegeben ist, nimmt sie ein Entfernen aus älteren Backups, um das ein anderes Gerät gebeten hat („Privat machen und aus älteren Backups entfernen“), auch aus den Backups dieses Geräts.',
+      'Backups und Exporte von diesem Gerät enthalten sie lesbar ohne ihren Schlüssel, so wie sie hier ist, denn hier war sie öffentlich. Sobald ihr Schlüssel hier eingegeben ist, nimmt sie ein Entfernen aus älteren Backups, um das ein anderes Gerät gebeten hat („Privat machen und aus älteren Backups entfernen“), auch aus den Backups dieses Geräts.',
     listWithoutKey:
-      'Der Schlüssel dieser Liste ist nicht auf diesem Gerät: Backups und Exporte von hier lassen die Liste aus (nie unverschlüsselt). Gib ihren Schlüssel unten unter „Einer privaten Liste beitreten“ ein.',
+      'Der Schlüssel dieser Liste ist nicht auf diesem Gerät, deshalb lassen Backups und Exporte von hier die Liste aus (nie unverschlüsselt). Gib ihren Schlüssel unten unter „Einer privaten Liste beitreten“ ein.',
     listLeaveConfirm: (name: string) =>
-      `„${name}“ auf diesem Gerät verlassen? Die Liste verschwindet hier samt Schlüssel; deine anderen Geräte, die sie haben, behalten sie. Zurück nur mit neuer Einladung oder dem Schlüssel. Hat kein anderes Gerät die Liste und ist der Schlüssel nicht notiert, ist sie verloren. Die offenen Fenster der Liste bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
+      `„${name}“ auf diesem Gerät verlassen? Die Liste verschwindet hier samt Schlüssel, und deine anderen Geräte, die sie haben, behalten sie. Zurück kommt sie nur mit neuer Einladung oder dem Schlüssel. Hat kein anderes Gerät die Liste und ist der Schlüssel nicht notiert, ist sie verloren. Die offenen Fenster der Liste bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
     listLeft: (name: string) => `Du hast „${name}“ auf diesem Gerät verlassen.`,
     listLeaveKept: (name: string) => `„${name}“ bleibt auf diesem Gerät.`,
     leaveSavedTitle: 'Ist die Kopie gespeichert?',
     leaveSavedText: (name: string) =>
-      `Prüf, ob die Datei in deinem Download-Ordner liegt oder dort, wo du sie gespeichert hast. Verlass „${name}“ erst dann: Ohne die Datei, ihren Schlüssel oder ein anderes Gerät, das sie hat, kommt die Liste nicht zurück.`,
+      `Prüf, ob die Datei in deinem Download-Ordner liegt oder dort, wo du sie gespeichert hast. Verlass „${name}“ erst dann. Ohne die Datei, ihren Schlüssel oder ein anderes Gerät, das sie hat, kommt die Liste nicht zurück.`,
     leaveSavedAction: 'Datei gespeichert, jetzt verlassen',
     listUnhide: 'Wieder einblenden',
     listsHidden: (count: number) => `Auf diesem Gerät ausgeblendet (${count})`,
@@ -1419,7 +1419,7 @@ export default defineMessages({
     listKeyWriteDown:
       'Schreib dir diesen Schlüssel auf und bewahre ihn sicher auf. Ohne ihn ist die Liste verloren, sobald kein Gerät sie mehr hat.',
     listPrivateConfirm: (name: string) =>
-      `„${name}“ privat machen? Sie bekommt einen eigenen Schlüssel. Auf deinen anderen Geräten ist sie gesperrt, bis du dort den Schlüssel eingibst.\n\n„Privat machen“: Ältere Backups (hier und in den Speicherorten) enthalten sie noch so, wie sie bisher war.\n\n„Privat machen und aus älteren Backups entfernen“: Das Entfernen lässt sich nicht rückgängig machen. Die Liste wird zusätzlich aus den automatischen Backups dieses Geräts (auch denen vor dem Löschen) und aus den täglichen Backups dieses Geräts in den Speicherorten entfernt; der Rest jedes Backups bleibt. Ein Speicherort, der gerade nicht erreichbar oder ausgeschaltet ist, wird bereinigt, sobald ein Abgleich ihn wieder erreicht. Deine anderen Geräte mit dieser Liste tun dasselbe mit ihren eigenen Backups, bei ihrem nächsten Abgleich, ein Gerät ohne ihren Schlüssel erst, wenn dort ihr Schlüssel eingegeben ist (Geräte mit einem älteren Tab-Bat behalten sie in ihren, bis sie ersetzt werden). Backup-Dateien in deinem Download-Ordner und die eigenen Backups eines Tab-Bat-Servers von seiner Datenbank bleiben, wie sie sind.`,
+      `„${name}“ privat machen? Sie bekommt einen eigenen Schlüssel. Auf deinen anderen Geräten ist sie gesperrt, bis du dort den Schlüssel eingibst.\n\n„Privat machen“: Ältere Backups (hier und in den Speicherorten) enthalten sie noch so, wie sie bisher war.\n\n„Privat machen und aus älteren Backups entfernen“: Das Entfernen lässt sich nicht rückgängig machen. Die Liste wird zusätzlich aus den automatischen Backups dieses Geräts (auch denen vor dem Löschen) und aus den täglichen Backups dieses Geräts in den Speicherorten entfernt. Der Rest jedes Backups bleibt. Ein Speicherort, der gerade nicht erreichbar oder ausgeschaltet ist, wird bereinigt, sobald ein Abgleich ihn wieder erreicht. Deine anderen Geräte mit dieser Liste tun dasselbe mit ihren eigenen Backups bei ihrem nächsten Abgleich. Ein Gerät ohne ihren Schlüssel tut es erst, wenn dort ihr Schlüssel eingegeben ist, und Geräte mit einem älteren Tab-Bat behalten sie in ihren Backups, bis diese ersetzt werden. Backup-Dateien in deinem Download-Ordner und die eigenen Backups eines Tab-Bat-Servers von seiner Datenbank bleiben, wie sie sind.`,
     listMakePrivateClean: 'Privat machen und aus älteren Backups entfernen',
     listCleaning: (name: string) =>
       `„${name}“ wird aus den älteren Backups dieses Geräts entfernt …`,
@@ -1444,25 +1444,25 @@ export default defineMessages({
             ? `${failed} Backups ließen sich nicht ändern und enthalten sie noch.`
             : '',
         notReached.length > 0
-          ? `Wartet noch auf: ${notReached.join(', ')}. Jeder wird bereinigt, sobald ein Abgleich ihn erreicht; mit Verschlüsselung nur, solange der Schlüssel auf diesem Gerät ist; ein ausgeschalteter erst, wenn er wieder eingeschaltet ist.`
+          ? `Wartet noch auf: ${notReached.join(', ')}. Jeder wird bereinigt, sobald ein Abgleich ihn erreicht. Mit Verschlüsselung geht das nur, solange der Schlüssel auf diesem Gerät ist, und ein ausgeschalteter wird erst bereinigt, wenn er wieder eingeschaltet ist.`
           : '',
       ]
         .filter(Boolean)
         .join(' '),
     listNewKeyConfirm: (name: string) =>
-      `„${name}“ einen neuen Schlüssel geben? Auf Geräten ohne den neuen Schlüssel ist sie gesperrt: Die Kopie dort bleibt, aber nichts Neues kommt mehr an. Ältere Backups enthalten sie noch mit dem alten Schlüssel, und dieses Gerät vergisst ihn: Schreib ihn vorher auf („Schlüssel zeigen“), um sie später zu öffnen.`,
+      `„${name}“ einen neuen Schlüssel geben? Auf Geräten ohne den neuen Schlüssel ist sie gesperrt. Die Kopie dort bleibt, aber nichts Neues kommt mehr an. Ältere Backups enthalten sie noch mit dem alten Schlüssel, und dieses Gerät vergisst ihn. Um sie später zu öffnen, schreib ihn vorher auf („Schlüssel zeigen“).`,
     listPublicConfirm: (name: string, openPrivately: boolean) =>
       `„${name}“ wieder öffentlich machen? Dann sieht sie jedes Gerät mit Zugang zu deinem Speicherort.${openPrivately ? ' Die offenen privaten Fenster der Liste werden geschlossen und bleiben in ihr gespeichert.' : ''}`,
     listEnterKey: 'Einer privaten Liste beitreten: Einladungscode oder Schlüssel',
     listEnterKeyHint:
-      'Mit einem Einladungscode (TBL-…) bestätigt ein Gerät, das die Liste hat; mit dem Schlüssel (TBK-…) geht es sofort. Die Liste erscheint nach dem nächsten Abgleich als „Nicht geladen“. Stell sie oben auf „Nur lesen“ oder „Aktiv“.',
+      'Mit einem Einladungscode (TBL-…) bestätigt ein Gerät, das die Liste hat. Mit dem Schlüssel (TBK-…) geht es sofort. Die Liste erscheint nach dem nächsten Abgleich als „Nicht geladen“. Stell sie oben auf „Nur lesen“ oder „Aktiv“.',
     listEnterKeyButton: 'Beitreten',
     listInviteHint:
-      'Einladungscode: auf dem anderen Gerät unter „Einer privaten Liste beitreten“ eingeben, dann auf beiden Geräten bestätigen. Er enthält nicht den Schlüssel.',
+      'Einladungscode: Gib ihn auf dem anderen Gerät unter „Einer privaten Liste beitreten“ ein und bestätige dann auf beiden Geräten. Er enthält nicht den Schlüssel.',
     listJoinWaiting: 'Warte auf Antwort eines Geräts, das die Liste hat …',
     listJoinOwnCode: (from: string) => `Mit ${from} vergleichen:`,
     listJoinConfirmHint:
-      'Nur wenn das andere Gerät genau diesen Vergleichscode zeigt, bestätige hier und dort.',
+      'Bestätige hier und dort nur, wenn das andere Gerät genau diesen Vergleichscode zeigt.',
     listJoinConfirm: 'Vergleichscode gleich: bestätigen',
     listJoinConfirmed: 'Hier bestätigt. Bestätige jetzt auch auf dem anderen Gerät …',
     listJoinCancel: 'Abbrechen',
@@ -1485,7 +1485,7 @@ export default defineMessages({
     leaveCopyLegend: 'Eine Kopie mitnehmen',
     leaveCopyPassphrase: 'Als Datei, mit einer Passphrase versiegelt (empfohlen)',
     leaveCopyPassphraseHint:
-      'Zum späteren Import reicht diese Passphrase, der Schlüssel der Liste wird nicht gebraucht. Tab-Bat merkt sie sich nicht; ohne sie lässt sich die Datei nicht öffnen.',
+      'Für einen späteren Import brauchst du nur diese Passphrase, nicht den Schlüssel der Liste. Tab-Bat merkt sich die Passphrase nicht. Ohne sie lässt sich die Datei nicht öffnen.',
     leavePassphrase: 'Passphrase',
     leavePassphraseAgain: 'Passphrase wiederholen',
     leavePassphraseMismatch: 'Die beiden stimmen nicht überein.',
@@ -1536,8 +1536,8 @@ export default defineMessages({
     insecureConfirm:
       'Diese Adresse ist nicht verschlüsselt (http://). Passwort oder Token gehen im Klartext über das Netz, ohne Schlüssel auch deine Tabs. ',
     insecureHint:
-      'Nicht verschlüsselt: Passwort oder Token gehen im Klartext über das Netz. Wenn möglich https:// verwenden.',
-    serverOlder: 'Der Server ist älter als dieses Tab-Bat; ein Update des Servers wird empfohlen.',
+      'Nicht verschlüsselt: Passwort oder Token gehen im Klartext über das Netz. Nimm https://, wenn es geht.',
+    serverOlder: 'Der Server ist älter als dieses Tab-Bat. Ein Update des Servers wird empfohlen.',
     serverConnected: 'Mit dem Server verbunden.',
     serverFailed: (reason: string) => `Der Server antwortet nicht wie erwartet: ${reason}`,
     serverKeyLabel: 'Schlüssel',
@@ -1552,7 +1552,7 @@ export default defineMessages({
     listDeleteAsked: (name: string) =>
       `„${name}“ auch hier löschen? Sie wurde auf einem anderen Gerät gelöscht. Vorher wird ein Backup angelegt.`,
     listDeletedThere: (name: string, device: string, ago: string) =>
-      `„${name}“ wurde auf ${device} gelöscht (${ago}), du nutzt sie aber hier. Behältst du sie, kommt sie auf allen Geräten zurück; oder du löschst sie auch hier.`,
+      `„${name}“ wurde auf ${device} gelöscht (${ago}), du nutzt sie aber hier. Behältst du sie, kommt sie auf allen Geräten zurück. Oder du löschst sie auch hier.`,
     listKeepDeleted: 'Behalten (für alle Geräte)',
     listDeleteHereToo: 'Auch hier löschen',
     listKeptDeleted: (name: string) => `„${name}“ bleibt und kommt auf den anderen Geräten zurück.`,
@@ -1562,7 +1562,7 @@ export default defineMessages({
     followHint:
       'Ein Fenster, das auf mehreren deiner Geräte offen ist, zieht mit: Tabs, die anderswo aufgehen, zugehen, verschoben werden oder eine andere Adresse bekommen, tun das hier auch.',
     followActiveTab: 'Auch zum Tab wechseln, der auf dem anderen Gerät aktiv ist',
-    followActiveTabHint: 'Auf jedem Gerät einschalten, das mitmachen soll.',
+    followActiveTabHint: 'Schalte es auf jedem Gerät ein, das mitmachen soll.',
     resetSettings: 'Einstellungen zurücksetzen',
     resetIntro:
       'Setzt die gewählten Bereiche auf den Stand zurück, mit dem Tab-Bat startet. Die Listen, die Speicherorte (Zugang und Schlüssel) und die Fensterpositionen bleiben.',
