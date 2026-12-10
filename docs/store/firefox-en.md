@@ -29,33 +29,33 @@ Shows all your windows and tabs as one tree and keeps the windows you close: sav
 ### Description
 
 ```text
-Tab-Bat shows all your browser windows and their tabs as one tree, in a window of its own, and keeps the windows you close: named ones for good, the others in the archive for a while.
+Tab-Bat shows all your browser windows and their tabs as one tree, in a window of its own. It keeps the windows you close: named ones for good, the others in the archive for a while.
 
 WHAT IT DOES
 
 • The tree: windows and tabs, tabs nested below the tab they came from, notes, separators and sections, and the browser's tab groups.
-• Close and keep: the windows you close are kept, named and favorite ones for good as saved windows, the others in the archive for a while. A click opens them again, as a whole or tab by tab.
-• Memory and start: unload tabs you do not need now, open a big saved window without loading its tabs, and mark windows or sections with "Open at start" to open them when the browser starts.
-• Lists: windows belong to lists, for example "Work" and "Home". Each device chooses which lists it loads.
-• Private windows show in the tree while they are open and are never stored, unless you keep one in a list. A private list has a key of its own. (Allow Tab-Bat to run in private windows to see them.)
-• Search in the tree, and from the address bar with the keyword "tb". If you switch it on, also in the text of the pages you load (off by default; the text stays on your device).
+• Close and keep: the windows you close are kept. Named and favorite ones stay for good as saved windows, the others go to the archive for a while. A click opens them again, as a whole or tab by tab.
+• Memory and start: unload tabs you do not need now, and open a big saved window without loading its tabs. Windows and sections marked with "Open at start" open when the browser starts.
+• Lists: windows belong to lists, for example "Work" and "Home". Each device chooses which lists it loads. "Sort windows ›" puts a list's or section's windows in order once, by name, tab count or last used. Lists new to a device arrive as not loaded until you choose to load them.
+• Private windows show in the tree while they are open. Tab-Bat never stores them unless you keep one in a list. A private list has a key of its own. (Allow Tab-Bat to run in private windows to see them.)
+• Search in the tree, and from the address bar with the keyword "tb". If you switch it on, the search also covers the text of the pages you load. This is off by default, and the text stays on your device. "Filter by state" next to the search shows only open entries, only saved ones or only favorites.
 • Built for large trees: hundreds of windows and thousands of tabs stay smooth.
 • Favorites and a quick list (Alt+Shift+F), keyboard shortcuts for almost everything, undo and redo.
-• Add link to: right-click a link in a page to put it into a window or tab group, opened in the background where that window is open, else saved for later.
+• Add link to, add this page to: right-click a link in a page to put it into a window or tab group. If that window is open, the link opens there in the background; otherwise it is saved for later. A right-click on the page itself adds a copy of the page the same way, and the page stays open.
 • The tree in Firefox's sidebar, "New tab below" in the menu of the tab strip, and saved tabs that open in their container again if you switch it on.
-• Sync without an account: a storage location you choose keeps your lists outside the browser and syncs them between your devices, also between Firefox and Chrome. In Firefox it can be a WebDAV server or a Tab-Bat server you run yourself (a local folder works only in Chrome). By default everything is encrypted on your device, with a key only your devices have.
-• Safety net: automatic backups, export and import, also of bookmark files and of the export files of the extension named at the end, and a backup into the download folder if you want one.
+• Sync without an account: a storage location you choose keeps your lists outside the browser and syncs them between your devices. This works between Firefox and Chrome too. In Firefox it can be a WebDAV server or a Tab-Bat server you run yourself (a local folder works only in Chrome). By default everything is encrypted on your device, with a key only your devices have.
+• Safety net: automatic backups, and a backup into the download folder if you want one. Export and import, also of bookmark files and of the export files of the extension named at the end.
 • Interface in English and German; light, dark and high-contrast themes.
 
 PRIVACY
 
 Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics.
 
-When you connect WebDAV or a Tab-Bat server, Firefox asks you to share "browsing activity": with Tab-Bat these are the addresses and titles of your tabs, and they go only to your own storage location, never to the developer. There is no account, no server of the developer, no tracking and no advertising. Like the browser itself, the tree may load a tab's icon from the tab's website. Details: https://tab-bat.com/en/privacy/
+When you connect WebDAV or a Tab-Bat server, Firefox asks you to share "browsing activity". With Tab-Bat these are the addresses and titles of your tabs, and they go only to your own storage location, never to the developer. There is no account, no server of the developer, no tracking and no advertising. Like the browser itself, the tree may load a tab's icon from the tab's website. Details: https://tab-bat.com/en/privacy/
 
 PERMISSIONS
 
-Tab-Bat needs access to your tabs and tab groups to show them, and a few permissions the browser does not warn about, such as the one for regular sync rounds. What reaches further is asked for only when you switch on the feature that needs it, and given back when you switch it off: access to a WebDAV or Tab-Bat server address when you connect it, access to all pages for the search in the text of pages, downloads for the backup into the download folder, and cookies for opening saved tabs in their container (Firefox needs it for that; Tab-Bat reads no cookies).
+Tab-Bat needs access to your tabs and tab groups to show them. It also has a few permissions the browser does not warn about, such as the one for regular sync rounds. Permissions that reach further are asked for only when you switch on the feature that needs them, and given back when you switch it off. These are access to a WebDAV or Tab-Bat server address when you connect it, access to all pages for the search in the text of pages, downloads for the backup into the download folder, and cookies for opening saved tabs in their container. Firefox needs that permission for containers; Tab-Bat reads no cookies.
 
 OPEN SOURCE
 
@@ -115,7 +115,7 @@ Tab-Bat has no account, no server of the developer, no analytics, no tracking, n
 
 Stored in the browser: your lists with their windows and tabs (addresses, titles, notes), automatic backups, settings (with the login and key of a storage location you set up), the text of pages only if you switch on the search in page text (never from private windows), and a diagnostic log without titles or addresses. Private windows are kept in memory only, unless you keep one in a list.
 
-Leaves the browser only when you set it up: to a WebDAV or Tab-Bat server you connect, your lists, device notes, daily backups and, if you choose, your settings, encrypted on the device with a key only your devices have (unless you chose no encryption). Files you save (exports, backups into the download folder, the diagnostic log) go where you save them. Like the browser itself, the tree may load a tab's icon from the tab's website.
+Data leaves the browser only when you set it up. A WebDAV or Tab-Bat server you connect gets your lists, device notes, daily backups and, if you choose, your settings. They are encrypted on the device with a key only your devices have, unless you chose no encryption. Files you save (exports, backups into the download folder, the diagnostic log) go where you save them. Like the browser itself, the tree may load a tab's icon from the tab's website.
 
 Removing Tab-Bat deletes everything it stored in the browser.
 
@@ -127,14 +127,13 @@ The full policy, with what a storage location can still see despite the encrypti
 Pasted into "Release notes" when the version is uploaded (AMO keeps them per version and per language; this one goes into the listing's default language, English). Written for each version from its news in `src/lib/i18n/messages/news.ts` and its changelog section, and replaced by the next version's; a patch version gets one line on what it fixes.
 
 ```text
-New in 1.3:
-• Making a list private can also take its readable copies out of the older backups, on every device: the automatic ones and those in the storage locations, also one that is offline then.
-• The toolbar icon shows "!" when the sync needs attention, with a tooltip that says what; it can show the number of open tabs, too.
-• Undo history: the button beside Undo and Redo lists the steps with how long ago; a click goes back to any of them at once.
-• The import lists a backup's windows under the list they come from, each list with a checkbox.
-• Drop or move (Ctrl+X) tabs and windows onto a list's head, also of an empty list; the arrow keys stop on the heads.
-• Tab by tab: only closing the last open tab opens the next one; pinned tabs stay.
-• Matching open windows to saved ones is stricter, very large lists sync to every storage location, plus fixes.
+New in 1.4:
+• Sort windows once: right-click a list's head or a section heading and choose "Sort windows ›" to put its windows in order by name, tab count or last used. Undo takes it back.
+• Filter by state: the button next to the search shows only open entries, only saved ones or only favorites, also together with a search.
+• "Tab-Bat: Add this page to ›" in the menu on a page adds a copy of the page to a window or tab group, as "Add link to" does for links. The page stays open.
+• A window set to "Open tabs one by one only" now opens with its pinned tabs, and tab by tab also with its next tab. Before, it did not open at all.
+• Lists new to a device arrive there as "Not loaded". Under Settings → Lists you choose which ones to load.
+• Plus fixes for private lists, sync and backups.
 ```
 
 ## Notes for reviewers
@@ -149,7 +148,7 @@ WHAT IT DOES
 Shows the windows and tabs as a tree in an extension page (tree.html) and keeps closed windows. Opens at browser start, with Alt+Shift+Q, and from the toolbar button (its quick list offers the Tab-Bat window or the sidebar).
 
 PERMISSIONS
-tabs, tabGroups: show the windows and tabs, open and close them on request. storage, unlimitedStorage: settings, lists and their backups. alarms: a sync round every few minutes (idle without a storage location). menus: "New tab below" in the tab strip menu, and "Tab-Bat: Add link to" on links (only the clicked link is read, when an entry is picked).
+tabs, tabGroups: show the windows and tabs, open and close them on request. storage, unlimitedStorage: settings, lists and their backups. alarms: a sync round every few minutes (idle without a storage location). menus: "New tab below" in the tab strip menu, "Tab-Bat: Add link to" on links and "Tab-Bat: Add this page to" on pages (only the clicked link, or that tab's address and title, is read, when an entry is picked).
 Optional, asked for in the click that needs them and given back when switched off: <all_urls> with scripting for "Also search the text of pages" (off by default; keeps a short part of each loaded page locally, never from private windows); the server name of a WebDAV or Tab-Bat server the user connects or takes over from a setup code, with its scheme, on any port (Firefox lets no request through with access limited to one port), together with browsingActivity; downloads for the backup into the download folder; cookies only to pass a tab's cookieStoreId when "Open saved tabs in their Firefox container" is on (no cookies are read).
 incognito: spanning, so private windows can be shown while open and kept out of everything stored.
 
