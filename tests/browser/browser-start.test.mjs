@@ -125,15 +125,19 @@ test(
 
     await t.test('a new start: the marked window opens, the start window closes', async () => {
       s = await launch({ profile, extension, asStarted: true });
+      // A window opens with the browser's empty tab, which goes once its own tabs are open:
+      // each window is waited for until it holds as many tabs as it opens with.
+      const settled = (all, url, count) => {
+        const found = holding(all, url);
+        return found.length === 1 && found[0].tabs.length === count;
+      };
       const started = await waitFor(
         async () => {
           const all = await windows();
-          const reading = holding(all, pinned);
           return holding(all, daily).length === 1 &&
-            reading.length === 1 &&
-            reading[0].tabs.length === 2 &&
-            holding(all, onlyPinned).length === 1 &&
-            holding(all, onlyNext).length === 1 &&
+            settled(all, pinned, 2) &&
+            settled(all, onlyPinned, 1) &&
+            settled(all, onlyNext, 1) &&
             emptyStart(all).length === 0
             ? all
             : undefined;
