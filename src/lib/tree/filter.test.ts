@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { filterTree } from './filter';
+import { TestTree } from './test-tree';
 import { ROOT_ID, type NodeId, type TreeNode } from './types';
 
 /** Window "Work" with GitHub (holding a nested Docs tab) and News; an unnamed window with Mail. */
@@ -81,6 +82,20 @@ describe('filterTree', () => {
       tabCount: 0,
       hits: new Set(),
     });
+  });
+
+  it('shows a found section without the heading of the section above, and counts once', () => {
+    const tree = new TestTree();
+    tree.separator('a', ROOT_ID, { text: 'Alpha' });
+    tree.window('w1');
+    tree.tab('t1', 'w1', { title: 'one' });
+    tree.separator('b', ROOT_ID, { text: 'Beta' });
+    tree.window('w2', { name: 'Beta window' });
+    tree.tab('t2', 'w2', { title: 'beta tab' });
+    const result = filterTree(tree.nodes, 'beta');
+    expect([...result!.visible].sort()).toEqual(['b', 't2', 'w2']);
+    // The tab, inside a found window inside a found section: one match.
+    expect(result!.tabCount).toBe(1);
   });
 
   it('names the entries that match themselves', () => {

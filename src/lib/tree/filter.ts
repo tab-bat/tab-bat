@@ -76,13 +76,24 @@ export function filterTree(
   if (!byText) found = byState!;
   else if (!byState) found = byText;
   else {
+    // Shown where both show an entry for itself; a parent shown by one only to lead to a
+    // match is no match of the other (an open tab above a saved one, with "Only saved").
     const both = (a: Set<NodeId>, b: Set<NodeId>) => new Set([...a].filter((id) => b.has(id)));
-    const hits = both(byText.hits, byState.visible);
+    const own = both(byText.own, byState.own);
+    const hits = new Set([...both(byText.hits, byState.own), ...both(byState.hits, byText.own)]);
+    const visible = new Set<NodeId>();
+    for (const id of own) {
+      for (let node = nodes.get(id); node && node.type !== 'root' && !visible.has(node.id);) {
+        visible.add(node.id);
+        node = node.parentId === null ? undefined : nodes.get(node.parentId);
+      }
+    }
     found = {
-      visible: both(byText.visible, byState.visible),
+      visible,
       hits,
       counted: both(byText.counted, byState.counted),
-      opened: byText.opened,
+      own,
+      opened: visible,
       ...(byText.scores
         ? { scores: new Map([...byText.scores].filter(([id]) => hits.has(id))) }
         : {}),
@@ -127,6 +138,8 @@ function searchTree(
   const hits = new Set<NodeId>();
   /** The tabs and notes that count as found; a set, as a section can show a window again. */
   const counted = new Set<NodeId>();
+  /** The hits and everything shown whole with one (see `Filtered.own`). */
+  const own = new Set<NodeId>();
 
   /** Marks a node and its parents as visible. */
   const show = (id: NodeId) => {
@@ -139,10 +152,12 @@ function searchTree(
   /** Shows a node with everything below it. */
   const showAll = (id: NodeId) => {
     show(id);
+    own.add(id);
     const visit = (childId: NodeId) => {
       const child = nodes.get(childId);
       if (!child) return;
       visible.add(childId);
+      own.add(childId);
       if (child.type === 'tab' || child.type === 'note') counted.add(childId);
       child.children.forEach(visit);
     };
@@ -203,5 +218,6 @@ function searchTree(
   }
 
   // Everything a search shows is opened: `opened` is the whole of `visible`.
-  return { visible, hits, counted, opened: visible, ...(ranked ? { scores } : {}) };
+  for (const id of hits) own.add(id);
+  return { visible, hits, counted, own, opened: visible, ...(ranked ? { scores } : {}) };
 }

@@ -41,6 +41,11 @@ export interface Filtered {
   hits: Set<NodeId>;
   /** The tabs and notes shown as matches or inside a matching entry (not as parents). */
   counted: Set<NodeId>;
+  /**
+   * The entries shown for themselves: the hits and everything shown whole with an entry;
+   * what `visible` holds beyond them are parents, shown only to lead to a match.
+   */
+  own: Set<NodeId>;
   /** The entries opened only to show a match below them (see `FilterResult.opened`). */
   opened: Set<NodeId>;
 }
@@ -61,6 +66,7 @@ export function filterByState(
   const visible = new Set<NodeId>();
   const hits = new Set<NodeId>();
   const counted = new Set<NodeId>();
+  const own = new Set<NodeId>();
   const opened = new Set<NodeId>();
 
   /** A match and its parents; the parents open to show it. */
@@ -80,10 +86,12 @@ export function filterByState(
   /** A match with everything below it, folded as it is. */
   const showAll = (id: NodeId) => {
     show(id);
+    own.add(id);
     const visit = (childId: NodeId) => {
       const child = nodes.get(childId);
       if (!child) return;
       visible.add(childId);
+      own.add(childId);
       if (child.type === 'tab' || child.type === 'note') counted.add(childId);
       child.children.forEach(visit);
     };
@@ -103,6 +111,7 @@ export function filterByState(
       if (child.type === 'tab' && inState(child, state)) {
         show(childId);
         hits.add(childId);
+        own.add(childId);
         counted.add(childId);
       }
       search(childId);
@@ -120,11 +129,12 @@ export function filterByState(
     } else if (node?.type === 'separator' && inState(node, state)) {
       visible.add(id);
       hits.add(id);
+      own.add(id);
       for (const memberId of sectionMembers(nodes, id)) {
         if (nodes.get(memberId)?.type === 'note') counted.add(memberId);
         showAll(memberId);
       }
     }
   }
-  return { visible, hits, counted, opened };
+  return { visible, hits, counted, own, opened };
 }

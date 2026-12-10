@@ -634,7 +634,10 @@
       {/if}
     </ul>
     <Archive {client} windowIds={archivedIds} top={topHeight} />
-    <RemoteMachines {client} />
+    <!-- A state filter shows only what it leaves: the other trees hide meanwhile. -->
+    {#if client.stateFilter === 'all'}
+      <RemoteMachines {client} />
+    {/if}
   {/if}
 </main>
 

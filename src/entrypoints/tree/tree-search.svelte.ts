@@ -105,9 +105,14 @@ export class TreeSearch {
   private timer: ReturnType<typeof setTimeout> | undefined;
   /** The matches in list order, for Next and Previous. */
   readonly hitOrder = $derived.by(() => hitsInOrder(this.view.order, this.filter));
-  /** Matches in read-only lists and other computers, after the own ones. */
+  /**
+   * Matches in read-only lists and other computers, after the own ones; none under a state
+   * filter, which hides those trees (it shows only what it leaves).
+   */
   readonly remoteHitOrder = $derived.by(() =>
-    remoteHits(this.view.remotes, searchWords(this.query)).map((hit) => hit.key),
+    this.state === 'all'
+      ? remoteHits(this.view.remotes, searchWords(this.query)).map((hit) => hit.key)
+      : [],
   );
   /** All matches, as Next and Previous go through them. */
   readonly allHits = $derived([...this.hitOrder, ...this.remoteHitOrder]);

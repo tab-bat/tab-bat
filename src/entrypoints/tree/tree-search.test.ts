@@ -173,5 +173,9 @@ describe('the search', () => {
     s.setQuery('cherry');
     expect(s.remoteHitOrder).toHaveLength(1);
     expect(s.allHits).toEqual(['cherry', ...s.remoteHitOrder]);
+    // A state filter hides the other trees: their matches are not gone through.
+    s.state = 'saved';
+    expect(s.remoteHitOrder).toEqual([]);
+    expect(s.allHits).toEqual(['cherry']);
   });
 });

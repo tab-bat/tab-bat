@@ -150,6 +150,17 @@ describe('a state filter with a search', () => {
     expect(sorted(filterTree(sample(), 'draft', { state: 'open' })?.hits)).toEqual(['draft']);
   });
 
+  it('counts no parent outside the state as a match', () => {
+    // The open inbox is the parent of the saved draft: with "Only saved", searching it finds
+    // nothing (before, it was a match that the counter did not count).
+    const result = filterTree(sample(), 'inbox', { state: 'saved' });
+    expect(sorted(result?.hits)).toEqual([]);
+    expect(sorted(result?.visible)).toEqual([]);
+    expect(result?.tabCount).toBe(0);
+    // The draft found below a window found by its name is the match, not the window.
+    expect(sorted(filterTree(sample(), 'mail', { state: 'saved' })?.hits)).toEqual(['draft']);
+  });
+
   it('keeps of a window found by its name only what is in the state', () => {
     const result = filterTree(sample(), 'mail', { state: 'saved' });
     expect(sorted(result?.visible)).toEqual(['draft', 'inbox', 'mail', 'work']);

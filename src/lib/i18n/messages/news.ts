@@ -31,7 +31,7 @@ export default defineMessages({
         },
         {
           title: 'Filter by state',
-          text: 'The button next to the search shows only open entries, only saved ones or only favorites, also together with a search. Esc clears both.',
+          text: 'The button next to the search shows only open entries, only saved ones or only favorites, also together with a search. Esc in the search clears both.',
           help: 'search',
         },
       ),
@@ -203,7 +203,7 @@ export default defineMessages({
         },
         {
           title: 'Nach Zustand filtern',
-          text: 'Der Knopf neben der Suche zeigt nur offene Einträge, nur gespeicherte oder nur Favoriten, auch zusammen mit einer Suche. Esc leert beides.',
+          text: 'Der Knopf neben der Suche zeigt nur offene Einträge, nur gespeicherte oder nur Favoriten, auch zusammen mit einer Suche. Esc in der Suche leert beides.',
           help: 'search',
         },
       ),
