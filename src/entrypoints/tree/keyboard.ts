@@ -392,7 +392,8 @@ export function handleTreeKey(
       return true;
     case 'ArrowLeft':
       if (!node) return false;
-      if ((node.children.length > 0 || section) && !node.collapsed && !client.filter) {
+      // Not where a filter holds the entry open, nor a section under a filter.
+      if ((node.children.length > 0 || section) && !node.collapsed && client.foldsNow(node)) {
         client.send({ type: 'set-collapsed', nodeId: node.id, collapsed: true });
       } else if (node.parentId !== null && client.nodes.get(node.parentId)?.type !== 'root') {
         goTo(node.parentId);
@@ -400,7 +401,7 @@ export function handleTreeKey(
       return true;
     case 'ArrowRight':
       if (!node || (node.children.length === 0 && !section)) return Boolean(node);
-      if (node.collapsed && !client.filter) {
+      if (node.collapsed && client.foldsNow(node)) {
         client.send({ type: 'set-collapsed', nodeId: node.id, collapsed: false });
       } else {
         goTo(step(1));

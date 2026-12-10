@@ -57,6 +57,25 @@ export function nextHit(
   return hits[(index + direction + hits.length) % hits.length];
 }
 
+/**
+ * Whether folding and unfolding an entry shows now: always without a filter; under a state
+ * filter alone for the entries it shows folded as they are, not for those it opened to lead
+ * to a match (`FilterResult.opened`); in a filtering search never, as it opens all it shows.
+ * A section does not fold under a filter that shows only what it leaves: its windows show
+ * where the filter leaves them. A search in the whole list (`inContext`) holds open only what
+ * leads to a match: everything else folds as without a search, sections too.
+ */
+export function foldsNow(
+  filter: FilterResult | undefined,
+  node: TreeNode,
+  inContext = false,
+): boolean {
+  if (!filter) return true;
+  if (inContext) return node.type === 'separator' || !filter.visible.has(node.id);
+  if (node.type === 'separator') return false;
+  return filter.opened !== undefined && !filter.opened.has(node.id);
+}
+
 /** What the search reads of the view. */
 export interface SearchView {
   readonly nodes: ReadonlyMap<NodeId, TreeNode>;
@@ -179,5 +198,10 @@ export class TreeSearch {
     if (!this.filter) return false;
     if (this.inContext) return this.filter.visible.has(node.id);
     return this.filter.opened?.has(node.id) ?? true;
+  }
+
+  /** Whether folding and unfolding an entry shows now (see `foldsNow`). */
+  folds(node: TreeNode): boolean {
+    return foldsNow(this.filter, node, this.inContext);
   }
 }

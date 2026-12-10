@@ -33,6 +33,8 @@ export default defineMessages({
     doubleClick: 'Double-click: ',
     expand: 'Expand',
     collapse: 'Collapse',
+    /** On the arrow of an entry that a search or the state filter holds open. */
+    heldOpen: 'Stays open while the search or the filter shows something in it',
     /** The arrow in front of a window row, naming the window for a screen reader. */
     toggleWindow: (collapsed: boolean, name: string) =>
       name
@@ -127,6 +129,7 @@ export default defineMessages({
     doubleClick: 'Doppelklick: ',
     expand: 'Aufklappen',
     collapse: 'Zuklappen',
+    heldOpen: 'Bleibt offen, solange die Suche oder der Filter etwas darin zeigt',
     toggleWindow: (collapsed: boolean, name: string) =>
       name
         ? `Fenster „${name}“ ${collapsed ? 'aufklappen' : 'zuklappen'}`
