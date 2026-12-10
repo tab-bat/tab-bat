@@ -1,7 +1,8 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { browserFeatures, isFirefox } from '@/lib/platform';
   import { composing } from '@/lib/ui/composing';
-  import { menuKeys, scrolledSince, type ScrollSpot } from '@/lib/ui/menu-keys';
+  import { menuItems, menuKeys, scrolledSince, type ScrollSpot } from '@/lib/ui/menu-keys';
   import { placeMenu } from '@/lib/ui/menu-place';
   import { t } from '@/lib/i18n';
   import { menuFor, menuSelection, type Choosing, type MenuItem } from './context-menu-items';
@@ -28,9 +29,13 @@
   /** A list of choices instead of the entries: windows to merge into, colours … */
   let choosing = $state<Choosing>();
 
+  /** The label of the entry that opened the list of choices: "‹ Back" (or ←) returns to it. */
+  let openedFrom: string | undefined;
+
   $effect(() => {
     void client.contextMenu;
     choosing = undefined;
+    openedFrom = undefined;
   });
 
   /** The selected nodes the menu acts on, if the menu belongs to a selection of several. */
@@ -88,7 +93,33 @@
     // Greyed: reachable by the keys, so that its reason is read, but it does nothing.
     if (item.disabled) return;
     if (!item.stay) close();
+    const before = choosing;
     item.run();
+    if (item.stay && choosing !== before) void focusAfterSwitch(before, item.label);
+  }
+
+  /**
+   * The menu changed to a list of choices or back: the entry that had the focus is gone, so
+   * the focus goes on purpose to the first choice, or back to the entry that opened the list.
+   */
+  async function focusAfterSwitch(before: Choosing, label: string) {
+    if (before === undefined) openedFrom = label;
+    await tick();
+    if (!menu) return;
+    const items = menuItems(menu);
+    const at = choosing === undefined ? shown.flat().findIndex((i) => i.label === openedFrom) : -1;
+    (items[at] ?? items[0])?.focus();
+    if (choosing === undefined) openedFrom = undefined;
+  }
+
+  /** ← in a list of choices does what "‹ Back" does. */
+  function onMenuKeydown(event: KeyboardEvent) {
+    if (event.key !== 'ArrowLeft' || choosing === undefined || composing(event)) return;
+    const back = shown.flat().find((i) => i.label === t.contextMenu.back);
+    if (!back) return;
+    event.preventDefault();
+    event.stopPropagation();
+    choose(back);
   }
 
   function onWindowPointerDown(event: PointerEvent) {
@@ -116,7 +147,8 @@
   /**
    * The focus went to something else on the page (Ctrl+F to the search, Tab): the menu
    * closes, so that it does not stay open over what has the keys now. An entry that goes
-   * away inside the menu (going to a list of choices) moves the focus nowhere: it stays.
+   * away inside the menu (going to a list of choices) moves the focus nowhere: the menu stays,
+   * and focusAfterSwitch puts the focus on an entry again.
    */
   function onFocusOut(event: FocusEvent) {
     const to = event.relatedTarget;
@@ -146,6 +178,7 @@
     style:top="{position.top}px"
     use:menuKeys={{ onClose: close, focusFirst: false }}
     onfocusout={onFocusOut}
+    onkeydown={onMenuKeydown}
     {@attach focusFirst}
     {@attach measure}
   >
@@ -170,9 +203,11 @@
     {:else if selection.length > 0}
       <div class="heading">{t.contextMenu.selectedCount(selection.length)}</div>
     {/if}
-    {#each shown as group, groupIndex (groupIndex)}
+    <!-- Keyed by the list shown too: an entry of a list of choices never inherits the focus
+         of the menu's entry that stood at its place. -->
+    {#each shown as group, groupIndex (`${choosing}:${groupIndex}`)}
       {#if groupIndex > 0}<hr />{/if}
-      {#each group as item, index (index)}
+      {#each group as item, index (`${choosing}:${groupIndex}:${index}`)}
         {@const hintId = item.hint ? `${uid}-hint-${groupIndex}-${index}` : undefined}
         <!-- A greyed entry is aria-disabled, not disabled: the keys reach it and a screen reader
              reads its reason (the hint, also shown under the label for touch and keys). -->

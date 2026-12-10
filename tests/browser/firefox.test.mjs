@@ -11,7 +11,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { backupOf, pageServer, readable, removeTempDirs, waitFor } from './lib.mjs';
+import { backupOf, chooseByKeys, pageServer, readable, removeTempDirs, waitFor } from './lib.mjs';
 import {
   firefoxExtensionCopy,
   firefoxProfile,
@@ -412,20 +412,17 @@ test(
         timeout: 30000,
       });
       await heading.evaluate((row) => row.scrollIntoView({ block: 'center' }));
-      await heading.click({ button: 'right' });
-      const pick = async (label) => {
-        const item = await tree.waitForFunction(
-          (text) =>
-            [...document.querySelectorAll('.context-menu [role="menuitem"]')].find(
-              (button) => button.querySelector('.label')?.textContent.trim() === text,
-            ),
-          { timeout: 10000 },
-          label,
-        );
-        await item.click();
-      };
-      await pick('Sort windows ›');
-      await pick('By name (A to Z)');
+      // The heading focused, then the keys only: Shift+F10 (WebDriver BiDi has no menu
+      // key), ↓ and Enter.
+      await heading.click();
+      await tree.keyboard.down('Shift');
+      await tree.keyboard.press('F10');
+      await tree.keyboard.up('Shift');
+      await chooseByKeys(tree, {
+        entry: 'Sort windows ›',
+        first: 'By name (A to Z)',
+        choice: 'By name (A to Z)',
+      });
       assert.ok(
         await waitFor(
           async () => JSON.stringify(await following(section)) === JSON.stringify([b, c, a]),
