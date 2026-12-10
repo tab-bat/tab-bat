@@ -30,7 +30,7 @@ export default defineMessages({
     joinOlder:
       'The other device runs a Tab-Bat older than 0.48.12, which can no longer join or let other devices join. Update Tab-Bat there, then start again.',
     placesLeft:
-      'Another storage location is still set up and needs the key. Forget it too, or keep the key.',
+      'Another storage location is still set up and needs the key. Forget that one too, or keep the key.',
     unexpected: (detail: string) =>
       `Something unexpected went wrong (${detail}). If it happens again, save the diagnostic log (menu ⋯) and send it along.`,
   },
@@ -64,9 +64,9 @@ export default defineMessages({
     oldFormat:
       'Das hat ein älteres Tab-Bat in einer Form geschrieben, die nicht mehr gelesen wird. Ein Gerät mit aktuellem Tab-Bat schreibt es neu. Bleibt es so, speichere das Diagnose-Protokoll (Menü ⋯) und melde es.',
     joinOlder:
-      'Auf dem anderen Gerät läuft ein Tab-Bat älter als 0.48.12, das weder selbst beitreten noch andere Geräte beitreten lassen kann. Aktualisiere Tab-Bat dort und fang dann noch einmal an.',
+      'Auf dem anderen Gerät läuft ein Tab-Bat älter als 0.48.12, das nicht mehr beitreten und auch keine anderen Geräte mehr beitreten lassen kann. Aktualisiere Tab-Bat dort und fang dann noch einmal an.',
     placesLeft:
-      'Ein weiterer Speicherort ist noch eingerichtet und braucht den Schlüssel. Vergiss auch ihn oder behalte den Schlüssel.',
+      'Ein weiterer Speicherort ist noch eingerichtet und braucht den Schlüssel. Vergiss auch diesen Speicherort oder behalte den Schlüssel.',
     unexpected: (detail: string) =>
       `Unerwarteter Fehler (${detail}). Tritt er wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.`,
   },

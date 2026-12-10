@@ -45,16 +45,16 @@ export default defineMessages({
     cleanupOldTab: 'Old tabs',
     cleanupDuplicatesTab: 'Duplicate tabs',
     duplicatesWithQuery: 'Addresses that differ after “?” are different',
-    duplicatesNothing: 'No address is in the tree twice. Nothing to clean up.',
+    duplicatesNothing: 'No address appears twice within a list. Nothing to clean up.',
     duplicatesFound: (groups: number, remove: number) =>
-      `${groups === 1 ? '1 address occurs' : `${groups} addresses occur`} more than once, and ${remove === 1 ? '1 entry goes' : `${remove} entries go`}. Pick the one to keep.`,
+      `${groups === 1 ? '1 address occurs' : `${groups} addresses occur`} more than once within a list, and ${remove === 1 ? '1 entry goes' : `${remove} entries go`}. Pick the one to keep.`,
     duplicatesTimes: (count: number) => `${count}×`,
     duplicatesOpen: 'open',
     duplicatesSaved: 'saved',
     duplicatesMarked: 'note or favorite: stays',
     duplicatesKeep: (copy: number, copies: number, where: string, state: string) =>
       `Keep copy ${copy} of ${copies}, in ${where}, ${state}`,
-    duplicatesKeepNone: 'Keep none: delete all (with a note or favorite mark they stay)',
+    duplicatesKeepNone: 'Keep none: delete all except those with a note or favorite mark',
     duplicatesUndo: (count: number) =>
       count === 1 ? '1 duplicate tab deleted' : `${count} duplicate tabs deleted`,
     duplicatesHint:
@@ -208,9 +208,9 @@ export default defineMessages({
     importButton: 'Import',
     importKeepLists: 'Each into its list (made if missing)',
     importSealed: (count: number) =>
-      `${count === 1 ? '1 private list in this file is' : `${count} private lists in this file are`} encrypted. Enter their keys (TBK-…), one per line, or leave the field empty to use the keys on this device:`,
+      `${count === 1 ? '1 private list in this file is' : `${count} private lists in this file are`} encrypted. Enter the keys (TBK-…), one per line, or leave the field empty to use the keys on this device:`,
     importPassphrase:
-      'A private list taken along when leaving it, sealed with a passphrase. The passphrase:',
+      'A copy of a private list, sealed with a passphrase when the list was left. The passphrase:',
     importUnseal: 'Open',
     importOnlySealed: (file: string) =>
       `“${file}” holds only private lists. Open them below to choose their windows.`,
@@ -281,16 +281,16 @@ export default defineMessages({
     cleanupOldTab: 'Alte Tabs',
     cleanupDuplicatesTab: 'Doppelte Tabs',
     duplicatesWithQuery: 'Adressen, die sich nach „?“ unterscheiden, sind verschieden',
-    duplicatesNothing: 'Keine Adresse steht doppelt im Baum. Nichts aufzuräumen.',
+    duplicatesNothing: 'Keine Adresse steht doppelt in derselben Liste. Nichts aufzuräumen.',
     duplicatesFound: (groups: number, remove: number) =>
-      `${groups === 1 ? '1 Adresse kommt' : `${groups} Adressen kommen`} mehrfach vor, ${remove === 1 ? '1 Eintrag fällt' : `${remove} Einträge fallen`} weg. Wähle, welcher bleibt.`,
+      `${groups === 1 ? '1 Adresse kommt' : `${groups} Adressen kommen`} in derselben Liste mehrfach vor, ${remove === 1 ? '1 Eintrag fällt' : `${remove} Einträge fallen`} weg. Wähle, welcher bleibt.`,
     duplicatesTimes: (count: number) => `${count}×`,
     duplicatesOpen: 'offen',
     duplicatesSaved: 'gespeichert',
     duplicatesMarked: 'Notiz oder Favorit: bleibt',
     duplicatesKeep: (copy: number, copies: number, where: string, state: string) =>
       `Kopie ${copy} von ${copies} behalten, in ${where}, ${state}`,
-    duplicatesKeepNone: 'Keinen behalten: alle löschen (mit Notiz oder Favoritenmarke bleiben sie)',
+    duplicatesKeepNone: 'Keinen behalten: alle löschen außer denen mit Notiz oder Favoritenmarke',
     duplicatesUndo: (count: number) =>
       count === 1 ? '1 doppelten Tab gelöscht' : `${count} doppelte Tabs gelöscht`,
     duplicatesHint:
@@ -450,7 +450,7 @@ export default defineMessages({
     importSealed: (count: number) =>
       `${count === 1 ? '1 private Liste in dieser Datei ist' : `${count} private Listen in dieser Datei sind`} verschlüsselt. Gib die Schlüssel dazu ein (TBK-…), einen pro Zeile, oder lass das Feld leer, dann nimmt Tab-Bat die Schlüssel auf diesem Gerät:`,
     importPassphrase:
-      'Eine private Liste, beim Verlassen mitgenommen und mit einer Passphrase versiegelt. Die Passphrase:',
+      'Die Kopie einer privaten Liste, beim Verlassen mit einer Passphrase versiegelt. Die Passphrase:',
     importUnseal: 'Öffnen',
     importOnlySealed: (file: string) =>
       `„${file}“ enthält nur private Listen. Öffne sie unten, um ihre Fenster auszuwählen.`,

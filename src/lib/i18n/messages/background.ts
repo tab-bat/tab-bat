@@ -125,11 +125,11 @@ export default defineMessages({
       `Only web pages open in a private window. Not opened, still saved: ${titles.map((t) => `“${t}”`).join(', ')}`,
     syncedTabsNotOpened: (count: number) =>
       count === 1
-        ? '1 tab came from another device into a window open here: more than opens by itself. It is saved in the window. Open it from the tree.'
+        ? '1 tab came from another device into a window open here: too many to open at once. It is saved in the window. Open it from the tree.'
         : `${count} tabs came from another device into a window open here: too many to open at once. They are saved in the window. Open them from the tree.`,
     syncedCloseKept: (count: number) =>
       count === 1
-        ? 'Another device deleted 1 tab that is open here: more than closes by itself. It stays open, and once you close it, it is gone here too.'
+        ? 'Another device deleted 1 tab that is open here: too many to close at once. It stays open, and once you close it, it is gone here too.'
         : `Another device deleted ${count} tabs that are open here: too many to close at once. They stay open, and once you close them, they are gone here too.`,
     quoted: (title: string) => `“${title}”`,
     windowAdopted: (names: string) => `New window recognized as saved window ${names}.`,
