@@ -26,8 +26,9 @@
    * With `revealOnClick` (the tree window in double-click mode) a click shows the window in
    * the tree right away, and a double click goes to it as well; otherwise a click goes to it.
    *
-   * With `onPick` it lists the targets of a link (`quickList` with `targets`) and a click or
-   * Enter picks one ("Find a target …" of the browser's menu on links).
+   * With `onPick` it lists the targets of a link or page (`quickList` with `targets`) and a
+   * click or Enter picks one ("Find a target …" of the browser's menus on links and pages);
+   * `pickHint` says so in each entry's tooltip.
    */
   let {
     client,
@@ -37,6 +38,7 @@
     onClose,
     onReveal,
     onPick,
+    pickHint = t.linkMenu.pickHint,
   }: {
     client: TreeClient;
     /** The browser window the user came from, marked in the list. */
@@ -48,6 +50,7 @@
     onReveal: (id: string) => void;
     /** Picks a target instead of going to it. */
     onPick?: (entry: QuickEntry) => void;
+    pickHint?: string;
   } = $props();
 
   let query = $state('');
@@ -220,7 +223,7 @@
     const lines = [...entry.titles];
     if (entry.moreTitles > 0) lines.push(t.quickList.more(entry.moreTitles));
     const q = t.quickList;
-    if (onPick) lines.push('', t.linkMenu.pickHint);
+    if (onPick) lines.push('', pickHint);
     else if (entry.kind === 'section') lines.push('', q.showSection);
     else if (revealOnClick) lines.push('', clickLine(entry, true), q.showInTreeDouble);
     else lines.push('', clickLine(entry, false), q.showInTree);

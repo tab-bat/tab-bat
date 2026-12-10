@@ -1,18 +1,20 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { t } from '@/lib/i18n';
+  import { addTexts, t } from '@/lib/i18n';
   import AskDialog from '@/lib/ui/AskDialog.svelte';
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import QuickList from '../tree/QuickList.svelte';
   import { TreeClient } from '../tree/tree-client.svelte';
 
   /**
-   * Tab-Bat's small window for a link from the browser's menu ("Tab-Bat: Add link to ›"):
-   * "Find a target …" picks one in the quick list, and a link from a private page asks before
-   * it goes into a normal list. The link waits in the background under `token`; the background
-   * decides whether to ask, and adds it.
+   * Tab-Bat's small window for a link or page from the browser's menus ("Tab-Bat: Add link to ›",
+   * "Tab-Bat: Add this page to ›", by `menu`): "Find a target …" picks one in the quick list,
+   * and a link or page from a private page asks before it goes into a normal list. It waits in
+   * the background under `token`; the background decides whether to ask, and adds it. `menu`
+   * changes only the words.
    */
-  let { token }: { token: string } = $props();
+  let { token, menu = 'link' }: { token: string; menu?: 'link' | 'page' } = $props();
+  const texts = $derived(addTexts(menu));
 
   const client = new TreeClient();
   client.connect();
@@ -55,9 +57,9 @@
     askedTarget = ask.targetId;
     const from = link?.fromPrivate;
     void confirmAction({
-      title: from?.list ? t.linkMenu.askPrivateList(from.list) : t.linkMenu.askPrivateWindow,
-      text: t.linkMenu.askText(ask.label),
-      action: t.linkMenu.add,
+      title: from?.list ? texts.askPrivateList(from.list) : texts.askPrivateWindow,
+      text: texts.askText(ask.label),
+      action: texts.add,
       // The focus on "Cancel": a key still held or typed for the page a moment before must
       // not answer it, as for the tree's question out of a private list.
       danger: true,
@@ -72,14 +74,14 @@
 
 <div class="window">
   <!-- Always there, so that screen readers hear it when it is filled. -->
-  <p class="message" role="status">{waiting && !link && !waiting.added ? t.linkMenu.gone : ''}</p>
+  <p class="message" role="status">{waiting && !link && !waiting.added ? texts.gone : ''}</p>
   {#if waiting && !link && !waiting.added}
     <div class="actions">
       <button type="button" class="btn" onclick={() => close(false)}>{t.linkMenu.close}</button>
     </div>
   {:else if link}
     <div class="head">
-      <h1>{t.linkMenu.pickHeading}</h1>
+      <h1>{texts.pickHeading}</h1>
       <p class="link" title={link.url}>{link.title}</p>
     </div>
     {#if client.loaded}
@@ -87,6 +89,7 @@
         {client}
         onClose={() => close(true)}
         onReveal={() => undefined}
+        pickHint={texts.pickHint}
         onPick={(entry) => client.send({ type: 'link-add', token, targetId: entry.id })}
       />
     {/if}

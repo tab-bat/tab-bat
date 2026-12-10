@@ -34,6 +34,11 @@ export default defineMessages({
           text: 'The button next to the search shows only open entries, only saved ones or only favorites, also together with a search. Esc in the search clears both.',
           help: 'search',
         },
+        {
+          title: 'Add this page to',
+          text: 'Right-click a page: “Tab-Bat: Add this page to ›” adds a copy of it to a window or tab group, as “Add link to” does for links.',
+          help: 'controls',
+        },
       ),
       '1.3': news(
         {
@@ -205,6 +210,11 @@ export default defineMessages({
           title: 'Nach Zustand filtern',
           text: 'Der Knopf neben der Suche zeigt nur offene Einträge, nur gespeicherte oder nur Favoriten, auch zusammen mit einer Suche. Esc in der Suche leert beides.',
           help: 'search',
+        },
+        {
+          title: 'Diese Seite hinzufügen zu',
+          text: 'Rechtsklick in eine Seite: „Tab-Bat: Diese Seite hinzufügen zu ›“ fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
+          help: 'controls',
         },
       ),
       '1.3': news(

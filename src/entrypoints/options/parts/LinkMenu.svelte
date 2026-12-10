@@ -1,14 +1,21 @@
 <script lang="ts">
   import DefaultHint from '../marks/DefaultHint.svelte';
   import { t } from '@/lib/i18n';
-  import { linkMenuRecentSetting, linkMenuSetting } from '@/lib/settings';
+  import { linkMenuRecentSetting, linkMenuSetting, pageMenuSetting } from '@/lib/settings';
   import { MAX_LINK_RECENT, parseLinkRecent } from '@/lib/tree/link-targets';
   import { save } from './save.svelte';
 
-  /** "Tab-Bat: Add link to ›" in the browser's menu on links, and its targets used last. */
+  /**
+   * "Tab-Bat: Add link to ›" in the browser's menu on links, "Tab-Bat: Add this page to ›" on
+   * pages, and the targets used last that both show.
+   */
   let on = $state(linkMenuSetting.fallback);
   void linkMenuSetting.getValue().then((value) => (on = value));
   linkMenuSetting.watch((value) => (on = value));
+
+  let pageOn = $state(pageMenuSetting.fallback);
+  void pageMenuSetting.getValue().then((value) => (pageOn = value));
+  pageMenuSetting.watch((value) => (pageOn = value));
 
   let recent = $state(linkMenuRecentSetting.fallback);
   void linkMenuRecentSetting.getValue().then((count) => (recent = count));
@@ -37,6 +44,16 @@
   <span class="hint">{t.linkMenu.optionOnHint}</span>
   <DefaultHint setting="linkMenu" />
 </label>
+<label>
+  <input
+    type="checkbox"
+    checked={pageOn}
+    onchange={(event) => save(pageMenuSetting.setValue((pageOn = event.currentTarget.checked)))}
+  />
+  {t.linkMenu.pageOptionOn}
+  <span class="hint">{t.linkMenu.pageOptionOnHint}</span>
+  <DefaultHint setting="pageMenu" />
+</label>
 <label class="field">
   {t.linkMenu.recentLabel}
   <span class="control">
@@ -45,7 +62,7 @@
       min="0"
       max={MAX_LINK_RECENT}
       value={recent}
-      disabled={!on}
+      disabled={!on && !pageOn}
       onchange={changeRecent}
     />
   </span>

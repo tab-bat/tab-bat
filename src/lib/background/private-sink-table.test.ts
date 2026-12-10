@@ -626,6 +626,29 @@ const shortcuts: Record<string, Row> = {
   'the link menu: a private link to a target found': async (w) => {
     await linkWaiting(w);
   },
+  // The browser's menu on a private page: the page itself, likewise.
+  'the page menu: a private page to a normal window': async (w) => {
+    w.t.links.clicked(
+      { menuItemId: `tb-page:open:t:${w.normalWindow}` },
+      { id: TAB_ONE, incognito: true, url: `https://${w.secret}.example/p`, title: w.secret },
+    );
+    await w.t.settle();
+    expect(w.t.linkWindows).toHaveLength(1);
+  },
+  'the page menu: a private page to a target found': async (w) => {
+    w.t.links.clicked(
+      { menuItemId: 'tb-page:find', pageUrl: `https://${w.secret}.example/f` },
+      { id: TAB_ONE, incognito: true, url: `https://${w.secret}.example/f`, title: w.secret },
+    );
+    await w.t.settle();
+    const token = w.t.linkWindows.at(-1)!;
+    await send(w, { type: 'link-add', token, targetId: w.normalWindow });
+    expect(w.t.views).toContainEqual({
+      type: 'link',
+      token,
+      link: expect.objectContaining({ ask: expect.objectContaining({ targetId: w.normalWindow }) }),
+    });
+  },
   // Firefox: the menu shown on a private page marks its targets; it offers none private.
   'the link menu shown on a private page': async (w) => {
     w.t.links.shown({ id: TAB_ONE, incognito: true });

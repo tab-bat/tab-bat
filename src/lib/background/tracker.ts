@@ -51,6 +51,7 @@ import {
   newTabBelowSetting,
   OPEN_WARNING_DEFAULT,
   openWarningSetting,
+  pageMenuSetting,
   parseBackupsKept,
   parseOpenWarning,
   privateCloseSetting,
@@ -436,7 +437,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   const actions = createBrowserActions(bg);
   const privateWindows = createPrivateWindowsController(bg, actions);
   privateWindowsRef.current = privateWindows;
-  // --- "Tab-Bat: Add link to ›" in the browser's menu on links ------------------------------
+  // --- "Tab-Bat: Add link to ›" on links, "Tab-Bat: Add this page to ›" on pages ----------
 
   const menus = browserMenus();
   const linkMenu = createLinkMenu(bg, actions, {
@@ -448,6 +449,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       }),
     ampersands: isFirefox,
     on: () => linkMenuSetting.getValue(),
+    pageOn: () => pageMenuSetting.getValue(),
     recentCount: async () =>
       parseLinkRecent(await linkMenuRecentSetting.getValue()) ?? DEFAULT_LINK_RECENT,
     used: linkTargetsUsedSetting,
@@ -457,9 +459,10 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     ...(isFirefox ? {} : { linkLabel: readLinkLabel }),
     noWindow: browser.windows.WINDOW_ID_NONE,
     // Tab-Bat's small window, to find a target or to ask first; its page is no tab of the tree.
-    openWindow: async (token) => {
+    openWindow: async (token, menu) => {
+      const page = menu === 'page' ? '&page=1' : '';
       await browser.windows.create({
-        url: browser.runtime.getURL(`${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}`),
+        url: browser.runtime.getURL(`${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}${page}`),
         type: 'popup',
         width: 420,
         height: 560,
@@ -473,7 +476,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   );
   // Firefox says on which tab the menu opens: a private page marks the targets (Chrome cannot).
   menus?.onShown?.addListener((info, tab) => {
-    if (info.contexts.includes('link')) linkMenu.shown(tab as LinkSourceTab | undefined);
+    if (info.contexts.some((context) => context === 'link' || context === 'page')) {
+      linkMenu.shown(tab as LinkSourceTab | undefined);
+    }
   });
   // The window in front: a right-click brings its window there, so Chrome's menu, built ahead,
   // gets its ⚠ marks for a private window then.
@@ -484,7 +489,13 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     .then((window) => window.id !== undefined && linkMenu.focused(window.id, true))
     // ignore: no window: the next focus says which one is in front.
     .catch(() => undefined);
-  for (const setting of [linkMenuSetting, linkMenuRecentSetting, languageSetting, listsSetting]) {
+  for (const setting of [
+    linkMenuSetting,
+    pageMenuSetting,
+    linkMenuRecentSetting,
+    languageSetting,
+    listsSetting,
+  ]) {
     (setting as { watch(callback: () => void): unknown }).watch(() => linkMenu.changed());
   }
 
