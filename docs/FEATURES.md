@@ -138,14 +138,15 @@ Active lists each show under their own head ("My list" is the first list); read-
 
 Links from a web page, the address bar or another program can be dragged into the tree. They become tabs at the drop mark, in one undo step: in a window that is open in the browser they open there, in the background and at that place in the tab strip; elsewhere (a saved window, a section) they become saved tabs to open later. Above the limit of "Ask before opening" they stay saved. Only web addresses (http, https) and files are taken.
 
-### Add link to (the browser's right-click menu)
+### Add link to and Add this page to (the browser's right-click menu)
 
 - Right-click a link in a web page: "Tab-Bat: Add link to ›" lists targets, windows and tab groups, in sections: the targets used last (0 to 10, 3 by default), the favorites, the windows set to "Open tabs one by one only", "Open windows ›" and "Find a target …". A window with groups is a submenu with "(whole window)" first. Every window and group shows its number of tabs after its name, open and saved, e.g. "Reading (12)". At most 15 entries on a level; everything else through "Find a target …", a small Tab-Bat window with the quick list's search.
 - A window open in this browser gets the link opened in the background at its end (in an open group, inside the group). A closed window, one set to open tabs one by one only, one worked through "Tab by tab" and a closed group get it as a saved tab at their end. A window open only on another device gets it saved; that device opens it there, as it does with every tab added to a window open on it. One undo step takes the link away (and closes it if it was opened).
 - Private: the browser's menu shows no window of a private list or a private window; those are reachable through "Find a target …". A link on a page in a private window (or in a private list) goes into a normal list only after a question in the small Tab-Bat window; the targets are marked ⚠ already in the menu (in Chrome while the private window is in front: a right-click straight after switching windows may still show the menu without them, the question comes all the same). Into the private windows, or within its own private list, it goes without a question.
 - Firefox: the link opens in the container most of the target's tabs are in.
 - The saved link's title is the link's text (Firefox gives it with the click). Chrome gives none: Tab-Bat reads the link's label in that tab (its title, its text, its `aria-label` or an image's `alt`, from every link there with the same address, so that a picture without text takes the title beside it); nothing found, a page that refuses scripts or no answer within a second: the address. Not in private windows. Once the tab loads, the page's own title follows as for any tab.
-- Settings → New and moved tabs: "Offer “Add link to” in the browser’s right-click menu" (on by default) and "Targets used last at the top of that menu".
+- Add this page to: right-click a page (in Firefox also a tab in the tab strip): "Tab-Bat: Add this page to ›" has the same targets, sections, ⚠ marks, questions and "Find a target …" window, and adds the page the same way as a copy: the page stays open where it is. Its title is the tab's title. The targets used last are shared by both menus. It shows only on web pages and files, not on Tab-Bat's own pages or the browser's.
+- Settings → New and moved tabs: "Offer “Add link to” in the browser’s right-click menu" and "Offer “Add this page to” in the browser’s right-click menu" (each on by default), and "Targets used last at the top of these menus".
 
 ### Pinned tabs and sound
 
@@ -239,7 +240,7 @@ Shortcuts anywhere in the browser (changeable in the browser's extension shortcu
 | (not set)   | Close private windows                                                                                                       |
 | (not set)   | Keep private windows in a list                                                                                              |
 
-In Firefox the tab strip's context menu also offers "New tab below".
+In Firefox the tab strip's context menu also offers "New tab below", under "Tab-Bat ›" together with "Tab-Bat: Add this page to ›" (Firefox puts an extension's entries under its name when it has more than one there).
 
 ## 4. Opening and closing
 
@@ -588,7 +589,7 @@ Bugs and wishes go to the [issues on GitHub](https://github.com/tab-bat/tab-bat/
 
 ### Permissions
 
-Always (needed to work, mostly without an install warning): tabs, tab groups, `storage` and `unlimitedStorage` (the browser does not clear the lists and backups when disk space runs low), alarms (a sync round every few minutes); in Chrome also display information (window positions on screens), favicons, side panel, context menus ("Tab-Bat: Add link to" in the menu on links), and `activeTab` with `scripting` (that menu reads the link's label in its tab; no install warning); in Firefox menus (the tab strip's "New tab below", and "Tab-Bat: Add link to").
+Always (needed to work, mostly without an install warning): tabs, tab groups, `storage` and `unlimitedStorage` (the browser does not clear the lists and backups when disk space runs low), alarms (a sync round every few minutes); in Chrome also display information (window positions on screens), favicons, side panel, context menus ("Tab-Bat: Add link to" in the menu on links, "Tab-Bat: Add this page to" on pages), and `activeTab` with `scripting` (that menu reads the link's label in its tab; no install warning); in Firefox menus (the tab strip's "New tab below", "Tab-Bat: Add link to" and "Tab-Bat: Add this page to").
 
 Asked for at the moment of use (also in the click that takes over settings that need them from a settings file, a setup code or another device), and given back when no longer needed:
 
@@ -617,6 +618,7 @@ Supported are Chrome and Firefox. Edge, Brave, Vivaldi, Opera and other Chromium
 | Opening `file://` addresses              | With "Allow access to file URLs"                                         | Not possible for extensions                                                                                                  |
 | Opening saved entries privately          | Works without the private window permission (not shown in the tree then) | Needs "Run in Private Windows"                                                                                               |
 | "New tab below" in the tab strip menu    | No (Chrome does not allow it)                                            | Yes                                                                                                                          |
+| "Add this page to" in the tab strip menu | No (Chrome does not allow it; on the page it is there)                   | Yes                                                                                                                          |
 | Containers                               | None                                                                     | A box marks a tab in a container; the container is kept, and saved tabs open in it again when switched on (this device only) |
 | Extension identity                       | Store version differs from development builds                            | Same in every build                                                                                                          |
 

@@ -1,8 +1,10 @@
 import { defineMessages } from '../define';
 
 /**
- * "Tab-Bat: Add link to ›" in the browser's menu on a link, and Tab-Bat's small window that
- * finds a target or asks before a link from a private window goes into a normal list.
+ * "Tab-Bat: Add link to ›" in the browser's menu on a link, "Tab-Bat: Add this page to ›" on a
+ * page (`page`: the texts that name the page instead of the link), and Tab-Bat's small window
+ * that finds a target or asks before a link or page from a private window goes into a normal
+ * list.
  */
 export default defineMessages({
   en: {
@@ -35,8 +37,31 @@ export default defineMessages({
     optionOn: 'Offer “Add link to” in the browser’s right-click menu',
     optionOnHint:
       'Right-click a link in a page: “Tab-Bat: Add link to ›” adds it to a window or tab group. A window open here gets it opened in the background; a closed one, or one set to open tabs one by one only, gets it as a saved tab.',
-    recentLabel: 'Targets used last at the top of that menu',
+    recentLabel: 'Targets used last at the top of these menus',
     recentHint: 'From 0 to 10. Favorites (windows and tab groups) come next.',
+    pageOptionOn: 'Offer “Add this page to” in the browser’s right-click menu',
+    pageOptionOnHint:
+      'Right-click a page, in Firefox also a tab: “Tab-Bat: Add this page to ›” adds a copy of it to a window or tab group, with the same targets as “Add link to”. The page stays open where it is.',
+    /** The texts of "Add this page to", where they differ from those of a link. */
+    page: {
+      root: 'Tab-Bat: Add this page to',
+      windowTitle: 'Add this page to',
+      step: 'Add page',
+      opened: (target: string) => `Page opened in the background in “${target}”.`,
+      saved: (target: string) => `Page saved in “${target}”.`,
+      openedHere: 'Page opened in the background.',
+      savedHere: 'Page saved.',
+      notWeb: 'Only web pages and files can be added to Tab-Bat.',
+      targetGone: 'That target is no longer there. Right-click the page again to pick another.',
+      pickHeading: 'Where should the page go?',
+      pickHint: 'Click or Enter: add the page here',
+      askPrivateWindow: 'Add a page from a private window?',
+      askPrivateList: (list: string) => `Add a page from the private list “${list}”?`,
+      askText: (target: string) =>
+        `It goes to “${target}”, outside the private windows and lists: stored and synced there like every entry of that list.`,
+      add: 'Add page',
+      gone: 'This page is no longer waiting here. Right-click it again.',
+    },
   },
   de: {
     root: 'Tab-Bat: Link hinzufügen zu',
@@ -68,7 +93,30 @@ export default defineMessages({
     optionOn: '„Link hinzufügen zu“ im Rechtsklick-Menü des Browsers anbieten',
     optionOnHint:
       'Rechtsklick auf einen Link in einer Seite: „Tab-Bat: Link hinzufügen zu ›“ fügt ihn einem Fenster oder einer Tabgruppe hinzu. Ein hier offenes Fenster bekommt ihn im Hintergrund geöffnet; ein geschlossenes, oder eines, das Tabs nur einzeln öffnet, als gespeicherten Tab.',
-    recentLabel: 'Zuletzt benutzte Ziele oben in diesem Menü',
+    recentLabel: 'Zuletzt benutzte Ziele oben in diesen Menüs',
     recentHint: 'Von 0 bis 10. Danach kommen die Favoriten (Fenster und Tabgruppen).',
+    pageOptionOn: '„Diese Seite hinzufügen zu“ im Rechtsklick-Menü des Browsers anbieten',
+    pageOptionOnHint:
+      'Rechtsklick in eine Seite, in Firefox auch auf einen Tab: „Tab-Bat: Diese Seite hinzufügen zu ›“ fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, mit denselben Zielen wie „Link hinzufügen zu“. Die Seite bleibt offen, wo sie ist.',
+    page: {
+      root: 'Tab-Bat: Diese Seite hinzufügen zu',
+      windowTitle: 'Diese Seite hinzufügen zu',
+      step: 'Seite hinzufügen',
+      opened: (target: string) => `Seite im Hintergrund in „${target}“ geöffnet.`,
+      saved: (target: string) => `Seite in „${target}“ gespeichert.`,
+      openedHere: 'Seite im Hintergrund geöffnet.',
+      savedHere: 'Seite gespeichert.',
+      notWeb: 'Nur Webseiten und Dateien lassen sich zu Tab-Bat hinzufügen.',
+      targetGone:
+        'Dieses Ziel gibt es nicht mehr. Klicke noch einmal mit rechts in die Seite und wähle ein anderes.',
+      pickHeading: 'Wohin soll die Seite?',
+      pickHint: 'Klick oder Enter: Seite hier hinzufügen',
+      askPrivateWindow: 'Seite aus einem privaten Fenster hinzufügen?',
+      askPrivateList: (list: string) => `Seite aus der privaten Liste „${list}“ hinzufügen?`,
+      askText: (target: string) =>
+        `Sie kommt nach „${target}“, außerhalb der privaten Fenster und Listen: dort gespeichert und abgeglichen wie jeder Eintrag dieser Liste.`,
+      add: 'Seite hinzufügen',
+      gone: 'Diese Seite wartet hier nicht mehr. Klicke noch einmal mit rechts in die Seite.',
+    },
   },
 });

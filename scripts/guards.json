@@ -1447,5 +1447,21 @@
     "pattern": "            if (!(await records.load(list.id))) await store(await record(list.id, member, places));",
     "mutation": "",
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "menu-private-asks-first",
+    "what": "a link or page from a private window clicked to a normal target in the browser's menu waits for the yes in the small window",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "      if (leaves(source, target.id)) return wait({ menu, link, source, targetId: target.id });",
+    "mutation": "",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "menu-private-picked-asks-first",
+    "what": "a link or page from a private window picked in the small window goes to a normal target only with the yes",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    if (!leave && leaves(entry.source, target.id)) {",
+    "mutation": "    if (false) {",
+    "tests": ["src/lib/background/link-menu.test.ts"]
   }
 ]

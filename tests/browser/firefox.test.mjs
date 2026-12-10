@@ -222,7 +222,7 @@ test(
       },
     );
 
-    await t.test('"Add link to" in the menu on links offers the open window', async () => {
+    await t.test('"Add link to" and "Add this page to" offer the open window', async () => {
       const window = (await s.nodes()).find(
         (n) => n.type === 'window' && n.chromeWindowId !== null && n.listId !== 'private',
       );
@@ -238,6 +238,8 @@ test(
         );
       assert.ok(await waitFor(() => has(`tb-link:open:t:${window.id}`)), 'entry of the window');
       assert.equal(await has('tb-link:find'), true);
+      assert.ok(await waitFor(() => has(`tb-page:open:t:${window.id}`)), 'on pages too');
+      assert.equal(await has('tb-page:find'), true);
     });
 
     await t.test('the tree draws only the rows near the view', async () => {

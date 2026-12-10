@@ -66,3 +66,12 @@ export function inEveryLanguage<T>(pick: (texts: Texts) => T): T[] {
     ),
   );
 }
+
+/**
+ * The texts of "Add link to", with those of "Add this page to" in place of the ones that name
+ * the link (`menu: 'page'`): the menu, its notices and Tab-Bat's small window.
+ */
+export function addTexts(menu: 'link' | 'page') {
+  const texts = t.linkMenu;
+  return menu === 'page' ? { ...texts, ...texts.page } : texts;
+}

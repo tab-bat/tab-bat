@@ -1,31 +1,37 @@
 /**
- * "Tab-Bat: Add link to ›" in the browser's menu on links (out of the tracker, so that it can
- * be tested): the menu kept as the tree is, what a click on it does, and the links that wait in
- * Tab-Bat's small window, to find a target for or to ask about first. Which targets and what
- * becomes of a link is decided in `tree/link-targets.ts`.
+ * "Tab-Bat: Add link to ›" in the browser's menu on links, and "Tab-Bat: Add this page to ›" on
+ * pages (Firefox: on a tab of the tab strip too), out of the tracker so that they can be tested:
+ * the menus kept as the tree is, what a click on them does, and the links and pages that wait in
+ * Tab-Bat's small window, to find a target for or to ask about first. Both menus have the same
+ * targets, marks, questions and targets used last; a page is added as a copy, like a link, and
+ * stays open where it is. Which targets and what becomes of a link or page is decided in
+ * `tree/link-targets.ts`.
  *
  * Never silently from private into normal: a link on a page kept private (a private window, a
- * tab of a private list) goes into a list it would leave only after the user's yes in the small
- * window (the menu cannot ask). The browser's menu offers no target of a list kept private.
+ * tab of a private list), or such a page itself, goes into a list it would leave only after the
+ * user's yes in the small window (the menu cannot ask). The browser's menu offers no target of a
+ * list kept private.
  */
-import { t } from '../i18n';
+import { addTexts, t } from '../i18n';
 import { errorForLog } from '../diagnostics';
 import type { LinkWaiting, ToViewMessage } from '../messages';
 import { editValue, type StoredValue } from '../settings';
 import {
-  LINK_MENU_ROOT,
+  MENU_ROOTS,
   marksForFront,
   linkContainer,
   linkLanding,
   linkMenu,
   linkTarget,
   menuLink,
+  menuPage,
   parseMenuId,
   rememberTarget,
   targetLabel,
   usedTargetsOf,
   type FrontWindow,
   type MenuEntry,
+  type MenuKind,
   type LinkTarget,
   type MenuLink,
 } from '../tree/link-targets';
@@ -37,14 +43,22 @@ import type { OpeningActions } from './browser-actions/opening';
 import type { Undoable } from './commit';
 import type { Background } from './context';
 
+/** Where in the browser a menu shows: on links, on pages, on a tab of the tab strip (Firefox). */
+export type MenuContext = 'link' | 'page' | 'tab';
+
 /** An entry of the browser's menu, as `contextMenus.create` (Chrome) and `menus.create` take it. */
 export interface MenuItem {
   id: string;
   parentId?: string;
   title?: string;
   type?: 'normal' | 'separator';
-  contexts: ['link'];
+  contexts: MenuContext[];
+  /** The menu on pages: only on pages Tab-Bat takes, not on its own or the browser's. */
+  documentUrlPatterns?: string[];
 }
+
+/** The pages the menu on pages shows on: those `menuPage` takes (web pages and files). */
+export const PAGE_MENU_PATTERNS = ['http://*/*', 'https://*/*', 'file:///*'];
 
 /** The browser's menus as the link menu uses them. */
 export interface LinkMenus {
@@ -105,13 +119,19 @@ export interface LinkMenuDeps {
   menus: LinkMenus | undefined;
   /** Firefox takes "&" as the mark of a menu key. */
   ampersands: boolean;
-  /** Whether the menu is offered, and how many targets used last it shows (the settings). */
+  /**
+   * Whether the menu on links and the one on pages are offered, and how many targets used last
+   * they show (the settings).
+   */
   on(): Promise<boolean>;
+  pageOn(): Promise<boolean>;
   recentCount(): Promise<number>;
+  /** Where the menu on pages shows: Chrome on pages, Firefox on the tab strip's tabs too. */
+  pageContexts: readonly MenuContext[];
   /** The targets used last on this device (`usedTargetsOf` reads it). */
   used: StoredValue<unknown>;
-  /** Opens Tab-Bat's small window for a link waiting under this token. */
-  openWindow(token: string): Promise<void>;
+  /** Opens Tab-Bat's small window for a link or page waiting under this token. */
+  openWindow(token: string, menu: MenuKind): Promise<void>;
   /** Whether a window is private (Chrome: `incognito`); fails for one that is gone. */
   windowIncognito(windowId: number): Promise<boolean>;
   /** The browser's "no window" in `windows.onFocusChanged`. */
@@ -131,16 +151,23 @@ export interface LinkClick {
   menuItemId: string | number;
   linkUrl?: string;
   linkText?: string;
+  pageUrl?: string;
 }
 
-/** The tab the menu was used in, as far as the browser says. */
+/**
+ * The tab the menu was used in, as far as the browser says: on the tab strip (Firefox), the tab
+ * right-clicked. Its address and title are the page the menu on pages adds.
+ */
 export interface LinkSourceTab {
   id?: number;
   incognito: boolean;
+  url?: string;
+  title?: string;
 }
 
-/** A link in the small window: from which list, and the target to ask about. */
+/** A link or page in the small window: from which menu and list, and the target to ask about. */
 interface Waiting {
+  menu: MenuKind;
   link: MenuLink;
   /** The list of the page it is on; undefined: a normal page Tab-Bat does not know. */
   source: ListId | undefined;
@@ -237,45 +264,55 @@ export function createLinkMenu(
     if (!menus) return false;
     // A build now covers a change waiting for its own.
     clearTimeout(timer);
-    let model: MenuEntry | undefined;
+    /** The menu on links and the one on pages, each left out while switched off. */
+    let models: { link?: MenuEntry; page?: MenuEntry } = {};
     let marked = false;
     try {
-      const on = await deps.on();
-      // Not loaded yet: the start builds it once it is.
-      if (on && !sync) return false;
-      if (sync) marked = marks(sync);
-      model =
-        on && sync
-          ? linkMenu(sync.tree.map, {
-              keptPrivate: (id) => bg.lists.keptPrivate(id),
-              used: usedTargetsOf(await deps.used.getValue()),
-              recentCount: await deps.recentCount(),
-              fromPrivate: marked,
-              texts: {
-                root: t.linkMenu.root,
-                openWindows: t.linkMenu.openWindows,
-                wholeWindow: t.linkMenu.wholeWindow,
-                find: t.linkMenu.find,
-                unnamedGroup: t.treeItem.unnamedGroup,
-                tabCount: t.linkMenu.tabCount,
-              },
-              ampersands: deps.ampersands,
-            })
-          : undefined;
+      const on = { link: await deps.on(), page: await deps.pageOn() };
+      // Not loaded yet: the start builds them once it is.
+      if ((on.link || on.page) && !sync) return false;
+      if (sync) {
+        marked = marks(sync);
+        const used = usedTargetsOf(await deps.used.getValue());
+        const recentCount = await deps.recentCount();
+        const model = (menu: MenuKind) =>
+          linkMenu(sync.tree.map, {
+            keptPrivate: (id) => bg.lists.keptPrivate(id),
+            used,
+            recentCount,
+            fromPrivate: marked,
+            texts: {
+              root: addTexts(menu).root,
+              openWindows: t.linkMenu.openWindows,
+              wholeWindow: t.linkMenu.wholeWindow,
+              find: t.linkMenu.find,
+              unnamedGroup: t.treeItem.unnamedGroup,
+              tabCount: t.linkMenu.tabCount,
+            },
+            ampersands: deps.ampersands,
+            menu,
+          });
+        models = {
+          ...(on.link ? { link: model('link') } : {}),
+          ...(on.page ? { page: model('page') } : {}),
+        };
+      }
     } catch (error) {
       // A setting that could not be read: the menu stays as it is, and is built at the next change.
       log('link-menu-error', { message: errorForLog(error) });
       return false;
     }
-    const shape = JSON.stringify(model ?? null);
+    const shape = JSON.stringify(models);
     if (shape === built) {
       builtMarks = marked;
       return false;
     }
     built = shape;
     try {
-      await menus.remove(LINK_MENU_ROOT);
-      if (model) await create(menus, model);
+      await menus.remove(MENU_ROOTS.link);
+      await menus.remove(MENU_ROOTS.page);
+      if (models.link) await create(menus, models.link, ['link']);
+      if (models.page) await create(menus, models.page, deps.pageContexts);
       builtMarks = marked;
       return true;
     } catch (error) {
@@ -287,21 +324,31 @@ export function createLinkMenu(
     }
   }
 
-  async function create(menus: LinkMenus, entry: MenuEntry, parentId?: string): Promise<void> {
+  async function create(
+    menus: LinkMenus,
+    entry: MenuEntry,
+    contexts: readonly MenuContext[],
+    parentId?: string,
+  ): Promise<void> {
     await menus.create({
       id: entry.id,
       ...(parentId !== undefined ? { parentId } : {}),
       ...(entry.kind === 'separator' ? { type: 'separator' } : { title: entry.title }),
-      contexts: ['link'],
+      contexts: [...contexts],
+      // The menu on pages, on its top entry: its children show where it does.
+      ...(parentId === undefined && !contexts.includes('link')
+        ? { documentUrlPatterns: PAGE_MENU_PATTERNS }
+        : {}),
     });
     if (entry.kind === 'submenu') {
-      for (const child of entry.children) await create(menus, child, entry.id);
+      for (const child of entry.children) await create(menus, child, contexts, entry.id);
     }
   }
 
   /**
-   * Firefox: the menu is about to show on a link of this tab. A page kept private marks every
-   * target (all of normal lists) with ⚠; the menu shows the change at once.
+   * Firefox: the menu is about to show on a link or a page of this tab, or on this tab in the
+   * tab strip. A page kept private marks every target (all of normal lists) with ⚠; the menu
+   * shows the change at once.
    */
   function shown(tab: LinkSourceTab | undefined): void {
     shownMarks = keptPrivate(sourceOf(tab));
@@ -339,12 +386,14 @@ export function createLinkMenu(
 
   // --- A click ---------------------------------------------------------------------------
 
-  /** A click on one of the menu's entries; others are not this menu's. */
+  /** A click on one of the menus' entries; others are not these menus'. */
   function clicked(click: LinkClick, tab: LinkSourceTab | undefined): void {
     const asked = parseMenuId(click.menuItemId);
     if (!asked) return;
+    const { menu } = asked;
     // Read right away, while the click's access to the tab is fresh; awaited in the queue.
     const label =
+      menu === 'link' &&
       click.linkText === undefined &&
       typeof click.linkUrl === 'string' &&
       tab?.id !== undefined &&
@@ -357,18 +406,22 @@ export function createLinkMenu(
     commit.enqueue(async () => {
       const sync = loaded();
       if (!sync) return;
-      const link = menuLink(click.linkUrl, click.linkText ?? (await label));
-      if (!link) return notify(t.linkMenu.notWeb);
+      // A page: the tab's address and title, held in memory only, like a link, until added.
+      const link =
+        menu === 'page'
+          ? menuPage(tab, click.pageUrl)
+          : menuLink(click.linkUrl, click.linkText ?? (await label));
+      if (!link) return notify(addTexts(menu).notWeb);
       const source = sourceOf(tab);
-      if ('find' in asked) return wait({ link, source });
+      if ('find' in asked) return wait({ menu, link, source });
       const target = linkTarget(sync.tree.map, asked.targetId);
       if (!target) {
         // The menu was older than the tree: another target, in the small window.
         changed();
-        return wait({ link, source });
+        return wait({ menu, link, source });
       }
-      if (leaves(source, target.id)) return wait({ link, source, targetId: target.id });
-      return add(link, target);
+      if (leaves(source, target.id)) return wait({ menu, link, source, targetId: target.id });
+      return add(menu, link, target);
     });
   }
 
@@ -381,7 +434,7 @@ export function createLinkMenu(
       waiting.delete(old);
     }
     try {
-      await deps.openWindow(token);
+      await deps.openWindow(token, entry.menu);
     } catch (error) {
       waiting.delete(token);
       log('link-window-error', { message: errorForLog(error) });
@@ -390,11 +443,11 @@ export function createLinkMenu(
   }
 
   /**
-   * Adds the link at the end of a target: opened in the background where `linkLanding` says,
-   * else saved (the caller found the target on the tree as it is now, in the same task). One
-   * step to undo. The target's name is said only if it is not kept private.
+   * Adds the link or page at the end of a target: opened in the background where `linkLanding`
+   * says, else saved (the caller found the target on the tree as it is now, in the same task).
+   * One step to undo. The target's name is said only if it is not kept private.
    */
-  async function add(link: MenuLink, target: LinkTarget): Promise<Undoable | void> {
+  async function add(menu: MenuKind, link: MenuLink, target: LinkTarget): Promise<Undoable | void> {
     const sync = state.sync;
     const id = sync.addLink(target.id, {
       ...link,
@@ -411,7 +464,7 @@ export function createLinkMenu(
         .then(changed)
         .catch((error: unknown) => log('link-used-error', { message: errorForLog(error) }));
     }
-    const text = t.linkMenu;
+    const text = addTexts(menu);
     notify(
       opened.length > 0
         ? label === undefined
@@ -469,8 +522,8 @@ export function createLinkMenu(
     if (!entry || !sync) return port.postMessage({ type: 'link', token });
     const target = linkTarget(sync.tree.map, targetId);
     if (!target) {
-      notify(t.linkMenu.targetGone);
-      waiting.set(token, { link: entry.link, source: entry.source });
+      notify(addTexts(entry.menu).targetGone);
+      waiting.set(token, { menu: entry.menu, link: entry.link, source: entry.source });
       return port.postMessage(view(token));
     }
     if (!leave && leaves(entry.source, target.id)) {
@@ -478,12 +531,12 @@ export function createLinkMenu(
       return port.postMessage(view(token));
     }
     waiting.delete(token);
-    const step = await add(entry.link, target);
+    const step = await add(entry.menu, entry.link, target);
     port.postMessage({ type: 'link', token, added: true });
     return step;
   }
 
-  /** The small window closed without a target: the link waits no longer. */
+  /** The small window closed without a target: the link or page waits no longer. */
   function cancel(token: string): void {
     waiting.delete(token);
   }

@@ -189,7 +189,16 @@ export const linkMenuSetting = storage.defineItem<boolean>('local:linkMenu', {
   fallback: true,
 });
 
-/** How many targets used last that menu shows at its top (0 to 10). */
+/**
+ * Whether the browser's menu on a page (Firefox: on a tab too) offers "Tab-Bat: Add this page
+ * to ›", with the targets of "Add link to". A setting of its own: this menu shows on every
+ * right-click in a page, far more often than the one on links.
+ */
+export const pageMenuSetting = storage.defineItem<boolean>('local:pageMenu', {
+  fallback: true,
+});
+
+/** How many targets used last the menus on links and pages show at their top (0 to 10). */
 export const linkMenuRecentSetting = storage.defineItem<number>('local:linkMenuRecent', {
   fallback: DEFAULT_LINK_RECENT,
 });
@@ -522,6 +531,7 @@ const PORTABLE_ITEMS = {
   arrangeTabStrip: arrangeTabStripSetting,
   linkMenu: linkMenuSetting,
   linkMenuRecent: linkMenuRecentSetting,
+  pageMenu: pageMenuSetting,
   openWarningTabs: openWarningSetting,
   partialWindow: partialWindowSetting,
   openLoad: openLoadSetting,

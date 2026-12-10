@@ -23,11 +23,18 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
-      '1.4': news({
-        title: 'One by one, with start tabs',
-        text: 'A window set to “Open tabs one by one only” opens with its pinned tabs and, tab by tab, its next tab, instead of not at all.',
-        help: 'controls',
-      }),
+      '1.4': news(
+        {
+          title: 'One by one, with start tabs',
+          text: 'A window set to “Open tabs one by one only” opens with its pinned tabs and, tab by tab, its next tab, instead of not at all.',
+          help: 'controls',
+        },
+        {
+          title: 'Add this page to',
+          text: 'Right-click a page (in Firefox also a tab): “Tab-Bat: Add this page to ›” adds a copy of it to a window or tab group, as “Add link to” does for links.',
+          help: 'controls',
+        },
+      ),
       '1.3': news(
         {
           title: 'Links keep their title',
@@ -188,11 +195,18 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
-      '1.4': news({
-        title: 'Einzeln, mit Start-Tabs',
-        text: 'Ein Fenster auf „Nur einzeln öffnen“ geht mit seinen angehefteten Tabs auf und Tab für Tab mit seinem nächsten Tab, statt gar nicht.',
-        help: 'controls',
-      }),
+      '1.4': news(
+        {
+          title: 'Einzeln, mit Start-Tabs',
+          text: 'Ein Fenster auf „Nur einzeln öffnen“ geht mit seinen angehefteten Tabs auf und Tab für Tab mit seinem nächsten Tab, statt gar nicht.',
+          help: 'controls',
+        },
+        {
+          title: 'Diese Seite hinzufügen zu',
+          text: 'Rechtsklick in eine Seite (in Firefox auch auf einen Tab): „Tab-Bat: Diese Seite hinzufügen zu ›“ fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
+          help: 'controls',
+        },
+      ),
       '1.3': news(
         {
           title: 'Links behalten ihren Titel',

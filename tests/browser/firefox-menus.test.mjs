@@ -2,8 +2,11 @@
 // Firefox's menus for extensions (`menus`), as Firefox shows them: "Tab-Bat: Add link to ›" in
 // the menu on a link, opened with a real right-click on a page (headless too). Firefox says on
 // which tab the menu opens (`menus.onShown`): in a private window every target gets ⚠, back
-// in a normal window none; the open windows' entries count their tabs. And the entry in the
-// menu of the tab strip, which Chrome does not let extensions into: a new tab below the tab.
+// in a normal window none; the open windows' entries count their tabs. "Tab-Bat: Add this
+// page to ›" on the page itself, with the same targets and marks. And the entries in the menu
+// of the tab strip, which Chrome does not let extensions into: a new tab below the tab, and
+// "Add this page to" for that tab, both under "Tab-Bat ›" (Firefox's own submenu for an
+// extension with more than one entry there).
 // The menus are read and clicked in Firefox's own window (see firefox.mjs); the menu of the tab
 // strip is opened there by script, as BiDi has no pointer on Firefox's own interface.
 import { after, before, test } from 'node:test';
@@ -68,11 +71,14 @@ async function linkPage(url) {
   return page;
 }
 
-/** Right-clicks the link and waits until the menu shows entries that pass `check`. */
-async function menuOnLink(page, check) {
+/**
+ * Right-clicks the link (or, with `selector`, another element of the page) and waits until the
+ * menu shows entries that pass `check`.
+ */
+async function menuOnLink(page, check, selector = '#link') {
   await s.closeMenus();
   await page.bringToFront();
-  await page.click('#link', { button: 'right' });
+  await page.click(selector, { button: 'right' });
   // Firefox shows the menu first and Tab-Bat builds it again after `onShown`: waited for.
   let last;
   const shown = await waitFor(async () => {
@@ -89,7 +95,19 @@ async function menuOnLink(page, check) {
 }
 
 const targets = (labels) =>
-  labels.filter((l) => / \(\d+\)$/.test(l) && !l.startsWith('Tab-Bat: Add link to'));
+  labels.filter((l) => / \(\d+\)$/.test(l) && !l.startsWith('Tab-Bat: Add'));
+
+/** A spot of the page away from the link, for the menu on the page itself. */
+async function blankSpot(page) {
+  await page.evaluate(() => {
+    const spot = document.createElement('div');
+    spot.id = 'spot';
+    spot.style.cssText = 'height:120px';
+    spot.textContent = ' ';
+    document.body.append(spot);
+  });
+  return '#spot';
+}
 
 test('Firefox: the link menu and the tab strip menu', { timeout: 180000, skip }, async (t) => {
   const normalUrls = ['a', 'b', 'c'].map((p) => pages.url(`menu-normal-${p}`));
@@ -136,10 +154,46 @@ test('Firefox: the link menu and the tab strip menu', { timeout: 180000, skip },
     await s.closeMenus();
   });
 
-  await t.test('the tab strip menu: a new tab below the tab', async () => {
+  await t.test('on the page itself: "Add this page to", not "Add link to"', async () => {
+    const spot = await blankSpot(normalPage);
+    const shown = await menuOnLink(
+      normalPage,
+      (labels) => labels.includes('Normal three (3)'),
+      spot,
+    );
+    assert.equal(shown.labels[0], 'Tab-Bat: Add this page to', shown.labels.join(' | '));
+    assert.ok(!shown.labels.includes('Tab-Bat: Add link to'), shown.labels.join(' | '));
+    assert.ok(shown.labels.includes('Find a target …'), shown.labels.join(' | '));
+    assert.ok(
+      shown.labels.every((l) => !l.includes('⚠')),
+      shown.labels.join(' | '),
+    );
+    await s.closeMenus();
+  });
+
+  await t.test('on a private page: ⚠ on every target of "Add this page to"', async () => {
+    const spot = await blankSpot(privatePage);
+    const shown = await menuOnLink(
+      privatePage,
+      (labels) => labels.includes('⚠ Normal three (3)'),
+      spot,
+    );
+    assert.equal(shown.private, true);
+    assert.equal(shown.labels[0], 'Tab-Bat: Add this page to');
+    const marked = targets(shown.labels);
+    assert.ok(marked.length >= 1 && marked.every((l) => l.startsWith('⚠ ')), shown.labels.join());
+    await s.closeMenus();
+  });
+
+  await t.test('the tab strip menu: a new tab below the tab, and the page to add', async () => {
     const window = await s.chromeWindowWith(normalUrls[0]);
     const labels = await s.openTabMenu(window, 0);
-    assert.deepEqual(labels, ['New tab below']);
+    assert.deepEqual(labels.slice(0, 3), [
+      ' > Tab-Bat',
+      'Tab-Bat > New tab below',
+      'Tab-Bat > Tab-Bat: Add this page to',
+    ]);
+    assert.ok(labels.includes('Tab-Bat: Add this page to > Find a target …'), labels.join(' | '));
     const first = (await s.nodes()).find((n) => n.type === 'tab' && n.url === normalUrls[0]);
     assert.equal(await s.clickTabMenu(window, 'New tab below'), true);
     const below = await waitFor(async () =>
@@ -150,6 +204,28 @@ test('Firefox: the link menu and the tab strip menu', { timeout: 180000, skip },
     const index = tabs.findIndex((tab) => tab.id === below.chromeTabId);
     assert.equal(index, 1, 'and right after it in the browser');
     assert.equal(tabs.length, normalUrls.length + 1);
+  });
+
+  await t.test('the tab strip menu adds that tab’s page, which stays where it is', async () => {
+    const window = await s.chromeWindowWith(normalUrls[0]);
+    const url = normalUrls[2];
+    const strip = await s.run((id) => chrome.tabs.query({ windowId: id }), normalId);
+    const index = strip.findIndex((tab) => tab.url === url);
+    const before = strip.length;
+    await s.closeMenus();
+    const labels = await s.openTabMenu(window, index);
+    const entry = labels.find((l) => /^Open windows > Normal three \(\d+\)$/.test(l));
+    assert.ok(entry, labels.join(' | '));
+    assert.equal(await s.clickTabMenu(window, entry.split(' > ')[1]), true);
+    const copies = await waitFor(async () => {
+      const found = (await s.nodes()).filter((n) => n.type === 'tab' && n.url === url);
+      return found.length === 2 ? found : undefined;
+    });
+    assert.ok(copies, 'a copy of the page is in the window');
+    const tabs = await s.run((id) => chrome.tabs.query({ windowId: id }), normalId);
+    assert.equal(tabs.length, before + 1, 'opened in the background');
+    assert.ok(tabs.filter((tab) => tab.url === url).length >= 1, 'the page itself stays open');
+    assert.equal(tabs.at(-1).active, false, 'the copy is not in front');
   });
 
   assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');

@@ -154,7 +154,10 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   'Moving windows to another list': { part: 'lists', mentioned: /Move all windows to ›/ },
   'Copy and paste': { part: 'copy', mentioned: /copies the selected entries as Markdown/ },
   'Dropping links from outside': { part: 'controls', mentioned: /Links from a web page/ },
-  "Add link to (the browser's right-click menu)": { part: 'controls', mentioned: /Add link to/ },
+  "Add link to and Add this page to (the browser's right-click menu)": {
+    part: 'controls',
+    mentioned: /Add this page to/,
+  },
   'Pinned tabs and sound': { part: 'controls', mentioned: /Pinned and sound/ },
   'Unloaded tabs': { part: 'controls', mentioned: /Unloaded tabs/ },
   'Side by side (Chrome only)': { part: 'controls', mentioned: /split view/ },

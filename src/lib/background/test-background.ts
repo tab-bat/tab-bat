@@ -427,6 +427,8 @@ export async function testBackground({
     },
     ampersands: false,
     on: () => Promise.resolve(true),
+    pageOn: () => Promise.resolve(true),
+    pageContexts: ['page'],
     recentCount: () => Promise.resolve(3),
     used: {
       getValue: () => Promise.resolve(linkTargetsUsed),
