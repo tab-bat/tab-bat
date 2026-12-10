@@ -20,6 +20,8 @@ Auf deinem Gerät, im Browserprofil, lesbar nur für Tab-Bat (und für alles, wa
 
 **Private Fenster** stehen im Baum, solange sie offen sind, und werden nur im Arbeitsspeicher gehalten. Sie gelangen nie in die Datenbank, Backups, Speicherorte, das Diagnose-Protokoll, die Suche im Text der Seiten, die Vorschläge der Adressleiste, das Rechtsklick-Menü des Browsers oder Caches, außer du übernimmst ein Fenster ausdrücklich in eine Liste oder lässt eine private Liste in privaten Fenstern öffnen. Im zweiten Fall speichert die private Liste ihre Fenster, mit ihrem eigenen Schlüssel versiegelt.
 
+Eine weitere Ausnahme ist ein Link oder eine Seite, die du gezielt hinzufügst. „Tab-Bat: Link hinzufügen zu“ oder „Tab-Bat: Diese Seite hinzufügen zu“ auf einer Seite in einem privaten Fenster fragt zuerst in einem kleinen Fenster von Tab-Bat nach. Erst nach deinem Ja kommen Adresse und Titel dieses einen Links oder dieser Seite in die normale Liste, die du gewählt hast, als Tab im gewählten Fenster oder in der gewählten Tabgruppe: Ist das Fenster offen, öffnet er sich dort im Hintergrund, sonst wird er gespeichert. Ab dann ist er ein Tab dieser Liste wie jeder andere und wird mit ihr abgeglichen. Sonst kommt nichts aus dem privaten Fenster mit. Dieselbe Frage kommt, bevor ein Link oder eine Seite aus einem Tab einer privaten Liste in eine andere Liste kommt.
+
 ## Was den Browser verlässt
 
 Nur, was du einrichtest:

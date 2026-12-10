@@ -340,7 +340,7 @@ export default defineMessages({
 
     privateHeading: 'Private windows',
     privateKeepText:
-      'With “Offer to keep a private window when it closes” (Settings → Private windows), a notice offers to keep its addresses as a saved window. Otherwise a closed private window is gone. Nothing from a private window is saved, synced, backed up or searched by page text unless you take it into a list.',
+      'With “Offer to keep a private window when it closes” (Settings → Private windows), a notice offers to keep its addresses as a saved window. Otherwise a closed private window is gone. Nothing from a private window is saved, synced, backed up or searched by page text unless you take it into a list. A single link or page also goes into a normal list if you add it with “Tab-Bat: Add link to ›” or “Tab-Bat: Add this page to ›” and say yes when Tab-Bat asks. Then only its address and title go along.',
 
     bugsHeading: 'Reporting bugs',
     bugsText:
@@ -683,7 +683,7 @@ export default defineMessages({
 
     privateHeading: 'Private Fenster',
     privateKeepText:
-      'Mit „Beim Schließen eines privaten Fensters anbieten, es zu übernehmen“ (Einstellungen → Private Fenster) bietet ein Hinweis an, seine Adressen als gespeichertes Fenster zu behalten. Sonst ist ein geschlossenes privates Fenster weg. Nichts aus einem privaten Fenster wird gespeichert, abgeglichen, gesichert oder im Seitentext durchsucht, solange du es nicht in eine Liste übernimmst.',
+      'Mit „Beim Schließen eines privaten Fensters anbieten, es zu übernehmen“ (Einstellungen → Private Fenster) bietet ein Hinweis an, seine Adressen als gespeichertes Fenster zu behalten. Sonst ist ein geschlossenes privates Fenster weg. Nichts aus einem privaten Fenster wird gespeichert, abgeglichen, gesichert oder im Seitentext durchsucht, solange du es nicht in eine Liste übernimmst. Auch ein einzelner Link oder eine Seite kommt in eine normale Liste, wenn du „Tab-Bat: Link hinzufügen zu ›“ oder „Tab-Bat: Diese Seite hinzufügen zu ›“ benutzt und auf die Nachfrage von Tab-Bat Ja sagst. Dann kommen nur Adresse und Titel mit.',
 
     bugsHeading: 'Fehler melden',
     bugsText:

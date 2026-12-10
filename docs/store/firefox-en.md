@@ -113,7 +113,7 @@ Without a storage location everything stays in the browser; with one, your lists
 
 Tab-Bat has no account, no server of the developer, no analytics, no tracking, no advertising and no remote code. It does not sell or share data with anyone.
 
-Stored in the browser: your lists with their windows and tabs (addresses, titles, notes), automatic backups, settings (with the login and key of a storage location you set up), the text of pages only if you switch on the search in page text (never from private windows), and a diagnostic log without titles or addresses. Private windows are kept in memory only, unless you keep one in a list.
+Stored in the browser: your lists with their windows and tabs (addresses, titles, notes), automatic backups, settings (with the login and key of a storage location you set up), the text of pages only if you switch on the search in page text (never from private windows), and a diagnostic log without titles or addresses. Private windows are kept in memory only, unless you keep one in a list. A single link or page from a private window goes into a normal list if you add it with "Tab-Bat: Add link to" or "Tab-Bat: Add this page to" and say yes when Tab-Bat asks. Only its address and title go along.
 
 Data leaves the browser only when you set it up. A WebDAV or Tab-Bat server you connect gets your lists, device notes, daily backups and, if you choose, your settings. They are encrypted on the device with a key only your devices have, unless you chose no encryption. Files you save (exports, backups into the download folder, the diagnostic log) go where you save them. Like the browser itself, the tree may load a tab's icon from the tab's website.
 
