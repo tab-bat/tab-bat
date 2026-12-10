@@ -30,7 +30,7 @@ export default defineMessages({
     askPrivateWindow: 'Add a link from a private window?',
     askPrivateList: (list: string) => `Add a link from the private list “${list}”?`,
     askText: (target: string) =>
-      `It goes to “${target}”, outside the private windows and lists. There it is stored and synced like every entry of that list.`,
+      `It goes to “${target}”. There it is stored and synced like every entry of that list.`,
     add: 'Add link',
     gone: 'This link is no longer waiting here. Right-click it again in the page.',
     close: 'Close',
@@ -58,7 +58,7 @@ export default defineMessages({
       askPrivateWindow: 'Add a page from a private window?',
       askPrivateList: (list: string) => `Add a page from the private list “${list}”?`,
       askText: (target: string) =>
-        `It goes to “${target}”, outside the private windows and lists. There it is stored and synced like every entry of that list.`,
+        `It goes to “${target}”. There it is stored and synced like every entry of that list.`,
       add: 'Add page',
       gone: 'This page is no longer waiting here. Right-click it again.',
     },
@@ -86,7 +86,7 @@ export default defineMessages({
     askPrivateWindow: 'Link aus einem privaten Fenster hinzufügen?',
     askPrivateList: (list: string) => `Link aus der privaten Liste „${list}“ hinzufügen?`,
     askText: (target: string) =>
-      `Er kommt nach „${target}“, außerhalb der privaten Fenster und Listen. Dort wird er gespeichert und abgeglichen wie jeder Eintrag dieser Liste.`,
+      `Er kommt nach „${target}“. Dort wird er gespeichert und abgeglichen wie jeder Eintrag dieser Liste.`,
     add: 'Link hinzufügen',
     gone: 'Dieser Link wartet hier nicht mehr. Klicke ihn in der Seite noch einmal mit rechts an.',
     close: 'Schließen',
@@ -114,7 +114,7 @@ export default defineMessages({
       askPrivateWindow: 'Seite aus einem privaten Fenster hinzufügen?',
       askPrivateList: (list: string) => `Seite aus der privaten Liste „${list}“ hinzufügen?`,
       askText: (target: string) =>
-        `Sie kommt nach „${target}“, außerhalb der privaten Fenster und Listen. Dort wird sie gespeichert und abgeglichen wie jeder Eintrag dieser Liste.`,
+        `Sie kommt nach „${target}“. Dort wird sie gespeichert und abgeglichen wie jeder Eintrag dieser Liste.`,
       add: 'Seite hinzufügen',
       gone: 'Diese Seite wartet hier nicht mehr. Klicke noch einmal mit rechts in die Seite.',
     },
