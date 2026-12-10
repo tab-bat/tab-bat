@@ -561,10 +561,10 @@ export default defineMessages({
     listKeyLockedHint:
       'While this list is locked, its key cannot change here: “Make private”, “New key” and “Make public again” come back once its current key is entered.',
     listKeyChangeWaits:
-      'The key change of this list has not gone out: this device had not read the list yet, so nothing changed in your storage locations, and the list is not synced here. Cancel the key change to keep the list as it is in your storage locations. Then load it, wait for the next sync, and change its key again if you still want to.',
+      'The key change of this list has not gone out: this device had not read the list yet, so nothing changed in your storage locations, and the list is not synced here. “Cancel key change” makes the list here what it is in your storage locations. After “Make private”, it is public again. After “Make public again”, it is private again with its key. After “New key”, it stays private and is locked here until you enter the key it had before under “Join a private list”. Then load it, wait for the next sync, and change its key again if you still want to.',
     listKeyChangeCancel: 'Cancel key change',
     listKeyChangeCancelled: (name: string) =>
-      `The key change of “${name}” is cancelled. The list stays as it is in your storage locations.`,
+      `The key change of “${name}” is cancelled. The list is here as it is in your storage locations.`,
     listKeyNeedsLoaded:
       'To make this list private, give it a new key or make it public again, set it to “Active” or “Read only” first. A key change replaces the list in your storage locations with what this device has read of it, and a list that is not loaded has nothing read here.',
     listHide: 'Hide on this device',
@@ -1413,10 +1413,10 @@ export default defineMessages({
     listKeyLockedHint:
       'Solange diese Liste gesperrt ist, lässt sich ihr Schlüssel hier nicht ändern: „Privat machen“, „Neuer Schlüssel“ und „Wieder öffentlich machen“ gibt es wieder, sobald ihr aktueller Schlüssel eingegeben ist.',
     listKeyChangeWaits:
-      'Der Schlüsselwechsel dieser Liste ist nicht hinausgegangen: Dieses Gerät hatte die Liste noch nicht gelesen. Deshalb hat sich in deinen Speicherorten nichts geändert, und die Liste wird hier nicht abgeglichen. Brich den Schlüsselwechsel ab, damit die Liste so bleibt, wie sie in deinen Speicherorten ist. Lade sie dann, warte den nächsten Abgleich ab und wechsle ihren Schlüssel noch einmal, wenn du das weiterhin willst.',
+      'Der Schlüsselwechsel dieser Liste ist nicht hinausgegangen: Dieses Gerät hatte die Liste noch nicht gelesen. Deshalb hat sich in deinen Speicherorten nichts geändert, und die Liste wird hier nicht abgeglichen. „Schlüsselwechsel abbrechen“ macht die Liste hier zu dem, was sie in deinen Speicherorten ist. Nach „Privat machen“ ist sie wieder öffentlich. Nach „Wieder öffentlich machen“ ist sie wieder privat, mit ihrem Schlüssel. Nach „Neuer Schlüssel“ bleibt sie privat und ist hier gesperrt, bis du unter „Einer privaten Liste beitreten“ den Schlüssel eingibst, den sie vorher hatte. Lade sie dann, warte den nächsten Abgleich ab und wechsle ihren Schlüssel noch einmal, wenn du das weiterhin willst.',
     listKeyChangeCancel: 'Schlüsselwechsel abbrechen',
     listKeyChangeCancelled: (name: string) =>
-      `Der Schlüsselwechsel von „${name}“ ist abgebrochen. Die Liste bleibt, wie sie in deinen Speicherorten ist.`,
+      `Der Schlüsselwechsel von „${name}“ ist abgebrochen. Die Liste ist hier so, wie sie in deinen Speicherorten ist.`,
     listKeyNeedsLoaded:
       'Um diese Liste privat zu machen, ihr einen neuen Schlüssel zu geben oder sie wieder öffentlich zu machen, stell sie zuerst auf „Aktiv“ oder „Nur lesen“. Ein Schlüsselwechsel ersetzt die Liste in deinen Speicherorten durch das, was dieses Gerät von ihr gelesen hat, und von einer nicht geladenen Liste ist hier nichts gelesen.',
     listHide: 'Auf diesem Gerät ausblenden',

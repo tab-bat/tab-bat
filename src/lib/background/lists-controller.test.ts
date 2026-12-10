@@ -13,6 +13,7 @@ import {
   listsRekeyedSetting,
   listsRekeyWaitingSetting,
   lockedListsSetting,
+  syncSetting,
   type ListStatus,
 } from '../settings';
 import { TreeStore } from '../storage/db';
@@ -1588,12 +1589,65 @@ describe('lists controller: the marks of key changes to send', () => {
     const t = await setup(lists, {
       joins: () => ({ described: (id: ListId) => described.has(id) }) as unknown as ListSync,
     });
-    await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
-    expect(t.values.rekeyed).toEqual([]);
-    // Made here and not out yet (no storage location describes it): it can.
-    described.delete(OTHER);
+    // No storage location set up: nothing describes it now.
     await t.ctl.makePrivate(OTHER, true);
     expect(t.values.rekeyed).toEqual([OTHER]);
+    t.values.rekeyed = [];
+    const off = await syncSetting.getValue();
+    await syncSetting.setValue({ ...off, connected: ['webdav'] });
+    try {
+      await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
+      expect(t.values.rekeyed).toEqual([]);
+      // Made here and not out yet (no storage location describes it): it can.
+      described.delete(OTHER);
+      await t.ctl.makePrivate(OTHER, true);
+      expect(t.values.rekeyed).toEqual([OTHER]);
+    } finally {
+      await syncSetting.setValue(off);
+    }
+  });
+
+  it('before the first round with a storage location set up: no key change for a list without a record', async () => {
+    const store = new MemoryStore();
+    const listSync = createListSync({
+      inQueue: (step) => Promise.resolve(step(Tree.empty())),
+      inQueueSaved: (step) => Promise.resolve({ value: step(Tree.empty()), saved: true }),
+      follow: () => undefined,
+      lists: () => lists,
+      editLists: () => Promise.resolve(),
+      statusOf: () => 'active',
+      setStatus: () => Promise.resolve(),
+      deleteHere: () => Promise.resolve(),
+      rekeyed: () => Promise.resolve([]),
+      keyChanges: () => 0,
+      rekeyDone: () => Promise.resolve(),
+      renameList: () => Promise.resolve(),
+      log: () => undefined,
+      onDevices: () => undefined,
+      onJoinRequest: () => undefined,
+      onSharedId: () => undefined,
+      namespace: `described-${run}`,
+    });
+    // Not known before the first round: every list may be described.
+    expect(listSync.described(OTHER)).toBe(true);
+    const t = await setup(lists, { joins: () => listSync });
+    const off = await syncSetting.getValue();
+    await syncSetting.setValue({ ...off, connected: ['webdav'] });
+    try {
+      await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
+      expect(t.values.rekeyed).toEqual([]);
+      // A round that finds no description of it: made here, it can.
+      const place: ListPlace = { id: placeId('folder'), store, log: new FileLog(store) };
+      await listSync.round([place], undefined, {
+        id: deviceId('dev-a'),
+        name: 'A',
+        browser: 'Chrome',
+        app: '',
+      });
+      expect(listSync.described(OTHER)).toBe(false);
+    } finally {
+      await syncSetting.setValue(off);
+    }
   });
 
   it('a key change that waits can be cancelled: the list becomes what the storage locations hold', async () => {

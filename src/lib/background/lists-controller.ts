@@ -845,6 +845,18 @@ export class ListsController {
     this.log('first-list-given-up', { moved: step.move.length });
   }
 
+  /** Whether a storage location is set up here (on or off), the server too. Not readable: yes. */
+  private async storageSetUp(): Promise<boolean> {
+    try {
+      const sync = await syncSetting.getValue();
+      const { server } = await serverSetting.getValue();
+      return connectedTargets(sync).length > 0 || server !== undefined;
+    } catch {
+      // ignore: not known counts as set up; the round decides.
+      return true;
+    }
+  }
+
   /**
    * Whether this device has or had a storage location: one set up (on or off), the server,
    * or a list record from one. Then other devices may know the first list. Not readable:
@@ -1260,9 +1272,11 @@ export class ListsController {
     // sends it anew from what this device read of it. Not loaded here (or loaded and not read
     // by a round yet), that is nothing, and the list would be lost. Without a record, only a
     // list active here that no storage location describes (made here, never sent) counts as
-    // complete; while the sync does not run, nothing of it went out since.
+    // complete: none set up, or the last round found none describing it.
     const status = this.statusOf(listId);
-    const newHere = status === 'active' && !(this.deps.joins?.()?.described(listId) ?? false);
+    const newHere =
+      status === 'active' &&
+      (!(await this.storageSetUp()) || !(this.deps.joins?.()?.described(listId) ?? true));
     if (status === 'unloaded' || !rekeyCanGo(await this.records.load(listId), newHere)) {
       throw new Error(t.background.listKeyNotLoaded);
     }

@@ -224,8 +224,7 @@ export interface ListSync {
   load(id: ListId): Promise<ListRecord | undefined>;
   /**
    * Whether a storage location may describe the list, as the last round found them: one
-   * described there, or not read there. Before the first round, none is known to (the round
-   * itself still waits with a key change of a list a storage location describes).
+   * described there, or not read there. Before the first round, every list may.
    */
   described(id: ListId): boolean;
   /**
@@ -1692,7 +1691,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     removeDevice,
     forget,
     load: (id) => records.load(id),
-    described: (id) => lastDescribed?.has(id) ?? false,
+    described: (id) => lastDescribed?.has(id) ?? true,
     ids: () => [...new Set([...deps.lists().map((list) => list.id), ...joinIds])],
     join: async (code) => {
       const listId = listOfInvite(code);

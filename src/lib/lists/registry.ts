@@ -86,10 +86,8 @@ export function unopenedLists(
 
 /**
  * Of the lists locked here in an earlier round (`held`), those private here whose description
- * that opens now is public without the mark that proves it (`proven`): they stay locked. Only
- * a device holding the list's key of now can prove it public; taken as unlocked, this device
- * would keep the list private with the key it has and write that over the public description.
- * Entering the key of now proves the mark, and the list follows.
+ * that opens now is public without the mark that proves it (`proven`): they stay locked until
+ * the key of now proves it public.
  */
 export function heldUnproven(
   opened: ReadonlyMap<ListId, ListMeta>,
