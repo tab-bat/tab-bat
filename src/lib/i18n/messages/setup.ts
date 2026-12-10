@@ -59,9 +59,9 @@ export default defineMessages({
     importButton: 'Import a file …',
     privateTitle: 'Private windows',
     privateAllowed:
-      'Tab-Bat shows them at the end of the tree and saves them only if you keep them in a list.',
+      'Tab-Bat shows them at the end of the tree. It saves something of them only if you keep a window in a list, set a private list to open its windows privately, or add a link or page from one after Tab-Bat asks.',
     privateNotAllowed:
-      'Tab-Bat does not see them yet. To show them in the tree (saved only if you keep them), allow Tab-Bat in private windows in the browser’s extension details.',
+      'Tab-Bat does not see them yet. To show them in the tree, allow Tab-Bat in private windows in the browser’s extension details. It saves something of them only if you keep a window in a list or add a link or page from one after Tab-Bat asks.',
     backupTitle: 'Several devices, or a backup outside the browser?',
     backupText: (folder: boolean) =>
       `Set up a storage location: ${folder ? 'a folder, WebDAV' : 'WebDAV'} or a Tab-Bat server.`,
@@ -126,9 +126,9 @@ export default defineMessages({
     importButton: 'Datei importieren …',
     privateTitle: 'Private Fenster',
     privateAllowed:
-      'Tab-Bat zeigt sie am Ende des Baums und speichert sie nur, wenn du sie in eine Liste übernimmst.',
+      'Tab-Bat zeigt sie am Ende des Baums. Gespeichert wird davon nur etwas, wenn du ein Fenster in eine Liste übernimmst, eine private Liste ihre Fenster privat öffnen lässt oder nach der Nachfrage von Tab-Bat einen Link oder eine Seite daraus hinzufügst.',
     privateNotAllowed:
-      'Tab-Bat sieht sie noch nicht. Damit sie im Baum stehen (gespeichert nur, wenn du sie übernimmst), erlaube Tab-Bat private Fenster in den Details der Erweiterung im Browser.',
+      'Tab-Bat sieht sie noch nicht. Damit sie im Baum stehen, erlaube Tab-Bat in den Details der Erweiterung im Browser, in privaten Fenstern zu laufen. Gespeichert wird davon nur etwas, wenn du ein Fenster in eine Liste übernimmst oder nach der Nachfrage von Tab-Bat einen Link oder eine Seite daraus hinzufügst.',
     backupTitle: 'Mehrere Geräte oder ein Backup außerhalb des Browsers?',
     backupText: (folder: boolean) =>
       `Richte einen Speicherort ein: ${folder ? 'einen Ordner, WebDAV' : 'WebDAV'} oder einen Tab-Bat-Server.`,

@@ -48,6 +48,12 @@
     }
   }
 
+  /** No focus, or on something hidden now (on a page that was left). */
+  const focusLost = () => {
+    const at = document.activeElement;
+    return !at || at === document.body || at.closest('[hidden]') !== null;
+  };
+
   /** The section a link points to (`options.html#sync`); its page shows it (`pages.ts`). */
   const linked = () => {
     try {
@@ -121,6 +127,7 @@
   // svelte-ignore state_referenced_locally
   let open = $state(loadOpen().has(id) || isLinked() || (initiallyOpen && !shut().has(id)));
   let element = $state<HTMLElement>();
+  let titleButton = $state<HTMLButtonElement>();
   // Not available here (a local folder in Firefox): it still opens, to say why (0.37.1).
   const usable = $derived(enabled !== false || unavailable || openable);
   const shown = $derived(open && usable);
@@ -150,17 +157,27 @@
   }
 
   $effect(() => {
-    const jump = () => {
+    /**
+     * `moved`: reached by a link on the page (the hash changed). A link to another page of
+     * the settings goes with the page it was on, and the focus with it: then it comes to this
+     * section's title, so that a keyboard or screen reader user goes on from there, not from
+     * the top of the page. A focus that is still somewhere in view stays where it is.
+     */
+    const jump = (moved: boolean) => {
       if (!isLinked()) return;
       open = true;
       // After the page with it is shown (it may have been hidden until this hash).
       if (linked() === id) {
-        void tick().then(() => element?.scrollIntoView({ block: 'start' }));
+        void tick().then(() => {
+          if (moved && focusLost()) titleButton?.focus({ preventScroll: true });
+          element?.scrollIntoView({ block: 'start' });
+        });
       }
     };
-    jump();
-    window.addEventListener('hashchange', jump);
-    return () => window.removeEventListener('hashchange', jump);
+    jump(false);
+    const onHash = () => jump(true);
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   });
 </script>
 
@@ -176,6 +193,7 @@
       class:marked={mark !== undefined}
     >
       <button
+        bind:this={titleButton}
         type="button"
         class="title"
         aria-expanded={shown}

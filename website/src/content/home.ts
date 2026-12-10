@@ -101,7 +101,7 @@ export const home: Record<Language, HomeText> = {
       {
         title: 'Private windows stay private',
         label: 'stored only if you choose',
-        text: 'They show in the tree while they are open. Tab-Bat never stores them unless you keep one in a list or set a private list to open its windows privately.',
+        text: 'They show in the tree while they are open. Tab-Bat never stores them unless you keep one in a list, add a link or page from one, or set a private list to open its windows privately.',
       },
       {
         title: 'Open source and free',
@@ -265,7 +265,7 @@ export const home: Record<Language, HomeText> = {
       {
         title: 'Private Fenster bleiben privat',
         label: 'nur gespeichert, wenn du willst',
-        text: 'Solange sie offen sind, stehen sie im Baum. Gespeichert werden sie nie, außer du übernimmst eines in eine Liste oder lässt eine private Liste ihre Fenster privat öffnen.',
+        text: 'Solange sie offen sind, stehen sie im Baum. Gespeichert werden sie nie, außer du übernimmst eines in eine Liste, fügst einen Link oder eine Seite daraus hinzu oder lässt eine private Liste ihre Fenster privat öffnen.',
       },
       {
         title: 'Open Source und kostenlos',

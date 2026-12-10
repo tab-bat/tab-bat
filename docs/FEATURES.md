@@ -362,6 +362,8 @@ Per device, each list is:
 
 A list that is new to this device arrives as not loaded: a list made on another device, every list of the others when a device is set up (storage location, setup code, server), a private list joined here. Settings → Lists shows it with its status, where you set it to read only or active; loaded, it shows everything. The storage location settings say so, and again right after a storage location is set up, with a link to Settings → Lists. Lists already on a device keep their status.
 
+Lists that arrive later, after the device's setup (once a sync has read the storage locations), get a quiet note, never a warning on the icon. A notice in the Tab-Bat window says how many lists arrived as "Not loaded", with "Show" for Settings → Lists. Settings → Lists says the same in a line above the lists, with "Hide note", and marks their rows "New here". The note names no list, only how many. Closing the notice, "Hide note", choosing a status for such a list or hiding it on this device ends it for those lists; it comes again only for lists that arrive after that. A link to the Lists section from another page of the settings puts the keyboard focus on its heading.
+
 ### More per list
 
 Settings → Lists → "More …": Rename, Move up, archive size, Private …, Hide on this device (or Leave … for a private list), Delete ….

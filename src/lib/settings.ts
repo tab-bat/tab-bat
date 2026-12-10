@@ -664,6 +664,15 @@ export const lockedListsSetting = storage.defineItem<string[]>('local:lockedList
 });
 
 /**
+ * Lists that arrived on this device not loaded after its setup, and that the quiet note on
+ * them was not closed for and no status was chosen for yet: ids only, never a name (decision
+ * 0008). Written by the background alone; read through `arrivedHere` (`lists/arrived.ts`).
+ */
+export const arrivedListsSetting = storage.defineItem<ListId[]>('local:arrivedLists', {
+  fallback: [],
+});
+
+/**
  * Per list locked here, the time of the sealed description that locked it: the lock holds
  * until a description that opens here is newer, also through rounds that do not reach the
  * place holding it (`withHeldLocks` in `src/lib/lists/registry.ts`).

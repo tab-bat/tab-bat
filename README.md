@@ -4,7 +4,7 @@ An open-source browser extension for Chrome and Firefox that manages windows and
 
 - **Close and keep:** the windows you close are kept, named and favorite ones for good as saved windows, the others in an archive for a while, and open again with a click.
 - **Lists:** windows belong to lists ("Work", "Home"); each device chooses which lists it loads.
-- **Private windows** show in the tree while they are open and are never stored, unless you keep one in a list. A private list has a key of its own and can open its windows privately; those are stored in it, sealed with its key.
+- **Private windows** show in the tree while they are open and are never stored, unless you keep one in a list or add a link or page from one. A private list has a key of its own and can open its windows privately; those are stored in it, sealed with its key.
 - **Sync without an account:** a storage location you choose (a folder your cloud syncs (Chrome), WebDAV, or a [Tab-Bat server](server/README.md) you run yourself) keeps the lists outside the browser and syncs them between devices and browsers, end-to-end encrypted by default.
 - **Safety net:** automatic backups, export and import, and an import from Tabs Outliner, OneTab, Session Buddy and bookmark files.
 

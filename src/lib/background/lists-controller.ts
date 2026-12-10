@@ -9,7 +9,8 @@ import { errorKind } from '../diagnostics';
 import { inEveryLanguage, t } from '../i18n';
 import { firstListStep } from '../lists/empty-first-list';
 import { planImportLists } from '../lists/import-lists';
-import { asksStill, keptAfter, type DeletionAsk } from '../lists/registry';
+import { arrivalNoted, withoutSeen } from '../lists/arrived';
+import { ARRIVED_STATUS, asksStill, keptAfter, type DeletionAsk } from '../lists/registry';
 import { recordStore, type RecordStore } from '../lists/record-store';
 import { LEAVE_PASSPHRASE_MIN, passphraseFits, type LeaveCopyMade } from '../lists/leave';
 import {
@@ -20,6 +21,7 @@ import {
 } from '../lists/sealed-backup';
 import type { SettingsAnswer, SettingsSyncMessage } from '../messages';
 import {
+  arrivedListsSetting,
   editValue,
   listDeletionAsksSetting,
   collapsedListsSetting,
@@ -32,6 +34,7 @@ import {
   LIST_STATUSES,
   serverSetting,
   syncSetting,
+  syncStatusSetting,
   type ListStatus,
 } from '../settings';
 import type { ParkedList, TreeStore } from '../storage/db';
@@ -127,6 +130,10 @@ export interface ListSettings {
   editRekeyed(change: IdsChange): Promise<void>;
   /** The archive size a list without one gets: the device's of before. */
   archiveSize(): Promise<number>;
+  /** Lists that arrived later, for the quiet note (`lists/arrived.ts`). */
+  editArrived(change: IdsChange): Promise<void>;
+  /** The state of the sync as stored, for whether the setup is past (`arrivalNoted`). */
+  syncStatus(): Promise<unknown>;
 }
 
 /** The lists in the extension's settings. */
@@ -153,6 +160,10 @@ export const listSettings: ListSettings = {
     await editValue(listsRekeyedSetting, change);
   },
   archiveSize: async () => (await lastArchiveSizeSetting.getValue()) ?? DEFAULT_ARCHIVE_SIZE,
+  editArrived: async (change) => {
+    await editValue(arrivedListsSetting, change);
+  },
+  syncStatus: () => syncStatusSetting.getValue(),
 };
 
 export interface ListsDeps {
@@ -954,6 +965,17 @@ export class ListsController {
           this.log('backups-clean-public-error', { message: errorKind(error) });
         });
     }
+    // Lists gone here (deleted here or elsewhere): the note on them goes too, after the lists
+    // are written. Only those that went: a list noted in this round may not be here yet.
+    const gone = before.filter((list) => !after.some((l) => l.id === list.id)).map((l) => l.id);
+    if (gone.length > 0) {
+      try {
+        await this.arrivedSeen(gone);
+      } catch (error) {
+        // ignore: an id left over names no list here; the views show only lists that are here.
+        this.log('lists-arrived-note-failed', { message: errorKind(error) });
+      }
+    }
     return { before, after };
   }
 
@@ -1002,14 +1024,40 @@ export class ListsController {
     }
   }
 
-  /** A list's status as the sync wants it; active is the default and not kept. */
+  /**
+   * A list's status as the sync wants it: a list new here arrives not loaded. Past the
+   * device's setup, the arrival is noted for the quiet note (decision 0008), after the status
+   * is stored (the work first, the marker last).
+   */
   async setStatus(id: ListId, value: ListStatus): Promise<void> {
+    await this.writeStatus(id, value);
+    if (value === ARRIVED_STATUS) await this.noteArrived(id);
+  }
+
+  /** Active is the default and not kept. */
+  private async writeStatus(id: ListId, value: ListStatus): Promise<void> {
     await this.changeStatus((now) => {
       if (value === 'active' ? !(id in now) : now[id] === value) return now;
       const status: Record<ListId, ListStatus> = { ...now, [id]: value };
       if (value === 'active') delete status[id];
       return status;
     });
+  }
+
+  /** Only the id: the note says how many, never which. */
+  private async noteArrived(id: ListId): Promise<void> {
+    try {
+      if (!arrivalNoted(await this.settings.syncStatus())) return;
+      await this.settings.editArrived(withId(id));
+    } catch (error) {
+      // ignore: the list is there and not loaded all the same; only the note on it is missing.
+      this.log('lists-arrived-note-failed', { message: errorKind(error) });
+    }
+  }
+
+  /** The note on these lists was seen, or their status chosen: it goes for them. */
+  private async arrivedSeen(seen: unknown): Promise<void> {
+    await this.settings.editArrived((now) => withoutSeen(now, seen));
   }
 
   /**
@@ -1020,7 +1068,14 @@ export class ListsController {
     // Not one of the three: a page of another version; nothing is stored.
     if (!LIST_STATUSES.includes(value)) throw new TypeError('list status');
     if (!this.lists.some((list) => list.id === id)) throw new Error(t.background.listGone);
-    await this.setStatus(id, value);
+    await this.writeStatus(id, value);
+    // Chosen: the note on it as a list that arrived has done its work.
+    try {
+      await this.arrivedSeen([id]);
+    } catch (error) {
+      // ignore: the status is stored; the note on the list stays until it is closed.
+      this.log('lists-arrived-note-failed', { message: errorKind(error) });
+    }
     if (value === 'active' || this.defaultList !== id) return;
     const other = this.lists.find((l) => l.id !== id && this.statusOf(l.id) === 'active');
     if (!other) return;
@@ -1353,6 +1408,9 @@ export class ListsController {
         return answer(() => commit.inQueueAsync(() => this.applyEdit(message.edit)));
       case 'lists-status':
         return answer(() => this.chooseStatus(message.listId, message.status));
+      case 'lists-arrived-seen':
+        // From a view: `withoutSeen` takes only list ids, and only takes some away.
+        return answer(() => this.arrivedSeen(message.listIds));
       case 'lists-keep-deleted':
         // Newer than the deletion: the next round brings it back everywhere.
         return answer(async () => {

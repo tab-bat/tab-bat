@@ -25,9 +25,14 @@ export default defineMessages({
     milestones: {
       '1.4': news(
         {
-          title: 'One by one, with start tabs',
-          text: 'A window set to “Open tabs one by one only” now opens with its pinned tabs, and tab by tab also with its next tab. Before, it did not open at all.',
+          title: 'One by one, with pinned tabs',
+          text: 'A window set to “Open tabs one by one only” now opens with its pinned tabs and, if it works tab by tab, with its next tab, also with “Open at start”. Before, it did not open at all.',
           help: 'controls',
+        },
+        {
+          title: 'New lists arrive not loaded',
+          text: 'Lists new to a device, also when you set up a new device, arrive there as “Not loaded” and show nothing in the tree. Under Settings → Lists you choose which ones to load. When lists arrive later, a notice says how many.',
+          help: 'lists',
         },
         {
           title: 'Sort windows once',
@@ -43,6 +48,12 @@ export default defineMessages({
           title: 'Add this page to',
           text: 'Right-click a page and choose “Tab-Bat: Add this page to ›” to add a copy of it to a window or tab group, as “Add link to” does for links.',
           help: 'controls',
+        },
+        {
+          title: 'Side panel shortcut closes it',
+          text: 'The keyboard shortcut for the side panel now also closes it when it is open in the current window.',
+          help: 'controls',
+          only: 'chrome',
         },
       ),
       '1.3': news(
@@ -207,9 +218,14 @@ export default defineMessages({
     milestones: {
       '1.4': news(
         {
-          title: 'Einzeln, mit Start-Tabs',
-          text: 'Ein Fenster auf „Nur einzeln öffnen“ geht jetzt mit seinen angehefteten Tabs auf, Tab für Tab auch mit seinem nächsten Tab. Bisher ging es gar nicht auf.',
+          title: 'Einzeln, mit angehefteten Tabs',
+          text: 'Ein Fenster auf „Nur einzeln öffnen“ geht jetzt mit seinen angehefteten Tabs auf und, wenn es Tab für Tab abgearbeitet wird, mit seinem nächsten Tab, auch mit „Beim Start öffnen“. Bisher ging es gar nicht auf.',
           help: 'controls',
+        },
+        {
+          title: 'Neue Listen kommen nicht geladen an',
+          text: 'Neue Listen kommen auf einem Gerät als „Nicht geladen“ an, auch wenn du es neu einrichtest, und zeigen dort nichts im Baum. Unter Einstellungen → Listen wählst du, welche du lädst. Kommen später Listen an, sagt ein Hinweis, wie viele.',
+          help: 'lists',
         },
         {
           title: 'Fenster einmal sortieren',
@@ -225,6 +241,12 @@ export default defineMessages({
           title: 'Diese Seite hinzufügen zu',
           text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat: Diese Seite hinzufügen zu ›“. Das fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
           help: 'controls',
+        },
+        {
+          title: 'Seitenleiste per Kürzel schließen',
+          text: 'Das Tastenkürzel der Seitenleiste schließt sie jetzt auch, wenn sie im aktuellen Fenster offen ist.',
+          help: 'controls',
+          only: 'chrome',
         },
       ),
       '1.3': news(
