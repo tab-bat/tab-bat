@@ -3073,6 +3073,24 @@ describe('a read of the window that still lists a tab just closed (Firefox)', ()
     expect(entriesOf11(sync)).toHaveLength(1);
   });
 
+  it('the tabs of a closing window stay in a read before the window goes, with what it shows', () => {
+    const { sync } = opened();
+    const window = sync.tree.root.children[0]!;
+    const entries = [10, 11].map((id) => sync.nodeOfTab(id)!.id);
+    // The window closes: its tabs' closes come first, the window's after them. A read in
+    // between still holds them, tab 11 with the page it went to last.
+    sync.tabRemoved(10, { isWindowClosing: true });
+    sync.tabRemoved(11, { isWindowClosing: true });
+    const moved = { url: 'https://example.com/moved', title: 'Moved' };
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1, { pinned: true }), tab(11, 1, moved)] });
+    expect([10, 11].map((id) => sync.nodeOfTab(id)?.id)).toEqual(entries);
+    expect(sync.tree.get(entries[1]!)).toMatchObject(moved);
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    expect(sync.tree.childrenOf(window).map((n) => n.id)).toEqual(entries);
+    expect(sync.tree.get(entries[1]!)).toMatchObject({ ...moved, chromeTabId: null });
+  });
+
   it('in a new session the same id is a new tab and is taken in', () => {
     const { sync } = opened();
     sync.tabRemoved(11);
