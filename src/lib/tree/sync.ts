@@ -217,8 +217,11 @@ export function fieldsUndone(
  * - The entries the step moved go back to their place before it: each right after the
  *   entry that was before it then (else before the one that was after it). Which ones the
  *   step moved: those outside the longest run that kept its order through the step.
- * - What the step took out comes back the same way, unless it is here again since; what
- *   it put in goes.
+ * - Every earlier entry that is gone now (taken out by the step, or gone since) gets its old
+ *   place the same way, for the case that the undo brings it back; what the step put in goes.
+ * - Which of two entries that changed places counts as moved is the longest run's choice;
+ *   their order comes back either way, only an entry that came since between them may end
+ *   up on either side.
  * - Everything else keeps its place of now: an entry that came since, and the order of
  *   entries the step did not move, changed since here or on another device.
  */
@@ -237,9 +240,13 @@ export function childrenUndone(
       (id) => position.get(id)!,
     ),
   );
-  /** Put back at its old place: moved by the step (and still here), or taken out by it. */
+  /**
+   * Put back at its old place: moved by the step and still here, or gone now (taken out by the
+   * step, or gone since). One that the undo does not bring back, or that hangs elsewhere now,
+   * `repair` takes out again: it keeps only children that name this parent.
+   */
   const back = new Set(
-    before.filter((id) => (wasAfter.has(id) ? !kept.has(id) && isNow.has(id) : !isNow.has(id))),
+    before.filter((id) => !isNow.has(id) || (wasAfter.has(id) && !kept.has(id))),
   );
   const result = now.filter((id) => !back.has(id) && (wasBefore.has(id) || !wasAfter.has(id)));
   const placed = new Set(result);

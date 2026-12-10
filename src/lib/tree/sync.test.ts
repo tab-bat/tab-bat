@@ -1828,10 +1828,57 @@ describe('TreeSync', () => {
         ]);
       });
 
-      it('a moved entry gone since stays gone; one whose neighbour went goes by the next', () => {
-        expect(childrenUndone(['a', 'b', 'c'], ['b', 'a', 'c'], ['b', 'c'])).toEqual(['b', 'c']);
-        // c counts as moved (the longest run kept a, b); a gone since: c goes after b.
-        expect(childrenUndone(['a', 'b', 'c'], ['a', 'c', 'b'], ['c', 'b'])).toEqual(['b', 'c']);
+      /** A saved window w with the tabs a, b, c, d; the step `step`; what changed since `since`. */
+      function undoneWith(step: (sync: TreeSync) => void, since: (sync: TreeSync) => void) {
+        const sync = newSync();
+        sync.tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+        for (const id of ['a', 'b', 'c', 'd']) {
+          sync.tree.insert(
+            {
+              id,
+              type: 'tab',
+              chromeTabId: null,
+              url: `https://${id}.example/`,
+              title: id,
+              pinned: false,
+              active: false,
+            },
+            'w',
+          );
+        }
+        sync.tree.takeChanges();
+        step(sync);
+        const { previous, lists } = sync.tree.takeChanges();
+        const nodes = new Map([...previous.keys()].map((id) => [id, sync.tree.get(id) ?? null]));
+        since(sync);
+        sync.tree.takeChanges();
+        sync.undo(previous, lists, { nodes });
+        return sync.tree.require('w').children;
+      }
+
+      it('an entry the step moved, deleted since, comes back at its old place', () => {
+        expect(
+          undoneWith(
+            (sync) => sync.tree.move('c', 'w', 0),
+            (sync) => sync.tree.remove('c'),
+          ),
+        ).toEqual(['a', 'b', 'c', 'd']);
+        // Nested below a, and a deleted with it since: both come back in their places.
+        expect(
+          undoneWith(
+            (sync) => sync.tree.move('c', 'a', 0),
+            (sync) => sync.tree.remove('a'),
+          ),
+        ).toEqual(['a', 'b', 'c', 'd']);
+      });
+
+      it('an entry gone since that the undo does not bring back stays gone', () => {
+        expect(
+          undoneWith(
+            (sync) => sync.tree.move('c', 'w', 0),
+            (sync) => sync.tree.remove('b'),
+          ),
+        ).toEqual(['a', 'c', 'd']);
       });
 
       it('fieldsUndone uses it for children, and the other fields as before', () => {
