@@ -1836,6 +1836,85 @@ describe('lists new to this device arrive not loaded', () => {
       await openText(undefined, (await place.store.get(meta()))!, { context: `meta|${LIST}` }),
     ) as { deletedAt?: number };
     expect(there.deletedAt).toEqual(expect.any(Number));
+    // Only that list: B's own one is untouched, there and on A.
+    const other = JSON.parse(
+      await openText(undefined, (await place.store.get(meta(OTHER)))!, {
+        context: `meta|${OTHER}`,
+      }),
+    ) as { name: string; deletedAt?: number };
+    expect(other).toMatchObject({ name: 'Mine' });
+    expect(other.deletedAt).toBeUndefined();
+    await a.round([place]);
+    expect(a.lists().some((l) => l.id === OTHER)).toBe(true);
+  });
+
+  it('not loaded, then read only, then active: everything shows, nothing is sent as deleted', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B');
+    await b.round([place]);
+    expect(b.status.get(LIST)).toBe('unloaded');
+    b.status.set(LIST, 'passive');
+    await b.round([place]);
+    expect(JSON.stringify(b.sync.passive())).toContain('Hotel');
+    b.status.delete(LIST);
+    await b.round([place]);
+    expect(hasTab(b, 'Hotel')).toBe(true);
+    expect(b.sync.passive()).toEqual([]);
+    await b.round([place]);
+    const sent: RoomEvent[] = [];
+    for (const [path, text] of store.files) {
+      if (!path.startsWith(`lists/${LIST}/events/dev-B/`)) continue;
+      sent.push(...(JSON.parse(await openText(undefined, text)) as RoomEvent[]));
+    }
+    expect(sent.filter((e) => e.deleted)).toEqual([]);
+    await a.round([place]);
+    expect(hasTab(a, 'Hotel')).toBe(true);
+  });
+
+  it('never loaded, set to read only in a round that does not read it: not shown as an empty list', async () => {
+    const place = placeOn(new MemoryStore());
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B');
+    await b.round([place]);
+    b.status.set(LIST, 'passive');
+    // No place opened, before and after the background starts anew.
+    await b.round([]);
+    expect(b.sync.passive()).toEqual([]);
+    b.restart();
+    await b.round([]);
+    expect(b.sync.passive()).toEqual([]);
+    // Read once a place answers.
+    await b.round([place]);
+    expect(JSON.stringify(b.sync.passive())).toContain('Hotel');
+  });
+
+  it('its record not made for a list not loaded: said in the log, not in the sync warning', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B');
+    const failing: ListPlace = {
+      ...place,
+      log: Object.assign(Object.create(place.log) as FileLog, {
+        lastSeq: () => Promise.reject(new Error('offline')),
+      }),
+    };
+    await b.round([failing]);
+    expect(b.status.get(LIST)).toBe('unloaded');
+    expect(b.sync.listErrors().has(LIST)).toBe(false);
+    expect(b.log).toHaveBeenCalledWith('list-error', { list: LIST, message: expect.any(String) });
+    expect(await b.records.load(LIST)).toBeUndefined();
+    // The next round makes it.
+    await b.round([place]);
+    expect(await b.records.load(LIST)).toBeDefined();
   });
 
   it('a private list arrives not loaded; locked there later, it gives no warning', async () => {

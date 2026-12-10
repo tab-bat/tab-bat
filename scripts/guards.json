@@ -1444,7 +1444,7 @@
     "id": "unloaded-list-gets-record",
     "what": "a list never read here still gets a record, so deleting it here goes out and it does not come back",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "          if (!(await records.load(list.id))) await store(await record(list.id, member, places));",
+    "pattern": "            if (!(await records.load(list.id))) await store(await record(list.id, member, places));",
     "mutation": "",
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   }

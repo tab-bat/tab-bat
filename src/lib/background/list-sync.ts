@@ -329,6 +329,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     passive.set(list.id, { ...shown, machine: { ...shown.machine, name: list.name } });
     return true;
   };
+  /** A record nothing was read into: made for a list not loaded here (see the round). */
+  const neverRead = (stored: ListRecord): boolean =>
+    stored.state.size === 0 && Object.keys(stored.cursors).length === 0;
+
   /**
    * A list a round does not read (locked here, its description not sure, its key not here,
    * or no place opened at all): read only here, it stays shown as last read, from its stored
@@ -343,9 +347,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     if (deps.statusOf(list.id) !== 'passive') return passive.delete(list.id);
     if (passive.has(list.id)) return renamedShown(list);
     const stored = await records.load(list.id);
-    // Never read here, or last read as active: nothing from the record. Asked again after
-    // the await: set to another status meanwhile, it is not shown.
-    if (!stored || stored.active || deps.statusOf(list.id) !== 'passive') return false;
+    // Never read here (no record, or the empty one a list not loaded gets), or last read as
+    // active: nothing from the record. Asked again after the await: set to another status
+    // meanwhile, it is not shown.
+    if (!stored || neverRead(stored) || stored.active || deps.statusOf(list.id) !== 'passive') {
+      return false;
+    }
     passive.set(list.id, readOnlyTree(list, stored));
     return true;
   };
@@ -1059,7 +1066,14 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           // read into it. Without one, deleting the list here would not count as deleted
           // here (it would arrive again), and loading it later goes from a record that says
           // it was not in the tree, so the empty tree is not taken for entries deleted.
-          if (!(await records.load(list.id))) await store(await record(list.id, member, places));
+          // It failing is said in the log only: the sync warning names no list the user did
+          // not load. The next round tries again.
+          try {
+            if (!(await records.load(list.id))) await store(await record(list.id, member, places));
+          } catch (error) {
+            records.drop(list.id);
+            deps.log('list-error', { list: list.id, message: errorKind(error) });
+          }
           continue;
         }
         // Read here (active or read only): said in the note, for tidying up.
