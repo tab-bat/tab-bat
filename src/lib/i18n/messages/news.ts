@@ -26,12 +26,12 @@ export default defineMessages({
       '1.4': news(
         {
           title: 'One by one, with start tabs',
-          text: 'A window set to “Open tabs one by one only” opens with its pinned tabs and, tab by tab, its next tab, instead of not at all.',
+          text: 'A window set to “Open tabs one by one only” now opens with its pinned tabs, and tab by tab also with its next tab. Before, it did not open at all.',
           help: 'controls',
         },
         {
           title: 'Sort windows once',
-          text: 'Right-click a list’s head or a section heading: “Sort windows ›” puts its windows in order by name, tab count or last used. Undo takes it back.',
+          text: 'Right-click a list’s head or a section heading and choose “Sort windows ›” to put its windows in order by name, tab count or last used. Undo takes it back.',
           help: 'lists',
         },
         {
@@ -41,7 +41,7 @@ export default defineMessages({
         },
         {
           title: 'Add this page to',
-          text: 'Right-click a page: “Tab-Bat: Add this page to ›” adds a copy of it to a window or tab group, as “Add link to” does for links.',
+          text: 'Right-click a page and choose “Tab-Bat: Add this page to ›” to add a copy of it to a window or tab group, as “Add link to” does for links.',
           help: 'controls',
         },
       ),
@@ -208,12 +208,12 @@ export default defineMessages({
       '1.4': news(
         {
           title: 'Einzeln, mit Start-Tabs',
-          text: 'Ein Fenster auf „Nur einzeln öffnen“ geht mit seinen angehefteten Tabs auf und Tab für Tab mit seinem nächsten Tab, statt gar nicht.',
+          text: 'Ein Fenster auf „Nur einzeln öffnen“ geht jetzt mit seinen angehefteten Tabs auf, Tab für Tab auch mit seinem nächsten Tab. Bisher ging es gar nicht auf.',
           help: 'controls',
         },
         {
           title: 'Fenster einmal sortieren',
-          text: 'Rechtsklick auf den Kopf einer Liste oder eine Abschnittsüberschrift: „Fenster sortieren ›“ ordnet ihre Fenster nach Name, Anzahl der Tabs oder letzter Nutzung. Rückgängig nimmt es zurück.',
+          text: 'Klicke mit rechts auf den Kopf einer Liste oder eine Abschnittsüberschrift und wähle „Fenster sortieren ›“. Das ordnet ihre Fenster nach Name, Anzahl der Tabs oder letzter Nutzung, und Rückgängig nimmt es zurück.',
           help: 'lists',
         },
         {
@@ -223,7 +223,7 @@ export default defineMessages({
         },
         {
           title: 'Diese Seite hinzufügen zu',
-          text: 'Rechtsklick in eine Seite: „Tab-Bat: Diese Seite hinzufügen zu ›“ fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
+          text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat: Diese Seite hinzufügen zu ›“. Das fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
           help: 'controls',
         },
       ),
