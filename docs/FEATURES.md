@@ -124,10 +124,10 @@ Active lists each show under their own head ("My list" is the first list); read-
 ### Sorting windows
 
 - "Sort windows ›" in the context menu of a list's head puts the list's windows in order once: "By name (A to Z)", "By tab count (most first)" or "By last used (latest first)". Nothing keeps them sorted: windows added or moved later go where they always go, and the order stays as the user leaves it.
-- By name: the window's own name, compared as the interface language sorts (upper and lower case alike, numbers by their value: "Window 2" before "Window 10"); windows without a name come after the named ones. By tab count: all tabs of the window, also those in groups and nested ones. By last used: when the window was last in front in the browser on this device (the same as the quick list's "used last first"); windows never in front here, such as those from another device, come last.
+- By name: the window's own name, compared as the interface language sorts (upper and lower case alike, accents not, numbers by their value, so "Window 2" comes before "Window 10"); windows without a name come after the named ones. By tab count: all tabs of the window, also those in groups and nested ones. By last used: when the window was last in front in the browser on this device (the same as the quick list's "used last first"); windows never in front here, such as those from another device, come last.
 - Equal windows keep their order. Each section is sorted on its own and its heading stays in place, as do the windows before the first section among themselves. A note on the top level moves with the window above it; notes before the first window of a section stay at its start. Archived windows stay as they are.
 - The context menu of a section heading ("Sort windows ›") sorts only that section.
-- Offered where "Move all windows to ›" could be: not at the heads of read-only lists or of the private windows (nor at their sections), and only with at least two windows to put in order. One undo step takes it back, and it is saved and synced like any other move, hundreds of windows in one step.
+- Offered in active lists only, not at the heads of read-only lists or of the private windows (nor at their sections), and only with at least two windows to put in order; unlike "Move all windows to ›" it needs no other list. Hundreds of windows are saved in one step, and one undo step takes it back. It syncs like any other move, with one change per window whose place changed.
 
 ### Moving without dragging
 

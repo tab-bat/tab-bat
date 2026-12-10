@@ -851,8 +851,8 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
 
 /**
  * "Sort windows ›" of a list's head or a section heading: only in an active list (not a
- * read-only one, not the private windows), as "Move all windows to ›", and only with two
- * windows or more to put in order.
+ * read-only one, not the private windows), and only with two windows or more to put in
+ * order. Unlike "Move all windows to ›" it needs no other list.
  */
 function canSortIn(client: MenuClient, listId: ListId, scope: SortScope): boolean {
   return (

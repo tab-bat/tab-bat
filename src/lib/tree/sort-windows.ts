@@ -62,9 +62,9 @@ function nameOf(node: WindowNode): string | undefined {
 /**
  * The order of the units, stable: equal keys keep their order.
  *
- * - `name`: A to Z by the window's own name, with the collator of `locale` (case and accents
- *   of the same letter count as equal, numbers in names by their value: "Window 2" before
- *   "Window 10"). Unnamed windows come after the named ones.
+ * - `name`: A to Z by the window's own name, with the collator of `locale` (upper and lower
+ *   case of the same letter count as equal, accents do not; numbers in names by their value:
+ *   "Window 2" before "Window 10"). Unnamed windows come after the named ones.
  * - `tabs`: the most tabs first (tabs in groups and nested tabs count).
  * - `used`: the window that was in front in the browser last first (`lastFocusedAt`, which
  *   this device records); windows never in front here come last.

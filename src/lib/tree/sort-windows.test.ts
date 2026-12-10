@@ -71,7 +71,7 @@ const sortList = (
 ) => sortedTopLevel(tree.map, { listId: list }, by, locale);
 
 describe('sorting the windows of a list once', () => {
-  it('by name: A to Z, case and accents equal, numbers by value', () => {
+  it('by name: A to Z, upper and lower case equal, numbers by value', () => {
     const tree = build([
       { id: 'c', name: 'cherry' },
       { id: 'b10', name: 'Window 10' },
@@ -230,6 +230,50 @@ describe('sorting the windows of a list once', () => {
       { id: 'w1', name: 'A', list: WORK },
     ]);
     expect(sortList(tree, 'name', WORK)).toEqual(['m2', 'm1', 'w1', 'w2']);
+  });
+
+  it('the result holds exactly the entries it had: none dropped, none twice', () => {
+    const tree = build([
+      '>lead',
+      { id: 'z', name: 'Z' },
+      '>about-z',
+      { id: 'a', name: 'A' },
+      'work:#ws',
+      { id: 'w2', name: 'Y', list: WORK },
+      '#s1',
+      { id: 'y', name: 'Y', tabs: 3 },
+      '>about-y',
+      '>more-y',
+      { id: 'b', name: 'B' },
+      { id: 'old', archived: true },
+      { id: 'w1', name: 'X', list: WORK },
+      'work:>work-note',
+    ]);
+    const before = tree.map.get(ROOT_ID)!.children;
+    for (const by of ['name', 'tabs', 'used'] as const) {
+      for (const list of [MAIN_LIST, WORK]) {
+        const after = sortList(tree, by, list) ?? before;
+        expect(after).toHaveLength(before.length);
+        expect(new Set(after).size).toBe(after.length);
+        expect([...after].sort()).toEqual([...before].sort());
+      }
+    }
+    expect(sortList(tree, 'name')).toEqual([
+      '>lead',
+      'a',
+      'z',
+      '>about-z',
+      '#ws',
+      'w2',
+      '#s1',
+      'b',
+      'y',
+      '>about-y',
+      '>more-y',
+      'old',
+      'w1',
+      '>work-note',
+    ]);
   });
 
   it('nothing to change: undefined', () => {
