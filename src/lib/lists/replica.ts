@@ -100,6 +100,25 @@ export function newListRecord(listId: ListId, member: DeviceId): ListRecord {
 }
 
 /**
+ * A record nothing was read into: made for a list not loaded here, or loaded and not read by
+ * a round yet. It holds nothing of what the storage locations hold of the list.
+ */
+export function neverRead(record: ListRecord): boolean {
+  return record.state.size === 0 && Object.keys(record.cursors).length === 0;
+}
+
+/**
+ * Whether a key change made here can go out for a list: its old events leave every storage
+ * location and the list goes out anew from its record, so the record must hold what they
+ * hold. A record nothing was read into holds nothing (a list not loaded here, or loaded and
+ * not read yet). Without a record, only a list active here is taken as complete: one made
+ * here and not sent yet, whose entries are in the tree.
+ */
+export function rekeyCanGo(record: ListRecord | undefined, active: boolean): boolean {
+  return record ? !neverRead(record) : active;
+}
+
+/**
  * How often a record's `state` or `known` changed in place, per record. These two hold every
  * entry of the list (megabytes for a large one): telling whether a record must be stored
  * again by comparing them would cost as much as storing it. Every change of them in place

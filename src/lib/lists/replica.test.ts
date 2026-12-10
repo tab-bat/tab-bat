@@ -17,6 +17,7 @@ import {
   pull,
   pruneCovered,
   push,
+  rekeyCanGo,
   restart,
   snapshotDue,
   snapshotPlaces,
@@ -118,6 +119,20 @@ function shape(nodes: ReadonlyMap<NodeId, TreeNode>, id: NodeId = ROOT_ID): unkn
     return node.children.length > 0 ? [label, shape(nodes, child)] : label;
   });
 }
+
+describe('a key change made here', () => {
+  // It empties every storage location of the list and sends it anew from the record.
+  it('goes out only from a record something was read into, or a list active here without one', () => {
+    const empty = newListRecord(listId('l'), deviceId('dev-a'));
+    expect(rekeyCanGo(empty, true)).toBe(false);
+    expect(rekeyCanGo({ ...empty, cursors: { [placeId('p')]: {} } }, false)).toBe(true);
+    const state = new Map(empty.state);
+    state.set('w', { id: 'w', fields: {}, deleted: false } as never);
+    expect(rekeyCanGo({ ...empty, state }, false)).toBe(true);
+    expect(rekeyCanGo(undefined, true)).toBe(true);
+    expect(rekeyCanGo(undefined, false)).toBe(false);
+  });
+});
 
 describe('a list shared through a folder', () => {
   it('reaches the other device and comes back the same, other lists untouched', async () => {

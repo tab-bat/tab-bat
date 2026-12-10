@@ -781,18 +781,25 @@
               </span>
             </label>
           {/if}
+          {#if statusOf(list.id) === 'unloaded'}
+            <!-- A key change empties the storage locations and sends the list anew from what
+                 this device read of it: nothing, for a list not loaded here. -->
+            <p class="hint">{t.options.listKeyNeedsLoaded}</p>
+          {/if}
           <div class="buttons">
             {#if list.private}
               <button class="btn" type="button" onclick={() => void showKey(list)}>
                 {t.options.listShowKey}
               </button>
-              <button class="btn" type="button" onclick={() => void makePrivate(list, true)}>
-                {t.options.listNewKey}
-              </button>
-              <button class="btn" type="button" onclick={() => void makePrivate(list, false)}>
-                {t.options.listMakePublic}
-              </button>
-            {:else}
+              {#if statusOf(list.id) !== 'unloaded'}
+                <button class="btn" type="button" onclick={() => void makePrivate(list, true)}>
+                  {t.options.listNewKey}
+                </button>
+                <button class="btn" type="button" onclick={() => void makePrivate(list, false)}>
+                  {t.options.listMakePublic}
+                </button>
+              {/if}
+            {:else if statusOf(list.id) !== 'unloaded'}
               <button class="btn" type="button" onclick={() => void makePrivate(list, true)}>
                 {t.options.listMakePrivate}
               </button>

@@ -11,6 +11,7 @@ import { firstListStep } from '../lists/empty-first-list';
 import { planImportLists } from '../lists/import-lists';
 import { asksStill, keptAfter, type DeletionAsk } from '../lists/registry';
 import { recordStore, type RecordStore } from '../lists/record-store';
+import { rekeyCanGo } from '../lists/replica';
 import { LEAVE_PASSPHRASE_MIN, passphraseFits, type LeaveCopyMade } from '../lists/leave';
 import {
   onlyList,
@@ -162,7 +163,7 @@ export interface ListsDeps {
   store: () => TreeStore;
   settings?: ListSettings;
   keys?: Pick<KeyStore, 'loadListKey' | 'saveListKey' | 'clearListKey' | 'addPendingListKey'>;
-  records?: Pick<RecordStore, 'forget' | 'ids'>;
+  records?: Pick<RecordStore, 'forget' | 'ids' | 'load'>;
   log: (kind: string, data?: Record<string, unknown>) => void;
   now?: () => number;
   /** Something for the other devices: the sync takes it soon. */
@@ -1188,6 +1189,16 @@ export class ListsController {
   async makePrivate(listId: ListId, on: boolean): Promise<string | undefined> {
     const list = this.lists.find((l) => l.id === listId);
     if (!list) throw new Error(t.background.listGone);
+    // Only for a list read here: the next round empties every storage location of it and
+    // sends it anew from what this device read of it. Not loaded here (or loaded and not read
+    // by a round yet), that is nothing, and the list would be lost.
+    const status = this.statusOf(listId);
+    if (
+      status === 'unloaded' ||
+      !rekeyCanGo(await this.records.load(listId), status === 'active')
+    ) {
+      throw new Error(t.background.listKeyNotLoaded);
+    }
     let code: string | undefined;
     // The mark that the places are to be emptied and the list sent anew comes first: a stop
     // after the new key is saved would else leave the places sealed with the old one for

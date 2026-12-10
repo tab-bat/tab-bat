@@ -552,6 +552,8 @@ export default defineMessages({
     listMakePublic: 'Make public again',
     listShowKey: 'Show key',
     listNewKey: 'New key',
+    listKeyNeedsLoaded:
+      'To make this list private, give it a new key or make it public again, set it to “Active” or “Read only” first. A key change replaces the list in your storage locations with what this device has read of it, and a list that is not loaded has nothing read here.',
     listHide: 'Hide on this device',
     listLeave: 'Leave …',
     listKeyWrong:
@@ -1389,6 +1391,8 @@ export default defineMessages({
     listMakePublic: 'Wieder öffentlich machen',
     listShowKey: 'Schlüssel zeigen',
     listNewKey: 'Neuer Schlüssel',
+    listKeyNeedsLoaded:
+      'Um diese Liste privat zu machen, ihr einen neuen Schlüssel zu geben oder sie wieder öffentlich zu machen, stell sie zuerst auf „Aktiv“ oder „Nur lesen“. Ein Schlüsselwechsel ersetzt die Liste in deinen Speicherorten durch das, was dieses Gerät von ihr gelesen hat, und von einer nicht geladenen Liste ist hier nichts gelesen.',
     listHide: 'Auf diesem Gerät ausblenden',
     listLeave: 'Verlassen …',
     listKeyWrong:

@@ -113,10 +113,11 @@ function setup({
       return Promise.resolve();
     },
     rekeyed: async () => {
+      const marks = [...rekeyed];
       const step = onRekeyed;
       onRekeyed = undefined;
       await step?.();
-      return [...rekeyed];
+      return marks;
     },
     rekeyDone: (id) => {
       rekeyed.delete(id);
@@ -153,8 +154,11 @@ function setup({
     sent,
     setLists: (next: ListInfo[]) => (lists = next),
     whileReading: (step: () => unknown) => (onRead = step),
-    /** Runs when the round reads the marks of key changes, after it read the lists. */
-    beforeRekeyed: (step: () => unknown) => (onRekeyed = step),
+    /**
+     * Runs right after the round read the marks of key changes, before it reads the lists:
+     * a change then is in the lists the round works on, its mark not.
+     */
+    afterRekeyed: (step: () => unknown) => (onRekeyed = step),
     /** Runs after the round's next edit of the lists, while it awaits it. */
     afterEditLists: (step: () => unknown) => (onEditLists = step),
     /** Runs before the next step the round waits for in the queue. */
@@ -368,7 +372,7 @@ describe('a private list goes only by its own key', () => {
       ['made public', true, false, false],
       ['given a new key', true, true, true],
     ] as const)('%s', async (_, before, after, newKey) => {
-      for (const when of ['whileReading', 'beforeRekeyed'] as const) {
+      for (const when of ['whileReading', 'afterRekeyed'] as const) {
         // The record of the case before goes: each case starts as a new list.
         await recordDb().forget(LIST);
         const a = setup({ secret: before });

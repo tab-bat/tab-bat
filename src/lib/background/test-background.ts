@@ -333,6 +333,7 @@ export async function testBackground({
           records: {
             forget: (id) => (listSync ?? recordStore(namespace)).forget(id),
             ids: () => recordStore(namespace).ids(),
+            load: (id) => (listSync ?? recordStore(namespace)).load(id),
           },
         }
       : {}),

@@ -1934,4 +1934,66 @@ describe('lists new to this device arrive not loaded', () => {
     expect(b.sync.lockedLoaded()).toEqual([]);
     expect(b.lists().map((l) => l.id)).toEqual([LIST]);
   });
+
+  // A key change empties every storage location of the list and sends it anew from what was
+  // read of it here. The settings no longer offer one for a list not read here; a mark for
+  // one all the same waits, and nothing of the list leaves the storage location.
+  it('its key changed here before it was ever read: the storage location keeps its events', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B');
+    await b.round([place]);
+    expect(b.status.get(LIST)).toBe('unloaded');
+    const ofA = () =>
+      [...store.files.keys()].filter((path) => path.startsWith(`lists/${LIST}/events/dev-A/`));
+    const before = ofA();
+    expect(before.length).toBeGreaterThan(0);
+    await b.keys.saveListKey(LIST, (await generateKey()).key);
+    b.setLists([{ id: LIST, name: 'Holiday', private: true, updatedAt: Date.now() }]);
+    b.rekeyed.add(LIST);
+    await b.round([place]);
+    expect(ofA()).toEqual(before);
+    expect(b.rekeyed.has(LIST)).toBe(true);
+    expect(b.log).not.toHaveBeenCalledWith('list-place-cleared', expect.anything());
+    expect(b.log).toHaveBeenCalledWith('list-rekey-waits', { list: LIST });
+    // Loaded later, still nothing read of it: the change still waits, nothing leaves.
+    b.status.delete(LIST);
+    await b.round([place]);
+    await b.round([place]);
+    expect(ofA()).toEqual(before);
+    expect(b.rekeyed.has(LIST)).toBe(true);
+    expect(b.log).not.toHaveBeenCalledWith('list-place-cleared', expect.anything());
+  });
+
+  it('its key changed here after a round read it: the change goes out, also when not loaded now', async () => {
+    const store = new MemoryStore();
+    const place = placeOn(store);
+    const a = device('A', [{ id: LIST, name: 'Holiday', updatedAt: 1 }]);
+    withTab(a);
+    await a.round([place]);
+    const b = device('B');
+    await b.round([place]);
+    b.status.set(LIST, 'passive');
+    await b.round([place]);
+    await b.keys.saveListKey(LIST, (await generateKey()).key);
+    b.setLists([{ id: LIST, name: 'Holiday', private: true, updatedAt: Date.now() }]);
+    b.rekeyed.add(LIST);
+    // Set to not loaded before the round: what it read of the list goes out with the new key.
+    b.status.set(LIST, 'unloaded');
+    await b.round([place]);
+    expect(b.rekeyed.has(LIST)).toBe(false);
+    expect(b.log).toHaveBeenCalledWith('list-rekeyed', { list: LIST, here: true });
+    b.status.set(LIST, 'passive');
+    await b.round([place]);
+    expect(
+      b.sync
+        .passive()
+        .some((remote) =>
+          [...remote.nodes.values()].some((n) => n.type === 'tab' && n.title === 'Hotel'),
+        ),
+    ).toBe(true);
+  });
 });

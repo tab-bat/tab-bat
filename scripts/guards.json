@@ -1487,5 +1487,29 @@
     "pattern": "w?.id !== undefined && w.type === 'normal' && !w.incognito;",
     "mutation": "w?.id !== undefined && w.type === 'normal';",
     "tests": ["src/lib/normal-window.test.ts", "src/lib/background/browser-actions/import.test.ts"]
+  },
+  {
+    "id": "rekey-needs-read-record",
+    "what": "a key change made here goes out only from a record something was read into",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "!rekeyCanGo(await records.load(list.id), deps.statusOf(list.id) === 'active')",
+    "mutation": "false",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "rekey-waiting-not-read",
+    "what": "a list whose key change waits is not read with the new key",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (rekeyWaits.has(list.id)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "rekey-refused-unread",
+    "what": "no key change for a list not loaded or not read here",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "!rekeyCanGo(await this.records.load(listId), status === 'active')",
+    "mutation": "false",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
   }
 ]

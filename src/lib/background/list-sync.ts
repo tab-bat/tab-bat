@@ -57,10 +57,12 @@ import {
   clockFor,
   EventsLeftOut,
   exchange,
+  neverRead,
   newListRecord,
   pull,
   pruneCovered,
   push,
+  rekeyCanGo,
   restart,
   sealOwn,
   snapshotPlaces,
@@ -216,6 +218,8 @@ export interface ListSync {
   removeDevice(id: DeviceId): Promise<void>;
   /** Forgets a list's record (the list left this device), in the database and in memory. */
   forget(id: ListId): Promise<void>;
+  /** A list's record as it is now (in memory, else stored). */
+  load(id: ListId): Promise<ListRecord | undefined>;
   /**
    * Forgets what is known of storage locations this device forgot (#172): in every list's
    * record, and the device notes, waiting packs and problems found there. Run between rounds.
@@ -329,10 +333,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     passive.set(list.id, { ...shown, machine: { ...shown.machine, name: list.name } });
     return true;
   };
-  /** A record nothing was read into: made for a list not loaded here (see the round). */
-  const neverRead = (stored: ListRecord): boolean =>
-    stored.state.size === 0 && Object.keys(stored.cursors).length === 0;
-
   /**
    * A list a round does not read (locked here, its description not sure, its key not here,
    * or no place opened at all): read only here, it stays shown as last read, from its stored
@@ -828,6 +828,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         inUse.add(list.id);
       }
     }
+    // Key changed here: read before the lists, so that a change made after it is not taken
+    // for one this round sends (its mark stays for the next round).
+    const rekeyed = new Set(await deps.rekeyed());
     // The lists as this round read them: what changes here while it awaits is kept.
     const local = deps.lists();
     const localStates = new Map(local.map((l) => [l.id, keyStateOf(l.id)]));
@@ -1002,11 +1005,23 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const sendable = roundLists.filter((list) => isListId(list.id));
 
     // Key changed here: its old events leave the places, and it goes out anew.
-    const rekeyed = new Set(await deps.rekeyed());
+    /** Key changed here, its record holding nothing read: neither the change nor its events go. */
+    const rekeyWaits = new Set<ListId>();
     for (const list of sendable) {
       // Made private or public elsewhere: what this device sent with the other key is gone.
       const there = before.has(list.id) && before.get(list.id) !== Boolean(list.private);
       if (!rekeyed.has(list.id) && !there) continue;
+      // Its record must hold what the places hold: one nothing was read into (not loaded here,
+      // or not read since it was loaded) would empty them and send nothing back. The mark stays.
+      // The settings offer no key change for such a list; this holds for one marked all the same.
+      if (
+        rekeyed.has(list.id) &&
+        !rekeyCanGo(await records.load(list.id), deps.statusOf(list.id) === 'active')
+      ) {
+        rekeyWaits.add(list.id);
+        deps.log('list-rekey-waits', { list: list.id });
+        continue;
+      }
       // Changed since this round read the lists: it would go out anew with the key of before,
       // and its mark go as if it went out with the new one. The mark stays, and the next round
       // sends it with the key of now.
@@ -1074,6 +1089,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             records.drop(list.id);
             deps.log('list-error', { list: list.id, message: errorKind(error) });
           }
+          continue;
+        }
+        // Its key changed here before anything of it was read: read with the new key, the
+        // events in the places would not open, and the record would count as read, so that
+        // the next round emptied the places and sent nothing back. Kept as it is instead.
+        if (rekeyWaits.has(list.id)) {
+          changed = (await showAsStored(list)) || changed;
           continue;
         }
         // Read here (active or read only): said in the note, for tidying up.
@@ -1619,6 +1641,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       ),
     removeDevice,
     forget,
+    load: (id) => records.load(id),
     ids: () => [...new Set([...deps.lists().map((list) => list.id), ...joinIds])],
     join: async (code) => {
       const listId = listOfInvite(code);
