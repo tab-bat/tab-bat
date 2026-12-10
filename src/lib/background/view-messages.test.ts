@@ -151,7 +151,7 @@ describe('a paste from a view', () => {
     await t.fromView({ type: 'paste', items: [tab] });
     const notices = t.views.flatMap((m) => (m.type === 'notice' ? [m.message] : []));
     expect(notices).toEqual([
-      '2 entries pasted. 2 lines are skipped that Tab-Bat does not import (without an address or with a special address, for example).',
+      '2 entries pasted. Tab-Bat skips 2 lines it does not import (without an address or with a special address, for example).',
       // Without lines left out, as before (the lone tab gets a window of its own).
       '2 entries pasted.',
     ]);
