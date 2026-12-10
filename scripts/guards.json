@@ -1503,5 +1503,77 @@
     "pattern": "w?.id !== undefined && w.type === 'normal' && !w.incognito;",
     "mutation": "w?.id !== undefined && w.type === 'normal';",
     "tests": ["src/lib/normal-window.test.ts", "src/lib/background/browser-actions/import.test.ts"]
+  },
+  {
+    "id": "rekey-needs-read-record",
+    "what": "a key change made here goes out only from a record something was read into",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (rekeyCanGo(await records.load(list.id), newHere)) continue;",
+    "mutation": "continue;",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "rekey-waiting-not-read",
+    "what": "a list whose key change waits is not read with the new key",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (rekeyWaits.has(list.id)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "rekey-refused-unread",
+    "what": "no key change for a list not loaded or not read here",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "!rekeyCanGo(await this.records.load(listId), newHere)",
+    "mutation": "false",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "locked-list-only-new-key-goes-out",
+    "what": "of the lists locked here, only one given a new key here is written anew",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "const newKeyHere = list.private && unopened.rekeyedHere?.has(list.id);",
+    "mutation": "const newKeyHere = list.private && here > (lockedAt ?? 0);",
+    "tests": ["src/lib/lists/registry.test.ts", "src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "rekey-skips-locked",
+    "what": "a key change of a list locked here does not empty the storage locations",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (lockedIds.has(list.id) || unsure.has(list.id)) continue;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "rekey-refused-locked",
+    "what": "no key change for a list locked here",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if ((await this.lockedHere()).includes(listId)) throw new Error(t.background.listKeyLocked);",
+    "mutation": "",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "held-lock-unproven-public",
+    "what": "a held lock stays while what opens is a public description without proof",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "for (const id of heldUnproven(metas, held, privateHere, proven)) locked.add(id);",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts", "src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "rekey-waits-writes-nothing",
+    "what": "nothing of a list whose key change waits goes out, its description neither",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const unsureHere = rekeyWaits.size > 0 ? new Set([...unsure, ...rekeyWaits.keys()]) : unsure;",
+    "mutation": "const unsureHere = unsure;",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "rekey-no-record-not-described",
+    "what": "without a record, a key change goes only for a list no storage location describes",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "!seenIn.has(list.id) && unread(list.id).size === 0;",
+    "mutation": "unread(list.id).size === 0;",
+    "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   }
 ]

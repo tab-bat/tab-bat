@@ -12,6 +12,7 @@ import { planImportLists } from '../lists/import-lists';
 import { arrivalNoted, withoutSeen } from '../lists/arrived';
 import { ARRIVED_STATUS, asksStill, keptAfter, type DeletionAsk } from '../lists/registry';
 import { recordStore, type RecordStore } from '../lists/record-store';
+import { rekeyCanGo } from '../lists/replica';
 import { LEAVE_PASSPHRASE_MIN, passphraseFits, type LeaveCopyMade } from '../lists/leave';
 import {
   onlyList,
@@ -29,6 +30,8 @@ import {
   defaultListSetting,
   lastArchiveSizeSetting,
   listsRekeyedSetting,
+  listsRekeyWaitingSetting,
+  lockedListsSetting,
   listsSetting,
   listStatusSetting,
   LIST_STATUSES,
@@ -127,6 +130,8 @@ export interface ListSettings {
   editCollapsed(change: IdsChange): Promise<void>;
   /** Lists whose key changed here, not yet out. */
   rekeyed(): Promise<ListId[]>;
+  /** Lists locked here (the sync's); without it, as stored. */
+  locked?(): Promise<ListId[]>;
   editRekeyed(change: IdsChange): Promise<void>;
   /** The archive size a list without one gets: the device's of before. */
   archiveSize(): Promise<number>;
@@ -173,7 +178,7 @@ export interface ListsDeps {
   store: () => TreeStore;
   settings?: ListSettings;
   keys?: Pick<KeyStore, 'loadListKey' | 'saveListKey' | 'clearListKey' | 'addPendingListKey'>;
-  records?: Pick<RecordStore, 'forget' | 'ids'>;
+  records?: Pick<RecordStore, 'forget' | 'ids' | 'load'>;
   log: (kind: string, data?: Record<string, unknown>) => void;
   now?: () => number;
   /** Something for the other devices: the sync takes it soon. */
@@ -840,6 +845,18 @@ export class ListsController {
     this.log('first-list-given-up', { moved: step.move.length });
   }
 
+  /** Whether a storage location is set up here (on or off), the server too. Not readable: yes. */
+  private async storageSetUp(): Promise<boolean> {
+    try {
+      const sync = await syncSetting.getValue();
+      const { server } = await serverSetting.getValue();
+      return connectedTargets(sync).length > 0 || server !== undefined;
+    } catch {
+      // ignore: not known counts as set up; the round decides.
+      return true;
+    }
+  }
+
   /**
    * Whether this device has or had a storage location: one set up (on or off), the server,
    * or a list record from one. Then other devices may know the first list. Not readable:
@@ -1117,6 +1134,11 @@ export class ListsController {
     if (this.written.length > WRITTEN_KEPT) this.written.shift();
   }
 
+  /** The lists locked here, as the last sync round found them. */
+  private lockedHere(): Promise<ListId[]> {
+    return this.settings.locked?.() ?? (lockedListsSetting.getValue() as Promise<ListId[]>);
+  }
+
   /** The lists changed in the settings (renamed, archive size) or by the background. */
   listsChanged(changed: ListInfo[]): void {
     // A value this background wrote: if a newer one followed it, the lists here are newer
@@ -1243,6 +1265,21 @@ export class ListsController {
   async makePrivate(listId: ListId, on: boolean): Promise<string | undefined> {
     const list = this.lists.find((l) => l.id === listId);
     if (!list) throw new Error(t.background.listGone);
+    // Locked here: what this device has of the list is not what the storage locations hold,
+    // and the key of now is elsewhere. Entering that key is the way out, not a key of its own.
+    if ((await this.lockedHere()).includes(listId)) throw new Error(t.background.listKeyLocked);
+    // Only for a list read here: the next round empties every storage location of it and
+    // sends it anew from what this device read of it. Not loaded here (or loaded and not read
+    // by a round yet), that is nothing, and the list would be lost. Without a record, only a
+    // list active here that no storage location describes (made here, never sent) counts as
+    // complete: none set up, or the last round found none describing it.
+    const status = this.statusOf(listId);
+    const newHere =
+      status === 'active' &&
+      (!(await this.storageSetUp()) || !(this.deps.joins?.()?.described(listId) ?? true));
+    if (status === 'unloaded' || !rekeyCanGo(await this.records.load(listId), newHere)) {
+      throw new Error(t.background.listKeyNotLoaded);
+    }
     let code: string | undefined;
     // The mark that the places are to be emptied and the list sent anew comes first: a stop
     // after the new key is saved would else leave the places sealed with the old one for
@@ -1290,6 +1327,44 @@ export class ListsController {
     this.log('list-private', { on });
     this.deps.changed?.();
     return code;
+  }
+
+  /**
+   * Cancels a key change that waits (`listsRekeyWaitingSetting`): this device had not read the
+   * list, so the change never went out. The mark goes, and the list here becomes private or
+   * public as the storage locations hold it. Private there with a key that is not the one here
+   * (a new key made here), it is locked then, and its key of before opens it again.
+   */
+  async cancelKeyChange(listId: ListId): Promise<void> {
+    const waits = await this.waitingKeyChanges();
+    const privateThere = waits[listId];
+    if (privateThere === undefined) throw new Error(t.background.listKeyChangeNotWaiting);
+    this.keyChanges.set(listId, (this.keyChanges.get(listId) ?? 0) + 1);
+    if (!privateThere && this.privately(listId)) this.closePrivateWindowsSaved(listId);
+    await this.changeLists((now) =>
+      now.map((l) => {
+        if (l.id !== listId) return l;
+        if (privateThere) return { ...l, private: true };
+        const next: ListInfo = { ...l };
+        delete next.private;
+        delete next.openPrivately;
+        return next;
+      }),
+    );
+    await this.settings.editRekeyed(withoutId(listId));
+    await editValue(listsRekeyWaitingSetting, (now) => {
+      if (!(listId in now)) return now;
+      const next = { ...now };
+      delete next[listId];
+      return next;
+    });
+    this.log('list-key-change-cancelled', {});
+    this.deps.changed?.();
+  }
+
+  /** The key changes that wait, as the last sync round found them. */
+  private waitingKeyChanges(): Promise<Record<string, boolean>> {
+    return listsRekeyWaitingSetting.getValue();
   }
 
   /**
@@ -1433,6 +1508,9 @@ export class ListsController {
         return answer(() =>
           commit.inQueueAsync(() => this.makePrivate(message.listId, message.private)),
         );
+      case 'lists-key-change-cancel':
+        // In the queue: a list made public again here closes its private windows in the tree.
+        return answer(() => commit.inQueueAsync(() => this.cancelKeyChange(message.listId)));
       case 'lists-clean-backups':
         // Outside the queue: it reads and writes many backups, the storage locations too.
         return answer(() => this.cleanBackups(message.listId));

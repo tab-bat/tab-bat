@@ -401,6 +401,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     records: {
       forget: (id) => (listJoins ?? recordStore()).forget(id),
       ids: () => recordStore().ids(),
+      load: (id) => (listJoins ?? recordStore()).load(id),
     },
     syncNow: () => void state.syncEngine?.now(),
     cleanups: backupCleanups,

@@ -17,6 +17,7 @@ import { recordStore } from '../lists/record-store';
 import {
   ARRIVED_STATUS,
   boundedMeta,
+  heldUnproven,
   listsAfterRound,
   locksAfterRound,
   mergeLists,
@@ -33,6 +34,7 @@ import {
   listJoinsSetting,
   listKeyWrongSetting,
   listRequestsSetting,
+  listsRekeyWaitingSetting,
   lockedListsAtSetting,
   lockedListsSetting,
   removedDevicesSetting,
@@ -57,10 +59,12 @@ import {
   clockFor,
   EventsLeftOut,
   exchange,
+  neverRead,
   newListRecord,
   pull,
   pruneCovered,
   push,
+  rekeyCanGo,
   restart,
   sealOwn,
   snapshotPlaces,
@@ -216,6 +220,13 @@ export interface ListSync {
   removeDevice(id: DeviceId): Promise<void>;
   /** Forgets a list's record (the list left this device), in the database and in memory. */
   forget(id: ListId): Promise<void>;
+  /** A list's record as it is now (in memory, else stored). */
+  load(id: ListId): Promise<ListRecord | undefined>;
+  /**
+   * Whether a storage location may describe the list, as the last round found them: one
+   * described there, or not read there. Before the first round, every list may.
+   */
+  described(id: ListId): boolean;
   /**
    * Forgets what is known of storage locations this device forgot (#172): in every list's
    * record, and the device notes, waiting packs and problems found there. Run between rounds.
@@ -275,6 +286,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   let placeErrors = new Map<string, string>();
   /** Lists that failed in the last round, with why. */
   let listErrors = new Map<ListId, string>();
+  /** The lists a storage location may describe, as the last round found them (`described`). */
+  let lastDescribed: Set<ListId> | undefined;
   const placeError = (place: string, error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     if (!placeErrors.has(place)) {
@@ -329,10 +342,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     passive.set(list.id, { ...shown, machine: { ...shown.machine, name: list.name } });
     return true;
   };
-  /** A record nothing was read into: made for a list not loaded here (see the round). */
-  const neverRead = (stored: ListRecord): boolean =>
-    stored.state.size === 0 && Object.keys(stored.cursors).length === 0;
-
   /**
    * A list a round does not read (locked here, its description not sure, its key not here,
    * or no place opened at all): read only here, it stays shown as last read, from its stored
@@ -450,7 +459,22 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         seenIn.get(meta.id)!.set(place.id, meta.updatedAt);
         meta = bound(meta, place);
         if (!meta.private && privateHere.has(meta.id)) {
-          const mark = await madePublic(place, meta.id);
+          let mark = await madePublic(place, meta.id);
+          if (mark === false) {
+            // An entered key that proves the mark is the list's key of now (given elsewhere):
+            // it becomes its key here, and the list follows to public.
+            pending ??= await vault.pendingListKeys();
+            for (const entered of pending) {
+              if ((await madePublic(place, meta.id, entered.key)) !== true) continue;
+              mark = true;
+              opener = true;
+              await vault.saveListKey(meta.id, entered.key);
+              await vault.dropPendingListKey(entered.id);
+              pending = pending.filter((p) => p !== entered);
+              deps.log('list-key-found', {});
+              break;
+            }
+          }
           if (mark === UNKNOWN) {
             // Not read: neither proven nor disproven here; unsure unless another place says.
             notRead(meta.id, place);
@@ -537,6 +561,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const kept = new Set([...deps.lists().map((l) => l.id), ...(await records.ids())]);
     const sealedAt = withHeldLocks(invisible, held, kept);
     const locked = unopenedLists(metas, sealedAt);
+    for (const id of heldUnproven(metas, held, privateHere, proven)) locked.add(id);
     invisible.clear();
     for (const [id, at] of sealedAt) {
       if (!locked.has(id)) continue;
@@ -559,8 +584,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
    * Whether the place holds the mark that a list was made public, sealed with the list's
    * key here: only someone holding the key can have written it.
    */
-  async function madePublic(place: ListPlace, id: ListId): Promise<boolean | Unknown> {
-    const own = await vault.loadListKey(id);
+  async function madePublic(
+    place: ListPlace,
+    id: ListId,
+    key?: CryptoKey,
+  ): Promise<boolean | Unknown> {
+    const own = key ?? (await vault.loadListKey(id));
     if (!own) return false;
     const sealed = await unknownOnError(place.store.get(secretPath(id)));
     if (sealed === UNKNOWN) return UNKNOWN;
@@ -802,6 +831,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // Which lists there are.
     const { metas, invisible, unsure, seenIn, proven, unread, held } = await readMetas(places, key);
     const synced = new Set(await records.ids());
+    lastDescribed = new Set([
+      ...seenIn.keys(),
+      ...deps.lists().flatMap((l) => (unread(l.id).size > 0 ? [l.id] : [])),
+    ]);
     // Deleted here while locked, open here now: that deletion never goes out. Its record goes,
     // and the list arrives again like one from another device.
     const here = new Set(deps.lists().map((l) => l.id));
@@ -828,15 +861,42 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         inUse.add(list.id);
       }
     }
+    // Key changed here: read before the lists, so that a change made after it is not taken
+    // for one this round sends (its mark stays for the next round).
+    const rekeyed = new Set(await deps.rekeyed());
     // The lists as this round read them: what changes here while it awaits is kept.
     const local = deps.lists();
     const localStates = new Map(local.map((l) => [l.id, keyStateOf(l.id)]));
+    // Key changed here, its record not holding what the places hold (nothing read into it, or
+    // none while a place describes the list): the change would empty them and send nothing
+    // back. Nothing of such a list goes out, its description neither, and it is not read with
+    // the new key; the mark waits, and the settings offer to cancel it.
+    const rekeyWaits = new Map<ListId, boolean>();
+    for (const list of local) {
+      if (!rekeyed.has(list.id) || !isListId(list.id)) continue;
+      const newHere =
+        deps.statusOf(list.id) === 'active' && !seenIn.has(list.id) && unread(list.id).size === 0;
+      if (rekeyCanGo(await records.load(list.id), newHere)) continue;
+      // What the places hold of it: private (sealed with a key here or not), or public.
+      const there = metas.get(list.id);
+      rekeyWaits.set(
+        list.id,
+        there ? Boolean(there.private) : invisible.has(list.id) || Boolean(list.private),
+      );
+      deps.log('list-rekey-waits', { list: list.id });
+    }
+    const waitingKeys = Object.fromEntries(rekeyWaits);
+    if (JSON.stringify(waitingKeys) !== JSON.stringify(await listsRekeyWaitingSetting.getValue())) {
+      await listsRekeyWaitingSetting.setValue(waitingKeys);
+    }
+    const unsureHere = rekeyWaits.size > 0 ? new Set([...unsure, ...rekeyWaits.keys()]) : unsure;
     const merged = mergeLists(local, metas, synced, now, {
       invisible,
-      unsure,
+      unsure: unsureHere,
       inUse: (id) => inUse.has(id),
       device: `${self.name} · ${self.browser}`,
       proven,
+      rekeyedHere: rekeyed,
     });
     if (merged.keptPrivate.length > 0) {
       deps.log('list-public-unproven', { count: merged.keptPrivate.length });
@@ -850,7 +910,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const locks = locksAfterRound(
       [...merged.locked, ...goneLocked],
       invisible,
-      unsure,
+      unsureHere,
       held,
       new Set([...localIds, ...synced]),
     );
@@ -1002,11 +1062,15 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const sendable = roundLists.filter((list) => isListId(list.id));
 
     // Key changed here: its old events leave the places, and it goes out anew.
-    const rekeyed = new Set(await deps.rekeyed());
     for (const list of sendable) {
       // Made private or public elsewhere: what this device sent with the other key is gone.
       const there = before.has(list.id) && before.get(list.id) !== Boolean(list.private);
       if (!rekeyed.has(list.id) && !there) continue;
+      // Locked here, or its description not read: nothing in or out, as for its events. The
+      // mark stays until the list opens here.
+      if (lockedIds.has(list.id) || unsure.has(list.id)) continue;
+      // Its key change waits (see above): nothing goes, the mark stays.
+      if (rekeyWaits.has(list.id)) continue;
       // Changed since this round read the lists: it would go out anew with the key of before,
       // and its mark go as if it went out with the new one. The mark stays, and the next round
       // sends it with the key of now.
@@ -1074,6 +1138,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             records.drop(list.id);
             deps.log('list-error', { list: list.id, message: errorKind(error) });
           }
+          continue;
+        }
+        // Its key changed here before anything of it was read: read with the new key, the
+        // events in the places would not open, and the record would count as read, so that
+        // the next round emptied the places and sent nothing back. Kept as it is instead.
+        if (rekeyWaits.has(list.id)) {
+          changed = (await showAsStored(list)) || changed;
           continue;
         }
         // Read here (active or read only): said in the note, for tidying up.
@@ -1619,6 +1690,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       ),
     removeDevice,
     forget,
+    load: (id) => records.load(id),
+    described: (id) => lastDescribed?.has(id) ?? true,
     ids: () => [...new Set([...deps.lists().map((list) => list.id), ...joinIds])],
     join: async (code) => {
       const listId = listOfInvite(code);

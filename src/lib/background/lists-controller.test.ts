@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
+import { newListRecord } from '../lists/replica';
 import type { ToViewMessage } from '../messages';
 import type { RoomEvent } from '../shared/crdt';
 import {
@@ -10,6 +11,9 @@ import {
   collapsedListsSetting,
   listDeletionAsksSetting,
   listsRekeyedSetting,
+  listsRekeyWaitingSetting,
+  lockedListsSetting,
+  syncSetting,
   type ListStatus,
 } from '../settings';
 import { TreeStore } from '../storage/db';
@@ -31,7 +35,7 @@ import { BACKUP_FORMAT, BACKUP_VERSION } from '../backup';
 import { storedCleanups } from './backup-cleanup';
 import { afterRun } from '../lists/backup-cleanups';
 import { Commit } from './commit';
-import { createListSync, type ListPlace } from './list-sync';
+import { createListSync, type ListPlace, type ListSync } from './list-sync';
 import {
   listSettings,
   ListsController,
@@ -1492,13 +1496,21 @@ describe('lists controller: the marks of key changes to send', () => {
 
   it('a round that ends while the key change is still being stored leaves the list marked', async () => {
     const t = await setup(lists);
+    // The new key is held back until the round below is done.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const save = t.keys.saveListKey.bind(t.keys);
+    vi.spyOn(t.keys, 'saveListKey').mockImplementationOnce(async (id, key) => {
+      await held;
+      return save(id, key);
+    });
     const made = t.ctl.makePrivate(SECRET, true);
     // The mark is there before the key: a round reads it and finishes with the old key.
-    await Promise.resolve();
-    expect(t.values.rekeyed).toEqual([SECRET]);
+    await vi.waitFor(() => expect(t.values.rekeyed).toEqual([SECRET]));
     await t.ctl.rekeyedForRound();
     await t.ctl.rekeyDone(SECRET);
     expect(t.values.rekeyed).toEqual([]);
+    release();
     await made;
     expect(t.values.rekeyed).toEqual([SECRET]);
   });
@@ -1526,6 +1538,130 @@ describe('lists controller: the marks of key changes to send', () => {
     await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow('quota');
     expect(t.values.rekeyed).toEqual([OTHER]);
     expect(t.ctl.lists.find((l) => l.id === OTHER)?.private).toBeUndefined();
+  });
+
+  // The next round empties every storage location of the list and sends it anew from what was
+  // read of it here: for a list not loaded here, or loaded and not read yet, that is nothing.
+  it('a list not loaded here, or not read here yet: no key change, nothing marked', async () => {
+    const t = await setup(lists);
+    t.values.status = { [OTHER]: 'unloaded', [SECRET]: 'unloaded' };
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
+    await expect(t.ctl.makePrivate(SECRET, true)).rejects.toThrow(/loaded/);
+    await expect(t.ctl.makePrivate(SECRET, false)).rejects.toThrow(/loaded/);
+    // Loaded (read only), its record still the empty one a list not loaded gets.
+    await t.records.take(OTHER, () => Promise.resolve(newListRecord(OTHER, deviceId('dev-a'))));
+    t.values.status = { [OTHER]: 'passive' };
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
+    expect(t.values.rekeyed).toEqual([]);
+    expect(t.ctl.lists.find((l) => l.id === OTHER)?.private).toBeUndefined();
+    expect(t.ctl.lists.find((l) => l.id === SECRET)?.private).toBe(true);
+    // A round read it: the key can change. Active without a record (made here): it can too.
+    await t.records.edit(OTHER, (now) => now && { ...now, cursors: { [placeId('folder')]: {} } });
+    await t.ctl.makePrivate(OTHER, true);
+    expect(t.values.rekeyed).toEqual([OTHER]);
+    t.values.status = {};
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    await t.ctl.makePrivate(SECRET, true);
+    expect(t.values.rekeyed).toEqual([OTHER, SECRET]);
+  });
+
+  // Locked here, the record is not what the storage locations hold and the key of now is
+  // elsewhere: entering that key is the way out.
+  it('a list locked here: no key change, nothing marked', async () => {
+    const t = await setup(lists);
+    await lockedListsSetting.setValue([SECRET, OTHER]);
+    await expect(t.ctl.makePrivate(SECRET, true)).rejects.toThrow(/locked/);
+    await expect(t.ctl.makePrivate(SECRET, false)).rejects.toThrow(/locked/);
+    await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/locked/);
+    expect(t.values.rekeyed).toEqual([]);
+    expect(t.ctl.lists.find((l) => l.id === SECRET)?.private).toBe(true);
+    expect(t.ctl.lists.find((l) => l.id === OTHER)?.private).toBeUndefined();
+    await lockedListsSetting.setValue([]);
+  });
+
+  it('active without a record, described in a storage location: no key change (it arrived)', async () => {
+    const described = new Set<ListId>([OTHER]);
+    const t = await setup(lists, {
+      joins: () => ({ described: (id: ListId) => described.has(id) }) as unknown as ListSync,
+    });
+    // No storage location set up: nothing describes it now.
+    await t.ctl.makePrivate(OTHER, true);
+    expect(t.values.rekeyed).toEqual([OTHER]);
+    t.values.rekeyed = [];
+    const off = await syncSetting.getValue();
+    await syncSetting.setValue({ ...off, connected: ['webdav'] });
+    try {
+      await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
+      expect(t.values.rekeyed).toEqual([]);
+      // Made here and not out yet (no storage location describes it): it can.
+      described.delete(OTHER);
+      await t.ctl.makePrivate(OTHER, true);
+      expect(t.values.rekeyed).toEqual([OTHER]);
+    } finally {
+      await syncSetting.setValue(off);
+    }
+  });
+
+  it('before the first round with a storage location set up: no key change for a list without a record', async () => {
+    const store = new MemoryStore();
+    const listSync = createListSync({
+      inQueue: (step) => Promise.resolve(step(Tree.empty())),
+      inQueueSaved: (step) => Promise.resolve({ value: step(Tree.empty()), saved: true }),
+      follow: () => undefined,
+      lists: () => lists,
+      editLists: () => Promise.resolve(),
+      statusOf: () => 'active',
+      setStatus: () => Promise.resolve(),
+      deleteHere: () => Promise.resolve(),
+      rekeyed: () => Promise.resolve([]),
+      keyChanges: () => 0,
+      rekeyDone: () => Promise.resolve(),
+      renameList: () => Promise.resolve(),
+      log: () => undefined,
+      onDevices: () => undefined,
+      onJoinRequest: () => undefined,
+      onSharedId: () => undefined,
+      namespace: `described-${run}`,
+    });
+    // Not known before the first round: every list may be described.
+    expect(listSync.described(OTHER)).toBe(true);
+    const t = await setup(lists, { joins: () => listSync });
+    const off = await syncSetting.getValue();
+    await syncSetting.setValue({ ...off, connected: ['webdav'] });
+    try {
+      await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
+      expect(t.values.rekeyed).toEqual([]);
+      // A round that finds no description of it: made here, it can.
+      const place: ListPlace = { id: placeId('folder'), store, log: new FileLog(store) };
+      await listSync.round([place], undefined, {
+        id: deviceId('dev-a'),
+        name: 'A',
+        browser: 'Chrome',
+        app: '',
+      });
+      expect(listSync.described(OTHER)).toBe(false);
+    } finally {
+      await syncSetting.setValue(off);
+    }
+  });
+
+  it('a key change that waits can be cancelled: the list becomes what the storage locations hold', async () => {
+    const t = await setup(lists);
+    await t.ctl.makePrivate(OTHER, true);
+    expect(t.values.rekeyed).toEqual([OTHER]);
+    await listsRekeyWaitingSetting.setValue({ [OTHER]: false });
+    await t.ctl.cancelKeyChange(OTHER);
+    await t.settle();
+    expect(t.values.rekeyed).toEqual([]);
+    expect(t.ctl.lists.find((l) => l.id === OTHER)?.private).toBeUndefined();
+    expect(await listsRekeyWaitingSetting.getValue()).toEqual({});
+    // One that does not wait (any more) is not cancelled.
+    await expect(t.ctl.cancelKeyChange(SECRET)).rejects.toThrow(/wait/);
   });
 
   it('a renamed list stays folded, also when another list is folded at the same moment', async () => {
