@@ -163,6 +163,8 @@
       <div class="heading">{t.contextMenu.moveAllHeading}</div>
     {:else if choosing === 'copyAll'}
       <div class="heading">{t.contextMenu.copyAllHeading}</div>
+    {:else if choosing === 'sort'}
+      <div class="heading">{t.contextMenu.sortHeading}</div>
     {:else if choosing === 'tabByTab'}
       <div class="heading">{t.contextMenu.tabByTabHeading}</div>
     {:else if selection.length > 0}

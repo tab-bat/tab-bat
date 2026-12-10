@@ -113,6 +113,11 @@ export default defineMessages({
     moveAllHeading: 'Move all windows to',
     copyAllWindows: 'Copy all windows to ›',
     copyAllHeading: 'Copy all windows to',
+    sortWindows: 'Sort windows ›',
+    sortHeading: 'Sort windows once',
+    sortByName: 'By name (A to Z)',
+    sortByTabs: 'By tab count (most first)',
+    sortByUsed: 'By last used (latest first)',
     flatten: 'Flatten hierarchy',
     openPrivate: 'Open in a private window',
     openPrivateNotAllowed:
@@ -233,6 +238,11 @@ export default defineMessages({
     moveAllHeading: 'Alle Fenster verschieben nach',
     copyAllWindows: 'Alle Fenster kopieren nach ›',
     copyAllHeading: 'Alle Fenster kopieren nach',
+    sortWindows: 'Fenster sortieren ›',
+    sortHeading: 'Fenster einmal sortieren',
+    sortByName: 'Nach Name (A bis Z)',
+    sortByTabs: 'Nach Anzahl der Tabs (meiste zuerst)',
+    sortByUsed: 'Nach letzter Nutzung (zuletzt genutzte zuerst)',
     flatten: 'Hierarchie auflösen',
     openPrivate: 'Privat öffnen',
     openPrivateNotAllowed:

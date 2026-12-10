@@ -152,6 +152,7 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   'Drag and drop': { part: 'controls', mentioned: /reorder tabs and windows/ },
   'Moving without dragging': { part: 'controls', mentioned: /Move without dragging/ },
   'Moving windows to another list': { part: 'lists', mentioned: /Move all windows to ›/ },
+  'Sorting windows': { part: 'lists', mentioned: /Sort windows ›/ },
   'Copy and paste': { part: 'copy', mentioned: /copies the selected entries as Markdown/ },
   'Dropping links from outside': { part: 'controls', mentioned: /Links from a web page/ },
   "Add link to and Add this page to (the browser's right-click menu)": {

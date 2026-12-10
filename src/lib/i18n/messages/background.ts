@@ -69,6 +69,7 @@ export default defineMessages({
     groupTogether: 'Group tabs',
     mergeWindows: 'Merge windows',
     move: 'Move',
+    sortWindows: 'Sort windows',
     tabsOpened: (count: number) => (count === 1 ? '1 tab opened' : `${count} tabs opened`),
     tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
       [
@@ -309,6 +310,7 @@ export default defineMessages({
     groupTogether: 'Als Gruppe zusammenfassen',
     mergeWindows: 'Fenster zusammenführen',
     move: 'Verschieben',
+    sortWindows: 'Fenster sortieren',
     tabsOpened: (count: number) => (count === 1 ? '1 Tab geöffnet' : `${count} Tabs geöffnet`),
     tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
       [

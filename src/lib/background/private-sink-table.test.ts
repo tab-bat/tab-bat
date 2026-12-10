@@ -437,6 +437,11 @@ const messages: Record<FromViewMessage['type'], Row> = {
   'set-collapsed': (w) => send(w, { type: 'set-collapsed', nodeId: w.window, collapsed: true }),
   'keep-tabs': (w) => send(w, { type: 'keep-tabs', nodeIds: [w.one] }),
   'collapse-all': (w) => send(w, { type: 'collapse-all', scope: 'windows', collapsed: true }),
+  // The private windows are not sorted; sorting the list beside them takes nothing of theirs.
+  'sort-windows': async (w) => {
+    await send(w, { type: 'sort-windows', listId: PRIVATE_LIST, by: 'name' });
+    await send(w, { type: 'sort-windows', listId: MAIN_LIST, by: 'used' });
+  },
   import: {
     noNode:
       'adds entries from a file, not from a private window; private lists in files are in the list kinds table',

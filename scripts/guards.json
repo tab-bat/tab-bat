@@ -1463,5 +1463,13 @@
     "pattern": "    if (!leave && leaves(entry.source, target.id)) {",
     "mutation": "    if (false) {",
     "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "sort-keeps-entries",
+    "what": "sorting windows keeps every entry of the list: notes move with their window, none is dropped",
+    "file": "src/lib/tree/sort-windows.ts",
+    "pattern": "else if (units.length > 0) units.at(-1)!.ids.push(id);",
+    "mutation": "else if (units.length > 0) void id;",
+    "tests": ["src/lib/tree/sort-windows.test.ts", "src/lib/background/sort-windows.test.ts"]
   }
 ]

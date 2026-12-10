@@ -30,6 +30,11 @@ export default defineMessages({
           help: 'controls',
         },
         {
+          title: 'Sort windows once',
+          text: 'Right-click a list’s head or a section heading: “Sort windows ›” puts its windows in order by name, tab count or last used. Undo takes it back.',
+          help: 'lists',
+        },
+        {
           title: 'Filter by state',
           text: 'The button next to the search shows only open entries, only saved ones or only favorites, also together with a search. Esc in the search clears both.',
           help: 'search',
@@ -205,6 +210,11 @@ export default defineMessages({
           title: 'Einzeln, mit Start-Tabs',
           text: 'Ein Fenster auf „Nur einzeln öffnen“ geht mit seinen angehefteten Tabs auf und Tab für Tab mit seinem nächsten Tab, statt gar nicht.',
           help: 'controls',
+        },
+        {
+          title: 'Fenster einmal sortieren',
+          text: 'Rechtsklick auf den Kopf einer Liste oder eine Abschnittsüberschrift: „Fenster sortieren ›“ ordnet ihre Fenster nach Name, Anzahl der Tabs oder letzter Nutzung. Rückgängig nimmt es zurück.',
+          help: 'lists',
         },
         {
           title: 'Nach Zustand filtern',
