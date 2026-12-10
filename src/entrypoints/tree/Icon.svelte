@@ -22,6 +22,7 @@
       | 'hit-down'
       | 'search-filter'
       | 'search-context'
+      | 'state-filter'
       | 'star'
       | 'star-filled'
       | 'quick-list'
@@ -81,6 +82,9 @@
   {:else if name === 'search-filter'}
     <!-- A funnel: only the matches. -->
     <path d="M2.5 3h11L9.5 8.5V13l-3-1.5v-3z" />
+  {:else if name === 'state-filter'}
+    <!-- Lines getting shorter towards the middle: fewer entries. -->
+    <path d="M2.5 4h11M4.5 8h7M6.5 12h3" />
   {:else if name === 'search-context'}
     <!-- Lines, one of them marked: the matches in the whole list. -->
     <path d="M2.5 3.5h11M2.5 12.5h11" />

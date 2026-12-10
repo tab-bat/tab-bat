@@ -2,7 +2,8 @@
 // Firefox smoke flow: the test Firefox with the Firefox build as a temporary add-on (see
 // firefox.mjs). A window and tab appear in the tree, one opened from the archive goes back
 // there when closed, the window shows in "Add link to" on links, the tree
-// (a virtual list) draws its rows, a private window leaves no trace, and after a restart the
+// (a virtual list) draws its rows, the state filter shows only the open window and Esc
+// clears it, a private window leaves no trace, and after a restart the
 // tree is still there. Skipped without a test Firefox in `.browsers/` on a developer's
 // machine; on CI that fails.
 import { after, test } from 'node:test';
@@ -313,6 +314,41 @@ test(
       }
       assert.deepEqual(covered, [], 'no row the arrow keys reach is under the notice');
       await tree.keyboard.press('Escape');
+      await tree.close();
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+    });
+
+    await t.test('the state filter shows only the open window; Esc clears it', async () => {
+      const tree = await s.extensionPage('tree.html');
+      const titles = () =>
+        tree.$$eval('.tree .row[data-id]', (all) => all.map((row) => row.textContent));
+      assert.ok(
+        await waitFor(async () => (await titles()).some((text) => text.includes('Firefox 0-'))),
+        'the saved windows show',
+      );
+      await tree.click('.state-filter > button');
+      await tree.waitForSelector('.state-items');
+      const items = await tree.$$('.state-items [role="menuitemradio"]');
+      // "Only open".
+      await items[1].click();
+      assert.ok(
+        await waitFor(async () => {
+          const rows = await titles();
+          return rows.length > 0 && !rows.some((text) => text.includes('Firefox '));
+        }),
+        'only open windows show',
+      );
+      assert.ok(
+        (await titles()).some((text) => text.includes(plain)),
+        'the open tab shows',
+      );
+      await tree.focus('.search input');
+      await tree.keyboard.press('Escape');
+      assert.ok(
+        await waitFor(async () => (await titles()).some((text) => text.includes('Firefox 0-'))),
+        'Esc shows everything again',
+      );
+      assert.equal(await tree.$('.state-filter > button.on'), null, 'the filter is off');
       await tree.close();
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });

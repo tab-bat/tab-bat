@@ -23,11 +23,18 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
-      '1.4': news({
-        title: 'One by one, with start tabs',
-        text: 'A window set to “Open tabs one by one only” opens with its pinned tabs and, tab by tab, its next tab, instead of not at all.',
-        help: 'controls',
-      }),
+      '1.4': news(
+        {
+          title: 'One by one, with start tabs',
+          text: 'A window set to “Open tabs one by one only” opens with its pinned tabs and, tab by tab, its next tab, instead of not at all.',
+          help: 'controls',
+        },
+        {
+          title: 'Filter by state',
+          text: 'The button next to the search shows only open entries, only saved ones or only favorites, also together with a search. Esc in the search clears both.',
+          help: 'search',
+        },
+      ),
       '1.3': news(
         {
           title: 'Links keep their title',
@@ -188,11 +195,18 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
-      '1.4': news({
-        title: 'Einzeln, mit Start-Tabs',
-        text: 'Ein Fenster auf „Nur einzeln öffnen“ geht mit seinen angehefteten Tabs auf und Tab für Tab mit seinem nächsten Tab, statt gar nicht.',
-        help: 'controls',
-      }),
+      '1.4': news(
+        {
+          title: 'Einzeln, mit Start-Tabs',
+          text: 'Ein Fenster auf „Nur einzeln öffnen“ geht mit seinen angehefteten Tabs auf und Tab für Tab mit seinem nächsten Tab, statt gar nicht.',
+          help: 'controls',
+        },
+        {
+          title: 'Nach Zustand filtern',
+          text: 'Der Knopf neben der Suche zeigt nur offene Einträge, nur gespeicherte oder nur Favoriten, auch zusammen mit einer Suche. Esc in der Suche leert beides.',
+          help: 'search',
+        },
+      ),
       '1.3': news(
         {
           title: 'Links behalten ihren Titel',

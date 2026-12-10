@@ -397,6 +397,10 @@
         <span class="icon" title={t.help.searchModes}><Icon name="search-context" /></span>{t.help
           .searchModesText}
       </li>
+      <li>
+        <span class="icon" title={t.help.stateFilter}><Icon name="state-filter" /></span>{t.help
+          .stateFilterText}
+      </li>
       <li>{t.help.searchWordsText}</li>
       <li>{t.help.searchPageTextText}</li>
       <li>{@render rich(t.help.omniboxItem)}</li>
