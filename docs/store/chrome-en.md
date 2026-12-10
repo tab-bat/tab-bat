@@ -23,22 +23,22 @@ Windows and tabs as a tree: keep closed windows, sort them into lists, sync thro
 ### Description
 
 ```text
-Tab-Bat shows all your browser windows and their tabs as one tree, in a window of its own, and keeps the windows you close: named ones for good, the others in the archive for a while.
+Tab-Bat shows all your browser windows and their tabs as one tree, in a window of its own. It keeps the windows you close: named ones for good, the others in the archive for a while.
 
 WHAT IT DOES
 
 • The tree: windows and tabs, tabs nested below the tab they came from, notes, separators and sections, and the browser's tab groups.
-• Close and keep: the windows you close are kept, named and favorite ones for good as saved windows, the others in the archive for a while. A click opens them again, as a whole or tab by tab.
-• Memory and start: unload tabs you do not need now, open a big saved window without loading its tabs, and mark windows or sections with "Open at start" to open them when the browser starts.
+• Close and keep: the windows you close are kept. Named and favorite ones stay for good as saved windows, the others go to the archive for a while. A click opens them again, as a whole or tab by tab.
+• Memory and start: unload tabs you do not need now, and open a big saved window without loading its tabs. Windows and sections marked with "Open at start" open when the browser starts.
 • Lists: windows belong to lists, for example "Work" and "Home". Each device chooses which lists it loads.
-• Private windows show in the tree while they are open and are never stored, unless you keep one in a list. A private list has a key of its own. (Allow Tab-Bat in Incognito to see them.)
-• Search in the tree, and from the address bar with the keyword "tb". If you switch it on, also in the text of the pages you load (off by default; the text stays on your device).
+• Private windows show in the tree while they are open. Tab-Bat never stores them unless you keep one in a list. A private list has a key of its own. (Allow Tab-Bat in Incognito to see them.)
+• Search in the tree, and from the address bar with the keyword "tb". If you switch it on, the search also covers the text of the pages you load. This is off by default, and the text stays on your device.
 • Built for large trees: hundreds of windows and thousands of tabs stay smooth.
 • Favorites and a quick list (Alt+Shift+F), keyboard shortcuts for almost everything, undo and redo.
-• Add link to: right-click a link in a page to put it into a window or tab group, opened in the background where that window is open, else saved for later.
+• Add link to: right-click a link in a page to put it into a window or tab group. If that window is open, the link opens there in the background; otherwise it is saved for later.
 • The tree in the browser's side panel, and docking: the Tab-Bat window at the edge of the screen, browser windows next to it.
-• Sync without an account: a storage location you choose keeps your lists outside the browser and syncs them between your devices, also between Chrome and Firefox. It can be a folder that your cloud's program syncs (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …), a WebDAV server, or a Tab-Bat server you run yourself. By default everything is encrypted on your device, with a key only your devices have.
-• Safety net: automatic backups, export and import, also of bookmark files and of the export files of the extension named at the end, and a backup into the download folder if you want one.
+• Sync without an account: a storage location you choose keeps your lists outside the browser and syncs them between your devices. This works between Chrome and Firefox too. It can be a folder that your cloud's program syncs (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …), a WebDAV server, or a Tab-Bat server you run yourself. By default everything is encrypted on your device, with a key only your devices have.
+• Safety net: automatic backups, and a backup into the download folder if you want one. Export and import, also of bookmark files and of the export files of the extension named at the end.
 • Interface in English and German; light, dark and high-contrast themes.
 
 PRIVACY
@@ -49,7 +49,7 @@ There is no account, no server of the developer, no tracking and no advertising.
 
 PERMISSIONS
 
-Tab-Bat needs access to your tabs and tab groups to show them, and a few permissions the browser does not warn about, such as the one for regular sync rounds. What reaches further is asked for only when you switch on the feature that needs it, and given back when you switch it off: access to a WebDAV or Tab-Bat server address when you connect it, access to all pages for the search in the text of pages, downloads for the backup into the download folder.
+Tab-Bat needs access to your tabs and tab groups to show them. It also has a few permissions the browser does not warn about, such as the one for regular sync rounds. Permissions that reach further are asked for only when you switch on the feature that needs them, and given back when you switch it off. These are access to a WebDAV or Tab-Bat server address when you connect it, access to all pages for the search in the text of pages, and downloads for the backup into the download folder.
 
 OPEN SOURCE
 
@@ -152,13 +152,13 @@ Optional, asked for when the user switches on the backup into the download folde
 #### `activeTab`
 
 ```text
-When the user picks "Tab-Bat: Add link to" in the menu on a link, the extension reads the label of that link (its title or visible text, or that of another link to the same address beside it, such as a video title next to its thumbnail) in the tab where the menu was used, to save the link with a readable title instead of its bare address. Chrome gives no link text with the menu click. Only that tab, only right after the user's click, never in private windows. The label becomes the saved entry's title, like a tab's title (and syncs with the list, end-to-end encrypted by default, where the user set up a storage location); nothing else is kept or sent.
+When the user picks "Tab-Bat: Add link to" in the menu on a link, the extension reads the label of that link in the tab where the menu was used. The label is the link's title or visible text, or that of another link to the same address beside it, such as a video title next to its thumbnail. With it the link is saved with a readable title instead of its bare address, because Chrome gives no link text with the menu click. Only that tab is read, only right after the user's click, and never in private windows. The label becomes the saved entry's title, like a tab's title, and syncs with the list where the user set up a storage location, end-to-end encrypted by default. Nothing else is kept or sent.
 ```
 
 #### `scripting`
 
 ```text
-Two uses. (1) With activeTab: when the user picks "Tab-Bat: Add link to" in the menu on a link, it reads the label of that link (its title or text, or that of another link to the same address beside it) in that one tab, as the title of the saved entry, because Chrome gives no link text with the click. (2) Only with access to all pages, which is optional and asked for when the user switches on "Also search the text of pages" (off by default): it reads a short part of each page the user loads (description, headings, or else its beginning) so that the local search finds pages by their text. The label becomes the saved entry's title, like any title; the page text for the search stays on the device and is never sent anywhere. Pages in private windows are never read, nor pages in private lists for the search.
+Two uses. (1) With activeTab: when the user picks "Tab-Bat: Add link to" in the menu on a link, it reads the label of that link in that one tab, as the title of the saved entry. The label is the link's title or text, or that of another link to the same address beside it. Chrome gives no link text with the click. (2) Only with access to all pages, which is optional and asked for when the user switches on "Also search the text of pages" (off by default). Then it reads a short part of each page the user loads (description, headings, or else its beginning), so that the local search finds pages by their text. The label becomes the saved entry's title, like any title. The page text for the search stays on the device and is never sent anywhere. Pages in private windows are never read, nor pages in private lists for the search.
 ```
 
 #### `<all_urls>`
@@ -166,7 +166,7 @@ Two uses. (1) With activeTab: when the user picks "Tab-Bat: Add link to" in the 
 Not asked for: the dashboard shows no field for an optional host permission. Kept for the record and for a reviewer who asks.
 
 ```text
-Optional host permission, never held at install. Asked for in two cases, each in the user's click: (1) access to all pages together with scripting when the user switches on the search in the text of pages (see scripting), given back when it is switched off; (2) access to the server name of the WebDAV or Tab-Bat server the user enters as a storage location (or takes over from a settings file or setup code), with its scheme, on any port (Firefox lets no request through with access limited to one port; the extension asks the same way in both browsers), so that the extension can read and write the user's encrypted lists there. That access is given back when the storage location is removed or forgotten.
+Optional host permission, never held at install. Asked for in two cases, each in the user's click. (1) Access to all pages, together with scripting, when the user switches on the search in the text of pages (see scripting). It is given back when the search is switched off. (2) Access to the server name of the WebDAV or Tab-Bat server the user enters as a storage location (or takes over from a settings file or setup code), with its scheme, on any port, so that the extension can read and write the user's encrypted lists there. Firefox lets no request through with access limited to one port, and the extension asks the same way in both browsers. That access is given back when the storage location is removed or forgotten.
 ```
 
 ### Remote code
