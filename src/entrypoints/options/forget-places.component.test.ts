@@ -528,7 +528,7 @@ describe('what forgetting says, and where the focus goes', () => {
     await answer(true);
     expect(
       await screen.findByText(
-        'Not forgotten: Another storage location is still set up and needs the key. Forget it too, or keep the key.',
+        'Not forgotten: Another storage location is still set up and needs the key. Forget that one too, or keep the key.',
       ),
     ).toBeTruthy();
     expect(await loadSyncKey()).toBeDefined();
