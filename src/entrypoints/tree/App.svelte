@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { freshRequest, helpRequestSetting } from '@/lib/help-links';
   import { appVersion } from '@/lib/version';
   import { freshSearch, searchRequestSetting } from '@/lib/omnibox';
@@ -36,6 +37,18 @@
   const client = new TreeClient();
   client.watchSettings();
   client.connect();
+  // The view closes: what it waits for runs no more (see also `later` below).
+  let destroyed = false;
+  const laterTimers: ReturnType<typeof setTimeout>[] = [];
+  onDestroy(() => {
+    destroyed = true;
+    client.stop();
+    for (const timer of laterTimers) clearTimeout(timer);
+  });
+  /** Runs `run` after `ms`, unless the view closed meanwhile. */
+  function later(run: () => void, ms: number): void {
+    if (!destroyed) laterTimers.push(setTimeout(run, ms));
+  }
 
   let searchInput: HTMLInputElement;
   let cleanup: Cleanup;
@@ -298,7 +311,7 @@
   };
   void helpRequestSetting
     .getValue()
-    .then((request) => setTimeout(() => showRequestedHelp(request), 300));
+    .then((request) => later(() => showRequestedHelp(request), 300));
   helpRequestSetting.watch(showRequestedHelp);
 
   // Enter in the address bar without picking a suggestion: the hits here.
@@ -309,7 +322,7 @@
   };
   void searchRequestSetting
     .getValue()
-    .then((request) => setTimeout(() => showRequestedSearch(request), 300));
+    .then((request) => later(() => showRequestedSearch(request), 300));
   searchRequestSetting.watch(showRequestedSearch);
 
   /**

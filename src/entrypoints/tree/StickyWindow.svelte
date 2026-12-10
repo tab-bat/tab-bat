@@ -25,12 +25,17 @@
   const open = $derived(node?.chromeWindowId !== null && node?.chromeWindowId !== undefined);
 
   let pending = false;
+  /** Set when the head leaves the page: a frame still to come then finds nothing to look at. */
+  let gone = false;
+  $effect(() => () => {
+    gone = true;
+  });
   function update() {
     if (pending) return;
     pending = true;
     requestAnimationFrame(() => {
       pending = false;
-      windowId = findWindow();
+      if (!gone) windowId = findWindow();
     });
   }
 
@@ -60,7 +65,7 @@
       if (box.bottom <= edge) continue;
       if (box.top >= edge) return undefined;
       if (item.classList.contains('gap')) {
-        if (gapTries++ < 10) requestAnimationFrame(update);
+        if (gapTries++ < 10 && !gone) requestAnimationFrame(update);
         return windowId;
       }
       gapTries = 0;

@@ -221,4 +221,15 @@ describe('the drawn part of a virtual list', () => {
     expect(virtual.starts[1]).toBe(ROW);
     stop();
   });
+
+  it('stopped, a frame still to come looks at nothing', async () => {
+    const { list } = fakeList();
+    const looked = vi.spyOn(list, 'getBoundingClientRect');
+    const virtual = view(list);
+    const stop = virtual.start();
+    // The first frame is requested but has not come when the list goes from the page.
+    stop();
+    await settle();
+    expect(looked).not.toHaveBeenCalled();
+  });
 });
