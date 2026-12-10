@@ -75,19 +75,25 @@ export async function lookForNormalWindow(): Promise<NormalWindowChoice> {
  * Opens these addresses as tabs in a normal window that is not private (`normalWindowChoice`)
  * and brings that window to the front. When the browser refuses the first tab (the window
  * closed meanwhile, or none for Firefox), they open in a new window; one it refuses after
- * that is left out. Gives how many opened. Never rejects.
+ * that is left out. Gives the places (in `urls`) of those that did not open, for the caller
+ * to say. Never rejects.
  */
-export async function openInNormalWindow(urls: readonly string[]): Promise<number> {
-  if (urls.length === 0) return 0;
+export async function openInNormalWindow(urls: readonly string[]): Promise<number[]> {
+  if (urls.length === 0) return [];
+  const all = urls.map((_, index) => index);
   const choice = await lookForNormalWindow();
   let windowId = choice.kind === 'tab' ? choice.windowId : undefined;
   let opened = 0;
+  const missed: number[] = [];
   if (choice.kind !== 'window') {
-    for (const url of urls) {
-      // ignore: refused: the first opens a new window below, a later one is left out.
+    for (const [index, url] of urls.entries()) {
+      // ignore: refused: the first opens a new window below, a later one the caller names.
       const tab = await browser.tabs.create({ windowId, url }).catch(() => undefined);
       if (!tab && opened === 0) break;
-      if (!tab) continue;
+      if (!tab) {
+        missed.push(index);
+        continue;
+      }
       opened += 1;
       windowId ??= tab.windowId;
     }
@@ -97,11 +103,11 @@ export async function openInNormalWindow(urls: readonly string[]): Promise<numbe
     const window = await browser.windows
       .create({ url: [...urls], type: 'normal', focused: true, incognito: false })
       .catch(() => undefined);
-    return window ? urls.length : 0;
+    return window ? [] : all;
   }
   if (windowId !== undefined) {
     // ignore: the window closed meanwhile: its tabs went with it.
     await browser.windows.update(windowId, { focused: true }).catch(() => undefined);
   }
-  return opened;
+  return missed;
 }

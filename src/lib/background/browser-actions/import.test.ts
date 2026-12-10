@@ -132,6 +132,39 @@ describe('opening tabs from elsewhere', () => {
     await t.actions.openFromRemote('machine-2', two, false);
     expect(t.views).toContainEqual({ type: 'notice', message: texts.background.tabsNotOpened(2) });
   });
+
+  it('elsewhere, as tabs: those refused after the first are named', async () => {
+    const t = await testBackground({ lists });
+    vi.spyOn(browser.windows, 'getLastFocused').mockResolvedValue({
+      id: 5,
+      type: 'normal',
+      incognito: false,
+    } as never);
+    vi.spyOn(browser.windows, 'getAll').mockResolvedValue([] as never);
+    vi.spyOn(browser.windows, 'update').mockResolvedValue({} as never);
+    const createTab = vi.spyOn(browser.tabs, 'create');
+    const tabs = ['A', 'B', 'C'].map((title) => ({
+      url: `https://${title.toLowerCase()}.example/`,
+      title,
+    }));
+    // One of three refused: named by its title.
+    createTab.mockResolvedValueOnce({ windowId: 5 } as never);
+    createTab.mockRejectedValueOnce(new Error('no'));
+    createTab.mockResolvedValueOnce({ windowId: 5 } as never);
+    await t.actions.openFromRemote('machine-2', tabs, false);
+    expect(t.views).toContainEqual({ type: 'notice', message: texts.background.tabNotOpened('B') });
+    // Two of three refused: counted.
+    createTab.mockResolvedValueOnce({ windowId: 5 } as never);
+    createTab.mockRejectedValueOnce(new Error('no'));
+    createTab.mockRejectedValueOnce(new Error('no'));
+    await t.actions.openFromRemote('machine-2', tabs, false);
+    expect(t.views).toContainEqual({ type: 'notice', message: texts.background.tabsNotOpened(2) });
+    // All opened: no notice.
+    const before = t.views.length;
+    createTab.mockResolvedValue({ windowId: 5 } as never);
+    await t.actions.openFromRemote('machine-2', tabs, false);
+    expect(t.views.slice(before).filter((m) => m.type === 'notice')).toEqual([]);
+  });
 });
 
 describe('copying from elsewhere', () => {

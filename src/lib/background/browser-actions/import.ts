@@ -51,7 +51,7 @@ export function createImportActions(
   /**
    * Opens tabs of another computer or of a list read only here: as a new window, or each
    * as a tab in the last used normal window that is not private (else a new normal window),
-   * saying so when none could open. Those of a private list open only in a new private
+   * saying so for those that could not open. Those of a private list open only in a new private
    * window, and only web pages: in a normal window, the tabs would become entries of a
    * normal list. Addresses Tab-Bat does not open by itself open as the placeholder page.
    */
@@ -84,12 +84,13 @@ export function createImportActions(
     }
     // Never into a private window, where they would become private entries; with no normal
     // window to take them (Firefox opens no tab then), a new one.
-    const opened = await openInNormalWindow(tabs.map((tab) => safe(tab.url)));
-    if (opened > 0) return;
+    const missed = await openInNormalWindow(tabs.map((tab) => safe(tab.url)));
+    if (missed.length === 0) return;
+    const [first] = missed.map((index) => tabs[index]!);
     notify(
-      tabs.length === 1
-        ? t.background.tabNotOpened(tabs[0]!.title || tabs[0]!.url)
-        : t.background.tabsNotOpened(tabs.length),
+      missed.length === 1
+        ? t.background.tabNotOpened(first!.title || first!.url)
+        : t.background.tabsNotOpened(missed.length),
     );
   }
 

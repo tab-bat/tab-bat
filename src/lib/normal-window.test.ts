@@ -100,7 +100,7 @@ describe('opening tabs in a normal window', () => {
 
   it('nothing to open: nothing is asked', async () => {
     const getAll = vi.spyOn(browser.windows, 'getAll');
-    expect(await openInNormalWindow([])).toBe(0);
+    expect(await openInNormalWindow([])).toEqual([]);
     expect(getAll).not.toHaveBeenCalled();
   });
 
@@ -109,7 +109,7 @@ describe('opening tabs in a normal window', () => {
     const create = vi
       .spyOn(browser.tabs, 'create')
       .mockImplementation(async ({ windowId }) => ({ windowId }) as never);
-    expect(await openInNormalWindow(['https://a.example/', 'https://b.example/'])).toBe(2);
+    expect(await openInNormalWindow(['https://a.example/', 'https://b.example/'])).toEqual([]);
     expect(create.mock.calls.map(([props]) => props)).toEqual([
       { windowId: 5, url: 'https://a.example/' },
       { windowId: 5, url: 'https://b.example/' },
@@ -122,7 +122,7 @@ describe('opening tabs in a normal window', () => {
     const create = vi
       .spyOn(browser.tabs, 'create')
       .mockImplementation(async ({ windowId }) => ({ windowId: windowId ?? 2 }) as never);
-    expect(await openInNormalWindow(['https://a.example/', 'https://b.example/'])).toBe(2);
+    expect(await openInNormalWindow(['https://a.example/', 'https://b.example/'])).toEqual([]);
     expect(create.mock.calls.map(([props]) => props.windowId)).toEqual([undefined, 2]);
     expect(update).toHaveBeenCalledWith(2, { focused: true });
   });
@@ -131,7 +131,7 @@ describe('opening tabs in a normal window', () => {
     seen(popup(4), [normal(3, true)]);
     const create = vi.spyOn(browser.tabs, 'create');
     const createWindow = vi.spyOn(browser.windows, 'create').mockResolvedValue({ id: 6 } as never);
-    expect(await openInNormalWindow(['https://a.example/', 'https://b.example/'])).toBe(2);
+    expect(await openInNormalWindow(['https://a.example/', 'https://b.example/'])).toEqual([]);
     expect(create).not.toHaveBeenCalled();
     expect(createWindow).toHaveBeenCalledWith({
       url: ['https://a.example/', 'https://b.example/'],
@@ -145,7 +145,7 @@ describe('opening tabs in a normal window', () => {
     seen(popup(4), [normal(1)]);
     const create = vi.spyOn(browser.tabs, 'create').mockRejectedValue(new Error('refused'));
     const createWindow = vi.spyOn(browser.windows, 'create').mockResolvedValue({ id: 6 } as never);
-    expect(await openInNormalWindow(['https://a.example/', 'https://b.example/'])).toBe(2);
+    expect(await openInNormalWindow(['https://a.example/', 'https://b.example/'])).toEqual([]);
     expect(create).toHaveBeenCalledTimes(1);
     expect(createWindow).toHaveBeenCalledWith(
       expect.objectContaining({ url: ['https://a.example/', 'https://b.example/'] }),
@@ -154,13 +154,13 @@ describe('opening tabs in a normal window', () => {
     create.mockReset();
     create.mockResolvedValueOnce({ windowId: 1 } as never).mockRejectedValue(new Error('no'));
     createWindow.mockClear();
-    expect(await openInNormalWindow(['https://a.example/', 'https://b.example/'])).toBe(1);
+    expect(await openInNormalWindow(['https://a.example/', 'https://b.example/'])).toEqual([1]);
     expect(createWindow).not.toHaveBeenCalled();
   });
 
-  it('nothing could open: none counted, and it does not reject', async () => {
+  it('nothing could open: all of them named, and it does not reject', async () => {
     seen(undefined, []);
     vi.spyOn(browser.windows, 'create').mockRejectedValue(new Error('refused'));
-    expect(await openInNormalWindow(['https://a.example/'])).toBe(0);
+    expect(await openInNormalWindow(['https://a.example/'])).toEqual([0]);
   });
 });

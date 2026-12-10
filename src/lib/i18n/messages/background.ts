@@ -117,7 +117,9 @@ export default defineMessages({
         : 'Stopped before a step that would take entries out of a private list. Redo it on its own to be asked first.',
     tabNotOpened: (title: string) => `“${title}” could not be opened. Try again in a moment.`,
     tabsNotOpened: (count: number) =>
-      `The ${count} tabs could not be opened. Try again in a moment.`,
+      count === 1
+        ? 'The tab could not be opened. Try again in a moment.'
+        : `The ${count} tabs could not be opened. Try again in a moment.`,
     windowNotOpened: 'The window could not be opened. Try again in a moment.',
     windowNotRemembered:
       'The window was not opened because the browser has no room left to remember private windows until it is closed. It stays saved. Try again in a moment, or close private windows to make room.',
@@ -368,7 +370,9 @@ export default defineMessages({
     tabNotOpened: (title: string) =>
       `„${title}“ konnte nicht geöffnet werden. Versuch es gleich noch einmal.`,
     tabsNotOpened: (count: number) =>
-      `Die ${count} Tabs konnten nicht geöffnet werden. Versuch es gleich noch einmal.`,
+      count === 1
+        ? 'Der Tab konnte nicht geöffnet werden. Versuch es gleich noch einmal.'
+        : `Die ${count} Tabs konnten nicht geöffnet werden. Versuch es gleich noch einmal.`,
     windowNotOpened: 'Das Fenster konnte nicht geöffnet werden. Versuch es gleich noch einmal.',
     windowNotRemembered:
       'Das Fenster wurde nicht geöffnet, weil der Browser keinen Platz mehr hat, um sich private Fenster zu merken, bis er geschlossen wird. Es bleibt gespeichert. Versuch es gleich noch einmal oder schließ private Fenster, damit Platz wird.',
