@@ -211,6 +211,18 @@
    * value changed, not in all of thousands of rows.
    */
   const expanded = $derived(node !== undefined && client.expandedNow(node));
+  /** Whether folding shows now: not where a search or the state filter holds the row open. */
+  const folds = $derived(node !== undefined && client.foldsNow(node));
+  /**
+   * Whether the row shows open, for the twisty and screen readers. A section's heading: a
+   * filter that only shows what it leaves hides no window behind it, folded or not; a search
+   * in the whole list hides its windows without a match while it is folded.
+   */
+  const shownOpen = $derived(
+    node?.type === 'separator' && client.filter !== undefined
+      ? !client.inContext || !node.collapsed
+      : expanded,
+  );
   const searchHit = $derived(client.inContext && client.filter?.hits.has(id) === true);
   const currentSearchHit = $derived(marks.currentHit);
 
@@ -349,7 +361,9 @@
   }
 
   function toggleCollapsed() {
-    if (node) client.send({ type: 'set-collapsed', nodeId: id, collapsed: !node.collapsed });
+    // Where folding would show nothing, the twisty changes nothing either, as ← and → do.
+    if (node && folds)
+      client.send({ type: 'set-collapsed', nodeId: id, collapsed: !node.collapsed });
   }
 
   // The view's drop target is read only by the row it is at.
@@ -629,13 +643,15 @@
           tabindex="-1"
           type="button"
           class="toggle"
-          class:collapsed={node.collapsed}
+          class:collapsed={!shownOpen}
           aria-label={node.type === 'window'
-            ? t.treeItem.toggleWindow(!!node.collapsed, node.name || autoLabel)
-            : node.collapsed
-              ? t.treeItem.expand
-              : t.treeItem.collapse}
-          aria-expanded={!node.collapsed}
+            ? t.treeItem.toggleWindow(!shownOpen, node.name || autoLabel)
+            : shownOpen
+              ? t.treeItem.collapse
+              : t.treeItem.expand}
+          aria-expanded={shownOpen}
+          aria-disabled={folds ? undefined : 'true'}
+          title={folds ? undefined : t.treeItem.heldOpen}
           onclick={toggleCollapsed}
         >
           <Icon name="chevron" />
@@ -704,7 +720,7 @@
           tabindex={marks.tabStop ? 0 : -1}
           aria-level={level}
           aria-selected={selected}
-          aria-expanded={collapsible ? !node.collapsed : undefined}
+          aria-expanded={collapsible ? shownOpen : undefined}
           aria-setsize={flat.row.setsize}
           aria-posinset={flat.row.posinset}
           onclick={onMainClick}
@@ -1330,6 +1346,11 @@
 
   .toggle.collapsed :global(svg) {
     transform: none;
+  }
+
+  /* Held open by a search or the state filter: shown as it is, not clickable. */
+  .toggle[aria-disabled='true'] {
+    cursor: default;
   }
 
   .locked {
