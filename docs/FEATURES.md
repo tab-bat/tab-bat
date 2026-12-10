@@ -389,6 +389,7 @@ Settings → Lists → "More …": Rename, Move up, archive size, Private …, H
 
 - If the browser allows Tab-Bat in private windows ("Run in Private Windows" / "Allow in Incognito"), open private windows show under their own head "Private windows", with everything a list can do (nesting, notes, names, groups, dragging, undo), but kept in memory only and never saved.
 - Right-click the head: "New private window", "Keep all" (take them all into a list as saved windows), "Close all". Ctrl+drag copies one into a list. Browser shortcuts "Close private windows" and "Keep private windows in a list" can be set.
+- A single link or page from a private window can also go into a list (a normal one, or a private one, where it is sealed with that list's key) with "Tab-Bat: Add link to ›" or "Tab-Bat: Add this page to ›", only after a yes to the question in the small Tab-Bat window. Only its address and title go along, as a tab in the chosen window or group; nothing else of the private window ([Add link to and Add this page to](#add-link-to-and-add-this-page-to-the-browsers-right-click-menu)).
 - Settings → Private windows → "Offer to keep a private window when it closes" (off by default): a notice offers to keep its addresses as a saved window. Otherwise closed private windows are simply gone.
 - A saved window opened privately: when that private window closes, a notice offers to update the saved entry from it.
 - Neither is offered for a window of a private list that opens privately: it stays saved in that list when it closes.

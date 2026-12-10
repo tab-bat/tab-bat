@@ -228,7 +228,7 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'They show in the tree while they are open, with everything a list can do. They are kept in memory only and never saved, unless you keep one in a list',
           '“Keep as saved window” takes a private window into a list, if you want to keep one',
-          'Nothing from private windows reaches the database, backups, storage locations, the diagnostic log or the icon cache, unless you keep one in a list or a private list opens its windows privately',
+          'Nothing from private windows reaches the database, backups, storage locations, the diagnostic log or the icon cache, unless you keep one in a list, a private list opens its windows privately, or you add a single link or page from one with “Tab-Bat: Add link to ›” or “Tab-Bat: Add this page to ›” and say yes when Tab-Bat asks. Then only its address and title go into the list you chose, sealed with that list’s key if it is private',
           'Neither private windows nor private lists reach the search in the text of pages or the address bar suggestions',
           'A private list has a key of its own. Only devices with that key see it; others do not even see its name',
           'Another device joins a private list with an invitation, confirmed on both devices with the same comparison code',
@@ -599,7 +599,7 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'Sie stehen im Baum, solange sie offen sind, mit allem, was eine Liste kann. Sie bleiben aber nur im Arbeitsspeicher und werden nie gespeichert, außer du übernimmst eines in eine Liste',
           '„Als gespeichertes Fenster übernehmen“ nimmt ein privates Fenster in eine Liste auf, wenn du eines behalten willst',
-          'Nichts aus privaten Fenstern kommt in die Datenbank, in Backups, Speicherorte, das Diagnose-Protokoll oder den Symbol-Cache, außer du übernimmst eines in eine Liste oder eine private Liste öffnet ihre Fenster privat',
+          'Nichts aus privaten Fenstern kommt in die Datenbank, in Backups, Speicherorte, das Diagnose-Protokoll oder den Symbol-Cache, außer du übernimmst eines in eine Liste, eine private Liste öffnet ihre Fenster privat, oder du fügst mit „Tab-Bat: Link hinzufügen zu ›“ oder „Tab-Bat: Diese Seite hinzufügen zu ›“ einen einzelnen Link oder eine Seite daraus hinzu und sagst auf die Nachfrage von Tab-Bat Ja. Dann kommen nur Adresse und Titel in die gewählte Liste, mit deren Schlüssel versiegelt, wenn sie privat ist',
           'Weder private Fenster noch private Listen kommen in die Suche im Text der Seiten oder in die Vorschläge der Adressleiste',
           'Eine private Liste hat einen eigenen Schlüssel. Nur Geräte mit diesem Schlüssel sehen sie, andere nicht einmal ihren Namen',
           'Ein anderes Gerät tritt einer privaten Liste mit einer Einladung bei, bestätigt auf beiden Geräten mit demselben Vergleichscode',

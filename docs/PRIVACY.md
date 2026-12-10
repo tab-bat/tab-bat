@@ -20,6 +20,8 @@ On your device, in the browser profile, readable only by Tab-Bat (and by anythin
 
 **Private windows** appear in the tree while they are open and are kept in memory only. They never reach the database, backups, storage locations, the diagnostic log, the page search, the address bar suggestions, the browser's right-click menu or caches, unless you explicitly keep a window in a list, or set a private list to open in private windows. In the second case that private list stores its windows, sealed with its own key.
 
+Another exception is a link or page you add on purpose. "Tab-Bat: Add link to" or "Tab-Bat: Add this page to", used on a page in a private window, first asks in a small Tab-Bat window. Only after your yes do the address and title of that one link or page go into the list you chose (a normal one, or a private one, where it is sealed with that list's key). It becomes a tab in the window or tab group you picked, opened or saved there as any added link is. From then on it is a tab of that list like any other, and syncs with it. Nothing else of the private window goes along. The same question comes before a link or page from a tab of a private list goes into another list.
+
 ## What leaves the browser
 
 Only what you set up:
