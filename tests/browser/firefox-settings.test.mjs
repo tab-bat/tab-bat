@@ -220,3 +220,81 @@ test('Firefox: settings', { timeout: 180000, skip }, async (t) => {
 
   assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
 });
+
+// "Lists in the settings …" with the settings closed and the Tab-Bat window as the only window
+// left (every browser window saved and closed): Firefox opens no tab without a normal window
+// ("An unexpected error occurred"), so the settings open in a window of their own.
+test(
+  'Firefox: the settings open at Lists from the Tab-Bat window alone',
+  { timeout: 120000, skip },
+  async () => {
+    const f = await firefox();
+    try {
+      await f.ask({
+        type: 'lists-edit',
+        edit: { kind: 'create', id: 'work', name: 'Work', archiveSize: 50 },
+      });
+      // The settings page that drives the session is closed, so the settings are not open.
+      const page = await f.control();
+      const tree = `${f.base}/tree.html?alone=1`;
+      await page.evaluate((url) => chrome.windows.create({ type: 'popup', url }), tree);
+      await page.close();
+      f.page = undefined;
+      // The Tab-Bat window as Firefox's browsing context; puppeteer does not see its page.
+      const context = await waitFor(async () => {
+        const { result } = await f.browser.connection.send('browsingContext.getTree', {});
+        return result.contexts.find((c) => c.url === tree)?.context;
+      });
+      assert.ok(context, 'the Tab-Bat window');
+      const inTree = (fn, ...args) => f.inChrome(context, fn, ...args);
+      await inTree(async () => {
+        window.__rejected = [];
+        addEventListener('unhandledrejection', (e) =>
+          window.__rejected.push(String(e.reason?.message ?? e.reason)),
+        );
+        for (const w of await browser.windows.getAll({ windowTypes: ['normal'] })) {
+          await browser.windows.remove(w.id);
+        }
+      });
+      const opened = await waitFor(() =>
+        inTree(() => {
+          const head = document.querySelector('[data-list-head="work"]');
+          if (!head) return false;
+          const { left, top } = head.getBoundingClientRect();
+          head.dispatchEvent(
+            new MouseEvent('contextmenu', {
+              bubbles: true,
+              cancelable: true,
+              clientX: left + 5,
+              clientY: top + 5,
+            }),
+          );
+          return true;
+        }),
+      );
+      assert.ok(opened, 'the head of the list "Work"');
+      const clicked = await waitFor(() =>
+        inTree(() => {
+          const item = [...document.querySelectorAll('.context-menu [role="menuitem"]')].find(
+            (b) => b.querySelector('.label')?.textContent.trim() === 'Lists in the settings …',
+          );
+          item?.click();
+          return Boolean(item);
+        }),
+      );
+      assert.ok(clicked, '"Lists in the settings …" in the menu');
+      const shown = await waitFor(
+        () =>
+          inTree(async (url) => {
+            const tabs = await browser.tabs.query({ url: `${url}*` });
+            return tabs.find((t) => t.url.endsWith('#lists')) ? tabs.length : undefined;
+          }, `${f.base}/options.html`),
+        { timeout: 10000 },
+      );
+      assert.equal(shown, 1, 'the settings, open at Lists');
+      assert.deepEqual(await inTree(() => window.__rejected), [], 'no unhandled error');
+    } finally {
+      await f.close();
+    }
+  },
+);

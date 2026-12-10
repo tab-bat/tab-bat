@@ -239,9 +239,13 @@ describe('settings from another device that wait', () => {
       .spyOn(browser.tabs, 'create')
       .mockImplementation((() => Promise.resolve({})) as never);
     vi.spyOn(browser.tabs, 'query').mockImplementation((() => Promise.resolve([])) as never);
+    vi.spyOn(browser.windows, 'getLastFocused').mockImplementation((() =>
+      Promise.resolve({ id: 1, type: 'normal', incognito: false })) as never);
+    vi.spyOn(browser.windows, 'update').mockImplementation((() => Promise.resolve({})) as never);
     client.noticeAction?.run();
     await vi.waitFor(() =>
       expect(create).toHaveBeenCalledWith({
+        windowId: 1,
         url: expect.stringMatching(/options\.html#transfer-waiting$/) as unknown,
       }),
     );
