@@ -221,78 +221,117 @@ test('Firefox: settings', { timeout: 180000, skip }, async (t) => {
   assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
 });
 
-// "Lists in the settings …" with the settings closed and the Tab-Bat window as the only window
-// left (every browser window saved and closed): Firefox opens no tab without a normal window
-// ("An unexpected error occurred"), so the settings open in a window of their own.
+/**
+ * "Lists in the settings …" in the menu of a list's head, clicked in the Tab-Bat window (a
+ * popup, as the background opens it) with the settings closed. `prepare` runs in that window
+ * first; the result has what it returned, and the window of the settings tab.
+ */
+async function listsFromTreeWindow(f, prepare) {
+  await f.ask({
+    type: 'lists-edit',
+    edit: { kind: 'create', id: 'work', name: 'Work', archiveSize: 50 },
+  });
+  // The settings page that drives the session is closed, so the settings are not open.
+  const page = await f.control();
+  const tree = `${f.base}/tree.html?alone=1`;
+  await page.evaluate((url) => chrome.windows.create({ type: 'popup', url }), tree);
+  await page.close();
+  f.page = undefined;
+  // The Tab-Bat window as Firefox's browsing context; puppeteer does not see its page.
+  const context = await waitFor(async () => {
+    const { result } = await f.browser.connection.send('browsingContext.getTree', {});
+    return result.contexts.find((c) => c.url === tree)?.context;
+  });
+  assert.ok(context, 'the Tab-Bat window');
+  const inTree = (fn, ...args) => f.inChrome(context, fn, ...args);
+  await inTree(() => {
+    window.__rejected = [];
+    addEventListener('unhandledrejection', (e) =>
+      window.__rejected.push(String(e.reason?.message ?? e.reason)),
+    );
+  });
+  const prepared = await inTree(prepare);
+  const opened = await waitFor(() =>
+    inTree(() => {
+      const head = document.querySelector('[data-list-head="work"]');
+      if (!head) return false;
+      const { left, top } = head.getBoundingClientRect();
+      head.dispatchEvent(
+        new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          clientX: left + 5,
+          clientY: top + 5,
+        }),
+      );
+      return true;
+    }),
+  );
+  assert.ok(opened, 'the head of the list "Work"');
+  const clicked = await waitFor(() =>
+    inTree(() => {
+      const item = [...document.querySelectorAll('.context-menu [role="menuitem"]')].find(
+        (b) => b.querySelector('.label')?.textContent.trim() === 'Lists in the settings …',
+      );
+      item?.click();
+      return Boolean(item);
+    }),
+  );
+  assert.ok(clicked, '"Lists in the settings …" in the menu');
+  const shown = await waitFor(
+    () =>
+      inTree(async (url) => {
+        const tabs = await browser.tabs.query({ url: `${url}*` });
+        return tabs.find((t) => t.url.endsWith('#lists')) ? tabs : undefined;
+      }, `${f.base}/options.html`),
+    { timeout: 10000 },
+  );
+  assert.equal(shown?.length, 1, 'the settings, open at Lists');
+  assert.deepEqual(await inTree(() => window.__rejected), [], 'no unhandled error');
+  return { prepared, windowId: shown[0].windowId };
+}
+
+// With the Tab-Bat window as the only window left (every browser window saved and closed),
+// Firefox opens no tab without a normal window ("An unexpected error occurred"), so the
+// settings open in a window of their own.
 test(
   'Firefox: the settings open at Lists from the Tab-Bat window alone',
   { timeout: 120000, skip },
   async () => {
     const f = await firefox();
     try {
-      await f.ask({
-        type: 'lists-edit',
-        edit: { kind: 'create', id: 'work', name: 'Work', archiveSize: 50 },
-      });
-      // The settings page that drives the session is closed, so the settings are not open.
-      const page = await f.control();
-      const tree = `${f.base}/tree.html?alone=1`;
-      await page.evaluate((url) => chrome.windows.create({ type: 'popup', url }), tree);
-      await page.close();
-      f.page = undefined;
-      // The Tab-Bat window as Firefox's browsing context; puppeteer does not see its page.
-      const context = await waitFor(async () => {
-        const { result } = await f.browser.connection.send('browsingContext.getTree', {});
-        return result.contexts.find((c) => c.url === tree)?.context;
-      });
-      assert.ok(context, 'the Tab-Bat window');
-      const inTree = (fn, ...args) => f.inChrome(context, fn, ...args);
-      await inTree(async () => {
-        window.__rejected = [];
-        addEventListener('unhandledrejection', (e) =>
-          window.__rejected.push(String(e.reason?.message ?? e.reason)),
-        );
+      await listsFromTreeWindow(f, async () => {
         for (const w of await browser.windows.getAll({ windowTypes: ['normal'] })) {
           await browser.windows.remove(w.id);
         }
       });
-      const opened = await waitFor(() =>
-        inTree(() => {
-          const head = document.querySelector('[data-list-head="work"]');
-          if (!head) return false;
-          const { left, top } = head.getBoundingClientRect();
-          head.dispatchEvent(
-            new MouseEvent('contextmenu', {
-              bubbles: true,
-              cancelable: true,
-              clientX: left + 5,
-              clientY: top + 5,
-            }),
-          );
-          return true;
-        }),
-      );
-      assert.ok(opened, 'the head of the list "Work"');
-      const clicked = await waitFor(() =>
-        inTree(() => {
-          const item = [...document.querySelectorAll('.context-menu [role="menuitem"]')].find(
-            (b) => b.querySelector('.label')?.textContent.trim() === 'Lists in the settings …',
-          );
-          item?.click();
-          return Boolean(item);
-        }),
-      );
-      assert.ok(clicked, '"Lists in the settings …" in the menu');
-      const shown = await waitFor(
-        () =>
-          inTree(async (url) => {
-            const tabs = await browser.tabs.query({ url: `${url}*` });
-            return tabs.find((t) => t.url.endsWith('#lists')) ? tabs.length : undefined;
-          }, `${f.base}/options.html`),
-        { timeout: 10000 },
-      );
-      assert.equal(shown, 1, 'the settings, open at Lists');
-      assert.deepEqual(await inTree(() => window.__rejected), [], 'no unhandled error');
+    } finally {
+      await f.close();
+    }
+  },
+);
+
+// Beside two normal windows, the one used last gets the settings: Firefox's getLastFocused
+// gives the Tab-Bat window and getAll lists the oldest window first.
+test(
+  'Firefox: the settings open at Lists in the normal window used last',
+  { timeout: 120000, skip },
+  async () => {
+    const f = await firefox();
+    try {
+      const { prepared, windowId } = await listsFromTreeWindow(f, async () => {
+        const me = await browser.windows.getCurrent();
+        const [first] = await browser.windows.getAll({ windowTypes: ['normal'] });
+        await browser.windows.update(first.id, { focused: true });
+        await new Promise((r) => setTimeout(r, 300));
+        const later = await browser.windows.create({ url: 'about:blank' });
+        await browser.windows.update(later.id, { focused: true });
+        await new Promise((r) => setTimeout(r, 300));
+        await browser.windows.update(me.id, { focused: true });
+        return { first: first.id, later: later.id };
+      });
+      assert.notEqual(prepared.first, prepared.later);
+      assert.equal(windowId, prepared.later, 'the window used last, not the oldest');
     } finally {
       await f.close();
     }
