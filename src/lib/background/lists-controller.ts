@@ -1259,9 +1259,10 @@ export class ListsController {
     // Only for a list read here: the next round empties every storage location of it and
     // sends it anew from what this device read of it. Not loaded here (or loaded and not read
     // by a round yet), that is nothing, and the list would be lost. Without a record, only a
-    // list active here while no sync runs (so it never went out) counts as complete.
+    // list active here that no storage location describes (made here, never sent) counts as
+    // complete; while the sync does not run, nothing of it went out since.
     const status = this.statusOf(listId);
-    const newHere = status === 'active' && this.deps.joins?.() === undefined;
+    const newHere = status === 'active' && !(this.deps.joins?.()?.described(listId) ?? false);
     if (status === 'unloaded' || !rekeyCanGo(await this.records.load(listId), newHere)) {
       throw new Error(t.background.listKeyNotLoaded);
     }

@@ -223,6 +223,12 @@ export interface ListSync {
   /** A list's record as it is now (in memory, else stored). */
   load(id: ListId): Promise<ListRecord | undefined>;
   /**
+   * Whether a storage location may describe the list, as the last round found them: one
+   * described there, or not read there. Before the first round, none is known to (the round
+   * itself still waits with a key change of a list a storage location describes).
+   */
+  described(id: ListId): boolean;
+  /**
    * Forgets what is known of storage locations this device forgot (#172): in every list's
    * record, and the device notes, waiting packs and problems found there. Run between rounds.
    */
@@ -281,6 +287,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   let placeErrors = new Map<string, string>();
   /** Lists that failed in the last round, with why. */
   let listErrors = new Map<ListId, string>();
+  /** The lists a storage location may describe, as the last round found them (`described`). */
+  let lastDescribed: Set<ListId> | undefined;
   const placeError = (place: string, error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
     if (!placeErrors.has(place)) {
@@ -824,6 +832,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // Which lists there are.
     const { metas, invisible, unsure, seenIn, proven, unread, held } = await readMetas(places, key);
     const synced = new Set(await records.ids());
+    lastDescribed = new Set([
+      ...seenIn.keys(),
+      ...deps.lists().flatMap((l) => (unread(l.id).size > 0 ? [l.id] : [])),
+    ]);
     // Deleted here while locked, open here now: that deletion never goes out. Its record goes,
     // and the list arrives again like one from another device.
     const here = new Set(deps.lists().map((l) => l.id));
@@ -1680,6 +1692,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     removeDevice,
     forget,
     load: (id) => records.load(id),
+    described: (id) => lastDescribed?.has(id) ?? false,
     ids: () => [...new Set([...deps.lists().map((list) => list.id), ...joinIds])],
     join: async (code) => {
       const listId = listOfInvite(code);

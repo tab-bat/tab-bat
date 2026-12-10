@@ -1583,10 +1583,17 @@ describe('lists controller: the marks of key changes to send', () => {
     await lockedListsSetting.setValue([]);
   });
 
-  it('active without a record while the sync runs: no key change (it may have arrived)', async () => {
-    const t = await setup(lists, { joins: () => ({}) as ListSync });
+  it('active without a record, described in a storage location: no key change (it arrived)', async () => {
+    const described = new Set<ListId>([OTHER]);
+    const t = await setup(lists, {
+      joins: () => ({ described: (id: ListId) => described.has(id) }) as unknown as ListSync,
+    });
     await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
     expect(t.values.rekeyed).toEqual([]);
+    // Made here and not out yet (no storage location describes it): it can.
+    described.delete(OTHER);
+    await t.ctl.makePrivate(OTHER, true);
+    expect(t.values.rekeyed).toEqual([OTHER]);
   });
 
   it('a key change that waits can be cancelled: the list becomes what the storage locations hold', async () => {
