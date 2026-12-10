@@ -5,6 +5,7 @@
  */
 import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
+import { listTree, mergeList } from '../lists/list-tree';
 import { topLevelIn, type ListInfo } from '../tree/lists';
 import {
   MAIN_LIST,
@@ -215,5 +216,85 @@ describe('sorting the windows of a list once', () => {
     expect(top).toHaveLength(450 + 5);
     expect(some).toBeGreaterThan(0);
     expect(all).toBe(some);
+  });
+});
+
+/**
+ * Undo of a sort (or of a moved window) on the top level as it is now: only the step's own
+ * moves go back. A window that came since keeps its place, and an order changed since in
+ * another list (a sync round) stays, also in what the next round sends.
+ */
+describe('undo of sorting, with changes since', () => {
+  const UNSORTED = ['w2', 'n', 'w1', 'w0', 's', 'sz', 'sa', 'old'];
+
+  /** A window opened in the browser, as its events bring it into the tree. */
+  async function openWindow(t: TestBackground, windowId: number): Promise<NodeId> {
+    t.browserModel.open(windowId, false);
+    t.events.windowCreated({ id: windowId, incognito: false });
+    t.events.tabCreated(t.browserModel.addTab(windowId, windowId * 10, 'https://new.example/'));
+    await t.settle();
+    const node = t.state.sync.tree
+      .childrenOf(ROOT_ID)
+      .find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+    return node!.id;
+  }
+
+  it('a window opened since stays where it came, not in the last section', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await fill(t, 3);
+    await sortMain(t);
+    const added = await openWindow(t, 4);
+    const sorted = topLevelIn(t.state.sync.tree.map, MAIN_LIST);
+    // New windows go before the first section.
+    expect(sorted.indexOf(added)).toBeLessThan(sorted.indexOf('s'));
+    await t.fromView({ type: 'undo' });
+    const back = topLevelIn(t.state.sync.tree.map, MAIN_LIST);
+    expect(back.filter((id) => id !== added)).toEqual(UNSORTED);
+    expect(back.indexOf(added)).toBeLessThan(back.indexOf('s'));
+  });
+
+  it("another list's order changed by a sync round since stays, also in the next round", async () => {
+    const t = await testBackground({ lists: LISTS });
+    await fill(t, 3);
+    await sortMain(t);
+    // A round brings the other list's order from another device: no step of its own.
+    t.commit.enqueue(() => {
+      const tree = t.state.sync.tree;
+      const sub = listTree(tree, WORK);
+      sub.reorderChildren(ROOT_ID, ['work-a', 'work-b']);
+      mergeList(tree, WORK, sub);
+    });
+    await t.settle();
+    expect(topLevelIn(t.state.sync.tree.map, WORK)).toEqual(['work-a', 'work-b']);
+    await t.fromView({ type: 'undo' });
+    expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST)).toEqual(UNSORTED);
+    expect(topLevelIn(t.state.sync.tree.map, WORK)).toEqual(['work-a', 'work-b']);
+    // What the next round sends of the other list: the order from the other device.
+    expect(listTree(t.state.sync.tree, WORK).root.children).toEqual(['work-a', 'work-b']);
+    // Sorted again by redo, still without touching the other list.
+    await t.fromView({ type: 'redo' });
+    expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST)).toEqual([
+      'w0',
+      'w1',
+      'w2',
+      'n',
+      's',
+      'sa',
+      'sz',
+      'old',
+    ]);
+    expect(topLevelIn(t.state.sync.tree.map, WORK)).toEqual(['work-a', 'work-b']);
+  });
+
+  it('undo of a window moved on the top level: a window opened since keeps its place', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await fill(t, 3);
+    await t.fromView({ type: 'move', nodeId: 'w0', targetId: 'w2', position: 'before' });
+    expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST).slice(0, 2)).toEqual(['w0', 'w2']);
+    const added = await openWindow(t, 4);
+    await t.fromView({ type: 'undo' });
+    const back = topLevelIn(t.state.sync.tree.map, MAIN_LIST);
+    expect(back.filter((id) => id !== added)).toEqual(UNSORTED);
+    expect(back.indexOf(added)).toBeLessThan(back.indexOf('s'));
   });
 });

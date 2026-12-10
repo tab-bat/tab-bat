@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  childrenUndone,
   fieldsUndone,
   showsEntry,
   isAddressTitle,
@@ -1774,6 +1775,82 @@ describe('TreeSync', () => {
       expect(fieldsUndone(null, after, now)).toBeNull();
       expect(fieldsUndone(before, null, now)).toBe(before);
       expect(fieldsUndone(before, after, undefined)).toBe(before);
+    });
+
+    describe('of a changed list of children, only the moves of the step', () => {
+      it('a window that came since keeps its place, out of the section', () => {
+        // Sorted by name in the section S; a new window opens before the section; undo.
+        expect(
+          childrenUndone(['a', '#S', 'z', 'm'], ['a', '#S', 'm', 'z'], ['a', 'w', '#S', 'm', 'z']),
+        ).toEqual(['a', 'w', '#S', 'z', 'm']);
+      });
+
+      it('the order of another list, changed since on another device, stays', () => {
+        expect(
+          childrenUndone(['z', 'a', 'b1', 'b2'], ['a', 'z', 'b1', 'b2'], ['a', 'z', 'b2', 'b1']),
+        ).toEqual(['z', 'a', 'b2', 'b1']);
+      });
+
+      it('a whole list turned around comes back, whichever entry the longest run keeps', () => {
+        const before = ['1', '2', '3', '4', '5'];
+        const after = [...before].reverse();
+        expect(childrenUndone(before, after, after)).toEqual(before);
+        // One that came since in the middle stays beside the entry the run kept.
+        expect(childrenUndone(before, after, ['5', '4', 'new', '3', '2', '1'])).toEqual([
+          'new',
+          '1',
+          '2',
+          '3',
+          '4',
+          '5',
+        ]);
+      });
+
+      it('a moved window goes back after the entry it followed', () => {
+        // x moved to the end; since, y went to the start and n came.
+        expect(
+          childrenUndone(['w', 'x', 'y', 'z'], ['w', 'y', 'z', 'x'], ['y', 'w', 'z', 'n', 'x']),
+        ).toEqual(['y', 'w', 'x', 'z', 'n']);
+      });
+
+      it('what the step put in goes, what it took out comes back unless it is here again', () => {
+        // The step: b out, c in. Since: n came, b came back at the end.
+        expect(childrenUndone(['a', 'b', 'd'], ['a', 'c', 'd'], ['a', 'c', 'd', 'n'])).toEqual([
+          'a',
+          'b',
+          'd',
+          'n',
+        ]);
+        expect(childrenUndone(['a', 'b', 'd'], ['a', 'c', 'd'], ['a', 'c', 'd', 'b'])).toEqual([
+          'a',
+          'd',
+          'b',
+        ]);
+      });
+
+      it('a moved entry gone since stays gone; one whose neighbour went goes by the next', () => {
+        expect(childrenUndone(['a', 'b', 'c'], ['b', 'a', 'c'], ['b', 'c'])).toEqual(['b', 'c']);
+        // c counts as moved (the longest run kept a, b); a gone since: c goes after b.
+        expect(childrenUndone(['a', 'b', 'c'], ['a', 'c', 'b'], ['c', 'b'])).toEqual(['b', 'c']);
+      });
+
+      it('fieldsUndone uses it for children, and the other fields as before', () => {
+        const before = {
+          id: ROOT_ID,
+          type: 'root',
+          parentId: null,
+          children: ['z', 'a', 'b1', 'b2'],
+        } as const;
+        const after = { ...before, children: ['a', 'z', 'b1', 'b2'] };
+        const now = { ...before, children: ['a', 'z', 'b2', 'b1', 'n'] };
+        expect(fieldsUndone(before as never, after as never, now as never)?.children).toEqual([
+          'z',
+          'a',
+          'b2',
+          'b1',
+          'n',
+        ]);
+      });
     });
 
     /** A step on a saved window of `main`, then its list changed by something else. */
