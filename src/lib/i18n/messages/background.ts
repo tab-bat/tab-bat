@@ -86,9 +86,14 @@ export default defineMessages({
 
     // Notices
     windowsSorted: {
-      name: 'Windows sorted by name.',
-      tabs: 'Windows sorted by tab count.',
-      used: 'Windows sorted by last use.',
+      name: 'Windows sorted by name (A to Z).',
+      tabs: 'Windows sorted by tab count (most first).',
+      used: 'Windows sorted by last use (latest first).',
+    },
+    windowsSortedReversed: {
+      name: 'Windows sorted by name (Z to A).',
+      tabs: 'Windows sorted by tab count (fewest first).',
+      used: 'Windows sorted by last use (oldest first).',
     },
     windowsAlreadySorted: 'The windows are already in this order.',
     windowsLinked: (linked: number, unclear: number) => {
@@ -341,9 +346,14 @@ export default defineMessages({
     everythingDeleted: 'Alles gelöscht',
 
     windowsSorted: {
-      name: 'Fenster nach Name sortiert.',
-      tabs: 'Fenster nach Anzahl der Tabs sortiert.',
-      used: 'Fenster nach letzter Nutzung sortiert.',
+      name: 'Fenster nach Name sortiert (A bis Z).',
+      tabs: 'Fenster nach Anzahl der Tabs sortiert (meiste zuerst).',
+      used: 'Fenster nach letzter Nutzung sortiert (zuletzt genutzte zuerst).',
+    },
+    windowsSortedReversed: {
+      name: 'Fenster nach Name sortiert (Z bis A).',
+      tabs: 'Fenster nach Anzahl der Tabs sortiert (wenigste zuerst).',
+      used: 'Fenster nach letzter Nutzung sortiert (am längsten ungenutzte zuerst).',
     },
     windowsAlreadySorted: 'Die Fenster sind schon in dieser Reihenfolge.',
     windowsLinked: (linked: number, unclear: number) => {

@@ -1,7 +1,7 @@
 /**
  * "Sort windows ›" at a list's head and at a section heading: the windows of a list (or of one
- * section) put in order once, by name, by tab count or by when they were used last. Nothing
- * keeps them sorted: the order then stays as the user leaves it.
+ * section) put in order once, by name, by tab count or by when they were used last, each in
+ * either direction. Nothing keeps them sorted: the order then stays as the user leaves it.
  */
 import { tabsOf } from './labels';
 import {
@@ -68,8 +68,19 @@ function nameOf(node: WindowNode): string | undefined {
  * - `tabs`: the most tabs first (tabs in groups and nested tabs count).
  * - `used`: the window that was in front in the browser last first (`lastFocusedAt`, which
  *   this device records); windows never in front here come last.
+ *
+ * `reversed` turns the keys around (Z to A, fewest tabs first, oldest first) and nothing
+ * else: windows without a key (unnamed, never in front here) stay after the others, in their
+ * order, and equal keys keep theirs. Put first, they would push the named windows down in one
+ * direction only, and a window never in front here is not known to be the oldest.
  */
-function sortUnits(nodes: Nodes, units: Unit[], by: SortWindowsBy, locale: string): Unit[] {
+function sortUnits(
+  nodes: Nodes,
+  units: Unit[],
+  by: SortWindowsBy,
+  reversed: boolean,
+  locale: string,
+): Unit[] {
   const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'accent' });
   const keyed = units.map((unit, index) => {
     const node = unit.window;
@@ -90,7 +101,8 @@ function sortUnits(nodes: Nodes, units: Unit[], by: SortWindowsBy, locale: strin
       typeof a.key === 'string'
         ? collator.compare(a.key, b.key as string)
         : (b.key as number) - (a.key as number);
-    return compared === 0 ? a.index - b.index : compared;
+    const directed = reversed ? -compared : compared;
+    return directed === 0 ? a.index - b.index : directed;
   });
   return keyed.map(({ unit }) => unit);
 }
@@ -99,7 +111,13 @@ function sortUnits(nodes: Nodes, units: Unit[], by: SortWindowsBy, locale: strin
  * One stretch of the top level between section headings (`ids` without the heading), sorted:
  * entries before its first window stay at its start, each window takes what follows it.
  */
-function sortStretch(nodes: Nodes, ids: NodeId[], by: SortWindowsBy, locale: string): NodeId[] {
+function sortStretch(
+  nodes: Nodes,
+  ids: NodeId[],
+  by: SortWindowsBy,
+  reversed: boolean,
+  locale: string,
+): NodeId[] {
   const lead: NodeId[] = [];
   const units: Unit[] = [];
   for (const id of ids) {
@@ -108,7 +126,7 @@ function sortStretch(nodes: Nodes, ids: NodeId[], by: SortWindowsBy, locale: str
     else if (units.length > 0) units.at(-1)!.ids.push(id);
     else lead.push(id);
   }
-  return [...lead, ...sortUnits(nodes, units, by, locale).flatMap((unit) => unit.ids)];
+  return [...lead, ...sortUnits(nodes, units, by, reversed, locale).flatMap((unit) => unit.ids)];
 }
 
 /**
@@ -116,13 +134,15 @@ function sortStretch(nodes: Nodes, ids: NodeId[], by: SortWindowsBy, locale: str
  * sort). Only the entries of the list move, and only among the places they hold: section
  * headings stay where they are and each section is sorted on its own (from a heading, only
  * that section), the windows before the first section among themselves; archived windows
- * keep their places; a note on the top level goes with the window above it.
+ * keep their places; a note on the top level goes with the window above it. `reversed` sorts
+ * the other way round (see `sortUnits`).
  */
 export function sortedTopLevel(
   nodes: Nodes,
   scope: SortScope,
   by: SortWindowsBy,
   locale: string,
+  reversed = false,
 ): NodeId[] | undefined {
   const where = resolve(nodes, scope);
   if (!where) return undefined;
@@ -142,7 +162,7 @@ export function sortedTopLevel(
   const flush = () => {
     const wanted = sectionId === undefined || heading === sectionId;
     if (heading !== undefined) sorted.push(heading);
-    sorted.push(...(wanted ? sortStretch(nodes, stretch, by, locale) : stretch));
+    sorted.push(...(wanted ? sortStretch(nodes, stretch, by, reversed, locale) : stretch));
   };
   for (const id of entries) {
     if (nodes.get(id)?.type === 'separator') {

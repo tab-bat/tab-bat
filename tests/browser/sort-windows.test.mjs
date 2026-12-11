@@ -3,8 +3,8 @@
 // of real size: the developer menu's test list (450 windows, 6,300 tabs), its windows named
 // out of order and a section after the third. Sorting the list (chosen with the keys only)
 // puts both parts in order, the heading stays in place; one undo takes it all back; sorting
-// from the heading sorts only its section. A window open in the browser stays open, and
-// nothing opens or closes.
+// from the heading sorts only its section, and then Z to A in a tree 320 px wide, whose menu
+// stays inside it. A window open in the browser stays open, and nothing opens or closes.
 // It checks durations against a budget: never next to other files (scripts/test-browser.mjs).
 // test-browser: alone
 import { after, before, test } from 'node:test';
@@ -54,6 +54,10 @@ const numberOf = (node) => Number(node.name?.replace('Window ', ''));
 /** Whether the windows are in the order of the numbers in their names. */
 const byName = (windows) =>
   windows.every((w, i) => i === 0 || numberOf(windows[i - 1]) < numberOf(w));
+
+/** The same, Z to A. */
+const byNameReversed = (windows) =>
+  windows.every((w, i) => i === 0 || numberOf(windows[i - 1]) > numberOf(w));
 
 /** Picks an entry of the open context menu by its label. */
 async function pick(label) {
@@ -191,6 +195,67 @@ test(
         { timeout: 60000, every: 250 },
       ),
       'only the section sorted',
+    );
+
+    // Z to A from the heading, in a tree 320 px wide: the six orders, the menu inside it.
+    await tree.setViewport({ width: 320, height: 900 });
+    const narrowHeading = await tree.waitForSelector(`.row[data-id="${SECTION}"]`, {
+      timeout: 30000,
+    });
+    await narrowHeading.click({ button: 'right' });
+    await pick('Sort windows ›');
+    const menu = await tree.waitForFunction(
+      () => {
+        const element = document.querySelector('.context-menu');
+        if (!element || element.querySelectorAll('[role="menuitem"]').length < 7) return undefined;
+        const box = element.getBoundingClientRect();
+        return {
+          labels: [...element.querySelectorAll('[role="menuitem"] .label')].map((label) =>
+            label.textContent.trim(),
+          ),
+          left: box.left,
+          right: box.right,
+          sideways: document.documentElement.scrollWidth > window.innerWidth,
+        };
+      },
+      { timeout: 10000 },
+    );
+    const shown = await menu.jsonValue();
+    assert.deepEqual(shown.labels, [
+      'By name (A to Z)',
+      'By name (Z to A)',
+      'By tab count (most first)',
+      'By tab count (fewest first)',
+      'By last used (latest first)',
+      'By last used (oldest first)',
+      '‹ Back',
+    ]);
+    assert.ok(
+      shown.left >= 0 && shown.right <= 320,
+      `menu inside 320 px: ${JSON.stringify(shown)}`,
+    );
+    assert.equal(shown.sideways, false, 'no scrolling sideways');
+    await pick('By name (Z to A)');
+    assert.ok(
+      await waitFor(
+        async () => {
+          const top = topOf(await s.nodes(), testList);
+          return (
+            byNameReversed(top.slice(5)) && top.slice(0, 5).every((n, i) => n.id === original[i])
+          );
+        },
+        { timeout: 60000, every: 250 },
+      ),
+      'only the section sorted, Z to A',
+    );
+    assert.ok(
+      await tree
+        .waitForFunction(
+          () => document.body.innerText.includes('Windows sorted by name (Z to A).'),
+          { timeout: 10000 },
+        )
+        .then(() => true),
+      'the notice says the order',
     );
     assert.equal(
       await s.run(() => chrome.windows.getAll().then((all) => all.length)),

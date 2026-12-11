@@ -1697,6 +1697,22 @@
     "tests": ["src/lib/tree/sort-windows.test.ts"]
   },
   {
+    "id": "sort-windows-reversed",
+    "what": "the reverse orders of \"Sort windows\" (Z to A, fewest tabs, oldest first) turn the order around",
+    "file": "src/lib/tree/sort-windows.ts",
+    "pattern": "    const directed = reversed ? -compared : compared;",
+    "mutation": "    const directed = compared;",
+    "tests": ["src/lib/tree/sort-windows.test.ts"]
+  },
+  {
+    "id": "sort-windows-reversed-unnamed-last",
+    "what": "in the reverse orders of \"Sort windows\" unnamed windows and windows never in front here stay after the others",
+    "file": "src/lib/tree/sort-windows.ts",
+    "pattern": "      if (a.key !== b.key) return a.key === undefined ? 1 : -1;",
+    "mutation": "      if (a.key !== b.key) return (a.key === undefined ? 1 : -1) * (reversed ? -1 : 1);",
+    "tests": ["src/lib/tree/sort-windows.test.ts"]
+  },
+  {
     "id": "one-by-one-refused",
     "what": "a one-by-one window without pinned tabs that does not work tab by tab opens nothing",
     "file": "src/lib/tree/open-window.ts",
