@@ -72,6 +72,14 @@ const tabsOf = (windowId) =>
   );
 const nodeOfTab = async (tabId) =>
   (await s.nodes()).find((n) => n.type === 'tab' && n.chromeTabId === tabId);
+/** The labels of the undo and redo steps, as the session's memory keeps them. */
+const undoSteps = async () => {
+  const { undoSteps: steps } = await s.run(() => chrome.storage.session.get('undoSteps'));
+  return {
+    undo: (steps?.undo ?? []).map((step) => step.label),
+    redo: (steps?.redo ?? []).map((step) => step.label),
+  };
+};
 const windowNode = async (windowId) =>
   (await s.nodes()).find((n) => n.type === 'window' && n.chromeWindowId === windowId);
 
@@ -161,8 +169,11 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
       ),
       'the browser closed the emptied window',
     );
-    // Past the grace after which a closed window becomes a step "Window closed".
+    // Past the grace after which a closed window becomes a step "Window closed": the steps
+    // kept for undo are as they were right after the move (a late step would show there).
+    const afterMove = await undoSteps();
     await new Promise((resolve) => setTimeout(resolve, 3000));
+    assert.deepEqual(await undoSteps(), afterMove, 'no step "Window closed" came');
     await s.send({ type: 'undo' });
     const back = await waitFor(async () => {
       const now = (await s.nodes()).find((n) => n.id === node.id);
@@ -172,6 +183,28 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     const window = (await s.nodes()).find((n) => n.id === windowId);
     assert.notEqual(window.chromeWindowId, null, 'its window open again');
     assert.deepEqual(await tabsOf(window.chromeWindowId), [alone]);
+
+    // Redo empties it again, with no step of its own either: the next undo is the move.
+    await s.send({ type: 'redo' });
+    assert.ok(await waitFor(async () => (await tabsOf(officeId)).includes(alone)), 'redone');
+    assert.ok(
+      await waitFor(
+        async () =>
+          !(await s.run(() => chrome.windows.getAll())).some((w) => w.id === window.chromeWindowId),
+      ),
+      'the browser closed it again',
+    );
+    const afterRedo = await undoSteps();
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    assert.deepEqual(await undoSteps(), afterRedo, 'no step "Window closed" after the redo');
+    await s.send({ type: 'undo' });
+    assert.ok(
+      await waitFor(async () => {
+        const now = (await s.nodes()).find((n) => n.id === node.id);
+        return now?.parentId === windowId && now.chromeTabId === alone;
+      }),
+      'undone again: back in its window',
+    );
   });
 
   await t.test('into a closed window: it opens with the tab, or keeps it saved', async () => {

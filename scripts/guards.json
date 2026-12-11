@@ -1887,5 +1887,13 @@
     "pattern": "    if (!result.sameWindow && !merging) emptiedBy(sourceWindowId);",
     "mutation": "",
     "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-back-emptied-window-no-step",
+    "what": "a window emptied by a redo of a move between open windows closes without a step of its own, so the redo list stays",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "      if (source && openTabIdsOf(source.id).length === 0) {\n        state.movedAway.set(windowId, source.id);\n      }",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
   }
 ]

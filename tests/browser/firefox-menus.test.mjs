@@ -80,6 +80,14 @@ async function menuOnLink(page, check, selector = '#link') {
   await s.closeMenus();
   await page.bringToFront();
   await page.click(selector, { button: 'right' });
+  // A right-click can get lost while several Firefox instances run at once: no menu open at
+  // all after a while, then once more. (A menu with other entries is waited for below.)
+  const anyMenu = await waitFor(() => s.shownPageMenu(), { timeout: 3000, soft: true });
+  if (!anyMenu) {
+    await s.closeMenus();
+    await page.bringToFront();
+    await page.click(selector, { button: 'right' });
+  }
   // Firefox shows the menu first and Tab-Bat builds it again after `onShown`: waited for.
   let last;
   const shown = await waitFor(async () => {

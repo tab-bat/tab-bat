@@ -12,7 +12,7 @@ import { openBefore } from '../../tree/open-window';
 import { neverStored, privateListsLeft, type MoveIntoList } from '../../tree/private-list';
 import { windowOf } from '../../tree/rules';
 import type { DropPosition, MoveResult } from '../../tree/sync';
-import type { ListId, NodeId } from '../../tree/types';
+import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
 import { fitAfterAction } from '../attach';
 import { ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
@@ -359,8 +359,9 @@ export function createMoveActions(
    * Undo and redo of a move between open windows (`Undoable.moveBack`), with the tree already
    * taken back: the tabs that are still open go where the tree has them now, without loading
    * again (history, scroll and what was typed stay), in the tree's order; into a window that
-   * has closed meanwhile, it opens with them. Returns those that could not be moved (the
-   * browser refused): the caller closes them saved and opens them again, as before.
+   * has closed meanwhile, it opens with them. A window they empty closes without a step of its
+   * own. Returns those the browser refused to move: the caller closes them saved and opens
+   * them again, as before.
    */
   async function moveBack(nodeIds: readonly NodeId[]): Promise<NodeId[]> {
     const failed: NodeId[] = [];
@@ -373,13 +374,39 @@ export function createMoveActions(
       if (!window) continue;
       byWindow.set(window.id, [...(byWindow.get(window.id) ?? []), id]);
     }
+    const tabIdOf = (id: NodeId) => {
+      const node = state.sync.tree.get(id);
+      return node?.type === 'tab' ? node.chromeTabId : null;
+    };
+    // The windows the tabs leave, by the browser's window ids: one left without an open tab
+    // in the tree closes without a step of its own, as after the move itself (`emptiedBy`).
+    // Otherwise, after a redo, its closing would be a step "Window closed" that also clears
+    // the redo list, and the next undo would take back that instead of the move.
+    const leaving = new Map<number, NodeId[]>();
+    for (const id of [...byWindow.values()].flat()) {
+      const tabId = tabIdOf(id);
+      // ignore: a tab gone meanwhile leaves no window; its move below fails and is said.
+      const tab = tabId === null ? undefined : await browser.tabs.get(tabId).catch(() => undefined);
+      if (tab?.windowId === undefined) continue;
+      leaving.set(tab.windowId, [...(leaving.get(tab.windowId) ?? []), id]);
+    }
+    for (const windowId of leaving.keys()) {
+      const source = state.sync.tree
+        .childrenOf(ROOT_ID)
+        .find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+      if (source && openTabIdsOf(source.id).length === 0) {
+        state.movedAway.set(windowId, source.id);
+      }
+    }
+    /** A tab that stays where it is: its window is not emptied after all. */
+    const stays = (id: NodeId) => {
+      for (const [windowId, ids] of leaving) {
+        if (ids.includes(id)) state.movedAway.delete(windowId);
+      }
+    };
     for (const [windowNodeId, ids] of byWindow) {
       const window = state.sync.tree.get(windowNodeId);
       if (window?.type !== 'window') continue;
-      const tabIdOf = (id: NodeId) => {
-        const node = state.sync.tree.get(id);
-        return node?.type === 'tab' ? node.chromeTabId : null;
-      };
       const open =
         window.chromeWindowId !== null &&
         (await browser.windows.get(window.chromeWindowId).then(
@@ -392,7 +419,9 @@ export function createMoveActions(
         const tabIds = ordered.flatMap((id) => tabIdOf(id) ?? []);
         await openWindowWith(windowNodeId, tabIds);
         const now = state.sync.tree.get(windowNodeId);
-        if (now?.type !== 'window' || now.chromeWindowId === null) failed.push(...ordered);
+        // Refused: said, and the tree follows the browser again (`openWindowWith`), so the
+        // tabs stay open where they are, not closed and loaded anew there.
+        if (now?.type !== 'window' || now.chromeWindowId === null) ordered.forEach(stays);
         continue;
       }
       // Each at its place among the window's open tabs, in the tree's order.
@@ -405,6 +434,7 @@ export function createMoveActions(
           await browser.tabs.move(tabId, { windowId: window.chromeWindowId!, index });
         } catch (error) {
           console.warn('Tab-Bat: could not move a tab back', errorForLog(error));
+          stays(id);
           failed.push(id);
         }
       }

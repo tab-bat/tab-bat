@@ -230,6 +230,21 @@ describe('"Move ›" to a target in the tree', () => {
     expect(back?.type === 'window' && back.chromeWindowId).toBe(50);
     expect(tabIdOf(t, a.tabs[0]!)).toBe(11);
     expect(fake.removed).toEqual([]);
+
+    // Redo empties the window again: no step "Window closed" of its own either, which would
+    // clear the redo list and be what the next undo takes back.
+    await t.fromView({ type: 'redo' });
+    expect(childIds(t, b.window)).toEqual([...b.tabs, a.tabs[0]]);
+    t.browserModel.windows.delete(50);
+    t.events.windowRemoved(50);
+    await t.settle();
+    const again = tree(t).get(a.window);
+    expect(again?.type === 'window' ? again.closingSince : undefined).toBeUndefined();
+    expect(t.commit.undoState().undo).toHaveLength(1);
+    expect(t.commit.latest('undo')?.label).toBe(texts.background.move);
+    await t.fromView({ type: 'undo' });
+    expect(windowOf(tree(t).map, a.tabs[0]!)?.id).toBe(a.window);
+    expect(tabIdOf(t, a.tabs[0]!)).toBe(11);
   });
 
   it('several tabs of two windows: one step, in their order', async () => {
