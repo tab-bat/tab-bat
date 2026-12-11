@@ -341,6 +341,30 @@ export function coverageProblems(
 }
 
 /**
+ * The files of the baseline whose numbers rose: the baseline is behind, and
+ * `--update-baseline` would raise it. With `slack`, only a rise by more than that many
+ * points counts: a smaller one may be the difference between systems (`BASELINE_SLACK`),
+ * which a baseline written on another system cannot take away. Sorted by path.
+ */
+export function risenFiles(
+  coverage: ReadonlyMap<string, FileCoverage>,
+  baseline: Baseline,
+  slack = 0,
+): string[] {
+  return Object.keys(baseline)
+    .filter((path) => {
+      const file = coverage.get(path);
+      const before = lookup(baseline, path);
+      return (
+        file !== undefined &&
+        before !== undefined &&
+        (file.lines > before.lines + slack || file.branches > before.branches + slack)
+      );
+    })
+    .sort();
+}
+
+/**
  * The baseline after a run: every file in scope below the mark, with numbers that never fall
  * below the old baseline's (a fall is a problem to fix, not a new baseline). A file of the
  * old baseline that the reports do not have keeps its numbers as long as it is still there

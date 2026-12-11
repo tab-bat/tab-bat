@@ -7,16 +7,21 @@
 //
 //   npm run mutate                  every guard
 //   npm run mutate -- --only <id>   one guard (ids are in scripts/guards.json)
+//   npm run mutate -- --changed-since <ref>   only the guards whose file or tests changed since
+//                                   where this branch left <ref> (also changes not committed
+//                                   yet): for day-to-day work; a release tries every guard
 //   npm run mutate -- --report <file>   also the outcome of each guard as JSON (for scripts/stats.mjs)
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import {
   applyMutation,
+  guardsTouchedBy,
   outcomeOf,
   parseGuards,
   parseRunReport,
+  passedFiles,
   summarize,
 } from '../src/lib/mutate-check.ts';
 
@@ -31,14 +36,25 @@ const vitest = [
   `--outputFile=${reportFile}`,
 ];
 
-const only = process.argv.includes('--only')
-  ? process.argv[process.argv.indexOf('--only') + 1]
-  : undefined;
+const argument = (name) =>
+  process.argv.includes(name) ? process.argv[process.argv.indexOf(name) + 1] : undefined;
+const only = argument('--only');
+const since = argument('--changed-since');
 const all = parseGuards(readFileSync('scripts/guards.json', 'utf8'));
-const guards = only ? all.filter((g) => g.id === only) : all;
+let guards = only ? all.filter((g) => g.id === only) : all;
 if (guards.length === 0) {
   console.error(only ? `No guard "${only}".` : 'No guards.');
   process.exit(1);
+}
+if (since) {
+  const from = git('merge-base', since, 'HEAD').trim();
+  const changed = [
+    ...git('diff', '--name-only', '--no-renames', from).split('\n'),
+    ...git('ls-files', '--others', '--exclude-standard').split('\n'),
+  ].filter(Boolean);
+  guards = guardsTouchedBy(guards, changed);
+  console.log(`${guards.length} of ${all.length} guards touched since ${since}.`);
+  if (guards.length === 0) process.exit(0);
 }
 
 const files = [...new Set(guards.map((g) => g.file))];
@@ -101,18 +117,37 @@ function run(tests) {
 }
 
 const results = [];
+const started = Date.now();
 try {
-  // The tests pass without the mutation, else "fails" would say nothing.
+  // The tests pass without the mutation, else "fails" would say nothing. First all of them in
+  // one run (Vitest runs each file on its own, so a file passes there as it would alone);
+  // the test files of a guard that did not all pass there are run again alone, so that a
+  // busy run does not count against a guard.
   const baseline = new Map();
-  for (const guard of guards) {
-    const key = guard.tests.join(' ');
-    if (baseline.has(key)) continue;
-    console.log(`Without a change: ${key}`);
-    const result = run(guard.tests);
-    baseline.set(key, result.status === 0);
-    if (result.status !== 0) console.log(`Tests fail without any change: ${key}`);
+  const allTests = [...new Set(guards.flatMap((g) => g.tests))];
+  console.log(`Without a change: ${allTests.length} test files at once`);
+  run(allTests);
+  // Paths compared without case on Windows: Vitest and Node may spell the drive apart.
+  const key = (path) => (process.platform === 'win32' ? path.toLowerCase() : path);
+  let passed = new Set();
+  try {
+    passed = new Set([...passedFiles(readFileSync(reportFile, 'utf8'))].map(key));
+  } catch {
+    // ignore: no report; each guard's tests run alone below.
   }
-  const started = Date.now();
+  const slash = (path) => key(resolve(path).replaceAll('\\', '/'));
+  for (const guard of guards) {
+    const tests = guard.tests.join(' ');
+    if (baseline.has(tests)) continue;
+    if (guard.tests.every((test) => passed.has(slash(test)))) {
+      baseline.set(tests, true);
+      continue;
+    }
+    console.log(`Without a change: ${tests}`);
+    const result = run(guard.tests);
+    baseline.set(tests, result.status === 0);
+    if (result.status !== 0) console.log(`Tests fail without any change: ${tests}`);
+  }
   for (const guard of guards) {
     const stamp = Date.now();
     let outcome;
@@ -150,9 +185,7 @@ if (after !== before) {
   console.error(`git shows other changes than before:\n${after}`);
   process.exit(1);
 }
-const outcomeFile = process.argv.includes('--report')
-  ? process.argv[process.argv.indexOf('--report') + 1]
-  : undefined;
+const outcomeFile = argument('--report');
 if (outcomeFile) {
   mkdirSync(dirname(outcomeFile), { recursive: true });
   writeFileSync(

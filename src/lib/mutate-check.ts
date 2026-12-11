@@ -72,6 +72,45 @@ export function parseGuards(text: string): Guard[] {
   });
 }
 
+/**
+ * Files many guards' tests depend on: the list itself (a new or changed entry), the test
+ * setup and shared test helpers (`src/test/`, `src/lib/test/`, `test-*.ts` such as
+ * `test-background.ts`), Vitest's configuration and the packages. A change to one of them
+ * can weaken any guard.
+ */
+export function sharedByGuards(path: string): boolean {
+  return (
+    [
+      'scripts/guards.json',
+      'vitest.config.ts',
+      'package.json',
+      'package-lock.json',
+      'scripts/mutate.mjs',
+      'src/lib/mutate-check.ts',
+    ].includes(path) ||
+    /^src\/(lib\/)?test\//.test(path) ||
+    /^src\/.*\btest-[^/]*\.ts$/.test(path)
+  );
+}
+
+/**
+ * The guards a change can have weakened: those whose file or one of whose tests (a file, or a
+ * folder with tests) is among `changed` (paths relative to the repository, with `/` or a
+ * backslash), and all of them when a file they share changed (`sharedByGuards`). Other files
+ * the guarded file or its tests import are not followed. For day-to-day work
+ * (`--changed-since`); a release tries every guard.
+ */
+export function guardsTouchedBy(guards: readonly Guard[], changed: Iterable<string>): Guard[] {
+  const slash = (path: string) => path.replaceAll('\\', '/');
+  const paths = [...new Set([...changed].map(slash))];
+  if (paths.some(sharedByGuards)) return [...guards];
+  const touches = (target: string) => {
+    const t = slash(target).replace(/\/$/, '');
+    return paths.some((path) => path === t || path.startsWith(`${t}/`));
+  };
+  return guards.filter((guard) => touches(guard.file) || guard.tests.some(touches));
+}
+
 export type Mutated =
   { ok: true; source: string } | { ok: false; problem: 'not-found' | 'ambiguous' | 'unchanged' };
 
@@ -140,6 +179,27 @@ export function parseRunReport(text: string): RunReport | undefined {
     if (file.status === 'failed' && failed.length === 0) report.brokenFiles++;
   }
   return report;
+}
+
+/**
+ * The test files Vitest's JSON report names as passed, with `/` in their paths (Vitest gives
+ * them absolute): for the run of all guards' tests at once without a change.
+ */
+export function passedFiles(text: string): Set<string> {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    // ignore: no report, no file passed.
+    return new Set();
+  }
+  const files = (raw as { testResults?: unknown } | null)?.testResults;
+  if (!Array.isArray(files)) return new Set();
+  return new Set(
+    (files as { name?: unknown; status?: unknown }[])
+      .filter((file) => file.status === 'passed' && isString(file.name))
+      .map((file) => (file.name as string).replaceAll('\\', '/')),
+  );
 }
 
 /** The message of a test that Vitest stopped for taking too long. */

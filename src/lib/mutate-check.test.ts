@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   applyMutation,
+  guardsTouchedBy,
+  sharedByGuards,
   outcomeOf,
   parseGuards,
   parseRunReport,
+  passedFiles,
   summarize,
   type Guard,
 } from './mutate-check';
@@ -168,6 +171,83 @@ describe('outcomeOf and summarize', () => {
       'BROKEN   c (not-found)',
       '1 of 3 caught, 2 not.',
     ]);
+  });
+});
+
+describe('passedFiles', () => {
+  it('names the files that passed, with forward slashes', () => {
+    const report = JSON.stringify({
+      testResults: [
+        { name: 'C:\\repo\\a.test.ts', status: 'passed' },
+        { name: '/repo/b.test.ts', status: 'failed' },
+        { name: '/repo/c.test.ts', status: 'passed' },
+        { status: 'passed' },
+      ],
+    });
+    expect([...passedFiles(report)]).toEqual(['C:/repo/a.test.ts', '/repo/c.test.ts']);
+  });
+
+  it('names none for what is not a report', () => {
+    expect(passedFiles('not json').size).toBe(0);
+    expect(passedFiles('{}').size).toBe(0);
+    expect(passedFiles('null').size).toBe(0);
+  });
+});
+
+describe('guardsTouchedBy', () => {
+  const other: Guard = {
+    ...guard,
+    id: 'h',
+    file: 'lib/b.ts',
+    tests: ['lib/b.test.ts', 'c.test.ts'],
+  };
+
+  it('keeps the guards whose file changed', () => {
+    expect(guardsTouchedBy([guard, other], ['a.ts']).map((g) => g.id)).toEqual(['g']);
+  });
+
+  it('keeps the guards one of whose tests changed: a weaker test can let a guard go', () => {
+    expect(guardsTouchedBy([guard, other], ['c.test.ts']).map((g) => g.id)).toEqual(['h']);
+  });
+
+  it('reads paths with backslashes as well', () => {
+    expect(guardsTouchedBy([guard, other], ['lib\\b.ts']).map((g) => g.id)).toEqual(['h']);
+  });
+
+  it('keeps none when nothing of theirs changed', () => {
+    expect(guardsTouchedBy([guard, other], ['README.md', 'lib/a.ts'])).toEqual([]);
+  });
+
+  it('keeps the guards with a folder of tests in which a file changed', () => {
+    const folder: Guard = { ...guard, id: 'f', tests: ['src/lib/tree'] };
+    expect(guardsTouchedBy([folder], ['src/lib/tree/x.test.ts']).map((g) => g.id)).toEqual(['f']);
+    expect(guardsTouchedBy([folder], ['src/lib/treehouse.ts'])).toEqual([]);
+  });
+
+  it('keeps all when the list, a shared test helper or the test setup changed', () => {
+    for (const shared of [
+      'scripts/guards.json',
+      'src/lib/background/test-background.ts',
+      'src\\lib\\tree\\test-tree.ts',
+      'src/lib/test/large.ts',
+      'src/test/setup.ts',
+      'vitest.config.ts',
+      'package-lock.json',
+    ]) {
+      expect(
+        guardsTouchedBy([guard, other], [shared]).map((g) => g.id),
+        shared,
+      ).toEqual(['g', 'h']);
+    }
+  });
+
+  it('the guards of the repository: a shared helper picks every one', () => {
+    const guards = parseGuards(readFileSync('scripts/guards.json', 'utf8'));
+    expect(guardsTouchedBy(guards, ['src/lib/background/test-background.ts'])).toHaveLength(
+      guards.length,
+    );
+    expect(sharedByGuards('src/lib/background/commit.ts')).toBe(false);
+    expect(sharedByGuards('src/lib/background/commit.test.ts')).toBe(false);
   });
 });
 

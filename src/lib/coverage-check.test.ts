@@ -9,6 +9,7 @@ import {
   nextBaseline,
   parseBaseline,
   parseDiff,
+  risenFiles,
   type ChangedFile,
   type FileCoverage,
 } from './coverage-check';
@@ -403,5 +404,34 @@ describe('nextBaseline', () => {
     expect(Object.keys(next)).toEqual(['server/src/cli.ts', 'src/lib/z.ts']);
     // Without a look at the disk only what was measured is held.
     expect(Object.keys(nextBaseline(coverage, old))).toEqual(['src/lib/z.ts']);
+  });
+});
+
+describe('risenFiles', () => {
+  const coverage = new Map([
+    ['src/lib/b.ts', lines(8)],
+    ['src/lib/a.ts', lines(5, [1, 1])],
+    ['src/lib/same.ts', lines(5)],
+    ['src/lib/fell.ts', lines(4)],
+  ]);
+  const baseline = {
+    'src/lib/b.ts': { lines: 60, branches: 100 },
+    'src/lib/a.ts': { lines: 50, branches: 99.5 },
+    'src/lib/same.ts': { lines: 50, branches: 100 },
+    'src/lib/fell.ts': { lines: 50, branches: 100 },
+    'src/lib/unmeasured.ts': { lines: 10, branches: 10 },
+  };
+
+  it('names the files whose lines or branches rose above the baseline, sorted', () => {
+    expect(risenFiles(coverage, baseline)).toEqual(['src/lib/a.ts', 'src/lib/b.ts']);
+  });
+
+  it('with a slack, counts only a rise by more than that', () => {
+    expect(risenFiles(coverage, baseline, 1)).toEqual(['src/lib/b.ts']);
+    expect(risenFiles(coverage, baseline, 20)).toEqual([]);
+  });
+
+  it('names nothing without a baseline', () => {
+    expect(risenFiles(coverage, {})).toEqual([]);
   });
 });

@@ -208,11 +208,16 @@ test('Firefox: settings', { timeout: 180000, skip }, async (t) => {
     await settings.close();
 
     const keys = await s.extensionPage('options.html#shortcuts');
+    // The page and then the browser's shortcuts, which it asks for after it is shown: both
+    // waited for (on a busy machine the page is read before the shortcuts are there).
     const shortcuts = await waitFor(async () => {
       const now = await pageText(keys);
-      return now.includes('Manage Extension Shortcuts') ? now : undefined;
+      return now.includes('Manage Extension Shortcuts') &&
+        now.includes('Tab-Bat in the sidebar of the current window')
+        ? now
+        : undefined;
     });
-    assert.ok(shortcuts, 'the keys page says where Firefox sets keys');
+    assert.ok(shortcuts, 'the keys page says where Firefox sets keys, and its shortcuts came');
     assert.match(shortcuts, /Tab-Bat in the sidebar of the current window: open or close it/);
     assert.ok(!shortcuts.includes('chrome://extensions'));
     await keys.close();

@@ -6,6 +6,12 @@
 //   node scripts/check-coverage.mjs                       changes since the branch left main
 //   node scripts/check-coverage.mjs --base <ref>          changes since <ref>
 //   node scripts/check-coverage.mjs --update-baseline     write the baseline anew, then check
+//   node scripts/check-coverage.mjs --strict-baseline     also fail when the baseline is behind
+//
+// On a release or hotfix branch (CI and `npm run check:release` pass --strict-baseline) a
+// baseline whose numbers rose by more than BASELINE_SLACK fails the check, so that it does
+// not fall behind until the release; a smaller rise may be the difference between Windows
+// and Linux, which a baseline written on the other system cannot take away.
 //
 // The baseline never falls: --update-baseline takes risen numbers, drops files that reached
 // the mark and adds files below it, but keeps the old number where one fell. A file of the
@@ -13,12 +19,14 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import {
+  BASELINE_SLACK,
   coverageProblems,
   fromIstanbul,
   fromLcov,
   nextBaseline,
   parseBaseline,
   parseDiff,
+  risenFiles,
 } from '../src/lib/coverage-check.ts';
 
 const BASELINE = 'coverage-baseline.json';
@@ -70,11 +78,14 @@ if (base) {
 }
 
 const problems = coverageProblems(coverage, changes, baseline, existsSync);
-const risen = Object.keys(baseline).filter((path) => {
-  const file = coverage.get(path);
-  const before = baseline[path];
-  return file && (file.lines > before.lines || file.branches > before.branches);
-});
+const risen = risenFiles(coverage, baseline);
+if (process.argv.includes('--strict-baseline')) {
+  for (const path of risenFiles(coverage, baseline, BASELINE_SLACK)) {
+    problems.push(
+      `${path}: coverage rose above ${BASELINE} by more than ${BASELINE_SLACK} point(s); run with --update-baseline and commit it`,
+    );
+  }
+}
 if (risen.length > 0 && problems.length === 0) {
   console.log(
     `Coverage rose in ${risen.length} file(s) below the mark: run with --update-baseline and commit ${BASELINE}.`,

@@ -170,6 +170,8 @@ test(
         const byUrl = async (name) =>
           (await s.nodes()).find((n) => n.type === 'tab' && n.url === pages.url(name));
         const first = await waitFor(() => byUrl(`next1${plain}`));
+        // The next tab's entry, known before anything opens: the view is told its id.
+        const nextId = (await waitFor(() => byUrl(`next2${plain}`))).id;
         const windowId = first.parentId;
         const windowNode = async () => (await s.nodes()).find((n) => n.id === windowId);
         await s.send({ type: 'restore', nodeId: first.id });
@@ -201,8 +203,15 @@ test(
         });
         assert.deepEqual(
           told.map((m) => m.windows),
-          [[{ windowId, tabId: (await byUrl(`next2${plain}`)).id }], []],
+          [[{ windowId, tabId: nextId }], []],
         );
+        // The same entry, open, with its own address: while the tab still loads it may show
+        // another one for a moment (seen with other test files running), so it is waited for.
+        const nextAfter = await waitFor(async () => {
+          const node = (await s.nodes()).find((n) => n.id === nextId);
+          return node?.chromeTabId && node.url === pages.url(`next2${plain}`) ? node : undefined;
+        });
+        assert.ok(nextAfter, 'the next tab is open with its own address');
       },
     );
 

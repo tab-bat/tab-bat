@@ -5,6 +5,8 @@
 // the keys and typing in the search must not hold it up: each change used to make every row
 // of the view run again and the browser lay out and draw all of them, a long task (over 50
 // ms) for nearly every change. The bounds leave room for a slow machine, not for that.
+// It checks durations against a budget: never next to other files (scripts/test-browser.mjs).
+// test-browser: alone
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
