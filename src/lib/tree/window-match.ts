@@ -71,8 +71,6 @@ interface Pair<O, S> {
   /** All addresses the same, blank pages included, and at least one not blank. */
   identical: boolean;
   similarity: number;
-  /** Found by all the saved window's tabs, not only by those open when it closed. */
-  byAllTabs: boolean;
   preferred: boolean;
   distance: number;
 }
@@ -82,8 +80,7 @@ interface Pair<O, S> {
  * most; windows without a clear match are in none. A pair needs at least half of the pages
  * of the larger window in the other one (or all addresses the same); a saved window that
  * remembers which of its tabs were open when it closed counts with those alone as well
- * (`lastOpen`), and the better of the two counts. `byAllTabs`: the pair was found by all the
- * saved window's tabs, not only by those open when it closed.
+ * (`lastOpen`), and the better of the two counts.
  */
 export function pairWindows<O, S>(
   open: readonly MatchWindow<O>[],
@@ -94,7 +91,7 @@ export function pairWindows<O, S>(
     blankPairs = false,
     lastOpenRule = 'exact',
   }: MatchOptions<O, S> = {},
-): { open: O; saved: S; byAllTabs: boolean }[] {
+): { open: O; saved: S }[] {
   const weight = rarity(open, saved);
   const known = new Map<MatchWindow<unknown>, Known>();
   for (const o of open) known.set(o, knownBy(o));
@@ -118,7 +115,6 @@ export function pairWindows<O, S>(
         (blankPairs ? o.urls.length > 0 : oTelling.length > 0) && sameAddresses(o.urls, s.urls);
       // The saved window by all its tabs, and by those that were open when it closed.
       let similarity = -1;
-      let byAllTabs = false;
       for (const sView of lastOpen ? [sTelling, lastOpen] : [sTelling]) {
         const shared = common(oTelling, sView);
         const half =
@@ -128,7 +124,6 @@ export function pairWindows<O, S>(
             ? identical || half
             : lastOpenEnough(lastOpenRule, oTelling, sView, shared, half);
         if (!enough) continue;
-        if (sView === sTelling) byAllTabs = true;
         const both = sum(shared, weight);
         const all = sum(oTelling, weight) + sum(sView, weight) - both;
         similarity = Math.max(similarity, all > 0 ? both / all : 1);
@@ -139,7 +134,6 @@ export function pairWindows<O, S>(
         saved: s,
         identical,
         similarity,
-        byAllTabs,
         preferred: preferred(s.key),
         distance: boundsDistance(o.bounds, s.bounds),
       });
@@ -166,7 +160,7 @@ export function pairWindows<O, S>(
 
   const usedOpen = new Set<MatchWindow<O>>();
   const usedSaved = new Set<MatchWindow<S>>();
-  const linked: { open: O; saved: S; byAllTabs: boolean }[] = [];
+  const linked: { open: O; saved: S }[] = [];
   const free = (p: Pair<O, S>) => !usedOpen.has(p.open) && !usedSaved.has(p.saved);
   // A pair in doubt may become clear once its rival is taken by a better match: again until
   // a round links nothing more.
@@ -182,7 +176,7 @@ export function pairWindows<O, S>(
       if (doubt) continue;
       usedOpen.add(pair.open);
       usedSaved.add(pair.saved);
-      linked.push({ open: pair.open.key, saved: pair.saved.key, byAllTabs: pair.byAllTabs });
+      linked.push({ open: pair.open.key, saved: pair.saved.key });
       found = true;
     }
   }
@@ -212,6 +206,37 @@ export function unclearWindows<O, S>(
     }
   }
   return left.filter((o) => unclear.has(o.key)).map((o) => o.key);
+}
+
+/** A tab of a saved window that just took over an open window, for `tabsOnTheWay`. */
+export interface TakenOverTab<K> {
+  key: K;
+  url: string;
+  /** Linked to a browser tab now. */
+  open: boolean;
+  /** Was open when the window closed. */
+  openAtClose: boolean;
+}
+
+/**
+ * The saved tabs of a window that just took over an open one that may still come as browser
+ * tabs: a new tab with one of their addresses takes that entry. When in doubt, fewer: a tab
+ * that comes and takes none gets an entry of its own, while one the user opened by hand
+ * that takes a saved entry deletes it when closed.
+ * - A window that remembers no tabs open at close: all its saved tabs (another program
+ *   reopens the window as a whole).
+ * - The open tabs show a page that was not open at close: the same.
+ * - They show just the pages open at close (a reopen from the browser's history): none.
+ * - Some of those only: the others open at close, the ones the browser can still bring.
+ */
+export function tabsOnTheWay<K>(tabs: readonly TakenOverTab<K>[]): K[] {
+  const waiting = tabs.filter((t) => !t.open);
+  const lastOpen = telling(tabs.filter((t) => t.openAtClose).map((t) => t.url));
+  if (lastOpen.length === 0) return waiting.map((t) => t.key);
+  const shown = telling(tabs.filter((t) => t.open).map((t) => t.url));
+  if (common(shown, lastOpen).length < shown.length) return waiting.map((t) => t.key);
+  if (sameAddresses(shown, lastOpen)) return [];
+  return waiting.filter((t) => t.openAtClose).map((t) => t.key);
 }
 
 /** Whether an open window matches a saved one by its tabs open at close (`lastOpenRule`). */
