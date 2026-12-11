@@ -1227,7 +1227,7 @@
         "decisions": 22,
         "pitfalls": 184,
         "releases": 5,
-        "issues": 41,
+        "issues": 39,
         "build": {
           "chrome": 1938449,
           "firefox": 1937522
