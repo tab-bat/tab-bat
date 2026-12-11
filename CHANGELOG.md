@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- A window set to "Open tabs one by one only" that you close and then bring back with undo opens with the tabs that were open, and so does one moved between private and normal windows after you agreed. Before, it opened with its pinned tabs and its next tab, so it showed other pages than before, or it stayed closed.
+
 ## 1.4.0 – 2026-12-11
 
 - "Sort windows ›" in the context menu of a list's head or a section heading puts the windows in order once, by name, by tab count or by last used. Each section is sorted on its own, notes move with the window above them, and the archive stays as it is. Undo takes it back. Windows that came since (a new browser window, one from another device) and the order of other lists keep their place. With the keys, Enter on “Sort windows ›” puts the focus on the first order.

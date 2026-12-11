@@ -13,7 +13,7 @@ import { hasAddress, opensUnloaded } from '../../tree/discard';
 import { placeForOpening, workAreas, type WindowBounds } from '../../screen';
 import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
-import { openingTabs, opensWith } from '../../tree/open-window';
+import { openingTabs, opensAsItWas, opensWith, type OpenBefore } from '../../tree/open-window';
 import { windowOf } from '../../tree/rules';
 import type { BrowserTab, RestorePlan } from '../../tree/sync';
 import type { GroupNode, ListId, NodeId, TabNode, WindowNode } from '../../tree/types';
@@ -225,11 +225,21 @@ export function createOpeningActions(
     }
   }
 
-  async function restore(nodeId: string, { unloaded }: { unloaded?: boolean } = {}): Promise<void> {
+  /**
+   * Opens a saved entry. `asItWas`: Tab-Bat puts back a window it closed (undo, a move between
+   * private and normal windows), and these tabs were open before: a one-by-one window opens
+   * with them again, not as a click opens it.
+   */
+  async function restore(
+    nodeId: string,
+    { unloaded, asItWas }: { unloaded?: boolean; asItWas?: OpenBefore } = {},
+  ): Promise<void> {
     // Windows follow the setting; a tab alone comes to the front, so it loads unless asked not to.
     const unloadWindow = await windowsUnloaded(unloaded);
     const node = state.sync.tree.get(nodeId);
     if (node?.type === 'window' && node.locked && node.chromeWindowId === null) {
+      const again = asItWas && opensAsItWas(state.sync.tree.map, node.id, asItWas);
+      if (again) return openAsItWas(node.id, again, unloadWindow);
       return openOneByOne(node.id, unloadWindow);
     }
     const windowId = windowOf(state.sync.tree.map, nodeId)?.chromeWindowId ?? null;
@@ -324,6 +334,19 @@ export function createOpeningActions(
       unloaded,
       opening.next?.id,
     );
+  }
+
+  /** A one-by-one window put back with the tabs that were open before (`opensAsItWas`). */
+  async function openAsItWas(
+    windowId: NodeId,
+    again: { tabs: NodeId[]; front?: NodeId },
+    unloaded: boolean,
+  ): Promise<void> {
+    const tabs = again.tabs
+      .map((id) => state.sync.tree.get(id))
+      .filter((n): n is TabNode => n?.type === 'tab' && n.chromeTabId === null);
+    log('one-by-one-again', { node: windowId, tabCount: tabs.length });
+    await openWindowWith({ kind: 'window', windowNodeId: windowId, tabs }, unloaded, again.front);
   }
 
   /** Opens a saved window with the planned tabs (see `restore`). */

@@ -399,3 +399,65 @@ describe('a window opened from the archive', () => {
     },
   );
 });
+
+describe('a one-by-one window put back as it was', () => {
+  /**
+   * An open window, one by one and tab by tab in order: the saved tabs a and b, then the
+   * open tab it came with. Gives its id and the addresses the browser is asked to open.
+   */
+  async function oneByOneOpen(t: Background) {
+    const id = await openWindow(t, 1);
+    t.commit.enqueue(() => {
+      const tree = t.state.sync.tree;
+      for (const [index, name] of ['a', 'b'].entries()) {
+        tree.insert(
+          {
+            id: name,
+            type: 'tab',
+            chromeTabId: null,
+            url: `https://example.com/${name}`,
+            title: name,
+            pinned: false,
+            active: false,
+          },
+          id,
+          index,
+        );
+      }
+      tree.update<WindowNode>(id, { locked: true, nextOnClose: 'order' });
+    });
+    await t.settle();
+    const fake = fakeChrome(t);
+    const opened = () =>
+      vi.mocked(browser.tabs.create).mock.calls.map(([properties]) => properties.url);
+    return { id, fake, opened };
+  }
+
+  it('undo of its close opens the tab that was open, not its next tab; redo and undo again alike', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { id, fake, opened } = await oneByOneOpen(t);
+    await t.fromView({ type: 'save-close', nodeId: id });
+    expect(windowNow(t, id).chromeWindowId).toBeNull();
+
+    await t.fromView({ type: 'undo' });
+    expect(fake.created).toHaveLength(1);
+    expect(opened()).toEqual(['https://example.com/normal-1']);
+    expect(t.state.sync.tree.get('a')).toMatchObject({ chromeTabId: null });
+
+    await t.fromView({ type: 'redo' });
+    expect(windowNow(t, id).chromeWindowId).toBeNull();
+    await t.fromView({ type: 'undo' });
+    expect(opened()).toEqual(['https://example.com/normal-1', 'https://example.com/normal-1']);
+  });
+
+  it('a confirmed move into private windows opens the tab that was open there', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { id, fake, opened } = await oneByOneOpen(t);
+    await t.fromView({ type: 'move-to-list', nodeIds: [id], listId: VAULT, reopen: true });
+    expect(fake.created).toEqual([{ id: 5, incognito: true }]);
+    expect(opened()).toEqual(['https://example.com/normal-1']);
+    expect(t.views).not.toContainEqual(
+      expect.objectContaining({ type: 'notice', message: expect.stringContaining('one by one') }),
+    );
+  });
+});

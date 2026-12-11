@@ -6,7 +6,8 @@
  *
  * A window set to "Open tabs one by one only" never opens as a whole: it opens with its
  * pinned tabs, which are its start tabs, and, if it works tab by tab, with its next tab
- * (`nextTab`). An open window only comes to the front.
+ * (`nextTab`). An open window only comes to the front. Putting back a window Tab-Bat closed
+ * is not opening it: that opens the tabs that were open (`opensAsItWas`).
  */
 import { nextTab, tabsInOrder, type NextChoice } from './next-tab';
 import type { NodeId, TabNode, TreeNode } from './types';
@@ -59,6 +60,51 @@ export function opensWith(
 export function openingTabs(opening: WindowOpening | undefined): NodeId[] {
   if (opening?.kind !== 'tabs') return [];
   return opening.next ? [...opening.pinned, opening.next.id] : opening.pinned;
+}
+
+/**
+ * Which tabs were open, and which of them in front, before Tab-Bat closed a window to put it
+ * back later (undo of its close, a confirmed move between private and normal windows).
+ */
+export interface OpenBefore {
+  open: ReadonlySet<NodeId>;
+  front: ReadonlySet<NodeId>;
+}
+
+/** The tabs open, and in front, among nodes as they were (an undo step's `previous`). */
+export function openBefore(nodes: Iterable<TreeNode | null>): OpenBefore {
+  const open = new Set<NodeId>();
+  const front = new Set<NodeId>();
+  for (const node of nodes) {
+    if (node?.type !== 'tab' || node.chromeTabId === null) continue;
+    open.add(node.id);
+    if (node.active) front.add(node.id);
+  }
+  return { open, front };
+}
+
+/**
+ * A closed one-by-one window put back as it was: its saved tabs that were open before (in
+ * the window's order), and the one of them that was in front. Putting a window back is not
+ * opening it, so `opensWith` (its pinned and next tab) does not decide here. Undefined when
+ * it is no closed one-by-one window or none of its saved tabs was open: then it opens as a
+ * click does.
+ */
+export function opensAsItWas(
+  nodes: Nodes,
+  windowId: NodeId,
+  before: OpenBefore,
+): { tabs: NodeId[]; front?: NodeId } | undefined {
+  const window = nodes.get(windowId);
+  if (window?.type !== 'window' || !window.locked || window.chromeWindowId !== null) {
+    return undefined;
+  }
+  const tabs = tabsInOrder(nodes, windowId)
+    .filter((tab) => tab.chromeTabId === null && before.open.has(tab.id))
+    .map((tab) => tab.id);
+  if (tabs.length === 0) return undefined;
+  const front = tabs.find((id) => before.front.has(id));
+  return front !== undefined ? { tabs, front } : { tabs };
 }
 
 /**

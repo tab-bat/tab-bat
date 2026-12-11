@@ -2,6 +2,7 @@
 import { PRIVATE_MARK } from '../../diagnostics';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
+import { openBefore } from '../../tree/open-window';
 import { neverStored } from '../../tree/private-list';
 import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
 import type { Undoable } from '../commit';
@@ -74,7 +75,10 @@ export function createUndoActions(
     }
     // Bring order and links in line with the browser again after the restore.
     state.sync.reconcile(await bg.read.allWindows());
-    for (const nodeId of step.reopen ?? []) await restore(nodeId);
+    // As they were before: a one-by-one window opens with the tabs open then, not as a click
+    // opens it.
+    const asItWas = openBefore(step.previous.values());
+    for (const nodeId of step.reopen ?? []) await restore(nodeId, { asItWas });
     return { label: step.label, reopen: step.close, close: step.reopen, kind };
   }
 
