@@ -1655,5 +1655,101 @@
     "pattern": "if (error) return 'damaged';",
     "mutation": "",
     "tests": ["src/lib/background/leave-copy.test.ts"]
+  },
+  {
+    "id": "state-filter-no-archive",
+    "what": "a state filter never shows a window in the archive",
+    "file": "src/lib/tree/state-filter.ts",
+    "pattern": "      if (isArchivedWindow(node)) continue;",
+    "mutation": "",
+    "tests": ["src/lib/tree/state-filter.test.ts"]
+  },
+  {
+    "id": "state-filter-archive-not-saved",
+    "what": "a window in the archive is not saved for the state filter",
+    "file": "src/lib/tree/state-filter.ts",
+    "pattern": "!isOpen(node) && !isArchivedWindow(node)",
+    "mutation": "!isOpen(node)",
+    "tests": ["src/lib/tree/state-filter.test.ts"]
+  },
+  {
+    "id": "state-filter-counts-notes",
+    "what": "the state filter counts the notes inside an entry shown whole",
+    "file": "src/lib/tree/state-filter.ts",
+    "pattern": "if (child.type === 'tab' || child.type === 'note') counted.add(childId);",
+    "mutation": "if (child.type === 'tab') counted.add(childId);",
+    "tests": ["src/lib/tree/state-filter.test.ts"]
+  },
+  {
+    "id": "state-filter-group-one-hit",
+    "what": "a favorite tab group is one hit: the tabs in it are no hits of their own",
+    "file": "src/lib/tree/state-filter.ts",
+    "pattern": "        hits.add(childId);\n        continue;",
+    "mutation": "        hits.add(childId);",
+    "tests": ["src/lib/tree/state-filter.test.ts"]
+  },
+  {
+    "id": "sort-windows-section-resets",
+    "what": "\"Sort windows\" is offered only for two windows in one stretch: a section heading starts the count anew",
+    "file": "src/lib/tree/sort-windows.ts",
+    "pattern": "      heading = id;\n      windows = 0;",
+    "mutation": "      heading = id;",
+    "tests": ["src/lib/tree/sort-windows.test.ts"]
+  },
+  {
+    "id": "one-by-one-refused",
+    "what": "a one-by-one window without pinned tabs that does not work tab by tab opens nothing",
+    "file": "src/lib/tree/open-window.ts",
+    "pattern": "return pinned.length > 0 ? { kind: 'tabs', pinned, through: false } : { kind: 'refused' };",
+    "mutation": "return { kind: 'tabs', pinned, through: false };",
+    "tests": ["src/lib/tree/open-window.test.ts"]
+  },
+  {
+    "id": "read-only-window-as-closed",
+    "what": "a one-by-one window of a read-only list opens as a closed one, not as everything it holds",
+    "file": "src/lib/tree/open-window.ts",
+    "pattern": "          ? { ...node, chromeWindowId: null }",
+    "mutation": "          ? node",
+    "tests": ["src/lib/tree/open-window.test.ts"]
+  },
+  {
+    "id": "one-by-one-resume-front",
+    "what": "a one-by-one window finished after a stop on the way brings its next tab to the front",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "        front: kept.front,\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "normal-window-private-open-names",
+    "what": "with a private window open, a new tab of the settings or of another device names its normal window",
+    "file": "src/lib/normal-window.ts",
+    "pattern": "const privateOpen = windows.some((w) => w.type === 'normal' && w.incognito);",
+    "mutation": "const privateOpen = false;",
+    "tests": ["src/lib/normal-window.test.ts"]
+  },
+  {
+    "id": "normal-window-new-not-private",
+    "what": "the new window for tabs that belong in a normal window is never private",
+    "file": "src/lib/normal-window.ts",
+    "pattern": "focused: true, incognito: false })",
+    "mutation": "focused: true })",
+    "tests": ["src/lib/normal-window.test.ts"]
+  },
+  {
+    "id": "menu-private-tab-unknown-list",
+    "what": "a link or page from a private tab without a known private list counts as private and asks",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "return list !== undefined && keptPrivate(list) ? list : PRIVATE_LIST;",
+    "mutation": "return list;",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "menu-gone-target-forgotten",
+    "what": "a link whose target went while it waited forgets that target: it is not asked about again",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "      waiting.set(token, { menu: entry.menu, link: entry.link, source: entry.source });\n",
+    "mutation": "",
+    "tests": ["src/lib/background/link-menu.test.ts"]
   }
 ]

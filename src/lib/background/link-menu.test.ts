@@ -6,7 +6,7 @@ import type { ListInfo } from '../tree/lists';
 import { TreeSync } from '../tree/sync';
 import { listId, TestTree } from '../tree/test-tree';
 import { Tree } from '../tree/tree';
-import { MAIN_LIST, type NodeId, type TabNode, type WindowNode } from '../tree/types';
+import { MAIN_LIST, ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
 import { Commit } from './commit';
 import { newState } from './context';
 import type { ListsController } from './lists-controller';
@@ -607,6 +607,17 @@ describe('where a link comes from', () => {
     const told = s.views.at(-1) as { link?: { ask?: unknown; url: string } };
     expect(told.link?.url).toBe(LINK);
     expect(told.link?.ask).toBeUndefined();
+    // The target it was asked about is forgotten: back again (an undo), it is not asked for.
+    s.commit.enqueue(
+      () =>
+        void s.state.sync.tree.insert(
+          { id: 'l', type: 'window', chromeWindowId: null, createdAt: 0, name: 'Later' },
+          ROOT_ID,
+        ),
+    );
+    await s.settle();
+    expect(s.state.sync.tree.get('l')).toBeDefined();
+    expect((s.links.view(token) as { link?: { ask?: unknown } }).link?.ask).toBeUndefined();
     // Still waiting, for another target (with the question again).
     await s.links.answer(token, 'o', false, s.port);
     expect(s.views.at(-1)).toMatchObject({ link: { ask: { targetId: 'o' } } });

@@ -318,6 +318,12 @@ describe('whether there is anything to sort', () => {
     expect(canSortWindows(tree.map, { sectionId: 'gone' as NodeId })).toBe(false);
   });
 
+  it('a window before the first section and one in it: nothing to sort', () => {
+    const split = build([{ id: 'a', name: 'A' }, '#s', { id: 'b', name: 'B' }]);
+    expect(canSortWindows(split.map, { listId: MAIN_LIST })).toBe(false);
+    expect(canSortWindows(split.map, { sectionId: '#s' })).toBe(false);
+  });
+
   it('knows the three orders, nothing else', () => {
     expect(['name', 'tabs', 'used'].every(isSortWindowsBy)).toBe(true);
     expect(isSortWindowsBy('toString')).toBe(false);
