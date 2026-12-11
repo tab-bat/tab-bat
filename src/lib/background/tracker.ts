@@ -473,13 +473,20 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // Tab-Bat's small window, to find a target or to ask first; its page is no tab of the tree.
     openWindow: async (token, menu) => {
       const page = menu === 'page' ? '&page=1' : menu === 'move' ? '&move=1' : '';
-      await browser.windows.create({
-        url: browser.runtime.getURL(`${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}${page}`),
-        type: 'popup',
-        width: 420,
-        height: 560,
-        focused: true,
-      });
+      // Opened in a queue task: not waited for forever (see `windowInTime`). Taking long, it
+      // is said; the link waits for the small window, which may still come.
+      const made = await actions.windowInTime(
+        browser.windows.create({
+          url: browser.runtime.getURL(
+            `${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}${page}`,
+          ),
+          type: 'popup',
+          width: 420,
+          height: 560,
+          focused: true,
+        }),
+      );
+      if (!made.done) notify(t.background.newWindowSlow);
     },
     // The question in the open Tab-Bat window instead (`questionView`).
     askInView: async (token, menu) => {

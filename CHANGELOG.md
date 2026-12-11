@@ -6,7 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
-- In Firefox, closing a saved window while it is still opening no longer stops Tab-Bat. Before, Tab-Bat could stop saving and answering until you restarted the browser. If the browser has not opened a window after 15 seconds, Tab-Bat says that the window could not be opened and keeps it saved. If the window opens later after all, the saved window takes it over, so no tab is there twice.
+- In Firefox, closing a saved window while it is still opening no longer stops Tab-Bat. Before, Tab-Bat could stop saving and answering until you restarted the browser. If the browser has not opened a window after 15 seconds, Tab-Bat says that it is taking a long time and keeps the window saved. If the window opens later after all, the saved window takes it over, so no tab is there twice.
 - A saved window opens with the tab that comes to the front right away, and the other tabs open beside it. Before, it opened with an empty "New Tab" that closed again once the saved tabs were open, which on a slow computer looked as if a tab had been closed by mistake.
 - In Firefox, a saved window you close right after opening it keeps its pages. Before, tabs whose pages had not started to load were kept as blank pages, or the window went away.
 - "Add link to", "Add this page to" and "Move this tab to" used in a private window ask their question in the Tab-Bat window when it is open, and bring it to the front. Only when it is not open does a small Tab-Bat window open, as before, also when only the side panel is open: the browser does not move the keyboard there, so you might not notice the question. Closing the Tab-Bat window while it asks counts as no: nothing is added or moved.

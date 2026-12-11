@@ -727,7 +727,7 @@ describe('a window the browser does not create in time', () => {
     expect(createWindow).toHaveBeenCalledTimes(1);
     expect(create).not.toHaveBeenCalled();
     expect(t.views).toContainEqual(
-      expect.objectContaining({ message: texts.background.windowNotOpened }),
+      expect.objectContaining({ message: texts.background.windowSlow }),
     );
     expect(t.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: null });
     for (const id of ['f', 'm', 'l']) {
@@ -739,14 +739,14 @@ describe('a window the browser does not create in time', () => {
     });
   });
 
-  it('in a private list: said as not opened, not as private windows not allowed', async () => {
+  it('in a private list: said as taking long, not as private windows not allowed', async () => {
     const { t, openGivenUp } = await slowBrowser((tree) => {
       tree.window('s', { listId: PRIVATE_LIST });
       tree.tab('m', 's', { active: true });
     });
     await openGivenUp();
     expect(t.views).toContainEqual(
-      expect.objectContaining({ message: texts.background.windowNotOpened }),
+      expect.objectContaining({ message: texts.background.windowSlow }),
     );
     expect(t.views).not.toContainEqual(
       expect.objectContaining({ message: texts.background.privateNotAllowed }),
@@ -790,5 +790,93 @@ describe('a window the browser does not create in time', () => {
     await t.commit.inQueue(() => t.state.sync.linkWindow('s', 5));
     await answerLate(true);
     expect(t.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: 5 });
+  });
+});
+
+describe('other windows the browser does not open in time', () => {
+  /** A timer run by hand, and a browser whose `windows.create` answers only when told. */
+  async function slow(
+    build: (tree: TestTree) => void = () => undefined,
+    showTree?: () => Promise<unknown>,
+  ) {
+    const waiting: (() => void)[] = [];
+    const t = await withTree(build, {
+      timer: (run) => {
+        waiting.push(run);
+        return () => undefined;
+      },
+      ...(showTree ? { showTreeWindow: showTree } : {}),
+    });
+    vi.spyOn(browser.system.display, 'getInfo').mockResolvedValue([] as never);
+    let answer!: (window: Browser.windows.Window) => void;
+    const createWindow = vi.spyOn(browser.windows, 'create').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve as typeof answer;
+        }) as never,
+    );
+    /** Runs `work` and gives up on the browser's answer. */
+    const givenUp = async (work: () => Promise<unknown>) => {
+      const running = work();
+      await vi.waitFor(() => expect(waiting.length).toBeGreaterThan(0));
+      for (const run of waiting.splice(0)) run();
+      await running;
+    };
+    return { t, createWindow, givenUp, answer: (window: Browser.windows.Window) => answer(window) };
+  }
+
+  it('a new window: said that it takes long, nothing else', async () => {
+    const { t, givenUp } = await slow();
+    await givenUp(() => t.actions.createWindowAt(undefined));
+    expect(t.views).toContainEqual(
+      expect.objectContaining({ message: texts.background.newWindowSlow }),
+    );
+  });
+
+  it('a new window in a private list: said that it takes long, not that private windows are not allowed', async () => {
+    const { t, givenUp } = await slow((tree) => {
+      tree.window('p', { listId: PRIVATE_LIST, chromeWindowId: 3 });
+      tree.tab('pt', 'p', { chromeTabId: 30 });
+    });
+    await givenUp(() => t.fromView({ type: 'new-window-after', afterId: 'p' }));
+    expect(t.views).toContainEqual(
+      expect.objectContaining({ message: texts.background.newWindowSlow }),
+    );
+    expect(t.views).not.toContainEqual(
+      expect.objectContaining({ message: texts.background.privateNotAllowed }),
+    );
+  });
+
+  it('show in the tree: the entry is shown also when the tree window does not come in time', async () => {
+    const { t, givenUp } = await slow(
+      (tree) => {
+        tree.window('s');
+        tree.tab('st', 's');
+      },
+      () => new Promise(() => undefined),
+    );
+    await givenUp(() => t.fromView({ type: 'show-in-tree', nodeId: 'st' }));
+    expect(t.views).toContainEqual({ type: 'reveal', nodeId: 'st' });
+  });
+
+  it('tabs of another computer as a window: said; made late, its tabs are pinned and in front as asked', async () => {
+    const { t, givenUp, answer } = await slow();
+    const update = vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+    const tabs = [
+      { url: 'https://example.com/p', title: 'P', pinned: true },
+      { url: 'https://example.com/a', title: 'A' },
+    ];
+    await givenUp(() => t.actions.openFromRemote('other', tabs, true, 1));
+    expect(t.views).toContainEqual(
+      expect.objectContaining({ message: texts.background.newWindowSlow }),
+    );
+    expect(update).not.toHaveBeenCalled();
+    answer({ id: 9, tabs: [{ id: 30 }, { id: 31 }] } as Browser.windows.Window);
+    await vi.waitFor(() =>
+      expect(update.mock.calls).toEqual([
+        [30, { pinned: true }],
+        [31, { active: true }],
+      ]),
+    );
   });
 });

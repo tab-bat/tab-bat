@@ -38,7 +38,9 @@ export function createImportActions(
     clearAll,
     createWindowAt,
     tellStaySaved,
-  }: Pick<ClosingActions, 'clearAll'> & Pick<OpeningActions, 'createWindowAt' | 'tellStaySaved'>,
+    windowInTime,
+  }: Pick<ClosingActions, 'clearAll'> &
+    Pick<OpeningActions, 'createWindowAt' | 'tellStaySaved' | 'windowInTime'>,
 ) {
   const { state, lists: listsCtl, log, notify } = bg;
 
@@ -93,11 +95,16 @@ export function createImportActions(
     const safe = (url: string) =>
       openableUrl(url, ownOrigin()) ? url : placeholderUrl(url, url, notOpenedReason(url));
     if (asWindow) {
-      const created = await browser.windows
-        .create({ url: tabs.map((tab) => safe(tab.url)), focused: true })
+      const front = frontTab ? tabs.indexOf(frontTab) : -1;
+      const made = await windowInTime(
+        browser.windows.create({ url: tabs.map((tab) => safe(tab.url)), focused: true }),
+        // Made after all: its tabs as they should be, outside the queue (nothing of the tree).
+        (late) => void pinAndFront(late, tabs, front),
+      )
         // ignore: refused: nothing opens; the tree is not changed.
         .catch(() => undefined);
-      await pinAndFront(created, tabs, frontTab ? tabs.indexOf(frontTab) : -1);
+      if (made?.done === false) return notify(t.background.newWindowSlow);
+      await pinAndFront(made?.value, tabs, front);
       return;
     }
     // Never into a private window, where they would become private entries; with no normal

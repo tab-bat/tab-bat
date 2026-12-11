@@ -2077,8 +2077,40 @@
     "id": "window-create-given-up-not-again",
     "what": "a window creation given up counts as made without being handed back: no second window is created",
     "file": "src/lib/background/browser-actions/opening.ts",
-    "pattern": "            late?.gaveUp();\n            return undefined;",
-    "mutation": "            late?.gaveUp();\n            throw new Error('timeout');",
+    "pattern": "            if (late) late.gaveUp();\n            else notify(t.background.newWindowSlow);\n            return undefined;",
+    "mutation": "            if (late) late.gaveUp();\n            else notify(t.background.newWindowSlow);\n            throw new Error('timeout');",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "show-in-tree-not-stuck",
+    "what": "show in the tree waits for the tree window at most as long as for any window, so the queue goes on",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "      await windowInTime(showTreeWindow());",
+    "mutation": "      await showTreeWindow();",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "remote-window-slow-said",
+    "what": "tabs of another computer whose window does not come in time: that is said, and the late window gets its pins",
+    "file": "src/lib/background/browser-actions/import.ts",
+    "pattern": "      if (made?.done === false) return notify(t.background.newWindowSlow);",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "new-window-slow-said",
+    "what": "a new window the browser does not make in time is said to take long",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "            else notify(t.background.newWindowSlow);",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "new-window-slow-not-private-refusal",
+    "what": "a private window that takes long is not said to be refused",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "incognito && created === undefined && !slow",
+    "mutation": "incognito && created === undefined",
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   }
 ]
