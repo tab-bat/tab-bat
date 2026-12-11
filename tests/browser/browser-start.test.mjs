@@ -153,8 +153,16 @@ test(
       );
       assert.deepEqual(holding(started, onlyPinned)[0].tabs, [onlyPinned], 'only its pinned tab');
       assert.deepEqual(holding(started, onlyNext)[0].tabs, [onlyNext], 'only its next tab');
-      // The marked window that opens nothing: once the others are open, it still is not.
-      assert.equal(holding(started, neither).length, 0, 'neither pinned nor tab by tab: closed');
+      // The marked window that opens nothing: once the start says it is through with the
+      // marked windows (it would have opened it before), it still is not open.
+      await waitFor(async () =>
+        (await s.diagnostics()).some((entry) => entry.kind === 'start-marked-done'),
+      );
+      assert.equal(
+        holding(await windows(), neither).length,
+        0,
+        'neither pinned nor tab by tab: closed',
+      );
       assert.ok(
         started.some((w) => w.type === 'popup' && w.tabs[0]?.includes('/tree.html')),
         'the tree window is open',
@@ -182,7 +190,11 @@ test(
 
     await t.test('a window the user opens later with a new tab stays', async () => {
       const id = await s.inWorker(() => chrome.windows.create({}).then((w) => w.id));
-      // Waits on purpose: the test asserts that nothing closes it.
+      // Tab-Bat has seen it (its entry is in the tree); then a wait on purpose: the test asserts
+      // that nothing closes it.
+      await waitFor(async () =>
+        (await s.nodes()).some((n) => n.type === 'window' && n.chromeWindowId === id),
+      );
       await sleep(3000);
       assert.ok(
         (await windows()).some((w) => w.id === id),

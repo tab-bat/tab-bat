@@ -1,4 +1,3 @@
-/* global chrome -- code run in the extension pages */
 // Sync in Firefox: two Firefox profiles (two devices) against the Tab-Bat server from
 // `server/`, on this computer with a test token and its database in a temp folder. Device A
 // has a list with a window; B, set up second, knows A's list but has it not loaded: nothing
@@ -17,6 +16,7 @@ import {
   rounds,
   roundsEnded,
   tabBatServer,
+  viewGreeting,
   waitFor,
 } from './lib.mjs';
 import {
@@ -88,36 +88,9 @@ const tabsBelow = (nodes, id) =>
     .filter((n) => n.type === 'tab')
     .map((n) => n.url);
 
-/**
- * What a view is told when it connects, up to the active tab, which the background sends
- * after everything else it says at the start (the trees shown read only among it): read
- * from a port of its own, not from messages that may never have come.
- */
-async function greeting(s) {
-  const page = await s.control();
-  return page.evaluate(
-    () =>
-      new Promise((resolve, reject) => {
-        const got = [];
-        const port = chrome.runtime.connect({ name: 'tree-view' });
-        const timer = setTimeout(() => {
-          port.disconnect();
-          reject(new Error(`no 'active-tab' after: ${got.map((m) => m.type).join(', ')}`));
-        }, 10000);
-        port.onMessage.addListener((m) => {
-          got.push(m);
-          if (m.type !== 'active-tab') return;
-          clearTimeout(timer);
-          port.disconnect();
-          resolve(got);
-        });
-      }),
-  );
-}
-
 /** The list shown read only on a device as a view is told when it connects, if it is. */
 async function shownReadOnly(s, listId) {
-  const told = await greeting(s);
+  const told = await viewGreeting(s);
   assert.equal(told.at(-1)?.type, 'active-tab', 'the greeting came to its end');
   const remotes = told.filter((m) => m.type === 'remotes').flatMap((m) => m.remotes);
   return remotes.find((r) => r.machine.id === `list:${listId}`);

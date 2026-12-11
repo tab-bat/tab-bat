@@ -13,7 +13,16 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { backupOf, chooseByKeys, pageServer, readable, removeTempDirs, waitFor } from './lib.mjs';
+import {
+  backupOf,
+  chooseByKeys,
+  pageServer,
+  pastTogether,
+  readable,
+  removeTempDirs,
+  tabEventDone,
+  waitFor,
+} from './lib.mjs';
 import {
   firefoxExtensionCopy,
   firefoxProfile,
@@ -37,6 +46,18 @@ const manyWindows = Array.from({ length: MANY }, (_, w) => ({
     title: `Firefox ${w}-${i}`,
   })),
 }));
+
+/**
+ * The saved windows for the virtual tree, imported by the first step that needs them: each
+ * step that uses them makes sure they are there, whichever ran before it.
+ */
+async function manyImported() {
+  const all = async () =>
+    (await s.nodes()).filter((n) => n.type === 'tab' && n.title?.startsWith('Firefox ')).length >=
+    MANY * MANY_TABS;
+  if (!(await all())) await s.send({ type: 'import', data: backupOf(manyWindows) });
+  assert.ok(await waitFor(all, { timeout: 60000, every: 500 }), 'the windows are imported');
+}
 
 after(async () => {
   await s?.close();
@@ -261,8 +282,12 @@ test(
           timeout: 10000,
         });
         assert.ok(b, 'B opened');
-        await new Promise((resolve) => setTimeout(resolve, 1000));
+        // The read of the window that B's opening brings is done (Firefox may still list A
+        // in it): A did not come back with it.
+        await tabEventDone(s, b);
         assert.deepEqual(await withUrl(`ghosta${plain}`), [], 'A is not back');
+        // Past the moment in which closed tabs count as closed together: B's close is its own.
+        await pastTogether(s);
         // The next close brings C, since no stray open entry counts as an open tab.
         await s.run((id) => chrome.tabs.remove(id), b);
         const c = await waitFor(async () => (await byUrl(`ghostc${plain}`))?.chromeTabId, {
@@ -364,14 +389,7 @@ test(
     });
 
     await t.test('the tree draws only the rows near the view', async () => {
-      await s.send({ type: 'import', data: backupOf(manyWindows) });
-      assert.ok(
-        await waitFor(async () => (await s.nodes()).length > MANY * (MANY_TABS + 1), {
-          timeout: 60000,
-          every: 500,
-        }),
-        'the windows are imported',
-      );
+      await manyImported();
       const tree = await s.extensionPage('tree.html');
       const rows = () => tree.$$eval('.tree .row[data-id]', (all) => all.length);
       assert.ok(await waitFor(async () => (await rows()) > 10), 'rows are drawn');
@@ -441,6 +459,7 @@ test(
     });
 
     await t.test('a section sorted once by name from its heading, and undone', async () => {
+      await manyImported();
       // The interface in English: the test reads the menu's labels.
       await s.setStorage({ language: 'en' });
       const nodes = await s.nodes();
@@ -450,6 +469,7 @@ test(
       const imported = (await top()).filter((id) =>
         byId.get(byId.get(id)?.children?.[0])?.title?.startsWith('Firefox '),
       );
+      assert.ok(imported.length >= 3, `three saved windows to sort (${imported.length})`);
       const [a, b, c] = imported;
       await s.send({
         type: 'batch',
@@ -516,6 +536,7 @@ test(
     });
 
     await t.test('the state filter shows only the open window; Esc clears it', async () => {
+      await manyImported();
       let tree = await s.extensionPage('tree.html');
       const titles = () =>
         tree.$$eval('.tree .row[data-id]', (all) => all.map((row) => row.textContent));

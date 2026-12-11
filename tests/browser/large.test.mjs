@@ -259,7 +259,31 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
     // A fixed wait: what clearing the search leaves to do is not counted.
     await sleep(500);
     await longTasks();
-    const choose = async (label) => {
+    // The observer of long tasks works: a task made long on purpose is reported. Without
+    // this, an observer that delivers nothing would pass the limit below.
+    await view.evaluate(() =>
+      setTimeout(() => {
+        const end = performance.now() + 120;
+        while (performance.now() < end);
+      }),
+    );
+    assert.ok(
+      await waitFor(async () => (await view.evaluate(() => window.__long.length)) > 0),
+      'a long task is seen',
+    );
+    await longTasks();
+    const choose = async (label, drawn) => {
+      // Changes in the tree from here on: the list drawn again for the choice shows as one.
+      await view.evaluate(() => {
+        window.__drawn = false;
+        window.__drawnObserver?.disconnect();
+        window.__drawnObserver = new MutationObserver(() => (window.__drawn = true));
+        window.__drawnObserver.observe(document.querySelector('.tree'), {
+          childList: true,
+          subtree: true,
+          attributes: true,
+        });
+      });
       await view.click('.state-filter > button');
       const item = await view.waitForFunction(
         (text) =>
@@ -278,16 +302,28 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
         { polling: 20 },
         label,
       );
+      // The list drawn again as the choice asks, not only the button's new name.
+      await view.waitForFunction(() => window.__drawn, { polling: 20 });
+      await view.waitForFunction(drawn, { polling: 20 });
       // The drawing after the choice is counted too: the next frame comes after it.
       await view.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
       return Date.now() - start;
     };
-    const saved = await choose('Only saved');
+    // Run in the page: no open window among the rows, or only a few rows left.
+    const saved = await choose(
+      'Only saved',
+      () =>
+        document.querySelector('.tree .row[data-id]') !== null &&
+        !document.querySelector('.tree .row.open-window'),
+    );
     const savedRows = await view.evaluate(
       () => document.querySelectorAll('.tree .row[data-id]').length,
     );
     assert.ok(savedRows > 0, 'saved windows show');
-    const open = await choose('Only open');
+    const open = await choose(
+      'Only open',
+      () => document.querySelectorAll('.tree .row[data-id]').length <= 20,
+    );
     // The window opened above is open; the imported ones are saved and hide.
     assert.ok(
       await waitFor(async () =>
