@@ -359,7 +359,8 @@ test(
           await s.send({ type: 'restore', nodeId: w.id });
           const opened = await waitFor(async () => {
             const nodes = await s.nodes();
-            const entries = nodes.filter((n) => n.type === 'tab' && n.parentId === w.id);
+            // In the tree's order: the stored nodes come in no particular order.
+            const entries = descendants(nodes, w.id).filter((n) => n.type === 'tab');
             return entries.every((n) => n.chromeTabId) ? entries : undefined;
           });
           assert.ok(opened, 'every entry has its tab');
@@ -399,7 +400,7 @@ test(
           await waitFor(async () => {
             const [tab] = await s.run(
               (id) => chrome.tabs.get(id).then((x) => [x.url]),
-              refused.entries[0].chromeTabId,
+              refused.entries.find((n) => n.url.startsWith('file:')).chromeTabId,
             );
             return tab.includes('placeholder.html');
           }),
