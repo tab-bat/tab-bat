@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
   applyMutation,
   guardsTouchedBy,
+  sharedByGuards,
   outcomeOf,
   parseGuards,
   parseRunReport,
@@ -215,6 +216,38 @@ describe('guardsTouchedBy', () => {
 
   it('keeps none when nothing of theirs changed', () => {
     expect(guardsTouchedBy([guard, other], ['README.md', 'lib/a.ts'])).toEqual([]);
+  });
+
+  it('keeps the guards with a folder of tests in which a file changed', () => {
+    const folder: Guard = { ...guard, id: 'f', tests: ['src/lib/tree'] };
+    expect(guardsTouchedBy([folder], ['src/lib/tree/x.test.ts']).map((g) => g.id)).toEqual(['f']);
+    expect(guardsTouchedBy([folder], ['src/lib/treehouse.ts'])).toEqual([]);
+  });
+
+  it('keeps all when the list, a shared test helper or the test setup changed', () => {
+    for (const shared of [
+      'scripts/guards.json',
+      'src/lib/background/test-background.ts',
+      'src\\lib\\tree\\test-tree.ts',
+      'src/lib/test/large.ts',
+      'src/test/setup.ts',
+      'vitest.config.ts',
+      'package-lock.json',
+    ]) {
+      expect(
+        guardsTouchedBy([guard, other], [shared]).map((g) => g.id),
+        shared,
+      ).toEqual(['g', 'h']);
+    }
+  });
+
+  it('the guards of the repository: a shared helper picks every one', () => {
+    const guards = parseGuards(readFileSync('scripts/guards.json', 'utf8'));
+    expect(guardsTouchedBy(guards, ['src/lib/background/test-background.ts'])).toHaveLength(
+      guards.length,
+    );
+    expect(sharedByGuards('src/lib/background/commit.ts')).toBe(false);
+    expect(sharedByGuards('src/lib/background/commit.test.ts')).toBe(false);
   });
 });
 

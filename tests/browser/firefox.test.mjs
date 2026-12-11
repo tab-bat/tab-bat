@@ -170,6 +170,8 @@ test(
         const byUrl = async (name) =>
           (await s.nodes()).find((n) => n.type === 'tab' && n.url === pages.url(name));
         const first = await waitFor(() => byUrl(`next1${plain}`));
+        // The next tab's entry, known before anything opens: the view is told its id.
+        const nextId = (await waitFor(() => byUrl(`next2${plain}`))).id;
         const windowId = first.parentId;
         const windowNode = async () => (await s.nodes()).find((n) => n.id === windowId);
         await s.send({ type: 'restore', nodeId: first.id });
@@ -180,15 +182,11 @@ test(
         await s.messages();
         await s.run((id) => chrome.tabs.remove(id), tabId);
         const told = [];
-        // The next tab's entry, noted while its address is the page's: a tab that is still
-        // loading may show another address for a moment later on (seen with other tests running).
-        let nextId;
         const reopened = await waitFor(
           async () => {
             told.push(...(await s.messages()).filter((m) => m.type === 'next-opening'));
             const node = await windowNode();
             const next = await byUrl(`next2${plain}`);
-            nextId = next?.id ?? nextId;
             return node?.chromeWindowId &&
               node.chromeWindowId !== browserWindow &&
               next?.chromeTabId
@@ -207,10 +205,13 @@ test(
           told.map((m) => m.windows),
           [[{ windowId, tabId: nextId }], []],
         );
-        assert.ok(
-          (await s.nodes()).some((n) => n.id === nextId && n.type === 'tab'),
-          'the next tab stays in the tree',
-        );
+        // The same entry, open, with its own address: while the tab still loads it may show
+        // another one for a moment (seen with other test files running), so it is waited for.
+        const nextAfter = await waitFor(async () => {
+          const node = (await s.nodes()).find((n) => n.id === nextId);
+          return node?.chromeTabId && node.url === pages.url(`next2${plain}`) ? node : undefined;
+        });
+        assert.ok(nextAfter, 'the next tab is open with its own address');
       },
     );
 

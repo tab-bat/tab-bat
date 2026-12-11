@@ -92,7 +92,11 @@ function run({ name, command, cwd = '.' }) {
     const child = spawn(command, { cwd, shell: true, stdio: ['ignore', 'pipe', 'pipe'] });
     child.stdout.pipe(out, { end: false });
     child.stderr.pipe(out, { end: false });
+    // An error that ends the start is followed by `close`: said once.
+    let finished = false;
     const finish = (code) => {
+      if (finished) return;
+      finished = true;
       out.end();
       const seconds = Math.round((Date.now() - started) / 1000);
       console.log(`${code === 0 ? 'passed' : 'FAILED'}  ${name} (${seconds} s)`);

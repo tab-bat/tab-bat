@@ -217,7 +217,7 @@ test('Firefox: settings', { timeout: 180000, skip }, async (t) => {
         ? now
         : undefined;
     });
-    assert.ok(shortcuts, 'the keys page says where Firefox sets keys');
+    assert.ok(shortcuts, 'the keys page says where Firefox sets keys, and its shortcuts came');
     assert.match(shortcuts, /Tab-Bat in the sidebar of the current window: open or close it/);
     assert.ok(!shortcuts.includes('chrome://extensions'));
     await keys.close();

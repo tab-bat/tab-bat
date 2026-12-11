@@ -44,7 +44,7 @@ npm run check:release   # about 19 minutes on an 8-core Windows machine (32 when
 
 It runs in phases, so that the heavy ones do not starve each other: the checks below that use about one core each at once (tsc, svelte-check, ESLint, Prettier, knip, the pitfalls, the server's type check and tests, and the website when `npm ci` ran in `website/`; under a minute, was 2), then the coverage run with the coverage of the changed files (under a minute; the only run of the unit tests), the mutation spot check (10 minutes, was 15) and the browser tests (7 minutes, was 15.5). Each check writes its output to `.stats/checks/<name>.log`, and a table at the end names the result and time of each; it exits with 1 when one failed, after running the rest. `--base <ref>` sets the base of the coverage check (default `main`, which a release branch left at the last release); `--skip mutation,browser` leaves phases out. On a `release/` or `hotfix/` branch the coverage check runs with `--strict-baseline` (below).
 
-One by one, all of them must pass:
+Or one by one (all must pass):
 
 ```bash
 npm run coverage       # unit tests with the coverage floors
@@ -62,7 +62,7 @@ For larger changes, and always when browser events, the tracker or sync are invo
 npm run test:browser   # builds Chrome and Firefox, then runs tests/browser/*.test.mjs headless (about 7 minutes with 4 files at once on an 8-core machine; 15.5 one after another)
 ```
 
-`scripts/test-browser.mjs` runs 4 files at once (CI one; `--concurrency <n>` sets it): each file starts its own test browsers with fresh profiles in the temp folder, its page servers on free ports, and copies the builds before it uses them, so files do not share anything they change. The builds are made once before (also the "everyday" build `move-to-store.test.mjs` needs; no file builds while others run). The files that measure time against a budget (`large`, `move-all-windows`, `sort-windows`, listed in the script) run alone afterwards. `--no-build` uses the builds in `.output/`; file names run only those files. The JUnit report `.stats/browser-tests.xml` holds all files, as before.
+`scripts/test-browser.mjs` runs 4 files at once (CI one; `--concurrency <n>` sets it): each file starts its own test browsers with fresh profiles in the temp folder, its page servers on free ports, and copies the builds before it uses them, so files do not share anything they change. The builds are made once before (also the "everyday" build `move-to-store.test.mjs` needs; no file builds while others run). The files that measure time against a budget carry the line `// test-browser: alone` and run alone afterwards (`src/lib/browser-tests.test.ts` fails when a file that checks a budget lacks it). A test that checks with a fixed wait that something does not happen is weaker under load (a slow event may land after the wait); CI stays at one file at a time. `--no-build` uses the builds in `.output/`; file names run only those files. The JUnit report `.stats/browser-tests.xml` holds all files, as before.
 
 When the server changed:
 
@@ -99,7 +99,7 @@ npm run mutate -- --report .stats/mutate.json   # each guard in scripts/guards.j
 npm run mutate -- --changed-since main          # day to day: only the guards whose file or tests changed since the branch left main
 ```
 
-First all guards' tests run once at once without a change (each file on its own, as Vitest runs them; a guard whose files did not all pass there has them run again alone), then one guard after another. The guards do not run side by side: each changes its file in place in the working tree, and another guard's tests may load that file.
+First all guards' tests run once at once without a change (each file on its own, as Vitest runs them; a guard whose files did not all pass there has them run again alone), then one guard after another. `--changed-since` takes every guard when `scripts/guards.json`, a shared test helper (`src/test/`, `src/lib/test/`, `test-*.ts`), Vitest's configuration or the packages changed; other files the guarded file or its tests import are not followed, so a change there is only tried at the release. The guards do not run side by side: each changes its file in place in the working tree, and another guard's tests may load that file.
 
 It changes one line at a time (a guard of the review findings or of a critical or high fix), runs the tests named for it and puts the file back; every mutation must be caught: a test fails one of its checks. A run in which tests only timed out, a test file could not be loaded or no report was written says nothing about the guard and counts as broken, not as caught. A survivor means no test would notice if that guard were removed: add the test, not an exception. Every closed critical or high finding has its guard line there: a fix of one adds it to `scripts/guards.json` (file, the line, what replaces it, the tests that must fail); `npm run mutate -- --only <id>` tries one.
 

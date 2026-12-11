@@ -5,6 +5,8 @@
 // puts both parts in order, the heading stays in place; one undo takes it all back; sorting
 // from the heading sorts only its section. A window open in the browser stays open, and
 // nothing opens or closes.
+// It checks durations against a budget: never next to other files (scripts/test-browser.mjs).
+// test-browser: alone
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

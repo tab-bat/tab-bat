@@ -73,16 +73,42 @@ export function parseGuards(text: string): Guard[] {
 }
 
 /**
- * The guards a change can have weakened: those whose file or one of whose test files is among
- * `changed` (paths relative to the repository, with `/` or a backslash). For day-to-day work
+ * Files many guards' tests depend on: the list itself (a new or changed entry), the test
+ * setup and shared test helpers (`src/test/`, `src/lib/test/`, `test-*.ts` such as
+ * `test-background.ts`), Vitest's configuration and the packages. A change to one of them
+ * can weaken any guard.
+ */
+export function sharedByGuards(path: string): boolean {
+  return (
+    [
+      'scripts/guards.json',
+      'vitest.config.ts',
+      'package.json',
+      'package-lock.json',
+      'scripts/mutate.mjs',
+      'src/lib/mutate-check.ts',
+    ].includes(path) ||
+    /^src\/(lib\/)?test\//.test(path) ||
+    /^src\/.*\btest-[^/]*\.ts$/.test(path)
+  );
+}
+
+/**
+ * The guards a change can have weakened: those whose file or one of whose tests (a file, or a
+ * folder with tests) is among `changed` (paths relative to the repository, with `/` or a
+ * backslash), and all of them when a file they share changed (`sharedByGuards`). Other files
+ * the guarded file or its tests import are not followed. For day-to-day work
  * (`--changed-since`); a release tries every guard.
  */
 export function guardsTouchedBy(guards: readonly Guard[], changed: Iterable<string>): Guard[] {
   const slash = (path: string) => path.replaceAll('\\', '/');
-  const paths = new Set([...changed].map(slash));
-  return guards.filter(
-    (guard) => paths.has(slash(guard.file)) || guard.tests.some((test) => paths.has(slash(test))),
-  );
+  const paths = [...new Set([...changed].map(slash))];
+  if (paths.some(sharedByGuards)) return [...guards];
+  const touches = (target: string) => {
+    const t = slash(target).replace(/\/$/, '');
+    return paths.some((path) => path === t || path.startsWith(`${t}/`));
+  };
+  return guards.filter((guard) => touches(guard.file) || guard.tests.some(touches));
 }
 
 export type Mutated =
