@@ -513,7 +513,7 @@ export function createOpeningActions(
       ? await gone(browser.tabs.update(tab.id, { pinned: true }))
       : undefined;
     const linked = { ...tab, pinned: node.pinned ? (updated?.pinned ?? true) : tab.pinned };
-    state.sync.linkTab(node.id, linked);
+    state.sync.linkOpened(node.id, linked);
     return linked;
   }
 
@@ -883,7 +883,7 @@ export function createOpeningActions(
       if (privateWindow) staySaved.push(tabNode.title);
       return undefined;
     }
-    state.sync.linkTab(tabNode.id, tab);
+    state.sync.linkOpened(tabNode.id, tab);
     return { tab, placeholder };
   }
 

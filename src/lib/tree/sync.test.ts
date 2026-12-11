@@ -4,6 +4,7 @@ import {
   fieldsUndone,
   showsEntry,
   isAddressTitle,
+  lookWhileOpening,
   tabLook,
   TreeSync,
   UNLIMITED_ARCHIVE,
@@ -361,6 +362,68 @@ describe('TreeSync', () => {
     sync.windowRemoved(1);
     sync.finishPendingClosings();
     expect((sync.tree.require(node.id) as TabNode).discarded).toBeUndefined();
+  });
+
+  it('lookWhileOpening: a tab opened for an entry without an address yet leaves the entry as it is', () => {
+    const node = { url: 'https://a.example/', title: 'A', favIconUrl: 'https://a.example/i' };
+    for (const url of ['about:blank', '']) {
+      expect(lookWhileOpening(node, { url, title: 'New Tab' }, true)).toEqual(node);
+      // Not opened by Tab-Bat for it: the browser's blank page, as always.
+      expect(lookWhileOpening(node, { url, title: 'New Tab' }, false)).toEqual(
+        tabLook(node, { url, title: 'New Tab' }),
+      );
+    }
+    // An address of its own: as the browser has it.
+    expect(lookWhileOpening(node, { url: 'https://b.example/', title: 'B' }, true)).toEqual({
+      url: 'https://b.example/',
+      title: 'B',
+    });
+  });
+
+  it('a saved entry opened in a tab Firefox reports as about:blank keeps its address until the page comes', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11])]);
+    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
+    sync.rename(windowNode.id, 'Kept');
+    sync.saveWindow(windowNode.id);
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    const [first, second] = sync.tree.childrenOf(windowNode.id) as TabNode[];
+    sync.linkWindow(windowNode.id, 2);
+    const blank = (id: number) => tab(id, 2, { url: 'about:blank', title: 'New Tab' });
+    sync.linkOpened(first!.id, blank(20));
+    sync.linkOpened(second!.id, blank(21));
+    // An update and a read of the window while both are blank: the entries keep their pages.
+    sync.tabUpdated(blank(20));
+    sync.syncWindow({ id: 2, tabs: [blank(20), blank(21)] });
+    expect(sync.tree.childrenOf(windowNode.id).map((n) => (n as TabNode).url)).toEqual([
+      'https://example.com/10',
+      'https://example.com/11',
+    ]);
+    // Closed in that moment: saved with their pages, not as blank pages.
+    sync.windowRemoved(2);
+    sync.finishPendingClosings();
+    expect(sync.tree.require(windowNode.id)).toMatchObject({ chromeWindowId: null });
+    expect(sync.tree.childrenOf(windowNode.id).map((n) => (n as TabNode).url)).toEqual([
+      'https://example.com/10',
+      'https://example.com/11',
+    ]);
+  });
+
+  it('once the tab showed its page, a blank page it goes to later counts', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10])]);
+    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
+    sync.rename(windowNode.id, 'Kept');
+    sync.saveWindow(windowNode.id);
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    const entry = sync.tree.childrenOf(windowNode.id)[0] as TabNode;
+    sync.linkWindow(windowNode.id, 2);
+    sync.linkOpened(entry.id, tab(20, 2, { url: 'about:blank' }));
+    sync.tabUpdated(tab(20, 2, { url: 'https://example.com/10' }));
+    sync.tabUpdated(tab(20, 2, { url: 'about:blank', title: '' }));
+    expect(sync.tree.require(entry.id)).toMatchObject({ url: 'about:blank' });
   });
 
   it("tabLook: the browser's title and icon, unless an unloaded tab has none", () => {

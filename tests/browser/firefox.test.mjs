@@ -5,7 +5,8 @@
 // (a virtual list) draws its rows, a section is sorted once from its heading's menu and
 // undone, the state filter shows only the open window, ← and → fold and unfold it, and Esc
 // clears it, following the active tab leaves the filter on, a saved window opens with the tab
-// in front (no tab created and closed; a refused one the old way), a tab closed beside a pinned tab
+// in front (no tab created and closed; a refused one the old way) and, closed at once, keeps its
+// pages, a tab closed beside a pinned tab
 // of a one-by-one window does not come back when the next opens, a tab opened by hand in a
 // window reopened with the tabs open at close takes no saved entry, a private window leaves no
 // trace, and after a restart the tree is still
@@ -23,6 +24,7 @@ import {
   pastTogether,
   readable,
   removeTempDirs,
+  slowProxy,
   tabEventDone,
   waitFor,
 } from './lib.mjs';
@@ -412,6 +414,67 @@ test(
           }),
           'the refused tab shows the placeholder page',
         );
+      },
+    );
+
+    await t.test(
+      'a saved window closed right after it opens keeps its pages, not blank ones',
+      async () => {
+        // Unnamed: closed, it goes to the archive, and as a window of blank pages only it
+        // would go altogether. The pages answer late, so the tabs are still about:blank (as
+        // Firefox reports a tab it just made) when the window closes.
+        const slow = await slowProxy(pages.base);
+        slow.state.delay = 20000;
+        try {
+          const urls = [1, 2, 3].map((i) => `${slow.url}/quick${i}${plain}`);
+          await s.send({
+            type: 'import',
+            target: 'keep',
+            data: backupOf([
+              { id: 'quick', tabs: urls.map((url, i) => ({ id: `q${i}`, url, title: `Q${i}` })) },
+            ]),
+          });
+          const windowOf = async () => {
+            const nodes = await s.nodes();
+            const tab = nodes.find((n) => n.type === 'tab' && n.url === urls[0]);
+            return tab && nodes.find((n) => n.id === tab.parentId);
+          };
+          const w = await waitFor(windowOf);
+          await s.send({ type: 'restore', nodeId: w.id });
+          // All three opened and linked, none with its page yet.
+          const opened = await waitFor(async () => {
+            const nodes = await s.nodes();
+            const node = nodes.find((n) => n.id === w.id);
+            const tabs = descendants(nodes, w.id).filter((n) => n.type === 'tab');
+            return node?.chromeWindowId && tabs.every((n) => n.chromeTabId) ? node : undefined;
+          });
+          const blank = (await s.windows()).find((window) => window.id === opened.chromeWindowId);
+          assert.deepEqual(
+            blank.tabs.map((tab) => tab.url),
+            urls.map(() => 'about:blank'),
+            'Firefox still says about:blank',
+          );
+          assert.deepEqual(
+            descendants(await s.nodes(), w.id)
+              .filter((n) => n.type === 'tab')
+              .map((n) => n.url),
+            urls,
+            'the entries keep their addresses meanwhile',
+          );
+          await s.run((id) => chrome.windows.remove(id), opened.chromeWindowId);
+          assert.ok(await graceOver(s, w.id), 'closing was decided');
+          const nodes = await s.nodes();
+          const after = nodes.find((n) => n.id === w.id);
+          assert.ok(after && after.chromeWindowId === null, 'kept as a closed window');
+          assert.deepEqual(
+            descendants(nodes, w.id)
+              .filter((n) => n.type === 'tab')
+              .map((n) => n.url),
+            urls,
+          );
+        } finally {
+          await slow.close();
+        }
       },
     );
 

@@ -358,6 +358,25 @@ export function tabLook(
 }
 
 /**
+ * How an entry Tab-Bat opened a tab for looks while that tab has no address of its own yet
+ * (`awaiting`): Firefox reports a tab it just created as `about:blank`, empty in Chrome before
+ * the address is known, until its page starts to load, and may say so in an update or in a
+ * read of the window. Meanwhile the entry keeps its address, title and icon: taken over and
+ * saved, a close in that moment would keep a blank page instead of the page, and a window of
+ * such tabs would count as one of new tabs only. Otherwise as `tabLook`.
+ */
+export function lookWhileOpening(
+  node: Pick<TabNode, 'url' | 'title' | 'favIconUrl'>,
+  tab: Pick<BrowserTab, 'url' | 'title' | 'favIconUrl' | 'discarded'>,
+  awaiting: boolean,
+): { url: string; title: string; favIconUrl?: string } {
+  if (awaiting && (tab.url === '' || tab.url === 'about:blank')) {
+    return { url: node.url, title: node.title, favIconUrl: node.favIconUrl };
+  }
+  return tabLook(node, tab);
+}
+
+/**
  * Keeps the tree in line with the windows and tabs that are open in the browser.
  *
  * It only works on plain data and never calls browser APIs itself, so the background
@@ -382,6 +401,11 @@ export class TreeSync {
    * the address of a saved entry is a tab of its own; it never takes the entry over.
    */
   private readonly openingTabs = new Map<NodeId, number>();
+  /**
+   * Saved entries linked to a tab Tab-Bat opened for them that has shown no address of its
+   * own yet (see `lookWhileOpening`). In memory only, like the links.
+   */
+  private readonly awaitingAddress = new Set<NodeId>();
   /**
    * Browser tabs whose entry let go of them recently, with that entry and the time, oldest
    * first: an entry let go because its tab looked gone may still get the tab that replaced
@@ -2609,6 +2633,16 @@ export class TreeSync {
   }
 
   /**
+   * Links a saved entry to the tab Tab-Bat just opened for it: until that tab shows an
+   * address of its own, the entry keeps its address (see `lookWhileOpening`).
+   */
+  linkOpened(nodeId: NodeId, tab: BrowserTab): void {
+    const node = this.tree.require(nodeId) as TabNode;
+    if (!isBlankPage(node.url)) this.awaitingAddress.add(nodeId);
+    this.linkTab(nodeId, tab);
+  }
+
+  /**
    * Connects a tab node to a browser tab: a saved one to the tab opened for it, an open one
    * to the tab that replaced its own. One entry per browser tab: another entry that has the
    * tab gives it up first (see `giveUpTab`).
@@ -2911,8 +2945,12 @@ export class TreeSync {
   }
 
   private updateTabProps(nodeId: NodeId, tab: BrowserTab): void {
+    const awaiting = this.awaitingAddress.has(nodeId);
+    if (awaiting && tab.url !== '' && tab.url !== 'about:blank') {
+      this.awaitingAddress.delete(nodeId);
+    }
     this.tree.update<TabNode>(nodeId, {
-      ...tabLook(this.tree.require(nodeId) as TabNode, tab),
+      ...lookWhileOpening(this.tree.require(nodeId) as TabNode, tab, awaiting),
       pinned: tab.pinned,
       active: tab.active,
       ...(tab.lastAccessed !== undefined ? { lastAccessed: Math.round(tab.lastAccessed) } : {}),
@@ -3123,6 +3161,7 @@ export class TreeSync {
   }
 
   private unlinkTab(nodeId: NodeId): void {
+    this.awaitingAddress.delete(nodeId);
     const node = this.tree.require(nodeId) as TabNode;
     if (node.chromeTabId !== null) {
       if (this.tabNodes.get(node.chromeTabId) === nodeId) this.tabNodes.delete(node.chromeTabId);

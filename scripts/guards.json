@@ -1804,6 +1804,22 @@
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   },
   {
+    "id": "opened-tab-keeps-address",
+    "what": "a saved entry whose tab Tab-Bat just opened keeps its address while the browser reports the tab as about:blank or without an address: a close then keeps the page, not a blank page",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "  if (awaiting && (tab.url === '' || tab.url === 'about:blank')) {\n",
+    "mutation": "  if (false) {\n",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-awaits-address",
+    "what": "an entry Tab-Bat opens a tab for waits for that tab to show an address of its own",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (!isBlankPage(node.url)) this.awaitingAddress.add(nodeId);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
     "id": "new-tabs-only-kept-window",
     "what": "a window the user named, marked or set to open one by one or tab by tab goes to the archive or stays, even with new tab pages only",
     "file": "src/lib/tree/closing.ts",
