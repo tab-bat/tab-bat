@@ -171,7 +171,12 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     );
     // Past the grace after which a closed window becomes a step "Window closed": the steps
     // kept for undo are as they were right after the move (a late step would show there).
-    const afterMove = await undoSteps();
+    const lastUndoIsAlone = async () => {
+      const steps = await undoSteps();
+      return steps.redo.length === 0 && steps.undo.at(-1)?.includes('„alone“') ? steps : undefined;
+    };
+    const afterMove = await waitFor(lastUndoIsAlone);
+    assert.ok(afterMove, 'the move is the last step');
     await new Promise((resolve) => setTimeout(resolve, 3000));
     assert.deepEqual(await undoSteps(), afterMove, 'no step "Window closed" came');
     await s.send({ type: 'undo' });
@@ -194,7 +199,8 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
       ),
       'the browser closed it again',
     );
-    const afterRedo = await undoSteps();
+    const afterRedo = await waitFor(lastUndoIsAlone);
+    assert.ok(afterRedo, 'the redone move is the last step');
     await new Promise((resolve) => setTimeout(resolve, 3000));
     assert.deepEqual(await undoSteps(), afterRedo, 'no step "Window closed" after the redo');
     await s.send({ type: 'undo' });
