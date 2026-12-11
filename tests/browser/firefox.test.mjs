@@ -5,7 +5,8 @@
 // (a virtual list) draws its rows, a section is sorted once from its heading's menu and
 // undone, the state filter shows only the open window, ← and → fold and unfold it, and Esc
 // clears it, a tab closed beside a pinned tab of a one-by-one window does not come back when
-// the next opens, a private window leaves no trace, and after a restart the tree is still
+// the next opens, a tab opened by hand in a window reopened with the tabs open at close
+// takes no saved entry, a private window leaves no trace, and after a restart the tree is still
 // there. Skipped without a test Firefox in `.browsers/` on a developer's
 // machine; on CI that fails.
 import { after, test } from 'node:test';
@@ -269,6 +270,58 @@ test(
         assert.ok(c, 'C opened');
         assert.deepEqual(await withUrl(`ghosta${plain}`), []);
         assert.deepEqual(await withUrl(`ghostb${plain}`), []);
+      },
+    );
+
+    await t.test(
+      'a window reopened with its tabs open at close: a tab opened by hand takes no entry',
+      async () => {
+        const list = Array.from({ length: 8 }, (_, i) => pages.url(`history${i}${plain}`));
+        const tabNode = async (url) =>
+          (await s.nodes()).find((n) => n.type === 'tab' && n.url === url);
+        const first = await s.run((url) => chrome.windows.create({ url }).then((w) => w.id), list);
+        const windowId = await waitFor(async () => {
+          const nodes = await s.nodes();
+          const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === first);
+          const linked = list.every((url) =>
+            nodes.some((n) => n.parentId === window?.id && n.url === url && n.chromeTabId),
+          );
+          return linked ? window.id : undefined;
+        });
+        // The last four saved (read later), then the window saved and closed with four open.
+        for (const url of list.slice(4)) {
+          const tab = await tabNode(url);
+          await s.send({ type: 'save-close', nodeId: tab.id });
+          await waitFor(async () => (await tabNode(url))?.chromeTabId === null);
+        }
+        const windowNode = async () => (await s.nodes()).find((n) => n.id === windowId);
+        await s.send({ type: 'save-close', nodeId: windowId });
+        await waitFor(async () => (await windowNode())?.chromeWindowId === null, {
+          timeout: 10000,
+        });
+        const later = await tabNode(list[4]);
+
+        // As the browser's history brings it back: a window with just those four.
+        const again = await s.run(
+          (url) => chrome.windows.create({ url }).then((w) => w.id),
+          list.slice(0, 4),
+        );
+        await waitFor(async () => (await windowNode())?.chromeWindowId === again, {
+          timeout: 10000,
+        });
+        const byHand = await s.run(
+          (id, url) => chrome.tabs.create({ windowId: id, url, active: false }).then((t) => t.id),
+          again,
+          list[4],
+        );
+        await waitFor(async () => (await s.nodes()).some((n) => n.chromeTabId === byHand));
+        assert.equal((await s.nodes()).find((n) => n.id === later.id)?.chromeTabId, null);
+        await s.run((id) => chrome.tabs.remove(id), byHand);
+        await waitFor(async () => !(await s.nodes()).some((n) => n.chromeTabId === byHand));
+        const entry = (await s.nodes()).find((n) => n.id === later.id);
+        assert.ok(entry, 'the saved entry is still there');
+        assert.equal(entry.chromeTabId, null);
+        await s.run((id) => chrome.windows.remove(id), again);
       },
     );
 
