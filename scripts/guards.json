@@ -1599,5 +1599,61 @@
     "pattern": "    tabSeen(tab);\n    inFront.set(tab.windowId, tab.id);",
     "mutation": "    inFront.set(tab.windowId, tab.id);",
     "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "snapshot-key-state",
+    "what": "a list made private or public, or given a new key, while the round reads it writes no snapshot sealed with the key of before",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const snapshotTo = asRead(list.id) ? snapshotPlaces(current, ready, Date.now()) : [];",
+    "mutation": "const snapshotTo = snapshotPlaces(current, ready, Date.now());",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "unloaded-private-cleanup-requests",
+    "what": "a private list not loaded here, its key here, takes up a removal from older backups asked for elsewhere and sends one asked for here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (list.private && deps.cleanups && !rekeyWaits.has(list.id)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "kept-here-with-entries",
+    "what": "a list never active here (parked empty) is not counted as kept on this device, so the settings do not say its backup holds it",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "return [...this.parked.values()].filter((list) => list.top.length > 0).map((l) => l.listId);",
+    "mutation": "return [...this.parked.values()].map((l) => l.listId);",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "leave-no-empty-copy",
+    "what": "leaving a private list nothing of which is kept here offers no copy, which would hold none of its entries",
+    "file": "src/entrypoints/options/LeaveDialog.svelte",
+    "pattern": "noCopy = list.noCopy;",
+    "mutation": "noCopy = undefined;",
+    "tests": ["src/entrypoints/options/LeaveDialog.component.test.ts"]
+  },
+  {
+    "id": "leave-copy-from-record",
+    "what": "the copy taken along when leaving a private list never active here holds what its record read, not nothing",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "return entriesOfRecord(record, listId);",
+    "mutation": "return [];",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "leave-copy-newer-source",
+    "what": "the copy taken along when leaving a list unloaded by hand comes from its record when that is newer, from the parked entries when they hold changes made here",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "return parkedChangedHere(record, Tree.fromNodes([root, ...parked.nodes])) ? 'parked' : 'record';",
+    "mutation": "return 'parked';",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "leave-copy-damaged-said",
+    "what": "a record that cannot be read gives no empty copy when leaving: it is said",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (error) return 'damaged';",
+    "mutation": "",
+    "tests": ["src/lib/background/leave-copy.test.ts"]
   }
 ]

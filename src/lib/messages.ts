@@ -356,6 +356,10 @@ export type SettingsSyncMessage =
   | { type: 'lists-status'; listId: ListId; status: ListStatus }
   /** The note on lists that arrived later was seen (closed): it goes for these lists. */
   | { type: 'lists-arrived-seen'; listIds: ListId[] }
+  /** The lists whose entries are kept on this device while not active here (ids only). */
+  | { type: 'lists-kept-here' }
+  /** What a copy taken along when leaving a list would hold: entries, nothing, or damaged. */
+  | { type: 'lists-leave-copy'; listId: ListId }
   /** When each list was changed last, and by which device. */
   | { type: 'list-activity' }
   /** A private list goes from this device only; the others keep it. */

@@ -71,6 +71,7 @@ import {
   SNAPSHOT_AFTER_PACKS,
   withoutPlaceState,
   writeSnapshots,
+  type Blocked,
   type ListRecord,
   type Place,
   type PlaceId,
@@ -1105,6 +1106,63 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const waitingNow = new Map<string, Set<ListId>>();
     const loggedWaits = new Set<string>();
     const reading = new Set<ListId>();
+    /**
+     * Where a list's packs wait, and why: in the log once per round and device (ids and
+     * numbers only, nothing of the content), and among the lists said to wait, unless `quiet`
+     * (a list not loaded here: the sync names no list the user did not load).
+     */
+    const blockedIn =
+      (list: ListInfo, quiet = false) =>
+      (place: string, blocked: Blocked) => {
+        if (!quiet) {
+          if (!waitingNow.has(place)) waitingNow.set(place, new Set());
+          waitingNow.get(place)!.add(list.id);
+        }
+        const key = `${list.id}|${place}|${blocked.member}`;
+        if (loggedWaits.has(key)) return;
+        loggedWaits.add(key);
+        deps.log('list-pack-waiting', {
+          list: list.id,
+          place,
+          member: blocked.member,
+          own: blocked.member === member,
+          why: blocked.why,
+          at: blocked.at,
+          found: blocked.found,
+          ...(blocked.reason ? { reason: blocked.reason } : {}),
+          private: Boolean(list.private),
+        });
+      };
+    /**
+     * A private list not loaded here, its key here: its events are read into its record as a
+     * read-only list's are, so that a removal from older backups asked for on another device
+     * is taken up here, and one asked for here goes out. Nothing of it goes into the tree or
+     * is shown, and nothing new of it is written but the request (packs of its own that wait
+     * in the record go out with it, sealed with its key). A record of another device id is
+     * left to the list's loading; places still to be emptied are left out of reading and
+     * writing, the others are read and get the request. One that cannot be read is said in the
+     * log only, and tried again next round.
+     */
+    const requestsOfUnloaded = async (list: ListInfo, seal: Seal) => {
+      try {
+        const current = await record(list.id, member, places);
+        if (current.member !== member) return;
+        const ready = places.filter((place) => !current.clearPending?.includes(place.id));
+        const clock = clockFor(current);
+        const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
+        await pull(current, ready, seal, clock, blockedIn(list, true), placeError, gone);
+        await cleanupRequests(list, current, clock, seal, ready, configured, () => asRead(list.id));
+        // Left or deleted meanwhile: its record goes, it is not written back.
+        if (!deps.lists().some((l) => l.id === list.id)) {
+          await forget(list.id);
+          return;
+        }
+        await store(current);
+      } catch (error) {
+        records.drop(list.id);
+        deps.log('list-error', { list: list.id, message: errorKind(error) });
+      }
+    };
     for (const list of sendable) {
       try {
         if (unsure.has(list.id)) {
@@ -1137,6 +1195,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           } catch (error) {
             records.drop(list.id);
             deps.log('list-error', { list: list.id, message: errorKind(error) });
+          }
+          // Private with its key here: a removal from older backups asked for elsewhere is
+          // taken up, and one asked for here goes out, also while it is not loaded. Its events
+          // are read into its record only: nothing goes into the tree or is shown, and no
+          // snapshot is written. Its key change waiting: not read with the new key.
+          if (list.private && deps.cleanups && !rekeyWaits.has(list.id)) {
+            await requestsOfUnloaded(list, seal);
           }
           continue;
         }
@@ -1182,34 +1247,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         const clock = clockFor(current);
         const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
         const heldBefore = current.ahead?.length ?? 0;
-        const pulled = await pull(
-          current,
-          ready,
-          seal,
-          clock,
-          (place, blocked) => {
-            if (!waitingNow.has(place)) waitingNow.set(place, new Set());
-            waitingNow.get(place)!.add(list.id);
-            // Once per round and device: which list, which device, where it waits and why.
-            // Ids and numbers only, nothing of the content.
-            const key = `${list.id}|${place}|${blocked.member}`;
-            if (loggedWaits.has(key)) return;
-            loggedWaits.add(key);
-            deps.log('list-pack-waiting', {
-              list: list.id,
-              place,
-              member: blocked.member,
-              own: blocked.member === member,
-              why: blocked.why,
-              at: blocked.at,
-              found: blocked.found,
-              ...(blocked.reason ? { reason: blocked.reason } : {}),
-              private: Boolean(list.private),
-            });
-          },
-          placeError,
-          gone,
-        );
+        const pulled = await pull(current, ready, seal, clock, blockedIn(list), placeError, gone);
         // Stamped too far ahead of this device's clock: held, said (how many, not what).
         const heldNow = (current.ahead?.length ?? 0) - heldBefore;
         if (heldNow > 0) {
@@ -1278,7 +1316,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         // Now and then the whole state as a snapshot; what all devices have then goes. Each
         // place on its own: one that fails is said and left out, the others still get the
         // snapshot, and tidying up follows only where it was written.
-        const snapshotTo = snapshotPlaces(current, ready, Date.now());
+        // Made private or public, or given a new key, since this round read the lists: `seal`
+        // is the key of before, and the snapshot would go out with it. The next round
+        // writes it with the key of now.
+        const snapshotTo = asRead(list.id) ? snapshotPlaces(current, ready, Date.now()) : [];
         if (snapshotTo.length > 0) {
           const written = await writeSnapshots(
             current,

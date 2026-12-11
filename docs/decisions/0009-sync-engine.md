@@ -45,7 +45,7 @@ Several devices change the same list, often offline, through storage locations t
 - Names from outside are looked up only among an object's own properties; names every object inherits are never fields or kinds.
 - One list's failure in a round stops only that list; it is reported in the status and tried again in the next round.
 - Sync never moves an entry between lists: an id the tree has in another list is left out, with what is below it, and nothing of it is sent.
-- For the sync, a list's status is the tree's: a list wanted active but still parked counts as not loaded and is neither read nor written.
+- For the sync, a list's status is the tree's: a list wanted active but still parked counts as not loaded and is neither read nor written. Amended 2026-12-11 (#317): except a private list whose key is here, whose events are read into its record for a removal from older backups ([0011](0011-private-lists.md)).
 - Further checks on what comes in: [0006](0006-data-from-outside.md).
 
 ### Shared state changes by edits

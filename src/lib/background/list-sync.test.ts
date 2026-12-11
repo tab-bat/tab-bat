@@ -524,6 +524,29 @@ describe('a private list goes only by its own key', () => {
       await a.sync.round([a.place], undefined, device);
       expect(sent).toBe(0);
     });
+
+    it('a read-only list writes no snapshot sealed with the key of before', async () => {
+      await recordDb().forget(LIST);
+      const a = setup({ secret: true });
+      await saveListKey(LIST, (await generateKey()).key);
+      // The first round's snapshot fails: it is owed, and the next round writes it.
+      const put = a.store.put.bind(a.store);
+      a.store.put = (at, text) =>
+        at.includes('/snapshots/') ? Promise.reject(new Error('503')) : put(at, text);
+      await a.sync.round([a.place], undefined, device);
+      a.store.put = put;
+      const snapshots = () => [...a.store.files.keys()].filter((p) => p.includes('/snapshots/'));
+      expect(snapshots()).toEqual([]);
+      // Read only here, and made public while the round reads it.
+      a.status.set(LIST, 'passive');
+      a.whileReading(() => {
+        a.setLists([{ id: LIST, name: 'Holiday', updatedAt: Date.now() + 1000 }]);
+        a.rekeyed.add(LIST);
+        a.keyChanged(LIST);
+      });
+      await a.sync.round([a.place], undefined, device);
+      expect(snapshots()).toEqual([]);
+    });
   });
 
   it("the device's note leaves out the windows of a list made private just before it", async () => {

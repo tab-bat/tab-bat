@@ -12,7 +12,9 @@ import { planImportLists } from '../lists/import-lists';
 import { arrivalNoted, withoutSeen } from '../lists/arrived';
 import { ARRIVED_STATUS, asksStill, keptAfter, type DeletionAsk } from '../lists/registry';
 import { recordStore, type RecordStore } from '../lists/record-store';
-import { rekeyCanGo } from '../lists/replica';
+import { neverRead, parkedChangedHere, rekeyCanGo, type ListRecord } from '../lists/replica';
+import { localNode } from '../shared/apply';
+import { materialize } from '../shared/crdt';
 import { LEAVE_PASSPHRASE_MIN, passphraseFits, type LeaveCopyMade } from '../lists/leave';
 import {
   onlyList,
@@ -68,6 +70,7 @@ import {
   type ListPrivacy,
 } from '../tree/private-list';
 import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE, type TreeSync } from '../tree/sync';
+import { Tree } from '../tree/tree';
 import {
   MAIN_LIST,
   newListId,
@@ -90,6 +93,7 @@ import { afterRun, madePublic, waitingFor } from '../lists/backup-cleanups';
 import { own } from '../guards';
 import { errorText, type Commit, type Undoable } from './commit';
 import type { ListSync } from './list-sync';
+import { readOnlyNodes } from './remotes';
 import type { RemoteTree } from './sync-engine';
 
 /** A change of the lists as they are at that moment. */
@@ -224,6 +228,39 @@ export type ListsMessage = Extract<SettingsSyncMessage, { type: `lists-${string}
 
 export function isListsMessage(message: SettingsSyncMessage): message is ListsMessage {
   return message.type.startsWith('lists-');
+}
+
+/**
+ * A list's entries as its record holds them, as a tree with a root: its windows marked with
+ * the list. None when nothing was read into it (or there is no record); "damaged" when what
+ * it holds cannot be read as a tree (too many nodes, say), which an empty copy must not hide.
+ */
+export function entriesOfRecord(
+  record: ListRecord | undefined,
+  listId: ListId,
+): TreeNode[] | 'damaged' {
+  if (!record || neverRead(record)) return [];
+  const { nodes, error } = readOnlyNodes([...materialize(record.state).values()].map(localNode));
+  if (error) return 'damaged';
+  return nodes.map((node) => (node.parentId === ROOT_ID ? { ...node, listId } : node));
+}
+
+/**
+ * Where the copy taken along when leaving a list not active here comes from: its parked
+ * entries, its record, or nothing. The record when it read anything, unless the parked entries
+ * hold changes made here that it does not (they went out with no round before the list was
+ * parked): what only this device has is never left behind. Else the parked entries are as old
+ * as the moment the list was parked, and the record holds that and what it read since.
+ */
+export function leaveSource(
+  parked: ParkedList | undefined,
+  record: ListRecord | undefined,
+): 'parked' | 'record' | 'none' {
+  const hasParked = (parked?.top.length ?? 0) > 0;
+  if (!record || neverRead(record)) return hasParked ? 'parked' : 'none';
+  if (!parked || !hasParked) return 'record';
+  const root = { id: ROOT_ID, type: 'root', parentId: null, children: parked.top } as TreeNode;
+  return parkedChangedHere(record, Tree.fromNodes([root, ...parked.nodes])) ? 'parked' : 'record';
 }
 
 /** An answer to the settings page: the result, or the error as text. */
@@ -506,6 +543,39 @@ export class ListsController {
     );
   }
 
+  /**
+   * The lists whose entries are kept on this device while they are not active here: parked
+   * with something in them, so backups and exports made here hold them. A list that was never
+   * active here is parked empty: only the storage locations hold its entries.
+   */
+  keptHere(): ListId[] {
+    return [...this.parked.values()].filter((list) => list.top.length > 0).map((l) => l.listId);
+  }
+
+  /**
+   * What a copy taken along when leaving a list would hold: its entries (in the tree, parked
+   * here or read into its record), nothing, or nothing because its record cannot be read.
+   */
+  async leaveCopy(listId: ListId): Promise<'entries' | 'empty' | 'damaged'> {
+    const nodes = await this.leavingNodes(listId);
+    if (nodes === 'damaged') return 'damaged';
+    const root = nodes.find((node) => node.id === ROOT_ID);
+    const ofList = root?.children.some(
+      (id) => (nodes.find((node) => node.id === id)?.listId ?? MAIN_LIST) === listId,
+    );
+    return ofList ? 'entries' : 'empty';
+  }
+
+  /** The nodes a copy taken along when leaving a list is made from (see `leaveSource`). */
+  private async leavingNodes(listId: ListId): Promise<TreeNode[] | 'damaged'> {
+    if (this.statusOf(listId) === 'active') return this.nodesWithParked();
+    const record = await this.records.load(listId);
+    const source = leaveSource(this.parked.get(listId), record);
+    if (source === 'parked') return this.nodesWithParked();
+    if (source === 'none') return [];
+    return entriesOfRecord(record, listId);
+  }
+
   /** Passive lists, read only, as the other computers are shown. */
   passiveRemotes(): RemoteTree[] {
     return [...this.parked.values()]
@@ -653,11 +723,12 @@ export class ListsController {
       throw new Error(t.background.passphraseTooShort(LEAVE_PASSPHRASE_MIN));
     }
     const newId = newListId();
-    const data = onlyList(
-      createBackup(this.nodesWithParked(), this.now(), this.lists),
-      listId,
-      newId,
-    );
+    // Not active here: the newer of what is parked and what its record read (a private list
+    // read while not loaded, or read only here), so that the copy is neither empty nor old
+    // while this device holds its entries. A record that cannot be read gives no copy.
+    const nodes = await this.leavingNodes(listId);
+    if (nodes === 'damaged') throw new Error(t.background.damaged);
+    const data = onlyList(createBackup(nodes, this.now(), this.lists), listId, newId);
     this.log('list-export-leaving', { list: listId, sealed });
     return passphrase !== undefined ? sealWithPassphrase(data, newId, passphrase) : data;
   }
@@ -1483,6 +1554,10 @@ export class ListsController {
         return answer(() => commit.inQueueAsync(() => this.applyEdit(message.edit)));
       case 'lists-status':
         return answer(() => this.chooseStatus(message.listId, message.status));
+      case 'lists-kept-here':
+        return answer(async () => this.keptHere());
+      case 'lists-leave-copy':
+        return answer(() => this.leaveCopy(message.listId));
       case 'lists-arrived-seen':
         // From a view: `withoutSeen` takes only list ids, and only takes some away.
         return answer(() => this.arrivedSeen(message.listIds));
