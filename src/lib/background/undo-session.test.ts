@@ -284,6 +284,8 @@ describe('undo after the background slept', () => {
     await t.fromView({ type: 'undo' });
     await t.settle();
     expect(t.commit.latest('redo')?.label).toBe(label);
+    // The lists its label names come along: the rule holds for redo whatever else it touches.
+    expect(t.commit.latest('redo')?.labelLists).toEqual([VAULT]);
     expect(session()).not.toContain('Secret plans');
     expect(JSON.stringify(t.logged)).not.toContain('Secret plans');
     expect(JSON.stringify(t.diagnostics())).not.toContain('Secret plans');
