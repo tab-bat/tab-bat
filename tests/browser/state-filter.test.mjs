@@ -5,8 +5,10 @@
 // → fold and unfold a window it shows, a search narrows it further, and Esc in the search
 // clears both. Following the active tab leaves the filter on when a tab it hides comes to the
 // front. At 320 px, in English and German, the search bar keeps its buttons inside the
-// page. Screenshots of each language at 320 px go to the folder named by SHOTS_DIR, when it
-// is set.
+// page; at 320 and 250 px the menu is inside on both sides. Opened again, the menu focuses
+// the entry that is on; Enter in the empty search goes through what the filter leaves. In
+// forced colours a filter that is on, and following, take the colours of a selection.
+// Screenshots of each language at 320 px go to the folder named by SHOTS_DIR, when it is set.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -17,6 +19,7 @@ import {
   launch,
   pageServer,
   removeTempDirs,
+  sleep,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -205,9 +208,10 @@ test(
         );
         const menu = await tree.evaluate(() => {
           const box = document.querySelector('.state-items').getBoundingClientRect();
-          return { right: box.right, width: document.documentElement.clientWidth };
+          return { left: box.left, right: box.right, width: document.documentElement.clientWidth };
         });
         assert.ok(menu.right <= menu.width, `${language}: the menu stays inside (${menu.right})`);
+        assert.ok(menu.left >= 0, `${language}: the menu's left edge is inside (${menu.left})`);
         if (dir) await tree.screenshot({ path: join(dir, `menu-320-${language}.png`) });
         // "Only favorites": the favorite window whole, the favorite tab with its window.
         const items = await tree.$$('.state-items [role="menuitemradio"]');
@@ -240,6 +244,166 @@ test(
       }
     } finally {
       await s.setStorage({ language: 'en' });
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'at 320 and 250 px with a tree that scrolls: the menu is inside on both sides',
+  { timeout: 120000 },
+  async () => {
+    // Enough rows for a scrollbar, which takes from the room the menu has.
+    const many = backupOf(
+      Array.from({ length: 30 }, (_, i) => ({
+        id: `many-${i}`,
+        name: `Many ${i}`,
+        tabs: [{ id: `many-${i}-t`, url: `https://many.example.com/${i}`, title: `Many ${i}` }],
+      })),
+    );
+    await s.send({ type: 'import', target: 'keep', data: many });
+    await waitFor(async () => (await s.nodes()).some((n) => n.name === 'Many 29'));
+    try {
+      for (const language of ['en', 'de']) {
+        await s.setStorage({ language });
+        for (const width of [320, 250]) {
+          await tree.setViewport({ width, height: 500 });
+          await tree.goto(`${s.base}/tree.html`);
+          await tree.waitForSelector('.tree .row[data-id]');
+          await tree.click('.state-filter > button');
+          await tree.waitForSelector('.state-items');
+          await tree.evaluate(() =>
+            Promise.all(document.getAnimations().map((animation) => animation.finished)),
+          );
+          const seen = await tree.evaluate(() => {
+            const menu = document.querySelector('.state-items');
+            const box = menu.getBoundingClientRect();
+            const cut = [...menu.querySelectorAll('[role="menuitemradio"]')].filter(
+              (item) => item.scrollWidth > item.clientWidth + 1,
+            );
+            return {
+              left: box.left,
+              right: box.right,
+              page: document.documentElement.clientWidth,
+              scrolls: document.documentElement.scrollHeight > window.innerHeight,
+              cut: cut.length,
+              sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+            };
+          });
+          const at = `${language} at ${width} px`;
+          assert.ok(seen.scrolls, `${at}: the tree scrolls`);
+          assert.ok(seen.left >= 0, `${at}: the menu's left edge is inside (${seen.left})`);
+          assert.ok(seen.right <= seen.page, `${at}: its right edge is inside (${seen.right})`);
+          assert.equal(seen.cut, 0, `${at}: no entry is cut`);
+          assert.equal(seen.sideways, 0, `${at}: no scrolling sideways`);
+          await tree.keyboard.press('Escape');
+        }
+      }
+    } finally {
+      await s.setStorage({ language: 'en' });
+      await tree.setViewport({ width: 320, height: 600 });
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'opened again, the menu puts the focus on the entry that is on',
+  { timeout: 120000 },
+  async () => {
+    await tree.goto(`${s.base}/tree.html`);
+    await tree.waitForSelector('.tree .row[data-id]');
+    await tree.click('.state-filter > button');
+    await (await tree.waitForSelector('.state-items [role="menuitemradio"]:nth-child(3)')).click();
+    assert.ok(await waitFor(async () => (await button()) === 'Filter by state: Only saved'));
+    await tree.focus('.state-filter > button');
+    await tree.keyboard.press('Enter');
+    await tree.waitForSelector('.state-items');
+    await waitFor(() =>
+      tree.evaluate(() => document.activeElement?.getAttribute('aria-checked') === 'true'),
+    );
+    // Enter on it keeps the filter as it is.
+    await tree.keyboard.press('Enter');
+    await sleep(300);
+    assert.equal(await button(), 'Filter by state: Only saved', 'Enter Enter keeps the filter');
+
+    // Enter in the empty search field goes through what the filter leaves.
+    await tree.focus('.search input');
+    await tree.keyboard.press('Enter');
+    assert.ok(
+      await waitFor(() =>
+        tree.evaluate(() => /^1\//.test(document.querySelector('.search .matches').textContent)),
+      ),
+      'Enter goes to the first match',
+    );
+    await tree.keyboard.press('Escape');
+    assert.ok(await waitFor(async () => (await button()) === 'Filter by state'));
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'in forced colours a filter that is on, and following the active tab, take the colours of a selection',
+  { timeout: 120000 },
+  async () => {
+    await tree.emulateMediaFeatures([{ name: 'forced-colors', value: 'active' }]);
+    try {
+      await tree.goto(`${s.base}/tree.html`);
+      await tree.waitForSelector('.tree .row[data-id]');
+      // The headless emulation keeps much of the page's own colours, so what is checked is the
+      // rule: the button that is on takes the system's colours of a selection, as a whole.
+      const look = (selector) =>
+        tree.$eval(selector, (element) => {
+          const probe = document.createElement('span');
+          probe.style.background = 'Highlight';
+          document.body.append(probe);
+          const highlight = getComputedStyle(probe).backgroundColor;
+          probe.remove();
+          const style = getComputedStyle(element);
+          return style.forcedColorAdjust === 'none' && style.backgroundColor === highlight
+            ? 'selection'
+            : 'plain';
+        });
+      assert.ok(await tree.evaluate(() => matchMedia('(forced-colors: active)').matches));
+      // Following first: the button shows only while no filter is on.
+      const locate = '.search button[aria-keyshortcuts]';
+      const shiftEnter = async () => {
+        await tree.focus(locate);
+        await tree.keyboard.down('Shift');
+        await tree.keyboard.press('Enter');
+        await tree.keyboard.up('Shift');
+      };
+      await tree.mouse.move(0, 0);
+      await tree.focus('.search input');
+      const followOff = await look(locate);
+      await shiftEnter();
+      try {
+        await tree.waitForSelector(`${locate}.on`);
+        await tree.focus('.search input');
+        assert.equal(followOff, 'plain');
+        assert.equal(await look(locate), 'selection', 'following the active tab');
+      } finally {
+        await shiftEnter();
+        await tree.waitForSelector(`${locate}:not(.on)`);
+      }
+
+      await tree.mouse.move(0, 0);
+      await tree.focus('.search input');
+      const filterOff = await look('.state-filter > button');
+      await tree.click('.state-filter > button');
+      await (
+        await tree.waitForSelector('.state-items [role="menuitemradio"]:nth-child(3)')
+      ).click();
+      assert.ok(await waitFor(async () => (await button()) === 'Filter by state: Only saved'));
+      await tree.mouse.move(0, 0);
+      await tree.focus('.search input');
+      assert.equal(filterOff, 'plain');
+      assert.equal(await look('.state-filter > button'), 'selection', 'the filter that is on');
+      await tree.focus('.search input');
+      await tree.keyboard.press('Escape');
+      assert.ok(await waitFor(async () => (await button()) === 'Filter by state'));
+    } finally {
+      await tree.emulateMediaFeatures([{ name: 'forced-colors', value: 'none' }]);
     }
     assert.deepEqual(s.errors, []);
   },

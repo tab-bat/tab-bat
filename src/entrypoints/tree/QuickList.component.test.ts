@@ -52,6 +52,32 @@ describe('the quick list while an input method composes the search', () => {
   });
 });
 
+describe('the quick list closing after a choice', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+  });
+
+  it('gone before its wait is over, it does not close again', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const tree = new TestTree();
+    tree.window('w1', { chromeWindowId: 1, name: 'Work' });
+    tree.tab('a', 'w1', { chromeTabId: 10 });
+    const { client } = connectedView(tree.nodes);
+    client.stop();
+    const onClose = vi.fn();
+    const { unmount } = render(QuickList, { client, onClose, onReveal: vi.fn() });
+    await fireEvent.keyDown(screen.getByRole('combobox'), { key: 'Enter' });
+    vi.advanceTimersByTime(0);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(1000);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
 describe('the quick list and its sort setting', () => {
   beforeEach(() => fakeBrowser.reset());
   afterEach(() => vi.restoreAllMocks());

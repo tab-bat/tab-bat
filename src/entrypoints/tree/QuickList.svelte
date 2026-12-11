@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { menuKeys } from '@/lib/ui/menu-keys';
   import { composing } from '@/lib/ui/composing';
   import { isGenericFavicon, loadableFavicon, storedFavicon } from '@/lib/favicon';
@@ -60,6 +61,9 @@
    * double click, which then neither reaches the tree below nor chooses again.
    */
   let done = $state(false);
+  /** The wait before closing after a choice; it ends with the list. */
+  let closing: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(closing));
   /**
    * Whether it is gone at once rather than fading out. It goes at once when another window
    * comes to the front: the browser stops drawing this one, and a fade would still be
@@ -119,7 +123,8 @@
   function finish() {
     done = true;
     // A double click's second click lands here, not on the tree below.
-    setTimeout(onClose, 500);
+    clearTimeout(closing);
+    closing = setTimeout(onClose, 500);
   }
 
   function onEntryClick(entry: QuickEntry) {

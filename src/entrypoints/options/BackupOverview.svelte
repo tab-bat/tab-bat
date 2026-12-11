@@ -140,9 +140,11 @@
     list-style: none;
   }
 
+  /* Narrow (320 px, large text): the state goes below the place instead of past the page. */
   li {
     display: flex;
-    gap: 0.5rem;
+    flex-wrap: wrap;
+    gap: 0 0.5rem;
     padding: 0.2rem 0;
     border-bottom: 1px solid var(--border);
   }
@@ -152,7 +154,9 @@
   }
 
   .where {
-    flex: 0 0 16rem;
+    flex: 0 1 16rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
     font-weight: 600;
   }
 
