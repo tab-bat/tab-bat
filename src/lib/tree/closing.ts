@@ -5,8 +5,16 @@
  */
 import { isFavoriteGroup, isKeptEntry } from './archive';
 import { ghostClosing } from './ghost';
+import { isBlankPage } from './new-tab';
 import { staysWhenClosed } from './start-windows';
-import { isKeptWindow, isOpen, type NodeId, type TreeNode } from './types';
+import {
+  isKeptWindow,
+  isOpen,
+  type NodeId,
+  type TabNode,
+  type TreeNode,
+  type WindowNode,
+} from './types';
 
 /**
  * - `archive`: the window goes to the archive (a window opened from the archive goes back).
@@ -14,11 +22,23 @@ import { isKeptWindow, isOpen, type NodeId, type TreeNode } from './types';
  *   a section marked "Open at start", which is to open at the next start).
  * - `split`: its saved entries stay in the list; its other open tabs go to the archive as a
  *   window of their own.
- * - `trim`: its saved entries stay; its other open tabs go, since its list keeps no archive.
- * - `remove`: nothing of it stays (a list kept in memory only, no archive and nothing saved, or
- *   a window without entries that is not kept by itself).
+ * - `trim`: its saved entries stay; its other open tabs go, since its list keeps no archive or
+ *   they are new tab pages only.
+ * - `remove`: nothing of it stays (a list kept in memory only, no archive and nothing saved, a
+ *   window without entries that is not kept by itself, or one of new tab pages only).
  */
 export type ClosingOutcome = 'archive' | 'keep' | 'split' | 'trim' | 'remove';
+
+/** The tooltip of the closing mark: its outcome, or a trim of new tab pages in a list with an archive. */
+export type ClosingTitle = ClosingOutcome | 'trimNewTabs';
+
+/**
+ * Which tooltip the closing mark shows: a `trim` in a list that keeps an archive drops new tab
+ * pages only, so it must not say that the list keeps no archive.
+ */
+export function closingTitleOf(outcome: ClosingOutcome, archiveSize: number): ClosingTitle {
+  return outcome === 'trim' && archiveSize !== 0 ? 'trimNewTabs' : outcome;
+}
 
 /**
  * What closing does to a window now: `archiveSize` is how many windows its list's archive
@@ -50,11 +70,40 @@ export function closingOutcome(
   if (window.children.length === 0 && !isKeptWindow(window)) return 'remove';
   if (staysWhenClosed(nodes, window) || descendants.some(isFavoriteGroup)) return 'keep';
   if (!descendants.some((n) => !isOpen(n) || isKeptEntry(n))) {
-    return archiveSize === 0 || window.children.length === 0 ? 'remove' : 'archive';
+    if (archiveSize === 0 || window.children.length === 0) return 'remove';
+    return onlyNewTabs(window, descendants) ? 'remove' : 'archive';
   }
-  const openTabs = descendants.some(
-    (n) => n.type === 'tab' && n.chromeTabId !== null && !isKeptEntry(n),
+  const going = goingTabs(descendants);
+  if (going.length === 0) return 'keep';
+  return archiveSize === 0 || blankOnly(going) ? 'trim' : 'split';
+}
+
+/**
+ * The tabs that leave a closed window that keeps its saved entries: its open tabs that are not
+ * kept themselves. Their children that are kept stay in the window.
+ */
+export function goingTabs(descendants: readonly TreeNode[]): TabNode[] {
+  return descendants.filter(
+    (n): n is TabNode => n.type === 'tab' && n.chromeTabId !== null && !isKeptEntry(n),
   );
-  if (!openTabs) return 'keep';
-  return archiveSize === 0 ? 'trim' : 'split';
+}
+
+/**
+ * Whether the open tabs that leave a closed window are all new tab or blank pages: then they
+ * go, instead of to the archive as a window of their own that holds nothing.
+ */
+export function blankOnly(tabs: readonly TabNode[]): boolean {
+  return tabs.length > 0 && tabs.every((tab) => isBlankPage(tab.url));
+}
+
+/**
+ * Whether a closed window held nothing but new tab or blank pages, so that the archive would
+ * only fill up with it. When in doubt it says no and the window goes to the archive: a window
+ * the user named, marked or set to open one by one or tab by tab, a saved or marked tab, a
+ * note or a tab group each keep it from being taken for an empty one.
+ */
+export function onlyNewTabs(window: WindowNode, descendants: readonly TreeNode[]): boolean {
+  if (isKeptWindow(window) || window.nextOnClose !== undefined) return false;
+  if (descendants.length === 0) return false;
+  return descendants.every((n) => n.type === 'tab' && !isKeptEntry(n) && isBlankPage(n.url));
 }

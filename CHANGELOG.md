@@ -7,6 +7,7 @@ Patch versions that only polished the preceding release are grouped under one he
 ## Unreleased
 
 - A saved window opens with the tab that comes to the front right away, and the other tabs open beside it. Before, it opened with an empty "New Tab" that closed again once the saved tabs were open, which on a slow computer looked as if a tab had been closed by mistake.
+- A window that shows only new tabs or blank pages no longer goes to the archive when you close it in the browser. It goes away, and undo brings it back. A window you named or marked, and one with a note or a saved or marked tab, stays as before; when its other open tabs are only new tabs, they go too, instead of to the archive as a window of their own. Windows of new tabs already in the archive stay there.
 - The Tab-Bat server 1.3.1: when the server's backup folder cannot be read after a backup, the log no longer says a backup was written if none was made in that run because one of the same minute was already there.
 - A window set to "Open tabs one by one only" opened from a read-only list or with "Open in a private window" pins its pinned tabs and brings its next tab to the front, as it does when you open it in your tree. Before, all its tabs opened unpinned, with the first in front.
 - A window set to "Open tabs one by one only" and "Open at start" that has been through all its tabs no longer shows "You have been through all tabs of this window." at every browser start.

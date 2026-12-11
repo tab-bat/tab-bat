@@ -1,5 +1,5 @@
 import { archiveSurplus, isFavoriteGroup, isKeptEntry } from './archive';
-import { closingOutcome } from './closing';
+import { closingOutcome, goingTabs } from './closing';
 import { ghostClosing, ghostPrint, isGhost, KEPT_FROM_ARCHIVE } from './ghost';
 import type { PastedItem } from './markdown';
 import { isBlankPage, isNewTabPage } from './new-tab';
@@ -1920,6 +1920,7 @@ export class TreeSync {
   /**
    * A window the user closed goes to the archive, unless it is kept (named, a favourite,
    * one by one only, marked "Open at start" by itself or with its section) or holds saved tabs, notes, separators or tabs with a note or a star.
+   * One of new tab pages only goes away instead.
    * A kept window stays with all its tabs. Any other window keeps only those entries; its
    * other open tabs go to the archive as a window of their own. What happens is decided by
    * `closingOutcome`, which the tree also shows while the window is closing.
@@ -1939,8 +1940,12 @@ export class TreeSync {
       this.unlinkWindow(nodeId);
       return;
     }
-    if (outcome === 'archive' || outcome === 'remove') {
-      // Without an archive, `archive` removes it.
+    if (outcome === 'remove') {
+      // Nothing of it stays: no archive, no entries, or new tab pages only (`closing.ts`).
+      this.removeNode(nodeId);
+      return;
+    }
+    if (outcome === 'archive') {
       this.archive(nodeId);
       return;
     }
@@ -1948,14 +1953,16 @@ export class TreeSync {
     // The open tabs do not just go: into the archive, as a window of their own, like a
     // window of open tabs only. Saved entries below them stay in the window, in their place.
     const open: NodeId[] = [];
-    for (const n of descendants) {
-      if (isKeptEntry(n)) continue;
-      if (n.type === 'tab' && n.chromeTabId !== null && this.tree.get(n.id)) {
+    for (const n of goingTabs(descendants)) {
+      if (this.tree.get(n.id)) {
         this.liftChildren(n.id);
         open.push(n.id);
       }
     }
-    if (open.length > 0) {
+    if (outcome === 'trim') {
+      // No archive, or new tab pages only (`closing.ts`): they go.
+      for (const id of open) this.removeNode(id);
+    } else if (open.length > 0) {
       const rescueId = this.newId();
       const index = this.tree.root.children.indexOf(nodeId) + 1;
       this.tree.insert(

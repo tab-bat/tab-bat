@@ -98,6 +98,8 @@ export default defineMessages({
       split:
         'Closed: its saved entries stay in the list, its open tabs go to the archive as a window of their own',
       trim: 'Closed: its saved entries stay in the list, its open tabs go (this list keeps no archive)',
+      trimNewTabs:
+        'Closed: its saved entries stay in the list. Its open tabs are only new tabs and go.',
       remove: 'Closed: nothing of it stays',
     },
   },
@@ -186,6 +188,8 @@ export default defineMessages({
       split:
         'Geschlossen: Die gespeicherten Einträge bleiben in der Liste, die offenen Tabs gehen als eigenes Fenster ins Archiv',
       trim: 'Geschlossen: Die gespeicherten Einträge bleiben in der Liste, die offenen Tabs gehen (diese Liste behält kein Archiv)',
+      trimNewTabs:
+        'Geschlossen: Die gespeicherten Einträge bleiben in der Liste. Die offenen Tabs sind nur neue Tabs und gehen.',
       remove: 'Geschlossen: nichts davon bleibt',
     },
   },
