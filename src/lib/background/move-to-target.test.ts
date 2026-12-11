@@ -235,6 +235,8 @@ describe('"Move ›" to a target in the tree', () => {
     // clear the redo list and be what the next undo takes back.
     await t.fromView({ type: 'redo' });
     expect(childIds(t, b.window)).toEqual([...b.tabs, a.tabs[0]]);
+    // Marked before the browser closes it: its closing then finishes at once, no step.
+    expect(t.state.movedAway.get(50)).toBe(a.window);
     t.browserModel.windows.delete(50);
     t.events.windowRemoved(50);
     await t.settle();
