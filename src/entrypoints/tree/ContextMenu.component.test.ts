@@ -205,6 +205,9 @@ describe('the menu and the focus', () => {
     expect(
       screen.getByRole('group', { name: text.sortHeading }).contains(item(text.sortByName)),
     ).toBe(true);
+    // Each order in both directions, the two next to each other; ↓ goes on past the line.
+    await fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item(text.sortByNameReversed));
     await fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(item(text.sortByTabs));
     // Back, then ← does the same.
@@ -223,8 +226,8 @@ describe('the menu and the focus', () => {
     await fireEvent.keyDown(item(text.sortByName), { key: 'ArrowRight' });
     await tick();
     expect(sent).toEqual([]);
-    await fireEvent.click(item(text.sortByTabs));
-    expect(sent).toEqual([{ type: 'sort-windows', listId: MAIN_LIST, by: 'tabs' }]);
+    await fireEvent.click(item(text.sortByTabsReversed));
+    expect(sent).toEqual([{ type: 'sort-windows', listId: MAIN_LIST, by: 'tabs', reversed: true }]);
   });
 
   it('Esc in a list of choices goes back one level; from the entries it closes the menu', async () => {

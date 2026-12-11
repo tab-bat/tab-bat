@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- A window that shows only new tabs or blank pages no longer goes to the archive when you close it in the browser. It goes away, and undo brings it back. A window you named or marked, and one with a note or a saved or marked tab, stays as before; when its other open tabs are only new tabs, they go too, instead of to the archive as a window of their own. Windows of new tabs already in the archive stay there.
 - "Tab-Bat: Move this tab to ›" in the browser's right-click menu on a page moves its tab to a window or tab group, with the targets of "Add link to", as dropping it there in the tree does: the tabs below it in the tree come along, a closed window opens with it or keeps it saved as "Open tabs moved into a closed window" says, and undo brings it back. From a private window or a private list Tab-Bat asks first, in its small window. Settings → New and moved tabs has its own switch, on by default.
 - "Move ›" in the context menu of tabs and tab groups lists the same targets below its own entries: the targets used last, the favorites, the windows set to "Open tabs one by one only", "Open windows ›" and "Find a target …". A click moves them to the end of that window or group as one undo step. The targets used last are one list for "Move ›" and the browser's menus.
 - Undo takes back a move of open tabs into another open window, by dragging too, and one into a closed window that keeps them saved: the tabs go back where they were and load again. Before, such a move made no undo step.
@@ -20,6 +21,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - Following the active tab no longer switches off "Filter by state" or the search at the next tab switch. A tab they hide is not shown until you clear them (Esc or ✕).
 - "Filter by state": its menu stays inside a narrow window or side panel; before, it was cut off on the left. It opens with the focus on the entry that is on, so Enter keeps the filter. Enter and Shift+Enter in the empty search field go through what the filter shows. In forced colors (Windows' high contrast) the button shows when a filter is on, and "Show active tab" when the tree follows.
 - "Sort windows ›" says what it did in a short notice, which screen readers hear too, and says when the windows were already in that order.
+- "Sort windows ›" also sorts the other way round: "By name (Z to A)", "By tab count (fewest first)" and "By last used (oldest first)". Windows without a name, and windows never in front on this device, come last in both directions.
 - Settings at 320 px: "Where your backups are" and the "Setup …" button at the top wrap instead of making the page scroll sideways.
 
 ## 1.4.0 – 2026-12-11

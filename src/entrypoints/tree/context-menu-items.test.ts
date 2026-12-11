@@ -739,30 +739,37 @@ describe('menuFor', () => {
         .flat()
         .map((item) => item.label);
 
-    it("a list's head sorts the list, by name, tab count or last used", () => {
+    it("a list's head sorts the list, by name, tab count or last used, each both ways", () => {
       const { client, sent } = sorting();
       expect(head(client, MAIN_LIST)).toContain(text.sortWindows);
       const choices = menuFor(client, { nodeId: '', listId: MAIN_LIST }, options('sort'));
-      expect(choices.flat().map((item) => item.label)).toEqual([
-        text.sortByName,
-        text.sortByTabs,
-        text.sortByUsed,
-        text.back,
+      // One group per order: its two directions next to each other.
+      expect(choices.map((group) => group.map((item) => item.label))).toEqual([
+        [text.sortByName, text.sortByNameReversed],
+        [text.sortByTabs, text.sortByTabsReversed],
+        [text.sortByUsed, text.sortByUsedReversed],
+        [text.back],
       ]);
-      for (const item of choices[0]!) item.run();
+      for (const item of choices.slice(0, 3).flat()) item.run();
       expect(sent).toEqual([
         { type: 'sort-windows', listId: MAIN_LIST, by: 'name' },
+        { type: 'sort-windows', listId: MAIN_LIST, by: 'name', reversed: true },
         { type: 'sort-windows', listId: MAIN_LIST, by: 'tabs' },
+        { type: 'sort-windows', listId: MAIN_LIST, by: 'tabs', reversed: true },
         { type: 'sort-windows', listId: MAIN_LIST, by: 'used' },
+        { type: 'sort-windows', listId: MAIN_LIST, by: 'used', reversed: true },
       ]);
     });
 
     it('a section heading sorts only its section', () => {
       const { client, sent } = sorting();
       expect(labels(client, 's')).toContain(text.sortWindows);
-      menuFor(client, { nodeId: 's' }, options('sort'))[0]![0]!.run();
+      const choices = menuFor(client, { nodeId: 's' }, options('sort'));
+      choices[0]![0]!.run();
+      choices[0]![1]!.run();
       expect(sent).toEqual([
         { type: 'sort-windows', listId: MAIN_LIST, by: 'name', sectionId: 's' },
+        { type: 'sort-windows', listId: MAIN_LIST, by: 'name', reversed: true, sectionId: 's' },
       ]);
     });
 

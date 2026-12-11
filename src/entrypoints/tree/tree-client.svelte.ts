@@ -71,7 +71,12 @@ import {
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers } from '@/lib/tree/sections';
 import { isGhost } from '@/lib/tree/ghost';
-import { closingOutcome, type ClosingOutcome } from '@/lib/tree/closing';
+import {
+  closingOutcome,
+  closingTitleOf,
+  type ClosingOutcome,
+  type ClosingTitle,
+} from '@/lib/tree/closing';
 import { listAt, listOf, topLevelOf, type ListInfo } from '@/lib/tree/lists';
 import {
   keptPrivate,
@@ -1231,10 +1236,13 @@ export class TreeClient {
    * The windows the browser just closed, during the moment before the tree decides what
    * becomes of them (`closingSince`), each with what closing will do (`closing.ts`).
    */
-  private readonly closingWindows: ReadonlyMap<NodeId, ClosingOutcome> = $derived.by(() => {
+  private readonly closingWindows: ReadonlyMap<
+    NodeId,
+    { outcome: ClosingOutcome; title: ClosingTitle }
+  > = $derived.by(() => {
     const nodes = this.nodes;
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- made anew on each change, not changed after
-    const closing = new Map<NodeId, ClosingOutcome>();
+    const closing = new Map<NodeId, { outcome: ClosingOutcome; title: ClosingTitle }>();
     for (const id of nodes.get(ROOT_ID)?.children ?? []) {
       const node = nodes.get(id);
       if (node?.type !== 'window' || node.closingSince === undefined) continue;
@@ -1242,14 +1250,21 @@ export class TreeClient {
       // A list without a size of its own uses the last size chosen: never none.
       const size = this.lists.find((list) => list.id === listId)?.archiveSize;
       const outcome = closingOutcome(nodes, id, size ?? -1, neverStored(listId));
-      if (outcome !== undefined) closing.set(id, outcome);
+      if (outcome !== undefined) {
+        closing.set(id, { outcome, title: closingTitleOf(outcome, size ?? -1) });
+      }
     }
     return closing;
   });
 
   /** What closing will do to a window the browser just closed, if it is one (`closingWindows`). */
   closingOutcome(windowId: NodeId): ClosingOutcome | undefined {
-    return this.closingWindows.get(windowId);
+    return this.closingWindows.get(windowId)?.outcome;
+  }
+
+  /** Which tooltip the closing mark of such a window shows (`closingTitleOf`). */
+  closingTitle(windowId: NodeId): ClosingTitle | undefined {
+    return this.closingWindows.get(windowId)?.title;
   }
 
   /** Whether a window shows that it opens again with its next tab in a moment (`opensNextShown`). */

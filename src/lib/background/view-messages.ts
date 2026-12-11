@@ -244,7 +244,9 @@ export function createViewMessages(
       const scope = sectionId === undefined ? { listId: message.listId } : { sectionId };
       // Nothing to put in order (the menu offers it only when there is): without a word.
       if (!canSortWindows(state.sync.tree.map, scope)) return;
-      const next = sortedTopLevel(state.sync.tree.map, scope, message.by, intlLocale());
+      // Only a real `true` turns the order around.
+      const reversed = message.reversed === true;
+      const next = sortedTopLevel(state.sync.tree.map, scope, message.by, intlLocale(), reversed);
       // Said to the view that asked, also when nothing moves: the rows moving are no sign for
       // a screen reader, and an order that is already right would look like an entry that
       // does nothing.
@@ -254,7 +256,7 @@ export function createViewMessages(
         return;
       }
       state.sync.tree.reorderChildren(ROOT_ID, next);
-      say(t.background.windowsSorted[message.by]);
+      say((reversed ? t.background.windowsSortedReversed : t.background.windowsSorted)[message.by]);
       return { label: t.background.sortWindows };
     },
     'link-open-windows': async () => {

@@ -23,11 +23,18 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
-      '1.5': news({
-        title: 'Move a tab to a target',
-        text: 'Right-click a page and choose “Tab-Bat: Move this tab to ›” to move its tab to a window or tab group. In the tree, “Move ›” of tabs and tab groups lists the same targets.',
-        help: 'controls',
-      }),
+      '1.5': news(
+        {
+          title: 'Sort windows the other way round',
+          text: '“Sort windows ›” now also sorts by name from Z to A, by tab count with the fewest first and by last used with the oldest first.',
+          help: 'lists',
+        },
+        {
+          title: 'Move a tab to a target',
+          text: 'Right-click a page and choose “Tab-Bat: Move this tab to ›” to move its tab to a window or tab group. In the tree, “Move ›” of tabs and tab groups lists the same targets.',
+          help: 'controls',
+        },
+      ),
       '1.4': news(
         {
           title: 'One by one, with pinned tabs',
@@ -231,11 +238,18 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
-      '1.5': news({
-        title: 'Einen Tab zu einem Ziel verschieben',
-        text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat: Diesen Tab verschieben nach ›“, um ihren Tab in ein Fenster oder eine Tabgruppe zu verschieben. Im Baum zeigt „Verschieben ›“ bei Tabs und Tabgruppen dieselben Ziele.',
-        help: 'controls',
-      }),
+      '1.5': news(
+        {
+          title: 'Fenster andersherum sortieren',
+          text: '„Fenster sortieren ›“ sortiert jetzt auch andersherum: nach Name von Z bis A, nach Anzahl der Tabs mit den wenigsten zuerst und nach letzter Nutzung mit den ältesten zuerst.',
+          help: 'lists',
+        },
+        {
+          title: 'Einen Tab zu einem Ziel verschieben',
+          text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat: Diesen Tab verschieben nach ›“, um ihren Tab in ein Fenster oder eine Tabgruppe zu verschieben. Im Baum zeigt „Verschieben ›“ bei Tabs und Tabgruppen dieselben Ziele.',
+          help: 'controls',
+        },
+      ),
       '1.4': news(
         {
           title: 'Einzeln, mit angehefteten Tabs',
