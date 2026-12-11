@@ -4,7 +4,8 @@
 // there when closed, the window shows in "Add link to" on links, the tree
 // (a virtual list) draws its rows, a section is sorted once from its heading's menu and
 // undone, the state filter shows only the open window, ← and → fold and unfold it, and Esc
-// clears it, following the active tab leaves the filter on, a tab closed beside a pinned tab
+// clears it, following the active tab leaves the filter on, a saved window opens with its
+// first tab (no tab created and closed; a refused one the old way), a tab closed beside a pinned tab
 // of a one-by-one window does not come back when the next opens, a tab opened by hand in a
 // window reopened with the tabs open at close takes no saved entry, a private window leaves no
 // trace, and after a restart the tree is still
@@ -254,6 +255,77 @@ test(
           [false, true],
         ]);
         assert.equal((await byUrl(`startb${plain}`)).chromeTabId, null, 'the other stays saved');
+      },
+    );
+
+    await t.test(
+      'a saved window opens with its first tab, none created and closed; a refused one as before',
+      async () => {
+        // From now on, the tabs Firefox creates and the ones it closes (listened to once).
+        const watch = () =>
+          s.run(() => {
+            if (!globalThis.seen) {
+              chrome.tabs.onCreated.addListener((tab) => globalThis.seen.created.push(tab.id));
+              chrome.tabs.onRemoved.addListener((id) => globalThis.seen.removed.push(id));
+            }
+            globalThis.seen = { created: [], removed: [] };
+          });
+        /** Opens the saved window `name`; gives its tabs in Firefox and in the tree. */
+        const open = async (name, tabs) => {
+          await s.send({
+            type: 'import',
+            target: 'keep',
+            data: backupOf([{ id: name, name: `${name} ${plain}`, tabs }]),
+          });
+          const w = await waitFor(async () =>
+            (await s.nodes()).find((n) => n.type === 'window' && n.name === `${name} ${plain}`),
+          );
+          await watch();
+          await s.send({ type: 'restore', nodeId: w.id });
+          const opened = await waitFor(async () => {
+            const nodes = await s.nodes();
+            const entries = nodes.filter((n) => n.type === 'tab' && n.parentId === w.id);
+            return entries.every((n) => n.chromeTabId) ? entries : undefined;
+          });
+          assert.ok(opened, 'every entry has its tab');
+          const windowId = (await s.nodes()).find((n) => n.id === w.id).chromeWindowId;
+          const browserTabs = await waitFor(async () => {
+            const now = await s.run((id) => chrome.tabs.query({ windowId: id }), windowId);
+            return now.length === tabs.length ? now : undefined;
+          });
+          assert.ok(browserTabs, `the window has ${tabs.length} tabs`);
+          return { entries: opened, browserTabs, seen: await s.run(() => globalThis.seen) };
+        };
+
+        const first = await open('First', [
+          { id: 'ffp', url: pages.url(`firstp${plain}`), pinned: true },
+          { id: 'ffa', url: pages.url(`firsta${plain}`), active: true },
+        ]);
+        assert.deepEqual(first.seen.removed, [], 'no tab closed');
+        assert.equal(first.seen.created.length, 2);
+        assert.deepEqual(
+          first.browserTabs.map((tab) => [tab.id, tab.pinned]),
+          first.entries.map((n) => [n.chromeTabId, n.url === pages.url(`firstp${plain}`)]),
+        );
+
+        // Firefox refuses a `file://` address: the window opens empty, the tab as the
+        // placeholder page, and the empty tab closes.
+        const refused = await open('Refused', [
+          { id: 'frf', url: 'file:///tab-bat-refused/first.html' },
+          { id: 'fra', url: pages.url(`refuseda${plain}`) },
+        ]);
+        assert.equal(refused.seen.removed.length, 1, 'the empty tab closed');
+        assert.equal(refused.seen.created.length, 3);
+        assert.ok(
+          await waitFor(async () => {
+            const [tab] = await s.run(
+              (id) => chrome.tabs.get(id).then((x) => [x.url]),
+              refused.entries[0].chromeTabId,
+            );
+            return tab.includes('placeholder.html');
+          }),
+          'the refused tab shows the placeholder page',
+        );
       },
     );
 

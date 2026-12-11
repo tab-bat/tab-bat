@@ -9,6 +9,8 @@ export interface WindowExtra {
   tabId?: number;
   incognito?: boolean;
   url?: string | string[];
+  /** Firefox: the container of the tab it is created with. */
+  cookieStoreId?: string;
 }
 
 /** The browser calls `createWindowAt` needs. */

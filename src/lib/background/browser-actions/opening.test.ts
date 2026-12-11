@@ -98,26 +98,40 @@ describe('a closed one-by-one window', () => {
       tree.tab('a', 'lw');
       tree.tab('b', 'lw');
     };
-  /** The tabs the new browser window was filled with, pinned or not, and the one in front. */
+  /**
+   * The new browser window (9): created with its first tab (99); the others open into it.
+   * Returns the addresses it opened with, the first one first.
+   */
   function opensWindow() {
     const strip = fakeStrip({ 9: [99] });
     const create = opensTabs(strip);
-    vi.spyOn(browser.windows, 'create').mockResolvedValue({
-      id: 9,
-      incognito: false,
-      tabs: [{ id: 99 }],
-    } as never);
-    return create;
+    vi.mocked(browser.tabs.update).mockImplementation((id, properties) =>
+      Promise.resolve({ id, ...properties } as never),
+    );
+    const createWindow = vi.spyOn(browser.windows, 'create').mockImplementation((data) =>
+      Promise.resolve({
+        id: 9,
+        incognito: false,
+        tabs: [{ id: 99, windowId: 9, url: data?.url, pinned: false }],
+      } as never),
+    );
+    return {
+      urls: () => [
+        ...createWindow.mock.calls.map(([data]) => data?.url),
+        ...create.mock.calls.map(([p]) => p.url),
+      ],
+    };
   }
 
   it('opens with its pinned tabs and its next tab, which comes to the front', async () => {
     const t = await withTree(oneByOne({ nextOnClose: 'order' }));
-    const create = opensWindow();
+    const opened = opensWindow();
     await t.actions.restore('lw');
-    expect(create.mock.calls.map(([p]) => [p.url, p.pinned])).toEqual([
-      ['https://example.com/p', true],
-      ['https://example.com/a', false],
-    ]);
+    // The pinned tab first: the window is created with it, and it is pinned right after.
+    expect(opened.urls()).toEqual(['https://example.com/p', 'https://example.com/a']);
+    expect(browser.windows.create).toHaveBeenCalledTimes(1);
+    expect(browser.tabs.update).toHaveBeenCalledWith(99, { pinned: true });
+    expect(t.state.sync.tree.get('p')).toMatchObject({ chromeTabId: 99, pinned: true });
     const front = t.state.sync.tree.get('a');
     expect(front).toMatchObject({ chromeTabId: expect.any(Number) });
     expect(browser.tabs.update).toHaveBeenCalledWith((front as TabNode).chromeTabId, {
@@ -160,9 +174,9 @@ describe('a closed one-by-one window', () => {
 
   it('not tab by tab: only its pinned tabs', async () => {
     const t = await withTree(oneByOne());
-    const create = opensWindow();
+    const opened = opensWindow();
     await t.actions.restore('lw');
-    expect(create.mock.calls.map(([p]) => p.url)).toEqual(['https://example.com/p']);
+    expect(opened.urls()).toEqual(['https://example.com/p']);
   });
 
   it('tab by tab with no saved tab left but the pinned: those, and it is said', async () => {
@@ -170,9 +184,9 @@ describe('a closed one-by-one window', () => {
       tree.window('lw', { locked: true, nextOnClose: 'random' });
       tree.tab('p', 'lw', { pinned: true });
     });
-    const create = opensWindow();
+    const opened = opensWindow();
     await t.actions.restore('lw');
-    expect(create.mock.calls.map(([p]) => p.url)).toEqual(['https://example.com/p']);
+    expect(opened.urls()).toEqual(['https://example.com/p']);
     expect(t.views).toContainEqual(
       expect.objectContaining({ type: 'notice', message: texts.background.nextTabDone }),
     );
@@ -183,10 +197,10 @@ describe('a closed one-by-one window', () => {
       tree.window('lw', { locked: true, nextOnClose: 'order', openAtStart: true });
       tree.tab('p', 'lw', { pinned: true });
     });
-    const create = opensWindow();
+    const opened = opensWindow();
     // As the tracker wires the start's steps.
     await t.startDeps.open('lw');
-    expect(create.mock.calls.map(([p]) => p.url)).toEqual(['https://example.com/p']);
+    expect(opened.urls()).toEqual(['https://example.com/p']);
     expect(t.views).not.toContainEqual(
       expect.objectContaining({ type: 'notice', message: texts.background.nextTabDone }),
     );
@@ -250,6 +264,107 @@ describe("an open window's saved tabs", () => {
       type: 'notice',
       message: texts.background.notOpenedPrivately(['ps']),
     });
+  });
+});
+
+describe('a saved window opens with its first tab', () => {
+  /** Saved window s: f (or `firstUrl`), m (active when it closed), l. */
+  const savedWindow =
+    (firstUrl = 'https://example.com/f') =>
+    (tree: TestTree) => {
+      tree.window('s');
+      tree.tab('f', 's', { url: firstUrl });
+      tree.tab('m', 's', { active: true });
+      tree.tab('l', 's');
+    };
+
+  /**
+   * The browser: a window (9) comes with the tab it is created with (99), the address asked
+   * for or a new tab page; `refuse` makes it refuse addresses, for windows and tabs alike.
+   */
+  function browserWith(refuse: (url: string | undefined) => boolean = () => false) {
+    const strip = fakeStrip({});
+    const create = opensTabs(strip, refuse);
+    const createWindow = vi.spyOn(browser.windows, 'create').mockImplementation((data) => {
+      const url = typeof data?.url === 'string' ? data.url : undefined;
+      if (url !== undefined && refuse(url)) return Promise.reject(new Error('refused'));
+      strip.strips.set(9, [99]);
+      strip.details(99, { url: url ?? 'chrome://newtab/' });
+      return Promise.resolve({
+        id: 9,
+        incognito: false,
+        tabs: [{ id: 99, windowId: 9, url: url ?? 'chrome://newtab/', pinned: false }],
+      } as never);
+    });
+    const remove = vi.spyOn(browser.tabs, 'remove').mockResolvedValue(undefined);
+    const session = vi.spyOn(browser.storage.session, 'set');
+    return { strip, create, createWindow, remove, session };
+  }
+
+  it('created with its address, the others one by one after it: no tab created and removed', async () => {
+    const t = await withTree(savedWindow());
+    const { strip, create, createWindow, remove, session } = browserWith();
+    await t.actions.restore('s');
+    expect(createWindow).toHaveBeenCalledTimes(1);
+    expect(createWindow.mock.calls[0]![0]).toMatchObject({ url: 'https://example.com/f' });
+    expect(create.mock.calls.map(([p]) => p.url)).toEqual([
+      'https://example.com/m',
+      'https://example.com/l',
+    ]);
+    expect(remove).not.toHaveBeenCalled();
+    expect(strip.strips.get(9)).toEqual([99, 100, 101]);
+    // Each entry has its own tab; the one active when it closed comes to the front.
+    expect(t.state.sync.tree.get('f')).toMatchObject({ chromeTabId: 99 });
+    expect(t.state.sync.tree.get('m')).toMatchObject({ chromeTabId: 100 });
+    expect(t.state.sync.tree.get('l')).toMatchObject({ chromeTabId: 101 });
+    expect(t.state.sync.tree.childrenOf('s').map((n) => n.id)).toEqual(['f', 'm', 'l']);
+    expect(browser.tabs.update).toHaveBeenCalledWith(100, { active: true });
+    // Remembered without an empty tab, for a stop on the way.
+    const records = session.mock.calls.map(
+      ([items]) => (items as Record<string, { emptyTabId?: number | null }>)[OPENING_SESSION_KEY],
+    );
+    expect(records.at(-1)).toMatchObject({ windowId: 9, emptyTabId: null });
+    expect(t.logged).toContainEqual(
+      expect.objectContaining({
+        kind: 'window-placed',
+        data: expect.objectContaining({ withFirstTab: true }),
+      }),
+    );
+  });
+
+  it("a new tab page first: the window comes with the browser's own, which is that entry", async () => {
+    const t = await withTree(savedWindow('chrome://newtab/'));
+    const { createWindow, remove } = browserWith();
+    await t.actions.restore('s');
+    expect(createWindow.mock.calls[0]![0]).not.toHaveProperty('url');
+    expect(remove).not.toHaveBeenCalled();
+    expect(t.state.sync.tree.get('f')).toMatchObject({ chromeTabId: 99 });
+  });
+
+  it('its address refused: created empty as before, the tab as the placeholder page, the empty tab closed', async () => {
+    const t = await withTree(savedWindow());
+    const { create, createWindow, remove } = browserWith((url) => url === 'https://example.com/f');
+    await t.actions.restore('s');
+    // Asked with the address (at the place, then anywhere), then empty.
+    expect(createWindow.mock.calls.at(-1)![0]).not.toHaveProperty('url');
+    expect(create.mock.calls.map(([p]) => p.url)).toEqual([
+      'https://example.com/f',
+      expect.stringContaining('placeholder.html'),
+      'https://example.com/m',
+      'https://example.com/l',
+    ]);
+    expect(remove).toHaveBeenCalledWith(99);
+    expect(t.state.sync.tree.get('f')).toMatchObject({ chromeTabId: 100 });
+  });
+
+  it('one that opens as the placeholder page: created empty as before, never with that address', async () => {
+    const t = await withTree(savedWindow('javascript:alert(1)'));
+    const { create, createWindow, remove } = browserWith();
+    await t.actions.restore('s');
+    expect(createWindow).toHaveBeenCalledTimes(1);
+    expect(createWindow.mock.calls[0]![0]).not.toHaveProperty('url');
+    expect(create.mock.calls[0]![0].url).toContain('placeholder.html');
+    expect(remove).toHaveBeenCalledWith(99);
   });
 });
 

@@ -956,7 +956,8 @@ export class TreeSync {
    * waking) has to fit: nothing but blank pages and addresses of the saved window.
    *
    * The empty tab the browser opens with a new window (`emptyTabId`; unknown, the window's
-   * first tab if it is a blank page) leaves the tree, so that it does not take a saved
+   * first tab if it is a blank page; null, none: the window was created with its first saved
+   * tab, which a blank page may be) leaves the tree, so that it does not take a saved
    * entry's place; the caller closes it once the window has other tabs. Returns the browser
    * window and that tab, or undefined when nothing fits (then the tree stays as it is).
    */
@@ -966,7 +967,7 @@ export class TreeSync {
       windowId,
       emptyTabId,
       newWindowIds,
-    }: { windowId?: number; emptyTabId?: number; newWindowIds: readonly number[] },
+    }: { windowId?: number; emptyTabId?: number | null; newWindowIds: readonly number[] },
   ): { windowId: number; emptyTabId?: number } | undefined {
     const saved = this.tree.get(windowNodeId);
     if (saved?.type !== 'window' || saved.chromeWindowId !== null) return undefined;
@@ -994,11 +995,13 @@ export class TreeSync {
 
     const first = this.tree.childrenOf(openId)[0];
     const empty =
-      emptyTabId !== undefined
-        ? this.tabNodes.get(emptyTabId)
-        : first?.type === 'tab' && isBlankPage(first.url)
-          ? first.id
-          : undefined;
+      emptyTabId === null
+        ? undefined
+        : emptyTabId !== undefined
+          ? this.tabNodes.get(emptyTabId)
+          : first?.type === 'tab' && isBlankPage(first.url)
+            ? first.id
+            : undefined;
     const emptyNode = empty === undefined ? undefined : this.tree.get(empty);
     let closeTabId: number | undefined;
     if (

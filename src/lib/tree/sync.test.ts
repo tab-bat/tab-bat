@@ -1633,6 +1633,23 @@ describe('TreeSync', () => {
       ]);
     });
 
+    it('created with its first saved tab, a new tab page: that one is no empty tab to close', () => {
+      const sync = newSync();
+      sync.syncWindow({ id: 1, tabs: [blank(10, 1), at(11, 1, 11), at(12, 1, 12)] });
+      const savedId = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+      sync.rename(savedId, 'Start');
+      sync.saveWindow(savedId);
+      sync.windowRemoved(1);
+      sync.finishPendingClosings();
+      // Woken: the window was created with the new tab page, and one more tab opened.
+      sync.reconcile([{ id: 9, tabs: [blank(90, 9), at(91, 9, 11)] }], { waking: true });
+
+      expect(
+        sync.resumeOpening(savedId, { windowId: 9, emptyTabId: null, newWindowIds: [9] }),
+      ).toEqual({ windowId: 9, emptyTabId: undefined });
+      expect(shape(sync)).toEqual([[9, [90, 91, null]]]);
+    });
+
     it('takes a window with only its empty tab', () => {
       const { sync, savedId } = savedWindow();
       sync.reconcile([{ id: 9, tabs: [blank(90, 9)] }], { waking: true });

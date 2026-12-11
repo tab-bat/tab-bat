@@ -38,8 +38,9 @@ beforeEach(() => {
 });
 
 /**
- * Saved window s: a, b (active when it closed), p (pinned), n (a new tab page); open window
- * w (1) with its tab o and the saved tab x. Each saved tab has its own title and icon.
+ * Saved window s: f, a, b (active when it closed), p (pinned), n (a new tab page); open
+ * window w (1) with its tab o and the saved tab x. Each saved tab has its own title and icon.
+ * The window is created with f, its first tab, which loads (see `createWithFirstTab`).
  */
 async function background() {
   const t = await testBackground();
@@ -50,6 +51,7 @@ async function background() {
     favIconUrl: `https://example.com/${id}.png`,
   });
   tree.window('s');
+  tree.tab('f', 's', look('f'));
   tree.tab('a', 's', look('a'));
   tree.tab('b', 's', { ...look('b'), active: true });
   tree.tab('p', 's', { ...look('p'), pinned: true });
@@ -62,16 +64,19 @@ async function background() {
 }
 
 /**
- * The browser: windows open as window 9 with its empty tab 99; tabs open into the strips and
+ * The browser: windows open as window 9 with the tab 99 they are created with (loaded, as
+ * `windows.create` opens it); tabs open into the strips and
  * unload as Chrome does it (no title, the address only pending, no icon). Firefox refuses
  * what it refuses for unloaded tabs.
  */
 function browserOpens(strip: FakeStrip) {
-  vi.spyOn(browser.windows, 'create').mockResolvedValue({
-    id: 9,
-    incognito: false,
-    tabs: [{ id: 99 }],
-  } as never);
+  const createWindow = vi.spyOn(browser.windows, 'create').mockImplementation((data) =>
+    Promise.resolve({
+      id: 9,
+      incognito: false,
+      tabs: [{ id: 99, windowId: 9, url: data?.url, title: `Loading ${String(data?.url)}` }],
+    } as never),
+  );
   const update = vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
   vi.spyOn(browser.tabs, 'remove').mockResolvedValue(undefined);
   let next = 100;
@@ -99,7 +104,7 @@ function browserOpens(strip: FakeStrip) {
       pendingUrl: create.mock.calls[id - 100]?.[0].url,
     }));
   }) as never);
-  return { create, discard, update };
+  return { create, createWindow, discard, update };
 }
 
 /** The tabs created, as `url (unloaded)`. */
@@ -110,8 +115,12 @@ describe('a saved window opened without loading', () => {
   it('Chrome: every tab but the active one, a pinned one and a new tab page is unloaded', async () => {
     const t = await background();
     const strip = fakeStrip({ 9: [99] });
-    const { create, discard } = browserOpens(strip);
+    const { create, createWindow, discard } = browserOpens(strip);
     await t.actions.restore('s', { unloaded: true });
+    // The first tab: the window is created with it, and it loads.
+    expect(createWindow.mock.calls.map(([data]) => data?.url)).toEqual(['https://example.com/f']);
+    expect(t.state.sync.tree.require('f')).toMatchObject({ chromeTabId: 99 });
+    expect((t.state.sync.tree.require('f') as TabNode).discarded).toBeUndefined();
     expect(created(create)).toEqual([
       'https://example.com/a',
       'https://example.com/b',
@@ -384,7 +393,7 @@ describe('saved tabs opened without loading', () => {
     const tabs = t.state.sync.tree
       .descendantsOf(t.state.sync.tree.require('a').parentId!)
       .filter((n): n is TabNode => n.type === 'tab');
-    expect(tabs.map((n) => n.id)).toEqual(['a', 'b', 'p', 'n']);
+    expect(tabs.map((n) => n.id)).toEqual(['f', 'a', 'b', 'p', 'n']);
     expect(t.state.sync.nodeOfTab(1100)?.id).toBe('a');
   });
 });
