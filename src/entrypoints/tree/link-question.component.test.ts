@@ -16,20 +16,29 @@ import App from './App.svelte';
 
 /** The Tab-Bat window behind a fake background: Office (w), a private window (p, tab pt). */
 async function treeView() {
-  const listeners: ((message: ToViewMessage) => void)[] = [];
   const sent: FromViewMessage[] = [];
-  const port = {
-    name: 'tree-view',
-    postMessage: (message: FromViewMessage) => sent.push(message),
-    onMessage: { addListener: (l: (message: ToViewMessage) => void) => listeners.push(l) },
-    onDisconnect: { addListener: () => undefined },
-    disconnect: () => undefined,
-  };
-  vi.spyOn(browser.runtime, 'connect').mockReturnValue(port as unknown as Browser.runtime.Port);
+  /** The listeners of the connection now; a new one replaces them. */
+  let listeners: ((message: ToViewMessage) => void)[] = [];
+  let ended: (() => void)[] = [];
+  vi.spyOn(browser.runtime, 'connect').mockImplementation(() => {
+    listeners = [];
+    ended = [];
+    return {
+      name: 'tree-view',
+      postMessage: (message: FromViewMessage) => sent.push(message),
+      onMessage: { addListener: (l: (message: ToViewMessage) => void) => listeners.push(l) },
+      onDisconnect: { addListener: (l: () => void) => ended.push(l) },
+      disconnect: () => undefined,
+    } as unknown as Browser.runtime.Port;
+  });
   render(App);
   await tick();
   const tell = (message: ToViewMessage) => {
     for (const listener of listeners) listener(message);
+  };
+  /** The background goes away; the view connects again a moment later. */
+  const disconnect = () => {
+    for (const listener of ended) listener();
   };
   const tree = new TestTree();
   tree.window('w', { name: 'Office' });
@@ -39,7 +48,7 @@ async function treeView() {
   tell({ type: 'snapshot', nodes: [...tree.nodes.values()] });
   await vi.waitFor(() => expect(document.querySelector('.row[data-id="w"]')).not.toBe(null));
   sent.length = 0;
-  return { sent, tell };
+  return { sent, tell, disconnect, nodes: [...tree.nodes.values()] };
 }
 
 const LINK: LinkWaiting = {
@@ -147,7 +156,7 @@ describe('the question from the browser’s menu in the Tab-Bat window', () => {
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'one' }));
     tell({ type: 'link', token: 'one' });
     await vi.waitFor(() =>
-      expect(document.body.textContent).toContain('This tab is no longer waiting here.'),
+      expect(document.body.textContent).toContain('This tab is no longer waiting.'),
     );
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'two' }));
     expect(sent.filter((m) => m.type === 'link-cancel')).toEqual([]);
@@ -171,9 +180,12 @@ describe('the question from the browser’s menu in the Tab-Bat window', () => {
     await vi.waitFor(() => expect(openDialog()).not.toBe(null));
     const dialog = openDialog()!;
     expect(dialog.querySelector('h2')?.textContent).toBe('Move out of private windows?');
-    expect(document.getElementById(dialog.getAttribute('aria-describedby')!)?.textContent).toBe(
-      'A tab',
-    );
+    const described = dialog
+      .getAttribute('aria-describedby')!
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent?.trim());
+    expect(described[0]).toBe('A tab');
+    expect(described[1]).toMatch(/\S/);
     expect(dialog.querySelector('input[type="checkbox"]')).toBe(null);
     await vi.waitFor(() => expect(focused()).toBe('Cancel'));
     await fireEvent.click(document.activeElement as HTMLElement);
@@ -211,5 +223,41 @@ describe('the question from the browser’s menu in the Tab-Bat window', () => {
       leave: true,
     });
     expect(sent.filter((m) => m.type === 'link-cancel')).toEqual([]);
+  });
+
+  it('a new connection ends the questions of the old one, so that the next ones come', async () => {
+    const { sent, tell, disconnect, nodes } = await treeView();
+    tell({ type: 'link-question', token: 'one', menu: 'link' });
+    tell({ type: 'link-question', token: 'two', menu: 'link' });
+    await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'one' }));
+    tell({ type: 'link', token: 'one', link: LINK });
+    await vi.waitFor(() => expect(openDialog()).not.toBe(null));
+    // The background forgets them when the connection ends (or starts anew).
+    disconnect();
+    await vi.waitFor(() => expect(browser.runtime.connect).toHaveBeenCalledTimes(2), {
+      timeout: 3000,
+    });
+    tell({ type: 'snapshot', nodes });
+    await vi.waitFor(() => expect(openDialog()).toBe(null));
+    expect(document.body.textContent).toContain('This link is no longer waiting.');
+    // Asked about neither again; no answer for the first.
+    expect(linkMessages(sent)).toEqual([{ type: 'link-ask', token: 'one' }]);
+    // A question of the new connection is asked.
+    tell({ type: 'link-question', token: 'three', menu: 'link' });
+    await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'three' }));
+  });
+
+  it('a link-ask lost while the connection was down does not hold up the next', async () => {
+    const { sent, tell, disconnect, nodes } = await treeView();
+    disconnect();
+    // Came just before: its link-ask goes nowhere.
+    tell({ type: 'link-question', token: 'lost', menu: 'page' });
+    await vi.waitFor(() => expect(browser.runtime.connect).toHaveBeenCalledTimes(2), {
+      timeout: 3000,
+    });
+    tell({ type: 'snapshot', nodes });
+    tell({ type: 'link-question', token: 'next', menu: 'link' });
+    await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'next' }));
+    expect(document.body.textContent).toContain('This page is no longer waiting.');
   });
 });

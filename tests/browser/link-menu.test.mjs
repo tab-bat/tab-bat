@@ -331,24 +331,45 @@ test('the question in the open Tab-Bat window', { timeout: 120000 }, async (t) =
     assert.equal(smallWindows(), before, 'no small window');
   });
 
-  await t.test('the Tab-Bat window closed while it asks: no', async () => {
+  await t.test('a view closed while it asks: no, its yes later adds nothing', async () => {
+    // A view of the test's own in the Tab-Bat window's page, connected last: it gets the
+    // question (its token), then goes away while it asks.
+    const asking = tree.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const port = chrome.runtime.connect({ name: 'tree-view' });
+          window.__asking = port;
+          port.onMessage.addListener((m) => m.type === 'link-question' && resolve(m.token));
+        }),
+    );
+    // Connected before the click.
+    await tree.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
     const url = pages.url('closed-in-view');
     await click(`tb-link:fav:t:${office.id}`, url, source);
-    await tree.waitForSelector('dialog[open] button[type="submit"]', { timeout: 10000 });
+    const token = await asking;
+    assert.equal(typeof token, 'string');
+    await tree.evaluate(() => window.__asking.disconnect());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    // The yes it would have sent, from another view: nothing waits under the token any more.
+    await tree.evaluate(
+      (tokenAsked, targetId) => {
+        const port = chrome.runtime.connect({ name: 'tree-view' });
+        port.postMessage({ type: 'link-add', token: tokenAsked, targetId, leave: true });
+        setTimeout(() => port.disconnect(), 1000);
+      },
+      token,
+      office.id,
+    );
+    // Asserts that nothing comes.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.deepEqual(await withUrl(url), [], 'not added');
+    assert.equal(smallWindows(), before, 'no small window');
     await tree.close();
     assert.ok(
       await waitFor(async () =>
         s.browser.targets().every((x) => x.url() !== `${s.base}/tree.html`),
       ),
     );
-    // A view opened now finds nothing asked: the question is gone with the window.
-    tree = await s.extensionPage('tree.html');
-    await tree.waitForSelector('.tree .row', { timeout: 10000 });
-    await new Promise((resolve) => setTimeout(resolve, 1000));
-    assert.equal(await tree.evaluate(() => Boolean(document.querySelector('dialog[open]'))), false);
-    assert.deepEqual(await withUrl(url), []);
-    assert.equal(smallWindows(), before, 'no small window');
-    await tree.close();
   });
 
   await t.test('no Tab-Bat window: the small window asks, as before', async () => {

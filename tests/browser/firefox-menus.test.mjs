@@ -544,19 +544,37 @@ test('Firefox: the question in the open Tab-Bat window', { timeout: 180000, skip
     assert.equal((await withUrl(privateUrl))[0].parentId, target.id, 'in View target');
   });
 
-  await t.test('the Tab-Bat window closed while it asks: no', async () => {
+  await t.test('a view closed while it asks: no, its yes later adds nothing', async () => {
+    // A view of the test's own in the Tab-Bat window's page, connected last: it gets the
+    // question (its token), then goes away while it asks.
+    await tree.evaluate(() => {
+      window.__token = undefined;
+      const port = chrome.runtime.connect({ name: 'tree-view' });
+      window.__asking = port;
+      port.onMessage.addListener((m) => {
+        if (m.type === 'link-question') window.__token = m.token;
+      });
+    });
     await addPrivatePage();
-    assert.ok(
-      await waitFor(() =>
-        tree.evaluate(() => Boolean(document.querySelector('dialog[open]'))).catch(() => false),
-      ),
-      'asked',
+    const token = await waitFor(() => tree.evaluate(() => window.__token));
+    assert.equal(typeof token, 'string', 'the test view got the question');
+    await tree.evaluate(() => window.__asking.disconnect());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    // The yes it would have sent, from another view: nothing waits under the token any more.
+    await tree.evaluate(
+      (tokenAsked, targetId) => {
+        const port = chrome.runtime.connect({ name: 'tree-view' });
+        port.postMessage({ type: 'link-add', token: tokenAsked, targetId, leave: true });
+        setTimeout(() => port.disconnect(), 1000);
+      },
+      token,
+      target.id,
     );
-    await s.run((id) => chrome.windows.remove(id), treeWindowId);
     // Asserts that nothing comes.
     await new Promise((resolve) => setTimeout(resolve, 1500));
     assert.equal((await withUrl(privateUrl)).length, 1, 'nothing more added');
     assert.equal(await smallWindows(), before, 'no small window');
+    await s.run((id) => chrome.windows.remove(id), treeWindowId);
   });
 
   await t.test('no Tab-Bat window: the small window asks, as before', async () => {

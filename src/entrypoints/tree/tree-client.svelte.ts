@@ -565,9 +565,14 @@ export class TreeClient {
   linkWaiting = $state<{ token: string; link?: LinkWaiting; added?: boolean } | undefined>();
   /**
    * The questions from the browser's menu this view asks instead of the small window, in the
-   * order they came (`LinkQuestion`); the first is asked. In memory only.
+   * order they came (`LinkQuestion`); the first is asked. Each with the connection it came
+   * over: the background forgets them when that ends. In memory only.
    */
-  linkQuestions = $state<{ token: string; menu: 'link' | 'page' | 'move' }[]>([]);
+  linkQuestions = $state<{ token: string; menu: 'link' | 'page' | 'move'; connection: number }[]>(
+    [],
+  );
+  /** Counts the connections to the background: a new one means a new start there. */
+  connection = $state(0);
   /** Whether the question about moves between private and normal windows is switched off. */
   private acrossNoAsk = false;
   /** Whether the question about leaving a private list is switched off. */
@@ -783,6 +788,7 @@ export class TreeClient {
     if (this.panelWindowId === undefined) this.findPanelWindow();
     const port = browser.runtime.connect({ name: TREE_VIEW_PORT });
     this.port = port;
+    this.connection++;
     this.announcePanel();
     port.onMessage.addListener((message: ToViewMessage) => this.receive(message));
     clearInterval(this.heartbeat);
@@ -1894,7 +1900,10 @@ export class TreeClient {
         this.linkWaiting = { token: message.token, link: message.link, added: message.added };
         break;
       case 'link-question':
-        this.linkQuestions = [...this.linkQuestions, { token: message.token, menu: message.menu }];
+        this.linkQuestions = [
+          ...this.linkQuestions,
+          { token: message.token, menu: message.menu, connection: this.connection },
+        ];
         break;
       case 'remotes':
         this.remotes = message.remotes;

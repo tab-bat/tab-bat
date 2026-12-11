@@ -15,7 +15,7 @@
    * it goes into a normal list. A tab to move asks what dropping it at the target asks (the
    * tree's question, `ConfirmAcross`, here always asked; `askAboutLink`). It waits in the
    * background under `token`; the background decides whether to ask, and adds or moves it.
-   * With the Tab-Bat window or a side panel open, that view asks instead (`LinkQuestion`).
+   * With the Tab-Bat window open, that window asks instead (`LinkQuestion`).
    */
   let { token, menu = 'link' }: { token: string; menu?: 'link' | 'page' | 'move' } = $props();
   const texts = $derived(addTexts(menu));

@@ -12,9 +12,8 @@
  * tab of a private list), or such a page itself, goes into a list it would leave only after the
  * user's yes (the menu cannot ask); a tab moves out of a private list, or between private and
  * normal windows, only after the question a drop there asks. The question shows as a dialog in
- * the open Tab-Bat window, else in the side panel of the window the menu was used in
- * (`questionView`), else in the small window. The browser's menu offers no target of a list
- * kept private.
+ * the open Tab-Bat window (`questionView`), else in the small window. The browser's menu offers
+ * no target of a list kept private.
  */
 import { addTexts, t } from '../i18n';
 import { errorForLog } from '../diagnostics';
@@ -142,12 +141,11 @@ export interface LinkMenuDeps {
   /** Opens Tab-Bat's small window for a link, page or tab waiting under this token. */
   openWindow(token: string, menu: MenuKind): Promise<void>;
   /**
-   * Hands the question about what waits under this token to an open view of Tab-Bat
-   * (`questionView`, from the window the menu was used in) and brings it to the front. Gives
-   * that view, which then asks and answers by the token; undefined when none is open, and the
-   * small window asks.
+   * Hands the question about what waits under this token to the open Tab-Bat window
+   * (`questionView`) and brings it to the front. Gives that view, which then asks and answers
+   * by the token; undefined when none is open, and the small window asks.
    */
-  askInView?(token: string, menu: MenuKind, sourceWindowId: number | undefined): Promise<unknown>;
+  askInView?(token: string, menu: MenuKind): Promise<unknown>;
   /** Whether a window is private (Chrome: `incognito`); fails for one that is gone. */
   windowIncognito(windowId: number): Promise<boolean>;
   /** The browser's "no window" in `windows.onFocusChanged`. */
@@ -176,8 +174,6 @@ export interface LinkClick {
  */
 export interface LinkSourceTab {
   id?: number;
-  /** The browser window it is in: its side panel may ask the question. */
-  windowId?: number;
   incognito: boolean;
   url?: string;
   title?: string;
@@ -209,33 +205,29 @@ export interface LinkAnswer {
 /** Links waiting at once at most; the oldest goes first (its window says it is gone). */
 const MAX_WAITING = 20;
 
-/** An open view of Tab-Bat that could ask a question from the browser's menu. */
+/** An open view of Tab-Bat, as far as `questionView` asks. */
 export interface OpenView<P> {
   port: P;
-  /** The Tab-Bat window's page, or the list in a side panel (Firefox: sidebar). */
-  place: 'window' | 'panel';
-  /** The browser window a side panel is in. */
+  /** Whether its page is the tree page outside a side panel. */
+  treePage: boolean;
+  /** The browser window of the tab its page is in; undefined for a side panel. */
   windowId?: number;
 }
 
 /**
  * The view that asks a question from the browser's menu instead of the small window: the
- * Tab-Bat window (brought to the front, with the keyboard), else the side panel of the window
- * the menu was used in (it shows beside the page). A side panel of another window is not
- * taken: it is out of sight, and bringing its window to the front would leave the page the
- * user is on. Of several, the one that connected last. None: the small window asks.
+ * Tab-Bat window's page (`treeWindowId`), which is brought to the front with the keyboard. A
+ * side panel does not: the browser keeps the keyboard in the page beside it, so a keyboard or
+ * screen-reader user would not notice the question; the small window takes the focus. Nor
+ * does the tree page in a tab of its own. Of several, the one that connected last. None: the
+ * small window asks.
  */
 export function questionView<P>(
   views: readonly OpenView<P>[],
-  sourceWindowId: number | undefined,
-): OpenView<P> | undefined {
-  const last = (found: OpenView<P>[]) => found[found.length - 1];
-  return (
-    last(views.filter((v) => v.place === 'window')) ??
-    (sourceWindowId === undefined
-      ? undefined
-      : last(views.filter((v) => v.place === 'panel' && v.windowId === sourceWindowId)))
-  );
+  treeWindowId: number | null,
+): P | undefined {
+  if (treeWindowId === null) return undefined;
+  return views.filter((v) => v.treePage && v.windowId === treeWindowId).at(-1)?.port;
 }
 
 export function createLinkMenu(
@@ -506,9 +498,7 @@ export function createLinkMenu(
         changed();
         return wait({ menu, link, source });
       }
-      if (leaves(source, target.id)) {
-        return wait({ menu, link, source, targetId: target.id }, tab?.windowId);
-      }
+      if (leaves(source, target.id)) return wait({ menu, link, source, targetId: target.id });
       return add(menu, link, target);
     });
   }
@@ -541,7 +531,7 @@ export function createLinkMenu(
         return wait(waiting);
       }
       if (asksMove(node.id, target.id, { leave: false })) {
-        return wait({ ...waiting, targetId: target.id }, tab?.windowId);
+        return wait({ ...waiting, targetId: target.id });
       }
       return moveTo([node.id], target.id, agreedFor(node.id, target.id), { say: true });
     });
@@ -568,10 +558,9 @@ export function createLinkMenu(
 
   /**
    * Keeps a link, page or tab and opens the small window for it; a question about a target
-   * (`targetId`) goes to an open view instead, if there is one (`askInView`, from the window
-   * the menu was used in).
+   * (`targetId`) goes to the open Tab-Bat window instead, if there is one (`askInView`).
    */
-  async function wait(entry: Waiting, sourceWindowId?: number): Promise<void> {
+  async function wait(entry: Waiting): Promise<void> {
     const token = crypto.randomUUID();
     waiting.set(token, entry);
     for (const old of waiting.keys()) {
@@ -580,7 +569,7 @@ export function createLinkMenu(
     }
     if (entry.targetId !== undefined && deps.askInView) {
       try {
-        const view = await deps.askInView(token, entry.menu, sourceWindowId);
+        const view = await deps.askInView(token, entry.menu);
         if (view !== undefined) {
           inView.set(token, view);
           return;
@@ -718,7 +707,12 @@ export function createLinkMenu(
 
   // --- The small window ------------------------------------------------------------------
 
-  /** What waits under a token, as the small window shows it. */
+  /**
+   * What waits under a token, as the small window or the Tab-Bat window's question shows it.
+   * Not a plain read: for a question the Tab-Bat window asks whose target is gone, it opens
+   * the small window to pick another and says so (`pickInSmallWindow`). Only for `link-ask`
+   * and the answers.
+   */
   function view(token: string): ToViewMessage {
     const entry = waiting.get(token);
     const sync = loaded();

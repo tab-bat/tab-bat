@@ -1452,7 +1452,7 @@
     "id": "menu-private-asks-first",
     "what": "a link or page from a private window clicked to a normal target in the browser's menu waits for the yes (in the small window or an open view)",
     "file": "src/lib/background/link-menu.ts",
-    "pattern": "      if (leaves(source, target.id)) {\n        return wait({ menu, link, source, targetId: target.id }, tab?.windowId);\n      }\n",
+    "pattern": "      if (leaves(source, target.id)) return wait({ menu, link, source, targetId: target.id });",
     "mutation": "",
     "tests": ["src/lib/background/link-menu.test.ts"]
   },
@@ -1913,11 +1913,11 @@
     "tests": ["src/lib/background/link-menu.test.ts"]
   },
   {
-    "id": "question-view-panel-own-window",
-    "what": "only the side panel of the window the menu was used in asks, not one out of sight",
+    "id": "question-view-tab-bat-window-only",
+    "what": "only the Tab-Bat window's page asks the question; a side panel or the tree page in a tab leaves it to the small window",
     "file": "src/lib/background/link-menu.ts",
-    "pattern": "v.place === 'panel' && v.windowId === sourceWindowId",
-    "mutation": "v.place === 'panel'",
+    "pattern": "views.filter((v) => v.treePage && v.windowId === treeWindowId)",
+    "mutation": "views.filter((v) => v.treePage || v.windowId === treeWindowId)",
     "tests": ["src/lib/background/link-menu.test.ts"]
   },
   {
@@ -1935,8 +1935,16 @@
     "id": "link-question-cancel",
     "what": "a no to the question in the Tab-Bat window tells the background, so that nothing waits",
     "file": "src/entrypoints/tree/LinkQuestion.svelte",
-    "pattern": "    client.send({ type: 'link-cancel', token: current.token });\n",
+    "pattern": "    client.send({ type: 'link-cancel', token });\n",
     "mutation": "",
+    "tests": ["src/entrypoints/tree/link-question.component.test.ts"]
+  },
+  {
+    "id": "link-question-reconnect-ends",
+    "what": "after a new connection the Tab-Bat window ends the questions the background forgot, so that later ones are asked",
+    "file": "src/entrypoints/tree/LinkQuestion.svelte",
+    "pattern": "    const old = client.linkQuestions.filter((q) => q.connection !== now);",
+    "mutation": "    const old: typeof client.linkQuestions = [];",
     "tests": ["src/entrypoints/tree/link-question.component.test.ts"]
   }
 ]

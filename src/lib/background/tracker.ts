@@ -95,7 +95,6 @@ import {
   questionView,
   type BrowserMenusApi,
   type LinkSourceTab,
-  type OpenView,
 } from './link-menu';
 import { DEFAULT_LINK_RECENT, LINK_TITLE_MAX, parseLinkRecent } from '../tree/link-targets';
 import { chooseLinkLabel, LINK_LABEL_WAIT_MS, linkLabelsInPage } from '../link-label';
@@ -480,32 +479,23 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         focused: true,
       });
     },
-    // The question in the open Tab-Bat window or the side panel instead (`questionView`).
-    askInView: async (token, menu, sourceWindowId) => {
+    // The question in the open Tab-Bat window instead (`questionView`).
+    askInView: async (token, menu) => {
       const treeWindowId = await getTreeWindowId();
-      const open: OpenView<Browser.runtime.Port>[] = [];
-      for (const port of views) {
-        const panelWindow = panelWindows.windowOf(port);
-        if (panelWindow !== undefined) open.push({ port, place: 'panel', windowId: panelWindow });
-        else if (
-          treeWindowId !== null &&
-          isTreeView(port) &&
-          port.sender?.tab?.windowId === treeWindowId
-        ) {
-          open.push({ port, place: 'window' });
-        }
-      }
-      const view = questionView(open, sourceWindowId);
-      if (!view) return undefined;
-      view.port.postMessage({ type: 'link-question', token, menu } satisfies ToViewMessage);
-      // The Tab-Bat window to the front; a side panel is beside the page already.
-      if (view.place === 'window' && treeWindowId !== null) {
-        await browser.windows.update(treeWindowId, { focused: true }).catch((error: unknown) => {
-          // Asked all the same: the window is there, only behind.
-          log('link-view-error', { message: errorForLog(error) });
-        });
-      }
-      return view.port;
+      const open = [...views].map((port) => ({
+        port,
+        treePage: isTreeView(port),
+        ...(port.sender?.tab?.windowId !== undefined ? { windowId: port.sender.tab.windowId } : {}),
+      }));
+      const port = questionView(open, treeWindowId);
+      if (!port || treeWindowId === null) return undefined;
+      port.postMessage({ type: 'link-question', token, menu } satisfies ToViewMessage);
+      // The Tab-Bat window to the front, with the keyboard.
+      await browser.windows.update(treeWindowId, { focused: true }).catch((error: unknown) => {
+        // Asked all the same: the window is there, only behind.
+        log('link-view-error', { message: errorForLog(error) });
+      });
+      return port;
     },
   });
   // At once, also in a woken background: a click may be what woke it.

@@ -14,7 +14,7 @@ export type LinkMenuKind = 'link' | 'page' | 'move';
  * dropping it there asks (`ConfirmAcross`), always, without "do not ask again". The yes sends
  * `link-add` with what was agreed, then runs `yes`; any other way out runs `no`. The
  * background decides again and asks once more if the yes does not cover the move. Tab-Bat's
- * small window asks this, and the open Tab-Bat window or side panel instead of it. `subject`
+ * small window asks this, and the open Tab-Bat window instead of it. `subject`
  * names what is asked about, for a view that does not show it already.
  */
 export function askAboutLink(

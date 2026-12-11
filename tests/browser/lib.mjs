@@ -577,13 +577,14 @@ export async function launch({
     await session.fixWorker();
     if (asStarted) return session;
     // No tree window of its own at the start: a view keeps the worker awake. On a new
-    // profile the start after installing has read the setting before (it opens the tree
-    // window then): that window goes again.
+    // profile the start after installing opens the tree window (autostart is on until set):
+    // it is waited for and closed before autostart goes off, so that it cannot come later
+    // (a question from a private window would go into it).
     const fresh = await session.inWorker(() =>
       chrome.storage.local.get('autostart').then((v) => !('autostart' in v)),
     );
+    if (fresh) await session.closeTreeWindow({ coming: true });
     await session.inWorker(() => chrome.storage.local.set({ autostart: false }));
-    if (fresh) await session.closeTreeWindow();
   } catch (error) {
     await session.close();
     throw error;
@@ -606,8 +607,8 @@ export async function addExtension(session, extension, { incognito = true } = {}
   const fresh = await other.inWorker(() =>
     chrome.storage.local.get('autostart').then((v) => !('autostart' in v)),
   );
+  if (fresh) await other.closeTreeWindow({ coming: true });
   await other.inWorker(() => chrome.storage.local.set({ autostart: false }));
-  if (fresh) await other.closeTreeWindow();
   return other;
 }
 
@@ -843,12 +844,16 @@ export class Session {
     }
   }
 
-  /** Closes the tree window the background opened, once it is there (waits a moment for it). */
-  async closeTreeWindow() {
+  /**
+   * Closes the tree window the background opened, once it is there. `coming`: it is sure to
+   * open (the start of a new profile, autostart still on), however long the start takes
+   * under load; otherwise it is waited for a moment only.
+   */
+  async closeTreeWindow({ coming = false } = {}) {
     const tree = `${this.base}/tree.html`;
     const open = await waitFor(
       async () => this.extensionPages().some((t) => t.url().startsWith(tree)),
-      { timeout: 5000, every: 50, soft: true },
+      { timeout: coming ? 60000 : 5000, every: 50, soft: !coming },
     );
     if (!open) return;
     for (const target of this.extensionPages()) {

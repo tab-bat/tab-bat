@@ -10,7 +10,7 @@
    * and before entries are moved, copied, pasted or taken back (undo, redo) out of a private
    * list. One question for all the reasons a move has. Shown in the tree, and for "Move this tab
    * to" in the browser's menu (always asked, without "do not ask again", naming the tab) in
-   * the open Tab-Bat window or side panel, else in Tab-Bat's small window.
+   * the open Tab-Bat window, else in Tab-Bat's small window.
    */
   let { client }: { client: Pick<TreeClient, 'confirmAcross'> } = $props();
 
@@ -25,6 +25,9 @@
       // On "Cancel", not on the yes: a key still held or repeated from the press that opened
       // this question (Enter placing entries) must not answer it. Yes needs a move of the focus.
       queueMicrotask(() => cancelButton?.focus());
+    } else if (!client.confirmAcross && dialog?.open) {
+      // Taken back without an answer (a question from the browser's menu the background forgot).
+      dialog.close();
     }
   });
 
@@ -47,7 +50,11 @@
 
 <dialog
   aria-labelledby="confirmacross-title"
-  aria-describedby={client.confirmAcross?.subject ? 'confirmacross-subject' : undefined}
+  aria-describedby={client.confirmAcross
+    ? [client.confirmAcross.subject ? 'confirmacross-subject' : '', 'confirmacross-text']
+        .filter(Boolean)
+        .join(' ')
+    : undefined}
   bind:this={dialog}
   oncancel={() => answer(false)}
 >
@@ -65,17 +72,19 @@
     {#if ask.subject}
       <p id="confirmacross-subject" class="subject">{ask.subject}</p>
     {/if}
-    {#if ask.reload}
-      <p>{t.dialogs.acrossText(ask.toPrivate, ask.ephemeral)}</p>
-    {:else if ask.keptNowhere}
-      <p>{t.dialogs.keptNowhereText}</p>
-    {/if}
-    {#if ask.leaving.length > 0}
-      <p>{t.dialogs.leaveText(ask.leaving, ask.copy)}</p>
-    {/if}
-    {#if ask.leavingPrivateWindows}
-      <p>{t.dialogs.leavePrivateWindowsText(ask.copy)}</p>
-    {/if}
+    <div id="confirmacross-text">
+      {#if ask.reload}
+        <p>{t.dialogs.acrossText(ask.toPrivate, ask.ephemeral)}</p>
+      {:else if ask.keptNowhere}
+        <p>{t.dialogs.keptNowhereText}</p>
+      {/if}
+      {#if ask.leaving.length > 0}
+        <p>{t.dialogs.leaveText(ask.leaving, ask.copy)}</p>
+      {/if}
+      {#if ask.leavingPrivateWindows}
+        <p>{t.dialogs.leavePrivateWindowsText(ask.copy)}</p>
+      {/if}
+    </div>
     {#if !ask.always}
       <label class="no-ask">
         <input type="checkbox" bind:checked={noAsk} />

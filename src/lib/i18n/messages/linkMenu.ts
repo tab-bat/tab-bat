@@ -32,7 +32,7 @@ export default defineMessages({
     askText: (target: string) =>
       `It goes to “${target}”. There it is stored and synced like every entry of that list.`,
     add: 'Add link',
-    gone: 'This link is no longer waiting here. Right-click it again in the page.',
+    gone: 'This link is no longer waiting. Right-click it again in the page.',
     close: 'Close',
     optionOn: 'Offer “Add link to” in the browser’s right-click menu',
     optionOnHint:
@@ -57,7 +57,7 @@ export default defineMessages({
       targetGone: 'That target is no longer there. Pick another one.',
       pickHeading: 'Where should the tab go?',
       pickHint: 'Click or Enter: move the tab here',
-      gone: 'This tab is no longer waiting here.',
+      gone: 'This tab is no longer waiting.',
     },
     /** The texts of "Add this page to", where they differ from those of a link. */
     page: {
@@ -77,7 +77,7 @@ export default defineMessages({
       askText: (target: string) =>
         `It goes to “${target}”. There it is stored and synced like every entry of that list.`,
       add: 'Add page',
-      gone: 'This page is no longer waiting here. Right-click it again.',
+      gone: 'This page is no longer waiting. Right-click it again.',
     },
   },
   de: {
@@ -105,7 +105,7 @@ export default defineMessages({
     askText: (target: string) =>
       `Er kommt nach „${target}“. Dort wird er gespeichert und abgeglichen wie jeder Eintrag dieser Liste.`,
     add: 'Link hinzufügen',
-    gone: 'Dieser Link wartet hier nicht mehr. Klicke ihn in der Seite noch einmal mit rechts an.',
+    gone: 'Dieser Link wartet nicht mehr. Klicke ihn in der Seite noch einmal mit rechts an.',
     close: 'Schließen',
     optionOn: '„Link hinzufügen zu“ im Rechtsklick-Menü des Browsers anbieten',
     optionOnHint:
@@ -129,7 +129,7 @@ export default defineMessages({
       targetGone: 'Dieses Ziel gibt es nicht mehr. Wähle ein anderes.',
       pickHeading: 'Wohin soll der Tab?',
       pickHint: 'Klick oder Enter: Tab hierher verschieben',
-      gone: 'Dieser Tab wartet hier nicht mehr.',
+      gone: 'Dieser Tab wartet nicht mehr.',
     },
     page: {
       root: 'Tab-Bat: Diese Seite hinzufügen zu',
@@ -149,7 +149,7 @@ export default defineMessages({
       askText: (target: string) =>
         `Sie kommt nach „${target}“. Dort wird sie gespeichert und abgeglichen wie jeder Eintrag dieser Liste.`,
       add: 'Seite hinzufügen',
-      gone: 'Diese Seite wartet hier nicht mehr. Klicke noch einmal mit rechts in die Seite.',
+      gone: 'Diese Seite wartet nicht mehr. Klicke noch einmal mit rechts in die Seite.',
     },
   },
 });

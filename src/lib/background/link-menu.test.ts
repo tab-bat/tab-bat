@@ -17,7 +17,6 @@ import {
   questionView,
   type LinkSourceTab,
   type MenuItem,
-  type OpenView,
 } from './link-menu';
 
 const SECRET = listId('secret');
@@ -123,8 +122,8 @@ function setup(start: Faults = {}) {
   const windows: string[] = [];
   /** The menu each small window was opened for, by its token. */
   const windowMenus = new Map<string, string>();
-  /** The questions handed to the open view, with the window the menu was used in. */
-  const inView: { token: string; menu: string; sourceWindowId: number | undefined }[] = [];
+  /** The questions handed to the open Tab-Bat window. */
+  const inView: { token: string; menu: string }[] = [];
   let used: unknown = [];
   const links = createLinkMenu(
     {
@@ -173,10 +172,10 @@ function setup(start: Faults = {}) {
         windows.push(token);
         windowMenus.set(token, menu);
       },
-      askInView: async (token, menu, sourceWindowId) => {
+      askInView: async (token, menu) => {
         if (faults.viewFails) throw new Error('view gone');
         if (!faults.view) return undefined;
-        inView.push({ token, menu, sourceWindowId });
+        inView.push({ token, menu });
         return VIEW;
       },
       windowIncognito: (windowId) => {
@@ -220,7 +219,7 @@ function setup(start: Faults = {}) {
       .filter((node): node is TabNode => node.type === 'tab' && node.url === LINK);
   const click = async (
     menuItemId: string,
-    tab: { id?: number; windowId?: number; incognito: boolean } = { id: 10, incognito: false },
+    tab: { id?: number; incognito: boolean } = { id: 10, incognito: false },
   ) => {
     links.clicked({ menuItemId, linkUrl: LINK, linkText: 'A story' }, tab);
     await settle();
@@ -1079,34 +1078,26 @@ describe('a page in a private window', () => {
 });
 
 describe('the question in an open view of Tab-Bat', () => {
-  const view = (place: 'window' | 'panel', port: string, windowId?: number): OpenView<string> => ({
-    port,
-    place,
-    ...(windowId !== undefined ? { windowId } : {}),
-  });
-
-  it('is the Tab-Bat window, else the side panel of the window the menu was used in', () => {
-    const panel = view('panel', 'panel of 50', 50);
-    const other = view('panel', 'panel of 1', 1);
-    const tabBat = view('window', 'Tab-Bat window');
-    expect(questionView([panel, tabBat, other], 50)).toBe(tabBat);
-    expect(questionView([other, panel], 50)).toBe(panel);
-    // A side panel of another window is out of sight: the small window asks.
-    expect(questionView([other], 50)).toBeUndefined();
-    expect(questionView([panel], undefined)).toBeUndefined();
-    expect(questionView([], 50)).toBeUndefined();
+  it('is the Tab-Bat window only: not a side panel, not the tree page in a tab', () => {
+    const tabBat = { port: 'Tab-Bat window', treePage: true, windowId: 9 };
+    const panel = { port: 'side panel', treePage: false };
+    const inTab = { port: 'tree page in a tab', treePage: true, windowId: 1 };
+    const quickList = { port: 'small window', treePage: false, windowId: 9 };
+    expect(questionView([panel, tabBat, inTab, quickList], 9)).toBe('Tab-Bat window');
+    // A side panel alone does not get the keyboard: the small window asks.
+    expect(questionView([panel], 9)).toBeUndefined();
+    expect(questionView([inTab, quickList], 9)).toBeUndefined();
+    expect(questionView([tabBat], null)).toBeUndefined();
     // Of several, the one that connected last.
-    const later = view('window', 'Tab-Bat window, again');
-    expect(questionView([tabBat, later], 50)).toBe(later);
-    const laterPanel = view('panel', 'panel of 50, again', 50);
-    expect(questionView([panel, laterPanel], 50)).toBe(laterPanel);
+    const again = { port: 'Tab-Bat window, again', treePage: true, windowId: 9 };
+    expect(questionView([tabBat, again], 9)).toBe('Tab-Bat window, again');
   });
 
   it('is asked there instead of in the small window; nothing goes over before the yes', async () => {
     const s = setup({ view: true });
-    await s.click('tb-link:open:t:o', { id: 77, windowId: 50, incognito: true });
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
     expect(s.windows).toEqual([]);
-    expect(s.inView).toEqual([{ token: expect.any(String), menu: 'link', sourceWindowId: 50 }]);
+    expect(s.inView).toEqual([{ token: expect.any(String), menu: 'link' }]);
     const { token } = s.inView[0]!;
     expect(s.linksIn('o')).toEqual([]);
     expect(s.links.view(token)).toMatchObject({
@@ -1195,10 +1186,10 @@ describe('the question in an open view of Tab-Bat', () => {
   it('"Move this tab to" asks there too', async () => {
     const s = setup({ view: true, moveOn: true });
     // The tab of the private list "Vault" to "Office": out of a private list.
-    s.links.clicked({ menuItemId: 'tb-move:open:t:o' }, { id: 30, windowId: 3, incognito: false });
+    s.links.clicked({ menuItemId: 'tb-move:open:t:o' }, { id: 30, incognito: false });
     await s.settle();
     expect(s.windows).toEqual([]);
-    expect(s.inView).toEqual([{ token: expect.any(String), menu: 'move', sourceWindowId: 3 }]);
+    expect(s.inView).toEqual([{ token: expect.any(String), menu: 'move' }]);
     expect(s.links.view(s.inView[0]!.token)).toMatchObject({
       link: { nodeId: 'v1', ask: { targetId: 'o' } },
     });
