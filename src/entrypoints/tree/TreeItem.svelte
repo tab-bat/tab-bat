@@ -193,6 +193,7 @@
    * the dashed frame until it is decided. One from the archive keeps its ghost.
    */
   const closingAs = $derived(client.closingOutcome(flat.row.windowId ?? id));
+  const closingTitle = $derived(client.closingTitle(flat.row.windowId ?? id));
   const closingGhost = $derived(closingAs !== undefined && client.isClosingGhost(id));
   /** Tab by tab: a window that opens again with its next tab in a moment (`opensNextShown`). */
   const opensNext = $derived(node?.type === 'window' && client.opensNext(id));
@@ -791,7 +792,7 @@
                 class="ghost-mark closing-mark"
                 role="img"
                 aria-label={t.treeItem.closing[closingAs]}
-                title={t.treeItem.closingTitle[closingAs]}
+                title={t.treeItem.closingTitle[closingTitle ?? closingAs]}
               >
                 {#if closingGhost}<Icon name="ghost" />{/if}
                 <span class="ghost-word">{t.treeItem.closing[closingAs]}</span>
