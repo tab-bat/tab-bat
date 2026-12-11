@@ -152,50 +152,78 @@ test(
       );
     });
 
-    await t.test('a window of new tabs only goes when closed; a named one stays', async () => {
-      const newTabs = [
-        'about:newtab',
-        'about:home',
-        'about:blank',
-        'chrome://browser/content/blanktab.html',
-      ];
-      const newTabWindow = async () => {
-        const windowId = await s.run(() => chrome.windows.create({}).then((w) => w.id));
-        const node = await waitFor(async () => {
-          const nodes = await s.nodes();
-          const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === windowId);
-          const tabs = window ? descendants(nodes, window.id).filter((n) => n.type === 'tab') : [];
-          return tabs.length > 0 && tabs.every((tab) => newTabs.includes(tab.url))
-            ? window
-            : undefined;
-        });
-        assert.ok(node, 'the window and its new tab are in the tree');
-        return { windowId, node };
-      };
-      const archived = async () =>
-        (await s.nodes()).filter((n) => n.archivedAt !== undefined).length;
+    await t.test(
+      'a window of new tabs only goes when closed; a named one or one with a tab not loaded stays',
+      async () => {
+        const newTabs = [
+          'about:newtab',
+          'about:home',
+          'about:blank',
+          'chrome://browser/content/blanktab.html',
+        ];
+        const newTabWindow = async () => {
+          const windowId = await s.run(() => chrome.windows.create({}).then((w) => w.id));
+          const node = await waitFor(async () => {
+            const nodes = await s.nodes();
+            const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+            const tabs = window
+              ? descendants(nodes, window.id).filter((n) => n.type === 'tab')
+              : [];
+            return tabs.length > 0 && tabs.every((tab) => newTabs.includes(tab.url))
+              ? window
+              : undefined;
+          });
+          assert.ok(node, 'the window and its new tab are in the tree');
+          return { windowId, node };
+        };
+        const archived = async () =>
+          (await s.nodes()).filter((n) => n.archivedAt !== undefined).length;
 
-      const plainNewTab = await newTabWindow();
-      const before = await archived();
-      await s.run((id) => chrome.windows.remove(id), plainNewTab.windowId);
-      assert.ok(await graceOver(s, plainNewTab.node.id), 'closing was decided');
-      const nodes = await s.nodes();
-      assert.equal(
-        nodes.find((n) => n.id === plainNewTab.node.id),
-        undefined,
-        'gone',
-      );
-      assert.equal(await archived(), before, 'nothing went to the archive');
+        const plainNewTab = await newTabWindow();
+        const before = await archived();
+        await s.run((id) => chrome.windows.remove(id), plainNewTab.windowId);
+        assert.ok(await graceOver(s, plainNewTab.node.id), 'closing was decided');
+        const nodes = await s.nodes();
+        assert.equal(
+          nodes.find((n) => n.id === plainNewTab.node.id),
+          undefined,
+          'gone',
+        );
+        assert.equal(await archived(), before, 'nothing went to the archive');
 
-      const named = await newTabWindow();
-      await s.send({ type: 'rename', nodeId: named.node.id, name: 'Kept new tab' });
-      await waitFor(async () => (await s.nodes()).find((n) => n.id === named.node.id)?.name);
-      await s.run((id) => chrome.windows.remove(id), named.windowId);
-      assert.ok(await graceOver(s, named.node.id), 'closing was decided');
-      const kept = (await s.nodes()).find((n) => n.id === named.node.id);
-      assert.ok(kept && kept.chromeWindowId === null, 'the named window stays saved');
-      assert.equal(kept.archivedAt, undefined, 'in the list, not in the archive');
-    });
+        const named = await newTabWindow();
+        await s.send({ type: 'rename', nodeId: named.node.id, name: 'Kept new tab' });
+        await waitFor(async () => (await s.nodes()).find((n) => n.id === named.node.id)?.name);
+        await s.run((id) => chrome.windows.remove(id), named.windowId);
+        assert.ok(await graceOver(s, named.node.id), 'closing was decided');
+        const kept = (await s.nodes()).find((n) => n.id === named.node.id);
+        assert.ok(kept && kept.chromeWindowId === null, 'the named window stays saved');
+        assert.equal(kept.archivedAt, undefined, 'in the list, not in the archive');
+
+        // A tab that is not loaded (discarded, or restored lazily) tells its real address: such
+        // a window is no window of new tabs only and goes to the archive.
+        const lazy = await newTabWindow();
+        const page = pages.url(`lazy${plain}`);
+        const lazyTab = await s.run(
+          (windowId, url) =>
+            chrome.tabs
+              .create({ windowId, url, discarded: true, title: 'Lazy', active: false })
+              .then((tab) => tab.id),
+          lazy.windowId,
+          page,
+        );
+        const reported = await s.run((id) => chrome.tabs.get(id), lazyTab);
+        assert.equal(reported.discarded, true, 'not loaded');
+        assert.equal(reported.url, page, 'the browser tells its real address');
+        await waitFor(async () =>
+          (await s.nodes()).some((n) => n.parentId === lazy.node.id && n.url === page),
+        );
+        await s.run((id) => chrome.windows.remove(id), lazy.windowId);
+        assert.ok(await graceOver(s, lazy.node.id), 'closing was decided');
+        const lazyNode = (await s.nodes()).find((n) => n.id === lazy.node.id);
+        assert.ok(lazyNode?.archivedAt, 'in the archive');
+      },
+    );
 
     await t.test(
       'tab by tab: the last tab closed, the window opens again with the next',

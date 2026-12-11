@@ -1,5 +1,5 @@
 import { archiveSurplus, isFavoriteGroup, isKeptEntry } from './archive';
-import { closingOutcome } from './closing';
+import { closingOutcome, goingTabs } from './closing';
 import { ghostClosing, ghostPrint, isGhost, KEPT_FROM_ARCHIVE } from './ghost';
 import type { PastedItem } from './markdown';
 import { isBlankPage, isNewTabPage } from './new-tab';
@@ -1937,14 +1937,16 @@ export class TreeSync {
     // The open tabs do not just go: into the archive, as a window of their own, like a
     // window of open tabs only. Saved entries below them stay in the window, in their place.
     const open: NodeId[] = [];
-    for (const n of descendants) {
-      if (isKeptEntry(n)) continue;
-      if (n.type === 'tab' && n.chromeTabId !== null && this.tree.get(n.id)) {
+    for (const n of goingTabs(descendants)) {
+      if (this.tree.get(n.id)) {
         this.liftChildren(n.id);
         open.push(n.id);
       }
     }
-    if (open.length > 0) {
+    if (outcome === 'trim') {
+      // No archive, or new tab pages only (`closing.ts`): they go.
+      for (const id of open) this.removeNode(id);
+    } else if (open.length > 0) {
       const rescueId = this.newId();
       const index = this.tree.root.children.indexOf(nodeId) + 1;
       this.tree.insert(

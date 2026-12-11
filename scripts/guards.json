@@ -1777,14 +1777,6 @@
     "tests": ["src/lib/tree/closing.test.ts"]
   },
   {
-    "id": "new-tabs-only-no-entries",
-    "what": "a window without entries is not taken for one of new tab pages only",
-    "file": "src/lib/tree/closing.ts",
-    "pattern": "  if (descendants.length === 0) return false;\n",
-    "mutation": "",
-    "tests": ["src/lib/tree/closing.test.ts"]
-  },
-  {
     "id": "new-tabs-only-tabs-only",
     "what": "a window with a tab group or a kept tab is not taken for one of new tab pages only",
     "file": "src/lib/tree/closing.ts",
@@ -1806,6 +1798,30 @@
     "file": "src/lib/tree/closing.ts",
     "pattern": "return onlyNewTabs(window, descendants) ? 'remove' : 'archive';",
     "mutation": "return 'remove';",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "new-tabs-only-going-trim",
+    "what": "the open tabs that leave a window with saved entries go to the archive as a window of their own, unless they are new tab pages only",
+    "file": "src/lib/tree/closing.ts",
+    "pattern": "return archiveSize === 0 || blankOnly(going) ? 'trim' : 'split';",
+    "mutation": "return archiveSize === 0 ? 'trim' : 'split';",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "new-tabs-only-going-pages",
+    "what": "open tabs that leave a window with saved entries go to the archive when a page is among them",
+    "file": "src/lib/tree/closing.ts",
+    "pattern": "tabs.every((tab) => isBlankPage(tab.url))",
+    "mutation": "tabs.every(() => true)",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "new-tabs-only-trim-removes",
+    "what": "a trim removes only the open tabs that leave; the others go to the archive as a window of their own",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (outcome === 'trim') {\n",
+    "mutation": "    if (outcome === 'split') {\n",
     "tests": ["src/lib/tree/closing.test.ts"]
   }
 ]

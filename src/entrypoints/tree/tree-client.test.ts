@@ -164,6 +164,7 @@ describe('TreeClient', () => {
     ];
     // A list with an archive keeps the window there; one without none.
     expect(client.closingOutcome('c')).toBe('archive');
+    expect(client.closingTitle('c')).toBe('archive');
     expect(client.closingOutcome('k')).toBe('remove');
     // The private windows: nothing of them stays, whatever the size.
     expect(client.closingOutcome('p')).toBe('remove');

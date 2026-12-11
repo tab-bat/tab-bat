@@ -1,7 +1,7 @@
 /* global chrome -- code run in the extension pages and its worker */
 // A window closed in the browser that holds only new tab pages does not go to the archive:
 // nothing of it stays. A named one stays in the list; one with a saved tab keeps that tab,
-// and its open new tab goes to the archive as before.
+// and its open new tab goes without a window of its own in the archive.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -87,7 +87,7 @@ test('a window of new tabs only goes when it closes; a kept one does not', async
     assert.equal(kept.archivedAt, undefined, 'in the list, not in the archive');
   });
 
-  await t.test('one with a saved tab: the tab stays, the new tab to the archive', async () => {
+  await t.test('one with a saved tab: the tab stays, the new tab goes', async () => {
     const { windowId, node } = await newTabWindow();
     const page = pages.url('saved-beside-new-tab');
     await s.run(
@@ -102,6 +102,7 @@ test('a window of new tabs only goes when it closes; a kept one does not', async
     await waitFor(
       async () => (await s.nodes()).find((n) => n.id === saved.id)?.chromeTabId === null,
     );
+    const archivedBefore = (await s.nodes()).filter((n) => n.archivedAt !== undefined).length;
     await closeWindow(windowId);
     const nodes = await closed(node.id);
     const kept = nodes.find((n) => n.id === node.id);
@@ -110,12 +111,11 @@ test('a window of new tabs only goes when it closes; a kept one does not', async
       descendants(nodes, node.id).map((n) => n.url),
       [page],
     );
-    const archive = nodes.find(
-      (n) =>
-        n.type === 'window' &&
-        n.archivedAt !== undefined &&
-        descendants(nodes, n.id).some((c) => c.url === 'chrome://newtab/'),
+    assert.equal(
+      nodes.filter((n) => n.archivedAt !== undefined).length,
+      archivedBefore,
+      'nothing went to the archive',
     );
-    assert.ok(archive, 'its open new tab is in the archive');
+    assert.deepEqual(await settled(s), []);
   });
 });

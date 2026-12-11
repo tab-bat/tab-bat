@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { closingOutcome, onlyNewTabs, type ClosingOutcome } from './closing';
+import {
+  blankOnly,
+  closingOutcome,
+  closingTitleOf,
+  goingTabs,
+  onlyNewTabs,
+  type ClosingOutcome,
+} from './closing';
 import { ghostPrint } from './ghost';
 import { TreeSync, type BrowserTab, type BrowserWindow, type SyncOptions } from './sync';
 import { TestTree } from './test-tree';
@@ -207,21 +214,21 @@ describe('a window of new tab pages only', () => {
       'keep',
     ],
     ['a window of a section marked "Open at start"', (sync, id) => section(sync, id, true), 'keep'],
-    ['a saved tab', (sync, id) => sync.saveTab(firstTab(sync, id)), 'split'],
+    ['a saved tab', (sync, id) => sync.saveTab(firstTab(sync, id)), 'trim'],
     [
       'a tab with a favorite mark',
       (sync, id) => sync.setFavorite([firstTab(sync, id)], true),
-      'split',
+      'trim',
     ],
     [
       'a tab with a note',
       (sync, id) => sync.tree.update<TabNode>(firstTab(sync, id), { note: 'later' }),
-      'split',
+      'trim',
     ],
     [
       'a note',
       (sync, id) => sync.tree.insert({ id: 'n', type: 'note', text: 'Remember' } as never, id),
-      'split',
+      'trim',
     ],
     [
       'a favorite tab group',
@@ -239,10 +246,42 @@ describe('a window of new tab pages only', () => {
       'archive',
     ],
   ];
-  it.each(kept)("%s: keeps today's rule", (_, prepare, expected) => {
+  it.each(kept)('%s: stays as before (its open new tabs go)', (_, prepare, expected) => {
     const { predicted, actual } = predictAndClose(prepare, { urls: CHROME });
     expect(actual).toBe(expected);
     expect(predicted).toBe(expected);
+  });
+
+  it('a saved tab beside a new tab and a page: both open tabs to the archive', () => {
+    const { predicted, actual } = predictAndClose(
+      (sync, id) => sync.saveTab(tabsOf(sync, id)[0]!.id),
+      {
+        urls: ['https://example.com/saved', 'chrome://newtab/', 'https://example.com/open'],
+      },
+    );
+    expect(predicted).toBe('split');
+    expect(actual).toBe('split');
+  });
+
+  it('the tooltip of a trim says why: no archive, or new tab pages only', () => {
+    expect(closingTitleOf('trim', 0)).toBe('trim');
+    expect(closingTitleOf('trim', 5)).toBe('trimNewTabs');
+    expect(closingTitleOf('trim', -1)).toBe('trimNewTabs');
+    expect(closingTitleOf('remove', 5)).toBe('remove');
+  });
+
+  it('the open tabs that leave: new tab pages only, and at least one', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('n', 'w', { chromeTabId: 10, url: 'chrome://newtab/' });
+    tree.tab('p', 'w', { chromeTabId: 11, url: 'https://example.com/' });
+    tree.tab('s', 'w', { url: 'https://example.com/saved' });
+    tree.tab('f', 'w', { chromeTabId: 12, url: 'https://example.com/f', favoriteAt: 1 });
+    const all = ['n', 'p', 's', 'f'].map((id) => tree.nodes.get(id)!);
+    expect(goingTabs(all).map((n) => n.id)).toEqual(['n', 'p']);
+    expect(blankOnly(goingTabs(all))).toBe(false);
+    expect(blankOnly(goingTabs([all[0]!, all[2]!]))).toBe(true);
+    expect(blankOnly([])).toBe(false);
   });
 
   it('a window opened from the archive goes back to it whole', () => {
