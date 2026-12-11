@@ -2,8 +2,9 @@
 // Unloaded tabs in Chrome: the tree marks a tab the browser unloaded and forgets the mark when
 // it loads again; "Unload tabs" unloads a window's tabs but its active one; a saved window
 // opened without loading (asked, or by the setting) has only its active tab loaded, and the
-// unloaded ones keep the titles of their entries in the tree. The tabs of a larger window wait
-// together for their addresses: opening it takes about as long as one slow page, not one each.
+// unloaded ones keep the titles of their entries in the tree, also in Chrome when a tab is
+// unloaded before its page brought its title. The tabs of a larger window wait together for
+// their addresses: their pages are asked for at the same time, not one after the other.
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -23,20 +24,36 @@ let pages;
 let s;
 /** Pages that answer only after this long, as a slow server does. */
 const SLOW_MS = 1500;
+/** Pages under `/late-` answer at once, but bring their title only after this long. */
+const LATE_MS = 8000;
 let slow;
 let slowBase;
+/** Requests for `/big-…` the slow server is answering right now, and the most at once. */
+const big = { now: 0, most: 0 };
 
 before(async () => {
   pages = await pageServer();
   slow = createServer((request, response) => {
-    setTimeout(() => {
+    // The path as the title, as text: what the test asks for, never markup.
+    const title = request.url
+      .slice(1)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    if (request.url.startsWith('/late-')) {
+      // The address is known at once (the page starts to come in), the title comes late.
       response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-      // The path as the title, as text: what the test asks for, never markup.
-      const title = request.url
-        .slice(1)
-        .replace(/&/g, '&amp;')
-        .replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;');
+      response.write('<!doctype html><body>');
+      const timer = setTimeout(() => response.end(`<title>${title}</title>`), LATE_MS);
+      response.on('close', () => clearTimeout(timer));
+      return;
+    }
+    // The first tab of the big window is the active one and loads anyway: not counted.
+    const counted = request.url.startsWith('/big-') && request.url !== '/big-0';
+    if (counted) big.most = Math.max(big.most, ++big.now);
+    setTimeout(() => {
+      if (counted) big.now--;
+      response.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
       response.end(`<!doctype html><title>${title}</title>`);
     }, SLOW_MS);
   });
@@ -190,9 +207,9 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
     // Chrome opens each tab and unloads it once it knows its address; these pages answer at
     // once, so they bring their titles first, which the entries then take (FEATURES.md: "unless
     // in Chrome a page brought its own before it was unloaded"). A title of neither kind would
-    // be a mix-up of entries; Chrome's stand-in, the address, never replaces the entry's own
-    // (a tab unloaded before its page answered). Firefox, which opens them unloaded at once, keeps the entries'
-    // own titles (`firefox-unload.test.mjs`).
+    // be a mix-up of entries. A tab unloaded before its page brought a title keeps the entry's
+    // own: the next step. Firefox, which opens them unloaded at once, keeps the entries' own
+    // titles (`firefox-unload.test.mjs`).
     const entries = await tree(w.id);
     assert.equal(entries.length, 3, 'the three entries are there to look at');
     entries.forEach((tab, i) => {
@@ -200,6 +217,61 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
       assert.ok([`Saved ${name}`, `asleep-${name}`].includes(tab.title), `title: ${tab.title}`);
     });
   });
+
+  await t.test(
+    'unloaded before its page brought a title: the entry keeps its own (Chrome)',
+    async () => {
+      // Pages that start at once but bring their titles late: Chrome knows each tab's address
+      // and unloads it before the title is there. Its stand-in, the address, never replaces
+      // the entry's own title.
+      await s.send({
+        type: 'import',
+        data: backupOf([
+          {
+            id: 'late',
+            name: 'Late',
+            tabs: ['a', 'b', 'c'].map((n) => ({
+              id: `late-${n}`,
+              url: `${slowBase}/late-${n}`,
+              title: `Kept ${n}`,
+              active: n === 'b',
+            })),
+          },
+        ]),
+      });
+      const w = await waitFor(async () =>
+        (await s.viewNodes()).find((n) => n.type === 'window' && n.name === 'Late'),
+      );
+      await s.send({ type: 'restore', nodeId: w.id, unloaded: true });
+      const windowId = await waitFor(
+        async () => (await s.viewNodes()).find((n) => n.id === w.id)?.chromeWindowId ?? undefined,
+      );
+      const unloadedNow = await waitFor(async () => {
+        const now = await strip(windowId);
+        return now.join() === '~,*,~' ? now : undefined;
+      });
+      assert.ok(unloadedNow, 'a and c unloaded');
+      const entries = async () =>
+        descendants(await s.viewNodes(), w.id).filter((n) => n.type === 'tab');
+      // Unloaded in the tree too, with the addresses as the browser has them.
+      assert.ok(
+        await waitFor(async () => {
+          const now = await entries();
+          return now.length === 3 && now[0].discarded && now[2].discarded;
+        }),
+        `marked: ${JSON.stringify(await entries())}`,
+      );
+      const titles = async () => (await entries()).map((n) => n.title);
+      assert.deepEqual(await titles(), ['Kept a', 'Kept b', 'Kept c'], 'their own titles');
+      // The page of the tab in front brings its title in the end, and only that entry takes it.
+      assert.ok(
+        await waitFor(async () => (await titles())[1] === 'late-b', { timeout: LATE_MS + 10000 }),
+        `the loaded tab takes its page's title: ${JSON.stringify(await titles())}`,
+      );
+      assert.deepEqual(await titles(), ['Kept a', 'late-b', 'Kept c'], 'the unloaded keep theirs');
+      assert.deepEqual(await settled(s), []);
+    },
+  );
 
   await t.test(
     'opened without loading, then an undo of something else: no duplicates; going to one loads its page',
@@ -279,7 +351,6 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
       const w = await waitFor(async () =>
         (await s.viewNodes()).find((n) => n.type === 'window' && n.name === 'Big'),
       );
-      const started = Date.now();
       await s.send({ type: 'restore', nodeId: w.id, unloaded: true });
       const windowId = await waitFor(
         async () => (await s.viewNodes()).find((n) => n.id === w.id)?.chromeWindowId ?? undefined,
@@ -292,17 +363,14 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
         }),
         `all but the first unloaded: ${(await strip(windowId)).join()}`,
       );
-      const took = Date.now() - started;
-      // One after the other it would take at least count - 1 slow answers; together, about
-      // one. The point is "together", not "fast": a slow machine may take several. The limit
-      // is the least that serial would take (about 16 s), many times what together needs
-      // (about 2 s), so a slow CI machine has room; a lower one would guard less.
-      assert.ok(took < (count - 1) * SLOW_MS, `took ${took} ms`);
+      // Together, not one after the other: the server answered several of the tabs to be
+      // unloaded at the same time (one after the other it would never be more than one).
+      // Counted at the server, not timed: a slow machine changes nothing here.
+      assert.ok(big.most > 1, `the most pages asked for at once: ${big.most}`);
       assert.deepEqual(await settled(s), []);
       // The entries keep their addresses, and their titles unless the page brought its own
-      // before it was unloaded (Chrome knows the address of a tab only once the page answered,
-      // so here it always did: a tab unloaded before its page answered cannot be made to
-      // happen in Chrome, and only Firefox, which opens them unloaded, shows the own title).
+      // before it was unloaded (these pages answer whole, title and all, when Chrome learns
+      // the address; the step with late titles holds the entries' own).
       const entries = descendants(await s.viewNodes(), w.id).filter((n) => n.type === 'tab');
       assert.equal(entries.length, count);
       entries.forEach((n, i) => {
