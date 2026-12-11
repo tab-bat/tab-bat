@@ -14,6 +14,7 @@ import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
 import type { CollapseScope } from './tree/navigation';
+import type { SortWindowsBy } from './tree/sort-windows';
 import type { NextOpening } from './tree/next-tab';
 import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
 import type { UndoHistory } from './undo-history';
@@ -23,6 +24,8 @@ export const TREE_VIEW_PORT = 'tree-view';
 
 /** Messages from the background script to a tree view. */
 export type ToViewMessage =
+  /** The side panel closes itself (the shortcut, in a Chrome without `sidePanel.close`). */
+  | { type: 'close-panel' }
   | { type: 'snapshot'; nodes: TreeNode[] }
   | { type: 'patch'; upserts: TreeNode[]; deletes: NodeId[] }
   /** A message for the user; a `transient` one only confirms something and may close itself. */
@@ -89,6 +92,8 @@ export interface LinkWaiting {
 export type FromViewMessage =
   /** Keeps the service worker running while a view is open. Needs no answer. */
   | { type: 'ping' }
+  /** The side panel says which browser window it is in, so that its shortcut can close it. */
+  | { type: 'panel-window'; windowId: number }
   /** Brings an open tab or window to the front. */
   | { type: 'activate'; nodeId: NodeId }
   /** Closes an open tab or window in the browser but keeps it in the tree. */
@@ -213,6 +218,11 @@ export type FromViewMessage =
   | { type: 'keep-tabs'; nodeIds: NodeId[] }
   /** Collapses or expands all windows or all sections at once, as one undo step. */
   | { type: 'collapse-all'; scope: CollapseScope; collapsed: boolean }
+  /**
+   * Sorts the windows of a list (each section on its own), or with `sectionId` of one
+   * section, once: one undo step, one save.
+   */
+  | { type: 'sort-windows'; listId: ListId; sectionId?: NodeId; by: SortWindowsBy }
   /** Adds the windows of an import file (already read and filtered) as saved windows. */
   /** With `replace`, everything in the tree goes first (after a backup). */
   | {
@@ -341,6 +351,8 @@ export type SettingsSyncMessage =
   | { type: 'lists-edit'; edit: ListEdit }
   /** How a list is loaded on this device: active, read only or not loaded. */
   | { type: 'lists-status'; listId: ListId; status: ListStatus }
+  /** The note on lists that arrived later was seen (closed): it goes for these lists. */
+  | { type: 'lists-arrived-seen'; listIds: ListId[] }
   /** When each list was changed last, and by which device. */
   | { type: 'list-activity' }
   /** A private list goes from this device only; the others keep it. */
@@ -357,6 +369,7 @@ export type SettingsSyncMessage =
   | { type: 'lists-private'; listId: ListId; private: boolean }
   /** A list made private taken out of this device's older backups (internal, storage locations). */
   | { type: 'lists-clean-backups'; listId: ListId }
+  | { type: 'lists-key-change-cancel'; listId: ListId }
   | { type: 'lists-key'; listId: ListId }
   | { type: 'lists-enter-key'; code: string }
   /** Joining a private list with an invitation code, and answering such requests. */

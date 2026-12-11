@@ -193,7 +193,9 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
     // be a mix-up of entries; Chrome's stand-in, the address, never replaces the entry's own
     // (a tab unloaded before its page answered). Firefox, which opens them unloaded at once, keeps the entries'
     // own titles (`firefox-unload.test.mjs`).
-    (await tree(w.id)).forEach((tab, i) => {
+    const entries = await tree(w.id);
+    assert.equal(entries.length, 3, 'the three entries are there to look at');
+    entries.forEach((tab, i) => {
       const name = ['a', 'b', 'c'][i];
       assert.ok([`Saved ${name}`, `asleep-${name}`].includes(tab.title), `title: ${tab.title}`);
     });
@@ -292,11 +294,15 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
       );
       const took = Date.now() - started;
       // One after the other it would take at least count - 1 slow answers; together, about
-      // one. The point is "together", not "fast": a slow machine may take several.
+      // one. The point is "together", not "fast": a slow machine may take several. The limit
+      // is the least that serial would take (about 16 s), many times what together needs
+      // (about 2 s), so a slow CI machine has room; a lower one would guard less.
       assert.ok(took < (count - 1) * SLOW_MS, `took ${took} ms`);
       assert.deepEqual(await settled(s), []);
       // The entries keep their addresses, and their titles unless the page brought its own
-      // before it was unloaded.
+      // before it was unloaded (Chrome knows the address of a tab only once the page answered,
+      // so here it always did: a tab unloaded before its page answered cannot be made to
+      // happen in Chrome, and only Firefox, which opens them unloaded, shows the own title).
       const entries = descendants(await s.viewNodes(), w.id).filter((n) => n.type === 'tab');
       assert.equal(entries.length, count);
       entries.forEach((n, i) => {

@@ -101,6 +101,7 @@ test(
     const step = async (what, check) => {
       assert.ok(await waitFor(check), `${what} did not happen`);
     };
+    let passed = false;
     try {
       await tree.bringToFront();
       // A press before the page has the focus and its rows are laid out is not taken as the
@@ -140,6 +141,20 @@ test(
         await tree.mouse.move(start.x, 690 + (i % 2));
         await sleep(50);
       }
+      // Out of the edge, and the list still: the browser scrolls on a timer while the pointer
+      // is held there, also between two moves. A row measured while it still scrolls is
+      // somewhere else at the drop (on a slow machine, a CI runner), and a window dropped onto
+      // the middle of a window row merges into it.
+      await tree.mouse.move(start.x, 350, { steps: 3 });
+      let last = -1;
+      await step('the list standing still after the pointer left the edge', async () => {
+        await frame(tree);
+        await frame(tree);
+        const now = await tree.evaluate(() => window.scrollY);
+        const still = now === last;
+        last = now;
+        return still;
+      });
       const scrolled = await tree.evaluate(() => window.scrollY);
       assert.ok(scrolled > 1500, `the list scrolled while dragging (${scrolled} px)`);
       // The dragged row stays in the page far above the view: its drag goes on.
@@ -172,16 +187,23 @@ test(
         async () => (await tree.$$('.row.dragging')).length === 0,
       );
       assert.deepEqual(s.errors, []);
+      passed = true;
     } finally {
-      // Whatever happened: no drag left open that could still drop later, and the window back
-      // where it was, so that the tests after this one find the tree as it was.
+      // Whatever happened: no drag left open that could still drop later (Escape ends it
+      // without a drop), and the window back where it was, so that the tests after this one
+      // find the tree as it was.
+      await tree.keyboard.press('Escape').catch(() => {});
       await tree.mouse.up().catch(() => {});
       await tree.close().catch(() => {});
       const order = await rootOrder();
       if (order.indexOf(dragged) !== place) {
         const next = order.filter((id) => id !== dragged)[place];
         await s.send({ type: 'move', nodeId: dragged, targetId: next, position: 'before' });
-        await until(async () => (await rootOrder()).indexOf(dragged) === place);
+        const back = await waitFor(async () => (await rootOrder()).indexOf(dragged) === place, {
+          soft: true,
+        });
+        // Failed before: its own error is the one to see, not this one.
+        if (passed) assert.ok(back, 'the window back in its place');
       }
     }
   },

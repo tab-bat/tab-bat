@@ -1,7 +1,7 @@
 /**
  * Looking after a Tab-Bat server from the command line, next to the running server:
  *
- *   tab-bat-server stats                 lists, devices, backups, the newest backup of the server
+ *   tab-bat-server stats                 lists, devices, backups, the server's backups with their sizes
  *   tab-bat-server delete-list <id>      a list with its events
  *   tab-bat-server delete-device <id>    a device's note and its backups
  *   tab-bat-server compact               gives the space of deleted data back to the disk
@@ -37,7 +37,7 @@ async function confirm(question: string): Promise<boolean> {
 function usage(): never {
   console.log(`Tab-Bat server: administration
 
-  stats                 Lists, devices, backups and the server's newest backup
+  stats                 Lists, devices, backups and the server's backups with their sizes
   delete-list <id>      Delete a list with its events
   delete-device <id>    Delete a device's note and backups
   compact               Give the space of deleted data back to the disk
@@ -91,7 +91,10 @@ try {
       for (const device of s.devices) console.log(`  ${device.id}  last ${time(device.lastWrite)}`);
       console.log(`\nThe devices' backups (${s.backups.length} devices):`);
       for (const b of s.backups) {
-        console.log(`  ${b.device}  ${b.files} files (${kb(b.bytes)}), last ${time(b.last)}`);
+        const inFiles = b.files === b.backups ? '' : ` in ${b.files} files`;
+        console.log(
+          `  ${b.device}  ${b.backups} backups${inFiles} (${kb(b.bytes)}), last ${time(b.last)}`,
+        );
       }
       console.log(`\n${backupSummary(backupFolder(file)).join('\n')}`);
       break;

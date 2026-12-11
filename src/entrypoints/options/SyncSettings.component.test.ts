@@ -69,6 +69,23 @@ describe('storage locations set up elsewhere', () => {
   });
 });
 
+describe('the lists’ problems', () => {
+  // Was a bug: a locked list took the lists' one line, and another list's failure in the same
+  // round was said nowhere until the lock ended.
+  it('a locked list and a list that failed: a line each', async () => {
+    await takeOverWebdav();
+    await syncStatusSetting.setValue({
+      error: 'list-locked',
+      errors: { locked: 'list-locked', lists: 'cannot be read' },
+    });
+    render(SyncSettings, { level: 2 });
+    await waitFor(() =>
+      expect(screen.getByText(/^Lists: A list is locked on this device/)).toBeTruthy(),
+    );
+    expect(screen.getByText(/^Lists: Last attempt failed.*cannot be read/)).toBeTruthy();
+  });
+});
+
 describe('connecting the Tab-Bat server', () => {
   /** A server whose `keycheck.json` holds `keycheck` (none: undefined). */
   function serverWith(keycheck: string | undefined) {
@@ -112,6 +129,12 @@ describe('connecting the Tab-Bat server', () => {
     const section = await connectServer();
     expect(within(section).getByText(/this device made its key/)).toBeTruthy();
     expect(await loadSyncKey()).toBeDefined();
+    // Right after it is set up: lists from other devices arrive not loaded, and the way there.
+    expect(within(section).getByText(/arrive on this device as “Not loaded”/)).toBeTruthy();
+    const link = within(section).getByRole('link', {
+      name: 'Choose under Lists which ones to load here',
+    });
+    expect(link.getAttribute('href')).toBe('#lists');
   });
 
   // Was a bug (#190): a key check there that this version cannot read counted as none, and
@@ -467,6 +490,9 @@ describe('“None” meets an encrypted storage location while a key is here', (
     const before = new Map(files);
     const section = await connectWithNone();
     await within(section).findByText(/goes on encrypting with it/);
+    expect(
+      within(section).getByRole('link', { name: 'Choose under Lists which ones to load here' }),
+    ).toBeTruthy();
     expect(asking.current).toBeUndefined();
     expect(await rawOf(await loadSyncKey())).toEqual(await rawOf(key));
     const saved = await syncSetting.getValue();

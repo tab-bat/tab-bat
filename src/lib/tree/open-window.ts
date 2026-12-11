@@ -1,0 +1,119 @@
+/**
+ * What opening a window does, decided in one place for every way of opening it: a click or
+ * Enter in the tree, the context menu, the quick list in the tree and in the toolbar popup,
+ * the address bar, "Open at start" and "Open in a private window". Pure; the background and
+ * the views act on it.
+ *
+ * A window set to "Open tabs one by one only" never opens as a whole: it opens with its
+ * pinned tabs, which are its start tabs, and, if it works tab by tab, with its next tab
+ * (`nextTab`). An open window only comes to the front.
+ */
+import { nextTab, tabsInOrder, type NextChoice } from './next-tab';
+import type { NodeId, TabNode, TreeNode } from './types';
+
+type Nodes = ReadonlyMap<NodeId, TreeNode>;
+
+export type WindowOpening =
+  /** Not one by one: the whole window, as always. */
+  | { kind: 'whole' }
+  /** Open in the browser: it comes to the front. */
+  | { kind: 'front' }
+  /** One by one, without pinned tabs and not tab by tab: nothing opens, which is said. */
+  | { kind: 'refused' }
+  /**
+   * One by one: its saved pinned tabs (in the window's order) and its next tab, if it works
+   * tab by tab and one is left; `through`: it works tab by tab and none is left, which is said.
+   * Both may be empty: then nothing opens.
+   */
+  | { kind: 'tabs'; pinned: NodeId[]; next?: NextChoice; through: boolean };
+
+/**
+ * What opening the window `windowId` does. `asClosed`: as if it were closed, also when it is
+ * open here, with its open pinned tabs too: for a copy of it in a private window (nothing of
+ * the window changes) and for asking whether it has anything to open at all. Undefined: not
+ * a window.
+ */
+export function opensWith(
+  nodes: Nodes,
+  windowId: NodeId,
+  { asClosed = false, random = Math.random }: { asClosed?: boolean; random?: () => number } = {},
+): WindowOpening | undefined {
+  const window = nodes.get(windowId);
+  if (window?.type !== 'window') return undefined;
+  const open = window.chromeWindowId !== null && !asClosed;
+  if (open) return { kind: 'front' };
+  if (!window.locked) return { kind: 'whole' };
+  const pinned = tabsInOrder(nodes, windowId)
+    .filter((tab) => tab.pinned && (asClosed || tab.chromeTabId === null))
+    .map((tab) => tab.id);
+  if (!window.nextOnClose) {
+    return pinned.length > 0 ? { kind: 'tabs', pinned, through: false } : { kind: 'refused' };
+  }
+  const next = nextTab(nodes, windowId, window.nextOnClose, { random });
+  return next
+    ? { kind: 'tabs', pinned, next, through: false }
+    : { kind: 'tabs', pinned, through: true };
+}
+
+/** The tabs a one-by-one window opens with (`opensWith`): its pinned tabs, then its next. */
+export function openingTabs(opening: WindowOpening | undefined): NodeId[] {
+  if (opening?.kind !== 'tabs') return [];
+  return opening.next ? [...opening.pinned, opening.next.id] : opening.pinned;
+}
+
+/**
+ * What a click on a closed one-by-one window opens (see `oneByOneOpens`): its next tab, a
+ * random tab, only its pinned tabs, nothing as it works tab by tab and none is left
+ * (`through`), or nothing as it has no pinned tab and does not work tab by tab; `pinned`:
+ * its pinned tabs open with it.
+ */
+export type OneByOneOpens = {
+  opens: 'next' | 'random' | 'pinned' | 'through' | 'nothing';
+  pinned: boolean;
+};
+
+/**
+ * What a click on a closed one-by-one window opens, for the entries and tooltips that name it:
+ * its next tab, a random tab or only its pinned tabs (each with its pinned tabs), or nothing.
+ * Undefined for any other window.
+ */
+export function oneByOneOpens(nodes: Nodes, windowId: NodeId): OneByOneOpens | undefined {
+  const opening = opensWith(nodes, windowId);
+  if (opening?.kind === 'refused') return { opens: 'nothing', pinned: false };
+  if (opening?.kind !== 'tabs') return undefined;
+  const pinned = opening.pinned.length > 0;
+  if (opening.next) return { opens: opening.next.source === 'order' ? 'next' : 'random', pinned };
+  if (pinned) return { opens: 'pinned', pinned };
+  return { opens: opening.through ? 'through' : 'nothing', pinned };
+}
+
+/**
+ * A window of a read-only list (another device's tree, "Other lists") set to one by one only:
+ * what opening it here opens, decided as for a window of this tree that is closed (nothing
+ * of it is open here). Nothing is written. Undefined when it is not such a window: then all of
+ * its tabs open, as before.
+ */
+export function readOnlyOpening(
+  nodes: readonly TreeNode[],
+  windowId: NodeId,
+  random: () => number = Math.random,
+): { tabs: TabNode[]; refused?: true; through?: true } | undefined {
+  const saved = new Map<NodeId, TreeNode>(
+    nodes.map((node) => [
+      node.id,
+      node.type === 'tab'
+        ? { ...node, chromeTabId: null }
+        : node.type === 'window'
+          ? { ...node, chromeWindowId: null }
+          : node,
+    ]),
+  );
+  const window = saved.get(windowId);
+  if (window?.type !== 'window' || !window.locked) return undefined;
+  const opening = opensWith(saved, windowId, { random });
+  if (opening?.kind === 'refused') return { tabs: [], refused: true };
+  const tabs = openingTabs(opening)
+    .map((id) => saved.get(id))
+    .filter((node): node is TabNode => node?.type === 'tab');
+  return opening?.kind === 'tabs' && opening.through ? { tabs, through: true } : { tabs };
+}

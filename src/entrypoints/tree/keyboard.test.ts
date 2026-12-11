@@ -14,6 +14,9 @@ import {
   treeStops,
 } from './keyboard';
 import type { TreeClient } from './tree-client.svelte';
+import { foldsNow } from './tree-search.svelte';
+import { filterTree, type FilterResult } from '@/lib/tree/filter';
+import type { TreeNode } from '@/lib/tree/types';
 
 /** Whether the keys are read as on a Mac (in the extension a constant of the machine). */
 const platform = vi.hoisted(() => ({ mac: false }));
@@ -66,7 +69,8 @@ function stubClient({
     anchorId: undefined as NodeId | undefined,
     selection,
     showFocus: true,
-    filter: undefined,
+    filter: undefined as FilterResult | undefined,
+    foldsNow: (node: TreeNode) => foldsNow(client.filter, node),
     moveIds: [],
     favoriteResult: true,
     sectionWindows: () => [],
@@ -199,6 +203,45 @@ describe('handleTreeKey', () => {
     const leaf = stubClient({ focus: 'c' });
     handle(leaf, press('ArrowLeft'));
     expect(leaf.client.focusId).toBe('b');
+  });
+
+  it('under a state filter alone, the arrows fold and unfold what it shows as it is', () => {
+    // w3 (saved, folded): e. The filter shows the saved windows whole, folded as they are.
+    const folded = (tree: TestTree) => {
+      tree.window('w3', { collapsed: true });
+      tree.tab('e', 'w3');
+    };
+    const right = stubClient({ focus: 'w3', more: folded });
+    right.client.order = [...right.client.order, 'w3'];
+    right.client.filter = filterTree(right.nodes, '', { state: 'saved' });
+    expect(handle(right, press('ArrowRight'))).toBe(true);
+    expect(right.sent).toEqual([{ type: 'set-collapsed', nodeId: 'w3', collapsed: false }]);
+    const left = stubClient({ focus: 'b' });
+    left.client.filter = filterTree(left.nodes, '', { state: 'saved' });
+    expect(handle(left, press('ArrowLeft'))).toBe(true);
+    expect(left.sent).toEqual([{ type: 'set-collapsed', nodeId: 'b', collapsed: true }]);
+  });
+
+  it('what a filter opens to lead to a match, and anything in a search, the arrows only pass', () => {
+    // b is folded with the open tab c below it, in the saved window w1.
+    const folded = (tree: TestTree) => {
+      tree.nodes.set('b', { ...tree.nodes.get('b')!, collapsed: true });
+      tree.nodes.set('c', { ...tree.nodes.get('c')!, chromeTabId: 5 } as TreeNode);
+    };
+    const opened = stubClient({ focus: 'b', more: folded });
+    opened.client.filter = filterTree(opened.nodes, '', { state: 'open' });
+    expect(opened.client.filter?.opened?.has('b')).toBe(true);
+    handle(opened, press('ArrowRight'));
+    expect(opened.sent).toEqual([]);
+    expect(opened.client.focusId).toBe('c');
+    // A search opens everything it shows: neither arrow folds or unfolds.
+    const search = stubClient({ focus: 'b', more: folded });
+    search.client.filter = filterTree(search.nodes, 'c');
+    handle(search, press('ArrowRight'));
+    const open = stubClient({ focus: 'w1' });
+    open.client.filter = filterTree(open.nodes, 'a');
+    handle(open, press('ArrowLeft'));
+    expect([...search.sent, ...open.sent]).toEqual([]);
   });
 });
 
@@ -471,6 +514,18 @@ describe('which keys the tree takes', () => {
     expect(routeKey({ ...key('ArrowDown'), altKey: true }, head, free)).toBe('none');
     expect(routeKey(key(' '), head, free)).toBe('none');
   });
+  it("Home and End on a list's head go to the tree, as from a row; on other buttons they do not", () => {
+    const head = inside('button', '[data-list-head]');
+    for (const edge of ['Home', 'End']) {
+      expect(routeKey(key(edge), head, free)).toBe('tree');
+      expect(routeKey(key(edge), inside('button'), free)).toBe('none');
+      expect(routeKey(key(edge, { ctrl: true }), head, free)).toBe('none');
+      // With Shift they would stretch the selection to the far end: not from a head.
+      expect(routeKey(key(edge, { shift: true }), head, free)).toBe('none');
+    }
+    // Shift with the arrows still goes on, as from a row.
+    expect(routeKey(key('ArrowDown', { shift: true }), head, free)).toBe('tree');
+  });
 });
 
 describe("the lists' heads among the rows", () => {
@@ -571,6 +626,14 @@ describe("the lists' heads among the rows", () => {
     expect([...stub.client.selection]).toEqual(['d']);
     handle(stub, onHead(LATER, 'ArrowDown'));
     expect(stub.client.focusId).toBe('w3');
+  });
+
+  it('on a head Home goes to the first stop and End to the last', () => {
+    const { stub, heads } = withHeads('d');
+    expect(handle(stub, onHead(WORK, 'Home'))).toBe(true);
+    expect(heads).toEqual([MAIN_LIST]);
+    expect(handle(stub, onHead(WORK, 'End'))).toBe(true);
+    expect(stub.client.focusId).toBe('e');
   });
 
   it('on a head ← folds its list and → unfolds it, or goes on when it is open', () => {

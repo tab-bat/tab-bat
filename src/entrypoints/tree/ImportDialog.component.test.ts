@@ -188,7 +188,7 @@ describe('importing from OneTab and Session Buddy', () => {
     expect(screen.getByText('First page')).toBeTruthy();
     expect(screen.getByText('Second page')).toBeTruthy();
     expect(document.body.textContent).toContain(
-      '1 line is skipped that Tab-Bat does not import (without an address or with a special address, for example).',
+      'Tab-Bat skips 1 line it does not import (without an address or with a special address, for example).',
     );
     expect(imports(sent)).toEqual([]);
   });
@@ -208,7 +208,7 @@ describe('importing from OneTab and Session Buddy', () => {
     expect(screen.getByText('First page')).toBeTruthy();
     expect(screen.queryByText('My tree')).toBeNull();
     expect(document.body.textContent).toContain(
-      '1 line is skipped that Tab-Bat does not import (without an address or with a special address, for example).',
+      'Tab-Bat skips 1 line it does not import (without an address or with a special address, for example).',
     );
   });
 
@@ -235,7 +235,7 @@ describe('importing from OneTab and Session Buddy', () => {
     expect(screen.getByText('Dogs')).toBeTruthy();
     expect(screen.queryByText('Hidden')).toBeNull();
     expect(document.body.textContent).toContain(
-      '1 tab is skipped that Tab-Bat does not import (from private windows, with a special address or of the Tab-Bat window, for example).',
+      'Tab-Bat skips 1 tab it does not import (from private windows, with a special address or of the Tab-Bat window, for example).',
     );
   });
 });
@@ -369,7 +369,7 @@ describe('choosing windows by the list they come from', () => {
     expect(screen.getByText(t.dialogs.noWindowMatches)).toBeTruthy();
   });
 
-  it('opened with its key: the private list shows its name and windows, chosen', async () => {
+  it('opened with its key: the private list shows its name and windows, not chosen', async () => {
     const { key } = await generateKey();
     const { open } = shownUnsealing();
     await open(await exportFile(key));
@@ -379,8 +379,27 @@ describe('choosing windows by the list they come from', () => {
     await fireEvent.click(screen.getByRole('button', { name: 'Open' }));
     await waitFor(() => expect(group('Vault').getByText('Vault window')).toBeTruthy());
     expect(screen.queryByText('Private list')).toBeNull();
-    expect(box('Vault 1').checked).toBe(true);
-    expect(box('Vault window').checked).toBe(true);
+    // As everything in the dialog starts: opened to look into it, not to import it.
+    expect(box('Vault 1').checked).toBe(false);
+    expect(box('Vault window').checked).toBe(false);
+  });
+
+  it('opened: said, and the focus on what it opened, not lost with the key field', async () => {
+    const { key } = await generateKey();
+    const { open } = shownUnsealing();
+    await open(await exportFile(key));
+    await fireEvent.input(screen.getByPlaceholderText('TBK-…'), {
+      target: { value: codeFromBytes((await exportRaw(key))!) },
+    });
+    const button = screen.getByRole('button', { name: 'Open' });
+    button.focus();
+    await fireEvent.click(button);
+    await waitFor(() => expect(document.activeElement).toBe(box('Vault 1')));
+    expect(screen.queryByRole('button', { name: 'Open' })).toBeNull();
+    const status = screen
+      .getAllByRole('status')
+      .find((element) => element.textContent === t.dialogs.importOpened(1, 1));
+    expect(status).toBeTruthy();
   });
 
   it('a wrong key: the private list stays nameless', async () => {
@@ -432,15 +451,15 @@ describe('choosing windows by the list they come from', () => {
         await open(await twoListsFile(k1, k2));
         await openWith(await code(k1));
         await waitFor(() => expect(group('One').getByText('One window')).toBeTruthy());
-        // Left out after opening; a later round does not choose it again.
+        // Opened unchosen; chosen here, a later round leaves it as chosen.
+        expect(box('One window').checked).toBe(false);
         await fireEvent.click(box('One window'));
         await openWith(await code((await generateKey()).key));
         await waitFor(() => expect(screen.getByText(t.dialogs.importStillLocked(1))).toBeTruthy());
         await openWith(await code(k2));
         await waitFor(() => expect(group('Two').getByText('Two window')).toBeTruthy());
-        expect(box('One window').checked).toBe(false);
-        expect(box('Two window').checked).toBe(true);
-        await fireEvent.click(box('One window'));
+        expect(box('One window').checked).toBe(true);
+        expect(box('Two window').checked).toBe(false);
         await fireEvent.click(screen.getByRole('button', { name: 'Import' }));
         const [sentImport] = imports(sent);
         expect(sentImport?.type === 'import' && sentImport.listKeys).toEqual({

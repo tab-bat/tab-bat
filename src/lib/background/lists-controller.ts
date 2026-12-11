@@ -5,11 +5,14 @@
  * passed in, so that it runs in a test without a browser.
  */
 import { createBackup, type BackupData } from '../backup';
+import { errorKind } from '../diagnostics';
 import { inEveryLanguage, t } from '../i18n';
 import { firstListStep } from '../lists/empty-first-list';
 import { planImportLists } from '../lists/import-lists';
-import { asksStill, keptAfter, type DeletionAsk } from '../lists/registry';
+import { arrivalNoted, withoutSeen } from '../lists/arrived';
+import { ARRIVED_STATUS, asksStill, keptAfter, type DeletionAsk } from '../lists/registry';
 import { recordStore, type RecordStore } from '../lists/record-store';
+import { rekeyCanGo } from '../lists/replica';
 import { LEAVE_PASSPHRASE_MIN, passphraseFits, type LeaveCopyMade } from '../lists/leave';
 import {
   onlyList,
@@ -19,6 +22,7 @@ import {
 } from '../lists/sealed-backup';
 import type { SettingsAnswer, SettingsSyncMessage } from '../messages';
 import {
+  arrivedListsSetting,
   editValue,
   listDeletionAsksSetting,
   collapsedListsSetting,
@@ -26,11 +30,14 @@ import {
   defaultListSetting,
   lastArchiveSizeSetting,
   listsRekeyedSetting,
+  listsRekeyWaitingSetting,
+  lockedListsSetting,
   listsSetting,
   listStatusSetting,
   LIST_STATUSES,
   serverSetting,
   syncSetting,
+  syncStatusSetting,
   type ListStatus,
 } from '../settings';
 import type { ParkedList, TreeStore } from '../storage/db';
@@ -72,12 +79,14 @@ import {
 } from '../tree/types';
 import {
   addCleanups,
-  NOTHING_CLEANED,
+  cleanedBy,
+  NOTHING_COUNTED,
   storedCleanups,
   type BackupCleanup,
+  type CleanupCount,
   type StoredCleanups,
 } from './backup-cleanup';
-import { afterRun, waitingFor } from '../lists/backup-cleanups';
+import { afterRun, madePublic, waitingFor } from '../lists/backup-cleanups';
 import { own } from '../guards';
 import { errorText, type Commit, type Undoable } from './commit';
 import type { ListSync } from './list-sync';
@@ -121,9 +130,15 @@ export interface ListSettings {
   editCollapsed(change: IdsChange): Promise<void>;
   /** Lists whose key changed here, not yet out. */
   rekeyed(): Promise<ListId[]>;
+  /** Lists locked here (the sync's); without it, as stored. */
+  locked?(): Promise<ListId[]>;
   editRekeyed(change: IdsChange): Promise<void>;
   /** The archive size a list without one gets: the device's of before. */
   archiveSize(): Promise<number>;
+  /** Lists that arrived later, for the quiet note (`lists/arrived.ts`). */
+  editArrived(change: IdsChange): Promise<void>;
+  /** The state of the sync as stored, for whether the setup is past (`arrivalNoted`). */
+  syncStatus(): Promise<unknown>;
 }
 
 /** The lists in the extension's settings. */
@@ -150,6 +165,10 @@ export const listSettings: ListSettings = {
     await editValue(listsRekeyedSetting, change);
   },
   archiveSize: async () => (await lastArchiveSizeSetting.getValue()) ?? DEFAULT_ARCHIVE_SIZE,
+  editArrived: async (change) => {
+    await editValue(arrivedListsSetting, change);
+  },
+  syncStatus: () => syncStatusSetting.getValue(),
 };
 
 export interface ListsDeps {
@@ -159,7 +178,7 @@ export interface ListsDeps {
   store: () => TreeStore;
   settings?: ListSettings;
   keys?: Pick<KeyStore, 'loadListKey' | 'saveListKey' | 'clearListKey' | 'addPendingListKey'>;
-  records?: Pick<RecordStore, 'forget' | 'ids'>;
+  records?: Pick<RecordStore, 'forget' | 'ids' | 'load'>;
   log: (kind: string, data?: Record<string, unknown>) => void;
   now?: () => number;
   /** Something for the other devices: the sync takes it soon. */
@@ -187,6 +206,11 @@ export interface ListsDeps {
    * run, and the job waits.
    */
   runCleanups?: (listId: ListId) => Promise<Map<ListId, BackupCleanup>>;
+  /**
+   * What every cleanup run so far did for a list, added up (`SyncEngine.cleaned`): a run of a
+   * sync round may take up the job while the request runs, and its work counts too.
+   */
+  cleaned?: (listId: ListId) => CleanupCount;
 }
 
 /**
@@ -304,7 +328,7 @@ export class ListsController {
         // Gone here all the same; the next start tries again.
         this.log('list-delete-unfinished', {
           list: id,
-          message: error instanceof Error ? error.name : 'error',
+          message: errorKind(error),
         });
       });
     }
@@ -821,6 +845,18 @@ export class ListsController {
     this.log('first-list-given-up', { moved: step.move.length });
   }
 
+  /** Whether a storage location is set up here (on or off), the server too. Not readable: yes. */
+  private async storageSetUp(): Promise<boolean> {
+    try {
+      const sync = await syncSetting.getValue();
+      const { server } = await serverSetting.getValue();
+      return connectedTargets(sync).length > 0 || server !== undefined;
+    } catch {
+      // ignore: not known counts as set up; the round decides.
+      return true;
+    }
+  }
+
   /**
    * Whether this device has or had a storage location: one set up (on or off), the server,
    * or a list record from one. Then other devices may know the first list. Not readable:
@@ -932,6 +968,31 @@ export class ListsController {
       if (next !== now) this.noteWritten(JSON.stringify(next));
       return next;
     });
+    // Made public here or elsewhere: a job to take it out of older backups goes now, not only
+    // with the next cleanup run, which would take a list deleted meanwhile for one that went
+    // while private.
+    const madePublicNow = before
+      .filter((list) => list.private && after.some((l) => l.id === list.id && !l.private))
+      .map((list) => list.id);
+    if (madePublicNow.length > 0) {
+      await this.cleanups
+        .edit((now) => madePublic(now, madePublicNow))
+        .catch((error: unknown) => {
+          // ignore: logged; the next cleanup run drops the job, as for a list public then.
+          this.log('backups-clean-public-error', { message: errorKind(error) });
+        });
+    }
+    // Lists gone here (deleted here or elsewhere): the note on them goes too, after the lists
+    // are written. Only those that went: a list noted in this round may not be here yet.
+    const gone = before.filter((list) => !after.some((l) => l.id === list.id)).map((l) => l.id);
+    if (gone.length > 0) {
+      try {
+        await this.arrivedSeen(gone);
+      } catch (error) {
+        // ignore: an id left over names no list here; the views show only lists that are here.
+        this.log('lists-arrived-note-failed', { message: errorKind(error) });
+      }
+    }
     return { before, after };
   }
 
@@ -980,14 +1041,40 @@ export class ListsController {
     }
   }
 
-  /** A list's status as the sync wants it; active is the default and not kept. */
+  /**
+   * A list's status as the sync wants it: a list new here arrives not loaded. Past the
+   * device's setup, the arrival is noted for the quiet note (decision 0008), after the status
+   * is stored (the work first, the marker last).
+   */
   async setStatus(id: ListId, value: ListStatus): Promise<void> {
+    await this.writeStatus(id, value);
+    if (value === ARRIVED_STATUS) await this.noteArrived(id);
+  }
+
+  /** Active is the default and not kept. */
+  private async writeStatus(id: ListId, value: ListStatus): Promise<void> {
     await this.changeStatus((now) => {
       if (value === 'active' ? !(id in now) : now[id] === value) return now;
       const status: Record<ListId, ListStatus> = { ...now, [id]: value };
       if (value === 'active') delete status[id];
       return status;
     });
+  }
+
+  /** Only the id: the note says how many, never which. */
+  private async noteArrived(id: ListId): Promise<void> {
+    try {
+      if (!arrivalNoted(await this.settings.syncStatus())) return;
+      await this.settings.editArrived(withId(id));
+    } catch (error) {
+      // ignore: the list is there and not loaded all the same; only the note on it is missing.
+      this.log('lists-arrived-note-failed', { message: errorKind(error) });
+    }
+  }
+
+  /** The note on these lists was seen, or their status chosen: it goes for them. */
+  private async arrivedSeen(seen: unknown): Promise<void> {
+    await this.settings.editArrived((now) => withoutSeen(now, seen));
   }
 
   /**
@@ -998,12 +1085,27 @@ export class ListsController {
     // Not one of the three: a page of another version; nothing is stored.
     if (!LIST_STATUSES.includes(value)) throw new TypeError('list status');
     if (!this.lists.some((list) => list.id === id)) throw new Error(t.background.listGone);
-    await this.setStatus(id, value);
+    await this.writeStatus(id, value);
+    // Chosen: the note on it as a list that arrived has done its work.
+    try {
+      await this.arrivedSeen([id]);
+    } catch (error) {
+      // ignore: the status is stored; the note on the list stays until it is closed.
+      this.log('lists-arrived-note-failed', { message: errorKind(error) });
+    }
     if (value === 'active' || this.defaultList !== id) return;
     const other = this.lists.find((l) => l.id !== id && this.statusOf(l.id) === 'active');
     if (!other) return;
     await this.settings.setDefaultList(other.id);
     this.defaultList = other.id;
+  }
+
+  /**
+   * How often a list's key changed while this background runs: a round compares it with
+   * what it read together with the lists before it sends anything of the list (#295).
+   */
+  keyChangeCount(id: ListId): number {
+    return this.keyChanges.get(id) ?? 0;
   }
 
   /**
@@ -1030,6 +1132,11 @@ export class ListsController {
     this.written.push(text);
     // Reports that never come (the storage did not change after all) do not pile up.
     if (this.written.length > WRITTEN_KEPT) this.written.shift();
+  }
+
+  /** The lists locked here, as the last sync round found them. */
+  private lockedHere(): Promise<ListId[]> {
+    return this.settings.locked?.() ?? (lockedListsSetting.getValue() as Promise<ListId[]>);
   }
 
   /** The lists changed in the settings (renamed, archive size) or by the background. */
@@ -1158,11 +1265,29 @@ export class ListsController {
   async makePrivate(listId: ListId, on: boolean): Promise<string | undefined> {
     const list = this.lists.find((l) => l.id === listId);
     if (!list) throw new Error(t.background.listGone);
+    // Locked here: what this device has of the list is not what the storage locations hold,
+    // and the key of now is elsewhere. Entering that key is the way out, not a key of its own.
+    if ((await this.lockedHere()).includes(listId)) throw new Error(t.background.listKeyLocked);
+    // Only for a list read here: the next round empties every storage location of it and
+    // sends it anew from what this device read of it. Not loaded here (or loaded and not read
+    // by a round yet), that is nothing, and the list would be lost. Without a record, only a
+    // list active here that no storage location describes (made here, never sent) counts as
+    // complete: none set up, or the last round found none describing it.
+    const status = this.statusOf(listId);
+    const newHere =
+      status === 'active' &&
+      (!(await this.storageSetUp()) || !(this.deps.joins?.()?.described(listId) ?? true));
+    if (status === 'unloaded' || !rekeyCanGo(await this.records.load(listId), newHere)) {
+      throw new Error(t.background.listKeyNotLoaded);
+    }
     let code: string | undefined;
     // The mark that the places are to be emptied and the list sent anew comes first: a stop
     // after the new key is saved would else leave the places sealed with the old one for
     // good. Marked and not changed (a stop, a failure) only sends the list once more.
     await this.settings.editRekeyed(withId(listId));
+    // Counted before the key is saved, too: a round that read the lists before sees the
+    // change at once, not only once the lists are written (#295).
+    this.keyChanges.set(listId, (this.keyChanges.get(listId) ?? 0) + 1);
     try {
       if (on) {
         const generated = await generateKey();
@@ -1205,9 +1330,47 @@ export class ListsController {
   }
 
   /**
+   * Cancels a key change that waits (`listsRekeyWaitingSetting`): this device had not read the
+   * list, so the change never went out. The mark goes, and the list here becomes private or
+   * public as the storage locations hold it. Private there with a key that is not the one here
+   * (a new key made here), it is locked then, and its key of before opens it again.
+   */
+  async cancelKeyChange(listId: ListId): Promise<void> {
+    const waits = await this.waitingKeyChanges();
+    const privateThere = waits[listId];
+    if (privateThere === undefined) throw new Error(t.background.listKeyChangeNotWaiting);
+    this.keyChanges.set(listId, (this.keyChanges.get(listId) ?? 0) + 1);
+    if (!privateThere && this.privately(listId)) this.closePrivateWindowsSaved(listId);
+    await this.changeLists((now) =>
+      now.map((l) => {
+        if (l.id !== listId) return l;
+        if (privateThere) return { ...l, private: true };
+        const next: ListInfo = { ...l };
+        delete next.private;
+        delete next.openPrivately;
+        return next;
+      }),
+    );
+    await this.settings.editRekeyed(withoutId(listId));
+    await editValue(listsRekeyWaitingSetting, (now) => {
+      if (!(listId in now)) return now;
+      const next = { ...now };
+      delete next[listId];
+      return next;
+    });
+    this.log('list-key-change-cancelled', {});
+    this.deps.changed?.();
+  }
+
+  /** The key changes that wait, as the last sync round found them. */
+  private waitingKeyChanges(): Promise<Record<string, boolean>> {
+    return listsRekeyWaitingSetting.getValue();
+  }
+
+  /**
    * Takes a list made private out of older backups, on the user's request: a job (ids only)
    * for this device's automatic backups in the browser (pinned ones too) and its daily backups
-   * in the storage locations switched on, with the request for the other devices, which goes
+   * in the storage locations set up, with the request for the other devices, which goes
    * out with the list's events. The browser's backups at once; the storage locations between
    * sync rounds, and again after every round until each one is done. Only a list private now:
    * the backups made since hold it sealed with its key, the older ones in the clear. Gives
@@ -1217,6 +1380,8 @@ export class ListsController {
     const list = this.lists.find((l) => l.id === listId);
     if (!list) throw new Error(t.background.listGone);
     if (!list.private) throw new Error(t.background.listNotPrivate);
+    // Taken before the job exists: every run that cleans for it after this counts.
+    const before = this.deps.cleaned?.(listId) ?? NOTHING_COUNTED;
     // The job first: a stop or a failure after it only does the work later.
     await this.cleanups.request(listId, this.now());
     const edit = (data: BackupData) => withoutListInClear(data, listId);
@@ -1235,14 +1400,19 @@ export class ListsController {
       ? await this.deps.runCleanups(listId).then((done) => done.get(listId))
       : undefined;
     const waiting = own(await this.cleanups.jobs(), listId);
+    // A round's run that took up the job meanwhile (a storage location's part of it worked)
+    // did the work this request's own run then found done: it counts too.
+    const byRuns = cleanedBy(
+      before,
+      this.deps.cleaned?.(listId) ?? NOTHING_COUNTED,
+      inLocations ?? NOTHING_COUNTED,
+    );
     const done = addCleanups(
       { changed: inBrowser?.changed ?? 0, failed: 0, notReached: [] },
-      inLocations
-        ? {
-            ...inLocations,
-            notReached: inLocations.notReached.filter((n) => n.place !== 'browser'),
-          }
-        : NOTHING_CLEANED,
+      {
+        ...byRuns,
+        notReached: (inLocations?.notReached ?? []).filter((n) => n.place !== 'browser'),
+      },
     );
     // What still waits, as the job has it now.
     const notReached = waitingFor(waiting).map(
@@ -1313,6 +1483,9 @@ export class ListsController {
         return answer(() => commit.inQueueAsync(() => this.applyEdit(message.edit)));
       case 'lists-status':
         return answer(() => this.chooseStatus(message.listId, message.status));
+      case 'lists-arrived-seen':
+        // From a view: `withoutSeen` takes only list ids, and only takes some away.
+        return answer(() => this.arrivedSeen(message.listIds));
       case 'lists-keep-deleted':
         // Newer than the deletion: the next round brings it back everywhere.
         return answer(async () => {
@@ -1335,6 +1508,9 @@ export class ListsController {
         return answer(() =>
           commit.inQueueAsync(() => this.makePrivate(message.listId, message.private)),
         );
+      case 'lists-key-change-cancel':
+        // In the queue: a list made public again here closes its private windows in the tree.
+        return answer(() => commit.inQueueAsync(() => this.cancelKeyChange(message.listId)));
       case 'lists-clean-backups':
         // Outside the queue: it reads and writes many backups, the storage locations too.
         return answer(() => this.cleanBackups(message.listId));

@@ -8,6 +8,7 @@
   import type { DeletionAsk } from '@/lib/lists/registry';
   import type { SettingsAnswer } from '@/lib/messages';
   import {
+    arrivedListsSetting,
     backupCleanupsSetting,
     defaultListSetting,
     lastArchiveSizeSetting,
@@ -17,6 +18,7 @@
     listDeletionAsksSetting,
     listKeyWrongSetting,
     lockedListsSetting,
+    listsRekeyWaitingSetting,
     listJoinsSetting,
     listRequestsSetting,
     listsSetting,
@@ -38,6 +40,7 @@
   import { privateListsWithoutKey } from '@/lib/lists/sealed-backup';
   import { cleanupJobsOf, waitingFor, type CleanupJobs } from '@/lib/lists/backup-cleanups';
   import { loadListKey } from '@/lib/sync/keystore';
+  import { arrivedHere } from '@/lib/lists/arrived';
 
   /**
    * The lists: name, how each is loaded on this computer (active, read only, not
@@ -46,7 +49,12 @@
   let lists = $state<ListInfo[]>(listsSetting.fallback);
   let status = $state<Record<string, ListStatus>>({});
   let defaultList = $state(defaultListSetting.fallback);
-  void listsSetting.getValue().then((value) => (lists = value));
+  /** Read once: before, a list with a job would look gone. */
+  let listsRead = $state(false);
+  void listsSetting.getValue().then((value) => {
+    lists = value;
+    listsRead = true;
+  });
   void listStatusSetting.getValue().then((value) => (status = value));
   void defaultListSetting.getValue().then((value) => (defaultList = value));
   listsSetting.watch((value) => (lists = value));
@@ -63,6 +71,16 @@
   let locked = $state<string[]>([]);
   void lockedListsSetting.getValue().then((value) => (locked = value));
   lockedListsSetting.watch((value) => (locked = value));
+  /** Lists whose key change waits: this device has not read them, so nothing went out. */
+  let keyChangeWaits = $state<Record<string, boolean>>({});
+  void listsRekeyWaitingSetting.getValue().then((value) => (keyChangeWaits = value));
+  listsRekeyWaitingSetting.watch((value) => (keyChangeWaits = value));
+  /**
+   * Whether this list's key can change here: loaded, not locked, and no key change of it
+   * waiting. A key change replaces the list in the storage locations with what was read here.
+   */
+  const keyCanChange = (id: ListId) =>
+    statusOf(id) !== 'unloaded' && !locked.includes(id) && keyChangeWaits[id] === undefined;
   /** Private lists whose key is not on this device: backups and exports here leave them out. */
   let keyless = $state<ListId[]>([]);
   $effect(() => {
@@ -76,6 +94,27 @@
   const tucked = $derived(lists.filter((list) => hidden.includes(list.id)));
   listStatusSetting.watch((value) => (status = value));
   defaultListSetting.watch((value) => (defaultList = value));
+  /**
+   * Lists that arrived later and are still not loaded (decision 0008): a line above the rows
+   * says how many, and their rows say "New here", until the note is hidden (here or in the
+   * Tab-Bat window) or a status is chosen for them. Stored by the background, read checked.
+   */
+  let arrivedStored = $state<unknown>([]);
+  void arrivedListsSetting.getValue().then((value) => (arrivedStored = value));
+  arrivedListsSetting.watch((value) => (arrivedStored = value));
+  const arrived = $derived(arrivedHere(arrivedStored, lists, status, hidden));
+  async function hideArrived() {
+    message = undefined;
+    try {
+      await ask({ type: 'lists-arrived-seen', listIds: arrived });
+    } catch (error) {
+      fail(error);
+      return;
+    }
+    // The button goes with the line: the focus comes to the section's title, not the page.
+    await tick();
+    document.querySelector<HTMLElement>('#lists button.title')?.focus();
+  }
 
   let newName = $state('');
   let takeOpen = $state(false);
@@ -396,8 +435,32 @@
     if (places.length === 0) return undefined;
     return t.options.listCleanWaiting(places.map((place) => placeLabel({ place })));
   }
+  /** Lists deleted or left here whose backups still wait: they have no row of their own. */
+  const cleanupGone = $derived.by(() => {
+    if (!listsRead) return undefined;
+    const gone = Object.entries(cleanups).filter(
+      ([id, job]) => waitingFor(job).length > 0 && !lists.some((list) => list.id === id),
+    );
+    if (gone.length === 0) return undefined;
+    const places = [...new Set(gone.flatMap(([, job]) => waitingFor(job)))];
+    return t.options.listCleanWaitingGone(
+      gone.length,
+      places.map((place) => placeLabel({ place })),
+    );
+  });
 
   /** Takes a list just made private out of this device's older backups, and says how it went. */
+  /** Drops a key change that waits: the list becomes what the storage locations hold. */
+  async function cancelKeyChange(list: ListInfo) {
+    message = undefined;
+    try {
+      await ask<void>({ type: 'lists-key-change-cancel', listId: list.id });
+      message = { text: t.options.listKeyChangeCancelled(label(list)) };
+    } catch (error) {
+      fail(error);
+    }
+  }
+
   async function cleanBackups(list: ListInfo) {
     // Said in the section's live region, and next to the new key, where the user looks.
     const say = async (said: { text: string; error?: boolean }) => {
@@ -489,6 +552,10 @@
     }
     const next = $state.snapshot(hidden).filter((id) => id !== list.id);
     await hiddenListsSetting.setValue(on ? [...next, list.id] : next);
+    // Set aside by the user: the note on it as a list that arrived has done its work, and it
+    // does not come back as new when shown again.
+    // ignore: not told: the list is hidden all the same; its note stays until closed.
+    if (on) await ask({ type: 'lists-arrived-seen', listIds: [list.id] }).catch(() => undefined);
   }
 
   let leaveDialog = $state<LeaveDialog>();
@@ -577,6 +644,14 @@
 
 <Section id="lists" title={t.options.lists}>
   <p class="intro">{t.options.listsIntro}</p>
+  {#if arrived.length > 0}
+    <p class="arrived">
+      <span>{t.options.listsArrived(arrived.length)}</span>
+      <button type="button" class="btn" onclick={() => void hideArrived()}>
+        {t.options.listsArrivedHide}
+      </button>
+    </p>
+  {/if}
   <ul class="lists">
     {#each shown as list (list.id)}
       {@const index = lists.indexOf(list)}
@@ -597,6 +672,9 @@
                 &nbsp;🔒
               </span>{/if}
           </strong>
+          {#if arrived.includes(list.id)}
+            <span class="new-here">{t.options.listNewHere}</span>
+          {/if}
           {#if devices.length > 0}
             <span class="used-by">{usedBy(list.id)}</span>
           {/if}
@@ -668,6 +746,17 @@
           {#if !keyless.includes(list.id)}
             <p class="hint">{t.options.listLockedBackups}</p>
           {/if}
+        </li>
+      {/if}
+      {#if keyChangeWaits[list.id] !== undefined}
+        <!-- Its key changed here before this device read it: nothing went out. -->
+        <li class="panel">
+          <p class="message error">{t.options.listKeyChangeWaits}</p>
+          <div class="buttons">
+            <button type="button" class="btn" onclick={() => void cancelKeyChange(list)}>
+              {t.options.listKeyChangeCancel}
+            </button>
+          </div>
         </li>
       {/if}
       {#if keyless.includes(list.id)}
@@ -763,18 +852,28 @@
               </span>
             </label>
           {/if}
+          {#if locked.includes(list.id)}
+            <!-- Locked: the key of now is elsewhere; the lock text above says how to get past it. -->
+            <p class="hint">{t.options.listKeyLockedHint}</p>
+          {:else if statusOf(list.id) === 'unloaded'}
+            <!-- A key change empties the storage locations and sends the list anew from what
+                 this device read of it: nothing, for a list not loaded here. -->
+            <p class="hint">{t.options.listKeyNeedsLoaded}</p>
+          {/if}
           <div class="buttons">
             {#if list.private}
               <button class="btn" type="button" onclick={() => void showKey(list)}>
                 {t.options.listShowKey}
               </button>
-              <button class="btn" type="button" onclick={() => void makePrivate(list, true)}>
-                {t.options.listNewKey}
-              </button>
-              <button class="btn" type="button" onclick={() => void makePrivate(list, false)}>
-                {t.options.listMakePublic}
-              </button>
-            {:else}
+              {#if keyCanChange(list.id)}
+                <button class="btn" type="button" onclick={() => void makePrivate(list, true)}>
+                  {t.options.listNewKey}
+                </button>
+                <button class="btn" type="button" onclick={() => void makePrivate(list, false)}>
+                  {t.options.listMakePublic}
+                </button>
+              {/if}
+            {:else if keyCanChange(list.id)}
               <button class="btn" type="button" onclick={() => void makePrivate(list, true)}>
                 {t.options.listMakePrivate}
               </button>
@@ -849,6 +948,9 @@
       {/if}
     {/each}
   </ul>
+  {#if cleanupGone}
+    <p class="hint cleanup-waiting">{cleanupGone}</p>
+  {/if}
   {#each incoming as join (join.id)}
     <div class="question" role="group" aria-live="polite">
       <p>{t.options.listJoinAsks(`${join.name} · ${join.browser}`, listLabel(join.listId))}</p>
@@ -1064,6 +1166,24 @@
     flex: 1 1 8rem;
     flex-direction: column;
     min-width: 0;
+  }
+
+  /* Lists that arrived later: quiet, the way an intro reads, with its one button. */
+  .arrived {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    align-items: center;
+    margin: 0 0 0.6rem;
+  }
+
+  .arrived span {
+    flex: 1 1 16rem;
+  }
+
+  .new-here {
+    color: var(--accent);
+    font-size: 0.85em;
   }
 
   .used-by {

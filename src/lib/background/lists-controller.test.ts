@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
+import { newListRecord } from '../lists/replica';
 import type { ToViewMessage } from '../messages';
 import type { RoomEvent } from '../shared/crdt';
 import {
@@ -10,6 +11,9 @@ import {
   collapsedListsSetting,
   listDeletionAsksSetting,
   listsRekeyedSetting,
+  listsRekeyWaitingSetting,
+  lockedListsSetting,
+  syncSetting,
   type ListStatus,
 } from '../settings';
 import { TreeStore } from '../storage/db';
@@ -29,8 +33,9 @@ import {
 } from '../tree/types';
 import { BACKUP_FORMAT, BACKUP_VERSION } from '../backup';
 import { storedCleanups } from './backup-cleanup';
+import { afterRun } from '../lists/backup-cleanups';
 import { Commit } from './commit';
-import { createListSync, type ListPlace } from './list-sync';
+import { createListSync, type ListPlace, type ListSync } from './list-sync';
 import {
   listSettings,
   ListsController,
@@ -78,6 +83,12 @@ async function setup(lists: ListInfo[], extra: Partial<ListsDeps> = {}) {
     defaultList: MAIN_LIST as ListId,
     collapsed: [] as ListId[],
     rekeyed: [] as ListId[],
+    /** Lists that arrived later, for the quiet note. */
+    arrived: [] as ListId[],
+    /** The sync's state as stored; set up before by default (it has read the places). */
+    syncStatus: { lastFetch: 1 } as unknown,
+    /** On: the next write of the arrived lists fails. */
+    failArrived: false,
     /** Off: the storage does not report written lists (or only much later). */
     reportLists: true,
     /** On: the next write of the lists fails. */
@@ -123,6 +134,15 @@ async function setup(lists: ListInfo[], extra: Partial<ListsDeps> = {}) {
       return Promise.resolve();
     },
     archiveSize: () => Promise.resolve(50),
+    editArrived: (change) => {
+      if (values.failArrived) {
+        values.failArrived = false;
+        return Promise.reject(new Error('quota'));
+      }
+      values.arrived = change(values.arrived);
+      return Promise.resolve();
+    },
+    syncStatus: () => Promise.resolve(values.syncStatus),
   };
   const messages: ToViewMessage[] = [];
   /** What the queue logged (the kinds). */
@@ -697,6 +717,7 @@ describe('lists controller: leaving a list during a sync round', () => {
       deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
       rekeyed: () => Promise.resolve([]),
       rekeyDone: (id) => t.ctl.rekeyDone(id),
+      keyChanges: (id) => t.ctl.keyChangeCount(id),
       renameList: (from, to, name) => t.commit.inQueueAsync(() => t.ctl.renameList(from, to, name)),
       log: () => undefined,
       onDevices: () => undefined,
@@ -910,6 +931,11 @@ describe('lists controller: a deletion that stops half way', () => {
       rekeyed: () => Promise.resolve([]),
       editRekeyed: () => Promise.resolve(),
       archiveSize: () => Promise.resolve(50),
+      editArrived: (change) => {
+        values.arrived = change(values.arrived);
+        return Promise.resolve();
+      },
+      syncStatus: () => Promise.resolve(values.syncStatus),
     };
     const logged: string[] = [];
     const ctl = new ListsController({
@@ -1101,6 +1127,7 @@ describe('lists controller: a failed write of a list going in or out of the tree
       deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
       rekeyed: () => Promise.resolve([]),
       rekeyDone: (id) => t.ctl.rekeyDone(id),
+      keyChanges: (id) => t.ctl.keyChangeCount(id),
       renameList: (from, to, name) => t.commit.inQueueAsync(() => t.ctl.renameList(from, to, name)),
       log: () => undefined,
       onDevices: () => undefined,
@@ -1229,6 +1256,7 @@ describe('lists controller: list ids from a file, the settings or a storage loca
       deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
       rekeyed: () => Promise.resolve([]),
       rekeyDone: (id) => t.ctl.rekeyDone(id),
+      keyChanges: (id) => t.ctl.keyChangeCount(id),
       renameList: (from, to, name) => t.commit.inQueueAsync(() => t.ctl.renameList(from, to, name)),
       log: () => undefined,
       onDevices: () => undefined,
@@ -1446,15 +1474,43 @@ describe('lists controller: the marks of key changes to send', () => {
     expect(t.values.rekeyed).toEqual([]);
   });
 
+  // #295: a sync round compares the count with what it read with the lists.
+  it('counts each key change of a list, already before its new key is saved', async () => {
+    const t = await setup(lists);
+    expect(t.ctl.keyChangeCount(SECRET)).toBe(0);
+    const save = t.keys.saveListKey.bind(t.keys);
+    let atSave: number | undefined;
+    t.keys.saveListKey = (id, key) => {
+      atSave = t.ctl.keyChangeCount(SECRET);
+      return save(id, key);
+    };
+    await t.ctl.makePrivate(SECRET, true);
+    expect(atSave).toBeGreaterThan(0);
+    const after = t.ctl.keyChangeCount(SECRET);
+    // Another list's change leaves it; made public, it counts again.
+    await t.ctl.makePrivate(OTHER, true);
+    expect(t.ctl.keyChangeCount(SECRET)).toBe(after);
+    await t.ctl.makePrivate(SECRET, false);
+    expect(t.ctl.keyChangeCount(SECRET)).toBeGreaterThan(after);
+  });
+
   it('a round that ends while the key change is still being stored leaves the list marked', async () => {
     const t = await setup(lists);
+    // The new key is held back until the round below is done.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const save = t.keys.saveListKey.bind(t.keys);
+    vi.spyOn(t.keys, 'saveListKey').mockImplementationOnce(async (id, key) => {
+      await held;
+      return save(id, key);
+    });
     const made = t.ctl.makePrivate(SECRET, true);
     // The mark is there before the key: a round reads it and finishes with the old key.
-    await Promise.resolve();
-    expect(t.values.rekeyed).toEqual([SECRET]);
+    await vi.waitFor(() => expect(t.values.rekeyed).toEqual([SECRET]));
     await t.ctl.rekeyedForRound();
     await t.ctl.rekeyDone(SECRET);
     expect(t.values.rekeyed).toEqual([]);
+    release();
     await made;
     expect(t.values.rekeyed).toEqual([SECRET]);
   });
@@ -1482,6 +1538,130 @@ describe('lists controller: the marks of key changes to send', () => {
     await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow('quota');
     expect(t.values.rekeyed).toEqual([OTHER]);
     expect(t.ctl.lists.find((l) => l.id === OTHER)?.private).toBeUndefined();
+  });
+
+  // The next round empties every storage location of the list and sends it anew from what was
+  // read of it here: for a list not loaded here, or loaded and not read yet, that is nothing.
+  it('a list not loaded here, or not read here yet: no key change, nothing marked', async () => {
+    const t = await setup(lists);
+    t.values.status = { [OTHER]: 'unloaded', [SECRET]: 'unloaded' };
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
+    await expect(t.ctl.makePrivate(SECRET, true)).rejects.toThrow(/loaded/);
+    await expect(t.ctl.makePrivate(SECRET, false)).rejects.toThrow(/loaded/);
+    // Loaded (read only), its record still the empty one a list not loaded gets.
+    await t.records.take(OTHER, () => Promise.resolve(newListRecord(OTHER, deviceId('dev-a'))));
+    t.values.status = { [OTHER]: 'passive' };
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
+    expect(t.values.rekeyed).toEqual([]);
+    expect(t.ctl.lists.find((l) => l.id === OTHER)?.private).toBeUndefined();
+    expect(t.ctl.lists.find((l) => l.id === SECRET)?.private).toBe(true);
+    // A round read it: the key can change. Active without a record (made here): it can too.
+    await t.records.edit(OTHER, (now) => now && { ...now, cursors: { [placeId('folder')]: {} } });
+    await t.ctl.makePrivate(OTHER, true);
+    expect(t.values.rekeyed).toEqual([OTHER]);
+    t.values.status = {};
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    await t.ctl.makePrivate(SECRET, true);
+    expect(t.values.rekeyed).toEqual([OTHER, SECRET]);
+  });
+
+  // Locked here, the record is not what the storage locations hold and the key of now is
+  // elsewhere: entering that key is the way out.
+  it('a list locked here: no key change, nothing marked', async () => {
+    const t = await setup(lists);
+    await lockedListsSetting.setValue([SECRET, OTHER]);
+    await expect(t.ctl.makePrivate(SECRET, true)).rejects.toThrow(/locked/);
+    await expect(t.ctl.makePrivate(SECRET, false)).rejects.toThrow(/locked/);
+    await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/locked/);
+    expect(t.values.rekeyed).toEqual([]);
+    expect(t.ctl.lists.find((l) => l.id === SECRET)?.private).toBe(true);
+    expect(t.ctl.lists.find((l) => l.id === OTHER)?.private).toBeUndefined();
+    await lockedListsSetting.setValue([]);
+  });
+
+  it('active without a record, described in a storage location: no key change (it arrived)', async () => {
+    const described = new Set<ListId>([OTHER]);
+    const t = await setup(lists, {
+      joins: () => ({ described: (id: ListId) => described.has(id) }) as unknown as ListSync,
+    });
+    // No storage location set up: nothing describes it now.
+    await t.ctl.makePrivate(OTHER, true);
+    expect(t.values.rekeyed).toEqual([OTHER]);
+    t.values.rekeyed = [];
+    const off = await syncSetting.getValue();
+    await syncSetting.setValue({ ...off, connected: ['webdav'] });
+    try {
+      await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
+      expect(t.values.rekeyed).toEqual([]);
+      // Made here and not out yet (no storage location describes it): it can.
+      described.delete(OTHER);
+      await t.ctl.makePrivate(OTHER, true);
+      expect(t.values.rekeyed).toEqual([OTHER]);
+    } finally {
+      await syncSetting.setValue(off);
+    }
+  });
+
+  it('before the first round with a storage location set up: no key change for a list without a record', async () => {
+    const store = new MemoryStore();
+    const listSync = createListSync({
+      inQueue: (step) => Promise.resolve(step(Tree.empty())),
+      inQueueSaved: (step) => Promise.resolve({ value: step(Tree.empty()), saved: true }),
+      follow: () => undefined,
+      lists: () => lists,
+      editLists: () => Promise.resolve(),
+      statusOf: () => 'active',
+      setStatus: () => Promise.resolve(),
+      deleteHere: () => Promise.resolve(),
+      rekeyed: () => Promise.resolve([]),
+      keyChanges: () => 0,
+      rekeyDone: () => Promise.resolve(),
+      renameList: () => Promise.resolve(),
+      log: () => undefined,
+      onDevices: () => undefined,
+      onJoinRequest: () => undefined,
+      onSharedId: () => undefined,
+      namespace: `described-${run}`,
+    });
+    // Not known before the first round: every list may be described.
+    expect(listSync.described(OTHER)).toBe(true);
+    const t = await setup(lists, { joins: () => listSync });
+    const off = await syncSetting.getValue();
+    await syncSetting.setValue({ ...off, connected: ['webdav'] });
+    try {
+      await expect(t.ctl.makePrivate(OTHER, true)).rejects.toThrow(/loaded/);
+      expect(t.values.rekeyed).toEqual([]);
+      // A round that finds no description of it: made here, it can.
+      const place: ListPlace = { id: placeId('folder'), store, log: new FileLog(store) };
+      await listSync.round([place], undefined, {
+        id: deviceId('dev-a'),
+        name: 'A',
+        browser: 'Chrome',
+        app: '',
+      });
+      expect(listSync.described(OTHER)).toBe(false);
+    } finally {
+      await syncSetting.setValue(off);
+    }
+  });
+
+  it('a key change that waits can be cancelled: the list becomes what the storage locations hold', async () => {
+    const t = await setup(lists);
+    await t.ctl.makePrivate(OTHER, true);
+    expect(t.values.rekeyed).toEqual([OTHER]);
+    await listsRekeyWaitingSetting.setValue({ [OTHER]: false });
+    await t.ctl.cancelKeyChange(OTHER);
+    await t.settle();
+    expect(t.values.rekeyed).toEqual([]);
+    expect(t.ctl.lists.find((l) => l.id === OTHER)?.private).toBeUndefined();
+    expect(await listsRekeyWaitingSetting.getValue()).toEqual({});
+    // One that does not wait (any more) is not cancelled.
+    await expect(t.ctl.cancelKeyChange(SECRET)).rejects.toThrow(/wait/);
   });
 
   it('a renamed list stays folded, also when another list is folded at the same moment', async () => {
@@ -1564,6 +1744,108 @@ describe('lists controller: a status chosen on the settings page', () => {
   });
 });
 
+describe('lists controller: the quiet note on lists that arrived later', () => {
+  const OTHER = listId('list-other');
+  const THIRD = listId('list-third');
+  const lists: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+    { id: OTHER, name: 'Other', archiveSize: 50 },
+    { id: THIRD, name: '', archiveSize: 50, private: true },
+  ];
+
+  it('a list that arrives past the setup is noted by its id, after its status', async () => {
+    const t = await setup(lists);
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    await t.ctl.setStatus(THIRD, 'unloaded');
+    // Twice: noted once.
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    expect(t.values.status).toEqual({ [OTHER]: 'unloaded', [THIRD]: 'unloaded' });
+    // Ids only: a private list's entry holds nothing else.
+    expect(t.values.arrived).toEqual([OTHER, THIRD]);
+  });
+
+  it('in the setup (no round has read the places yet), nothing is noted', async () => {
+    const t = await setup(lists);
+    t.values.syncStatus = {};
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    t.values.syncStatus = undefined;
+    await t.ctl.setStatus(THIRD, 'unloaded');
+    expect(t.values.status).toEqual({ [OTHER]: 'unloaded', [THIRD]: 'unloaded' });
+    expect(t.values.arrived).toEqual([]);
+  });
+
+  it('a status the sync sets that is not an arrival notes nothing', async () => {
+    const t = await setup(lists);
+    await t.ctl.setStatus(OTHER, 'passive');
+    await t.ctl.setStatus(THIRD, 'active');
+    expect(t.values.arrived).toEqual([]);
+  });
+
+  it('a note that cannot be stored leaves the status as stored and is logged', async () => {
+    const logged: string[] = [];
+    const t = await setup(lists, { log: (kind) => logged.push(kind) });
+    t.values.failArrived = true;
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    expect(t.values.status).toEqual({ [OTHER]: 'unloaded' });
+    expect(t.values.arrived).toEqual([]);
+    expect(logged).toContain('lists-arrived-note-failed');
+  });
+
+  it('a status chosen for a list takes it out of the note; the others stay', async () => {
+    const logged: string[] = [];
+    const t = await setup(lists, { log: (kind) => logged.push(kind) });
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    await t.ctl.setStatus(THIRD, 'unloaded');
+    await t.settle();
+    const reply = await t.ctl.handleMessage({
+      type: 'lists-status',
+      listId: OTHER,
+      status: 'passive',
+    });
+    expect(reply.ok).toBe(true);
+    expect(t.values.arrived).toEqual([THIRD]);
+    // The note failing to change does not undo the choice.
+    t.values.failArrived = true;
+    await t.ctl.handleMessage({ type: 'lists-status', listId: THIRD, status: 'passive' });
+    await t.settle();
+    expect(t.values.status).toEqual({ [OTHER]: 'passive', [THIRD]: 'passive' });
+    expect(t.values.arrived).toEqual([THIRD]);
+    expect(logged).toContain('lists-arrived-note-failed');
+  });
+
+  it('a noted list that goes here (deleted elsewhere) leaves the note; one not here yet stays', async () => {
+    const t = await setup(lists);
+    const LATER = listId('list-later');
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    await t.ctl.setStatus(LATER, 'unloaded');
+    expect(t.values.arrived).toEqual([OTHER, LATER]);
+    // As a round applies a deletion from elsewhere; LATER is noted, its list not written yet.
+    await t.ctl.editLists((now) => now.filter((list) => list.id !== OTHER));
+    expect(t.values.arrived).toEqual([LATER]);
+    // A change that takes no list away leaves the note as it is.
+    await t.ctl.editLists((now) => now.map((list) => ({ ...list, name: `${list.name}!` })));
+    expect(t.values.arrived).toEqual([LATER]);
+  });
+
+  it('the note closed in a view: only the lists it named go, and only list ids count', async () => {
+    const t = await setup(lists);
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    await t.ctl.setStatus(THIRD, 'unloaded');
+    const reply = await t.ctl.handleMessage({
+      type: 'lists-arrived-seen',
+      listIds: [OTHER, '__proto__', 42] as ListId[],
+    });
+    expect(reply.ok).toBe(true);
+    expect(t.values.arrived).toEqual([THIRD]);
+    // Not a list of ids at all: nothing changes.
+    await t.ctl.handleMessage({
+      type: 'lists-arrived-seen',
+      listIds: 'list-third' as unknown as ListId[],
+    });
+    expect(t.values.arrived).toEqual([THIRD]);
+  });
+});
+
 describe('lists controller: a list made private taken out of older backups', () => {
   const PLANS = listId('list-plans');
   // The jobs are in the browser's storage: each test starts without any.
@@ -1640,6 +1922,33 @@ describe('lists controller: a list made private taken out of older backups', () 
     expect(JSON.stringify(logged)).not.toMatch(/Holiday|trip|example\.com|list-plans/);
   });
 
+  // Was a race: a sync round's run took up the job while the request ran and cleaned the
+  // storage location; the request's own run found nothing left, and the answer counted only
+  // the browser's backups.
+  it('a round that cleaned a storage location meanwhile: its backups count in the answer', async () => {
+    const cleanups = storedCleanups({
+      places: () => Promise.resolve(['webdav' as const]),
+      lists: () => [{ id: PLANS, private: true }],
+    });
+    let soFar = { changed: 5, failed: 1 };
+    const t = await setup(lists, {
+      log: () => undefined,
+      cleanups,
+      cleaned: () => soFar,
+      runCleanups: async (listId) => {
+        // The round's run: one daily backup written without the list, the job done.
+        soFar = { changed: soFar.changed + 1, failed: soFar.failed };
+        await cleanups.edit((now) => afterRun(now, listId, { browser: false, places: ['webdav'] }));
+        // This request's own run: nothing left to do.
+        return new Map([[listId, { changed: 0, failed: 0, notReached: [] }]]);
+      },
+    });
+    await t.ctl.makePrivate(PLANS, true);
+    vi.spyOn(t.store, 'editBackups').mockResolvedValueOnce({ changed: 2, failed: 0 });
+    const answer = await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
+    expect(answer).toEqual({ ok: true, value: { changed: 3, failed: 0, notReached: [] } });
+  });
+
   it('without the sync running: the browser’s backups now, the storage locations wait for it', async () => {
     const cleanups = storedCleanups({
       places: () => Promise.resolve(['local' as const, 'server' as const]),
@@ -1671,6 +1980,36 @@ describe('lists controller: a list made private taken out of older backups', () 
     const answer = await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
     expect(answer.ok && answer.value).toMatchObject({ notReached: [{ place: 'browser' }] });
     expect((await cleanups.jobs())[PLANS]?.browser).toBe(true);
+  });
+
+  it("one of the browser's backups could not be written: they wait too, and are said", async () => {
+    const cleanups = storedCleanups({
+      places: () => Promise.resolve([]),
+      lists: () => [{ id: PLANS, private: true }],
+    });
+    const t = await setup(lists, { log: () => undefined, cleanups });
+    await t.ctl.makePrivate(PLANS, true);
+    vi.spyOn(t.store, 'editBackups').mockResolvedValueOnce({ changed: 2, failed: 1 });
+    const answer = await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
+    expect(answer.ok && answer.value).toMatchObject({ notReached: [{ place: 'browser' }] });
+    expect((await cleanups.jobs())[PLANS]?.browser).toBe(true);
+  });
+
+  it('made public again: the job goes at once, so a deletion right after cleans nothing', async () => {
+    let isPrivate = true;
+    const cleanups = storedCleanups({
+      places: () => Promise.resolve(['webdav' as const]),
+      lists: () => [{ id: PLANS, private: isPrivate }],
+    });
+    const t = await setup(lists, { log: () => undefined, cleanups });
+    await t.ctl.makePrivate(PLANS, true);
+    await t.ctl.handleMessage({ type: 'lists-clean-backups', listId: PLANS });
+    expect((await cleanups.jobs())[PLANS]?.waiting).toEqual(['webdav']);
+    isPrivate = false;
+    await t.ctl.makePrivate(PLANS, false);
+    // Nothing of the job is left to clean: a list deleted now went while public.
+    expect((await cleanups.jobs())[PLANS]?.waiting).toBeUndefined();
+    expect((await cleanups.jobs())[PLANS]?.browser).toBeUndefined();
   });
 
   it('a list that is not private: its backups are not touched, no job', async () => {

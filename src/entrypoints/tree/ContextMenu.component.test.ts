@@ -190,6 +190,74 @@ describe('the menu and the focus', () => {
     expect(client.contextMenu).toBeDefined();
   });
 
+  it('a list of choices takes the focus on its first entry, and "‹ Back" returns it', async () => {
+    const { client, sent } = show();
+    client.contextMenu = { nodeId: '', listId: MAIN_LIST, x: 0, y: 0 };
+    await tick();
+    const menu = screen.getByRole('menu');
+    // Shorter than the group it replaces: the entry that had the focus is gone.
+    item(text.sortWindows).focus();
+    await fireEvent.click(item(text.sortWindows));
+    await tick();
+    expect(screen.getByText(text.sortHeading)).toBeTruthy();
+    expect(document.activeElement).toBe(item(text.sortByName));
+    // The choices are a group named by the heading: a screen reader says which list opened.
+    expect(
+      screen.getByRole('group', { name: text.sortHeading }).contains(item(text.sortByName)),
+    ).toBe(true);
+    await fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item(text.sortByTabs));
+    // Back, then ← does the same.
+    await fireEvent.click(item(text.back));
+    await tick();
+    expect(document.activeElement).toBe(item(text.sortWindows));
+    await fireEvent.click(item(text.sortWindows));
+    await tick();
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    await tick();
+    expect(document.activeElement).toBe(item(text.sortWindows));
+    // → opens it as Enter does; on an entry without "›" it does nothing.
+    await fireEvent.keyDown(item(text.sortWindows), { key: 'ArrowRight' });
+    await tick();
+    expect(document.activeElement).toBe(item(text.sortByName));
+    await fireEvent.keyDown(item(text.sortByName), { key: 'ArrowRight' });
+    await tick();
+    expect(sent).toEqual([]);
+    await fireEvent.click(item(text.sortByTabs));
+    expect(sent).toEqual([{ type: 'sort-windows', listId: MAIN_LIST, by: 'tabs' }]);
+  });
+
+  it('Esc in a list of choices goes back one level; from the entries it closes the menu', async () => {
+    const { client } = show();
+    client.contextMenu = { nodeId: '', listId: MAIN_LIST, x: 0, y: 0 };
+    await tick();
+    item(text.sortWindows).focus();
+    await fireEvent.click(item(text.sortWindows));
+    await tick();
+    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await tick();
+    expect(client.contextMenu).toBeDefined();
+    expect(screen.queryByText(text.sortHeading)).toBeNull();
+    expect(document.activeElement).toBe(item(text.sortWindows));
+    await fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+    await tick();
+    expect(client.contextMenu).toBeUndefined();
+  });
+
+  it('a longer list of choices starts on its first entry, not on one at the same place', async () => {
+    const { client } = show();
+    client.contextMenu = { nodeId: 'saved', x: 0, y: 0 };
+    await tick();
+    item(text.move).focus();
+    await fireEvent.click(item(text.move));
+    await tick();
+    // Its first choice (named with the key beside it), not "Into the list “Work”" at the place
+    // "Move ›" had.
+    expect(document.activeElement?.querySelector('.label')?.textContent?.trim()).toBe(
+      text.moveByClick,
+    );
+  });
+
   it('closes when the focus goes elsewhere on the page (Ctrl+F to the search)', async () => {
     const { client } = show();
     const search = document.createElement('input');

@@ -49,11 +49,13 @@ export function diagnosticsFileName(createdAt: number): string {
  * - `group`: browser tab groups
  * Where an entry needs a role, the role comes first and the kind last (`openerTab`,
  * `windowNode`, `reopenNodes`). The plural names hold ids, never a number: a count is
- * `<kind>Count` (`tabCount`) or `count`. `links` maps window nodes to browser windows.
- * `view` entries are the view's message with the allowed fields only (`describeMessage`), so
- * they keep the message's names (`nodeId`, `listId`, `nodeIds`). Ids of private nodes, windows
- * and tabs are replaced (`scrubPrivate`). Lint checks the names and that no id is shortened
- * (`tab-bat/log-ids`).
+ * `<kind>Count` (`tabCount`) or `count`. `links` pairs window nodes with browser windows
+ * (`[{ node, window }]`): ids are values under their kind's name, never keys, so that
+ * `scrubPrivate` sees them. `view` entries are the view's message with the allowed fields only
+ * (`describeMessage`), so they keep the message's names (`nodeId`, `listId`, `nodeIds`); the tree in the saved file keeps the browser's own names (`chromeWindowId`, `chromeTabId`, `chromeGroupId`, see `describeNode`). Ids of
+ * private nodes, windows, tabs and tab groups are replaced (`scrubPrivate`); an error is
+ * logged by its kind only (`errorKind`, `errorForLog`). Lint checks the names and that no id
+ * is shortened (`tab-bat/log-ids`).
  */
 export class DiagnosticLog {
   private entries: DiagnosticEntry[] = [];
@@ -224,9 +226,8 @@ export function describeMessage(message: Record<string, unknown>): Record<string
  */
 export function errorForLog(error: unknown): string {
   if (!(error instanceof Error)) return 'error';
-  const name = /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error';
   const { status, reason } = error as { status?: unknown; reason?: unknown };
-  const parts = [name];
+  const parts = [errorKind(error)];
   if (typeof status === 'number' && Number.isInteger(status) && status >= 0 && status < 1000) {
     parts.push(String(status));
   }
@@ -234,17 +235,42 @@ export function errorForLog(error: unknown): string {
   return parts.join(' ');
 }
 
-/** Entries saved by older versions that still carry text: left out when loading. */
+/**
+ * The kind of an error as the log keeps it: its name (`TypeError`) when that is a plain word,
+ * else `Error`; `error` for anything thrown that is no Error. An error's name is set by code,
+ * but a name that is not a plain word could carry anything, so it is not kept.
+ */
+export function errorKind(error: unknown): string {
+  if (!(error instanceof Error)) return 'error';
+  return /^[A-Za-z]{1,40}$/.test(error.name) ? error.name : 'Error';
+}
+
+/**
+ * Entries saved by older versions, cleaned when loading: what still carries text is left out,
+ * `links` of the old shape (browser windows under node ids as keys, which `scrubPrivate`
+ * cannot see) goes, and the tab groups that `apply-groups` named in a private window are
+ * replaced as the filter replaces them now.
+ */
 export function cleanOldEntries(entries: DiagnosticEntry[]): DiagnosticEntry[] {
-  return entries.map((entry) =>
-    entry.kind === 'view' && entry.data ? { ...entry, data: describeMessage(entry.data) } : entry,
-  );
+  return entries.map((entry) => {
+    if (!entry.data) return entry;
+    if (entry.kind === 'view') return { ...entry, data: describeMessage(entry.data) };
+    const data = { ...entry.data };
+    if ('links' in data && !Array.isArray(data.links)) delete data.links;
+    if (entry.kind === 'apply-groups' && data.window === PRIVATE_MARK && Array.isArray(data.join)) {
+      data.join = data.join.map((join: unknown) =>
+        join && typeof join === 'object' ? { ...join, group: PRIVATE_MARK } : join,
+      );
+    }
+    return { ...entry, data };
+  });
 }
 
 /**
  * Takes out of a log entry every id that belongs to something private: a node of a
- * never-stored list, a private browser window or tab. Ids only, never text, are in the log
- * anyway; these not even as ids. `isPrivate` says it for one value.
+ * never-stored list, a private browser window, tab or tab group. Ids only, never text, are in
+ * the log anyway; these not even as ids. `isPrivate` says it for one value. Values only: an id
+ * used as a key is never looked at, so entries hold ids as values.
  */
 export function scrubPrivate(
   data: Record<string, unknown> | undefined,
@@ -269,8 +295,8 @@ export function scrubPrivate(
 
 /**
  * The question `scrubPrivate` asks: whether a value is the id of a node of a never-stored
- * list (`isHeld`), of a private browser window (`isPrivateWindow`), or of a browser window or
- * tab whose node is such a node. Without a tree (before the start) only private windows are.
+ * list (`isHeld`), of a private browser window (`isPrivateWindow`), or of a browser window,
+ * tab or tab group whose node is such a node. Without a tree (before the start) only private windows are.
  */
 export function privateIdTest(
   tree: () => Pick<Tree, 'get' | 'all'> | undefined,
@@ -281,9 +307,16 @@ export function privateIdTest(
     const nodes = tree();
     if (typeof value === 'string') return nodes?.get(value) !== undefined && isHeld(value);
     if (isPrivateWindow(value)) return true;
+    // The browser counts windows, tabs and groups each on its own, so one number can be a
+    // public tab and a private group at once: private if any of them is (never the first
+    // match only). A public id of the same number is taken out too; that costs a bug report
+    // less than a private id kept costs.
     for (const node of nodes?.all() ?? []) {
-      if (node.type === 'tab' && node.chromeTabId === value) return isHeld(node.id);
-      if (node.type === 'window' && node.chromeWindowId === value) return isHeld(node.id);
+      const same =
+        (node.type === 'tab' && node.chromeTabId === value) ||
+        (node.type === 'window' && node.chromeWindowId === value) ||
+        (node.type === 'group' && node.chromeGroupId === value);
+      if (same && isHeld(node.id)) return true;
     }
     return false;
   };

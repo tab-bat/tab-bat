@@ -34,6 +34,8 @@ export class VirtualView<R extends { key: string }> {
   /** While the scrollbar is dragged: the list's height then, which it keeps until the end. */
   #held = $state<number | undefined>();
   #pending = false;
+  /** Set by the function `start` returns: a frame still to come then follows nothing. */
+  #stopped = false;
   #widen: ReturnType<typeof setTimeout> | undefined;
   #width: number | undefined;
   readonly #observed = new WeakMap<Element, R>();
@@ -96,6 +98,7 @@ export class VirtualView<R extends { key: string }> {
    * and keeps the list's height while the page's scrollbar is dragged.
    */
   start(): () => void {
+    this.#stopped = false;
     const update = () => this.update();
     update();
     const hold = (event: PointerEvent) => this.#hold(event);
@@ -112,6 +115,7 @@ export class VirtualView<R extends { key: string }> {
       window.addEventListener(type, release, { capture: true, passive: true });
     window.addEventListener('blur', release);
     return () => {
+      this.#stopped = true;
       window.removeEventListener('scroll', update);
       window.removeEventListener('resize', update);
       window.removeEventListener('pointerdown', hold, { capture: true });
@@ -141,7 +145,7 @@ export class VirtualView<R extends { key: string }> {
     this.#pending = true;
     requestAnimationFrame(() => {
       this.#pending = false;
-      this.#follow();
+      if (!this.#stopped) this.#follow();
     });
   }
 

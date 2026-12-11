@@ -36,16 +36,21 @@ export default defineMessages({
     closeAll: 'Close all windows and keep them',
     closeAllQuit: 'Close all windows, keep them and quit',
     closeAllQuitTitle:
-      'Closes all windows, they stay saved, then Tab-Bat too: the browser quits. It keeps running unseen if Chrome may run apps in the background; on a Mac, quit with ⌘Q.',
+      'Closes all windows, which stay saved, then Tab-Bat too, and the browser quits. If Chrome may run apps in the background, the browser keeps running unseen. On a Mac, quit it with ⌘Q.',
     searchPlaceholder: 'Search (Ctrl+F)',
     searchLabel: 'Search tabs and windows',
     matches: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
     closeNotice: 'Close notice',
     settingsWaiting: (count: number) =>
       count === 1
-        ? 'A setting from another device waits for you: it was not taken over by itself.'
-        : `${count} settings from another device wait for you: they were not taken over by themselves.`,
+        ? 'A setting from another device is waiting for you. Tab-Bat did not take it over by itself.'
+        : `${count} settings from another device are waiting for you. Tab-Bat did not take them over by itself.`,
     settingsWaitingShow: 'Show',
+    listsArrived: (count: number) =>
+      count === 1
+        ? 'A list from another device arrived here as “Not loaded”. It shows nothing in the tree until you load it under Settings → Lists.'
+        : `${count} lists from other devices arrived here as “Not loaded”. They show nothing in the tree until you load them under Settings → Lists.`,
+    listsArrivedShow: 'Show',
     startWindowClosed:
       'Tab-Bat closed the browser’s empty start window. To keep it, switch off “Close the browser’s empty start window” in the settings.',
     startWindowClosedSetting: 'Settings',
@@ -53,9 +58,9 @@ export default defineMessages({
       'Some of your tabs are in Firefox containers. Should saved tabs open in their container again when you open them?',
     containersOfferOn: 'Open in their containers',
     containersOn:
-      'Saved tabs now open in their container. Settings → Clicking and opening switches it off.',
+      'Saved tabs now open in their container. You can switch this off in Settings → Clicking and opening.',
     containersNotOn:
-      'Firefox did not allow it. Settings → Clicking and opening → “Open saved tabs in their Firefox container” switches it on.',
+      'Firefox did not allow it. You can switch it on in Settings → Clicking and opening → “Open saved tabs in their Firefox container”.',
     connecting: 'Connecting …',
     nothingFound: 'Nothing found.',
     noWindowsBefore: 'No windows. Press ',
@@ -72,22 +77,37 @@ export default defineMessages({
     mainList: 'My list',
     privateList: 'Private windows',
     lockSuggestNext:
-      'Opens one by one only. Work through it tab by tab: after its last open tab, open the next one?',
+      'Opens one by one only. Pinned tabs open with the window. Work through it tab by tab: after its last open tab, open the next one?',
     lockSuggestNextButton: 'Yes, tab by tab',
+    lockPinned: 'Opens one by one only. Pinned tabs open with the window.',
     privateWindowsHint: 'Private windows: kept in memory only, never saved',
     privateListHint: 'Private list: only devices with its key see it',
     privateListOpensHint:
-      'Private list: only devices with its key see it; its windows open as private windows',
+      'Private list: only devices with its key see it, and its windows open as private windows',
     readOnlyMatches: (count: number) => `${count} read only`,
     clearSearch: 'Clear the search (Esc)',
+    clearSearchAndFilter: 'Clear the search and the filter (Esc)',
+    stateFilter: 'Filter by state',
+    stateFilterNames: {
+      all: 'All entries',
+      open: 'Only open',
+      saved: 'Only saved',
+      favorites: 'Only favorites',
+    },
+    stateFilterOn: {
+      all: 'All entries show again',
+      open: 'Only open windows and tabs show',
+      saved: 'Only saved windows and tabs show',
+      favorites: 'Only favorites show',
+    },
     listCount: (count: number) => (count === 1 ? '1 entry' : `${count} entries`),
     undoFlatten: 'Flatten hierarchy',
     remoteOpenWindow: 'Open as a new window here',
     remoteCopy: 'Copy into my list (as a saved window)',
     remoteHint: (double: boolean): string =>
       double
-        ? 'Other lists, read-only. A double-click opens a tab or window here; Ctrl- or Shift-click selects several, Enter opens them.'
-        : 'Other lists, read-only. A click opens a tab or window here; Ctrl- or Shift-click selects several, Enter opens them.',
+        ? 'Other lists, read-only. A double-click opens a tab or window here. Ctrl- or Shift-click selects several, and Enter opens them.'
+        : 'Other lists, read-only. A click opens a tab or window here. Ctrl- or Shift-click selects several, and Enter opens them.',
     remoteOpenSelected: (count: number) =>
       `Open ${count === 1 ? 'the selected entry' : `the ${count} selected`} as a new window here`,
     remoteCopySelected: (count: number) =>
@@ -98,8 +118,8 @@ export default defineMessages({
     remoteDamaged: 'cannot be read',
     noJumpBack: 'No jump to go back from yet.',
     noLastOpen: 'Which tabs were open last is not known for this window.',
-    moveModeNotice: (count: number) =>
-      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put ${count === 1 ? 'it' : 'them'}, or choose a row and press Enter. Esc cancels.`,
+    moveModeNotice: (count: number, heads: boolean) =>
+      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put ${count === 1 ? 'it' : 'them'}, or choose a row${heads ? ' or a list’s head' : ''} and press Enter. Esc cancels.`,
     moveModeCancel: 'Cancel',
     noActiveTab: 'No active tab known.',
     noOpenWindows: 'No open windows.',
@@ -129,7 +149,7 @@ export default defineMessages({
       count === 1 ? 'Address copied.' : `${count} addresses copied.`,
     entriesCopied: (count: number) => (count === 1 ? 'Copied.' : `${count} entries copied.`),
     codeCopied: (count: number) =>
-      `Copied with structure (${count === 1 ? '1 entry' : `${count} entries`}). Pasted into Tab-Bat, they come back with their windows, child tabs and notes. Whoever has the copied text sees the addresses.`,
+      `Copied with structure (${count === 1 ? '1 entry' : `${count} entries`}). When you paste them into Tab-Bat, they come back with their windows, child tabs and notes. Whoever has the copied text sees the addresses.`,
     codeDamaged: 'This copied text cannot be read: it is incomplete or from a newer Tab-Bat.',
     dropNoLinks: 'Only web addresses (http, https) and files can be dropped here.',
     diagnosticsSaved:
@@ -169,16 +189,21 @@ export default defineMessages({
     closeAll: 'Alle Fenster schließen und behalten',
     closeAllQuit: 'Alle Fenster schließen, behalten und beenden',
     closeAllQuitTitle:
-      'Schließt alle Fenster, sie bleiben gespeichert, dann auch Tab-Bat: Der Browser beendet sich. Er läuft unsichtbar weiter, wenn Chrome Apps im Hintergrund ausführen darf; auf dem Mac mit ⌘Q beenden.',
+      'Schließt alle Fenster (sie bleiben gespeichert), dann auch Tab-Bat, und der Browser beendet sich. Darf Chrome Apps im Hintergrund ausführen, läuft er unsichtbar weiter. Auf dem Mac beendest du ihn mit ⌘Q.',
     searchPlaceholder: 'Suchen (Strg+F)',
     searchLabel: 'Tabs und Fenster durchsuchen',
     matches: (count: number) => `${count} Treffer`,
     closeNotice: 'Hinweis schließen',
     settingsWaiting: (count: number) =>
       count === 1
-        ? 'Eine Einstellung von einem anderen Gerät wartet auf dich: Sie wurde nicht von selbst übernommen.'
-        : `${count} Einstellungen von einem anderen Gerät warten auf dich: Sie wurden nicht von selbst übernommen.`,
+        ? 'Eine Einstellung von einem anderen Gerät wartet auf dich. Tab-Bat hat sie nicht von selbst übernommen.'
+        : `${count} Einstellungen von einem anderen Gerät warten auf dich. Tab-Bat hat sie nicht von selbst übernommen.`,
     settingsWaitingShow: 'Anzeigen',
+    listsArrived: (count: number) =>
+      count === 1
+        ? 'Eine Liste von einem anderen Gerät ist hier als „Nicht geladen“ angekommen. Im Baum zeigt sie nichts, bis du sie unter Einstellungen → Listen lädst.'
+        : `${count} Listen von anderen Geräten sind hier als „Nicht geladen“ angekommen. Im Baum zeigen sie nichts, bis du sie unter Einstellungen → Listen lädst.`,
+    listsArrivedShow: 'Anzeigen',
     startWindowClosed:
       'Tab-Bat hat das leere Startfenster des Browsers geschlossen. Soll es bleiben, schalte in den Einstellungen „Das leere Startfenster des Browsers schließen“ aus.',
     startWindowClosedSetting: 'Einstellungen',
@@ -186,9 +211,9 @@ export default defineMessages({
       'Einige deiner Tabs sind in Tab-Umgebungen von Firefox. Sollen gespeicherte Tabs beim Öffnen wieder in ihrer Tab-Umgebung öffnen?',
     containersOfferOn: 'In ihren Tab-Umgebungen öffnen',
     containersOn:
-      'Gespeicherte Tabs öffnen jetzt in ihrer Tab-Umgebung. Einstellungen → Klicken und Öffnen schaltet das aus.',
+      'Gespeicherte Tabs öffnen jetzt in ihrer Tab-Umgebung. Ausschalten kannst du das unter Einstellungen → Klicken und Öffnen.',
     containersNotOn:
-      'Firefox hat es nicht erlaubt. Einstellungen → Klicken und Öffnen → „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“ schaltet es ein.',
+      'Firefox hat es nicht erlaubt. Einschalten kannst du es unter Einstellungen → Klicken und Öffnen → „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“.',
     connecting: 'Verbinde …',
     nothingFound: 'Nichts gefunden.',
     noWindowsBefore: 'Keine Fenster. Mit ',
@@ -209,22 +234,37 @@ export default defineMessages({
     mainList: 'Meine Liste',
     privateList: 'Private Fenster',
     lockSuggestNext:
-      'Öffnet sich nur einzeln. Tab für Tab durcharbeiten: nach dem letzten offenen Tab den nächsten öffnen?',
+      'Öffnet sich nur einzeln. Angeheftete Tabs gehen mit dem Fenster auf. Tab für Tab durcharbeiten: nach dem letzten offenen Tab den nächsten öffnen?',
     lockSuggestNextButton: 'Ja, Tab für Tab',
+    lockPinned: 'Öffnet sich nur einzeln. Angeheftete Tabs gehen mit dem Fenster auf.',
     privateWindowsHint: 'Private Fenster: nur im Arbeitsspeicher, werden nie gespeichert',
     privateListHint: 'Private Liste: nur Geräte mit ihrem Schlüssel sehen sie',
     privateListOpensHint:
-      'Private Liste: nur Geräte mit ihrem Schlüssel sehen sie; ihre Fenster gehen als private Fenster auf',
+      'Private Liste: nur Geräte mit ihrem Schlüssel sehen sie, und ihre Fenster gehen als private Fenster auf',
     readOnlyMatches: (count: number) => `${count} lesend`,
     clearSearch: 'Suche leeren (Esc)',
+    clearSearchAndFilter: 'Suche und Filter leeren (Esc)',
+    stateFilter: 'Nach Zustand filtern',
+    stateFilterNames: {
+      all: 'Alle Einträge',
+      open: 'Nur offene',
+      saved: 'Nur gespeicherte',
+      favorites: 'Nur Favoriten',
+    },
+    stateFilterOn: {
+      all: 'Wieder alle Einträge zu sehen',
+      open: 'Nur offene Fenster und Tabs zu sehen',
+      saved: 'Nur gespeicherte Fenster und Tabs zu sehen',
+      favorites: 'Nur Favoriten zu sehen',
+    },
     listCount: (count: number) => (count === 1 ? '1 Eintrag' : `${count} Einträge`),
     undoFlatten: 'Hierarchie auflösen',
     remoteOpenWindow: 'Hier als neues Fenster öffnen',
     remoteCopy: 'In meine Liste übernehmen (als gespeichertes Fenster)',
     remoteHint: (double: boolean): string =>
       double
-        ? 'Andere Listen, nur lesend. Ein Doppelklick öffnet einen Tab oder ein Fenster hier; Strg- oder Umschalt-Klick wählt mehrere aus, Enter öffnet sie.'
-        : 'Andere Listen, nur lesend. Ein Klick öffnet einen Tab oder ein Fenster hier; Strg- oder Umschalt-Klick wählt mehrere aus, Enter öffnet sie.',
+        ? 'Andere Listen, nur lesend. Ein Doppelklick öffnet einen Tab oder ein Fenster hier. Strg- oder Umschalt-Klick wählt mehrere aus, und Enter öffnet sie.'
+        : 'Andere Listen, nur lesend. Ein Klick öffnet einen Tab oder ein Fenster hier. Strg- oder Umschalt-Klick wählt mehrere aus, und Enter öffnet sie.',
     remoteOpenSelected: (count: number) =>
       `${count === 1 ? 'Den ausgewählten Eintrag' : `Die ${count} ausgewählten`} hier als neues Fenster öffnen`,
     remoteCopySelected: (count: number) =>
@@ -233,10 +273,10 @@ export default defineMessages({
     remoteNeedsKey: 'verschlüsselt: Schlüssel in den Einstellungen einrichten',
     remoteWrongKey: 'mit einem anderen Schlüssel verschlüsselt',
     remoteDamaged: 'nicht lesbar',
-    noJumpBack: 'Noch kein Sprung, zu dem es zurückgeht.',
+    noJumpBack: 'Noch kein Sprung zum Zurückgehen.',
     noLastOpen: 'Für dieses Fenster ist nicht bekannt, welche Tabs zuletzt offen waren.',
-    moveModeNotice: (count: number) =>
-      `${count === 1 ? '1 Eintrag' : `${count} Einträge`} verschieben: dorthin klicken, wo ${count === 1 ? 'er' : 'sie'} hin ${count === 1 ? 'soll' : 'sollen'}, oder eine Zeile wählen und Enter drücken. Esc bricht ab.`,
+    moveModeNotice: (count: number, heads: boolean) =>
+      `${count === 1 ? '1 Eintrag' : `${count} Einträge`} verschieben: dorthin klicken, wo ${count === 1 ? 'er' : 'sie'} hin ${count === 1 ? 'soll' : 'sollen'}, oder eine Zeile${heads ? ' oder den Kopf einer Liste' : ''} wählen und Enter drücken. Esc bricht ab.`,
     moveModeCancel: 'Abbrechen',
     noActiveTab: 'Kein aktiver Tab bekannt.',
     noOpenWindows: 'Keine offenen Fenster.',
@@ -265,7 +305,7 @@ export default defineMessages({
       count === 1 ? 'Adresse kopiert.' : `${count} Adressen kopiert.`,
     entriesCopied: (count: number) => (count === 1 ? 'Kopiert.' : `${count} Einträge kopiert.`),
     codeCopied: (count: number) =>
-      `Mit Struktur kopiert (${count === 1 ? '1 Eintrag' : `${count} Einträge`}). In Tab-Bat eingefügt, kommen sie mit Fenstern, Unter-Tabs und Notizen zurück. Wer den kopierten Text hat, sieht die Adressen.`,
+      `Mit Struktur kopiert (${count === 1 ? '1 Eintrag' : `${count} Einträge`}). Fügst du sie in Tab-Bat ein, kommen sie mit Fenstern, Unter-Tabs und Notizen zurück. Wer den kopierten Text hat, sieht die Adressen.`,
     dropNoLinks: 'Hier lassen sich nur Webadressen (http, https) und Dateien ablegen.',
     codeDamaged:
       'Dieser kopierte Text lässt sich nicht lesen: Er ist unvollständig oder von einem neueren Tab-Bat.',

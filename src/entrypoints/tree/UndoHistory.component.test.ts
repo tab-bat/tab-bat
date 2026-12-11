@@ -135,6 +135,37 @@ describe('the undo history', () => {
     expect(panel.style.right).toBe('-28px');
   });
 
+  it('is never wider than the page without its scrollbar', async () => {
+    const { button } = await show();
+    const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(234);
+    await fireEvent.click(button);
+    width.mockRestore();
+    const panel = screen.getByRole('menu').parentElement!;
+    expect(panel.style.maxWidth).toBe('min(24rem, 218px)');
+    expect(panel.style.minWidth).toBe('min(16rem, 218px)');
+  });
+
+  it('a step that arrives while it is open leaves the focus on its step, which then takes one more', async () => {
+    const { button, sent, receive } = await show();
+    button.focus();
+    await fireEvent.click(button);
+    await vi.waitFor(() => expect(document.activeElement).toBe(items()[2]));
+    await fireEvent.keyDown(screen.getByRole('menu'), { key: 'ArrowUp' });
+    const move = items()[1]!;
+    expect(document.activeElement).toBe(move);
+    expect(move.textContent).toContain('Move');
+    // Another view deletes something meanwhile: a new step to undo next.
+    receive({
+      type: 'undo-state',
+      undo: [{ label: '“Docs” deleted', at: NOW }, ...HISTORY.undo],
+      redo: [],
+    });
+    await tick();
+    expect(document.activeElement?.textContent).toContain('Move');
+    await fireEvent.click(document.activeElement!);
+    expect(sent).toEqual([{ type: 'undo', steps: 3 }]);
+  });
+
   it('closes when the steps are forgotten meanwhile', async () => {
     const { button, receive } = await show();
     await fireEvent.click(button);

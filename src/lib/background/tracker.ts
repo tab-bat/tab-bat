@@ -51,6 +51,7 @@ import {
   newTabBelowSetting,
   OPEN_WARNING_DEFAULT,
   openWarningSetting,
+  pageMenuSetting,
   parseBackupsKept,
   parseOpenWarning,
   privateCloseSetting,
@@ -61,7 +62,7 @@ import {
   syncSetting,
   syncTargets,
 } from '../settings';
-import { openSidePanel, SIDE_PANEL_QUERY } from '../side-panel';
+import { PanelWindows, SIDE_PANEL_QUERY, toggleSidePanel } from '../side-panel';
 import { TreeStore } from '../storage/db';
 import { settleLists, topLevelIn } from '../tree/lists';
 import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
@@ -117,8 +118,8 @@ import {
   windowAtStart,
   type BrowserStartDeps,
 } from './browser-start';
-import { locationsOn, openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
-import { storedCleanups } from './backup-cleanup';
+import { locationsSetUp, openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
+import { NOTHING_COUNTED, storedCleanups } from './backup-cleanup';
 import { listLocationBackups, openLocationBackup } from '../sync/location-backups';
 import { UNDO_SESSION_KEY } from './undo-session';
 import {
@@ -208,7 +209,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   /**
    * Notes an event or action in the diagnostic log, saved a moment later. Ids of private
    * things are taken out: nodes of the private list (or never-stored ones), and browser
-   * windows and tabs of private windows. Before the tree and the parts exist nothing is
+   * windows, tabs and tab groups of private windows. Before the tree and the parts exist nothing is
    * private.
    */
   const log = privateScrubbedLog(
@@ -351,6 +352,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
    */
   let forTreeWindow: ToViewMessage[] = [];
 
+  /** The browser window of each open side panel, by its view. */
+  const panelWindows = new PanelWindows<Browser.runtime.Port>();
+
   /** The tree window's view; not the list in a side panel. */
   function isTreeView(port: Browser.runtime.Port): boolean {
     return isTreePageUrl(port.sender?.url) && !port.sender?.url?.includes(SIDE_PANEL_QUERY);
@@ -379,7 +383,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   /** Lists to be taken out of older backups, on this device and on the others. */
   const backupCleanups = storedCleanups({
-    places: locationsOn,
+    places: locationsSetUp,
     lists: () => listsCtl.lists,
   });
   const listsCtl = new ListsController({
@@ -397,10 +401,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     records: {
       forget: (id) => (listJoins ?? recordStore()).forget(id),
       ids: () => recordStore().ids(),
+      load: (id) => (listJoins ?? recordStore()).load(id),
     },
     syncNow: () => void state.syncEngine?.now(),
     cleanups: backupCleanups,
     runCleanups: (listId) => state.syncEngine?.cleanBackups(listId) ?? Promise.resolve(new Map()),
+    cleaned: (listId) => state.syncEngine?.cleaned(listId) ?? NOTHING_COUNTED,
   });
   void defaultPrivateListSetting.getValue().then((id) => (listsCtl.defaultPrivateList = id));
   defaultPrivateListSetting.watch((id) => (listsCtl.defaultPrivateList = id));
@@ -432,7 +438,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   const actions = createBrowserActions(bg);
   const privateWindows = createPrivateWindowsController(bg, actions);
   privateWindowsRef.current = privateWindows;
-  // --- "Tab-Bat: Add link to ›" in the browser's menu on links ------------------------------
+  // --- "Tab-Bat: Add link to ›" on links, "Tab-Bat: Add this page to ›" on pages ----------
 
   const menus = browserMenus();
   const linkMenu = createLinkMenu(bg, actions, {
@@ -444,6 +450,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       }),
     ampersands: isFirefox,
     on: () => linkMenuSetting.getValue(),
+    pageOn: () => pageMenuSetting.getValue(),
     recentCount: async () =>
       parseLinkRecent(await linkMenuRecentSetting.getValue()) ?? DEFAULT_LINK_RECENT,
     used: linkTargetsUsedSetting,
@@ -453,9 +460,10 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     ...(isFirefox ? {} : { linkLabel: readLinkLabel }),
     noWindow: browser.windows.WINDOW_ID_NONE,
     // Tab-Bat's small window, to find a target or to ask first; its page is no tab of the tree.
-    openWindow: async (token) => {
+    openWindow: async (token, menu) => {
+      const page = menu === 'page' ? '&page=1' : '';
       await browser.windows.create({
-        url: browser.runtime.getURL(`${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}`),
+        url: browser.runtime.getURL(`${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}${page}`),
         type: 'popup',
         width: 420,
         height: 560,
@@ -469,7 +477,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   );
   // Firefox says on which tab the menu opens: a private page marks the targets (Chrome cannot).
   menus?.onShown?.addListener((info, tab) => {
-    if (info.contexts.includes('link')) linkMenu.shown(tab as LinkSourceTab | undefined);
+    if (info.contexts.some((context) => context === 'link' || context === 'page')) {
+      linkMenu.shown(tab as LinkSourceTab | undefined);
+    }
   });
   // The window in front: a right-click brings its window there, so Chrome's menu, built ahead,
   // gets its ⚠ marks for a private window then.
@@ -480,7 +490,13 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     .then((window) => window.id !== undefined && linkMenu.focused(window.id, true))
     // ignore: no window: the next focus says which one is in front.
     .catch(() => undefined);
-  for (const setting of [linkMenuSetting, linkMenuRecentSetting, languageSetting, listsSetting]) {
+  for (const setting of [
+    linkMenuSetting,
+    pageMenuSetting,
+    linkMenuRecentSetting,
+    languageSetting,
+    listsSetting,
+  ]) {
     (setting as { watch(callback: () => void): unknown }).watch(() => linkMenu.changed());
   }
 
@@ -533,7 +549,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   browser.commands?.onCommand.addListener((command, tab) => {
     // The side panel may only open right on the key press, so before anything else.
     if (command === COMMANDS.sidePanel) {
-      if (!openSidePanel(tab?.windowId)) {
+      const askPage = (windowId: number) => {
+        for (const port of panelWindows.portsIn(windowId))
+          port.postMessage({ type: 'close-panel' });
+      };
+      if (!toggleSidePanel(tab?.windowId, panelWindows.windows(), askPage)) {
         // A browser without a side panel for extensions: say so in the tree window.
         void showTreeWindow();
         toTreeWindow(notice(t.background.sidePanelUnavailable));
@@ -581,7 +601,10 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   followActiveTabSetting.watch((on) => (state.mirrorActive = on));
 
   void browser.tabs.query({ active: true }).then((tabs) => {
-    for (const tab of tabs) if (tab.id !== undefined) state.inFront.set(tab.windowId, tab.id);
+    // Private windows left out: their tabs in front are not kept (`front-tabs.ts`).
+    for (const tab of tabs) {
+      if (tab.id !== undefined && !tab.incognito) state.inFront.set(tab.windowId, tab.id);
+    }
   });
 
   firefoxTabMenu();
@@ -892,6 +915,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
       rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
+      keyChanges: (id) => listsCtl.keyChangeCount(id),
       renameList: (from, to, name) =>
         commit.inQueueAsync(() => listsCtl.renameList(from, to, name)),
       log,
@@ -1139,8 +1163,15 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   const acceptView = (port: Browser.runtime.Port) => {
     views.add(port);
-    port.onDisconnect.addListener(() => views.delete(port));
+    port.onDisconnect.addListener(() => {
+      views.delete(port);
+      panelWindows.forget(port);
+    });
     port.onMessage.addListener((message: FromViewMessage) => {
+      if (message.type === 'panel-window') {
+        panelWindows.announce(port, message.windowId, port.sender?.tab !== undefined);
+        return;
+      }
       // Receiving the message is all a ping is for.
       if (message.type === 'ping') return;
       log('view', describeMessage(message as unknown as Record<string, unknown>));

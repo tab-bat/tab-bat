@@ -23,33 +23,33 @@ Fenster und Tabs als Baum: geschlossene Fenster behalten, in Listen ordnen, übe
 ### Description
 
 ```text
-Tab-Bat zeigt alle deine Browserfenster und ihre Tabs als einen Baum, in einem eigenen Fenster, und hebt geschlossene Fenster auf: benannte dauerhaft, die anderen eine Zeit lang im Archiv.
+Tab-Bat zeigt alle deine Browserfenster und ihre Tabs als einen Baum, in einem eigenen Fenster. Es hebt geschlossene Fenster auf: benannte dauerhaft, die anderen eine Zeit lang im Archiv.
 
 WAS ES KANN
 
 • Der Baum: Fenster und Tabs, Tabs unter dem Tab, aus dem sie kamen, Notizen, Trenner und Abschnitte, und die Tabgruppen des Browsers.
-• Schließen und behalten: Geschlossene Fenster werden aufgehoben, benannte und favorisierte dauerhaft als gespeicherte Fenster, die anderen eine Zeit lang im Archiv. Ein Klick öffnet sie wieder, als Ganzes oder Tab für Tab.
-• Arbeitsspeicher und Start: Entlade Tabs, die du gerade nicht brauchst, öffne ein großes gespeichertes Fenster, ohne seine Tabs zu laden, und markiere Fenster oder Abschnitte mit „Beim Start öffnen“, damit sie sich öffnen, wenn der Browser startet.
-• Listen: Fenster gehören zu Listen, zum Beispiel „Arbeit“ und „Zuhause“. Jedes Gerät wählt, welche Listen es lädt.
-• Private Fenster stehen im Baum, solange sie offen sind, und werden nie gespeichert, außer du übernimmst eines in eine Liste. Eine private Liste hat einen eigenen Schlüssel. (Damit Tab-Bat private Fenster sieht, erlaube es im Inkognito-Modus.)
-• Suche im Baum, und aus der Adressleiste mit dem Stichwort „tb“. Wenn du es einschaltest, auch im Text der Seiten, die du lädst (standardmäßig aus; der Text bleibt auf deinem Gerät).
+• Schließen und behalten: Geschlossene Fenster werden aufgehoben. Benannte und favorisierte bleiben dauerhaft als gespeicherte Fenster, die anderen eine Zeit lang im Archiv. Ein Klick öffnet sie wieder, als Ganzes oder Tab für Tab.
+• Arbeitsspeicher und Start: Entlade Tabs, die du gerade nicht brauchst, und öffne ein großes gespeichertes Fenster, ohne seine Tabs zu laden. Fenster und Abschnitte mit „Beim Start öffnen“ gehen auf, wenn der Browser startet.
+• Listen: Fenster gehören zu Listen, zum Beispiel „Arbeit“ und „Zuhause“. Jedes Gerät wählt, welche Listen es lädt. „Fenster sortieren ›“ ordnet die Fenster einer Liste oder eines Abschnitts einmal, nach Name, Anzahl der Tabs oder letzter Nutzung. Listen, die neu auf ein Gerät kommen, bleiben dort „Nicht geladen“, bis du sie lädst.
+• Private Fenster stehen im Baum, solange sie offen sind. Gespeichert werden sie nie, außer du übernimmst eines in eine Liste, fügst nach einer Rückfrage von Tab-Bat einen Link oder eine Seite daraus hinzu oder lässt eine private Liste ihre Fenster privat öffnen. Eine private Liste hat einen eigenen Schlüssel. (Damit Tab-Bat private Fenster sieht, erlaube es im Inkognito-Modus.)
+• Suche im Baum, und aus der Adressleiste mit dem Stichwort „tb“. Wenn du es einschaltest, sucht Tab-Bat auch im Text der Seiten, die du lädst. Das ist standardmäßig aus, und der Text bleibt auf deinem Gerät. „Nach Zustand filtern“ neben der Suche zeigt nur offene, nur gespeicherte Einträge oder nur Favoriten.
 • Auch für große Bäume: Hunderte Fenster und Tausende Tabs bleiben flüssig.
 • Favoriten und eine Schnellwahl (Alt+Umschalt+F), Tastenkürzel für fast alles, Rückgängig und Wiederholen.
-• Link hinzufügen zu: Rechtsklick auf einen Link in einer Seite bringt ihn in ein Fenster oder eine Tabgruppe, im Hintergrund geöffnet, wo das Fenster offen ist, sonst für später gespeichert.
-• Der Baum in der Seitenleiste des Browsers, und Andocken: das Tab-Bat-Fenster am Bildschirmrand, die Browserfenster daneben.
-• Abgleich ohne Konto: Ein Speicherort, den du wählst, hält deine Listen außerhalb des Browsers und gleicht sie zwischen deinen Geräten ab, auch zwischen Chrome und Firefox. Das kann ein Ordner sein, den das Programm deiner Cloud abgleicht (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …), ein WebDAV-Server oder ein Tab-Bat-Server, den du selbst betreibst. Standardmäßig wird alles auf deinem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben.
-• Sicherheitsnetz: automatische Backups, Export und Import, auch von Lesezeichen-Dateien und den Exportdateien der am Ende genannten Erweiterung, und auf Wunsch ein Backup in den Download-Ordner.
+• Link oder Seite hinzufügen: Ein Rechtsklick auf einen Link in einer Seite bringt ihn in ein Fenster oder eine Tabgruppe. Ist das Fenster offen, geht der Link dort im Hintergrund auf, sonst wird er für später gespeichert. Ein Rechtsklick in die Seite selbst fügt auf dieselbe Weise eine Kopie der Seite hinzu, und die Seite bleibt offen.
+• Der Baum in der Seitenleiste des Browsers (Alt+Umschalt+S öffnet und schließt sie), und Andocken: das Tab-Bat-Fenster am Bildschirmrand, die Browserfenster daneben.
+• Abgleich ohne Konto: Ein Speicherort, den du wählst, hält deine Listen außerhalb des Browsers und gleicht sie zwischen deinen Geräten ab. Das geht auch zwischen Chrome und Firefox. Das kann ein Ordner sein, den das Programm deiner Cloud abgleicht (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …), ein WebDAV-Server oder ein Tab-Bat-Server, den du selbst betreibst. Standardmäßig wird alles auf deinem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben.
+• Sicherheitsnetz: automatische Backups und auf Wunsch ein Backup in den Download-Ordner. Export und Import, auch von Lesezeichen-Dateien und den Exportdateien der am Ende genannten Erweiterung.
 • Oberfläche auf Deutsch und Englisch; helle, dunkle und kontrastreiche Farben.
 
 DATENSCHUTZ
 
-Ohne Speicherort bleibt alles im Browser; mit einem gehen deine Listen, standardmäßig Ende-zu-Ende-verschlüsselt, nur an den Speicherort, den du eingerichtet hast. Nichts geht an den Entwickler, keine Analyse.
+Ohne Speicherort bleibt alles im Browser. Mit einem gehen deine Listen nur an den Speicherort, den du eingerichtet hast, standardmäßig Ende-zu-Ende-verschlüsselt. Nichts geht an den Entwickler, und es gibt keine Analyse.
 
-Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst lädt der Baum das Symbol eines Tabs unter Umständen von dessen Website. Was wo gespeichert ist und was ein Speicherort trotzdem sieht: https://tab-bat.com/de/datenschutz/
+Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst kann der Baum das Symbol eines Tabs von dessen Website laden. Was wo gespeichert ist und was ein Speicherort trotzdem sieht: https://tab-bat.com/de/datenschutz/
 
 BERECHTIGUNGEN
 
-Tab-Bat braucht Zugriff auf deine Tabs und Tabgruppen, um sie zu zeigen, und einige Berechtigungen, bei denen der Browser nicht warnt, etwa für den regelmäßigen Abgleich. Was weiter reicht, wird erst erfragt, wenn du die Funktion einschaltest, die es braucht, und beim Ausschalten zurückgegeben: der Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers, wenn du ihn verbindest, der Zugriff auf alle Seiten für die Suche im Text der Seiten, Downloads für das Backup in den Download-Ordner.
+Tab-Bat braucht Zugriff auf deine Tabs und Tabgruppen, um sie zu zeigen. Dazu kommen einige Berechtigungen, bei denen der Browser nicht warnt, etwa für den regelmäßigen Abgleich. Was weiter reicht, erfragt Tab-Bat erst, wenn du die Funktion einschaltest, die es braucht, und gibt es beim Ausschalten zurück. Das sind der Zugriff auf die Adresse eines WebDAV- oder Tab-Bat-Servers, wenn du ihn verbindest, der Zugriff auf alle Seiten für die Suche im Text der Seiten und Downloads für das Backup in den Download-Ordner.
 
 OPEN SOURCE
 

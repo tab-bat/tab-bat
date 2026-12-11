@@ -3,17 +3,18 @@ import { closingOutcome } from './closing';
 import { ghostClosing, ghostPrint, isGhost, KEPT_FROM_ARCHIVE } from './ghost';
 import type { PastedItem } from './markdown';
 import { isBlankPage, isNewTabPage } from './new-tab';
-import { fitToOrder } from './fit-order';
+import { fitToOrder, longestIncreasing } from './fit-order';
 import { collapseChanges, type CollapseScope } from './navigation';
 import { canContain, canMove, placeAt, placeBelow, windowOf, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
+import { openingTabs, opensWith } from './open-window';
 import { staysWhenClosed } from './start-windows';
 import { groupLists, listOf, listTop, settleLists, topLevelOf } from './lists';
 import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
-import { pairWindows, unclearWindows } from './window-match';
+import { pairWindows, unclearWindows, type LastOpenRule } from './window-match';
 import {
   canBeFavorite,
   isArchivedWindow,
@@ -200,10 +201,68 @@ export function fieldsUndone(
   for (const key of new Set([...fields.keys(), ...then.keys()])) {
     const value = fields.get(key);
     if (JSON.stringify(value) === JSON.stringify(then.get(key))) continue;
-    if (value === undefined) next.delete(key);
+    if (key === 'children')
+      next.set(key, childrenUndone(before.children, after.children, now.children));
+    else if (value === undefined) next.delete(key);
     else next.set(key, value);
   }
   return Object.fromEntries(next) as unknown as TreeNode;
+}
+
+/**
+ * What undo makes of a list of children (the top level of all lists, a window's entries)
+ * that a step changed, from the list before the step, right after it and now: only the
+ * step's own changes are taken back, on the list as it is now.
+ *
+ * - The entries the step moved go back to their place before it: each right after the
+ *   entry that was before it then (else before the one that was after it). Which ones the
+ *   step moved: those outside the longest run that kept its order through the step.
+ * - Every earlier entry that is gone now (taken out by the step, or gone since) gets its old
+ *   place the same way, for the case that the undo brings it back; what the step put in goes.
+ * - Which of two entries that changed places counts as moved is the longest run's choice;
+ *   their order comes back either way, only an entry that came since between them may end
+ *   up on either side.
+ * - Everything else keeps its place of now: an entry that came since, and the order of
+ *   entries the step did not move, changed since here or on another device.
+ */
+export function childrenUndone(
+  before: readonly NodeId[],
+  after: readonly NodeId[],
+  now: readonly NodeId[],
+): NodeId[] {
+  const wasBefore = new Set(before);
+  const wasAfter = new Set(after);
+  const isNow = new Set(now);
+  const position = new Map(before.map((id, i) => [id, i]));
+  const kept = new Set(
+    longestIncreasing(
+      after.filter((id) => wasBefore.has(id)),
+      (id) => position.get(id)!,
+    ),
+  );
+  /**
+   * Put back at its old place: moved by the step and still here, or gone now (taken out by the
+   * step, or gone since). One that the undo does not bring back, or that hangs elsewhere now,
+   * `repair` takes out again: it keeps only children that name this parent.
+   */
+  const back = new Set(
+    before.filter((id) => !isNow.has(id) || (wasAfter.has(id) && !kept.has(id))),
+  );
+  const result = now.filter((id) => !back.has(id) && (wasBefore.has(id) || !wasAfter.has(id)));
+  const placed = new Set(result);
+  for (const [i, id] of before.entries()) {
+    if (!back.has(id)) continue;
+    let at = -1;
+    for (let j = i - 1; j >= 0 && at < 0; j--) {
+      if (placed.has(before[j]!)) at = result.indexOf(before[j]!) + 1;
+    }
+    for (let j = i + 1; j < before.length && at < 0; j++) {
+      if (placed.has(before[j]!)) at = result.indexOf(before[j]!);
+    }
+    result.splice(at < 0 ? result.length : at, 0, id);
+    placed.add(id);
+  }
+  return result;
 }
 
 /**
@@ -336,6 +395,12 @@ export class TreeSync {
    * `giveUpTab`).
    */
   private readonly madeForTabs = new Map<NodeId, { tabId: number; at: number }>();
+  /**
+   * Browser tabs whose close was reported recently, with the time, oldest first. A read of
+   * the window right after (Firefox lists a tab while it is still closing) must not bring
+   * such a tab back as a new entry; the browser does not give its ids again in a session.
+   */
+  private readonly closedTabs = new Map<number, { at: number }>();
   /** Saved windows that took over an open window since the last `takeAdopted`. */
   private adopted: NodeId[] = [];
   /**
@@ -607,6 +672,8 @@ export class TreeSync {
     windows: BrowserWindow[],
     { newSession = false, waking = false }: { newSession?: boolean; waking?: boolean } = {},
   ): void {
+    // In a new session the old ids mean nothing: a new tab may get one of them.
+    if (newSession) this.closedTabs.clear();
     // What is open at this point was open before; it is not being opened by someone else.
     this.reconciling = true;
     try {
@@ -719,7 +786,8 @@ export class TreeSync {
 
     // A window can already count as closed although the browser restores it: when the
     // browser (or the computer) shut down slowly enough for the grace period to end, the
-    // window became a saved or archived one. Such windows are matched by all their tabs.
+    // window became a saved or archived one. Such windows are matched by all their tabs,
+    // and by those that were open when they closed (what the browser brings back).
     // Never a private window: the browser does not restore those, so one open now was open
     // before (an extension update), and a saved window of a list that opens privately whose
     // tabs it shares by half would take in its other tabs, stored in that list from then on.
@@ -731,10 +799,13 @@ export class TreeSync {
         windowNodeId: n.id,
         tabs: this.tree.descendantsOf(n.id).filter((t): t is TabNode => t.type === 'tab'),
       }));
+    // By the tabs open at close only with two pages in common at least: one page that was
+    // open (a start page) proves nothing about which window it is.
     this.matchRestoredWindows(
       windows.filter((w) => !w.incognito),
       saved,
       used,
+      { lastOpenRule: 'two' },
     );
 
     for (const browserWindow of windows) this.syncWindow(browserWindow);
@@ -749,12 +820,27 @@ export class TreeSync {
    * window has none. `preferred` windows win ties. Only unnamed open windows with nothing but
    * open tabs take part; others belong to the tree already. Returns how many were linked and
    * how many that share a page with a candidate were left without a clear match.
+   * `lastOpenRule`: how a saved window counts by the tabs open when it closed (see
+   * `MatchOptions`); the strictest unless the user asked for the link.
    */
   adoptOpenWindows(
     candidateIds: NodeId[],
     preferred: ReadonlySet<NodeId> = new Set(),
-    { openIds }: { openIds?: NodeId[] } = {},
+    options: { openIds?: NodeId[]; lastOpenRule?: LastOpenRule } = {},
   ): { linked: number; unclear: number } {
+    const { linked, unclear } = this.takeOverMatches(candidateIds, preferred, options);
+    return { linked, unclear };
+  }
+
+  /**
+   * `adoptOpenWindows`, and which saved windows took over an open one found by all their tabs,
+   * not only by those open when they closed (`byAllTabs`).
+   */
+  private takeOverMatches(
+    candidateIds: NodeId[],
+    preferred: ReadonlySet<NodeId>,
+    { openIds, lastOpenRule = 'exact' }: { openIds?: NodeId[]; lastOpenRule?: LastOpenRule },
+  ): { linked: number; unclear: number; byAllTabs: Set<NodeId> } {
     const open = [...this.windowNodes]
       .filter(([, nodeId]) => !openIds || openIds.includes(nodeId))
       // Only windows that are nothing but open tabs, as the browser or another program just
@@ -783,6 +869,7 @@ export class TreeSync {
     const savedWindows = candidates.map((c) => ({
       key: c.node.id,
       urls: c.tabs.map((t) => t.url),
+      lastOpen: lastOpenUrls(c.tabs),
       bounds: c.node.bounds,
     }));
     // A private window never takes a normal saved window, nor the other way, and a private
@@ -791,13 +878,16 @@ export class TreeSync {
     const pairs = pairWindows(openWindows, savedWindows, {
       mayPair,
       preferred: (savedId) => preferred.has(savedId),
+      lastOpenRule,
     });
     const unclear = unclearWindows(openWindows, savedWindows, pairs, { mayPair }).length;
-    for (const { open: openId, saved: savedId } of pairs) {
+    const byAllTabs = new Set<NodeId>();
+    for (const { open: openId, saved: savedId, byAllTabs: byAll } of pairs) {
       this.takeOverWindow(openId, savedId);
       this.adopted.push(savedId);
+      if (byAll) byAllTabs.add(savedId);
     }
-    return { linked: pairs.length, unclear };
+    return { linked: pairs.length, unclear, byAllTabs };
   }
 
   /** An open window without a name that holds only open tabs. */
@@ -1222,6 +1312,11 @@ export class TreeSync {
     if (!this.isFresh(this.freshWindows, windowNodeId)) return;
     const since = this.freshWindows.get(windowNodeId)!;
     const chromeWindowId = (this.tree.get(windowNodeId) as WindowNode).chromeWindowId;
+    // While it shows only blank pages it matches no saved window: not worth a look at all.
+    const telling = this.tree
+      .descendantsOf(windowNodeId)
+      .some((n) => n.type === 'tab' && n.chromeTabId !== null && !isBlankPage(n.url));
+    if (!telling) return;
     const candidates = this.tree
       .childrenOf(ROOT_ID)
       .flatMap((n) =>
@@ -1229,13 +1324,20 @@ export class TreeSync {
           ? [n.id]
           : [],
       );
-    if (this.adoptOpenWindows(candidates, new Set(), { openIds: [windowNodeId] }).linked === 0) {
+    const adopted = this.takeOverMatches(candidates, new Set(), {
+      openIds: [windowNodeId],
+      lastOpenRule: 'exact',
+    });
+    if (adopted.linked === 0) {
       return;
     }
     // The window is still filling in (another program opens its tabs one by one): its other
-    // saved tabs take the tabs that come with their addresses, while the window is new.
+    // saved tabs take the tabs that come with their addresses, while the window is new. Not
+    // for a window found by just the tabs open when it closed (a reopen from the browser's
+    // history): it shows all of them already, nothing else is on the way, and a tab the user
+    // opens in it must not take a saved entry.
     const savedId = chromeWindowId === null ? undefined : this.windowNodes.get(chromeWindowId);
-    if (savedId === undefined) return;
+    if (savedId === undefined || !adopted.byAllTabs.has(savedId)) return;
     for (const n of this.tree.descendantsOf(savedId)) {
       if (n.type === 'tab' && n.chromeTabId === null) this.openingTabs.set(n.id, since);
     }
@@ -1270,7 +1372,10 @@ export class TreeSync {
     windows: BrowserWindow[],
     candidates: { windowNodeId: NodeId; tabs: TabNode[] }[],
     used: { windows: Set<number>; nodes: Set<NodeId> },
-    { blankPairs = false } = {},
+    {
+      blankPairs = false,
+      lastOpenRule,
+    }: { blankPairs?: boolean; lastOpenRule?: LastOpenRule } = {},
   ): void {
     const free = windows.filter((browserWindow) => !used.windows.has(browserWindow.id));
     const pairs = pairWindows(
@@ -1282,12 +1387,16 @@ export class TreeSync {
       candidates.map((candidate) => ({
         key: candidate,
         urls: candidate.tabs.map((t) => t.url),
+        // Only where a rule for it is given: the windows open before are known by the tabs
+        // that were open, all of `tabs` (their flags, taken before the unlinking, may be old).
+        lastOpen: lastOpenRule ? lastOpenUrls(candidate.tabs) : undefined,
         bounds: (this.tree.get(candidate.windowNodeId) as WindowNode | undefined)?.bounds,
       })),
       {
         mayPair: (browserWindow, candidate) =>
           Boolean(browserWindow.incognito) === this.isPrivateNode(candidate.windowNodeId),
         blankPairs,
+        lastOpenRule,
       },
     );
 
@@ -1328,8 +1437,9 @@ export class TreeSync {
    * Brings one window in line with the browser: creates missing nodes, moves tabs that
    * came from other windows or groups and restores the tab order.
    */
-  syncWindow(browserWindow: BrowserWindow): void {
-    if (this.closingByUs.has(browserWindow.id)) return;
+  syncWindow(read: BrowserWindow): void {
+    if (this.closingByUs.has(read.id)) return;
+    const browserWindow = this.withoutClosedTabs(read);
     let windowNodeId = this.windowNodes.get(browserWindow.id);
     if (windowNodeId === undefined) {
       if (browserWindow.tabs.length === 0) return;
@@ -1408,6 +1518,24 @@ export class TreeSync {
     this.restoreTabOrder(windowNodeId, browserWindow);
     this.fitNesting(windowNodeId, browserWindow);
     this.adoptIfFresh(windowNodeId);
+  }
+
+  /**
+   * The window as read, without the tabs whose close was reported already and that have no
+   * entry any more: a read that came too late, not tabs to take in again.
+   */
+  private withoutClosedTabs(browserWindow: BrowserWindow): BrowserWindow {
+    const tabs = browserWindow.tabs.filter((tab) => !this.isClosedTab(tab.id));
+    return tabs.length === browserWindow.tabs.length ? browserWindow : { ...browserWindow, tabs };
+  }
+
+  private isClosedTab(tabId: number): boolean {
+    const closed = this.closedTabs.get(tabId);
+    return (
+      closed !== undefined &&
+      this.now() - closed.at <= TreeSync.FRESH_MS &&
+      !this.tabNodes.has(tabId)
+    );
   }
 
   /**
@@ -1676,6 +1804,7 @@ export class TreeSync {
    * to `windowRemoved`, which decides whether they are kept.
    */
   tabRemoved(tabId: number, { isWindowClosing = false }: { isWindowClosing?: boolean } = {}): void {
+    remember(this.closedTabs, tabId, { at: this.now() }, TreeSync.FRESH_MS);
     if (isWindowClosing) return;
     const nodeId = this.tabNodes.get(tabId);
     if (nodeId === undefined) return;
@@ -2232,21 +2361,26 @@ export class TreeSync {
   }
 
   /**
-   * Whether opening a node would open a locked window as a whole: the saved window itself,
-   * or with `all` the saved tabs of a partly open one. Its tabs and groups still open.
+   * Whether opening all saved tabs of a window open in part would open a window set to one
+   * by one only as a whole. Its tabs and groups still open; the saved window itself opens as
+   * `opensWith` says.
    */
-  blockedByLock(nodeId: NodeId, { all = false }: { all?: boolean } = {}): boolean {
+  blockedByLock(nodeId: NodeId): boolean {
     const node = this.tree.get(nodeId);
-    return node?.type === 'window' && Boolean(node.locked) && (all || node.chromeWindowId === null);
+    return node?.type === 'window' && Boolean(node.locked);
   }
 
   /**
-   * How many tabs opening a node would open: a saved window or group all its saved tabs, a
-   * saved tab one. With `all`, the saved tabs of a partly open window.
+   * How many tabs opening a node would open: a saved window or group all its saved tabs (a
+   * window set to one by one only those `opensWith` gives), a saved tab one. With `all`, the
+   * saved tabs of a partly open window.
    */
   tabsToOpen(nodeId: NodeId, { all = false }: { all?: boolean } = {}): number {
     const node = this.tree.get(nodeId);
     if (!node) return 0;
+    if (!all && node.type === 'window' && node.locked && node.chromeWindowId === null) {
+      return openingTabs(opensWith(this.tree.map, nodeId)).length;
+    }
     const saved = () =>
       this.tree.descendantsOf(nodeId).filter((n) => n.type === 'tab' && n.chromeTabId === null)
         .length;
@@ -3052,4 +3186,13 @@ function remember<K, V extends { at: number }>(
     if (value.at - at <= maxAgeMs) break;
     map.delete(k);
   }
+}
+
+/**
+ * The addresses of a saved window's tabs that were open when it closed, for matching (see
+ * `MatchWindow.lastOpen`); none where it remembers none.
+ */
+function lastOpenUrls(tabs: readonly TabNode[]): string[] | undefined {
+  const open = tabs.filter((t) => t.openAtClose === true);
+  return open.length > 0 ? open.map((t) => t.url) : undefined;
 }

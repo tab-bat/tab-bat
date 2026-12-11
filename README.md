@@ -2,13 +2,13 @@
 
 An open-source browser extension for Chrome and Firefox that manages windows and tabs as a tree: open and saved windows, tab hierarchies, notes, sections, the browser's tab groups, search, favorites with a quick list, undo and redo.
 
-- **Close and keep:** the windows you close are kept, named and favorite ones for good as saved windows, the others in an archive for a while, and open again with a click.
+- **Close and keep:** the windows you close are kept and open again with a click. Named and favorite ones stay for good as saved windows, the others in an archive for a while.
 - **Lists:** windows belong to lists ("Work", "Home"); each device chooses which lists it loads.
-- **Private windows** show in the tree while they are open and are never stored, unless you keep one in a list. A private list has a key of its own and can open its windows privately; those are stored in it, sealed with its key.
-- **Sync without an account:** a storage location you choose (a folder your cloud syncs (Chrome), WebDAV, or a [Tab-Bat server](server/README.md) you run yourself) keeps the lists outside the browser and syncs them between devices and browsers, end-to-end encrypted by default.
+- **Private windows** show in the tree while they are open and are never stored, unless you keep one in a list or add a link or page from one after Tab-Bat asks. A private list has a key of its own and can open its windows privately; those are stored in it, sealed with its key.
+- **Sync without an account:** a storage location you choose keeps the lists outside the browser and syncs them between devices and browsers, end-to-end encrypted by default. It can be a folder your cloud syncs (Chrome only), WebDAV, or a [Tab-Bat server](server/README.md) you run yourself.
 - **Safety net:** automatic backups, export and import, and an import from Tabs Outliner, OneTab, Session Buddy and bookmark files.
 
-Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics. Details: [Privacy](docs/PRIVACY.md).
+Without a storage location, everything stays in the browser. With one, your lists go only to the place you set up, end-to-end encrypted by default. Nothing goes to the developer, and there are no analytics. Details: [Privacy](docs/PRIVACY.md).
 
 The interface is available in English and German and follows the browser's language.
 
@@ -21,7 +21,7 @@ Get it from the [Chrome Web Store](https://chromewebstore.google.com/detail/tab-
 <!-- The line of key numbers is written at each release by `node scripts/stats.mjs --release` (docs/RELEASING.md). -->
 <!-- stats:start -->
 
-**1.3.0 in numbers:** 4,650 tests (3,952 unit, 336 component, 205 browser, 157 server) · 95.6 % of lines and 89.9 % of branches covered · 93 of 93 guards caught · 1.14 lines of tests per line of the program. [More statistics](https://tab-bat.com/en/stats/)
+**1.4.0 in numbers:** 5,071 tests (4,303 unit, 376 component, 232 browser, 160 server) · 96 % of lines and 90.7 % of branches covered · 190 of 190 guards caught · 1.20 lines of tests per line of the program. [More statistics](https://tab-bat.com/en/stats/)
 <!-- stats:end -->
 
 ## Thanks to Tabs Outliner
@@ -116,7 +116,7 @@ The store version has another ID, so it starts empty: Chrome keeps each extensio
 
 1. In this build, write down the key of every private list (Settings → Lists → “More …” → “Show key”), and save the settings (Settings → Data and devices → “Take along as a file” → “Save as a file …”; with the access to the storage locations if you use one).
 2. Export everything: ⋯ menu → “Export”, or Settings → Data and devices → “Export lists” → “Export as a file …”. Keep the file until the move is done. The automatic backups do not move along: they belong to this build and go when it is removed. To keep one, save it now (⋯ → “Automatic backups …” → “Download”).
-3. Install the store version. In it, load the settings file (Settings → Data and devices → “Take along as a file” → “Take over from another device” → “Choose file …” → “Take over”), then import the export (⋯ → “Import …”): select all windows (“All”), type the keys of the private lists into the key field and press “Open”, choose “Each into its list (made if missing)” and press “Import”.
+3. Install the store version. In it, load the settings file (Settings → Data and devices → “Take along as a file” → “Take over from another device” → “Choose file …” → “Take over”), then import the export (⋯ → “Import …”): type the keys of the private lists into the key field and press “Open”, select all windows (“All”), choose “Each into its list (made if missing)” and press “Import”.
 4. Check that lists, private lists, archive and settings are there. The first list keeps the name the store version gave it; rename it if you like. If you had deleted the first list in this build, the store version’s own first list makes way for the imported lists, as long as nothing of yours is in it: the windows open in the browser and new windows go to the first imported list.
 5. Remove this build in `chrome://extensions` right away: as long as both run, both follow the same windows. Do not restart the browser between steps 3 and 5: both would open their window at the start.
 6. Set the keyboard shortcuts again at `chrome://extensions/shortcuts`: while both builds were installed, the browser gave the suggested keys to only one of them. The address bar keyword `tb` belongs to the store version once this build is gone.

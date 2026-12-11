@@ -3,7 +3,7 @@ import type { RemoteTree } from '@/lib/background/sync-engine';
 import { inSidePanel, openSidePanel } from '@/lib/side-panel';
 import { browserFeatures } from '@/lib/platform';
 import { edgeTarget, flattenMoves } from '@/lib/tree/arrange';
-import { scrollDelta, WINDOW_HEAD_HEIGHT } from '@/lib/tree/scroll-position';
+import { clearOfBottom, scrollDelta, WINDOW_HEAD_HEIGHT } from '@/lib/tree/scroll-position';
 import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 import { withChanges } from './node-map';
 import { browser, type Browser } from 'wxt/browser';
@@ -30,6 +30,7 @@ import {
 } from '@/lib/settings';
 import type { BackupInfo } from '@/lib/storage/db';
 import type { FilterResult } from '@/lib/tree/filter';
+import type { StateFilter } from '@/lib/tree/state-filter';
 import { snapshotChanges } from '@/lib/tree/snapshot';
 import { parseMarkdown, toMarkdown } from '@/lib/tree/markdown';
 import { isOneTabText, oneTabItems } from '@/lib/import/onetab';
@@ -217,6 +218,10 @@ export class TreeClient {
   /** What closing a notice with its × means, for notices that ask (see `closeNotice`). */
   private noticeClose: { message: string; run: () => void } | undefined;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The ping to the background while connected. */
+  private heartbeat: ReturnType<typeof setInterval> | undefined;
+  /** The next look for a row that is to be shown (`whenShown`). */
+  private shownTimer: ReturnType<typeof setTimeout> | undefined;
   /** The automatic backups, once asked for with `list-backups`. */
   backups = $state<BackupInfo[] | undefined>();
   /**
@@ -355,24 +360,45 @@ export class TreeClient {
   }
 
   setSearch(text: string, { now = false } = {}): void {
-    this.search.type(text, now, (query) => this.applyQuery(query));
+    this.search.type(text, now, (query) => this.keepingPlace(() => this.search.setQuery(query)));
+  }
+
+  /** The state filter next to the search: only open, saved or favorite entries, or all. */
+  get stateFilter(): StateFilter {
+    return this.search.state;
+  }
+
+  setStateFilter(state: StateFilter): void {
+    this.keepingPlace(() => {
+      this.search.state = state;
+      this.search.currentHit = undefined;
+    });
+  }
+
+  /** Clears the search and the state filter together (Esc in the search, its ✕). */
+  clearSearch(): void {
+    this.keepingPlace(() => {
+      this.search.state = 'all';
+      this.search.type('', true, (query) => this.search.setQuery(query));
+    });
   }
 
   /**
-   * Runs the search. Clearing it keeps the place: the chosen entry stays in view (with
-   * whatever hid it opened), or else the row that was at the top of the list stays there.
+   * Changes the search or the state filter. Ending the filtering keeps the place: the chosen
+   * entry stays in view (with whatever hid it opened), or else the row that was at the top
+   * of the list stays there.
    */
-  private applyQuery(text: string): void {
-    const clearing = this.query.trim() !== '' && text.trim() === '';
+  private keepingPlace(change: () => void): void {
     // Only an entry the search showed: an old selection somewhere else does not count.
     const shown = (id: NodeId | undefined) =>
       id !== undefined && this.filter !== undefined && !this.searchHides(id) ? id : undefined;
-    const chosen = clearing
-      ? (shown(this.focusId) ?? shown([...this.selection].at(-1)))
-      : undefined;
+    const before = this.filter !== undefined;
+    const chosen = before ? (shown(this.focusId) ?? shown([...this.selection].at(-1))) : undefined;
+    change();
+    const clearing = before && this.filter === undefined;
+    // The rows are drawn anew only after this step, so the top row is still the old one.
     const anchor = clearing && chosen === undefined ? topVisibleRow() : undefined;
-    this.search.setQuery(text);
-    if (chosen !== undefined && this.nodes.has(chosen)) {
+    if (clearing && chosen !== undefined && this.nodes.has(chosen)) {
       void tick().then(() => this.reveal(chosen, { keepFocus: true }));
     } else if (anchor) {
       void tick().then(() => {
@@ -417,6 +443,14 @@ export class TreeClient {
   expandedNow(node: TreeNode): boolean {
     return this.search.expandedNow(node);
   }
+
+  /**
+   * Whether folding and unfolding an entry shows now: without a filter, and under a state
+   * filter alone for what it shows folded as it is.
+   */
+  foldsNow(node: TreeNode): boolean {
+    return this.search.folds(node);
+  }
   /** Whether the archive is expanded. Remembered per browser profile. */
   archiveOpen = $state(readFlag(ARCHIVE_OPEN_KEY));
   /** The active tab of the browser window used last, and whether the list follows it. */
@@ -432,8 +466,9 @@ export class TreeClient {
   readonly order: NodeId[] = $derived(
     visibleOrder(this.nodes, {
       visible: this.filter?.visible,
+      opened: this.filter?.opened,
       archiveOpen: this.archiveOpen,
-      inContext: this.searchMode === 'context',
+      inContext: this.inContext,
       hiddenLists: this.hiddenLists,
     }),
   );
@@ -701,10 +736,14 @@ export class TreeClient {
     if (this.panelWindowId === undefined) this.findPanelWindow();
     const port = browser.runtime.connect({ name: TREE_VIEW_PORT });
     this.port = port;
+    this.announcePanel();
     port.onMessage.addListener((message: ToViewMessage) => this.receive(message));
+    clearInterval(this.heartbeat);
     const heartbeat = setInterval(() => this.send({ type: 'ping' }), HEARTBEAT_INTERVAL_MS);
+    this.heartbeat = heartbeat;
     port.onDisconnect.addListener(() => {
       clearInterval(heartbeat);
+      if (this.heartbeat === heartbeat) this.heartbeat = undefined;
       this.port = undefined;
       // A background that stopped opens nothing more; when it connects again it says anew.
       this.nextOpening = [];
@@ -713,6 +752,21 @@ export class TreeClient {
       this.followRelease = undefined;
       setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
     });
+  }
+
+  /**
+   * The view closes: nothing it started runs on (the ping, a notice closing, following the
+   * active tab, the wait for a row to be shown).
+   */
+  stop(): void {
+    clearInterval(this.heartbeat);
+    this.heartbeat = undefined;
+    clearTimeout(this.noticeTimer);
+    this.noticeTimer = undefined;
+    clearTimeout(this.followRelease);
+    this.followRelease = undefined;
+    clearTimeout(this.shownTimer);
+    this.shownTimer = undefined;
   }
 
   /** Shows a notice; a `transient` one closes by itself after a few seconds. */
@@ -780,6 +834,13 @@ export class TreeClient {
   /** The browser window the side panel is in. */
   panelWindowId = $state<number | undefined>();
 
+  /** Tells the background which window this side panel is in, so that its shortcut can close it. */
+  private announcePanel(): void {
+    if (this.panel && this.panelWindowId !== undefined) {
+      this.send({ type: 'panel-window', windowId: this.panelWindowId });
+    }
+  }
+
   /** Asks the browser which window the side panel is in. */
   private findPanelWindow(): void {
     if (!this.panel) return;
@@ -787,6 +848,7 @@ export class TreeClient {
       .getCurrent()
       .then((window) => {
         this.panelWindowId = window.id;
+        this.announcePanel();
         this.showPanelStart();
       })
       // ignore: unknown window: the side panel follows no window.
@@ -795,6 +857,21 @@ export class TreeClient {
 
   /** Whether the side panel has been to its start already: only once, when it opens. */
   private panelStarted = false;
+
+  /**
+   * Runs once a row is in the page and shown: the rows appear once the background confirms an
+   * expanding, and the list draws them in the next frame. Gives up after about a second. A newer
+   * wait replaces one still going, so two rows are not placed against each other.
+   */
+  private whenShown(id: NodeId, then: () => void, tries = 20): void {
+    clearTimeout(this.shownTimer);
+    this.shownTimer = undefined;
+    const row = rowElement(id);
+    if (row && row.getBoundingClientRect().height > 0) then();
+    else if (tries > 0) {
+      this.shownTimer = setTimeout(() => this.whenShown(id, then, tries - 1), 50);
+    }
+  }
 
   /**
    * Opening, the side panel scrolls to the window it is in (its active tab), as far as that is
@@ -809,7 +886,7 @@ export class TreeClient {
       archiveOpen: this.archiveOpen,
       hiddenLists: this.hiddenLists,
     });
-    if (id !== undefined) whenShown(id, () => placeRow(id));
+    if (id !== undefined) this.whenShown(id, () => placeRow(id));
   }
   /** Until when a window opened for a saved one gets the side panel too (after a click). */
   private panelFollowUntil = 0;
@@ -962,7 +1039,7 @@ export class TreeClient {
     if (id === undefined) return;
     this.focusId = id;
     this.showFocus = show;
-    queueMicrotask(() => rowElement(id)?.querySelector<HTMLElement>('.main')?.focus());
+    queueMicrotask(() => focusClear(rowElement(id)?.querySelector<HTMLElement>('.main')));
   }
 
   /**
@@ -971,7 +1048,7 @@ export class TreeClient {
    */
   focusListHead(listId: ListId): void {
     this.showFocus = false;
-    queueMicrotask(() => listHeadElement(listId)?.focus());
+    queueMicrotask(() => focusClear(listHeadElement(listId)));
   }
 
   // --- Actions on rows --------------------------------------------------------------------
@@ -1165,9 +1242,13 @@ export class TreeClient {
     const change = lockChange(this.nodes, ids);
     if (!change) return false;
     this.send(change.message);
-    // A locked window is often one to work through tab by tab: offered once.
+    // A locked window is often one to work through tab by tab: offered once. Otherwise it is
+    // said that its pinned tabs open with it.
     const single = change.suggestNext;
-    if (single !== undefined && !this.nextOnCloseKnown) {
+    const locking = change.message.type === 'set-locked' && change.message.locked;
+    if (locking && (single === undefined || this.nextOnCloseKnown)) {
+      this.showNotice(t.tree.lockPinned, { transient: true });
+    } else if (single !== undefined && !this.nextOnCloseKnown) {
       this.showNotice(t.tree.lockSuggestNext, {
         transient: true,
         action: {
@@ -1373,7 +1454,8 @@ export class TreeClient {
     if (ids.length === 0) return;
     this.contextMenu = undefined;
     this.picked.startMoving(ids);
-    this.showNotice(t.tree.moveModeNotice(ids.length), {
+    // With the lists' heads shown, a head is a place too (for an empty list the only one).
+    this.showNotice(t.tree.moveModeNotice(ids.length, this.showListHeads), {
       action: { label: t.tree.moveModeCancel, run: () => this.cancelMoving() },
     });
   }
@@ -1429,14 +1511,14 @@ export class TreeClient {
     // Gone meanwhile (for example deleted on another device): nothing to show.
     if (!plan) return;
     if (remember) this.rememberSpot();
-    if (this.filter && !this.filter.visible.has(id)) this.setSearch('', { now: true });
+    if (this.filter && !this.filter.visible.has(id)) this.clearSearch();
     for (const nodeId of plan.unfold) {
       this.send({ type: 'set-collapsed', nodeId, collapsed: false });
     }
     if (plan.openArchive) this.toggleArchive();
     if (plan.openList !== undefined) this.toggleList(plan.openList);
     if (select) this.select(id);
-    whenShown(id, () => {
+    this.whenShown(id, () => {
       placeRow(id);
       // Only brought into view: the focus stays where it is.
       if (!select) return;
@@ -1624,6 +1706,9 @@ export class TreeClient {
 
   private receive(message: ToViewMessage): void {
     switch (message.type) {
+      case 'close-panel':
+        if (this.panel) window.close();
+        break;
       case 'snapshot': {
         // Take in only what differs, so that a reconnect does not empty the view and
         // thousands of unchanged rows are not drawn again (unchanged entries stay the same).
@@ -1859,21 +1944,32 @@ function rowTop(id: NodeId): number | undefined {
 }
 
 /**
- * Runs once a row is in the page and shown: the rows appear once the background confirms an
- * expanding, and the list draws them in the next frame. Gives up after about a second.
- */
-function whenShown(id: NodeId, then: () => void, tries = 20): void {
-  const row = rowElement(id);
-  if (row && row.getBoundingClientRect().height > 0) then();
-  else if (tries > 0) setTimeout(() => whenShown(id, then, tries - 1), 50);
-}
-
-/**
  * Where the list's view begins: below the part that stays at the top (toolbar, search, the
  * line of what is new). A row above it is covered.
  */
 function viewTop(): number {
   return document.querySelector('.top')?.getBoundingClientRect().bottom ?? 0;
+}
+
+/**
+ * Scrolls an element up above a notice at the bottom of the page, if one covers it: the
+ * browser scrolls only what is outside the window, and the notice floats inside it.
+ */
+export function keepClearOfNotice(element: Element | null | undefined): void {
+  const notice = document.querySelector('.notice');
+  if (!element || !notice) return;
+  const delta = clearOfBottom(
+    element.getBoundingClientRect(),
+    notice.getBoundingClientRect().top,
+    viewTop(),
+  );
+  if (delta > 0) window.scrollBy(0, delta);
+}
+
+/** Focuses an element, and keeps it clear of a notice at the bottom. */
+function focusClear(element: HTMLElement | null | undefined): void {
+  element?.focus();
+  keepClearOfNotice(element);
 }
 
 /** Scrolls a row into view, if it is not in view already (not covered by the top). */

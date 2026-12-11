@@ -14,6 +14,7 @@ import {
   type RoundDeps,
 } from './sync-round';
 import { BACKUPS_KEPT } from '../limits';
+import { t as tr } from '../i18n';
 import { LIST_LOCKED } from '../sync/badge';
 import { deviceId, placeId } from '../tree/test-tree';
 
@@ -277,6 +278,34 @@ describe('sync round: places, backups and status', () => {
     expect(t.backupFiles(t.stores.webdav)).toHaveLength(0);
   });
 
+  it('a key changed elsewhere: said ready for what waits for it alone, a place encrypted by others is not', async () => {
+    // Its own backups there are still sealed with the key here: a list is taken out of them
+    // with it, before the new key, which does not open them, is entered.
+    const t = setup({ server: true });
+    const { key } = await generateKey();
+    t.setKey(key);
+    const other = JSON.stringify(await makeKeyCheck((await generateKey()).key, 'code'));
+    t.stores.webdav.files.set('Tab-Bat/keycheck.json', other);
+    t.stores.server.files.set('keycheck.json', other);
+    const ready: string[] = [];
+    t.deps.placeReady = (place) => {
+      ready.push(place);
+      return Promise.resolve();
+    };
+    await syncRound(t.deps, settings({ encryption: 'key' }));
+    expect(ready).toEqual(['local', 'webdav', 'server']);
+    expect(t.backupFiles(t.stores.webdav)).toHaveLength(0);
+    const plain = setup({ server: true });
+    plain.stores.webdav.files.set('Tab-Bat/keycheck.json', other);
+    const none: string[] = [];
+    plain.deps.placeReady = (place) => {
+      none.push(place);
+      return Promise.resolve();
+    };
+    await syncRound(plain.deps, settings({ encryption: 'none' }));
+    expect(none).toEqual(['local', 'server']);
+  });
+
   // Was a bug (#186): without a key here, a place with a key check was taken as fitting and
   // got this device's lists and backup in plain text, next to what others sealed.
   it('no encryption here: a place encrypted by others gets nothing, and says so', async () => {
@@ -395,15 +424,34 @@ describe('sync round: places, backups and status', () => {
     t.lists.setLocked(['list-1']);
     t.lists.setWaiting(['list-2']);
     await syncRound(t.deps, settings());
-    expect(t.status().errors?.lists).toBe(LIST_LOCKED);
+    expect(t.status().errors?.locked).toBe(LIST_LOCKED);
     expect(t.status().error).toBe(LIST_LOCKED);
+    // The packs that wait are said beside it, not hidden by it.
+    expect(t.status().errors?.lists).toBe(tr.background.listPacksWaiting);
     // The round itself went through.
     expect(t.status().lastFetch).toBeDefined();
     // Its key entered: gone with the next round.
     t.lists.setLocked([]);
     t.lists.setWaiting([]);
     await syncRound(t.deps, settings());
+    expect(t.status().errors?.locked).toBeUndefined();
     expect(t.status().errors?.lists).toBeUndefined();
+  });
+
+  // Was a bug: a locked list took the lists' one problem, and a list that failed in the same
+  // round was said nowhere until the lock ended.
+  it('a locked list and a list that failed: both said, the lock first', async () => {
+    const t = setup();
+    t.lists.setLocked(['list-1']);
+    t.lists.setListErrors(new Map([['list-2', 'cannot be read']]));
+    await syncRound(t.deps, settings());
+    expect(t.status().errors?.locked).toBe(LIST_LOCKED);
+    expect(t.status().errors?.lists).toBe('cannot be read');
+    expect(t.status().error).toBe(LIST_LOCKED);
+    // No storage location gets the time of a failure for either, and neither is taken for one.
+    expect(t.status().places?.webdav?.failedAt).toBeUndefined();
+    expect(Object.keys(t.status().places ?? {})).not.toContain('locked');
+    expect(Object.keys(t.status().places ?? {})).not.toContain('lists');
   });
 
   // Was a bug (#282): a list made private elsewhere, never private here, kept the warning
@@ -413,6 +461,7 @@ describe('sync round: places, backups and status', () => {
     t.lists.setLocked(['list-1']);
     t.lists.setLockedLoaded([]);
     await syncRound(t.deps, settings());
+    expect(t.status().errors?.locked).toBeUndefined();
     expect(t.status().errors?.lists).toBeUndefined();
     expect(t.status().error).toBeUndefined();
   });

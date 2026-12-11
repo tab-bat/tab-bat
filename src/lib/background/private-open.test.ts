@@ -337,11 +337,15 @@ describe('a private list read only on this device', () => {
       }),
     ]);
     expect(create.mock.calls[0]![0]?.incognito).toBeFalsy();
+    // As tabs, with no normal window open here: in a new normal window.
     await t.fromView({ type: 'remote-open', machineId: 'list:other', tabs, asWindow: false });
-    expect(fake.created.map((props) => props.url)).toEqual([
-      `https://example.com/${MARKER}`,
-      expect.stringContaining('placeholder.html'),
-    ]);
+    expect(fake.created).toEqual([]);
+    expect(create.mock.calls[1]![0]).toEqual(
+      expect.objectContaining({
+        url: [`https://example.com/${MARKER}`, expect.stringContaining('placeholder.html')],
+        incognito: false,
+      }),
+    );
   });
 
   it('copying a normal list read only still works', async () => {

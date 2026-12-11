@@ -11,11 +11,12 @@ import {
   type BackupData,
   type ImportResult,
 } from '../../backup';
-import { errorForLog } from '../../diagnostics';
+import { errorForLog, errorKind } from '../../diagnostics';
 import { t } from '../../i18n';
 import { openedForChoosing, openPrivateLists as openLists } from '../../lists/open-private-lists';
 import { notOpenedReason, ownOrigin, placeholderUrl } from '../../placeholder';
 import { codeFromBytes, exportRaw } from '../../sync/format';
+import { openInNormalWindow } from '../../normal-window';
 import { loadListKey } from '../../sync/keystore';
 import { openableUrl } from '../../tree/openable';
 import { remoteCopy } from '../../tree/remote-copy';
@@ -49,7 +50,8 @@ export function createImportActions(
 
   /**
    * Opens tabs of another computer or of a list read only here: as a new window, or each
-   * as a tab in the current window. Those of a private list open only in a new private
+   * as a tab in the last used normal window that is not private (else a new normal window),
+   * saying so for those that could not open. Those of a private list open only in a new private
    * window, and only web pages: in a normal window, the tabs would become entries of a
    * normal list. Addresses Tab-Bat does not open by itself open as the placeholder page.
    */
@@ -80,10 +82,16 @@ export function createImportActions(
         .catch(() => undefined);
       return;
     }
-    for (const tab of tabs) {
-      // ignore: refused: this one does not open; the tree is not changed.
-      await browser.tabs.create({ url: safe(tab.url) }).catch(() => undefined);
-    }
+    // Never into a private window, where they would become private entries; with no normal
+    // window to take them (Firefox opens no tab then), a new one.
+    const missed = await openInNormalWindow(tabs.map((tab) => safe(tab.url)));
+    if (missed.length === 0) return;
+    const [first] = missed.map((index) => tabs[index]!);
+    notify(
+      missed.length === 1
+        ? t.background.tabNotOpened(first!.title || first!.url)
+        : t.background.tabsNotOpened(missed.length),
+    );
   }
 
   /**
@@ -156,7 +164,7 @@ export function createImportActions(
       // Cleared, and then it failed: everything back as it was, in the same task, so that
       // the tree is never saved empty. What this task changed is all the clear's and the
       // import's (each task's changes are saved before the next one runs).
-      log('replace-undone', { message: error instanceof Error ? error.name : 'error' });
+      log('replace-undone', { message: errorKind(error) });
       const changed = state.sync.tree.pendingChanges();
       state.sync.undo(changed.previous, changed.lists);
       notify(t.background.replaceFailed(reason));
@@ -212,7 +220,8 @@ export function createImportActions(
     candidateIds: string[],
     preferred: ReadonlySet<string> = new Set(),
   ): Promise<{ linked: number; unclear: number }> {
-    const result = state.sync.adoptOpenWindows(candidateIds, preferred);
+    // Asked for by the user: one page that was open is enough here (see `MatchOptions`).
+    const result = state.sync.adoptOpenWindows(candidateIds, preferred, { lastOpenRule: 'half' });
     const { linked, unclear } = result;
     // Reported by the caller; not a step of its own.
     state.sync.takeAdopted();

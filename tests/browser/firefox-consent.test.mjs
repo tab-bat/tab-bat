@@ -163,7 +163,8 @@ test(
       assert.equal(line.state.requests, serverRequests, 'no request to the server');
       // Nor over the live connection: none opened again, and none left open.
       assert.equal(line.state.upgrades, serverUpgrades, 'no live connection opened');
-      assert.equal(line.live(), 0, 'no live connection open');
+      // A socket closed on the browser's side may take a moment to be noticed here.
+      await waitFor(async () => line.live() === 0);
       assert.ok(!folderText().includes(held), 'the new window is not in the folder');
       assert.ok(!serverText().includes(held), 'nor on the server');
       assert.ok(folderText().includes(before1), 'nothing was deleted in the folder');
@@ -277,9 +278,11 @@ test(
         target: 'keep',
         data: backupOf([{ id: name, name, tabs: [{ id: `${name}-t`, url: pages.url(name) }] }]),
       });
+      // A round that ended: the window is in the folder before the round that wrote it has
+      // written its status, which until then still names the earlier missing access.
       const synced = await waitFor(
         async () => {
-          await other.send({ type: 'sync-now' });
+          if (!(await rounds([other], 'webdav'))) return false;
           return readable(
             filesBelow(folder.folder)
               .map((f) => readFileSync(f, 'utf8'))

@@ -33,6 +33,8 @@ export default defineMessages({
     doubleClick: 'Double-click: ',
     expand: 'Expand',
     collapse: 'Collapse',
+    /** On the arrow of an entry that a search or the state filter holds open. */
+    heldOpen: 'Stays open while the search or the filter shows something in it',
     /** The arrow in front of a window row, naming the window for a screen reader. */
     toggleWindow: (collapsed: boolean, name: string) =>
       name
@@ -62,7 +64,8 @@ export default defineMessages({
     unnamedGroup: 'Group',
     nameGroup: 'Name group',
     nameWindow: 'Name window',
-    lockedTitle: 'One by one: opens one tab at a time, never as a whole',
+    lockedTitle:
+      'One by one: opens with its pinned tabs (and, tab by tab, its next tab), never as a whole',
     openAtStartTitle: 'Opens when the browser starts',
     openAtStartSectionTitle: 'Its windows open when the browser starts',
     pinnedTitle: 'Pinned in the browser',
@@ -77,7 +80,7 @@ export default defineMessages({
       'Opened from the archive: when you close it, it goes back to the archive with all its tabs. Click to keep it in the list.',
     /** Read after the mark's word by screen readers. */
     fromArchiveState:
-      'goes back to the archive when closed; “Keep in the list” in the context menu keeps it',
+      'goes back to the archive when closed, unless you keep it with “Keep in the list” in the context menu',
     /**
      * The mark of a window just closed in the browser, for the moment before Tab-Bat decides
      * what becomes of it: what that will be. A few words, it sits in the row.
@@ -126,6 +129,7 @@ export default defineMessages({
     doubleClick: 'Doppelklick: ',
     expand: 'Aufklappen',
     collapse: 'Zuklappen',
+    heldOpen: 'Bleibt offen, solange die Suche oder der Filter etwas darin zeigt',
     toggleWindow: (collapsed: boolean, name: string) =>
       name
         ? `Fenster „${name}“ ${collapsed ? 'aufklappen' : 'zuklappen'}`
@@ -154,7 +158,8 @@ export default defineMessages({
     unnamedGroup: 'Gruppe',
     nameGroup: 'Gruppe benennen',
     nameWindow: 'Fenster benennen',
-    lockedTitle: 'Einzeln öffnen: Tabs öffnen sich nur einzeln, nie das ganze Fenster',
+    lockedTitle:
+      'Einzeln öffnen: öffnet sich mit seinen angehefteten Tabs (und Tab für Tab mit dem nächsten), nie als Ganzes',
     openAtStartTitle: 'Öffnet sich beim Start des Browsers',
     openAtStartSectionTitle: 'Seine Fenster öffnen sich beim Start des Browsers',
     pinnedTitle: 'Im Browser angeheftet',
@@ -167,7 +172,7 @@ export default defineMessages({
     fromArchiveTitle:
       'Aus dem Archiv geöffnet: Beim Schließen geht es mit allen Tabs zurück ins Archiv. Klick behält es in der Liste.',
     fromArchiveState:
-      'geht beim Schließen zurück ins Archiv; „In der Liste behalten“ im Kontextmenü behält es',
+      'geht beim Schließen zurück ins Archiv, außer du behältst es mit „In der Liste behalten“ im Kontextmenü',
     closing: {
       archive: 'Geht ins Archiv',
       keep: 'Bleibt in der Liste',

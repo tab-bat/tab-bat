@@ -3,9 +3,13 @@ import { MAX_AHEAD_MS } from '../limits';
 import {
   asksStill,
   boundedMeta,
+  heldUnproven,
   listsAfterRound,
+  locksAfterRound,
   mergeLists,
+  openedAfterDeletion,
   unopenedLists,
+  withHeldLocks,
   type ListMeta,
 } from './registry';
 import { stampAfter } from '../tree/lists';
@@ -49,6 +53,61 @@ describe('descriptions no key here opens', () => {
     ]);
     expect(unopenedLists(opened, sealedAt)).toEqual(new Set([a, b]));
     expect(unopenedLists(opened, new Map())).toEqual(new Set());
+  });
+});
+
+describe('a lock held from round to round', () => {
+  const [a, b, c] = ['a', 'b', 'c'].map((id) => listId(id)) as [ListId, ListId, ListId];
+
+  it('the time that locked a list counts also when this round did not find it; the newer wins', () => {
+    const held = { [a]: 20, [b]: 5, [c]: 7, 'not/a list': 9 };
+    const found = new Map([[b, 8]]);
+    // `c` is no longer here (left or deleted): its lock goes.
+    expect(withHeldLocks(found, held, new Set([a, b]))).toEqual(
+      new Map([
+        [b, 8],
+        [a, 20],
+      ]),
+    );
+    expect(withHeldLocks(new Map([[a, 30]]), held, new Set([a]))).toEqual(new Map([[a, 30]]));
+    expect(withHeldLocks(found, {}, new Set([a, b]))).toEqual(found);
+  });
+
+  it('a description that opens, as new as the held time or newer, unlocks; one older does not', () => {
+    const sealedAt = withHeldLocks(new Map(), { [a]: 20, [b]: 20, [c]: 20 }, new Set([a, b, c]));
+    // `c`: its key entered here opens the very description that locked it.
+    const opened = new Map([meta(a, 'A', 19), meta(b, 'B', 21), meta(c, 'C', 20)]);
+    expect(unopenedLists(opened, sealedAt)).toEqual(new Set([a]));
+  });
+
+  it('deleted here while locked, open now: its record goes, not its deletion out', () => {
+    const held = { [a]: 20, [b]: 20, [c]: 20 };
+    // `a` opens and is gone here with its record: dropped. `b` still locked; `c` still here.
+    expect(openedAfterDeletion(held, new Map([[b, 20]]), new Set([c]), new Set([a, b, c]))).toEqual(
+      [a],
+    );
+    // No record left: nothing to drop.
+    expect(openedAfterDeletion(held, new Map(), new Set(), new Set())).toEqual([]);
+  });
+
+  it('kept: the lists the round locked, with their time, and those it could not decide', () => {
+    const held = { [a]: 20, [b]: 5, [c]: 7 };
+    const sealedAt = new Map([
+      [a, 20],
+      [b, 9],
+    ]);
+    // `b` locked again, with the newer time; `c` not read this round, still here: held.
+    expect(locksAfterRound([a, b], sealedAt, new Set([c]), held, new Set([a, b, c]))).toEqual({
+      [a]: 20,
+      [b]: 9,
+      [c]: 7,
+    });
+    // Read and not locked (made public, its key entered): the lock goes.
+    expect(locksAfterRound([a], sealedAt, new Set(), held, new Set([a, b, c]))).toEqual({
+      [a]: 20,
+    });
+    // Not read, but no longer here: gone too.
+    expect(locksAfterRound([], sealedAt, new Set([c]), held, new Set([a, b]))).toEqual({});
   });
 });
 
@@ -326,19 +385,61 @@ describe('list ids that are not list ids', () => {
   });
 });
 
+describe('a held lock and a public description that opens', () => {
+  const a = listId('a');
+  it('private here, no proof: the lock holds; proven, public here, or not held: it does not', () => {
+    const opened = new Map([meta(a, 'A', 9)]);
+    expect(heldUnproven(opened, { a: 5 }, new Set([a]), new Set())).toEqual(['a']);
+    expect(heldUnproven(opened, { a: 5 }, new Set([a]), new Set([a]))).toEqual([]);
+    expect(heldUnproven(opened, { a: 5 }, new Set(), new Set())).toEqual([]);
+    expect(heldUnproven(opened, {}, new Set([a]), new Set())).toEqual([]);
+    // What opens is private (its key entered): not held by this.
+    const sealed = new Map([[a, { id: a, name: 'A', updatedAt: 9, private: true }]]);
+    expect(heldUnproven(sealed, { a: 5 }, new Set([a]), new Set())).toEqual([]);
+  });
+});
+
 describe('a new key here', () => {
-  it('a list changed here after the description it cannot open is written anew', () => {
+  it('a list given a new key here after the description it cannot open is written anew', () => {
     const merged = mergeLists(
       [{ id: listId('a'), name: 'Secret', updatedAt: 9, private: true }],
       new Map(),
       new Set([listId('a')]),
       100,
-      { invisible: new Map([[listId('a'), 5]]) },
+      { invisible: new Map([[listId('a'), 5]]), rekeyedHere: new Set([listId('a')]) },
     );
     expect(merged.deleteHere).toEqual([]);
+    expect(merged.locked).toEqual([]);
     expect(merged.write).toEqual([
       { id: listId('a'), name: 'Secret', updatedAt: 9, private: true },
     ]);
+  });
+
+  it('a locked private list changed here otherwise (renamed, say): still locked, nothing written', () => {
+    const merged = mergeLists(
+      [{ id: listId('a'), name: 'Renamed', updatedAt: 9, private: true }],
+      new Map(),
+      new Set([listId('a')]),
+      100,
+      { invisible: new Map([[listId('a'), 5]]) },
+    );
+    expect(merged.write).toEqual([]);
+    expect(merged.locked).toEqual(['a']);
+    expect(merged.lists).toEqual([
+      { id: listId('a'), name: 'Renamed', updatedAt: 9, private: true },
+    ]);
+  });
+
+  it('made public here while locked: still locked, nothing written', () => {
+    const merged = mergeLists(
+      [{ id: listId('a'), name: 'Secret', updatedAt: 9 }],
+      new Map(),
+      new Set([listId('a')]),
+      100,
+      { invisible: new Map([[listId('a'), 5]]), rekeyedHere: new Set([listId('a')]) },
+    );
+    expect(merged.write).toEqual([]);
+    expect(merged.locked).toEqual(['a']);
   });
 });
 

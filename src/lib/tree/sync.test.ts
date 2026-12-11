@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  childrenUndone,
   fieldsUndone,
   showsEntry,
   isAddressTitle,
@@ -835,8 +836,11 @@ describe('TreeSync', () => {
 
       expect(sync.blockedByLock(id)).toBe(true);
       expect(sync.blockedByLock(tabId!)).toBe(false);
-      expect(sync.tabsToOpen(id)).toBe(3);
+      // Nothing to open with it: no pinned tab, not tab by tab.
+      expect(sync.tabsToOpen(id)).toBe(0);
       expect(sync.tabsToOpen(tabId!)).toBe(1);
+      sync.tree.update<WindowNode>(id, { nextOnClose: 'order' });
+      expect(sync.tabsToOpen(id)).toBe(1);
 
       sync.setLocked([id], false);
       expect(sync.blockedByLock(id)).toBe(false);
@@ -854,8 +858,7 @@ describe('TreeSync', () => {
       sync.setLocked([id], true);
 
       expect(sync.tabsToOpen(id, { all: true })).toBe(2);
-      expect(sync.blockedByLock(id)).toBe(false);
-      expect(sync.blockedByLock(id, { all: true })).toBe(true);
+      expect(sync.blockedByLock(id)).toBe(true);
     });
 
     it('still removes single tabs closed in a named window', () => {
@@ -1128,6 +1131,67 @@ describe('TreeSync', () => {
       ]);
       expect((windowNodeOf(second, 7) as WindowNode).name).toBe('test');
       expect((windowNodeOf(second, 9) as WindowNode).archivedAt).toBeUndefined();
+    });
+
+    it('matches a restored window that already counted as closed by the tabs open then', () => {
+      const ids = [10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+      const first = newSync();
+      first.reconcile([win(1, ids)]);
+      first.rename(windowNodeOf(first, 1).id, 'Reading');
+      // Seven tabs closed and kept; a slow shutdown makes the window a saved one.
+      for (const id of ids.slice(3)) first.saveTab(first.nodeOfTab(id)!.id);
+      first.windowRemoved(1);
+      first.finishPendingClosings();
+
+      const url = (id: number) => ({ url: `https://example.com/${id}` });
+      const second = newSync(first.tree);
+      second.reconcile(
+        [
+          { id: 7, tabs: [10, 11, 12].map((id, i) => tab(70 + i, 7, url(id))) },
+          // Two of its tabs that were not open: a window of its own.
+          { id: 8, tabs: [14, 18].map((id, i) => tab(80 + i, 8, url(id))) },
+        ],
+        { newSession: true },
+      );
+
+      expect(shape(second)).toEqual([
+        [7, [70, 71, 72, null, null, null, null, null, null, null]],
+        [8, [80, 81]],
+      ]);
+      expect((windowNodeOf(second, 7) as WindowNode).name).toBe('Reading');
+    });
+
+    it('a start page that was the one open tab of a window counted as closed takes nothing', () => {
+      const ids = [10, 11, 12, 13, 14, 15];
+      const first = newSync();
+      // A named window and an unnamed one (it goes to the archive), each with one tab open.
+      first.reconcile([win(1, ids), win(2, [20, 21, 22])]);
+      const reading = windowNodeOf(first, 1);
+      const other = windowNodeOf(first, 2);
+      first.rename(reading.id, 'Reading');
+      for (const id of [...ids.slice(1), 21, 22]) first.saveTab(first.nodeOfTab(id)!.id);
+      first.windowRemoved(1);
+      first.windowRemoved(2);
+      first.finishPendingClosings();
+
+      // A start without the last session: the start pages are those two pages.
+      const url = (id: number) => ({ url: `https://example.com/${id}` });
+      const second = newSync(first.tree);
+      second.reconcile(
+        [
+          { id: 7, tabs: [tab(70, 7, url(10))] },
+          { id: 8, tabs: [tab(80, 8, url(20))] },
+        ],
+        { newSession: true },
+      );
+
+      // Both open windows are windows of their own; the old ones stay as they were.
+      expect((second.tree.get(reading.id) as WindowNode).chromeWindowId).toBeNull();
+      expect(second.tree.childrenOf(reading.id)).toHaveLength(6);
+      expect((second.tree.get(other.id) as WindowNode).chromeWindowId).toBeNull();
+      for (const id of [7, 8]) {
+        expect([reading.id, other.id]).not.toContain(windowNodeOf(second, id).id);
+      }
     });
 
     it('prefers the window that was open over a saved one with the same tabs', () => {
@@ -1711,6 +1775,129 @@ describe('TreeSync', () => {
       expect(fieldsUndone(null, after, now)).toBeNull();
       expect(fieldsUndone(before, null, now)).toBe(before);
       expect(fieldsUndone(before, after, undefined)).toBe(before);
+    });
+
+    describe('of a changed list of children, only the moves of the step', () => {
+      it('a window that came since keeps its place, out of the section', () => {
+        // Sorted by name in the section S; a new window opens before the section; undo.
+        expect(
+          childrenUndone(['a', '#S', 'z', 'm'], ['a', '#S', 'm', 'z'], ['a', 'w', '#S', 'm', 'z']),
+        ).toEqual(['a', 'w', '#S', 'z', 'm']);
+      });
+
+      it('the order of another list, changed since on another device, stays', () => {
+        expect(
+          childrenUndone(['z', 'a', 'b1', 'b2'], ['a', 'z', 'b1', 'b2'], ['a', 'z', 'b2', 'b1']),
+        ).toEqual(['z', 'a', 'b2', 'b1']);
+      });
+
+      it('a whole list turned around comes back, whichever entry the longest run keeps', () => {
+        const before = ['1', '2', '3', '4', '5'];
+        const after = [...before].reverse();
+        expect(childrenUndone(before, after, after)).toEqual(before);
+        // One that came since in the middle stays beside the entry the run kept.
+        expect(childrenUndone(before, after, ['5', '4', 'new', '3', '2', '1'])).toEqual([
+          'new',
+          '1',
+          '2',
+          '3',
+          '4',
+          '5',
+        ]);
+      });
+
+      it('a moved window goes back after the entry it followed', () => {
+        // x moved to the end; since, y went to the start and n came.
+        expect(
+          childrenUndone(['w', 'x', 'y', 'z'], ['w', 'y', 'z', 'x'], ['y', 'w', 'z', 'n', 'x']),
+        ).toEqual(['y', 'w', 'x', 'z', 'n']);
+      });
+
+      it('what the step put in goes, what it took out comes back unless it is here again', () => {
+        // The step: b out, c in. Since: n came, b came back at the end.
+        expect(childrenUndone(['a', 'b', 'd'], ['a', 'c', 'd'], ['a', 'c', 'd', 'n'])).toEqual([
+          'a',
+          'b',
+          'd',
+          'n',
+        ]);
+        expect(childrenUndone(['a', 'b', 'd'], ['a', 'c', 'd'], ['a', 'c', 'd', 'b'])).toEqual([
+          'a',
+          'd',
+          'b',
+        ]);
+      });
+
+      /** A saved window w with the tabs a, b, c, d; the step `step`; what changed since `since`. */
+      function undoneWith(step: (sync: TreeSync) => void, since: (sync: TreeSync) => void) {
+        const sync = newSync();
+        sync.tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+        for (const id of ['a', 'b', 'c', 'd']) {
+          sync.tree.insert(
+            {
+              id,
+              type: 'tab',
+              chromeTabId: null,
+              url: `https://${id}.example/`,
+              title: id,
+              pinned: false,
+              active: false,
+            },
+            'w',
+          );
+        }
+        sync.tree.takeChanges();
+        step(sync);
+        const { previous, lists } = sync.tree.takeChanges();
+        const nodes = new Map([...previous.keys()].map((id) => [id, sync.tree.get(id) ?? null]));
+        since(sync);
+        sync.tree.takeChanges();
+        sync.undo(previous, lists, { nodes });
+        return sync.tree.require('w').children;
+      }
+
+      it('an entry the step moved, deleted since, comes back at its old place', () => {
+        expect(
+          undoneWith(
+            (sync) => sync.tree.move('c', 'w', 0),
+            (sync) => sync.tree.remove('c'),
+          ),
+        ).toEqual(['a', 'b', 'c', 'd']);
+        // Nested below a, and a deleted with it since: both come back in their places.
+        expect(
+          undoneWith(
+            (sync) => sync.tree.move('c', 'a', 0),
+            (sync) => sync.tree.remove('a'),
+          ),
+        ).toEqual(['a', 'b', 'c', 'd']);
+      });
+
+      it('an entry gone since that the undo does not bring back stays gone', () => {
+        expect(
+          undoneWith(
+            (sync) => sync.tree.move('c', 'w', 0),
+            (sync) => sync.tree.remove('b'),
+          ),
+        ).toEqual(['a', 'c', 'd']);
+      });
+
+      it('fieldsUndone uses it for children, and the other fields as before', () => {
+        const before = {
+          id: ROOT_ID,
+          type: 'root',
+          parentId: null,
+          children: ['z', 'a', 'b1', 'b2'],
+        } as const;
+        const after = { ...before, children: ['a', 'z', 'b1', 'b2'] };
+        const now = { ...before, children: ['a', 'z', 'b2', 'b1', 'n'] };
+        expect(fieldsUndone(before as never, after as never, now as never)?.children).toEqual([
+          'z',
+          'a',
+          'b2',
+          'b1',
+          'n',
+        ]);
+      });
     });
 
     /** A step on a saved window of `main`, then its list changed by something else. */
@@ -2946,4 +3133,100 @@ describe('a tab the browser replaces with a new id (Chrome unloading it)', () =>
       oneEntryPerTab(sync);
     });
   }
+});
+
+describe('a read of the window that still lists a tab just closed (Firefox)', () => {
+  /** Window 1: pinned tab 10, tab 11; tab 11 closes, tab 12 opens in its place. */
+  function opened() {
+    const clock = { now: 0 };
+    const sync = new TreeSync(Tree.empty(), {
+      newId: () => `n${++idCounter}`,
+      now: () => clock.now,
+    });
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1, { pinned: true }), tab(11, 1)] });
+    return { sync, clock };
+  }
+  const lateRead: BrowserWindow = {
+    id: 1,
+    tabs: [tab(10, 1, { pinned: true }), tab(11, 1), tab(12, 1)],
+  };
+  const entriesOf11 = (sync: TreeSync) =>
+    [...sync.tree.all()].filter((n) => n.type === 'tab' && n.url === 'https://example.com/11');
+
+  it('does not bring the closed tab back as a new entry', () => {
+    const { sync } = opened();
+    sync.tabRemoved(11);
+    sync.syncWindow(lateRead);
+    expect(sync.nodeOfTab(11)).toBeUndefined();
+    expect(entriesOf11(sync)).toHaveLength(0);
+    expect(shape(sync)).toEqual([[1, [10, 12]]]);
+  });
+
+  it('a kept entry of the closed tab stays saved, once, and does not take it again', () => {
+    const { sync } = opened();
+    const kept = sync.nodeOfTab(11)!.id;
+    sync.rename(kept, 'Keep');
+    sync.tabRemoved(11);
+    sync.syncWindow(lateRead);
+    expect(sync.tree.get(kept)).toMatchObject({ chromeTabId: null });
+    expect(sync.nodeOfTab(11)).toBeUndefined();
+    expect(entriesOf11(sync)).toHaveLength(1);
+    expect(shape(sync)).toEqual([[1, [10, null, 12]]]);
+  });
+
+  it('the late read in a reconcile does not bring it back either', () => {
+    const { sync } = opened();
+    sync.tabRemoved(11);
+    sync.reconcile([lateRead]);
+    expect(entriesOf11(sync)).toHaveLength(0);
+    expect(shape(sync)).toEqual([[1, [10, 12]]]);
+  });
+
+  it('a window read with nothing but the closed tab makes no window entry', () => {
+    const { sync } = opened();
+    sync.tabRemoved(11);
+    sync.syncWindow(win(2, [11]));
+    expect(shape(sync)).toEqual([[1, [10]]]);
+  });
+
+  it('a tab closed with its window is left out of a late read too', () => {
+    const { sync } = opened();
+    sync.tabRemoved(11, { isWindowClosing: true });
+    sync.syncWindow(lateRead);
+    expect(sync.nodeOfTab(11)).toBeDefined();
+    expect(entriesOf11(sync)).toHaveLength(1);
+  });
+
+  it('the tabs of a closing window stay in a read before the window goes, with what it shows', () => {
+    const { sync } = opened();
+    const window = sync.tree.root.children[0]!;
+    const entries = [10, 11].map((id) => sync.nodeOfTab(id)!.id);
+    // The window closes: its tabs' closes come first, the window's after them. A read in
+    // between still holds them, tab 11 with the page it went to last.
+    sync.tabRemoved(10, { isWindowClosing: true });
+    sync.tabRemoved(11, { isWindowClosing: true });
+    const moved = { url: 'https://example.com/moved', title: 'Moved' };
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1, { pinned: true }), tab(11, 1, moved)] });
+    expect([10, 11].map((id) => sync.nodeOfTab(id)?.id)).toEqual(entries);
+    expect(sync.tree.get(entries[1]!)).toMatchObject(moved);
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    expect(sync.tree.childrenOf(window).map((n) => n.id)).toEqual(entries);
+    expect(sync.tree.get(entries[1]!)).toMatchObject({ ...moved, chromeTabId: null });
+  });
+
+  it('in a new session the same id is a new tab and is taken in', () => {
+    const { sync } = opened();
+    sync.tabRemoved(11);
+    sync.reconcile([lateRead], { newSession: true });
+    expect(sync.nodeOfTab(11)).toBeDefined();
+  });
+
+  it('long after the close, the id is no longer held back', () => {
+    const { sync, clock } = opened();
+    sync.tabRemoved(11);
+    clock.now += 16_000;
+    sync.syncWindow(lateRead);
+    expect(sync.nodeOfTab(11)).toBeDefined();
+  });
 });

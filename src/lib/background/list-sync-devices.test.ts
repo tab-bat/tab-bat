@@ -56,6 +56,7 @@ function device(
       return Promise.resolve();
     },
     rekeyed: () => Promise.resolve([]),
+    keyChanges: () => 0,
     rekeyDone: () => Promise.resolve(),
     renameList: () => Promise.resolve(),
     log: () => undefined,
@@ -115,8 +116,14 @@ describe('several devices in one test, each with its own databases', () => {
     expect(await b.records.load(LIST)).toBeUndefined();
     await b.round();
     expect(b.lists().map((l) => l.id)).toContain(LIST);
-    expect(await b.records.load(LIST)).toBeDefined();
-    // New here: read only, until loaded (as in the settings).
+    // New here: not loaded, nothing of it read, until loaded (as in the settings).
+    expect(b.status.get(LIST)).toBe('unloaded');
+    // A record, so that deleting it here counts, but nothing read into it.
+    expect((await b.records.load(LIST))?.state.size).toBe(0);
+    expect(b.sync.passive()).toEqual([]);
+    b.status.set(LIST, 'passive');
+    await b.round();
+    expect((await b.records.load(LIST))?.state.size).toBeGreaterThan(0);
     expect(JSON.stringify(b.sync.passive())).toContain('Hotel');
     b.status.set(LIST, 'active');
     await b.round();
@@ -232,8 +239,51 @@ describe('a request to take a private list out of older backups', () => {
     const fresh = device('D', place, [], `d${run}`, late.deps);
     await fresh.keys.saveListKey(LIST, key);
     await fresh.round();
+    fresh.status.set(LIST, 'passive');
+    await fresh.round();
     expect(late.seen.at(-1)).toBe(asking.sent[0]!.hlc);
     expect(a.tree.get('w')).toBeDefined();
+  });
+
+  it('one that could not be noted is looked for again in the next round, with nothing new', async () => {
+    // Was a bug: looked for only in a round that read something new, so a request whose job
+    // could not be stored waited for the list's next change, for a quiet list maybe never.
+    const store = new MemoryStore();
+    const place: ListPlace = { id: placeId('folder'), store, log: new FileLog(store) };
+    run++;
+    const asking = jobs(42);
+    const noted: string[] = [];
+    let failing = true;
+    const a = device(
+      'A',
+      place,
+      [{ id: LIST, name: 'Holiday', private: true }],
+      `a${run}`,
+      asking.deps,
+    );
+    const b = device('B', place, [], `b${run}`, {
+      ...jobs().deps,
+      seen: (_id: unknown, newest: string) => {
+        if (failing) return Promise.reject(new Error('storage closed'));
+        noted.push(newest);
+        return Promise.resolve();
+      },
+    });
+    const key = (await generateKey()).key;
+    await a.keys.saveListKey(LIST, key);
+    await b.keys.saveListKey(LIST, key);
+    await a.round();
+    await b.round();
+    // New here: not loaded; read only once chosen.
+    b.status.set(LIST, 'passive');
+    await b.round();
+    expect(noted).toEqual([]);
+    const seq = (await b.records.load(LIST))!.cursors;
+    failing = false;
+    await b.round();
+    // Nothing new was read, and the request is noted all the same.
+    expect((await b.records.load(LIST))!.cursors).toEqual(seq);
+    expect(noted).toEqual([asking.sent[0]!.hlc]);
   });
 });
 
@@ -250,7 +300,7 @@ interface SavedDevice {
  * The background's list sync on each device in the "nothing lost" harness: its own tree,
  * lists, databases and settings; a folder copied by a sync program and a shared place that
  * fails now and then. The shared list and a list of its own are active; the others' own lists
- * arrive read only. What the sync says to close, the browser closes.
+ * arrive not loaded. What the sync says to close, the browser closes.
  */
 const syncing: Layer = {
   name: 'list sync',
@@ -308,6 +358,7 @@ const syncing: Layer = {
           return Promise.resolve();
         },
         rekeyed: () => Promise.resolve([]),
+        keyChanges: () => 0,
         rekeyDone: () => Promise.resolve(),
         renameList: () => Promise.resolve(),
         log: () => undefined,

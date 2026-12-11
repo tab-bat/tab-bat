@@ -65,6 +65,26 @@ export interface StepRow {
   kind: 'undo' | 'redo';
   step: HistoryStep;
   count: number;
+  /**
+   * The step's own key, the same while steps come and go before it: the row (and the focus
+   * or pointer on it) stays with its step, its `count` follows. Its time and label, with how
+   * many steps of the same time and label are older (one stack, unique within it).
+   */
+  key: string;
+}
+
+/** The keys of a stack's steps (the one taken next first), counted from the oldest. */
+function stepKeys(steps: readonly HistoryStep[]): string[] {
+  const seen = new Map<string, number>();
+  return [...steps]
+    .reverse()
+    .map((step) => {
+      const base = `${step.at}\u0000${step.label}`;
+      const older = seen.get(base) ?? 0;
+      seen.set(base, older + 1);
+      return `${base}\u0000${older}`;
+    })
+    .reverse();
 }
 
 /**
@@ -75,9 +95,9 @@ export interface StepRow {
  * including it.
  */
 export function historyRows(history: UndoHistory): HistoryRow[] {
-  return [
-    ...history.undo.map((step, i) => ({ kind: 'undo' as const, step, count: i + 1 })).reverse(),
-    { kind: 'now' as const },
-    ...history.redo.map((step, i) => ({ kind: 'redo' as const, step, count: i + 1 })),
-  ];
+  const side = (kind: StepRow['kind'], steps: readonly HistoryStep[]): StepRow[] => {
+    const keys = stepKeys(steps);
+    return steps.map((step, i) => ({ kind, step, count: i + 1, key: keys[i]! }));
+  };
+  return [...side('undo', history.undo).reverse(), { kind: 'now' }, ...side('redo', history.redo)];
 }

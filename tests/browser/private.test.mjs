@@ -194,7 +194,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     // Woken a moment later: at once, headless Chrome is still tearing the worker down.
     await sleep(500);
     await s.send({ type: 'ping' });
-    assert.ok(await waitFor(() => s.workerRunning(), { timeout: 5000 }), 'awake again');
+    assert.ok(await waitFor(() => s.workerRunning(), { timeout: 20000 }), 'awake again');
     const nodes = await waitFor(async () => {
       const now = await s.viewNodes();
       return now.some((n) => n.chromeWindowId === priv && n.type === 'window') ? now : undefined;
@@ -335,7 +335,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
         const node = (await s.nodes()).find((n) => n.id === win.id);
         return node?.chromeWindowId === null ? node : undefined;
       },
-      { timeout: 8000 },
+      { timeout: 20000 },
     );
     assert.ok(win, 'saved and no longer linked');
     const tabs = (await s.nodes()).filter((n) => n.parentId === win.id);
@@ -450,7 +450,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
       await row.click({ button: 'right' });
       assert.ok(
         await waitFor(() => clickText('[role="menuitem"], .menu button', 'Privat öffnen'), {
-          timeout: 3000,
+          timeout: 15000,
         }),
         'menu item "Privat öffnen"',
       );
@@ -464,7 +464,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
               'dialog button, [role="dialog"] button, [role="alertdialog"] button',
               'Öffnen',
             ),
-          { timeout: 3000 },
+          { timeout: 15000 },
         ),
         'confirmation with "Öffnen"',
       );

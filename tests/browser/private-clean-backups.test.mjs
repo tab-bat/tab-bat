@@ -52,6 +52,28 @@ function dailyBackups() {
     });
 }
 
+/**
+ * The daily backups once there is one and every one holds `address` in the clear: each test
+ * sets up its own start, whatever ran before it. Fails when there is none (a loop over none
+ * asserts nothing).
+ */
+async function dailyHolding(address) {
+  assert.ok(await rounds([s], 'webdav', 30000), 'a round with WebDAV');
+  return waitFor(async () => {
+    const found = dailyBackups();
+    return found.length > 0 && found.every(({ text }) => mentions(text, address))
+      ? found
+      : undefined;
+  });
+}
+
+/** Asserts `check` for each daily backup, after making sure there is at least one. */
+function eachDaily(check) {
+  const found = dailyBackups();
+  assert.ok(found.length > 0, 'a daily backup is there to look at');
+  for (const backup of found) check(backup);
+}
+
 before(async () => {
   dav = await davFolder();
   s = await launch({
@@ -117,16 +139,8 @@ test(
   'a list made private leaves this device older backups, the rest stays',
   { timeout: 180000 },
   async () => {
-    assert.ok(await rounds([s], 'webdav', 30000), 'a round with WebDAV');
-    const before = await waitFor(async () => {
-      const found = dailyBackups();
-      return found.length > 0 ? found : undefined;
-    });
-    assert.ok(before, 'WebDAV holds the daily backup');
-    assert.ok(
-      before.every(({ text }) => mentions(text, TRIP)),
-      'with the list in the clear',
-    );
+    const before = await dailyHolding(TRIP);
+    assert.ok(before.length > 0, 'WebDAV holds the daily backup, with the list in the clear');
     assert.ok(
       await waitFor(async () => mentions((await s.allIndexedDb())['tab-bat/backups'], TRIP)),
       'the automatic backups hold it in the clear',
@@ -149,6 +163,7 @@ test(
       before.map(({ file }) => file).sort(),
       'the same files, under their names',
     );
+    assert.ok(after.length > 0, 'the daily backup is still there');
     for (const { text } of after) {
       assert.ok(!mentions(text, TRIP), 'the daily backup no longer holds its address');
       assert.ok(!text.includes('Holiday plans'), 'nor its name');
@@ -166,30 +181,29 @@ test(
   'a storage location away: it waits, and is cleaned with a round once it is back',
   { timeout: 180000 },
   async () => {
-    assert.ok(
-      dailyBackups().every(({ text }) => mentions(text, DIARY)),
-      'the daily backup holds the second list in the clear',
-    );
+    // The second list in the clear in a daily backup, before the server goes away.
+    await dailyHolding(DIARY);
     dav.state.down = true;
-    await s.ask({ type: 'lists-private', listId: 'diary', private: true });
-    const done = await s.ask({ type: 'lists-clean-backups', listId: 'diary' });
-    assert.deepEqual(
-      done.notReached.map((where) => where.place),
-      ['webdav'],
-      'WebDAV waits',
-    );
-    const internal = (await s.allIndexedDb())['tab-bat/backups'];
-    assert.ok(!mentions(internal, DIARY), 'the automatic backups lost it at once');
-    assert.ok(
-      dailyBackups().every(({ text }) => mentions(text, DIARY)),
-      'the daily backup still holds it',
-    );
-    const { backupCleanups } = await s.storage('backupCleanups');
-    assert.deepEqual(backupCleanups.diary.waiting, ['webdav'], 'the job waits for WebDAV');
-    assert.ok(!JSON.stringify(backupCleanups).includes('Dear diary'), 'ids only');
+    try {
+      await s.ask({ type: 'lists-private', listId: 'diary', private: true });
+      const done = await s.ask({ type: 'lists-clean-backups', listId: 'diary' });
+      assert.deepEqual(
+        done.notReached.map((where) => where.place),
+        ['webdav'],
+        'WebDAV waits',
+      );
+      const internal = (await s.allIndexedDb())['tab-bat/backups'];
+      assert.ok(!mentions(internal, DIARY), 'the automatic backups lost it at once');
+      eachDaily(({ text }) => assert.ok(mentions(text, DIARY), 'the daily backup still holds it'));
+      const { backupCleanups } = await s.storage('backupCleanups');
+      assert.deepEqual(backupCleanups.diary.waiting, ['webdav'], 'the job waits for WebDAV');
+      assert.ok(!JSON.stringify(backupCleanups).includes('Dear diary'), 'ids only');
+    } finally {
+      // Back (also when an assertion above failed: the folder is shared with the next test).
+      dav.state.down = false;
+    }
 
-    // Back: a round, and the job after it.
-    dav.state.down = false;
+    // A round, and the job after it.
     assert.ok(await rounds([s], 'webdav', 30000), 'a round with WebDAV');
     assert.ok(
       await waitFor(
@@ -198,11 +212,11 @@ test(
       ),
       'the job is done',
     );
-    for (const { text } of dailyBackups()) {
+    eachDaily(({ text }) => {
       assert.ok(!mentions(text, DIARY), 'the daily backup no longer holds its address');
       assert.ok(!text.includes('Dear diary'), 'nor its name');
       assert.ok(mentions(text, KEPT), 'the other list is still in it');
-    }
+    });
     const log = JSON.stringify(await s.diagnostics());
     assert.ok(!mentions(log, DIARY) && !log.includes('Dear diary'), 'nothing of it in the log');
   },
@@ -221,10 +235,7 @@ test(
       return new Promise((r) => silent.close(r));
     };
     try {
-      assert.ok(
-        dailyBackups().every(({ text }) => mentions(text, NOTES)),
-        'the daily backup holds the third list in the clear',
-      );
+      await dailyHolding(NOTES);
       await s.setStorage({
         rooms: {
           server: {
@@ -237,6 +248,8 @@ test(
       await s.ask({ type: 'lists-private', listId: 'notes', private: true });
       // Not waited for: the server's part hangs until the request gives up.
       const asked = s.ask({ type: 'lists-clean-backups', listId: 'notes' });
+      // Awaited at the end: a failure before that must not leave an unhandled rejection.
+      asked.catch(() => undefined);
       assert.ok(
         await waitFor(
           async () => {
@@ -247,10 +260,10 @@ test(
         ),
         'WebDAV left the job while the server still did not answer',
       );
-      for (const { text } of dailyBackups()) {
+      eachDaily(({ text }) => {
         assert.ok(!mentions(text, NOTES), 'the daily backup in WebDAV lost the list');
         assert.ok(mentions(text, KEPT), 'the other list is still in it');
-      }
+      });
       // Away for good: the server's part fails and waits, WebDAV stays done.
       await away();
       const done = await asked;

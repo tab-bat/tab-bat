@@ -125,7 +125,7 @@ describe('"Forget this storage location …" in its section', () => {
     expect(asked.danger).toBe(true);
     expect(asked.title).toBe('Forget WebDAV (dav.example) on this device?');
     expect(asked.text).toContain('Nothing is deleted in the storage location itself');
-    expect(asked.text).toContain('first the address (or the folder), then the key');
+    expect(asked.text).toContain('enter the address (or choose the folder) first, then the key');
     expect(asked.action).toBe('Forget');
     expect(forgetSent()).toEqual([]);
 
@@ -306,7 +306,9 @@ describe('"Forget all storage locations …"', () => {
     expect(asked.text).toContain('Nothing is deleted in the storage locations themselves');
     expect(asked.text).toContain('The key stays on this device.');
     expect(
-      await screen.findByText(/All storage locations are forgotten on this device; the key stays/),
+      await screen.findByText(
+        /All storage locations are forgotten on this device, and the key stays/,
+      ),
     ).toBeTruthy();
     expect(forgetSent()).toEqual([
       { type: 'forget-places', places: ['webdav', 'local', 'server'], key: false },
@@ -322,7 +324,7 @@ describe('"Forget all storage locations …"', () => {
     expect(screen.queryByText(made)).toBeNull();
     await fireEvent.click(box);
     expect(await screen.findByText(made)).toBeTruthy();
-    expect(screen.getByText('The key, to keep before it goes from this device:')).toBeTruthy();
+    expect(screen.getByText('Keep the key before it is removed from this device:')).toBeTruthy();
     expect(screen.getByText(/Without the key, the lists and backups/)).toBeTruthy();
     await fireEvent.click(screen.getByRole('button', { name: 'Forget all storage locations …' }));
     const asked = await answer(true);
@@ -528,7 +530,7 @@ describe('what forgetting says, and where the focus goes', () => {
     await answer(true);
     expect(
       await screen.findByText(
-        'Not forgotten: Another storage location is still set up and needs the key. Forget it too, or keep the key.',
+        'Not forgotten: Another storage location is still set up and needs the key. Forget that one too, or keep the key.',
       ),
     ).toBeTruthy();
     expect(await loadSyncKey()).toBeDefined();

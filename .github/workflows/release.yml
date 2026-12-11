@@ -106,13 +106,16 @@ jobs:
       - run: npm run knip
       - run: npm run check:pitfalls
       - run: npm run build
-      - run: npm audit --omit=dev --audit-level=moderate
+      # The audits fail here for high and critical advisories only (CI: moderate and up): one
+      # published since the last green CI run must not hold up a tag that has nothing to do
+      # with it (docs/RELEASING.md, step 1).
+      - run: npm audit --omit=dev --audit-level=high
       - name: Server
         working-directory: server
         run: |
           npm run check
           npm test
-          npm audit --omit=dev --audit-level=moderate
+          npm audit --omit=dev --audit-level=high
 
   build:
     name: Packages

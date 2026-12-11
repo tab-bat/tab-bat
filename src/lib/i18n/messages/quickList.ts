@@ -1,4 +1,5 @@
 import { defineMessages } from '../define';
+import type { OneByOneOpens } from '@/lib/tree/open-window';
 
 /** The quick list of open and favorite windows. */
 export default defineMessages({
@@ -33,6 +34,20 @@ export default defineMessages({
     goToDouble: 'Double-click or Enter: go to the window',
     restoreDouble: 'Double-click or Enter: open the window again',
     showInTreeDouble: 'Click, right-click or Shift+Enter: show it in the tree',
+    /** What a click (or double-click) on a closed one-by-one window opens. */
+    opensOneByOne: ({ opens, pinned }: OneByOneOpens, double: boolean): string => {
+      const how = double ? 'Double-click or Enter' : 'Click or Enter';
+      const withPinned = pinned ? ' and its pinned tabs' : '';
+      return opens === 'next'
+        ? `${how}: open it with its next tab${withPinned}`
+        : opens === 'random'
+          ? `${how}: open it with a random tab${withPinned}`
+          : opens === 'pinned'
+            ? `${how}: open its pinned tabs`
+            : opens === 'through'
+              ? `${how}: nothing opens, you have been through all its tabs`
+              : `${how}: nothing opens. Pin tabs to open them with the window.`;
+    },
     markFavorite: 'Mark as favorite',
     unmarkFavorite: 'Remove from favorites',
     openTree: 'Open Tab-Bat',
@@ -81,6 +96,19 @@ export default defineMessages({
     goToDouble: 'Doppelklick oder Enter: zum Fenster wechseln',
     restoreDouble: 'Doppelklick oder Enter: Fenster wieder öffnen',
     showInTreeDouble: 'Klick, Rechtsklick oder Umschalt+Enter: im Baum zeigen',
+    opensOneByOne: ({ opens, pinned }: OneByOneOpens, double: boolean): string => {
+      const how = double ? 'Doppelklick oder Enter' : 'Klick oder Enter';
+      const withPinned = pinned ? ' und den angehefteten Tabs' : '';
+      return opens === 'next'
+        ? `${how}: mit dem nächsten Tab${withPinned} öffnen`
+        : opens === 'random'
+          ? `${how}: mit einem zufälligen Tab${withPinned} öffnen`
+          : opens === 'pinned'
+            ? `${how}: angeheftete Tabs öffnen`
+            : opens === 'through'
+              ? `${how}: Nichts geht auf, alle Tabs sind durch`
+              : `${how}: Nichts geht auf. Hefte Tabs an, damit sie mit dem Fenster aufgehen.`;
+    },
     markFavorite: 'Als Favorit markieren',
     unmarkFavorite: 'Aus den Favoriten nehmen',
     openTree: 'Tab-Bat öffnen',

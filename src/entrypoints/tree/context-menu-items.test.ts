@@ -13,6 +13,7 @@ import {
   type ListId,
   type NodeId,
   type TreeNode,
+  type WindowNode,
 } from '@/lib/tree/types';
 import { menuFor, type Choosing, type MenuClient, type MenuOptions } from './context-menu-items';
 import { listId } from '../../lib/tree/test-tree';
@@ -75,7 +76,8 @@ describe('the mark "Open at start" in the menu', () => {
     expect(items(client, 'w').map((i) => i.label)).toContain(text.openAtStart);
     expect(items(client, 's').map((i) => i.label)).toContain(text.openAtStart);
     expect(items(client, 'a').map((i) => i.label)).not.toContain(text.openAtStart);
-    expect(items(client, 'l').map((i) => i.label)).not.toContain(text.openAtStart);
+    // A one-by-one window opens at start as opening it does.
+    expect(items(client, 'l').map((i) => i.label)).toContain(text.openAtStart);
   });
 
   it('follows the mark: takes it off when all carry it, and acts on the selection', () => {
@@ -113,6 +115,33 @@ describe('menuFor', () => {
     expect(items).not.toContain(text.openAllTabs);
     expect(items).toContain(text.bringToFront);
     expect(items).toContain(text.unlock);
+  });
+
+  it('a closed one-by-one window offers to open it as it opens, named; with Enter', () => {
+    const entry = (window: Partial<WindowNode>, pinned: boolean) => {
+      const tree = new TestTree();
+      tree.window('w', { locked: true, ...window });
+      tree.tab('p', 'w', { pinned });
+      tree.tab('a', 'w');
+      const sent: unknown[] = [];
+      const client = stubClient(tree.nodes);
+      (client as { send: (m: unknown) => void }).send = (m) => sent.push(m);
+      const items = menuFor(client, { nodeId: 'w' }, options()).flat();
+      const open = items.find((i) =>
+        [text.openWithNext, text.openWithRandom, text.openPinned, text.open].includes(i.label),
+      );
+      open?.run();
+      return { label: open?.label, key: open?.key, sent };
+    };
+    expect(entry({ nextOnClose: 'order' }, true)).toMatchObject({
+      label: text.openWithNext,
+      key: 'Enter',
+      sent: [{ type: 'restore', nodeId: 'w' }],
+    });
+    expect(entry({ nextOnClose: 'random' }, false).label).toBe(text.openWithRandom);
+    expect(entry({}, true).label).toBe(text.openPinned);
+    // Nothing to open with it: no entry, as before.
+    expect(entry({}, false).label).toBeUndefined();
   });
 
   it('a window opened from the archive offers “Keep in the list”; a normal one does not', () => {
@@ -586,6 +615,7 @@ describe('menuFor', () => {
         text.newWindowInList,
         text.collapse,
         text.moveAllWindows,
+        text.sortWindows,
         text.listSettings,
         text.copyAllWindows,
       ]);
@@ -625,8 +655,12 @@ describe('menuFor', () => {
       const archiveOnly = new TestTree();
       archiveOnly.window('old', { archivedAt: 1 });
       expect(head(stubClient(archiveOnly.nodes, [], LISTS), MAIN_LIST).flat()).toHaveLength(3);
-      // A single list: nowhere to go.
-      expect(head(stubClient(nodes, [], [LISTS[0]!]), MAIN_LIST).flat()).toHaveLength(3);
+      // A single list: nowhere to go (its windows can still be sorted).
+      expect(
+        head(stubClient(nodes, [], [LISTS[0]!]), MAIN_LIST)
+          .flat()
+          .map((item) => item.label),
+      ).toEqual([text.newWindowInList, text.collapse, text.sortWindows, text.listSettings]);
     });
 
     it('"Move ›" of a window offers the other lists, "Copy into list ›" copies there', () => {
@@ -662,6 +696,88 @@ describe('menuFor', () => {
       // A tab among the selected: none either.
       const mixed = stubClient(tree().nodes, ['saved', 't'], LISTS);
       expect(menuFor(mixed, { nodeId: 'saved' }, options('move'))[1]).toEqual([]);
+    });
+  });
+  describe('sorting the windows once', () => {
+    const WORK = listId('work');
+    const READ = listId('read');
+    const LISTS: ListInfo[] = [
+      { id: MAIN_LIST, name: 'Main' },
+      { id: WORK, name: 'Work' },
+    ];
+    /**
+     * Main: two windows, a section with two windows and one with one; Work: one window; a
+     * read-only list with two; the private windows with a section and two windows.
+     */
+    function tree() {
+      const tree = new TestTree();
+      tree.window('a');
+      tree.window('b');
+      tree.separator('s');
+      tree.window('c');
+      tree.window('d');
+      tree.separator('one');
+      tree.window('e');
+      tree.window('old1', { archivedAt: 1 });
+      tree.window('old2', { archivedAt: 1 });
+      tree.window('w', { listId: WORK });
+      tree.window('r1', { listId: READ });
+      tree.window('r2', { listId: READ });
+      tree.separator('ps', ROOT_ID, { listId: PRIVATE_LIST });
+      tree.window('p1', { listId: PRIVATE_LIST, chromeWindowId: 1 });
+      tree.window('p2', { listId: PRIVATE_LIST, chromeWindowId: 2 });
+      return tree;
+    }
+    function sorting() {
+      const sent: unknown[] = [];
+      const client = stubClient(tree().nodes, [], LISTS);
+      Object.assign(client, { send: (message: unknown) => sent.push(message) });
+      return { client, sent };
+    }
+    const head = (client: MenuClient, list: ListId, choosing?: Choosing) =>
+      menuFor(client, { nodeId: '', listId: list }, options(choosing))
+        .flat()
+        .map((item) => item.label);
+
+    it("a list's head sorts the list, by name, tab count or last used", () => {
+      const { client, sent } = sorting();
+      expect(head(client, MAIN_LIST)).toContain(text.sortWindows);
+      const choices = menuFor(client, { nodeId: '', listId: MAIN_LIST }, options('sort'));
+      expect(choices.flat().map((item) => item.label)).toEqual([
+        text.sortByName,
+        text.sortByTabs,
+        text.sortByUsed,
+        text.back,
+      ]);
+      for (const item of choices[0]!) item.run();
+      expect(sent).toEqual([
+        { type: 'sort-windows', listId: MAIN_LIST, by: 'name' },
+        { type: 'sort-windows', listId: MAIN_LIST, by: 'tabs' },
+        { type: 'sort-windows', listId: MAIN_LIST, by: 'used' },
+      ]);
+    });
+
+    it('a section heading sorts only its section', () => {
+      const { client, sent } = sorting();
+      expect(labels(client, 's')).toContain(text.sortWindows);
+      menuFor(client, { nodeId: 's' }, options('sort'))[0]![0]!.run();
+      expect(sent).toEqual([
+        { type: 'sort-windows', listId: MAIN_LIST, by: 'name', sectionId: 's' },
+      ]);
+    });
+
+    it('not where moving all windows is not offered, nor with fewer than two windows', () => {
+      const { client } = sorting();
+      // Read only here, the private windows (also their sections), one window only.
+      expect(head(client, READ)).not.toContain(text.sortWindows);
+      expect(head(client, PRIVATE_LIST)).not.toContain(text.sortWindows);
+      expect(labels(client, 'ps')).not.toContain(text.sortWindows);
+      expect(head(client, WORK)).not.toContain(text.sortWindows);
+      // A section with one window: the archived ones do not count.
+      expect(labels(client, 'one')).not.toContain(text.sortWindows);
+      // Its choices are not shown either when asked for.
+      expect(head(client, READ, 'sort')).not.toContain(text.sortByName);
+      expect(labels(client, 'ps', 'sort')).not.toContain(text.sortByName);
     });
   });
 });

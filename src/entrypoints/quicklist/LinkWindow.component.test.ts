@@ -15,7 +15,7 @@ import LinkWindow from './LinkWindow.svelte';
 const TOKEN = 'link-test-token';
 
 /** The small window behind a fake background that sent a tree with one window. */
-async function linkWindow() {
+async function linkWindow(menu: 'link' | 'page' = 'link') {
   const listeners: ((message: ToViewMessage) => void)[] = [];
   const sent: FromViewMessage[] = [];
   const port = {
@@ -26,7 +26,7 @@ async function linkWindow() {
     disconnect: () => undefined,
   };
   vi.spyOn(browser.runtime, 'connect').mockReturnValue(port as unknown as Browser.runtime.Port);
-  render(LinkWindow, { token: TOKEN });
+  render(LinkWindow, { token: TOKEN, menu });
   await tick();
   const tell = (message: ToViewMessage) => {
     for (const listener of listeners) listener(message);
@@ -70,5 +70,30 @@ describe('the question before a private page’s link goes into a normal list', 
     await tick();
     expect(sent.filter((m) => m.type === 'link-add')).toEqual([]);
     expect(sent).toContainEqual({ type: 'link-cancel', token: TOKEN });
+  });
+});
+
+describe('the small window for "Add this page to"', () => {
+  it('names the page in its heading and its question', async () => {
+    const { sent, tell } = await linkWindow('page');
+    tell({
+      type: 'link',
+      token: TOKEN,
+      link: {
+        url: 'https://shop.example/item',
+        title: 'An item',
+        fromPrivate: {},
+        ask: { targetId: 'w', label: 'Office' },
+      },
+    });
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBe(null));
+    expect(document.querySelector('h1')?.textContent).toBe('Where should the page go?');
+    const dialog = document.querySelector('dialog[open]')!;
+    expect(dialog.textContent).toContain('Add a page from a private window?');
+    const add = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    expect(add.textContent?.trim()).toBe('Add page');
+    await fireEvent.click(add);
+    await tick();
+    expect(sent).toContainEqual({ type: 'link-add', token: TOKEN, targetId: 'w', leave: true });
   });
 });

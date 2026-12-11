@@ -189,7 +189,16 @@ export const linkMenuSetting = storage.defineItem<boolean>('local:linkMenu', {
   fallback: true,
 });
 
-/** How many targets used last that menu shows at its top (0 to 10). */
+/**
+ * Whether the browser's menu on a page offers "Tab-Bat: Add this page
+ * to ›", with the targets of "Add link to". A setting of its own: this menu shows on every
+ * right-click in a page, far more often than the one on links.
+ */
+export const pageMenuSetting = storage.defineItem<boolean>('local:pageMenu', {
+  fallback: true,
+});
+
+/** How many targets used last the menus on links and pages show at their top (0 to 10). */
 export const linkMenuRecentSetting = storage.defineItem<number>('local:linkMenuRecent', {
   fallback: DEFAULT_LINK_RECENT,
 });
@@ -458,7 +467,12 @@ export interface SyncStatus {
   lastBackup?: number;
   /** The first problem, for the heading; `errors` has them per target. */
   error?: string;
-  errors?: Partial<Record<SyncTarget | 'server' | 'lists', string>>;
+  /**
+   * Per target, and two of the lists in all of them: `locked`, a list locked here (only the
+   * user gets past it), and `lists`, any other (packs that wait, a list that failed). Each
+   * its own, so that one does not hide the other.
+   */
+  errors?: Partial<Record<SyncTarget | 'server' | 'lists' | 'locked', string>>;
   /** When the last round that ended with a problem ended: the time `error` is from. */
   failedAt?: number;
   /**
@@ -517,6 +531,7 @@ const PORTABLE_ITEMS = {
   arrangeTabStrip: arrangeTabStripSetting,
   linkMenu: linkMenuSetting,
   linkMenuRecent: linkMenuRecentSetting,
+  pageMenu: pageMenuSetting,
   openWarningTabs: openWarningSetting,
   partialWindow: partialWindowSetting,
   openLoad: openLoadSetting,
@@ -648,6 +663,25 @@ export const lockedListsSetting = storage.defineItem<string[]>('local:lockedList
   fallback: [],
 });
 
+/**
+ * Lists that arrived on this device not loaded after its setup, and that the quiet note on
+ * them was not closed for and no status was chosen for yet: ids only, never a name (decision
+ * 0008). Written by the background alone; read through `arrivedHere` (`lists/arrived.ts`).
+ */
+export const arrivedListsSetting = storage.defineItem<ListId[]>('local:arrivedLists', {
+  fallback: [],
+});
+
+/**
+ * Per list locked here, the time of the sealed description that locked it: the lock holds
+ * until a description that opens here is newer, also through rounds that do not reach the
+ * place holding it (`withHeldLocks` in `src/lib/lists/registry.ts`).
+ */
+export const lockedListsAtSetting = storage.defineItem<Record<string, number>>(
+  'local:lockedListsAt',
+  { fallback: {} },
+);
+
 export const listStatusSetting = storage.defineItem<Record<ListId, ListStatus>>(
   'local:listStatus',
   { fallback: {} },
@@ -662,6 +696,16 @@ export const defaultListSetting = storage.defineItem<ListId>('local:defaultList'
 export const listsRekeyedSetting = storage.defineItem<ListId[]>('local:listsRekeyed', {
   fallback: [],
 });
+
+/**
+ * Lists whose key change waits, as the last sync round found them: its record does not hold
+ * what the storage locations hold, so nothing of the list goes out. Per list, whether the
+ * storage locations hold it private (what the list becomes here if the change is cancelled).
+ */
+export const listsRekeyWaitingSetting = storage.defineItem<Record<string, boolean>>(
+  'local:listsRekeyWaiting',
+  { fallback: {} },
+);
 
 /**
  * Lists made private still to be taken out of this device's older backups, per list: which

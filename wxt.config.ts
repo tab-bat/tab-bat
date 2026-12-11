@@ -217,8 +217,9 @@ export default defineConfig({
       'unlimitedStorage',
       // A sync round every few minutes, also while the background sleeps.
       'alarms',
-      // contextMenus (Chrome): "Tab-Bat: Add link to" in the menu on links; no warning on
-      // install (checked with management.getPermissionWarningsByManifest, decision 0015).
+      // contextMenus (Chrome): "Tab-Bat: Add link to" in the menu on links and "Tab-Bat: Add
+      // this page to" in the menu on pages; no warning on install (checked with
+      // management.getPermissionWarningsByManifest, decision 0015).
       ...(browser === 'chrome' ? ['system.display', 'favicon', 'sidePanel', 'contextMenus'] : []),
       // activeTab and scripting (Chrome): "Add link to" reads the link's label in the tab the
       // menu was used in, as Chrome gives no link text with the click (Firefox does). Only
@@ -254,10 +255,10 @@ export default defineConfig({
               id: GECKO_ID,
               // Tab groups for extensions came with Firefox 139, the data consent setting with 140.
               strict_min_version: '140.0',
-              // "Without a storage location everything stays in the browser; with one, your
-              // lists go, end-to-end encrypted by default, only to the place you set up.
-              // Nothing goes to the developer, no analytics." Nothing is needed to use
-              // Tab-Bat; tabs' addresses and titles reach a WebDAV or Tab-Bat server only
+              // "Without a storage location, everything stays in the browser. With one, your
+              // lists go only to the place you set up, end-to-end encrypted by default.
+              // Nothing goes to the developer, and there are no analytics." Nothing is needed
+              // to use Tab-Bat; tabs' addresses and titles reach a WebDAV or Tab-Bat server only
               // when the user connects one (docs/PRIVACY.md, decision 0015).
               data_collection_permissions: { required: ['none'], optional: ['browsingActivity'] },
             },

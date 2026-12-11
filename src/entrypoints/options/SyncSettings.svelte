@@ -72,6 +72,7 @@
   import Section from './Section.svelte';
   import { ago, when } from './time';
   import ServerSettings from './ServerSettings.svelte';
+  import ListsArriveHint from './parts/ListsArriveHint.svelte';
   import { forgetName, onForgotten, sendForget } from './forget-place';
   import { knownPlaces } from '@/lib/sync/forget';
 
@@ -172,7 +173,8 @@
   /** What the key is shown with. */
   let newCodeText = $state('');
   let busy = $state(false);
-  let message = $state<{ text: string; error?: boolean } | undefined>();
+  /** `setUp`: a storage location was set up; the hint on lists from other devices follows. */
+  let message = $state<{ text: string; error?: boolean; setUp?: boolean } | undefined>();
   /** Which box the message shows in: the place it is about, or the key (0.37.3). */
   let messagePlace = $state<SyncTarget | 'key'>('key');
 
@@ -291,8 +293,8 @@
     syncNow();
     messagePlace = target;
     // Kept: an error, or what was said about the key (made here for an empty place).
-    if (!message && keyKept) message = { text: t.options.placeEncryptedKeyKept };
-    if (!message) message = { text: t.options.syncConnected };
+    if (!message && keyKept) message = { text: t.options.placeEncryptedKeyKept, setUp: true };
+    if (!message) message = { text: t.options.syncConnected, setUp: true };
     return true;
   }
 
@@ -467,7 +469,7 @@
         settings.connected = [...new Set([...connectedTargets(settings), target])];
         settings.target = target;
         await syncSetting.setValue($state.snapshot(settings));
-        message = { text: t.options.joinDone(next.from) };
+        message = { text: t.options.joinDone(next.from), setUp: true };
       } catch (error) {
         clearInterval(joinTimer);
         joining = undefined;
@@ -626,7 +628,7 @@
       // A storage that was just tried and needs the key comes first.
       if (joinable) {
         if (await connectTo(joinable.store, joinable.target)) {
-          message = { text: t.options.syncKeySaved };
+          message = { text: t.options.syncKeySaved, setUp: true };
           joinable = undefined;
         }
         return;
@@ -634,7 +636,7 @@
       for (const target of targets) {
         const store = await storeOf(target);
         if (!store) continue;
-        if (await connectTo(store, target)) message = { text: t.options.syncKeySaved };
+        if (await connectTo(store, target)) message = { text: t.options.syncKeySaved, setUp: true };
         return;
       }
       message = { text: t.options.syncKeyNeedsTarget, error: true };
@@ -914,6 +916,9 @@
   >
     {messagePlace === target ? (message?.text ?? '') : ''}
   </p>
+  {#if messagePlace === target && message?.setUp}
+    <ListsArriveHint />
+  {/if}
   {#if joinable?.target === target && askKey}
     <div class="place-key">
       <label class="field">
@@ -1006,7 +1011,7 @@
 >
   <p class="intro">{t.options.storageIntro}</p>
   <p class="intro">{t.options.storageIntroKinds}</p>
-  <p class="hint">{t.options.syncListsHint}</p>
+  <ListsArriveHint />
 
   <Section
     id="sync-webdav"
@@ -1262,6 +1267,9 @@
     <p class="message" class:error={messagePlace === 'key' && message?.error} role="status">
       {messagePlace === 'key' ? (message?.text ?? '') : ''}
     </p>
+    {#if messagePlace === 'key' && message?.setUp}
+      <ListsArriveHint />
+    {/if}
   </Section>
   {#if active || serverOn}
     <!-- For all places together, the server too; each place shows its own problems. -->
@@ -1269,8 +1277,14 @@
       <span class="hint">{allLine}</span>
       <button class="btn" type="button" onclick={syncNow}>{t.options.syncNow}</button>
     </div>
-    {#if status.errors?.lists}
-      <p class="message error">{placeName('lists')}: {lineOf('lists')}</p>
+    {#if status.errors?.locked || status.errors?.lists}
+      <!-- A locked list and the lists' other problems each on a line: one never hides the other. -->
+      {#if status.errors?.locked}
+        <p class="message error">{placeName('lists')}: {lineOf('locked')}</p>
+      {/if}
+      {#if status.errors?.lists}
+        <p class="message error">{placeName('lists')}: {lineOf('lists')}</p>
+      {/if}
     {:else if status.error && Object.keys(status.errors ?? {}).length === 0}
       <p class="message error">{lineOf('all')}</p>
     {/if}

@@ -34,7 +34,7 @@ That image shows a placeholder instead of the legal notice; how to build it with
 
 ### What Tab-Bat is
 
-Tab-Bat is a browser extension for Chrome and Firefox that shows all browser windows and their tabs as one tree, in a window of its own, and keeps the windows you close: named ones for good, the others in the archive for a while. A kept window opens again with a click. Windows belong to lists ("Work", "Home"); private windows show while they are open and are never stored unless you keep one in a list; a storage location the user chooses syncs the lists between devices, end-to-end encrypted by default, without an account. It is open source (AGPL-3.0-or-later), has no analytics and is made by one maintainer together with Claude, an AI model by Anthropic (the README says so; the website may say it too, plainly).
+Tab-Bat is a browser extension for Chrome and Firefox that shows all browser windows and their tabs as one tree, in a window of its own, and keeps the windows you close: named ones for good, the others in the archive for a while. A kept window opens again with a click. Windows belong to lists ("Work", "Home"). Private windows show while they are open and are never stored unless you keep one in a list, add a link or page from one after Tab-Bat asks, or set a private list to open its windows privately. A storage location the user chooses syncs the lists between devices, end-to-end encrypted by default, without an account. It is open source (AGPL-3.0-or-later), has no analytics and is made by one maintainer together with Claude, an AI model by Anthropic (the README says so; the website may say it too, plainly).
 
 It is inspired by Tabs Outliner, which has shown "windows and tabs as a tree" for many years. Tab-Bat is an independent program without any code from Tabs Outliner and has no affiliation with its developer. It imports Tabs Outliner exports.
 
@@ -48,11 +48,11 @@ It is inspired by Tabs Outliner, which has shown "windows and tabs as a tree" fo
 
 In this order of weight:
 
-1. **All windows and tabs as one tree, and the windows you close are kept:** named ones for good as saved windows, the others in the archive for a while; undo for almost everything; automatic backups.
-2. **Your data stays yours.** The one privacy statement, word for word: "Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics."
-3. **Sync without an account,** through a storage location you choose: a folder your cloud's program syncs (Chrome only), WebDAV, or a Tab-Bat server you run yourself. Also between Chrome and Firefox.
-4. **Private windows stay private:** shown while open, never stored unless you keep one; private lists with a key of their own.
-5. **Open source and free,** in both stores, in English and German.
+1. **All windows and tabs as one tree, and the windows you close are kept.** Named and favorite ones stay for good as saved windows, the others in the archive for a while. Undo takes back almost every change, and automatic backups keep older states.
+2. **Your data stays yours.** The one privacy statement, word for word: "Without a storage location, everything stays in the browser. With one, your lists go only to the place you set up, end-to-end encrypted by default. Nothing goes to the developer, and there are no analytics."
+3. **Sync without an account.** Your lists sync through a storage location you choose: a folder your cloud's program syncs (Chrome only), WebDAV, or a Tab-Bat server you run yourself. This works between Chrome and Firefox too.
+4. **Private windows stay private.** They show in the tree while they are open. Tab-Bat never stores them unless you keep one in a list, add a link or page from one after Tab-Bat asks, or set a private list to open its windows privately. A private list has a key of its own.
+5. **Open source and free.** Tab-Bat is in both stores, in English and German.
 
 ### Tone
 
@@ -90,7 +90,7 @@ American spelling in English (color, gray, favorite). German labels of menu item
 - **Not features it does not have:** no account or cloud of its own, no mobile app, no sync through the browser's own sync, no local folder in Firefox, no support promised for Edge, Brave, Vivaldi or Opera (they should work, untested), no screen-reader certification.
 - **Not "a Tabs Outliner clone" or "the new Tabs Outliner",** and no use of its name or look as if related. "Inspired by Tabs Outliner" and "imports Tabs Outliner exports" are right. Tabs Outliner is named only in the "Coming from Tabs Outliner" sections (home page, features page) and where the website says what inspired Tab-Bat, not in the header, footer, headlines or descriptions; those sections describe Tab-Bat, never what Tabs Outliner lacks.
 - **Not "nothing is lost when you close something" or "everything you close stays".** What is true: a window you close is kept: named and favorite windows (and those set to open tab by tab) for good as saved windows, the others in the archive for a while (each list keeps the last 20 by default; the archive can be made larger or switched off); a window with notes keeps its notes and its tabs with a note or a favorite mark. A single tab you close in the browser goes, unless it has a note or a favorite mark; "Close and keep" in Tab-Bat keeps it. Undo (Ctrl+Z) and the automatic backups bring back what went. Short form, as the extension says it: "keeps the windows you close: named ones for good, the others in the archive for a while" (German: „hebt geschlossene Fenster auf: benannte dauerhaft, die anderen eine Zeit lang im Archiv“).
-- **Private windows** are never stored unless the user keeps one in a list, or sets a private list to open its windows privately: then those windows are stored in that list, sealed with its key.
+- **Private windows** are never stored unless the user keeps one in a list, sets a private list to open its windows privately (then those windows are stored in that list, sealed with its key), or adds a single link or page from one and says yes when Tab-Bat asks (then only its address and title go into the chosen list).
 - **The quick list** shows open and named windows and favorites (not only open windows and favorites).
 - **No numbers** of users, speed or ratings that nobody measured. **Not "free forever"** or promises about future plans: the licence is what is certain.
 

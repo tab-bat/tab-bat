@@ -327,7 +327,9 @@
         <span class="icon" title={t.help.rename}><Icon name="rename" /></span>{t.help.renameText}
       </li>
       <li>
-        <span class="icon" title={t.help.favorite}><Icon name="star" /></span>{t.help.favoriteText}
+        <span class="icon" title={t.help.favorite}><Icon name="star" /></span>{@render rich(
+          t.help.favoriteText,
+        )}
       </li>
       <li>
         <span class="icon" title={t.help.lock}><Icon name="one-by-one" /></span>{t.help.lockText}
@@ -396,6 +398,10 @@
       <li>
         <span class="icon" title={t.help.searchModes}><Icon name="search-context" /></span>{t.help
           .searchModesText}
+      </li>
+      <li>
+        <span class="icon" title={t.help.stateFilter}><Icon name="state-filter" /></span>{t.help
+          .stateFilterText}
       </li>
       <li>{t.help.searchWordsText}</li>
       <li>{t.help.searchPageTextText}</li>

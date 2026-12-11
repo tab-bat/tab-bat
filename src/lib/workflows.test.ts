@@ -54,7 +54,13 @@ describe('the workflows', () => {
     const checks = steps(block(ci, '  checks'), 'Coverage of changed files');
     const macos = block(release, '  macos');
     expect(macos).toContain('    runs-on: macos-latest');
-    expect(steps(macos)).toEqual(checks);
+    // Except the audits (CI fails them from moderate up, the release from high up) and the
+    // comment about them.
+    const code = (lines: string[]) =>
+      lines
+        .filter((line) => !line.trimStart().startsWith('#'))
+        .map((line) => line.replace('--audit-level=moderate', '--audit-level=high'));
+    expect(code(steps(macos))).toEqual(code(checks));
     expect(checks.join('\n')).toContain('npm run coverage');
   });
 
@@ -140,6 +146,12 @@ describe('the workflows', () => {
     }
   });
 
+  it('check the coverage of the whole version on each push to a release or hotfix branch', () => {
+    const step = block(ci, '  checks').join('\n');
+    expect(step).toContain('release/* | hotfix/*)');
+    expect(step).toContain('node scripts/check-coverage.mjs --base origin/main');
+  });
+
   it('audit the runtime packages of the extension, the server and the website', () => {
     const audit = 'npm audit --omit=dev --audit-level=moderate';
     const checks = steps(block(ci, '  checks'));
@@ -149,6 +161,11 @@ describe('the workflows', () => {
     const end = server.findIndex((line, at) => at > 0 && line.startsWith('      - '));
     expect(server.slice(0, end)).toContain(`          ${audit}`);
     expect(steps(block(ci, '  website'))).toContain(`      - run: ${audit}`);
+    // On the tag an advisory published since the last green run must not stop the release for
+    // a moderate finding: high and critical only.
+    const tag = steps(block(release, '  macos')).join('\n');
+    expect(tag).toContain('npm audit --omit=dev --audit-level=high');
+    expect(tag).not.toContain('--audit-level=moderate');
   });
 
   it('check the website when the scope says so, or when the scope job failed', () => {

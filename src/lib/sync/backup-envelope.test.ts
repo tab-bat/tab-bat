@@ -167,6 +167,15 @@ describe('the daily backup of a storage location, read back by the import', () =
     );
   });
 
+  it('a file above the size limit is refused even when it would open', async () => {
+    // Blanks beyond the limit after a good file, built as a rope so that no copy is made.
+    let padding = ' ';
+    while (padding.length < MAX_FILE_BYTES) padding += padding;
+    await expect(
+      openBackupEnvelope(`${await written()}${padding} `, undefined, noKey),
+    ).rejects.toThrow(t.background.damaged);
+  });
+
   it('an error reading the key here is passed on, the file not opened', async () => {
     const failing = () => Promise.reject(new Error('The key could not be read.'));
     await expect(openBackupEnvelope(await written(), undefined, failing)).rejects.toThrow(
@@ -189,6 +198,10 @@ describe('telling a storage location’s file from the other files to import', (
       note: `"format":"${SYNC_FORMAT}"`,
     });
     expect(isStorageFile(quoting)).toBe(false);
+  });
+
+  it('only the start of the text is looked at', () => {
+    expect(isStorageFile(`{${' '.repeat(500)}"format": "${SYNC_FORMAT}"}`)).toBe(false);
   });
 
   it('with a byte order mark, or spaced as an editor saves it', () => {

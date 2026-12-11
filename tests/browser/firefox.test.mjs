@@ -2,13 +2,16 @@
 // Firefox smoke flow: the test Firefox with the Firefox build as a temporary add-on (see
 // firefox.mjs). A window and tab appear in the tree, one opened from the archive goes back
 // there when closed, the window shows in "Add link to" on links, the tree
-// (a virtual list) draws its rows, a private window leaves no trace, and after a restart the
-// tree is still there. Skipped without a test Firefox in `.browsers/` on a developer's
+// (a virtual list) draws its rows, a section is sorted once from its heading's menu and
+// undone, the state filter shows only the open window, ← and → fold and unfold it, and Esc
+// clears it, a tab closed beside a pinned tab of a one-by-one window does not come back when
+// the next opens, a private window leaves no trace, and after a restart the tree is still
+// there. Skipped without a test Firefox in `.browsers/` on a developer's
 // machine; on CI that fails.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { backupOf, pageServer, readable, removeTempDirs, waitFor } from './lib.mjs';
+import { backupOf, chooseByKeys, pageServer, readable, removeTempDirs, waitFor } from './lib.mjs';
 import {
   firefoxExtensionCopy,
   firefoxProfile,
@@ -180,7 +183,96 @@ test(
       },
     );
 
-    await t.test('"Add link to" in the menu on links offers the open window', async () => {
+    await t.test(
+      'one by one: opening the closed window opens its pinned tabs and its next tab',
+      async () => {
+        await s.send({
+          type: 'import',
+          target: 'keep',
+          data: backupOf([
+            {
+              id: 'start',
+              name: `Start ${plain}`,
+              locked: true,
+              nextOnClose: 'order',
+              tabs: [
+                { id: 'sp', url: pages.url(`startp${plain}`), pinned: true, active: true },
+                { id: 'sa', url: pages.url(`starta${plain}`) },
+                { id: 'sb', url: pages.url(`startb${plain}`) },
+              ],
+            },
+          ]),
+        });
+        const byUrl = async (name) =>
+          (await s.nodes()).find((n) => n.type === 'tab' && n.url === pages.url(name));
+        const pinned = await waitFor(() => byUrl(`startp${plain}`));
+        await s.send({ type: 'restore', nodeId: pinned.parentId });
+        const next = await waitFor(async () => {
+          const [p, a] = [await byUrl(`startp${plain}`), await byUrl(`starta${plain}`)];
+          return p?.chromeTabId && a?.chromeTabId ? a : undefined;
+        });
+        assert.ok(next, 'the pinned tab and the next tab opened');
+        const strip = await s.run(
+          async (id) =>
+            (await chrome.tabs.query({ windowId: id })).map((tab) => [tab.pinned, tab.active]),
+          (await s.nodes()).find((n) => n.id === pinned.parentId).chromeWindowId,
+        );
+        assert.deepEqual(strip, [
+          [true, false],
+          [false, true],
+        ]);
+        assert.equal((await byUrl(`startb${plain}`)).chromeTabId, null, 'the other stays saved');
+      },
+    );
+
+    await t.test(
+      'one by one: a tab closed beside a pinned tab does not come back with the next',
+      async () => {
+        await s.send({
+          type: 'import',
+          target: 'keep',
+          data: backupOf([
+            {
+              id: 'ghost',
+              name: `Ghost ${plain}`,
+              locked: true,
+              nextOnClose: 'order',
+              tabs: [
+                { id: 'gp', url: pages.url(`ghostp${plain}`), pinned: true, active: true },
+                { id: 'ga', url: pages.url(`ghosta${plain}`) },
+                { id: 'gb', url: pages.url(`ghostb${plain}`) },
+                { id: 'gc', url: pages.url(`ghostc${plain}`) },
+              ],
+            },
+          ]),
+        });
+        const withUrl = async (name) =>
+          (await s.nodes()).filter((n) => n.type === 'tab' && n.url === pages.url(name));
+        const byUrl = async (name) => (await withUrl(name))[0];
+        const pinned = await waitFor(() => byUrl(`ghostp${plain}`));
+        await s.send({ type: 'restore', nodeId: pinned.parentId });
+        const a = await waitFor(async () => (await byUrl(`ghosta${plain}`))?.chromeTabId);
+        assert.ok(a, 'the next tab opened');
+        // Closed in the browser: B opens in the same window, beside the pinned tab.
+        await s.run((id) => chrome.tabs.remove(id), a);
+        const b = await waitFor(async () => (await byUrl(`ghostb${plain}`))?.chromeTabId, {
+          timeout: 10000,
+        });
+        assert.ok(b, 'B opened');
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+        assert.deepEqual(await withUrl(`ghosta${plain}`), [], 'A is not back');
+        // The next close brings C, since no stray open entry counts as an open tab.
+        await s.run((id) => chrome.tabs.remove(id), b);
+        const c = await waitFor(async () => (await byUrl(`ghostc${plain}`))?.chromeTabId, {
+          timeout: 10000,
+        });
+        assert.ok(c, 'C opened');
+        assert.deepEqual(await withUrl(`ghosta${plain}`), []);
+        assert.deepEqual(await withUrl(`ghostb${plain}`), []);
+      },
+    );
+
+    await t.test('"Add link to" and "Add this page to" offer the open window', async () => {
       const window = (await s.nodes()).find(
         (n) => n.type === 'window' && n.chromeWindowId !== null && n.listId !== 'private',
       );
@@ -196,6 +288,8 @@ test(
         );
       assert.ok(await waitFor(() => has(`tb-link:open:t:${window.id}`)), 'entry of the window');
       assert.equal(await has('tb-link:find'), true);
+      assert.ok(await waitFor(() => has(`tb-page:open:t:${window.id}`)), 'on pages too');
+      assert.equal(await has('tb-page:find'), true);
     });
 
     await t.test('the tree draws only the rows near the view', async () => {
@@ -248,6 +342,162 @@ test(
       const closed = await settled();
       assert.ok(closed.focus.includes('menu-button'), 'the focus is back on the button');
       assert.equal(closed.y, at, 'the list stays while the menu closes');
+      // Entries on the move (Ctrl+X): each row the arrow keys reach shows above the notice
+      // that floats at the bottom meanwhile.
+      await tree.evaluate(() => {
+        const rows = [...document.querySelectorAll('.tree .row[data-id] .main')];
+        rows.find((row) => row.getBoundingClientRect().top > window.innerHeight / 3)?.focus();
+      });
+      await tree.keyboard.down('Control');
+      await tree.keyboard.press('x');
+      await tree.keyboard.up('Control');
+      await tree.waitForSelector('.notice');
+      const covered = [];
+      for (let i = 0; i < 40; i++) {
+        await tree.keyboard.press('ArrowDown');
+        const clear = await tree.evaluate(() => {
+          const active = document.activeElement;
+          const box = active.getBoundingClientRect();
+          const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+          return Boolean(hit && active.contains(hit));
+        });
+        if (!clear) covered.push(i);
+      }
+      assert.deepEqual(covered, [], 'no row the arrow keys reach is under the notice');
+      await tree.keyboard.press('Escape');
+      await tree.close();
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+    });
+
+    await t.test('a section sorted once by name from its heading, and undone', async () => {
+      // The interface in English: the test reads the menu's labels.
+      await s.setStorage({ language: 'en' });
+      const nodes = await s.nodes();
+      const byId = new Map(nodes.map((n) => [n.id, n]));
+      const top = () => s.nodes().then((all) => all.find((n) => n.type === 'root').children);
+      // Three of the imported windows, in their order, named out of order; a section above.
+      const imported = (await top()).filter((id) =>
+        byId.get(byId.get(id)?.children?.[0])?.title?.startsWith('Firefox '),
+      );
+      const [a, b, c] = imported;
+      await s.send({
+        type: 'batch',
+        label: 'Rename',
+        messages: [
+          { type: 'rename', nodeId: a, name: 'Gamma' },
+          { type: 'rename', nodeId: b, name: 'alpha' },
+          { type: 'rename', nodeId: c, name: 'Beta' },
+        ],
+      });
+      const section = 'firefox-sort-section';
+      await s.send({
+        type: 'insert',
+        node: { id: section, type: 'separator', text: 'Sorted' },
+        parentId: 'root',
+      });
+      await s.send({ type: 'move', nodeId: section, targetId: a, position: 'before', alone: true });
+      const following = async (id) => {
+        const ids = await top();
+        return ids.slice(ids.indexOf(id) + 1, ids.indexOf(id) + 4);
+      };
+      assert.ok(
+        await waitFor(
+          async () => JSON.stringify(await following(section)) === JSON.stringify([a, b, c]),
+        ),
+        'the section above the three windows',
+      );
+      const original = await top();
+      const tree = await s.extensionPage('tree.html');
+      const heading = await tree.waitForSelector(`.tree .row[data-id="${section}"]`, {
+        timeout: 30000,
+      });
+      await heading.evaluate((row) => row.scrollIntoView({ block: 'center' }));
+      // The heading focused, then the keys only: Shift+F10 (WebDriver BiDi has no menu
+      // key), ↓ and Enter.
+      await heading.click();
+      await tree.keyboard.down('Shift');
+      await tree.keyboard.press('F10');
+      await tree.keyboard.up('Shift');
+      await chooseByKeys(tree, {
+        entry: 'Sort windows ›',
+        first: 'By name (A to Z)',
+        choice: 'By name (A to Z)',
+      });
+      assert.ok(
+        await waitFor(
+          async () => JSON.stringify(await following(section)) === JSON.stringify([b, c, a]),
+        ),
+        'alpha, Beta, Gamma: case does not count',
+      );
+      // Before the section, nothing moved.
+      const now = await top();
+      assert.deepEqual(
+        now.slice(0, now.indexOf(section)),
+        original.slice(0, original.indexOf(section)),
+      );
+      await s.send({ type: 'undo' });
+      assert.ok(
+        await waitFor(async () => JSON.stringify(await top()) === JSON.stringify(original)),
+        'one undo step takes it back',
+      );
+      await tree.close();
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+    });
+
+    await t.test('the state filter shows only the open window; Esc clears it', async () => {
+      const tree = await s.extensionPage('tree.html');
+      const titles = () =>
+        tree.$$eval('.tree .row[data-id]', (all) => all.map((row) => row.textContent));
+      assert.ok(
+        await waitFor(async () => (await titles()).some((text) => text.includes('Firefox 0-'))),
+        'the saved windows show',
+      );
+      await tree.click('.state-filter > button');
+      await tree.waitForSelector('.state-items');
+      const items = await tree.$$('.state-items [role="menuitemradio"]');
+      // "Only open".
+      await items[1].click();
+      assert.ok(
+        await waitFor(async () => {
+          const rows = await titles();
+          return rows.length > 0 && !rows.some((text) => text.includes('Firefox '));
+        }),
+        'only open windows show',
+      );
+      assert.ok(
+        (await titles()).some((text) => text.includes(plain)),
+        'the open tab shows',
+      );
+      // The filter shows the open window folded as it is: ← folds it, → unfolds it again.
+      // (Other windows' tabs and the window's own name may hold the text too: one tab row.)
+      const [tabId, windowId] = await tree.$$eval(
+        '.tree .row[data-id]',
+        (all, text) => {
+          const at = all.findIndex(
+            (row) => !row.matches('.window') && row.textContent.includes(text),
+          );
+          const owner = all
+            .slice(0, at)
+            .reverse()
+            .find((row) => row.matches('.window'));
+          return [all[at]?.dataset.id, owner?.dataset.id];
+        },
+        plain,
+      );
+      assert.ok(tabId && windowId, 'the open tab and its window have rows');
+      await (await tree.waitForSelector(`.row[data-id="${windowId}"] .main`)).focus();
+      const tabShows = async () => (await tree.$(`.row[data-id="${tabId}"]`)) !== null;
+      await tree.keyboard.press('ArrowLeft');
+      assert.ok(await waitFor(async () => !(await tabShows())), '← folds the window');
+      await tree.keyboard.press('ArrowRight');
+      assert.ok(await waitFor(tabShows), '→ unfolds it again');
+      await tree.focus('.search input');
+      await tree.keyboard.press('Escape');
+      assert.ok(
+        await waitFor(async () => (await titles()).some((text) => text.includes('Firefox 0-'))),
+        'Esc shows everything again',
+      );
+      assert.equal(await tree.$('.state-filter > button.on'), null, 'the filter is off');
       await tree.close();
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
@@ -313,7 +563,10 @@ test(
         // kind, what failed, since when (unless the round the setup starts has written a
         // problem of no place first); no address, nothing private, no hint about the click.
         const title = () => s.run(() => chrome.action.getTitle({}));
-        const problemTitle = await title();
+        const problemTitle = await waitFor(async () => {
+          const shown = await title();
+          return /^(Sync problem|Problem beim Abgleich)\.\n\S/.test(shown) ? shown : undefined;
+        });
         assert.match(problemTitle, /^(Sync problem|Problem beim Abgleich)\.\n\S/);
         assert.doesNotMatch(problemTitle, /click|klick/i);
         assert.ok(!problemTitle.includes('127.0.0.1'), problemTitle);

@@ -88,7 +88,7 @@ async function arrives(on, check, timeout = 20000) {
 }
 
 /**
- * A list from elsewhere comes read only (passive); switched on here as in the settings.
+ * A list from elsewhere arrives not loaded; switched on here as in the settings.
  * Waits until the device knows it.
  */
 async function activate(s, listId) {
@@ -127,6 +127,52 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     ]),
   });
   await waitFor(async () => windowNamed(await a.nodes(), 'Shared'));
+
+  await t.test('B, set up second, finds A’s list not loaded and loads it', async () => {
+    const listOfA = await waitFor(async () => {
+      await rounds([a], 'server');
+      const now = (await a.storage('lists')).lists;
+      return now && !now.some((l) => l.id === 'main') ? now[0].id : undefined;
+    });
+    assert.ok(listOfA, 'the first list of A has an id of its own');
+    const known = await waitFor(
+      async () => {
+        await bothRounds();
+        return ((await b.storage('lists')).lists ?? []).some((l) => l.id === listOfA);
+      },
+      { timeout: 20000, every: 600 },
+    );
+    assert.ok(known, 'B knows the list of A');
+    // Not loaded: nothing of it in B's tree, not even as a read-only list, and B's own list
+    // stays active.
+    const { listStatus = {} } = await b.storage('listStatus');
+    assert.equal(listStatus[listOfA], 'unloaded');
+    const ownOfB = ((await b.storage('lists')).lists ?? []).find((l) => l.id !== listOfA);
+    assert.ok(ownOfB && !(ownOfB.id in listStatus), 'B’s own list stays active');
+    await b.messages();
+    await bothRounds();
+    assert.equal(windowNamed(await b.nodes(), 'Shared'), undefined, 'not in B’s tree');
+    const shownOnB = async () => {
+      const sent = (await b.messages()).filter((m) => m.type === 'remotes');
+      return sent.at(-1)?.remotes.find((r) => r.machine.id === `list:${listOfA}`);
+    };
+    assert.equal(await shownOnB(), undefined, 'not shown read only on B');
+    // No sync warning for it.
+    const { syncStatus } = await b.storage('syncStatus');
+    assert.equal(syncStatus?.errors?.locked, undefined);
+    // Set to read only as in Settings → Lists: everything of it shows.
+    await b.ask({ type: 'lists-status', listId: listOfA, status: 'passive' });
+    const shown = await waitFor(
+      async () => {
+        await rounds([b], 'server');
+        const list = await shownOnB();
+        return list && windowNamed(list.nodes, 'Shared') ? list : undefined;
+      },
+      { timeout: 30000, every: 600 },
+    );
+    assert.ok(shown, 'B shows it read only, with its window');
+    assert.deepEqual(tabsBelow(shown.nodes, windowNamed(shown.nodes, 'Shared').id), urls);
+  });
 
   await t.test('a new window arrives on the other device', async () => {
     // A's first list gets an id of its own at the first round.
@@ -548,6 +594,14 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
         type: 'lists-edit',
         edit: { kind: 'create', id: work, name: 'Work list', archiveSize: 50 },
       });
+      await a.send({
+        type: 'import',
+        target: work,
+        data: backupOf([
+          { id: 'wk', name: 'Work window', tabs: [{ id: 'wk0', url: pages.url('work-1') }] },
+        ]),
+      });
+      await waitFor(async () => windowNamed(await a.nodes(), 'Work window'));
       const seen = await waitFor(
         async () => {
           await bothRounds();
@@ -556,12 +610,32 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
         { timeout: 30000, every: 600 },
       );
       assert.ok(seen, 'B has the list');
+      // Arrived not loaded, long after B was set up: noted for the quiet note, by its id.
+      assert.equal((await b.storage('listStatus')).listStatus?.[work], 'unloaded');
+      assert.ok(
+        ((await b.storage('arrivedLists')).arrivedLists ?? []).includes(work),
+        'B notes the list that arrived later',
+      );
+      // Set to read only on B as in the settings: the note goes for it.
+      await b.ask({ type: 'lists-status', listId: work, status: 'passive' });
+      assert.ok(
+        !((await b.storage('arrivedLists')).arrivedLists ?? []).includes(work),
+        'a status chosen ends the note for the list',
+      );
+      // Read only on B: shown with its window, as the rounds send it to the views.
+      const shownOnB = async () => {
+        await rounds([b], 'server');
+        const sent = (await b.messages()).filter((m) => m.type === 'remotes');
+        const shown = sent.at(-1)?.remotes.find((r) => r.machine.id === `list:${work}`);
+        return Boolean(shown && windowNamed(shown.nodes, 'Work window'));
+      };
+      assert.ok(await waitFor(shownOnB, { timeout: 30000, every: 600 }), 'B shows it read only');
       await a.ask({ type: 'lists-private', listId: work, private: true });
       const status = async () => (await b.storage('syncStatus')).syncStatus;
       const locked = await waitFor(
         async () => {
           await bothRounds();
-          return (await status())?.errors?.lists === 'list-locked';
+          return (await status())?.errors?.locked === 'list-locked';
         },
         { timeout: 30000, every: 600 },
       );
@@ -575,6 +649,16 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
       assert.ok(title, 'the tooltip says it');
       assert.ok(!title.includes('Work list'), 'without the name of the list');
       assert.equal(await b.inWorker(() => chrome.action.getBadgeText({})), '!');
+      // Locked, it stays shown on B as last read, also once B's background started anew (it
+      // was shown from memory only, which a round refills only for a list it reads).
+      assert.ok(await waitFor(shownOnB, { timeout: 20000, every: 600 }), 'B still shows it');
+      await b.closeViews();
+      assert.ok(await b.stopWorker(), 'background of B stopped');
+      assert.ok(
+        await waitFor(shownOnB, { timeout: 30000, every: 600 }),
+        'B still shows it read only after its background started anew',
+      );
+      assert.deepEqual((await b.storage('lockedLists')).lockedLists, [work]);
     },
   );
 

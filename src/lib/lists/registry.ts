@@ -7,6 +7,15 @@
 import { stampAfter, type ListInfo } from '../tree/lists';
 import { notFarAhead } from '../limits';
 import { isListId, type ListId } from '../tree/types';
+import type { ListStatus } from '../settings';
+
+/**
+ * How a list new to this device is loaded here: not loaded, also when the device is set up
+ * and finds the lists of the others. Nothing of it is in the tree and no lock of it warns;
+ * it stays whole in the storage locations, and loading it (Settings → Lists) reads it all.
+ * Lists already here keep their status.
+ */
+export const ARRIVED_STATUS: ListStatus = 'unloaded';
 
 export interface ListMeta {
   id: ListId;
@@ -75,6 +84,96 @@ export function unopenedLists(
   return ids;
 }
 
+/**
+ * Of the lists locked here in an earlier round (`held`), those private here whose description
+ * that opens now is public without the mark that proves it (`proven`): they stay locked until
+ * the key of now proves it public.
+ */
+export function heldUnproven(
+  opened: ReadonlyMap<ListId, ListMeta>,
+  held: HeldLocks,
+  privateHere: ReadonlySet<ListId>,
+  proven: ReadonlySet<ListId>,
+): ListId[] {
+  return Object.keys(held).filter((id): id is ListId => {
+    if (!isListId(id) || !privateHere.has(id) || proven.has(id)) return false;
+    const meta = opened.get(id);
+    return meta !== undefined && !meta.private;
+  });
+}
+
+/**
+ * The lists locked here, kept from round to round: per list, the time of the sealed
+ * description that locked it.
+ */
+export type HeldLocks = Readonly<Record<string, number>>;
+
+/**
+ * The sealed descriptions this round found (`found`), with those that locked a list here in
+ * an earlier round (`held`), for the lists still here (`here`: also one deleted here whose
+ * record is still here): the newer time of each. A
+ * round that does not reach the place holding the sealed description (it did not answer, or
+ * the round goes only to some places) reads only what is left elsewhere, the list as it was
+ * before; without the held time it would unlock the list, read its events with the wrong key
+ * and write it there with the storage key only, until a round reached that place again. Held,
+ * the lock goes only when a description that opens here is newer than it (`unopenedLists`):
+ * the list made public again, or its key entered.
+ */
+export function withHeldLocks(
+  found: ReadonlyMap<ListId, number>,
+  held: HeldLocks,
+  here: ReadonlySet<ListId>,
+): Map<ListId, number> {
+  const sealedAt = new Map(found);
+  for (const [id, at] of Object.entries(held)) {
+    if (!isListId(id) || !here.has(id) || !Number.isFinite(at)) continue;
+    sealedAt.set(id, Math.max(at, sealedAt.get(id) ?? at));
+  }
+  return sealedAt;
+}
+
+/**
+ * The lists deleted here while they were locked (a held lock, `held`; the list not here, its
+ * record still here, `synced`) that open here now (no longer locked, `stillLocked`): their key
+ * entered, or made public again. Such a deletion never goes out: the caller forgets their
+ * record and lock, and the list arrives here again like any list from another device. Sent
+ * late, it would delete the list on every device, newer than all that was done with it since.
+ */
+export function openedAfterDeletion(
+  held: HeldLocks,
+  stillLocked: ReadonlyMap<ListId, number>,
+  here: ReadonlySet<ListId>,
+  synced: ReadonlySet<ListId>,
+): ListId[] {
+  return Object.keys(held).filter(
+    (id): id is ListId => isListId(id) && !stillLocked.has(id) && !here.has(id) && synced.has(id),
+  );
+}
+
+/**
+ * The locks to hold after a round: each list the round locked (`locked`), with the time of the
+ * sealed description that locked it (`sealedAt`), and each held before that the round could
+ * not decide (`unsure`: its description not read) and that is still here.
+ */
+export function locksAfterRound(
+  locked: readonly ListId[],
+  sealedAt: ReadonlyMap<ListId, number>,
+  unsure: ReadonlySet<ListId>,
+  held: HeldLocks,
+  here: ReadonlySet<ListId>,
+): Record<string, number> {
+  const after: Record<string, number> = {};
+  for (const id of locked) {
+    const at = sealedAt.get(id);
+    if (at !== undefined) after[id] = at;
+  }
+  for (const [id, at] of Object.entries(held)) {
+    if (!isListId(id) || !Number.isFinite(at)) continue;
+    if (unsure.has(id) && here.has(id) && after[id] === undefined) after[id] = at;
+  }
+  return after;
+}
+
 /** A list deleted elsewhere that this device still uses: kept until the user decides. */
 export interface DeletionAsk {
   listId: ListId;
@@ -109,7 +208,7 @@ export interface Merged {
 export interface Unopened {
   /**
    * Read, and none of the keys here opens them: not for this device (any more). With the
-   * time of the description: a list changed here after it (a new key here) is written anew.
+   * time of the description; a list given a new key here is written anew.
    */
   invisible?: ReadonlyMap<ListId, number>;
   /** Not read this time (the place did not answer): left as they are. */
@@ -126,6 +225,11 @@ export interface Unopened {
    * with the list's key saying it was made public. Only these become public here.
    */
   proven?: ReadonlySet<ListId>;
+  /**
+   * Lists whose key changed here, not yet out: of the lists locked here, only one of these,
+   * private here, is written anew.
+   */
+  rekeyedHere?: ReadonlySet<ListId>;
 }
 
 /**
@@ -219,9 +323,11 @@ export function mergeLists(
       continue;
     }
     // In doubt, keep: a list the key here no longer opens is locked, not deleted. Only a
-    // private list changed here after it (a new key here) is written anew: a public
-    // description never goes over a private one, however new it is here.
-    if (lockedAt !== undefined && (!list.private || here <= lockedAt)) {
+    // private list given a new key here after it is written anew; any other change made here
+    // waits until the list opens here. A public description never goes over a private one,
+    // however new it is here.
+    const newKeyHere = list.private && unopened.rekeyedHere?.has(list.id);
+    if (lockedAt !== undefined && !newKeyHere) {
       lists.push(list);
       locked.push(list.id);
       continue;

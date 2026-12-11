@@ -6,6 +6,7 @@ import {
   describeTree,
   DiagnosticLog,
   errorForLog,
+  errorKind,
 } from './diagnostics';
 import { SyncError } from './sync/format';
 import { DavError } from './sync/webdav';
@@ -54,6 +55,15 @@ describe('the diagnostic log keeps no text', () => {
     expect(errorForLog(undefined)).toBe('error');
   });
 
+  it('the kind of an error alone: its name if that is a plain word', () => {
+    expect(errorKind(new TypeError(SECRET))).toBe('TypeError');
+    expect(errorKind(new SyncError('wrong-key'))).toBe('Error');
+    const odd = new Error(SECRET);
+    odd.name = `${SECRET} name`;
+    expect(errorKind(odd)).toBe('Error');
+    expect(errorKind(SECRET)).toBe('error');
+  });
+
   it('no title, address, note or name of any message', () => {
     for (const message of messages) {
       expect(JSON.stringify(describeMessage(message))).not.toContain(SECRET);
@@ -86,6 +96,29 @@ describe('the diagnostic log keeps no text', () => {
     const cleaned = cleanOldEntries(old);
     expect(JSON.stringify(cleaned)).not.toContain(SECRET);
     expect(cleaned[1]).toEqual(old[1]);
+  });
+
+  it('of entries saved before: ids as keys go, tab groups of a private window are replaced', () => {
+    const old = [
+      { t: 1, kind: 'start', data: { newSession: true, links: { 'node-1': 5 } } },
+      { t: 2, kind: 'adopted', data: { nodes: ['a'], links: [{ node: 'a', window: 5 }] } },
+      {
+        t: 3,
+        kind: 'apply-groups',
+        data: { window: '(private)', join: [{ group: 7, tabs: ['(private)'] }] },
+      },
+      { t: 4, kind: 'apply-groups', data: { window: 3, join: [{ group: 8, tabs: [30] }] } },
+    ];
+    expect(cleanOldEntries(old)).toEqual([
+      { t: 1, kind: 'start', data: { newSession: true } },
+      old[1],
+      {
+        t: 3,
+        kind: 'apply-groups',
+        data: { window: '(private)', join: [{ group: '(private)', tabs: ['(private)'] }] },
+      },
+      old[3],
+    ]);
   });
 });
 
@@ -303,6 +336,26 @@ describe('nothing private in the log, not even as an id', () => {
       (windowId) => windowId === 9,
     );
     expect([9, 7, 'pw'].map(early)).toEqual([true, false, false]);
+  });
+
+  it('the browser group of a held node, also where a public tab or window has its number', async () => {
+    const { privateIdTest } = await import('./diagnostics');
+    // The browser counts windows, tabs and groups each on its own: 5 is all three here.
+    const nodes: TreeNode[] = [
+      { id: 'nw', type: 'window', parentId: 'root', children: [], chromeWindowId: 5 },
+      { id: 'nt', type: 'tab', parentId: 'nw', children: [], chromeTabId: 5 },
+      { id: 'ng', type: 'group', parentId: 'nw', children: [], chromeGroupId: 6 },
+      { id: 'pw', type: 'window', parentId: 'root', children: [], chromeWindowId: 7 },
+      { id: 'pg', type: 'group', parentId: 'pw', children: [], chromeGroupId: 5 },
+    ] as unknown as TreeNode[];
+    const tree = { get: (id: string) => nodes.find((n) => n.id === id), all: () => nodes.values() };
+    const isPrivate = privateIdTest(
+      () => tree,
+      (id) => id.startsWith('p'),
+      () => false,
+    );
+    expect([5, 7, 'pg'].map(isPrivate)).toEqual([true, true, true]);
+    expect([6, 'ng'].map(isPrivate)).toEqual([false, false]);
   });
 
   it('entries of a private list keep their random ids, those of private windows do not', async () => {

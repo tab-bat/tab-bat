@@ -38,6 +38,7 @@ import {
 } from '../tree/types';
 import type { createBrowserEvents } from './browser-events';
 import type { ListPlace } from './list-sync';
+import { windowLinks } from './log-context';
 import {
   backupBeforeUpdate,
   backupUpgradeCopies,
@@ -359,6 +360,7 @@ const deleteOne = (w: PrivateWorld) => send(w, { type: 'delete', nodeId: w.one }
 
 const messages: Record<FromViewMessage['type'], Row> = {
   ping: { noNode: 'answered on arrival, before the queue; it names nothing' },
+  'panel-window': { noNode: 'answered on arrival, before the queue; it names no entry' },
   activate: (w) => send(w, { type: 'activate', nodeId: w.one }),
   'save-close': (w) => send(w, { type: 'save-close', nodeId: w.one }),
   'save-close-others': (w) => send(w, { type: 'save-close-others', nodeIds: [w.one] }),
@@ -435,6 +437,11 @@ const messages: Record<FromViewMessage['type'], Row> = {
   'set-collapsed': (w) => send(w, { type: 'set-collapsed', nodeId: w.window, collapsed: true }),
   'keep-tabs': (w) => send(w, { type: 'keep-tabs', nodeIds: [w.one] }),
   'collapse-all': (w) => send(w, { type: 'collapse-all', scope: 'windows', collapsed: true }),
+  // The private windows are not sorted; sorting the list beside them takes nothing of theirs.
+  'sort-windows': async (w) => {
+    await send(w, { type: 'sort-windows', listId: PRIVATE_LIST, by: 'name' });
+    await send(w, { type: 'sort-windows', listId: MAIN_LIST, by: 'used' });
+  },
   import: {
     noNode:
       'adds entries from a file, not from a private window; private lists in files are in the list kinds table',
@@ -624,6 +631,29 @@ const shortcuts: Record<string, Row> = {
   'the link menu: a private link to a target found': async (w) => {
     await linkWaiting(w);
   },
+  // The browser's menu on a private page: the page itself, likewise.
+  'the page menu: a private page to a normal window': async (w) => {
+    w.t.links.clicked(
+      { menuItemId: `tb-page:open:t:${w.normalWindow}` },
+      { id: TAB_ONE, incognito: true, url: `https://${w.secret}.example/p`, title: w.secret },
+    );
+    await w.t.settle();
+    expect(w.t.linkWindows).toHaveLength(1);
+  },
+  'the page menu: a private page to a target found': async (w) => {
+    w.t.links.clicked(
+      { menuItemId: 'tb-page:find', pageUrl: `https://${w.secret}.example/f` },
+      { id: TAB_ONE, incognito: true, url: `https://${w.secret}.example/f`, title: w.secret },
+    );
+    await w.t.settle();
+    const token = w.t.linkWindows.at(-1)!;
+    await send(w, { type: 'link-add', token, targetId: w.normalWindow });
+    expect(w.t.views).toContainEqual({
+      type: 'link',
+      token,
+      link: expect.objectContaining({ ask: expect.objectContaining({ targetId: w.normalWindow }) }),
+    });
+  },
   // Firefox: the menu shown on a private page marks its targets; it offers none private.
   'the link menu shown on a private page': async (w) => {
     w.t.links.shown({ id: TAB_ONE, incognito: true });
@@ -668,6 +698,15 @@ describe('the check itself', () => {
     const w = await privateWorld();
     w.t.logged.push({ kind: 'made-up', data: { node: w.one, window: PRIVATE_WINDOW } });
     await expect(expectNoSink(w.t, w.secret, { ids: w.ids })).rejects.toThrow(/log made-up/);
+  });
+
+  it('finds an id used as a key in the log, also of a normal entry', async () => {
+    const w = await privateWorld();
+    const normal = w.t.state.sync.nodeOfTab(NORMAL_TAB)!.id;
+    w.t.logged.push({ kind: 'made-up', data: { links: { [normal]: NORMAL_WINDOW } } });
+    await expect(expectNoSink(w.t, w.secret, { ids: w.ids })).rejects.toThrow(
+      /log made-up: id as key/,
+    );
   });
 });
 
@@ -741,6 +780,46 @@ describe('what the tracker does on its own', () => {
       data: { window: '(private)', tab: '(private)', node: '(private)' },
     });
     await expectNoSink(w.t, w.secret, { ids: w.ids });
+  });
+
+  it("its log takes out the browser group of a private window, also under a public tab's number", async () => {
+    const w = await privateWorld();
+    // The browser counts tabs and groups each on its own: the group's number is a normal tab's.
+    const group = `group-${w.secret}`;
+    await w.t.commit.inQueue((tree) => {
+      tree.insert(
+        { id: group, type: 'group', chromeGroupId: NORMAL_TAB, color: 'blue' },
+        w.window,
+        0,
+      );
+      tree.move(w.one, group);
+    });
+    await w.t.settle();
+    w.t.log('made-up', { join: [{ group: NORMAL_TAB, tabs: [TAB_ONE] }] });
+    expect(w.t.logged.at(-1)).toEqual({
+      kind: 'made-up',
+      data: { join: [{ group: '(private)', tabs: ['(private)'] }] },
+    });
+    await expectNoSink(w.t, w.secret, {
+      ids: { ...w.ids, nodes: [...(w.ids.nodes ?? []), group] },
+    });
+  });
+
+  it('its links between window nodes and browser windows leave the private window out', async () => {
+    const w = await privateWorld();
+    w.t.log('made-up', { links: windowLinks(w.t.state.sync.tree) });
+    const links = w.t.logged.at(-1)?.data?.links as { node: string; window: unknown }[];
+    expect(links.map((link) => link.window)).toEqual([NORMAL_WINDOW]);
+    expect(JSON.stringify(links)).not.toContain(w.window);
+    await expectNoSink(w.t, w.secret, { ids: w.ids });
+  });
+
+  it('its links take out the private browser window of a list that opens privately', async () => {
+    const k = await kinds['list that opens privately']();
+    k.t.log('made-up', { links: windowLinks(k.t.state.sync.tree) });
+    const links = k.t.logged.at(-1)?.data?.links as { node: string; window: unknown }[];
+    expect(links.map((link) => link.window)).toEqual(['(private)']);
+    await expectNoSink(k.t, k.secret, { keptIn: LIST, ids: { numbers: [OPEN_WINDOW] } });
   });
 
   it('switching the page search on reads the open pages, never those of a private window', async () => {

@@ -107,10 +107,15 @@ test('a saved link takes the label the page gives it', { timeout: 120000 }, asyn
 
   await click(video);
   assert.ok(await waitFor(async () => (await saved(video)).length === 1), 'saved');
+  // The tree matches the browser and has been still for a moment: a label that came late
+  // would have changed the title by now.
+  assert.deepEqual(await settled(s), []);
   assert.equal((await saved(video))[0].title, 'Episode 1: the start');
 
   // No label anywhere: the address stays the title.
   await click(bare);
   assert.ok(await waitFor(async () => (await saved(bare)).length === 1), 'saved');
+  assert.deepEqual(await settled(s), []);
   assert.equal((await saved(bare))[0].title, bare);
+  assert.deepEqual(s.errors, []);
 });

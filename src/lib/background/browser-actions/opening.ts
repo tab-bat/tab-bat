@@ -4,7 +4,7 @@
  * windows at their place.
  */
 import { browser, type Browser } from 'wxt/browser';
-import { errorForLog } from '../../diagnostics';
+import { errorForLog, errorKind } from '../../diagnostics';
 import { t } from '../../i18n';
 import { notOpenedReason, ownOrigin, placeholderUrl } from '../../placeholder';
 import { isFirefox } from '../../platform';
@@ -13,6 +13,7 @@ import { hasAddress, opensUnloaded } from '../../tree/discard';
 import { placeForOpening, workAreas, type WindowBounds } from '../../screen';
 import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
+import { openingTabs, opensWith } from '../../tree/open-window';
 import { windowOf } from '../../tree/rules';
 import type { BrowserTab, RestorePlan } from '../../tree/sync';
 import type { GroupNode, ListId, NodeId, TabNode, WindowNode } from '../../tree/types';
@@ -39,6 +40,8 @@ interface OpeningWindow {
   emptyTabId?: number;
   /** Whether its tabs open without loading (see `fillWindow`). */
   unloaded?: boolean;
+  /** The tab to bring to the front, if not the one that was in front when it closed. */
+  front?: NodeId;
 }
 
 const OPENING_SESSION_KEY = 'openingWindow';
@@ -76,8 +79,9 @@ export function createOpeningActions(
   }
 
   /**
-   * A locked window does not open as a whole. It shows in the tree instead, with a
-   * note that its tabs open one by one.
+   * A window set to one by one only that has nothing to open with it (no pinned tabs, not tab
+   * by tab), or whose saved tabs are asked to open all at once: it shows in the tree instead,
+   * with a note that its tabs open one by one and that pinned tabs open with the window.
    */
   async function refuseLocked(nodeId: string): Promise<void> {
     log('locked', { node: nodeId });
@@ -119,7 +123,7 @@ export function createOpeningActions(
     { unloaded }: { unloaded?: boolean } = {},
   ): Promise<Undoable | void> {
     const unload = await windowsUnloaded(unloaded);
-    if (state.sync.blockedByLock(nodeId, { all: true })) return refuseLocked(nodeId);
+    if (state.sync.blockedByLock(nodeId)) return refuseLocked(nodeId);
     const node = state.sync.tree.get(nodeId);
     if (node?.type !== 'window' || node.chromeWindowId === null) return;
     const opened: string[] = [];
@@ -158,7 +162,7 @@ export function createOpeningActions(
       await browser.storage.session?.set({ [OPENING_SESSION_KEY]: opening });
       return true;
     } catch (error) {
-      log('opening-record-error', { message: error instanceof Error ? error.name : 'error' });
+      log('opening-record-error', { message: errorKind(error) });
       return false;
     }
   }
@@ -214,6 +218,7 @@ export function createOpeningActions(
       await fillWindow(kept.windowNodeId, resumed.windowId, tabs, resumed.emptyTabId, {
         atPlace: true,
         unloaded: kept.unloaded === true,
+        front: kept.front,
       });
     } finally {
       forgetOpeningLater(kept.windowNodeId);
@@ -223,8 +228,10 @@ export function createOpeningActions(
   async function restore(nodeId: string, { unloaded }: { unloaded?: boolean } = {}): Promise<void> {
     // Windows follow the setting; a tab alone comes to the front, so it loads unless asked not to.
     const unloadWindow = await windowsUnloaded(unloaded);
-    if (state.sync.blockedByLock(nodeId)) return refuseLocked(nodeId);
     const node = state.sync.tree.get(nodeId);
+    if (node?.type === 'window' && node.locked && node.chromeWindowId === null) {
+      return openOneByOne(node.id, unloadWindow);
+    }
     const windowId = windowOf(state.sync.tree.map, nodeId)?.chromeWindowId ?? null;
     if (node?.type === 'group' && windowId !== null) {
       return restoreGroup(node, windowId, { unloaded: unloaded === true });
@@ -265,11 +272,23 @@ export function createOpeningActions(
       return;
     }
 
-    // Remembered until done, in case the background stops on the way.
+    return openWindowWith(plan, unloadWindow);
+  }
+
+  /**
+   * Opens a saved window with the planned tabs, remembered until done, in case the background
+   * stops on the way. `front`: the tab to bring to the front.
+   */
+  async function openWindowWith(
+    plan: Extract<RestorePlan, { kind: 'window' }>,
+    unloaded: boolean,
+    front?: NodeId,
+  ): Promise<void> {
     const opening: OpeningWindow = {
       windowNodeId: plan.windowNodeId,
       tabs: plan.tabs.map((tab) => tab.id),
-      ...(unloadWindow ? { unloaded: true } : {}),
+      ...(unloaded ? { unloaded: true } : {}),
+      ...(front !== undefined ? { front } : {}),
     };
     // Not opened at all when it cannot be remembered: the window stays saved.
     if (!(await rememberOpening(opening))) return notify(t.background.windowNotRemembered);
@@ -278,6 +297,33 @@ export function createOpeningActions(
     } finally {
       forgetOpeningLater(opening.windowNodeId);
     }
+  }
+
+  /**
+   * Opens a saved window set to one by one only, as `opensWith` says: with its pinned tabs
+   * and, if it works tab by tab, its next tab, which comes to the front. Without either it is
+   * refused; with no next tab left, that is said.
+   */
+  async function openOneByOne(windowId: NodeId, unloaded: boolean): Promise<void> {
+    const opening = opensWith(state.sync.tree.map, windowId);
+    if (opening?.kind === 'refused') return refuseLocked(windowId);
+    if (opening?.kind !== 'tabs') return;
+    log('one-by-one-open', {
+      node: windowId,
+      pinned: opening.pinned.length,
+      ...(opening.next ? { source: opening.next.source } : {}),
+      ...(opening.through ? { through: true } : {}),
+    });
+    if (opening.through) notify(t.background.nextTabDone, { transient: true });
+    const tabs = openingTabs(opening)
+      .map((id) => state.sync.tree.get(id))
+      .filter((n): n is TabNode => n?.type === 'tab' && n.chromeTabId === null);
+    if (tabs.length === 0) return;
+    await openWindowWith(
+      { kind: 'window', windowNodeId: windowId, tabs },
+      unloaded,
+      opening.next?.id,
+    );
   }
 
   /** Opens a saved window with the planned tabs (see `restore`). */
@@ -336,6 +382,7 @@ export function createOpeningActions(
     });
     await fillWindow(plan.windowNodeId, created.id, plan.tabs, created.tabs?.[0]?.id, {
       unloaded: opening.unloaded === true,
+      front: opening.front,
     });
   }
 
@@ -349,15 +396,20 @@ export function createOpeningActions(
     windowId: number,
     tabs: readonly TabNode[],
     emptyTabId: number | undefined,
-    { atPlace = false, unloaded = false }: { atPlace?: boolean; unloaded?: boolean } = {},
+    {
+      atPlace = false,
+      unloaded = false,
+      front: frontId,
+    }: { atPlace?: boolean; unloaded?: boolean; front?: NodeId } = {},
   ): Promise<void> {
     // Tabs are opened one by one, so that one tab the browser refuses does not stop the
     // whole window. Such a tab opens as a placeholder page instead (in a normal window).
     const opened: BrowserTab[] = [];
     const placeholders: string[] = [];
     const staySaved: string[] = [];
-    // The tab that was in front when the window was closed comes to the front again.
-    const front = tabs.find((tab) => tab.active) ?? tabs[0];
+    // The tab asked for, else the one that was in front when the window was closed.
+    const front =
+      tabs.find((tab) => tab.id === frontId) ?? tabs.find((tab) => tab.active) ?? tabs[0];
     let frontTab: BrowserTab | undefined;
     const later = unloadLater();
     for (const tabNode of tabs) {

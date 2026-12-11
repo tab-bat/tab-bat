@@ -40,9 +40,9 @@ export default defineMessages({
     closeOthersKept: 'Close the other tabs of the window and keep them',
     moveToEdge: 'Move to the top / bottom (windows: in the list, tabs: in the window)',
     moveByClick:
-      'Move with a click instead of dragging; Enter or Ctrl+V puts them next to the chosen row, Esc cancels',
+      'Move with a click instead of dragging. Enter or Ctrl+V puts them next to the chosen row, Esc cancels',
     insertNote: 'Insert note (right below the entry)',
-    insertSeparator: 'Insert separator; on the top level it starts a section',
+    insertSeparator: 'Insert separator (on the top level it starts a section)',
     saveNote: 'Save note (Enter starts a new line)',
     moveUpDown: 'Move up / down (sections as a whole)',
     moveHeading: 'Move only the section heading',
@@ -52,19 +52,20 @@ export default defineMessages({
     contextMenu: 'Context menu',
     search: 'Search',
     hits: 'In the search: next / previous match',
-    escape: 'Clear search or selection',
+    escape: 'Clear search and state filter, or selection',
     undo: 'Undo',
     redo: 'Redo',
     help: 'Help',
     browserHeading: 'Anywhere in the browser',
     treeHeading: 'In the tree',
-    treeIntro: 'While not typing in an input field:',
+    treeIntro: 'While you are not typing in an input field:',
     notSet: 'not set',
-    browserUnknown: 'The browser did not say which keys are set: see its extension shortcuts.',
+    browserUnknown:
+      'The browser did not say which keys are set. You can see them in its extension shortcuts.',
     changeChrome:
-      'The browser assigns these keys: set or change them at chrome://extensions/shortcuts (copy the address into the address bar).',
+      'The browser assigns these keys. You can set or change them at chrome://extensions/shortcuts (copy the address into the address bar).',
     changeFirefox:
-      'The browser assigns these keys: set or change them at about:addons → gear menu → “Manage Extension Shortcuts”.',
+      'The browser assigns these keys. You can set or change them at about:addons → gear menu → “Manage Extension Shortcuts”.',
     toolbarButton: 'Tab-Bat’s button in the toolbar',
     /** The command "side-panel" in Firefox, where it opens or closes the sidebar. */
     sidebarCommand: 'Tab-Bat in the sidebar of the current window: open or close it',
@@ -73,7 +74,7 @@ export default defineMessages({
       'open-tree': 'Open Tab-Bat',
       'quick-list': 'Quick list of open and named windows and favorites',
       'side-panel':
-        'Tab-Bat in the side panel, at the current window; going from there to another window takes the panel along',
+        'Tab-Bat in the side panel, at the current window: open or close it. When you go from there to another window, the panel comes along',
       'new-tab-other':
         'New tab, alternative behavior: below when Ctrl+T goes to the end, and the other way round',
       'save-close-all': 'Close all windows and keep them',
@@ -125,9 +126,9 @@ export default defineMessages({
     closeOthersKept: 'Andere Tabs des Fensters schließen und behalten',
     moveToEdge: 'Ganz nach oben / unten verschieben (Fenster: in der Liste, Tabs: im Fenster)',
     moveByClick:
-      'Verschieben per Klick statt Ziehen; Enter oder Strg+V setzt neben die gewählte Zeile, Esc bricht ab',
+      'Verschieben per Klick statt Ziehen. Enter oder Strg+V setzt neben die gewählte Zeile, Esc bricht ab',
     insertNote: 'Notiz einfügen (direkt unter dem Eintrag)',
-    insertSeparator: 'Trenner einfügen; auf oberster Ebene beginnt er einen Abschnitt',
+    insertSeparator: 'Trenner einfügen (auf oberster Ebene beginnt er einen Abschnitt)',
     saveNote: 'Notiz speichern (Enter macht eine neue Zeile)',
     moveUpDown: 'Nach oben / unten verschieben (Abschnitte als Ganzes)',
     moveHeading: 'Nur die Abschnitts-Überschrift verschieben',
@@ -137,27 +138,27 @@ export default defineMessages({
     contextMenu: 'Kontextmenü',
     search: 'Suchen',
     hits: 'In der Suche: nächster / voriger Treffer',
-    escape: 'Suche leeren bzw. Auswahl aufheben',
+    escape: 'Suche und Zustandsfilter leeren bzw. Auswahl aufheben',
     undo: 'Rückgängig',
     redo: 'Wiederholen',
     help: 'Hilfe',
     browserHeading: 'Überall im Browser',
     treeHeading: 'Im Baum',
-    treeIntro: 'Solange nicht in ein Eingabefeld getippt wird:',
+    treeIntro: 'Solange du nicht in ein Eingabefeld tippst:',
     notSet: 'nicht belegt',
     browserUnknown:
-      'Der Browser hat nicht verraten, welche Tasten belegt sind: siehe seine Tastenkürzel für Erweiterungen.',
+      'Der Browser hat nicht angegeben, welche Tasten belegt sind. Sie stehen in seinen Tastenkürzeln für Erweiterungen.',
     changeChrome:
-      'Diese Tasten vergibt der Browser: belegen oder ändern unter chrome://extensions/shortcuts (Adresse in die Adressleiste kopieren).',
+      'Diese Tasten vergibt der Browser. Belegen oder ändern kannst du sie unter chrome://extensions/shortcuts (Adresse in die Adressleiste kopieren).',
     changeFirefox:
-      'Diese Tasten vergibt der Browser: belegen oder ändern unter about:addons → Zahnrad-Menü → „Tastenkombinationen für Erweiterungen verwalten“.',
+      'Diese Tasten vergibt der Browser. Belegen oder ändern kannst du sie unter about:addons → Zahnrad-Menü → „Tastenkombinationen für Erweiterungen verwalten“.',
     toolbarButton: 'Die Schaltfläche von Tab-Bat in der Symbolleiste',
     sidebarCommand: 'Tab-Bat in der Seitenleiste des aktuellen Fensters: öffnen oder schließen',
     commands: {
       'open-tree': 'Tab-Bat öffnen',
       'quick-list': 'Schnellwahl der offenen und benannten Fenster und Favoriten',
       'side-panel':
-        'Tab-Bat in der Seitenleiste, beim aktuellen Fenster; wer von dort in ein anderes Fenster geht, nimmt die Leiste mit',
+        'Tab-Bat in der Seitenleiste, beim aktuellen Fenster: öffnen oder schließen. Gehst du von dort in ein anderes Fenster, kommt die Leiste mit',
       'new-tab-other':
         'Neuer Tab, Alternativverhalten: darunter, wenn Strg+T ans Ende setzt, und umgekehrt',
       'save-close-all': 'Alle Fenster schließen und behalten',

@@ -15,17 +15,20 @@ export function archivedWindows(nodes: Nodes): WindowNode[] {
  * The rows of the tree view from top to bottom: the main list (windows, notes and
  * separators, without collapsed sections) with expanded children, then the archive if it is
  * open. While searching (`visible` is set), only matching rows count, collapsed branches
- * and sections are expanded, and the archive shows its matches.
+ * (those in `opened`, if given) and sections are expanded, and the archive shows its matches.
  */
 export function visibleOrder(
   nodes: Nodes,
   {
     visible,
+    opened,
     archiveOpen,
     inContext = false,
     hiddenLists,
   }: {
     visible?: ReadonlySet<NodeId>;
+    /** Of the collapsed entries, the ones a filter opens; without it, all it shows. */
+    opened?: ReadonlySet<NodeId>;
     archiveOpen: boolean;
     inContext?: boolean;
     /** Lists whose head is collapsed; a search still shows their matches. */
@@ -36,7 +39,8 @@ export function visibleOrder(
   // A search in context shows everything and only opens what hides a match.
   const shown = (id: NodeId) => !visible || inContext || visible.has(id);
   const expanded = (id: NodeId, collapsed: boolean | undefined) =>
-    !collapsed || (visible !== undefined && (!inContext || visible.has(id)));
+    !collapsed ||
+    (visible !== undefined && (inContext ? visible.has(id) : (opened?.has(id) ?? true)));
   const visit = (id: NodeId) => {
     const node = nodes.get(id);
     if (!node || !shown(id)) return;

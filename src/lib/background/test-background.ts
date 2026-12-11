@@ -29,7 +29,7 @@ import { createPageTexts } from './page-texts';
 import { Commit, treeFromStore } from './commit';
 import { newState, type Background } from './context';
 import { diagnosticsFile, inPrivateList } from './diagnostics-file';
-import { privateScrubbedLog } from './log-context';
+import { privateScrubbedLog, windowLinks } from './log-context';
 import { createListSync, type Device, type ListPlace, type ListSync } from './list-sync';
 import { ListsController, type ListSettings } from './lists-controller';
 import { createPrivateWindowsController } from './private-windows-controller';
@@ -130,6 +130,10 @@ export interface Persisted {
   status: Record<ListId, ListStatus>;
   defaultList: ListId;
   rekeyed: ListId[];
+  /** Lists that arrived later, for the quiet note; none at first. */
+  arrived?: ListId[];
+  /** The sync's state as stored: a device set up before has read the places (`lastFetch`). */
+  syncStatus?: unknown;
   session: Record<string, unknown>;
   browserModel: FakeWindows;
   /** Started before: the next start loads the tree from the database. */
@@ -278,6 +282,13 @@ export async function testBackground({
       return next === values.rekeyed ? Promise.resolve() : write('rekeyed', next);
     },
     archiveSize: () => Promise.resolve(50),
+    editArrived: (change) => {
+      const now = values.arrived ?? [];
+      const next = change(now);
+      // As the storage: a value given back unchanged is not written.
+      return next === now ? Promise.resolve() : write('arrived', next);
+    },
+    syncStatus: () => Promise.resolve(values.syncStatus),
   };
   const keepInSession = (items: Record<string, unknown>) => {
     countWrite();
@@ -333,6 +344,7 @@ export async function testBackground({
           records: {
             forget: (id) => (listSync ?? recordStore(namespace)).forget(id),
             ids: () => recordStore(namespace).ids(),
+            load: (id) => (listSync ?? recordStore(namespace)).load(id),
           },
         }
       : {}),
@@ -355,14 +367,16 @@ export async function testBackground({
     showTreeWindow: () => Promise.resolve(),
     // The lists read only here (no sync in tests).
     allRemotes: () => listsCtl.passiveRemotes(),
-    windowLinks: () => ({}),
+    windowLinks: () => windowLinks(state.sync.tree),
   };
   const actions = createBrowserActions(bg);
   const fromSession = kept ? Promise.resolve(kept.session) : stored;
-  const privateWindows = createPrivateWindowsController(bg, actions, {
-    get: (key) => fromSession.then((all) => (Object.hasOwn(all, key) ? { [key]: all[key] } : {})),
+  const sessionStore = {
+    get: (key: string) =>
+      fromSession.then((all) => (Object.hasOwn(all, key) ? { [key]: all[key] } : {})),
     set: keepInSession,
-  });
+  };
+  const privateWindows = createPrivateWindowsController(bg, actions, sessionStore);
   privateWindowsRef.current = privateWindows;
   // The page search as the tracker wires it, switched on; `pageTexts` notes every page
   // whose text would be asked of the browser. Nothing is stored: the browser gives none.
@@ -383,6 +397,7 @@ export async function testBackground({
     treeWindowId: () => Promise.resolve(null),
     hasBoundsEvent,
     noWindow: -1,
+    session: sessionStore,
   });
   /** The diagnostic file, as the tracker makes it: private lists left out too. */
   const diagnostics = () =>
@@ -424,6 +439,7 @@ export async function testBackground({
     },
     ampersands: false,
     on: () => Promise.resolve(true),
+    pageOn: () => Promise.resolve(true),
     recentCount: () => Promise.resolve(3),
     used: {
       getValue: () => Promise.resolve(linkTargetsUsed),
@@ -510,6 +526,7 @@ export async function testBackground({
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
       rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
+      keyChanges: (id) => listsCtl.keyChangeCount(id),
       renameList: (from, to, name) =>
         commit.inQueueAsync(() => listsCtl.renameList(from, to, name)),
       log,
@@ -646,6 +663,13 @@ function numbersIn(value: unknown): number[] {
   return Object.values(value).flatMap(numbersIn);
 }
 
+/** Every key of the objects in a value, at any depth. */
+function keysIn(value: unknown): string[] {
+  if (value === null || typeof value !== 'object') return [];
+  const inner = Object.values(value).flatMap(keysIn);
+  return Array.isArray(value) ? inner : [...Object.keys(value), ...inner];
+}
+
 /** What else identifies private entries: their node ids, and their windows' and tabs' ids. */
 export interface PrivateIds {
   nodes?: readonly NodeId[];
@@ -729,6 +753,11 @@ export async function expectNoSink(
   for (const entry of t.logged) {
     check(`log ${entry.kind}`, entry);
     if (numbersIn(entry.data).some((n) => numbers.has(n))) reached.push(`log ${entry.kind}: id`);
+    // An id goes into the log as a value, where `scrubPrivate` sees it, never as a key.
+    const keyed = keysIn(entry.data).filter(
+      (key) => nodeIds.includes(key) || t.state.sync.tree.get(key) !== undefined,
+    );
+    if (keyed.length > 0) reached.push(`log ${entry.kind}: id as key`);
   }
   // The session's memory may name private windows and entries by id, for when the background
   // wakes; their content only in the private list's own key.

@@ -18,8 +18,9 @@ export default defineMessages({
     done: 'Done',
     introTitle: 'How Tab-Bat works',
     introText:
-      'Tab-Bat shows your windows and tabs as a tree and keeps the windows you close: named ones for good, the others in the archive for a while. Every entry is in one of three states:',
-    introOpen: 'Open in the browser: colored icons, open windows on a light colored ground.',
+      'Tab-Bat shows your windows and tabs as a tree. It keeps the windows you close: named ones for good, the others in the archive for a while. Every entry is in one of three states:',
+    introOpen:
+      'Open in the browser. Its icon is in color, and an open window has a lightly colored background.',
     introSaved: 'Closed but kept, in gray. A click or double-click (step 3) opens it again.',
     introArchive: 'Unnamed windows you close go to the archive at the end of the tree.',
     introMore: 'More under ? at the top.',
@@ -58,16 +59,16 @@ export default defineMessages({
     importButton: 'Import a file …',
     privateTitle: 'Private windows',
     privateAllowed:
-      'Tab-Bat shows them at the end of the tree and saves them only if you keep them in a list.',
+      'Tab-Bat shows them at the end of the tree. It saves something of them only if you keep a window in a list, set a private list to open its windows privately, or add a link or page from one after Tab-Bat asks.',
     privateNotAllowed:
-      'Tab-Bat does not see them yet. To show them in the tree (saved only if you keep them), allow Tab-Bat in private windows in the browser’s extension details.',
+      'Tab-Bat does not see them yet. To show them in the tree, allow Tab-Bat in private windows in the browser’s extension details. It saves something of them only if you keep a window in a list or add a link or page from one after Tab-Bat asks.',
     backupTitle: 'Several devices, or a backup outside the browser?',
     backupText: (folder: boolean) =>
       `Set up a storage location: ${folder ? 'a folder, WebDAV' : 'WebDAV'} or a Tab-Bat server.`,
     backupButton: 'Open the storage location settings',
     containersTitle: 'Tabs in containers',
     containersText:
-      'Saved tabs open in their container only when switched on (Firefox then asks for the right to).',
+      'Saved tabs open in their container only if you turn this on. Firefox then asks for permission to do so.',
     containersButton: 'Open the setting',
   },
   de: {
@@ -79,10 +80,11 @@ export default defineMessages({
     done: 'Fertig',
     introTitle: 'So funktioniert Tab-Bat',
     introText:
-      'Tab-Bat zeigt deine Fenster und Tabs als Baum und hebt geschlossene Fenster auf: benannte dauerhaft, die anderen eine Zeit lang im Archiv. Jeder Eintrag ist in einem von drei Zuständen:',
-    introOpen: 'Im Browser geöffnet: farbige Symbole, offene Fenster leicht farbig hinterlegt.',
+      'Tab-Bat zeigt deine Fenster und Tabs als Baum. Geschlossene Fenster hebt es auf: benannte dauerhaft, die anderen eine Zeit lang im Archiv. Jeder Eintrag ist in einem von drei Zuständen:',
+    introOpen:
+      'Im Browser geöffnet. Das Symbol ist farbig, und ein offenes Fenster ist leicht farbig hinterlegt.',
     introSaved:
-      'Geschlossen, aber behalten, in Grau. Ein Klick bzw. Doppelklick (Schritt 3) öffnet es wieder.',
+      'Geschlossen, aber behalten, in Grau. Ein Klick oder Doppelklick (Schritt 3) öffnet es wieder.',
     introArchive: 'Fenster ohne Namen, die du schließt, kommen ins Archiv am Ende des Baums.',
     introMore: 'Mehr dazu unter ? oben.',
     placeTitle: 'Wo soll Tab-Bat sein?',
@@ -124,16 +126,16 @@ export default defineMessages({
     importButton: 'Datei importieren …',
     privateTitle: 'Private Fenster',
     privateAllowed:
-      'Tab-Bat zeigt sie am Ende des Baums und speichert sie nur, wenn du sie in eine Liste übernimmst.',
+      'Tab-Bat zeigt sie am Ende des Baums. Gespeichert wird davon nur etwas, wenn du ein Fenster in eine Liste übernimmst, eine private Liste ihre Fenster privat öffnen lässt oder nach der Nachfrage von Tab-Bat einen Link oder eine Seite daraus hinzufügst.',
     privateNotAllowed:
-      'Tab-Bat sieht sie noch nicht. Damit sie im Baum stehen (gespeichert nur, wenn du sie übernimmst), erlaube Tab-Bat in den Details der Erweiterung im Browser für private Fenster.',
+      'Tab-Bat sieht sie noch nicht. Damit sie im Baum stehen, erlaube Tab-Bat in den Details der Erweiterung im Browser, in privaten Fenstern zu laufen. Gespeichert wird davon nur etwas, wenn du ein Fenster in eine Liste übernimmst oder nach der Nachfrage von Tab-Bat einen Link oder eine Seite daraus hinzufügst.',
     backupTitle: 'Mehrere Geräte oder ein Backup außerhalb des Browsers?',
     backupText: (folder: boolean) =>
       `Richte einen Speicherort ein: ${folder ? 'einen Ordner, WebDAV' : 'WebDAV'} oder einen Tab-Bat-Server.`,
     backupButton: 'Zu den Einstellungen für den Speicherort',
     containersTitle: 'Tabs in Tab-Umgebungen',
     containersText:
-      'Gespeicherte Tabs öffnen nur in ihrer Tab-Umgebung, wenn das eingeschaltet ist (Firefox fragt dann nach dem Recht dazu).',
+      'Gespeicherte Tabs öffnen sich nur dann in ihrer Tab-Umgebung, wenn du das einschaltest. Firefox fragt dann nach der Berechtigung dafür.',
     containersButton: 'Zur Einstellung',
   },
 });

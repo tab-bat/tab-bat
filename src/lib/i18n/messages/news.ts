@@ -23,6 +23,49 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
+      '1.4': news(
+        {
+          title: 'One by one, with pinned tabs',
+          text: 'A window set to “Open tabs one by one only” now opens with its pinned tabs and, if it works tab by tab, with its next tab, also with “Open at start”. Before, it did not open at all.',
+          help: 'controls',
+        },
+        {
+          title: 'New lists arrive not loaded',
+          text: 'Lists new to a device, also when you set up a new device, arrive there as “Not loaded” and show nothing in the tree. Under Settings → Lists you choose which ones to load. When lists arrive later, a notice says how many.',
+          help: 'lists',
+        },
+        {
+          title: 'Sort windows once',
+          text: 'Right-click a list’s head or a section heading and choose “Sort windows ›” to put its windows in order by name, tab count or last used. Undo takes it back.',
+          help: 'lists',
+        },
+        {
+          title: 'Filter by state',
+          text: 'The button next to the search shows only open entries, only saved ones or only favorites, also together with a search. Esc in the search clears both.',
+          help: 'search',
+        },
+        {
+          title: 'Add this page to',
+          text: 'Right-click a page and choose “Tab-Bat: Add this page to ›” to add a copy of it to a window or tab group, as “Add link to” does for links.',
+          help: 'controls',
+        },
+        {
+          title: 'Partly open windows recognized',
+          text: 'A saved window that had only some of its tabs open when it closed is recognized when the browser brings those tabs back, after a restart or when you reopen it in the browser. Before, it came back as a new window beside the saved one.',
+          help: 'states',
+        },
+        {
+          title: 'Context menu by keyboard',
+          text: 'Enter or → on an entry with a list of choices, such as “Move ›”, puts the focus on its first choice. “‹ Back”, ← or Esc go back to that entry.',
+          help: 'shortcuts',
+        },
+        {
+          title: 'Side panel shortcut closes it',
+          text: 'The keyboard shortcut for the side panel now also closes it when it is open in the current window.',
+          help: 'controls',
+          only: 'chrome',
+        },
+      ),
       '1.3': news(
         {
           title: 'Links keep their title',
@@ -183,6 +226,49 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
+      '1.4': news(
+        {
+          title: 'Einzeln, mit angehefteten Tabs',
+          text: 'Ein Fenster auf „Nur einzeln öffnen“ geht jetzt mit seinen angehefteten Tabs auf und, wenn es Tab für Tab abgearbeitet wird, mit seinem nächsten Tab, auch mit „Beim Start öffnen“. Bisher ging es gar nicht auf.',
+          help: 'controls',
+        },
+        {
+          title: 'Neue Listen kommen nicht geladen an',
+          text: 'Neue Listen kommen auf einem Gerät als „Nicht geladen“ an, auch wenn du es neu einrichtest, und zeigen dort nichts im Baum. Unter Einstellungen → Listen wählst du, welche du lädst. Kommen später Listen an, sagt ein Hinweis, wie viele.',
+          help: 'lists',
+        },
+        {
+          title: 'Fenster einmal sortieren',
+          text: 'Klicke mit rechts auf den Kopf einer Liste oder eine Abschnittsüberschrift und wähle „Fenster sortieren ›“. Das ordnet ihre Fenster nach Name, Anzahl der Tabs oder letzter Nutzung, und Rückgängig nimmt es zurück.',
+          help: 'lists',
+        },
+        {
+          title: 'Nach Zustand filtern',
+          text: 'Der Knopf neben der Suche zeigt nur offene Einträge, nur gespeicherte oder nur Favoriten, auch zusammen mit einer Suche. Esc in der Suche leert beides.',
+          help: 'search',
+        },
+        {
+          title: 'Diese Seite hinzufügen zu',
+          text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat: Diese Seite hinzufügen zu ›“. Das fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
+          help: 'controls',
+        },
+        {
+          title: 'Teils offene Fenster wiedererkannt',
+          text: 'Ein gespeichertes Fenster, von dem beim Schließen nur einige Tabs offen waren, wird wiedererkannt, wenn der Browser diese Tabs zurückbringt: nach einem Neustart oder wenn du es im Browser wieder öffnest. Bisher kam es als neues Fenster neben dem gespeicherten zurück.',
+          help: 'states',
+        },
+        {
+          title: 'Kontextmenü mit der Tastatur',
+          text: 'Enter oder → auf einem Eintrag mit einer Auswahl, etwa „Verschieben ›“, setzt den Fokus auf deren erste Wahl. „‹ Zurück“, ← oder Esc führen zurück zu diesem Eintrag.',
+          help: 'shortcuts',
+        },
+        {
+          title: 'Seitenleiste per Kürzel schließen',
+          text: 'Das Tastenkürzel der Seitenleiste schließt sie jetzt auch, wenn sie im aktuellen Fenster offen ist.',
+          help: 'controls',
+          only: 'chrome',
+        },
+      ),
       '1.3': news(
         {
           title: 'Links behalten ihren Titel',

@@ -50,10 +50,13 @@ import { TabBatServer } from '../shared/server-client';
 import type { ListPlace, ListSync } from './list-sync';
 import { syncRound, type RoundDeps } from './sync-round';
 import {
+  addCounts,
   cleanLocationBackups,
+  NOTHING_COUNTED,
   laterRun,
   runCleanupJobs,
   type BackupCleanup,
+  type CleanupCount,
   type CleanupRunDeps,
 } from './backup-cleanup';
 import { WebDav } from '../sync/webdav';
@@ -152,6 +155,12 @@ export interface SyncEngine {
    * waits after every full round.
    */
   cleanBackups(only?: ListId): Promise<Map<ListId, BackupCleanup>>;
+  /**
+   * What every cleanup run since the engine started did for a list, added up (in memory only,
+   * counts only): a caller takes it before and after its cleanup, so that a run of a round that
+   * did the work meanwhile counts too (`cleanedBy`).
+   */
+  cleaned(listId: ListId): CleanupCount;
 }
 
 /** What a place made to fail says: the browser's words for no network. */
@@ -208,9 +217,9 @@ async function placesOn(settings: SyncSettings): Promise<LocationKind[]> {
   ];
 }
 
-/** The storage locations set up and switched on now. */
-export async function locationsOn(): Promise<LocationKind[]> {
-  return placesOn(await syncSetting.getValue());
+/** The storage locations set up now, switched on or not. */
+export async function locationsSetUp(): Promise<LocationKind[]> {
+  return placesSetUp(await syncSetting.getValue(), await serverSetting.getValue());
 }
 
 /**
@@ -300,6 +309,8 @@ export function startSyncEngine({
   let readyInRound: Set<LocationKind> | undefined;
   /** The cleanup run going on, or the last one: the next one starts after it. */
   let cleaning: Promise<unknown> = Promise.resolve();
+  /** What the cleanup runs did per list, added up (`cleaned`). */
+  const cleanedSoFar = new Map<ListId, CleanupCount>();
 
   /** The status changed as it is when the change runs: the live hint may write meanwhile. */
   async function status(change: Partial<SyncStatus>): Promise<void> {
@@ -617,7 +628,12 @@ export function startSyncEngine({
   /** A round now; none runs. */
   function start(quick: boolean): Promise<void> {
     running = (async () => {
-      readyInRound = new Set();
+      // A cleanup run not tied to a round (one the user started while a quick round ran, see
+      // `cleanBackups`) ends first: this round's backup and that run's removal of left-over
+      // parts never work on the parts of the same backup at once. `cleaning` never rejects.
+      await cleaning;
+      const ready = new Set<LocationKind>();
+      readyInRound = ready;
       try {
         const settings = await syncSetting.getValue();
         const places = quick ? [] : await roundPlaces(settings);
@@ -637,9 +653,14 @@ export function startSyncEngine({
         readyInRound = undefined;
       }
       // Lists to be taken out of older backups: what still waits, after each full round and
-      // before the next one starts. A failure waits for the next round.
+      // before the next one starts, in the storage locations whose own part of this round
+      // worked (opened, the key here and fitting the place's): the round wrote nothing into
+      // the others, and neither does this. One exception: a place whose key was changed
+      // elsewhere counts as ready (`placeReady`), as this device's own backups there are
+      // still sealed with the key here and are cleaned with it. The browser's backups in any
+      // case. A failure waits for the next round.
       if (!quick) {
-        await runCleanups().catch((error: unknown) => {
+        await runCleanups(undefined, [...ready]).catch((error: unknown) => {
           log('backups-clean-error', { message: errorForLog(error) });
         });
       }
@@ -679,7 +700,13 @@ export function startSyncEngine({
     at?: readonly LocationKind[],
   ): Promise<Map<ListId, BackupCleanup>> {
     // One run after the other: two never write the same backup at once.
-    const run = cleaning.then(() => cleanupRun(only, at));
+    const run = cleaning.then(async () => {
+      const done = await cleanupRun(only, at);
+      for (const [listId, result] of done) {
+        cleanedSoFar.set(listId, addCounts(cleanedSoFar.get(listId), result));
+      }
+      return done;
+    });
     // ignore: the caller gets the failure; the next run starts all the same.
     cleaning = run.catch(() => undefined);
     return run;
@@ -694,6 +721,7 @@ export function startSyncEngine({
     return runCleanupJobs({
       ...cleanups,
       places: await placesOn(settings),
+      setUp: placesSetUp(settings, await serverSetting.getValue()),
       ...(only !== undefined ? { only } : {}),
       ...(at !== undefined ? { at } : {}),
       log,
@@ -703,6 +731,7 @@ export function startSyncEngine({
           only: places,
           self: await machineId(),
           key: settings.encryption === 'none' ? undefined : await loadSyncKey(),
+          encrypted: settings.encryption !== 'none',
           machine: await roundDeps.machine(settings),
           edit,
         }),
@@ -774,5 +803,6 @@ export function startSyncEngine({
       const later = await betweenRounds(() => runCleanups(only));
       return laterRun(early, later);
     },
+    cleaned: (listId) => cleanedSoFar.get(listId) ?? NOTHING_COUNTED,
   };
 }

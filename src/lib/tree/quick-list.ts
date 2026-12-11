@@ -1,5 +1,8 @@
 import { autoWindowLabel, tabsOf, type WindowLabelMode } from './labels';
 import { groupsOf, linkTarget } from './link-targets';
+import type { NextOnClose } from './next-tab';
+import { oneByOneOpens, type OneByOneOpens } from './open-window';
+import { inState } from './state-filter';
 import {
   ROOT_ID,
   type GroupNode,
@@ -24,6 +27,10 @@ export interface QuickEntry {
   favorite: boolean;
   /** Locked windows open tab by tab only. */
   locked: boolean;
+  /** A window that works tab by tab, and how. */
+  nextOnClose?: NextOnClose;
+  /** A closed window set to one by one only: what a click opens (`oneByOneOpens`). */
+  opens?: OneByOneOpens;
   open: boolean;
   /** The browser window used last (not the tree window). */
   current: boolean;
@@ -112,8 +119,9 @@ export function quickList(
     }
     if (node?.type !== 'window' || node.archivedAt !== undefined) continue;
     if (targets && !linkTarget(nodes, id)) continue;
-    const open = node.chromeWindowId !== null;
-    const favorite = node.favoriteAt !== undefined;
+    // The same states as the tree's state filter.
+    const open = inState(node, 'open');
+    const favorite = inState(node, 'favorites');
     const key: QuickSectionKey = !sort.grouped
       ? 'all'
       : favorite
@@ -123,6 +131,9 @@ export function quickList(
           : 'named';
     const tabs = tabsOf(nodes, id);
     const entry = toEntry(node, tabs, labelMode, currentWindowId);
+    if (node.nextOnClose) entry.nextOnClose = node.nextOnClose;
+    const opens = oneByOneOpens(nodes, id);
+    if (opens !== undefined) entry.opens = opens;
     // Favourite groups and tabs right after their window (in tree order); as targets, every
     // group of the window, in the window's section unless it is a favourite.
     const addTabs = () => {

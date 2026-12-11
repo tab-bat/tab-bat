@@ -7,7 +7,7 @@ import { fakeStrip, type FakeStrip } from '../../test/fake-strip';
 import { TreeSync } from '../../tree/sync';
 import { TestTree } from '../../tree/test-tree';
 import { Tree } from '../../tree/tree';
-import { PRIVATE_LIST } from '../../tree/types';
+import { PRIVATE_LIST, type TabNode, type WindowNode } from '../../tree/types';
 import { testBackground } from '../test-background';
 
 beforeEach(() => {
@@ -85,6 +85,84 @@ describe('a locked window', () => {
       message: texts.background.lockedWindow('Notes'),
     });
     expect(t.logged.filter((e) => e.kind === 'locked')).toHaveLength(2);
+  });
+});
+
+describe('a closed one-by-one window', () => {
+  /** Window lw, one by one: p pinned (with active from before), a, b; tab by tab if asked. */
+  const oneByOne =
+    (extra: Partial<WindowNode> = {}) =>
+    (tree: TestTree) => {
+      tree.window('lw', { locked: true, name: 'Reading', ...extra });
+      tree.tab('p', 'lw', { pinned: true, active: true });
+      tree.tab('a', 'lw');
+      tree.tab('b', 'lw');
+    };
+  /** The tabs the new browser window was filled with, pinned or not, and the one in front. */
+  function opensWindow() {
+    const strip = fakeStrip({ 9: [99] });
+    const create = opensTabs(strip);
+    vi.spyOn(browser.windows, 'create').mockResolvedValue({
+      id: 9,
+      incognito: false,
+      tabs: [{ id: 99 }],
+    } as never);
+    return create;
+  }
+
+  it('opens with its pinned tabs and its next tab, which comes to the front', async () => {
+    const t = await withTree(oneByOne({ nextOnClose: 'order' }));
+    const create = opensWindow();
+    await t.actions.restore('lw');
+    expect(create.mock.calls.map(([p]) => [p.url, p.pinned])).toEqual([
+      ['https://example.com/p', true],
+      ['https://example.com/a', false],
+    ]);
+    const front = t.state.sync.tree.get('a');
+    expect(front).toMatchObject({ chromeTabId: expect.any(Number) });
+    expect(browser.tabs.update).toHaveBeenCalledWith((front as TabNode).chromeTabId, {
+      active: true,
+    });
+    expect(t.state.sync.tree.get('b')).toMatchObject({ chromeTabId: null });
+    expect(t.logged).toContainEqual({
+      kind: 'one-by-one-open',
+      data: { node: 'lw', pinned: 1, source: 'order' },
+    });
+  });
+
+  it('not tab by tab: only its pinned tabs', async () => {
+    const t = await withTree(oneByOne());
+    const create = opensWindow();
+    await t.actions.restore('lw');
+    expect(create.mock.calls.map(([p]) => p.url)).toEqual(['https://example.com/p']);
+  });
+
+  it('tab by tab with no saved tab left but the pinned: those, and it is said', async () => {
+    const t = await withTree((tree) => {
+      tree.window('lw', { locked: true, nextOnClose: 'random' });
+      tree.tab('p', 'lw', { pinned: true });
+    });
+    const create = opensWindow();
+    await t.actions.restore('lw');
+    expect(create.mock.calls.map(([p]) => p.url)).toEqual(['https://example.com/p']);
+    expect(t.views).toContainEqual(
+      expect.objectContaining({ type: 'notice', message: texts.background.nextTabDone }),
+    );
+  });
+
+  it('with nothing to open at all: said, no window', async () => {
+    const t = await withTree((tree) => tree.window('lw', { locked: true, nextOnClose: 'order' }));
+    const created = vi.spyOn(browser.windows, 'create');
+    await t.actions.restore('lw');
+    expect(created).not.toHaveBeenCalled();
+    expect(t.views).toContainEqual(
+      expect.objectContaining({ type: 'notice', message: texts.background.nextTabDone }),
+    );
+  });
+
+  it('counts only those tabs before asking about many', async () => {
+    const t = await withTree(oneByOne({ nextOnClose: 'order' }));
+    expect(t.state.sync.tabsToOpen('lw')).toBe(2);
   });
 });
 

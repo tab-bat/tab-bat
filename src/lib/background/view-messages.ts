@@ -10,7 +10,7 @@ import { droppedTabsToOpen } from '../tree/dropped-links';
 import { cleanItems } from '../tree/markdown';
 import { browser, type Browser } from 'wxt/browser';
 import { isConfirmable, type FromViewMessage, type ToViewMessage } from '../messages';
-import { t } from '../i18n';
+import { intlLocale, t } from '../i18n';
 import { type DiagnosticsFile } from '../diagnostics';
 import { holdsJust } from '../tree/cleanup';
 import { tabsToUnload } from '../tree/discard';
@@ -27,6 +27,7 @@ import {
   type WindowNode,
 } from '../tree/types';
 import { canOpenAtStart } from '../tree/start-windows';
+import { isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
 import { nextOnCloseKnownSetting } from '../settings';
 import { ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
@@ -113,10 +114,10 @@ export function createViewMessages(
   /** How many tabs a request from a view would open at once. */
   function tabsOpenedBy(message: FromViewMessage): number {
     if (message.type === 'restore') {
-      return state.sync.blockedByLock(message.nodeId) ? 0 : state.sync.tabsToOpen(message.nodeId);
+      return state.sync.tabsToOpen(message.nodeId);
     }
     if (message.type === 'open-all-tabs') {
-      return state.sync.blockedByLock(message.nodeId, { all: true })
+      return state.sync.blockedByLock(message.nodeId)
         ? 0
         : state.sync.tabsToOpen(message.nodeId, { all: true });
     }
@@ -142,6 +143,7 @@ export function createViewMessages(
   const handlers: ViewHandlers = {
     // Answered by its arrival alone, before the queue (see the port's listener).
     ping: () => undefined,
+    'panel-window': () => undefined,
     activate: async (message) => activate(message.nodeId),
     'save-close': async (message) => {
       const title = titleOf(message.nodeId);
@@ -235,6 +237,27 @@ export function createViewMessages(
       if (changed.length === 0) return;
       for (const id of changed) await updateBrowserGroup(id);
       return { label: message.collapsed ? t.background.collapseAll : t.background.expandAll };
+    },
+    'sort-windows': (message) => {
+      // Not the private windows (no list id), as "Move all windows to ›" is not offered
+      // there.
+      if (!isListId(message.listId) || !isSortWindowsBy(message.by)) return;
+      const { sectionId } = message;
+      // A section only in the list the view named; anything else as a section names no
+      // heading of the tree (`sortedTopLevel`).
+      if (sectionId !== undefined && listOf(state.sync.tree.map, sectionId) !== message.listId) {
+        return;
+      }
+      // Decided and done in this one step, on the tree as it is now: one save, one undo step.
+      const next = sortedTopLevel(
+        state.sync.tree.map,
+        sectionId === undefined ? { listId: message.listId } : { sectionId },
+        message.by,
+        intlLocale(),
+      );
+      if (!next) return;
+      state.sync.tree.reorderChildren(ROOT_ID, next);
+      return { label: t.background.sortWindows };
     },
     'link-open-windows': async () => {
       const saved = state.sync.tree
@@ -433,9 +456,9 @@ export function createViewMessages(
       return { label: message.pinned ? t.contextMenu.pin : t.contextMenu.unpin };
     },
     'open-random-tab': async (message) => {
-      const id = nextTab(state.sync.tree.map, message.nodeId, 'random');
-      if (id === undefined) return notify(t.background.nextTabNone, { transient: true });
-      await restore(id);
+      const next = nextTab(state.sync.tree.map, message.nodeId, 'random');
+      if (next === undefined) return notify(t.background.nextTabNone, { transient: true });
+      await restore(next.id);
       return;
     },
     'set-locked': async (message) => {

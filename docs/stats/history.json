@@ -984,6 +984,255 @@
           "firefox": 1832455
         }
       }
+    },
+    {
+      "format": 2,
+      "version": "1.4.0",
+      "date": "2026-12-11",
+      "commit": null,
+      "tests": {
+        "unit": {
+          "total": 4303,
+          "failed": 0,
+          "skipped": 4
+        },
+        "component": {
+          "total": 376,
+          "failed": 0,
+          "skipped": 0
+        },
+        "browserChrome": {
+          "total": 218,
+          "failed": 0,
+          "skipped": 0
+        },
+        "browserFirefox": {
+          "total": 14,
+          "failed": 0,
+          "skipped": 0
+        },
+        "server": {
+          "total": 160,
+          "failed": 0,
+          "skipped": 2
+        }
+      },
+      "coverage": {
+        "extension": {
+          "lines": 96.06,
+          "branches": 90.73
+        },
+        "server": {
+          "lines": 98.33,
+          "branches": 93.85
+        },
+        "filesBelowMark": 18
+      },
+      "guards": {
+        "total": 190,
+        "caught": 190
+      },
+      "code": {
+        "areas": [
+          {
+            "area": "views",
+            "kind": "production",
+            "files": 57,
+            "lines": 14997
+          },
+          {
+            "area": "background",
+            "kind": "production",
+            "files": 48,
+            "lines": 14131
+          },
+          {
+            "area": "settings",
+            "kind": "production",
+            "files": 86,
+            "lines": 10628
+          },
+          {
+            "area": "tree",
+            "kind": "production",
+            "files": 45,
+            "lines": 9936
+          },
+          {
+            "area": "other",
+            "kind": "production",
+            "files": 53,
+            "lines": 7446
+          },
+          {
+            "area": "texts",
+            "kind": "production",
+            "files": 21,
+            "lines": 5688
+          },
+          {
+            "area": "sync",
+            "kind": "production",
+            "files": 24,
+            "lines": 4938
+          },
+          {
+            "area": "lists",
+            "kind": "production",
+            "files": 13,
+            "lines": 3103
+          },
+          {
+            "area": "server",
+            "kind": "production",
+            "files": 9,
+            "lines": 1969
+          },
+          {
+            "area": "import",
+            "kind": "production",
+            "files": 7,
+            "lines": 1409
+          },
+          {
+            "area": "storage",
+            "kind": "production",
+            "files": 6,
+            "lines": 610
+          },
+          {
+            "area": "background",
+            "kind": "test",
+            "files": 64,
+            "lines": 24629
+          },
+          {
+            "area": "browser",
+            "kind": "test",
+            "files": 53,
+            "lines": 14723
+          },
+          {
+            "area": "tree",
+            "kind": "test",
+            "files": 49,
+            "lines": 11684
+          },
+          {
+            "area": "views",
+            "kind": "test",
+            "files": 46,
+            "lines": 8783
+          },
+          {
+            "area": "other",
+            "kind": "test",
+            "files": 56,
+            "lines": 8647
+          },
+          {
+            "area": "sync",
+            "kind": "test",
+            "files": 23,
+            "lines": 5195
+          },
+          {
+            "area": "lists",
+            "kind": "test",
+            "files": 13,
+            "lines": 4338
+          },
+          {
+            "area": "settings",
+            "kind": "test",
+            "files": 27,
+            "lines": 4081
+          },
+          {
+            "area": "server",
+            "kind": "test",
+            "files": 13,
+            "lines": 3598
+          },
+          {
+            "area": "test helpers",
+            "kind": "test",
+            "files": 9,
+            "lines": 1525
+          },
+          {
+            "area": "import",
+            "kind": "test",
+            "files": 6,
+            "lines": 1115
+          },
+          {
+            "area": "texts",
+            "kind": "test",
+            "files": 6,
+            "lines": 790
+          },
+          {
+            "area": "storage",
+            "kind": "test",
+            "files": 6,
+            "lines": 581
+          },
+          {
+            "area": "tooling",
+            "kind": "test",
+            "files": 1,
+            "lines": 262
+          },
+          {
+            "area": "tooling",
+            "kind": "tooling",
+            "files": 26,
+            "lines": 3885
+          },
+          {
+            "area": "server",
+            "kind": "tooling",
+            "files": 1,
+            "lines": 24
+          },
+          {
+            "area": "website",
+            "kind": "website",
+            "files": 46,
+            "lines": 4218
+          }
+        ],
+        "totals": {
+          "production": {
+            "files": 369,
+            "lines": 74855
+          },
+          "test": {
+            "files": 372,
+            "lines": 89951
+          },
+          "tooling": {
+            "files": 27,
+            "lines": 3909
+          },
+          "website": {
+            "files": 46,
+            "lines": 4218
+          }
+        },
+        "testRatio": 1.2
+      },
+      "project": {
+        "decisions": 22,
+        "pitfalls": 184,
+        "releases": 5,
+        "issues": 41,
+        "build": {
+          "chrome": 1938449,
+          "firefox": 1937522
+        }
+      }
     }
   ]
 }

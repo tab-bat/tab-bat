@@ -62,10 +62,16 @@ describe('the sync mark in the tree', () => {
     };
     await setStatus(problem);
     const line = t.options.syncFailedAt(at(failed), t.errors.timeout, true);
-    await waitFor(() => expect(live().textContent).toBe(line));
     // Which place, what failed, since when: the toolbar icon's tooltip says the same.
+    await waitFor(() => expect(live().textContent).toBe(`WebDAV: ${line}`));
     expect((await badge()).getAttribute('title')).toBe(t.tree.syncError([`WebDAV: ${line}`]));
     expect((await badge()).textContent).toContain('!');
+
+    // The lists fail too while WebDAV keeps failing: said as well, with both.
+    await setStatus({ ...problem, errors: { webdav: 'timeout', lists: 'lists: boom' } });
+    await waitFor(() => expect(live().textContent).toMatch(/^WebDAV: .*\n.*boom/s));
+    await setStatus(problem);
+    await waitFor(() => expect(live().textContent).toBe(`WebDAV: ${line}`));
 
     // Tried again: the title says so.
     await setStatus({ ...problem, syncing: { since: Date.now(), places: ['webdav'] } });

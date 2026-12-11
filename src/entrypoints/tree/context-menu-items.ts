@@ -7,7 +7,9 @@ import { isMac } from '@/lib/platform';
 import { openOptions } from '@/lib/options-link';
 import { tabsOf, windowLabel } from '@/lib/tree/labels';
 import { listOf, listTargets, wholeList } from '@/lib/tree/lists';
+import { canSortWindows, SORT_WINDOWS_BYS, type SortScope } from '@/lib/tree/sort-windows';
 import { neverStored } from '@/lib/tree/private-list';
+import { oneByOneOpens } from '@/lib/tree/open-window';
 import { canOpenAtStart } from '@/lib/tree/start-windows';
 import { closesKept } from '@/lib/tree/tree-actions';
 import { windowOf } from '@/lib/tree/rules';
@@ -57,7 +59,16 @@ type Groups = MenuGroups;
 
 /** A list of choices the menu shows instead of its entries (merge into, colours …). */
 export type Choosing =
-  'merge' | 'color' | 'insert' | 'move' | 'copyTo' | 'moveAll' | 'copyAll' | 'tabByTab' | undefined;
+  | 'merge'
+  | 'color'
+  | 'insert'
+  | 'move'
+  | 'copyTo'
+  | 'moveAll'
+  | 'copyAll'
+  | 'sort'
+  | 'tabByTab'
+  | undefined;
 
 /** What the menu needs from the tree view. */
 export type MenuClient = Omit<
@@ -501,6 +512,11 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
   }
   const isSection = node.type === 'separator' && node.parentId === ROOT_ID;
   const archived = isArchivedWindow(node);
+  const canSort =
+    isSection && canSortIn(client, listOf(client.nodes, nodeId), { sectionId: nodeId });
+  if (o.choosing === 'sort' && canSort) {
+    return [sortItems(client, listOf(client.nodes, nodeId), nodeId), [back]];
+  }
   if (o.choosing === 'insert') {
     const insert: Item[] = [
       { label: text.insertNote, key: k.note, run: () => client.insertBelow('note', nodeId) },
@@ -594,6 +610,9 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         label: text.moveIntoWindowBelow,
         run: () => client.toggleSectionHeading(nodeId),
       });
+      if (canSort) {
+        arrange.push({ label: text.sortWindows, stay: true, run: () => o.choose('sort') });
+      }
     } else if (client.nodes.get(node.parentId ?? '')?.type === 'window') {
       arrange.push({
         label: text.makeSection,
@@ -605,12 +624,25 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     properties.push(...openAtStartItems(client, [nodeId]));
   } else if (node.type === 'window') {
     if (node.locked) {
-      // A locked window opens tab by tab only.
+      // A locked window never opens as a whole: closed, it opens with its pinned tabs and,
+      // tab by tab, its next tab, which the entry names (`oneByOneOpens`).
+      const opens = open ? undefined : oneByOneOpens(client.nodes, nodeId);
       if (open) {
         show.push({
           label: text.bringToFront,
           key: k.enter,
           run: () => send({ type: 'activate', nodeId }),
+        });
+      } else if (opens && (opens.opens === 'next' || opens.opens === 'random' || opens.pinned)) {
+        show.push({
+          label:
+            opens.opens === 'next'
+              ? text.openWithNext
+              : opens.opens === 'random'
+                ? text.openWithRandom
+                : text.openPinned,
+          key: k.enter,
+          run: () => send({ type: 'restore', nodeId }),
         });
       }
     } else if (open && hasSavedTab(client, nodeId)) {
@@ -817,6 +849,33 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
   return [show, arrange, properties, insert, copy, close];
 }
 
+/**
+ * "Sort windows ›" of a list's head or a section heading: only in an active list (not a
+ * read-only one, not the private windows), and only with two windows or more to put in
+ * order. Unlike "Move all windows to ›" it needs no other list.
+ */
+function canSortIn(client: MenuClient, listId: ListId, scope: SortScope): boolean {
+  return (
+    client.activeLists.some((list) => list.id === listId) && canSortWindows(client.nodes, scope)
+  );
+}
+
+/** The orders "Sort windows ›" offers; each sorts once. */
+function sortItems(client: MenuClient, listId: ListId, sectionId?: NodeId): Item[] {
+  const text = t.contextMenu;
+  const labels = { name: text.sortByName, tabs: text.sortByTabs, used: text.sortByUsed };
+  return SORT_WINDOWS_BYS.map((by) => ({
+    label: labels[by],
+    run: () =>
+      client.send({
+        type: 'sort-windows',
+        listId,
+        by,
+        ...(sectionId !== undefined ? { sectionId } : {}),
+      }),
+  }));
+}
+
 /** The menu of a list's head. */
 export function listGroups(client: MenuClient, listId: ListId, o: MenuOptions): Groups {
   const text = t.contextMenu;
@@ -830,6 +889,8 @@ export function listGroups(client: MenuClient, listId: ListId, o: MenuOptions): 
   const targetLists = windowTargets(client, all);
   const canMove = targetLists.length > 0;
   const back: Item = { label: text.back, stay: true, run: () => o.choose(undefined) };
+  const canSort = canSortIn(client, listId, { listId });
+  if (canSort && o.choosing === 'sort') return [sortItems(client, listId), [back]];
   if (canMove && (o.choosing === 'moveAll' || o.choosing === 'copyAll')) {
     // Only the names: the heading says what happens.
     const copy = o.choosing === 'copyAll';
@@ -882,6 +943,7 @@ export function listGroups(client: MenuClient, listId: ListId, o: MenuOptions): 
         run: () => client.toggleList(listId),
       },
       ...moveAll,
+      ...(canSort ? [{ label: text.sortWindows, stay: true, run: () => o.choose('sort') }] : []),
       { label: text.listSettings, run: () => void openOptions('lists') },
     ],
     copyAll,

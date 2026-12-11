@@ -26,8 +26,9 @@
    * With `revealOnClick` (the tree window in double-click mode) a click shows the window in
    * the tree right away, and a double click goes to it as well; otherwise a click goes to it.
    *
-   * With `onPick` it lists the targets of a link (`quickList` with `targets`) and a click or
-   * Enter picks one ("Find a target …" of the browser's menu on links).
+   * With `onPick` it lists the targets of a link or page (`quickList` with `targets`) and a
+   * click or Enter picks one ("Find a target …" of the browser's menus on links and pages);
+   * `pickHint` says so in each entry's tooltip.
    */
   let {
     client,
@@ -37,6 +38,7 @@
     onClose,
     onReveal,
     onPick,
+    pickHint = t.linkMenu.pickHint,
   }: {
     client: TreeClient;
     /** The browser window the user came from, marked in the list. */
@@ -48,6 +50,7 @@
     onReveal: (id: string) => void;
     /** Picks a target instead of going to it. */
     onPick?: (entry: QuickEntry) => void;
+    pickHint?: string;
   } = $props();
 
   let query = $state('');
@@ -208,15 +211,22 @@
     }
   }
 
+  /** What a click (in double-click mode a double-click) on an entry does. */
+  function clickLine(entry: QuickEntry, double: boolean): string {
+    const q = t.quickList;
+    if (entry.opens !== undefined) return q.opensOneByOne(entry.opens, double);
+    if (double) return entry.open ? q.goToDouble : q.restoreDouble;
+    return entry.open ? q.goTo : q.restore;
+  }
+
   function tooltip(entry: QuickEntry): string {
     const lines = [...entry.titles];
     if (entry.moreTitles > 0) lines.push(t.quickList.more(entry.moreTitles));
     const q = t.quickList;
-    if (onPick) lines.push('', t.linkMenu.pickHint);
+    if (onPick) lines.push('', pickHint);
     else if (entry.kind === 'section') lines.push('', q.showSection);
-    else if (revealOnClick)
-      lines.push('', entry.open ? q.goToDouble : q.restoreDouble, q.showInTreeDouble);
-    else lines.push('', entry.open ? q.goTo : q.restore, q.showInTree);
+    else if (revealOnClick) lines.push('', clickLine(entry, true), q.showInTreeDouble);
+    else lines.push('', clickLine(entry, false), q.showInTree);
     return lines.join('\n');
   }
 
@@ -342,12 +352,24 @@
                   </span>
                 {/if}
                 {#if entry.locked}
-                  <span class="locked" title={t.treeItem.lockedTitle}>
+                  <span
+                    class="locked"
+                    role="img"
+                    aria-label={t.treeItem.lockedTitle}
+                    title={t.treeItem.lockedTitle}
+                  >
                     <Icon name="one-by-one" />
                   </span>
                 {/if}
+                {#if entry.nextOnClose}
+                  {@const title = t.treeItem.nextOnCloseTitle(entry.nextOnClose)}
+                  <span class="locked" role="img" aria-label={title} {title}>
+                    <Icon name="next" />
+                  </span>
+                {/if}
                 {#if client.nodes.has(entry.id) && client.privacyOf(listOf(client.nodes, entry.id))}
-                  <span class="locked" title={client.privacyOf(listOf(client.nodes, entry.id))}>
+                  {@const title = client.privacyOf(listOf(client.nodes, entry.id))}
+                  <span class="locked" role="img" aria-label={title} {title}>
                     <Icon name="private" />
                   </span>
                 {/if}

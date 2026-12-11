@@ -36,7 +36,17 @@ const TEXT_FIELDS = 'input, textarea';
 const CONTROLS = 'button, select, a, summary, [role="menu"]';
 /** The head of a list or of the archive: Ctrl+A there selects what is under it. */
 const HEADS = '[data-list-head], [data-archive-head]';
-const ARROWS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
+/** The keys that go on from a list's head as from a row (Home and End: the first, last stop). */
+const HEAD_KEYS: ReadonlySet<string> = new Set([
+  'ArrowUp',
+  'ArrowDown',
+  'ArrowLeft',
+  'ArrowRight',
+  'Home',
+  'End',
+]);
+/** Of those, the ones that do not stretch a selection from a head with Shift. */
+const HEAD_EDGES: ReadonlySet<string> = new Set(['Home', 'End']);
 
 /**
  * Whether a key belongs to its target or to what is open over the tree, not to the tree:
@@ -72,8 +82,16 @@ export function routeKey(
   if (ctrl && key === 'a' && target?.closest(HEADS)) return 'tree';
   // A button does nothing with Esc; Enter stays its own (it presses the button).
   if (owners.moving && event.key === 'Escape') return 'tree';
-  // On a list's head the arrow keys go on to the rows and the other heads, as from a row.
-  if (!ctrl && !event.altKey && ARROWS.has(event.key) && target?.closest('[data-list-head]')) {
+  // On a list's head the arrow keys, Home and End go on to the rows and the other heads, as
+  // from a row.
+  // Shift+Home/End there would stretch the selection to the far end of the tree: not from a head.
+  if (
+    !ctrl &&
+    !event.altKey &&
+    HEAD_KEYS.has(event.key) &&
+    !(event.shiftKey && HEAD_EDGES.has(event.key)) &&
+    target?.closest('[data-list-head]')
+  ) {
     return 'tree';
   }
   if (target?.closest(CONTROLS)) return 'none';
@@ -263,6 +281,14 @@ export function handleTreeKey(
         if (folded) client.toggleList(head);
         else onward(1);
         return true;
+      case 'Home':
+      case 'End': {
+        // To the first or the last stop of the tree: from a head no part is "the current one".
+        const stops = stopsOf(client);
+        const edge = event.key === 'Home' ? stops?.[0] : stops?.at(-1);
+        if (edge) goToStop(edge);
+        return true;
+      }
     }
   }
 
@@ -366,7 +392,8 @@ export function handleTreeKey(
       return true;
     case 'ArrowLeft':
       if (!node) return false;
-      if ((node.children.length > 0 || section) && !node.collapsed && !client.filter) {
+      // Not where a filter holds the entry open, nor a section under a filter.
+      if ((node.children.length > 0 || section) && !node.collapsed && client.foldsNow(node)) {
         client.send({ type: 'set-collapsed', nodeId: node.id, collapsed: true });
       } else if (node.parentId !== null && client.nodes.get(node.parentId)?.type !== 'root') {
         goTo(node.parentId);
@@ -374,7 +401,7 @@ export function handleTreeKey(
       return true;
     case 'ArrowRight':
       if (!node || (node.children.length === 0 && !section)) return Boolean(node);
-      if (node.collapsed && !client.filter) {
+      if (node.collapsed && client.foldsNow(node)) {
         client.send({ type: 'set-collapsed', nodeId: node.id, collapsed: false });
       } else {
         goTo(step(1));

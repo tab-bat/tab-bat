@@ -446,7 +446,10 @@ describe('TreeClient', () => {
     const row = {
       getBoundingClientRect: () => ({ top: 100, bottom: 120, height: 20 }),
       closest: () => null,
-      querySelector: () => ({ focus: () => undefined }),
+      querySelector: () => ({
+        focus: () => undefined,
+        getBoundingClientRect: () => ({ top: 100, bottom: 120 }),
+      }),
     };
     vi.stubGlobal('document', { querySelector: () => row, querySelectorAll: () => [] });
     vi.stubGlobal('window', { scrollY: 0, innerHeight: 800, scrollBy: () => undefined });
@@ -750,6 +753,19 @@ describe('TreeClient', () => {
     });
   });
 
+  it('the side panel closes itself when told to; the tree window stays', () => {
+    const close = vi.fn();
+    vi.stubGlobal('window', { close });
+    vi.stubGlobal('location', { search: '?panel=1' });
+    const panel = connectedView();
+    panel.background.receive({ type: 'close-panel' });
+    expect(close).toHaveBeenCalledTimes(1);
+    vi.stubGlobal('location', { search: '' });
+    const own = connectedView();
+    own.background.receive({ type: 'close-panel' });
+    expect(close).toHaveBeenCalledTimes(1);
+  });
+
   it('the side panel shows the whole tree and starts at its window, changing nothing', async () => {
     vi.useRealTimers();
     vi.stubGlobal('location', { search: '?panel=1' });
@@ -774,7 +790,8 @@ describe('TreeClient', () => {
     expect(scrollBy.mock.calls[0]![1]).toBeGreaterThan(1000);
     // Opening the panel selects nothing, unfolds nothing and leaves no jump to go back to.
     expect(client.selection.size).toBe(0);
-    expect(background.sent).toEqual([]);
+    // Only the window it is in, so that the shortcut can close the panel.
+    expect(background.sent).toEqual([{ type: 'panel-window', windowId: 1 }]);
     // Only when it opens: a snapshot again (the background woke up) does not move the list.
     background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
     await new Promise((done) => setTimeout(done, 100));

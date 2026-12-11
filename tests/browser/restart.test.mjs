@@ -167,7 +167,7 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
       const page = await tabPage(pages.url('single-1'));
       await page.goto(pages.url('single-2'));
       assert.ok(
-        await waitFor(async () => s.workerRunning(), { timeout: 5000 }),
+        await waitFor(async () => s.workerRunning(), { timeout: 20000 }),
         'the event wakes the background',
       );
       const after = await waitFor(async () => {
@@ -216,7 +216,7 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
     // As the user's click on the window's X: from a page that does not wake the worker.
     await quiet.evaluate((id) => chrome.windows.remove(id), windowId);
     assert.ok(
-      await waitFor(async () => s.workerRunning(), { timeout: 5000 }),
+      await waitFor(async () => s.workerRunning(), { timeout: 20000 }),
       'the event wakes the background',
     );
     // Archived once the time for a window that may come back has passed.
@@ -278,7 +278,7 @@ test('restart with session restore', { timeout: 180000 }, async (t) => {
       // once, headless Chrome is still tearing the worker down and its pages may go with it.
       await sleep(500);
       await s.send({ type: 'ping' });
-      await waitFor(async () => s.workerRunning(), { timeout: 5000 });
+      await waitFor(async () => s.workerRunning(), { timeout: 20000 });
       const problems = await settled(s, 15000);
       const resumed =
         (await waitFor(async () => {

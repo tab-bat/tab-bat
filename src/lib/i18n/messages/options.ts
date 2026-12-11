@@ -35,7 +35,7 @@ export default defineMessages({
     otherDevices: 'Other devices',
     alsoSync: 'Also sync these settings',
     alsoSyncIntro:
-      'The chosen settings go to your other installations that use the same storage location; per setting, the one changed last wins. A change that drops a question, deletes sooner or more, or keeps the text of pages waits for you until you take it over or keep yours. Passwords and keys never go along. The sync icon at the heading of each section switches the same.',
+      'The chosen settings go to your other installations that use the same storage location. For each setting, the one changed last wins. Some changes wait until you take them over or keep yours: those that drop a question, delete sooner or more, or keep the text of pages. Passwords and keys never go along. The sync icon at the heading of each section switches the same settings.',
     takeAlong: 'Take along as a file',
     takeAlongIntro:
       'Set up another device or browser like this one, with a file or a setup code. Nothing about this device goes along (window positions, its device name).',
@@ -43,7 +43,7 @@ export default defineMessages({
     exportIntro: 'All lists as one file, to keep or to import elsewhere.',
     backupOverview: 'Where your backups are',
     backupOverviewHint:
-      'A backup in this browser helps against slips. A file in the download folder or a storage location also survives reinstalling the browser; one on another device or a server also survives losing this device.',
+      'A backup in this browser helps against slips. A file in the download folder or a storage location also survives reinstalling the browser. A storage location on another device or a server also survives losing this device.',
     backupOverviewNotRead: 'The backups in this browser could not be read.',
     lineBrowser: 'In this browser',
     lineDownload: 'Download folder',
@@ -54,7 +54,7 @@ export default defineMessages({
     forgetPlace: 'Forget this storage location …',
     forgetPlaceTitle: (name: string) => `Forget ${name} on this device?`,
     forgetPlaceText:
-      'This device stops syncing with it and forgets its address, login or folder, its status and times, and the access the browser gave for it. Nothing is deleted in the storage location itself: the lists, backups and other devices’ files stay there. The lists on this device stay as they are, and so does the key. Connecting again later works as on a new device: first the address (or the folder), then the key.',
+      'This device stops syncing with it and forgets its address, login or folder, its status and times, and the access the browser gave for it. Nothing is deleted in the storage location itself. The lists, backups and other devices’ files stay there. The lists on this device stay as they are, and so does the key. If you connect it again later, it works as on a new device: you enter the address (or choose the folder) first, then the key.',
     forgetPlaceAction: 'Forget',
     forgetPlaceDone: (name: string) =>
       `${name} is forgotten on this device. Nothing was deleted in it.`,
@@ -64,9 +64,9 @@ export default defineMessages({
       'This device forgets every storage location, as “Forget this storage location …” does for one. Nothing is deleted in the storage locations, and the lists on this device stay as they are.',
     forgetAllNone: 'No storage location is set up on this device.',
     forgetAllKey: 'Also remove the key from this device',
-    forgetAllKeyShown: 'The key, to keep before it goes from this device:',
+    forgetAllKeyShown: 'Keep the key before it is removed from this device:',
     forgetAllKeyPassphrase:
-      'This device uses a passphrase: to connect again, you need that passphrase once more.',
+      'This device uses a passphrase. To connect again, you need that passphrase once more.',
     forgetAllKeyNotShown:
       'This device cannot show its key (it was set up with a Tab-Bat older than 0.29).',
     forgetAllKeyWarning:
@@ -74,12 +74,12 @@ export default defineMessages({
     forgetAll: 'Forget all storage locations …',
     forgetAllTitle: 'Forget all storage locations on this device?',
     forgetAllText: (names: string, key: boolean) =>
-      `This device forgets ${names}: it stops syncing with them and forgets their addresses, logins and folders, their status and times, and the access the browser gave for them. Nothing is deleted in the storage locations themselves, and the lists on this device stay as they are. ${key ? 'The key is removed from this device too: without it, the lists and backups in the storage locations can no longer be read from here.' : 'The key stays on this device.'} Connecting again later works as on a new device: first the address (or the folder), then the key.`,
+      `This device forgets ${names}. It stops syncing with them and forgets their addresses, logins and folders, their status and times, and the access the browser gave for them. Nothing is deleted in the storage locations themselves, and the lists on this device stay as they are. ${key ? 'The key is removed from this device too. Without it, the lists and backups in the storage locations can no longer be read from here.' : 'The key stays on this device.'} If you connect again later, it works as on a new device: you enter the address (or choose the folder) first, then the key.`,
     forgetAllAction: 'Forget all',
     forgetAllDone: (key: boolean): string =>
       key
         ? 'All storage locations and the key are forgotten on this device. Nothing was deleted in the storage locations.'
-        : 'All storage locations are forgotten on this device; the key stays. Nothing was deleted in the storage locations.',
+        : 'All storage locations are forgotten on this device, and the key stays. Nothing was deleted in the storage locations.',
     forgetKeyOnly: 'Remove the key from this device …',
     forgetKeyTitle: 'Remove the key from this device?',
     forgetKeyText:
@@ -94,9 +94,9 @@ export default defineMessages({
     backupsKeptCount: (count: number) => `${count} kept`,
     backupsKeptAtMost: (count: number) => `up to ${count} kept`,
     shortcutsIntro:
-      'Nothing to set here: the keys of the tree, and the shortcuts anywhere in the browser, which the browser itself lets you change.',
+      'The keys of the tree and the shortcuts that work anywhere in the browser. There is nothing to set here. The browser itself lets you change those shortcuts.',
     newsIntro:
-      'What each version brought, newest first. After an update that brings something new, a line at the top of the tree also says it once on this device.',
+      'What each version brought, newest first. After an update that brings something new, a line at the top of the tree also says so, once on this device.',
     newTabs: 'New and moved tabs',
     tabBatWindow: 'The Tab-Bat window',
     cleanupOld: 'Clean up old tabs',
@@ -117,12 +117,12 @@ export default defineMessages({
     openLoadAllHint: '“Open without loading” is then in the context menu.',
     openUnloaded: 'Load only the active tab',
     openUnloadedHint:
-      'The other tabs show their titles but load when you go to them: big windows open fast and take little memory. “Open and load all tabs” is then in the context menu.',
+      'The other tabs show their titles but load only when you go to them. Big windows open fast and take little memory. “Open and load all tabs” is then in the context menu.',
     openUnloadedChrome:
-      'In Chrome the tabs still start to load for a moment: Chrome cannot open a tab unloaded, so Tab-Bat unloads each one as soon as it has its address. It saves memory, not the first loading.',
+      'In Chrome the tabs still start to load for a moment. Chrome cannot open a tab unloaded, so Tab-Bat unloads each one as soon as it has its address. This saves memory, but not the first loading.',
     moveIntoSavedLegend: 'Open tabs moved into a closed window',
     moveIntoSavedOpenMoved: 'Open the window with these tabs',
-    moveIntoSavedOpenMovedHint: 'They stay open; the other tabs of the window stay closed.',
+    moveIntoSavedOpenMovedHint: 'They stay open, and the other tabs of the window stay closed.',
     moveIntoSavedOpenAll: 'Open the window with all its tabs',
     moveIntoSavedOpenAllHint: 'The moved tabs stay open, the others open too.',
     moveIntoSavedClose: 'Close them, the window stays closed',
@@ -168,7 +168,7 @@ export default defineMessages({
       'Otherwise open Tab-Bat from its icon in the toolbar (in the quick list there: “In the Tab-Bat window”).',
     closeStartWindow: 'Close the browser’s empty start window',
     closeStartWindowHint:
-      'When the browser starts with one window that shows only a new tab, Tab-Bat closes it as soon as its own window, or a window marked “Open at start”, is open. Nothing closes while other windows are open (as when the browser brings back the last session), nor a window with more than the new tab, nor one you open later. A start page you chose in the browser’s settings stays open too: the browser shows it because you asked for it. To have the window closed, let the browser start with the new tab page.',
+      'When the browser starts with one window that shows only a new tab, Tab-Bat closes it as soon as its own window, or a window marked “Open at start”, is open. Nothing closes while other windows are open (as when the browser brings back the last session). A window with more than the new tab stays open, and so does one you open later. A start page you chose in the browser’s settings stays open too, because the browser shows it at your request. To have the window closed, let the browser start with the new tab page.',
     windowLabel: 'Unnamed windows show',
     windowLabelChoices: {
       domains: 'Their sites',
@@ -188,17 +188,17 @@ export default defineMessages({
     storageListsShort: 'Lists',
     serverFillIn: 'Enter the address and token of the server first.',
     storageIntro:
-      'Where your lists live outside this browser: needed for several devices, and they survive a reinstall. Each storage location gets a backup a day.',
+      'A storage location keeps your lists outside this browser. You need one for several devices, and with it your lists survive a reinstall. Each storage location gets a backup a day.',
     storageIntroKinds:
       'Which one? A local folder if a cloud program already syncs one (OneDrive, Dropbox, Google Drive; not in Firefox). WebDAV if you have Nextcloud, ownCloud or a NAS. A Tab-Bat server if you run one yourself: it tells your devices at once. Several side by side work too.',
     keyHeading: 'Key that encrypts the storage location',
     keyIntro:
-      'With a key or a passphrase, your lists in the storage location are encrypted with a key only your devices have; the storage location still sees the names of your devices and when they wrote. Write the key down: without it the lists there cannot be read again.',
+      'With a key or a passphrase, your lists in the storage location are encrypted with a key only your devices have. The storage location still sees the names of your devices and when they wrote. Write the key down. Without it, the lists there cannot be read again.',
     keyIntroOther:
       'Another device gets the key when you enter it there, or when you confirm that device here with a short comparison code.',
     backupHeading: 'Backup',
     backupIntro:
-      'Against slips and mistakes: Tab-Bat backs up all lists automatically in this browser, when it starts and at a fixed interval. They are in the menu ⋯ under “Automatic backups”; importing a file is there too.',
+      'Against slips and mistakes, Tab-Bat backs up all lists automatically in this browser, when it starts and at a fixed interval. The backups are in the menu ⋯ under “Automatic backups”, and importing a file is there too.',
     devicesNone: 'Other devices show up here once a storage location is set up.',
     syncUrl: 'WebDAV address',
     syncUrlHint:
@@ -213,7 +213,7 @@ export default defineMessages({
         ? `empty: “${fallback}”; or for example “Office”`
         : 'for example “Office” or “Laptop”',
     syncMachineHint:
-      'Each browser and profile syncs on its own and counts as a device of its own. Several may share a name, for example all browsers in the office: the others see the browser next to it (“Office · Firefox”).',
+      'Each browser and profile syncs on its own and counts as a device of its own. Several may share a name, for example all browsers in the office. The other devices then see the browser next to the name (“Office · Firefox”).',
     syncEncryption: 'Encryption',
     syncEncryptionModes: {
       key: 'With a generated key',
@@ -223,21 +223,21 @@ export default defineMessages({
     syncEncryptionHints: {
       key: 'The storage location cannot read your tabs, only the names of your devices. You get the key once; enter it on your other devices (a password manager is the best place for it).',
       passphrase:
-        'Like the key, but made from a passphrase you choose: a long password, best of several words. Only as strong as the passphrase: whoever runs the storage location can try passphrases as often as they like.',
+        'Like the key, but made from a passphrase you choose: a long password, best of several words. It is only as strong as the passphrase, because whoever runs the storage location can try passphrases as often as they like.',
       none: 'The storage location can read your tabs (every address you had open).',
     } as Record<'key' | 'passphrase' | 'none', string>,
     syncCode: 'Key of your other devices',
     syncCodeHint:
-      'Leave it empty to start: when you connect, Tab-Bat makes a new key for an empty storage location, and asks for the key of one already in use. Without the key the data in the storage location cannot be read, by anyone.',
+      'Leave it empty to start. When you connect, Tab-Bat makes a new key for an empty storage location, and asks for the key of one already in use. Without the key, nobody can read the data in the storage location.',
     syncPassphrase: 'Passphrase',
     syncPassphraseAgain: 'Passphrase again',
     syncPassphraseHint:
-      'At least 8 characters; on your other devices the same one. If it is forgotten, the data in the storage location cannot be read any more.',
+      'At least 8 characters. Use the same one on your other devices. If it is forgotten, the data in the storage location cannot be read any more.',
     syncKeySet: 'The key is set up on this device and applies to every storage location.',
     syncNewCode:
       'Your new key. Keep it safe now (password manager) and enter it on your other devices. “Show key” shows it again:',
     placeEmptyMade:
-      'This storage location was empty, so this device made its key. Keep it safe (a password manager is best): your other devices need it when they connect. Later any device that has it shows it again: Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.',
+      'This storage location was empty, so this device made its key. Keep it safe (a password manager is best). Your other devices need it when they connect. Later any device that has it shows it again under Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.',
     placeEmptyPassphrase:
       'This storage location was empty, so it is now encrypted with your passphrase. Your other devices need the same passphrase when they connect.',
     placeInUse: (passphrase: boolean, join: boolean) =>
@@ -246,17 +246,17 @@ export default defineMessages({
         : `This storage location is already used by other devices and is encrypted. Enter its key (TBK-…) here${join ? ', or let one of those devices confirm this one' : ''}. You find the key on one of those devices under Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.`,
     placeOtherKey: (passphrase: boolean, join: boolean) =>
       passphrase
-        ? `This storage location is used by other devices and is encrypted with their passphrase, not with this device’s key. To sync with them, enter that passphrase here${join ? ', or let one of those devices confirm this one' : ''}; this device then uses it for every storage location.`
-        : `This storage location is used by other devices with another key than this device’s. To sync with them, enter its key (TBK-…) here${join ? ', or let one of those devices confirm this one' : ''}; this device then uses it for every storage location. You find the key on one of those devices under Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.`,
+        ? `This storage location is used by other devices and is encrypted with their passphrase, not with this device’s key. To sync with them, enter that passphrase here${join ? ', or let one of those devices confirm this one' : ''}. This device then uses it for every storage location.`
+        : `This storage location is used by other devices with another key than this device’s. To sync with them, enter its key (TBK-…) here${join ? ', or let one of those devices confirm this one' : ''}. This device then uses it for every storage location. You find the key on one of those devices under Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.`,
     keyWhere:
       'You find the key on a device that has it: Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.',
     placeCheckUnreadable:
-      'This storage location is in use, but this version of Tab-Bat cannot read the file that says which key encrypts it (keycheck.json), so nothing was written there. If your other devices have a newer Tab-Bat, update it on this device first. Otherwise the file may be damaged: on a device that syncs there, “Create a new key for all devices …” writes it anew.',
+      'This storage location is in use, but this version of Tab-Bat cannot read the file that says which key encrypts it (keycheck.json), so nothing was written there. If your other devices have a newer Tab-Bat, update it on this device first. Otherwise the file may be damaged. On a device that syncs there, “Create a new key for all devices …” writes it anew.',
     syncShowKey: 'Show key',
     syncShownKey:
       'The key of the storage location. Enter it on your other devices when they connect:',
     syncKeyNotShown:
-      'This key was set up with a Tab-Bat older than 0.29 and cannot be shown. Enter it here once more (“Enter the key of your other devices”); after that it can.',
+      'This key was set up with a Tab-Bat older than 0.29 and cannot be shown. Enter it here once more (“Enter the key of your other devices”). After that, it can be shown.',
     syncCopy: 'Copy',
     syncConnect: 'Save and connect',
     syncNow: 'Sync now',
@@ -278,39 +278,39 @@ export default defineMessages({
     syncBadUrl: 'That is not a web address. Check it for typos.',
     syncNoAccess: 'Tab-Bat may not access that address. Connect again and allow it.',
     syncNoAccessPort:
-      'Firefox lets no request through to this address: an earlier version of Tab-Bat asked for access to it with its port, which Firefox does not accept. Connect again and allow access to the address. Nothing was deleted.',
+      'Firefox lets no request through to this address. An earlier version of Tab-Bat asked for access to it with its port, which Firefox does not accept. Connect again and allow access to the address. Nothing was deleted.',
     syncNoAccessFirefox:
-      'Not connected. This storage location needs access to its address, and Firefox asks for “browsing activity”: that means your tabs’ addresses and titles, which go (encrypted by default) only to your storage location. Connect again and allow both.',
+      'Not connected. This storage location needs access to its address, and Firefox asks for “browsing activity”. That means your tabs’ addresses and titles. They go only to your storage location, encrypted by default. Connect again and allow both.',
     syncNoConsent:
-      'Firefox does not let Tab-Bat share “browsing activity”: that means your tabs’ addresses and titles, which would go (encrypted by default) only to your storage location. So nothing goes there. Connect again and allow it, or allow it in Tab-Bat’s permissions in about:addons. Nothing was deleted.',
+      'Firefox does not let Tab-Bat share “browsing activity”. That means your tabs’ addresses and titles, which would go only to your storage location, encrypted by default. So nothing goes there. Connect again and allow it, or allow it in Tab-Bat’s permissions in about:addons. Nothing was deleted.',
     syncNoKey: 'The key is missing on this device. Enter it and connect again.',
     syncWrongKey: 'That key does not fit the data in the storage location.',
     syncUsesCode:
-      'The storage location is encrypted with a generated key: choose that and enter the key.',
+      'The storage location is encrypted with a generated key. Choose that and enter the key.',
     syncUsesPassphrase:
-      'The storage location is encrypted with a passphrase: choose that and enter it.',
+      'The storage location is encrypted with a passphrase. Choose that and enter it.',
     syncPassphraseShort: 'The passphrase needs at least 8 characters.',
     syncPassphraseDiffers: 'The two passphrases differ.',
     syncNever: 'never',
     placeTimes: (sync: string, backup: string) => `Last synced: ${sync} · Backup: ${backup}`,
     syncFolderAccess:
-      'Tab-Bat may not use the local folder right now: the browser lets go of it when the settings close or after a restart. Allow it again under “Local folder”, with “Allow on every visit”.',
+      'Tab-Bat may not use the local folder right now. The browser lets go of it when the settings close or after a restart. Allow it again under “Local folder”, with “Allow on every visit”.',
     syncNoFolder: 'No local folder chosen yet.',
     syncLocalShort: 'Local folder',
     syncKeyChanged:
       'The key in the storage location was changed on another device. Enter the new one, or let this device join with a confirmation.',
     syncPlaceEncrypted:
-      'This storage location is encrypted, but this device is set to encrypt nothing (“None”), so nothing goes there. Under “Key that encrypts the storage location”, choose the kind of key it uses and enter that key; a device that encrypts it shows the key there with “Show key”.',
+      'This storage location is encrypted, but this device is set to encrypt nothing (“None”), so nothing goes there. Under “Key that encrypts the storage location”, choose the kind of key it uses and enter that key. A device that encrypts it shows the key there with “Show key”.',
     syncListLocked:
-      'A list is locked on this device: it is not synced until you enter its key in Settings → Lists, or set it to “Not loaded” there if you do not need it here.',
+      'A list is locked on this device. It is not synced until you enter its key in Settings → Lists. If you do not need it here, set it to “Not loaded” there instead.',
     placeEncryptedNone:
       'This storage location is encrypted, so this device cannot use it without encryption.',
     noEncryptionTitle: 'Stop encrypting on this device?',
     noEncryptionText:
-      'This device then writes its lists and backups into the storage location as plain text, readable by whoever can open it, and the key is removed from this device. Your other devices and the files already in your storage locations still need the key: if you have not kept it anywhere else, cancel and keep it first (“Show key”). A storage location that is encrypted gets nothing from this device without its key.',
+      'This device then writes its lists and backups into the storage location as plain text, readable by whoever can open it, and the key is removed from this device. Your other devices and the files already in your storage locations still need the key. If you have not kept it anywhere else, cancel and keep it first (“Show key”). A storage location that is encrypted gets nothing from this device without its key.',
     noEncryptionAction: 'Stop encrypting',
     serverKeyHereUnused:
-      'This Tab-Bat server is encrypted with the key that is still on this device, but this device is set to “None”, so nothing goes there. Use that key again: this device then encrypts with it, for its other storage locations too.',
+      'This Tab-Bat server is encrypted with the key that is still on this device, but this device is set to “None”, so nothing goes there. If you use that key again, this device encrypts with it, for its other storage locations too.',
     serverUseKeyHere: 'Use the key on this device',
     placeEncryptedKeyKept:
       'Connected. This storage location is encrypted with the key on this device, so this device goes on encrypting with it (“None” was not saved). The first sync runs now.',
@@ -319,20 +319,20 @@ export default defineMessages({
     plainAgain: 'Use this storage location unencrypted again …',
     plainAgainTitle: 'Use this storage location without encryption again?',
     plainAgainText:
-      'This removes the file that says which key encrypts this storage location (keycheck.json), for all devices; it is kept aside there for 30 days. Lists, backups and everything else in it stay as they are. Then this device and your other devices set to “None” sync with it without encryption, as plain text readable by whoever can open it. Do this only if no device encrypts it any more: devices that still encrypt with its key no longer sync with the others there until they are set to “None” too, and on a Tab-Bat server they write the file back, which stops the devices without encryption again. If you still have the key, cancel and enter it instead.',
+      'This removes the file that says which key encrypts this storage location (keycheck.json), for all devices. The file is kept aside there for 30 days. Lists, backups and everything else in it stay as they are. Then this device and your other devices set to “None” sync with it without encryption, as plain text readable by whoever can open it. Do this only if no device encrypts it any more. Devices that still encrypt with its key no longer sync with the others there until they are set to “None” too. On a Tab-Bat server they write the file back, which stops the devices without encryption again. If you still have the key, cancel and enter it instead.',
     plainAgainAction: 'Use without encryption',
     plainAgainDone:
       'The storage location is used without encryption again. The first sync runs now.',
     plainAgainServerOld:
       'This Tab-Bat server cannot remove that file (keycheck.json) yet. Update the server, then try again.',
     syncKeyChangedHere:
-      'New key set. Note it down: your other devices need it (or join with a confirmation).',
+      'New key set. Note it down. Your other devices need it, or they join with a confirmation.',
     syncChangeKey: 'Create a new key for all devices …',
     syncChangeKeyConfirm:
       'Make a new key for all devices? Your other devices can then no longer read or write until they get it (enter the new key, or join with a confirmation). Use it after removing a device that should not read along any more.',
     joinAsk: 'Let another device confirm this one instead',
     joinAskHint:
-      'Then open the Tab-Bat settings on a device that has the key: it shows a request, both show the same comparison code, and you confirm on both.',
+      'Then open the Tab-Bat settings on a device that has the key. It shows a request, both devices show the same comparison code, and you confirm on both.',
     joinWaiting:
       'Waiting for another device … Open the Tab-Bat settings there, under Storage location.',
     joinCompare: (name: string) =>
@@ -343,17 +343,16 @@ export default defineMessages({
     joinTimeout: 'No answer within 30 minutes. Ask again when the other device is ready.',
     joinRequests: 'Requests to join',
     joinCheck: 'Show comparison code',
-    joinCompareHere:
-      'Compare: only if the other device shows exactly this comparison code, confirm it here.',
+    joinCompareHere: 'Confirm it here only if the other device shows exactly this comparison code.',
     joinApprove: 'Same comparison code: confirm',
     joinReject: 'Reject',
     joinApproved: (name: string) => `“${name}” gets the key now.`,
     joinKeyOld:
       'The key here cannot be handed on. Enter it here once more (“Enter the key of your other devices”), then confirm again.',
     syncOtherKeyElsewhere: (target: string) =>
-      `Connected. ${target} holds other devices’ files with another key; set those devices to this key, or connect ${target} again with its key.`,
+      `Connected. ${target} holds other devices’ files with another key. Set those devices to this key, or connect ${target} again with its key.`,
     syncOtherKeyServer:
-      'Connected. The Tab-Bat server keeps its other key: it holds lists or other devices’ files written with it. To use one key everywhere, choose “Create a new key for all devices …” here; your other devices then need that key.',
+      'Connected. The Tab-Bat server keeps its other key, because it holds lists or other devices’ files written with it. To use one key everywhere, choose “Create a new key for all devices …” here. Your other devices then need that key.',
     syncKeyOther: 'Enter the key of your other devices',
     syncKeySave: 'Save key',
     syncKeySaved: 'Key saved. The sync uses it from now on.',
@@ -364,18 +363,18 @@ export default defineMessages({
     syncLocal: 'Local folder (OneDrive, Dropbox, Google Drive, Syncthing …)',
     syncLocalUnsupportedShort: 'not in this browser',
     syncLocalIntro:
-      'Tab-Bat writes into a folder on this device, and the sync program of your cloud (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …) carries it to your other devices. Choose the same synced folder on each of them. When the browser asks, pick “Allow on every visit”: otherwise it only lasts while this page is open.',
+      'Tab-Bat writes into a folder on this device, and the sync program of your cloud (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …) carries it to your other devices. Choose the same synced folder on each of them. When the browser asks, pick “Allow on every visit”. Otherwise the access lasts only while this page is open.',
     syncLocalChosen: (name: string, folder: string) =>
       `Folder: “${name}”, Tab-Bat writes into “${folder}” in it.`,
     syncLocalChoose: 'Choose folder and connect …',
     syncLocalOther: 'Choose another folder …',
     syncLocalAllow: 'Allow the folder again',
     syncLocalUnsupported:
-      'A local folder only works in Chrome and other Chromium browsers; Firefox cannot write to folders. Use WebDAV there.',
+      'A local folder only works in Chrome and other Chromium browsers. Firefox cannot write to folders, so use WebDAV there.',
     syncNotRunning: 'The background of Tab-Bat does not answer. Try again in a moment.',
     dockHeading: 'Docking',
     dockIntro:
-      'Tab-Bat at the left edge of its screen, at full height: when it opens, after you moved or resized it, and when the screens change. The width you give it is kept for each screen size. Not under Wayland on Linux.',
+      'Docking puts Tab-Bat at the left edge of its screen, at full height. It does so when Tab-Bat opens, when the screens change, and after you move or resize it. The width you give it is kept for each screen size. Docking does not work under Wayland on Linux.',
     dockModes: { off: 'Off', tree: 'Tab-Bat only', all: 'Tab-Bat and browser windows' } as Record<
       'off' | 'tree' | 'all',
       string
@@ -387,23 +386,23 @@ export default defineMessages({
     } as Record<'off' | 'tree' | 'all', string>,
     searchHeading: 'Search',
     searchIntro:
-      'The search finds tabs by their title, address, note and window name. These settings make it smarter; each is switched on or off on its own, and everything stays on this device.',
+      'The search finds tabs by their title, address, note and window name. These settings make it smarter. You switch each on or off on its own, and everything stays on this device.',
     searchWords: 'Search in your own words',
     searchWordsHint:
-      'Filler words like “the tab where I read …” drop out, small typos count (in words of five letters or more), and not every word has to match: the best matches come first (Enter goes through them).',
+      'Filler words like “the tab where I read …” drop out, small typos count (in words of five letters or more), and not every word has to match. The best matches come first, and Enter goes through them.',
     searchPageText: 'Also search the text of pages',
     searchPageTextHint:
-      'Reads pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. Needs access to all pages, which the browser asks for now. Only pages that were open since then are found. Switched off, the text is deleted and the access given back.',
+      'Tab-Bat reads pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. This needs access to all pages, which the browser asks for now. Only pages that were open since then are found. When you switch it off, the text is deleted and the access given back.',
     searchPageTextUse: (pages: number, megabytes: number) =>
       `Now: ${plural(pages, 'page', 'pages')}, about ${megabytes} MB.`,
     searchPageTextBlocked:
-      'The browser does not allow Tab-Bat to read pages right now (after an update, or taken back in the browser): no new page text is kept until you allow it again. What was read stays.',
+      'The browser does not allow Tab-Bat to read pages right now (after an update, or taken back in the browser). Until you allow it again, no new page text is kept. What was read stays.',
     searchPageTextAllow: 'Allow again',
     privateHeading: 'Private windows',
     privateIntro:
-      'Tab-Bat shows open private windows at the end of the tree, under “Private windows”, and does not save them there: not in a list, not in backups, not in the diagnostic log. Only what you keep in a list is saved, also in a private list that opens its windows privately (Lists).',
+      'Tab-Bat shows open private windows at the end of the tree, under “Private windows”, and does not save them there: not in a list, not in backups, not in the diagnostic log. Only what you keep in a list is saved, also in a private list that opens its windows privately (Lists), and a link or page you add from a private window after Tab-Bat asks.',
     privateNotAllowed:
-      'Private windows appear in Tab-Bat under “Private windows”, with everything a list can do, but not saved unless you keep them in a list. For that, allow Tab-Bat in private windows in the browser’s extension details.',
+      'Private windows appear in Tab-Bat under “Private windows”, with everything a list can do. They are not saved unless you keep one in a list or add a link or page from one. For that, allow Tab-Bat in private windows in the browser’s extension details.',
     privateMoveAsk: 'Ask before a window goes between private and normal',
     privateMoveAskHint:
       'When a window is moved from a private list into a normal one or back. Off after “Understood, do not ask again”.',
@@ -412,7 +411,7 @@ export default defineMessages({
       'When entries are moved or copied out of a private list or the private windows into another list, where they are stored without that list’s key. Off after “Understood, do not ask again”.',
     privateAsk: 'Offer to keep a private window when it closes',
     privateAskHint:
-      'For a fresh session without cookies whose tabs should stay: a notice then offers to keep its addresses as a saved window. Otherwise private windows are simply gone.',
+      'Useful for a fresh session without cookies whose tabs should stay. When a private window closes, a notice offers to keep its addresses as a saved window. Otherwise a closed private window is gone.',
     openWarningLabel: 'Ask before opening many tabs at once',
     openWarningBefore: 'from',
     openWarningUnit: 'tabs on',
@@ -421,7 +420,7 @@ export default defineMessages({
     newTabLegend: 'Ctrl+T puts the new tab',
     containers: 'Open saved tabs in their Firefox container',
     containersHint:
-      'A tab in a container (Work, Banking) opens there again, with its logins. Only on this device: other devices open it without a container. Firefox asks for the right to pass containers (it reads no cookies).',
+      'A tab in a container (Work, Banking) opens there again, with its logins. This applies only on this device, and other devices open the tab without a container. Firefox asks for the right to pass containers on (Tab-Bat reads no cookies).',
     newTabBelowChoice: 'Below the current tab',
     newTabBelowHint: 'In the tree, and right next to it in the tab strip.',
     newTabEndChoice: 'At the end of the window',
@@ -441,7 +440,7 @@ export default defineMessages({
       `Off: a click on the toolbar icon opens Tab-Bat.${quick ? ` ${quick} opens Tab-Bat with the quick list in it.` : ''}`,
     badgeSync: 'Show “!” on the toolbar icon when the sync needs attention',
     badgeSyncHint:
-      'When a storage location could not be synced, also while Tab-Bat tries again, so that you see it with the Tab-Bat window closed. Pointing at the icon says what the sync icon in Tab-Bat says: the storage location, what went wrong and since when. A failed save shows “!” in any case.',
+      'The “!” shows when a storage location could not be synced, also while Tab-Bat tries again. This way you see it even while the Tab-Bat window is closed. Pointing at the icon tells you what the sync icon in Tab-Bat says: the storage location, what went wrong and since when. A failed save shows “!” in any case.',
     badgeTabs: 'Show the number of open tabs on the toolbar icon',
     badgeTabsHint:
       'Tabs of private windows count only when Tab-Bat shows them. When there is a “!” to show, it comes first.',
@@ -465,7 +464,7 @@ export default defineMessages({
       `The archive contains ${plural(archived, 'window', 'windows')}. The ${dropped === 1 ? 'oldest one' : `${dropped} oldest`} will be deleted.`,
 
     cleanupIntro:
-      'Tab-Bat suggests now and then deleting saved tabs you have not used for a long time. Nothing is deleted without you; “Clean up …” in the ⋯ menu works at any time.',
+      'Tab-Bat suggests now and then deleting saved tabs you have not used for a long time. Nothing is deleted without you. “Clean up …” in the ⋯ menu works at any time.',
     cleanupSuggest: 'Suggest',
     cleanupInterval: (days: number): string =>
       days === 0
@@ -491,10 +490,10 @@ export default defineMessages({
       string
     >,
     downloadBackupLast: (at: string) => `Last one: ${at}`,
-    downloadBackupNone: 'None yet; the next one comes with the next backup.',
+    downloadBackupNone: 'None yet. The next one comes with the next backup.',
     downloadBackupError: (why: string) => `The last one did not complete: ${why}`,
     downloadBackupHint:
-      'A file under Downloads/Tab-Bat, without the browser asking. Outside the browser: it stays when Tab-Bat is removed. Handy where there is no storage location, above all in Firefox.',
+      'Tab-Bat saves a file under Downloads/Tab-Bat, without the browser asking. The file is outside the browser, so it stays when Tab-Bat is removed. This is handy where there is no storage location, above all in Firefox.',
     downloadBackupKeep: 'Files to keep',
     transferSyncOwn:
       'Through Tab-Bat’s sync (WebDAV, folder, Tab-Bat server; also between Chrome and Firefox)',
@@ -515,20 +514,21 @@ export default defineMessages({
     transferIn: 'Take over from another device',
     lists: 'Lists',
     devicesHint:
-      'The devices using the storage locations, with their active lists. Greyed out: not seen for a month. A removed device disappears from here; it comes back if it is used again.',
+      'The devices using the storage locations, with their active lists. A device not seen for a month is grayed out. A removed device disappears from here and comes back if it is used again.',
     deviceRemoveConfirm: (name: string) => `Remove “${name}” from the devices? Its lists stay.`,
     server: 'Tab-Bat server',
     serverIntro:
       'Your own Tab-Bat server is a storage location for the lists like WebDAV or a folder, and the quickest one: it tells the other devices right away. It uses the key below, like the other storage locations, unless encryption is off.',
     serverKey: 'The key',
     serverKeyHint:
-      'Your lists on the server are encrypted with the key. On the first device, make one; on the others, enter it.',
+      'Your lists on the server are encrypted with the key. Make one on the first device, and enter it on the others.',
     serverKeyEnter: 'Use this key',
     serverKeyMake: 'Make a new key (first device)',
     syncListsHint:
-      'All lists go into the storage locations set up here; on other devices they show up under Lists, read only at first.',
+      'All lists go into the storage locations set up here. Lists from other devices arrive on this device as “Not loaded”.',
+    syncListsChoose: 'Choose under Lists which ones to load here',
     listsIntro:
-      'Several lists of windows, for example work and home. Active lists are in Tab-Bat on this device, each under its head; read-only ones show at the bottom; lists that are not loaded stay saved, but out of the way.',
+      'Several lists of windows, for example work and home. Active lists are in Tab-Bat on this device, each under its head. Read-only lists show at the bottom, and lists that are not loaded stay saved but out of the way. A list from another device arrives here as “Not loaded”. To see it, set it to “Read only” or “Active”.',
     listsHint:
       'The dot marks the list that takes new windows the browser opens on its own (at start, from other programs). Windows you open from a window of a list stay in that list.',
     listMain: 'My list',
@@ -536,6 +536,12 @@ export default defineMessages({
     listActive: 'Active',
     listPassive: 'Read only',
     listUnloaded: 'Not loaded',
+    listsArrived: (count: number) =>
+      count === 1
+        ? 'A list from another device arrived here as “Not loaded”. Its row says “New here”.'
+        : `${count} lists from other devices arrived here as “Not loaded”. Their rows say “New here”.`,
+    listsArrivedHide: 'Hide note',
+    listNewHere: 'New here',
     listRename: 'Rename …',
     listPrivate: 'Private: only devices with its key see this list',
     listPrivateMore: 'Private …',
@@ -546,35 +552,44 @@ export default defineMessages({
     listMakePrivate: 'Make private',
     listOpenPrivately: 'Open in the browser privately',
     listOpenPrivatelyHint:
-      'Its windows open as private windows: nothing of them in the browser history, logins and cookies end with the window. The list itself is saved (encrypted) and goes along to your devices that have its key. Switched off, its open private windows close and stay saved in the list.',
+      'Its windows open as private windows. Nothing of them goes into the browser history, and logins and cookies end with the window. The list itself is saved (encrypted) and goes along to your devices that have its key. When you switch this off, its open private windows close and stay saved in the list.',
     listDefaultPrivate: 'New private windows go into',
     listDefaultPrivateNone: 'Private windows (never saved)',
     listMakePublic: 'Make public again',
     listShowKey: 'Show key',
     listNewKey: 'New key',
+    listKeyLockedHint:
+      'While this list is locked, its key cannot change here: “Make private”, “New key” and “Make public again” come back once its current key is entered.',
+    listKeyChangeWaits:
+      'The key change of this list has not gone out: this device had not read the list yet, so nothing changed in your storage locations, and the list is not synced here. “Cancel key change” makes the list here what it is in your storage locations. After “Make private”, it is public again. After “Make public again”, it is private again with its key. After “New key”, it stays private and is locked here until you enter the key it had before under “Join a private list”. Then load it, wait for the next sync, and change its key again if you still want to.',
+    listKeyChangeCancel: 'Cancel key change',
+    listKeyChangeCancelled: (name: string) =>
+      `The key change of “${name}” is cancelled. The list is here as it is in your storage locations.`,
+    listKeyNeedsLoaded:
+      'To make this list private, give it a new key or make it public again, set it to “Active” or “Read only” first. A key change replaces the list in your storage locations with what this device has read of it, and a list that is not loaded has nothing read here.',
     listHide: 'Hide on this device',
     listLeave: 'Leave …',
     listKeyWrong:
-      'This key opens none of the private lists in your storage locations. Mistyped? Please check it and enter it again.',
+      'This key opens none of the private lists in your storage locations. Check it for typos and enter it again.',
     listHidePrivateHint:
-      'Hidden, the list and its key stay on this device, just out of sight. To remove them from here: “Leave …”.',
+      'A hidden list stays on this device with its key, only out of sight. To remove both from here, use “Leave …”.',
     listLocked:
-      'Locked: the key of this list was changed on another device. Its entries stay here, but nothing is synced. Enter the new key below under “Join a private list”, or remove the list here with “Leave …”. Set to “Not loaded” (or hidden), it stays here without the sync warning about it.',
+      'Locked: the key of this list was changed on another device. Its entries stay here, but nothing is synced. Enter the new key below under “Join a private list”, or remove the list here with “Leave …”. A key is found only in a storage location that holds the private list, so set that one up here too. Without the key, you can still copy the windows of a list that is active here into another active list (right-click its head, then “Copy all windows to ›”; its archive stays behind). A read-only list stays shown as it was last synced here. Set to “Not loaded” (or hidden), it stays here, and the sync no longer warns about it.',
     listLockedBackups:
       'Backups and exports made on this device keep it sealed with the key it had before: that key opens them, the new one does not.',
     listLockedMadePrivate:
-      'Locked: this list was made private on another device, and its key is not on this device. Its entries stay here, but nothing is synced. Enter its key below under “Join a private list”. Not needed on this device? Set it to “Not loaded” (or hide it): it stays here as it is, and the sync no longer warns about it.',
+      'Locked: this list was made private on another device, and its key is not on this device. Its entries stay here, but nothing is synced. Enter its key below under “Join a private list”. A key is found only in a storage location that holds the private list, so set that one up here too. Without the key, you can still copy the windows of a list that is active here into another active list (right-click its head, then “Copy all windows to ›”; its archive stays behind). A read-only list stays shown as it was last synced here, and “Copy into my list” on one of its windows copies that window. If you do not need the list on this device, set it to “Not loaded” (or hide it). It stays here as it is, and the sync no longer warns about it.',
     listLockedMadePrivateBackups:
-      'Backups and exports made on this device hold it readable without its key, as it is here: it was public here. Once its key is entered here, a removal from older backups asked for on another device (“Make private and remove from older backups”) also cleans this device’s backups.',
+      'Backups and exports made on this device hold it readable without its key, as it is here, because it was public here. Once its key is entered here, a removal from older backups asked for on another device (“Make private and remove from older backups”) also cleans this device’s backups.',
     listWithoutKey:
-      'The key of this list is not on this device: backups and exports made here leave the list out (never in the clear). Enter its key below under “Join a private list”.',
+      'The key of this list is not on this device, so backups and exports made here leave the list out (never in the clear). Enter its key below under “Join a private list”.',
     listLeaveConfirm: (name: string) =>
-      `Leave “${name}” on this device? It goes from here with its key; your other devices that have it keep it. Back only with a new invitation or the key. If no other device has the list and the key is not written down, it is lost. Its open windows stay open under “Private windows” and are saved nowhere.`,
+      `Leave “${name}” on this device? It goes from here with its key, and your other devices that have it keep it. It comes back only with a new invitation or the key. If no other device has the list and the key is not written down, it is lost. Its open windows stay open under “Private windows” and are saved nowhere.`,
     listLeft: (name: string) => `You left “${name}” on this device.`,
     listLeaveKept: (name: string) => `“${name}” stays on this device.`,
     leaveSavedTitle: 'Is the copy saved?',
     leaveSavedText: (name: string) =>
-      `Check that the file is in your download folder or where you saved it. Leave “${name}” only then: without the file, its key or another device that has it, the list cannot come back.`,
+      `Check that the file is in your download folder or where you saved it. Leave “${name}” only then. Without the file, its key or another device that has it, the list cannot come back.`,
     leaveSavedAction: 'File saved, leave now',
     listUnhide: 'Show again',
     listsHidden: (count: number) => `Hidden on this device (${count})`,
@@ -582,13 +597,15 @@ export default defineMessages({
     listKeyWriteDown:
       'Write this key down and keep it safe. Without it the list is lost once no device has it any more.',
     listPrivateConfirm: (name: string) =>
-      `Make “${name}” private? It gets its own key. On your other devices it is locked until you enter the key there. Older backups (here and in the storage locations) still hold it as it was until now.\n\n“Make private and remove from older backups” also takes it out of this device’s automatic backups (those kept before deleting too) and of this device’s daily backups in the storage locations; the rest of each backup stays. A storage location that cannot be reached now is tried again with every sync until it is done. Your other devices that have the list do the same with their own backups when they next sync, a device without its key only once its key is entered there (devices with an older Tab-Bat keep it in theirs until they are replaced). This cannot be undone. Backup files in your download folder, and a Tab-Bat server’s own backups of its database, stay as they are.`,
+      `Make “${name}” private? It gets its own key. On your other devices it is locked until you enter the key there.\n\n“Make private”: older backups (here and in the storage locations) still hold it as it was until now.\n\n“Make private and remove from older backups”: the removal cannot be undone. Besides making the list private, it takes it out of this device’s automatic backups (those kept before deleting too) and of this device’s daily backups in the storage locations. The rest of each backup stays. A storage location that cannot be reached now, or is switched off, is cleaned as soon as a sync reaches it again. Your other devices that have the list do the same with their own backups when they next sync. A device without its key does so only once its key is entered there, and devices with an older Tab-Bat keep it in their backups until those are replaced. Backup files in your download folder, and a Tab-Bat server’s own backups of its database, stay as they are.`,
     listMakePrivateClean: 'Make private and remove from older backups',
     listCleaning: (name: string) => `Removing “${name}” from this device’s older backups …`,
     listCleanBrowser: 'the automatic backups in the browser',
     listCleanLocations: 'the storage locations',
     listCleanWaiting: (places: string[]) =>
       `Removing from older backups: waiting for ${places.join(', ')}.`,
+    listCleanWaitingGone: (count: number, places: string[]) =>
+      `${count === 1 ? 'A list deleted or left here is' : `${count} lists deleted or left here are`} still being removed from older backups: waiting for ${places.join(', ')}.`,
     listCleaned: (name: string, changed: number, failed: number, notReached: string[]) =>
       [
         changed === 0
@@ -604,25 +621,25 @@ export default defineMessages({
             ? `${failed} backups could not be changed and still hold it.`
             : '',
         notReached.length > 0
-          ? `Still waiting for: ${notReached.join(', ')}. Tried again with every sync until it is done.`
+          ? `Still waiting for: ${notReached.join(', ')}. Each is cleaned as soon as a sync reaches it. With encryption on, this works only while the key of the storage locations is on this device, and one that is switched off is cleaned once it is on again.`
           : '',
       ]
         .filter(Boolean)
         .join(' '),
     listNewKeyConfirm: (name: string) =>
-      `Give “${name}” a new key? On devices without the new key it is locked: their copy stays there, but nothing new reaches them. Older backups still hold it with the old key, and this device forgets that key: write it down first (“Show key”) to open them later.`,
+      `Give “${name}” a new key? On devices without the new key it is locked. Their copy stays there, but nothing new reaches them. Older backups still hold it with the old key, and this device forgets that key. To open them later, write it down first (“Show key”).`,
     listPublicConfirm: (name: string, openPrivately: boolean) =>
       `Make “${name}” public again? Every device with access to your storage location sees it then.${openPrivately ? ' Its open private windows close and stay in it, saved.' : ''}`,
     listEnterKey: 'Join a private list: invitation code or key',
     listEnterKeyHint:
-      'With an invitation code (TBL-…) a device that has the list confirms; with the key (TBK-…) it works right away. The list appears after the next sync, read only at first.',
+      'With an invitation code (TBL-…), a device that has the list confirms. With the key (TBK-…), it works right away. The list appears after the next sync as “Not loaded”. Set it above to “Read only” or “Active”.',
     listEnterKeyButton: 'Join',
     listInviteHint:
       'Invitation code: enter it on the other device under “Join a private list”, then confirm on both devices. It does not contain the key.',
     listJoinWaiting: 'Waiting for a device that has the list to answer …',
     listJoinOwnCode: (from: string) => `Compare with ${from}:`,
     listJoinConfirmHint:
-      'Only if the other device shows exactly this comparison code, confirm here and there.',
+      'Confirm here and there only if the other device shows exactly this comparison code.',
     listJoinConfirm: 'Same comparison code: confirm',
     listJoinConfirmed: 'Confirmed here. Now confirm on the other device too …',
     listJoinCancel: 'Cancel',
@@ -645,7 +662,7 @@ export default defineMessages({
     leaveCopyLegend: 'Take a copy along',
     leaveCopyPassphrase: 'As a file, sealed with a passphrase (recommended)',
     leaveCopyPassphraseHint:
-      'Importing it later needs only this passphrase, not the list’s key. Tab-Bat does not keep it; without it the file cannot be opened.',
+      'To import it later, you need only this passphrase, not the list’s key. Tab-Bat does not keep the passphrase. Without it, the file cannot be opened.',
     leavePassphrase: 'Passphrase',
     leavePassphraseAgain: 'Passphrase again',
     leavePassphraseMismatch: 'The two do not match.',
@@ -696,7 +713,7 @@ export default defineMessages({
       'This address is not encrypted (http://). The password or token goes over the network in plain text, and without a key your tabs too. ',
     insecureHint:
       'Not encrypted: password or token go over the network in plain text. Use https:// if you can.',
-    serverOlder: 'The server is older than this Tab-Bat; an update of the server is recommended.',
+    serverOlder: 'The server is older than this Tab-Bat. Updating the server is recommended.',
     serverConnected: 'Connected to the server.',
     serverFailed: (reason: string) => `The server does not answer as expected: ${reason}`,
     serverKeyLabel: 'Key',
@@ -711,7 +728,7 @@ export default defineMessages({
     listDeleteAsked: (name: string) =>
       `Delete “${name}” here as well? It was deleted on another device. A backup is made first.`,
     listDeletedThere: (name: string, device: string, ago: string) =>
-      `“${name}” was deleted on ${device} (${ago}), but you use it here. Keep it, and it comes back on all devices; or delete it here as well.`,
+      `“${name}” was deleted on ${device} (${ago}), but you use it here. If you keep it, it comes back on all devices. Or delete it here as well.`,
     listKeepDeleted: 'Keep (for all devices)',
     listDeleteHereToo: 'Delete here as well',
     listKeptDeleted: (name: string) => `“${name}” stays, and comes back on the other devices.`,
@@ -766,8 +783,8 @@ export default defineMessages({
       count === 0
         ? 'Nothing kept: the change no longer waits.'
         : count === 1
-          ? 'Kept. The same change is not offered again; a later one is.'
-          : `${count} settings kept. The same changes are not offered again; later ones are.`,
+          ? 'Kept. The same change is not offered again, but a later one is.'
+          : `${count} settings kept. The same changes are not offered again, but later ones are.`,
     transferChanges: (count: number) =>
       count === 1 ? '1 setting changes:' : `${count} settings change:`,
     transferWarnings: {
@@ -785,11 +802,11 @@ export default defineMessages({
     transferReplacesServer: (url: string) =>
       `This device then stops using the Tab-Bat server ${url} and uses the one from the file instead.`,
     transferEncryptsStaying: (places: string) =>
-      `This device is set to “None”; it then encrypts with the key from the file. Staying here as they are, without encryption: ${places}. This device then writes encrypted files there that your devices without encryption cannot read, and no longer reads their files there. To use the key there too, connect each again in its section (your devices without encryption are then asked for the key); to keep them without encryption, cancel.`,
+      `This device is set to “None”. It then encrypts with the key from the file. Staying here as they are, without encryption: ${places}. This device then writes encrypted files there that your devices without encryption cannot read, and no longer reads their files there. To use the key there too, connect each again in its section (your devices without encryption are then asked for the key). To keep them without encryption, cancel.`,
     transferNoneMeetsServer: (url: string) =>
-      `The file sets this device to “None”. The Tab-Bat server ${url} stays here: if it is encrypted, it gets nothing more from this device. The key stays on this device; if the server is encrypted with it, the server’s section offers to use it again.`,
+      `The file sets this device to “None”. The Tab-Bat server ${url} stays here. If it is encrypted, it gets nothing more from this device. The key stays on this device. If the server is encrypted with it, the server’s section offers to use it again.`,
     transferSwitchesOnServer: (url: string) =>
-      `The Tab-Bat server ${url} is set up here but switched off; taking over switches it on.`,
+      `The Tab-Bat server ${url} is set up here but switched off. Taking over switches it on.`,
     transferServerPlace: (url: string, on: boolean) =>
       `Tab-Bat server ${url}${on ? '' : ' (switched off)'}`,
     transferHasAccess: 'It contains the access to the storage locations. Enter its password:',
@@ -804,11 +821,11 @@ export default defineMessages({
     transferNotSettings:
       'This is not a Tab-Bat settings file or setup code. Choose the file made under “As a file or setup code”, or paste the whole setup code.',
     transferAsksAccess: (names: string[]) =>
-      `When taking over, the browser asks for the access needed by ${names.map((name) => `“${name}”`).join(', ')}. If it is not given, that stays as it is here.`,
+      `When taking over, the browser asks for the access needed by ${names.map((name) => `“${name}”`).join(', ')}. If it is not given, ${names.length === 1 ? 'that setting stays as it is here.' : 'those settings stay as they are here.'}`,
     transferLeftOut: (names: string[]) =>
-      `Left out, as the browser did not give the access it needs: ${names.map((name) => `“${name}”`).join(', ')}. Switch it on later in its section of the settings; the browser asks then.`,
+      `Left out, as the browser did not give the access it needs: ${names.map((name) => `“${name}”`).join(', ')}. Switch it on later in its section of the settings, and the browser asks then.`,
     transferAccessRefused: (names: string[]) =>
-      `Nothing taken over: the browser did not give the access. It was asked for the storage locations together with the access for ${names.map((name) => `“${name}”`).join(', ')}. Take over again to ask only for the storage locations; that then stays as it is here.`,
+      `Nothing taken over: the browser did not give the access. It was asked for the storage locations together with the access for ${names.map((name) => `“${name}”`).join(', ')}. Take over again to ask only for the storage locations. ${names.length === 1 ? 'That setting then stays as it is here.' : 'Those settings then stay as they are here.'}`,
     backUp: 'Back up',
     everyMinutes: (minutes: number) => `every ${minutes} minutes`,
     hourly: 'hourly',
@@ -816,7 +833,7 @@ export default defineMessages({
     everyHours: (hours: number) => `every ${hours} hours`,
     keepBackupsLabel: 'Backups to keep',
     keepBackupsHint:
-      'The newest ones; besides them one a day for the last 14 days and one a week for the last 8 weeks. Backups made before deleting (a list, everything) stay a month.',
+      'The newest ones, and besides them one a day for the last 14 days and one a week for the last 8 weeks. Backups made before deleting (a list, everything) stay a month.',
     shortcuts: 'Keyboard shortcuts',
 
     startOver: 'Start over',
@@ -827,7 +844,7 @@ export default defineMessages({
     confirmClear: (windows: number, tabs: number) =>
       `Delete ${windows === 1 ? 'the window' : `all ${windows} windows`} with ${plural(tabs, 'tab', 'tabs')}, plus notes, sections and the archive, from Tab-Bat?\n\n` +
       'Open windows stay open in the browser and then appear as new entries. ' +
-      'Tab-Bat first creates an automatic backup; Undo in the Tab-Bat window brings everything back.',
+      'Tab-Bat first creates an automatic backup. Undo in the Tab-Bat window brings everything back.',
     deleting: 'Deleting …',
     deleted: 'Deleted. Undo in the Tab-Bat window (Ctrl+Z).',
 
@@ -868,7 +885,7 @@ export default defineMessages({
     otherDevices: 'Andere Geräte',
     alsoSync: 'Auch diese Einstellungen abgleichen',
     alsoSyncIntro:
-      'Die gewählten Einstellungen gehen an deine anderen Installationen mit demselben Speicherort; je Einstellung gewinnt die zuletzt geänderte. Eine Änderung, die eine Rückfrage abschaltet, früher oder mehr löscht oder Seitentexte behält, wartet auf dich, bis du sie übernimmst oder deine behältst. Passwörter und Schlüssel gehen nie mit. Das Abgleich-Symbol an der Überschrift jedes Abschnitts schaltet dasselbe.',
+      'Die gewählten Einstellungen gehen an deine anderen Installationen mit demselben Speicherort. Je Einstellung gewinnt die zuletzt geänderte. Manche Änderungen warten auf dich, bis du sie übernimmst oder deine behältst: solche, die eine Rückfrage abschalten, früher oder mehr löschen oder Seitentexte behalten. Passwörter und Schlüssel gehen nie mit. Das Abgleich-Symbol an der Überschrift jedes Abschnitts schaltet dieselben Einstellungen.',
     takeAlong: 'Als Datei mitnehmen',
     takeAlongIntro:
       'Ein anderes Gerät oder einen anderen Browser wie diesen einrichten, mit einer Datei oder einem Einrichtungscode. Nichts über dieses Gerät geht mit (Fensterpositionen, sein Gerätename).',
@@ -876,7 +893,7 @@ export default defineMessages({
     exportIntro: 'Alle Listen als eine Datei, zum Aufheben oder um sie anderswo zu importieren.',
     backupOverview: 'Wo deine Backups liegen',
     backupOverviewHint:
-      'Ein Backup in diesem Browser hilft gegen Versehen. Eine Datei im Download-Ordner oder ein Speicherort übersteht auch eine Neuinstallation des Browsers; einer auf einem anderen Gerät oder einem Server auch den Verlust dieses Geräts.',
+      'Ein Backup in diesem Browser hilft gegen Versehen. Eine Datei im Download-Ordner oder ein Speicherort übersteht auch eine Neuinstallation des Browsers. Liegt der Speicherort auf einem anderen Gerät oder einem Server, übersteht er auch den Verlust dieses Geräts.',
     backupOverviewNotRead: 'Die Backups in diesem Browser ließen sich nicht lesen.',
     lineBrowser: 'In diesem Browser',
     lineDownload: 'Download-Ordner',
@@ -887,7 +904,7 @@ export default defineMessages({
     forgetPlace: 'Diesen Speicherort vergessen …',
     forgetPlaceTitle: (name: string) => `${name} auf diesem Gerät vergessen?`,
     forgetPlaceText:
-      'Dieses Gerät gleicht nicht mehr mit ihm ab und vergisst seine Adresse, Anmeldung oder seinen Ordner, seinen Stand und seine Zeiten und den Zugriff, den der Browser dafür gegeben hat. Im Speicherort selbst wird nichts gelöscht: Die Listen, Backups und Dateien anderer Geräte bleiben dort. Die Listen auf diesem Gerät bleiben, wie sie sind, ebenso der Schlüssel. Später wieder verbinden geht wie auf einem neuen Gerät: erst die Adresse (oder den Ordner), dann den Schlüssel.',
+      'Dieses Gerät gleicht nicht mehr mit ihm ab und vergisst seine Adresse, Anmeldung oder seinen Ordner, seinen Stand und seine Zeiten und den Zugriff, den der Browser dafür gegeben hat. Im Speicherort selbst wird nichts gelöscht. Die Listen, Backups und Dateien anderer Geräte bleiben dort. Die Listen auf diesem Gerät bleiben, wie sie sind, und der Schlüssel auch. Verbindest du ihn später wieder, geht es wie auf einem neuen Gerät: Du gibst zuerst die Adresse ein (oder wählst den Ordner), dann den Schlüssel.',
     forgetPlaceAction: 'Vergessen',
     forgetPlaceDone: (name: string) =>
       `${name} ist auf diesem Gerät vergessen. Darin wurde nichts gelöscht.`,
@@ -897,9 +914,9 @@ export default defineMessages({
       'Dieses Gerät vergisst alle Speicherorte, so wie „Diesen Speicherort vergessen …“ einen. In den Speicherorten wird nichts gelöscht, und die Listen auf diesem Gerät bleiben, wie sie sind.',
     forgetAllNone: 'Auf diesem Gerät ist kein Speicherort eingerichtet.',
     forgetAllKey: 'Auch den Schlüssel von diesem Gerät entfernen',
-    forgetAllKeyShown: 'Der Schlüssel, zum Aufheben, bevor er von diesem Gerät geht:',
+    forgetAllKeyShown: 'Heb den Schlüssel auf, bevor er von diesem Gerät entfernt wird:',
     forgetAllKeyPassphrase:
-      'Dieses Gerät nutzt eine Passphrase: Um wieder zu verbinden, brauchst du diese Passphrase noch einmal.',
+      'Dieses Gerät nutzt eine Passphrase. Um wieder zu verbinden, brauchst du diese Passphrase noch einmal.',
     forgetAllKeyNotShown:
       'Dieses Gerät kann seinen Schlüssel nicht zeigen (er wurde mit einem Tab-Bat vor 0.29 eingerichtet).',
     forgetAllKeyWarning:
@@ -907,12 +924,12 @@ export default defineMessages({
     forgetAll: 'Alle Speicherorte vergessen …',
     forgetAllTitle: 'Alle Speicherorte auf diesem Gerät vergessen?',
     forgetAllText: (names: string, key: boolean) =>
-      `Dieses Gerät vergisst ${names}: Es gleicht nicht mehr mit ihnen ab und vergisst ihre Adressen, Anmeldungen und Ordner, ihren Stand und ihre Zeiten und den Zugriff, den der Browser dafür gegeben hat. In den Speicherorten selbst wird nichts gelöscht, und die Listen auf diesem Gerät bleiben, wie sie sind. ${key ? 'Auch der Schlüssel wird von diesem Gerät entfernt: Ohne ihn lassen sich die Listen und Backups in den Speicherorten von hier aus nicht mehr lesen.' : 'Der Schlüssel bleibt auf diesem Gerät.'} Später wieder verbinden geht wie auf einem neuen Gerät: erst die Adresse (oder den Ordner), dann den Schlüssel.`,
+      `Dieses Gerät vergisst ${names}. Es gleicht nicht mehr mit ihnen ab und vergisst ihre Adressen, Anmeldungen und Ordner, ihren Stand und ihre Zeiten und den Zugriff, den der Browser dafür gegeben hat. In den Speicherorten selbst wird nichts gelöscht, und die Listen auf diesem Gerät bleiben, wie sie sind. ${key ? 'Auch der Schlüssel wird von diesem Gerät entfernt. Ohne ihn lassen sich die Listen und Backups in den Speicherorten von hier aus nicht mehr lesen.' : 'Der Schlüssel bleibt auf diesem Gerät.'} Verbindest du später wieder, geht es wie auf einem neuen Gerät: Du gibst zuerst die Adresse ein (oder wählst den Ordner), dann den Schlüssel.`,
     forgetAllAction: 'Alle vergessen',
     forgetAllDone: (key: boolean): string =>
       key
         ? 'Alle Speicherorte und der Schlüssel sind auf diesem Gerät vergessen. In den Speicherorten wurde nichts gelöscht.'
-        : 'Alle Speicherorte sind auf diesem Gerät vergessen; der Schlüssel bleibt. In den Speicherorten wurde nichts gelöscht.',
+        : 'Alle Speicherorte sind auf diesem Gerät vergessen, der Schlüssel bleibt. In den Speicherorten wurde nichts gelöscht.',
     forgetKeyOnly: 'Schlüssel von diesem Gerät entfernen …',
     forgetKeyTitle: 'Schlüssel von diesem Gerät entfernen?',
     forgetKeyText:
@@ -927,9 +944,9 @@ export default defineMessages({
     backupsKeptCount: (count: number) => `${count} aufbewahrt`,
     backupsKeptAtMost: (count: number) => `bis zu ${count} aufbewahrt`,
     shortcutsIntro:
-      'Hier gibt es nichts einzustellen: die Tasten im Baum und die Kürzel überall im Browser, die der Browser selbst ändern lässt.',
+      'Die Tasten im Baum und die Kürzel, die überall im Browser gelten. Hier gibt es nichts einzustellen. Diese Kürzel kannst du im Browser selbst ändern.',
     newsIntro:
-      'Was jede Version gebracht hat, die neueste zuerst. Nach einem Update, das Neues bringt, weist außerdem eine Zeile oben im Baum einmal auf diesem Gerät darauf hin.',
+      'Was jede Version gebracht hat, die neueste zuerst. Nach einem Update, das Neues bringt, weist auch eine Zeile oben im Baum darauf hin, einmal auf diesem Gerät.',
     newTabs: 'Neue und verschobene Tabs',
     tabBatWindow: 'Das Tab-Bat-Fenster',
     cleanupOld: 'Alte Tabs aufräumen',
@@ -939,7 +956,7 @@ export default defineMessages({
       'Ein Doppelklick öffnet einen Tab oder ein Fenster oder holt es nach vorn. Ein einfacher Klick wählt aus, mit Strg oder Umschalt mehrere.',
     singleClick: 'Einfachklick',
     singleClickHint:
-      'Ein Klick öffnet einen Tab oder ein Fenster oder holt es nach vorn, wie bei einem Link. Auswählen geht mit Strg oder Umschalt.',
+      'Ein Klick öffnet einen Tab oder ein Fenster oder holt es nach vorn, wie bei einem Link. Auswählen kannst du mit Strg oder Umschalt.',
     partialLegend: 'Ein Fenster, von dem nur einige Tabs offen sind',
     openAll: 'Übrige Tabs auch öffnen',
     openAllHint: 'Das Fenster im Browser entspricht danach wieder Tab-Bat.',
@@ -950,13 +967,13 @@ export default defineMessages({
     openLoadAllHint: '„Öffnen ohne zu laden“ gibt es dann im Kontextmenü.',
     openUnloaded: 'Nur den aktiven Tab laden',
     openUnloadedHint:
-      'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst: Große Fenster öffnen sich schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
+      'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst. Große Fenster öffnen sich dadurch schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
     openUnloadedChrome:
-      'In Chrome laden die Tabs trotzdem kurz an: Chrome kann keinen Tab entladen öffnen, deshalb entlädt Tab-Bat jeden, sobald er seine Adresse hat. Das spart Arbeitsspeicher, aber nicht das erste Laden.',
+      'In Chrome laden die Tabs trotzdem kurz an. Chrome kann keinen Tab entladen öffnen, deshalb entlädt Tab-Bat jeden, sobald er seine Adresse hat. Das spart Arbeitsspeicher, aber nicht das erste Laden.',
     moveIntoSavedLegend: 'Offene Tabs in ein geschlossenes Fenster verschieben',
     moveIntoSavedOpenMoved: 'Fenster mit diesen Tabs öffnen',
     moveIntoSavedOpenMovedHint:
-      'Sie bleiben offen, die übrigen Tabs des Fensters bleiben geschlossen.',
+      'Sie bleiben offen, und die übrigen Tabs des Fensters bleiben geschlossen.',
     moveIntoSavedOpenAll: 'Fenster mit allen Tabs öffnen',
     moveIntoSavedOpenAllHint: 'Die verschobenen Tabs bleiben offen, die übrigen gehen auch auf.',
     moveIntoSavedClose: 'Tabs schließen, Fenster bleibt geschlossen',
@@ -1001,7 +1018,7 @@ export default defineMessages({
       'Sonst öffnest du Tab-Bat über das Symbol in der Symbolleiste (in der Schnellwahl dort: „Im Tab-Bat-Fenster“).',
     closeStartWindow: 'Das leere Startfenster des Browsers schließen',
     closeStartWindowHint:
-      'Startet der Browser mit einem Fenster, das nur einen neuen Tab zeigt, schließt Tab-Bat es, sobald sein eigenes Fenster oder ein mit „Beim Start öffnen“ markiertes Fenster offen ist. Nichts schließt sich, solange andere Fenster offen sind (etwa wenn der Browser die letzte Sitzung zurückholt), auch kein Fenster mit mehr als dem neuen Tab und keins, das du später öffnest. Auch eine Startseite, die du in den Einstellungen des Browsers gewählt hast, bleibt offen: Der Browser zeigt sie, weil du es so eingestellt hast. Soll sich das Fenster schließen, lass den Browser mit der Seite „Neuer Tab“ starten.',
+      'Startet der Browser mit einem Fenster, das nur einen neuen Tab zeigt, schließt Tab-Bat es, sobald sein eigenes Fenster oder ein mit „Beim Start öffnen“ markiertes Fenster offen ist. Nichts schließt sich, solange andere Fenster offen sind (etwa wenn der Browser die letzte Sitzung zurückholt). Ein Fenster mit mehr als dem neuen Tab bleibt offen, ebenso eines, das du später öffnest. Auch eine Startseite, die du in den Einstellungen des Browsers gewählt hast, bleibt offen. Der Browser zeigt sie, weil du es so eingestellt hast. Soll sich das Fenster schließen, lass den Browser mit der Seite „Neuer Tab“ starten.',
     windowLabel: 'Unbenannte Fenster zeigen',
     windowLabelChoices: {
       domains: 'Die Namen ihrer Seiten',
@@ -1021,17 +1038,17 @@ export default defineMessages({
     storageListsShort: 'Listen',
     serverFillIn: 'Erst Adresse und Token des Servers eintragen.',
     storageIntro:
-      'Wo deine Listen außerhalb dieses Browsers liegen: nötig für mehrere Geräte, und sie überstehen eine Neuinstallation. Jeder Speicherort bekommt ein Backup pro Tag.',
+      'Ein Speicherort bewahrt deine Listen außerhalb dieses Browsers auf. Du brauchst ihn für mehrere Geräte, und mit ihm überstehen deine Listen eine Neuinstallation. Jeder Speicherort bekommt ein Backup pro Tag.',
     storageIntroKinds:
       'Welcher? Ein lokaler Ordner, wenn ein Cloud-Programm schon einen abgleicht (OneDrive, Dropbox, Google Drive; nicht in Firefox). WebDAV, wenn du Nextcloud, ownCloud oder ein NAS hast. Ein Tab-Bat-Server, wenn du selbst einen betreibst: Er sagt deinen Geräten sofort Bescheid. Mehrere nebeneinander gehen auch.',
     keyHeading: 'Schlüssel, der den Speicherort verschlüsselt',
     keyIntro:
-      'Mit Schlüssel oder Passphrase sind deine Listen im Speicherort mit einem Schlüssel verschlüsselt, den nur deine Geräte haben; der Speicherort sieht weiterhin die Namen deiner Geräte und wann sie geschrieben haben. Schreib dir den Schlüssel auf: Ohne ihn lassen sich die Listen dort nicht wieder lesen.',
+      'Mit Schlüssel oder Passphrase sind deine Listen im Speicherort mit einem Schlüssel verschlüsselt, den nur deine Geräte haben. Der Speicherort sieht weiterhin die Namen deiner Geräte und wann sie geschrieben haben. Schreib dir den Schlüssel auf. Ohne ihn lassen sich die Listen dort nicht wieder lesen.',
     keyIntroOther:
       'Ein anderes Gerät bekommt den Schlüssel, indem du ihn dort eingibst oder das Gerät hier mit einem kurzen Vergleichscode bestätigst.',
     backupHeading: 'Backup',
     backupIntro:
-      'Gegen Versehen und Fehler: Tab-Bat sichert alle Listen automatisch in diesem Browser, beim Start und in einem festen Abstand. Sie liegen im Menü ⋯ unter „Automatische Backups“; dort geht auch der Import einer Datei.',
+      'Gegen Versehen und Fehler sichert Tab-Bat alle Listen automatisch in diesem Browser, beim Start und in einem festen Abstand. Die Backups liegen im Menü ⋯ unter „Automatische Backups“, und dort kannst du auch eine Datei importieren.',
     devicesNone: 'Andere Geräte erscheinen hier, sobald ein Speicherort eingerichtet ist.',
     syncUrl: 'WebDAV-Adresse',
     syncUrlHint:
@@ -1046,7 +1063,7 @@ export default defineMessages({
         ? `leer: „${fallback}“; oder zum Beispiel „Büro“`
         : 'zum Beispiel „Büro“ oder „Laptop“',
     syncMachineHint:
-      'Jeder Browser und jedes Profil gleicht für sich ab und zählt als eigenes Gerät. Mehrere dürfen denselben Namen haben, etwa alle Browser im Büro: Die anderen sehen den Browser daneben („Büro · Firefox“).',
+      'Jeder Browser und jedes Profil gleicht für sich ab und zählt als eigenes Gerät. Mehrere dürfen denselben Namen haben, etwa alle Browser im Büro. Die anderen Geräte sehen dann den Browser neben dem Namen („Büro · Firefox“).',
     syncEncryption: 'Verschlüsselung',
     syncEncryptionModes: {
       key: 'Mit erzeugtem Schlüssel',
@@ -1056,21 +1073,21 @@ export default defineMessages({
     syncEncryptionHints: {
       key: 'Der Speicherort kann deine Tabs nicht lesen, nur die Namen deiner Geräte. Du bekommst einmal den Schlüssel und gibst ihn auf deinen anderen Geräten ein (am besten im Passwortmanager aufheben).',
       passphrase:
-        'Wie der Schlüssel, aber aus einer selbst gewählten Passphrase: einem langen Passwort, am besten aus mehreren Wörtern. Nur so stark wie die Passphrase: Wer den Speicherort betreibt, kann beliebig oft Passphrasen ausprobieren.',
+        'Wie der Schlüssel, aber aus einer selbst gewählten Passphrase: einem langen Passwort, am besten aus mehreren Wörtern. Das ist nur so stark wie die Passphrase, denn wer den Speicherort betreibt, kann beliebig oft Passphrasen ausprobieren.',
       none: 'Der Speicherort kann deine Tabs lesen (jede Adresse, die du offen hattest).',
     },
     syncCode: 'Schlüssel deiner anderen Geräte',
     syncCodeHint:
-      'Zum Start leer lassen: Beim Verbinden erzeugt Tab-Bat für einen leeren Speicherort einen neuen Schlüssel und fragt bei einem schon genutzten nach dessen Schlüssel. Ohne den Schlüssel kann niemand die Daten im Speicherort lesen.',
+      'Lass das Feld zum Start leer. Wenn du verbindest, erzeugt Tab-Bat für einen leeren Speicherort einen neuen Schlüssel und fragt bei einem schon genutzten nach dessen Schlüssel. Ohne den Schlüssel kann niemand die Daten im Speicherort lesen.',
     syncPassphrase: 'Passphrase',
     syncPassphraseAgain: 'Passphrase wiederholen',
     syncPassphraseHint:
-      'Mindestens 8 Zeichen; auf den anderen Geräten dieselbe. Ist sie vergessen, lassen sich die Daten im Speicherort nicht mehr lesen.',
+      'Mindestens 8 Zeichen. Nimm auf den anderen Geräten dieselbe. Ist sie vergessen, lassen sich die Daten im Speicherort nicht mehr lesen.',
     syncKeySet: 'Der Schlüssel ist auf diesem Gerät eingerichtet und gilt für alle Speicherorte.',
     syncNewCode:
       'Dein neuer Schlüssel. Heb ihn jetzt sicher auf (Passwortmanager) und gib ihn auf deinen anderen Geräten ein. „Schlüssel zeigen“ zeigt ihn wieder:',
     placeEmptyMade:
-      'Dieser Speicherort war leer, also hat dieses Gerät seinen Schlüssel erzeugt. Heb ihn sicher auf (am besten im Passwortmanager): Deine anderen Geräte brauchen ihn, wenn sie sich verbinden. Später zeigt ihn jedes Gerät, das ihn hat: Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.',
+      'Dieser Speicherort war leer, also hat dieses Gerät seinen Schlüssel erzeugt. Heb ihn sicher auf (am besten im Passwortmanager). Deine anderen Geräte brauchen ihn, wenn sie sich verbinden. Später zeigt ihn jedes Gerät, das ihn hat, unter Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.',
     placeEmptyPassphrase:
       'Dieser Speicherort war leer, also ist er jetzt mit deiner Passphrase verschlüsselt. Deine anderen Geräte brauchen dieselbe Passphrase, wenn sie sich verbinden.',
     placeInUse: (passphrase: boolean, join: boolean) =>
@@ -1079,17 +1096,17 @@ export default defineMessages({
         : `Dieser Speicherort wird schon von anderen Geräten genutzt und ist verschlüsselt. Gib hier seinen Schlüssel ein (TBK-…)${join ? ' oder lass dieses Gerät von einem dieser Geräte bestätigen' : ''}. Du findest den Schlüssel auf einem dieser Geräte unter Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.`,
     placeOtherKey: (passphrase: boolean, join: boolean) =>
       passphrase
-        ? `Dieser Speicherort wird von anderen Geräten genutzt und ist mit ihrer Passphrase verschlüsselt, nicht mit dem Schlüssel dieses Geräts. Um mit ihnen abzugleichen, gib diese Passphrase hier ein${join ? ' oder lass dieses Gerät von einem dieser Geräte bestätigen' : ''}; dieses Gerät nutzt sie dann für alle Speicherorte.`
-        : `Dieser Speicherort wird von anderen Geräten mit einem anderen Schlüssel als dem dieses Geräts genutzt. Um mit ihnen abzugleichen, gib hier seinen Schlüssel ein (TBK-…)${join ? ' oder lass dieses Gerät von einem dieser Geräte bestätigen' : ''}; dieses Gerät nutzt ihn dann für alle Speicherorte. Du findest den Schlüssel auf einem dieser Geräte unter Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.`,
+        ? `Dieser Speicherort wird von anderen Geräten genutzt und ist mit ihrer Passphrase verschlüsselt, nicht mit dem Schlüssel dieses Geräts. Um mit ihnen abzugleichen, gib diese Passphrase hier ein${join ? ' oder lass dieses Gerät von einem dieser Geräte bestätigen' : ''}. Dieses Gerät nutzt sie dann für alle Speicherorte.`
+        : `Dieser Speicherort wird von anderen Geräten mit einem anderen Schlüssel als dem dieses Geräts genutzt. Um mit ihnen abzugleichen, gib hier seinen Schlüssel ein (TBK-…)${join ? ' oder lass dieses Gerät von einem dieser Geräte bestätigen' : ''}. Dieses Gerät nutzt ihn dann für alle Speicherorte. Du findest den Schlüssel auf einem dieser Geräte unter Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.`,
     keyWhere:
       'Du findest den Schlüssel auf einem Gerät, das ihn hat: Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.',
     placeCheckUnreadable:
-      'Dieser Speicherort wird genutzt, aber diese Version von Tab-Bat kann die Datei nicht lesen, die sagt, mit welchem Schlüssel er verschlüsselt ist (keycheck.json). Deshalb wurde dort nichts geschrieben. Haben deine anderen Geräte ein neueres Tab-Bat, aktualisiere es zuerst auf diesem Gerät. Sonst ist die Datei vielleicht beschädigt: Auf einem Gerät, das dort abgleicht, schreibt „Neuen Schlüssel für alle Geräte erzeugen …“ sie neu.',
+      'Dieser Speicherort wird genutzt, aber diese Version von Tab-Bat kann die Datei nicht lesen, die sagt, mit welchem Schlüssel er verschlüsselt ist (keycheck.json). Deshalb wurde dort nichts geschrieben. Haben deine anderen Geräte ein neueres Tab-Bat, aktualisiere es zuerst auf diesem Gerät. Sonst ist die Datei vielleicht beschädigt. Auf einem Gerät, das dort abgleicht, schreibt „Neuen Schlüssel für alle Geräte erzeugen …“ sie neu.',
     syncShowKey: 'Schlüssel zeigen',
     syncShownKey:
       'Der Schlüssel des Speicherorts. Gib ihn auf deinen anderen Geräten ein, wenn sie sich verbinden:',
     syncKeyNotShown:
-      'Dieser Schlüssel wurde mit einem Tab-Bat vor 0.29 eingerichtet und lässt sich nicht zeigen. Gib ihn hier einmal neu ein („Schlüssel deiner anderen Geräte eingeben“); danach geht es.',
+      'Dieser Schlüssel wurde mit einem Tab-Bat vor 0.29 eingerichtet und lässt sich nicht zeigen. Gib ihn hier einmal neu ein („Schlüssel deiner anderen Geräte eingeben“). Danach lässt er sich zeigen.',
     syncCopy: 'Kopieren',
     syncConnect: 'Speichern und verbinden',
     syncNow: 'Jetzt abgleichen',
@@ -1111,40 +1128,40 @@ export default defineMessages({
     syncBadUrl: 'Das ist keine Webadresse. Prüfe sie auf Tippfehler.',
     syncNoAccess: 'Tab-Bat darf auf diese Adresse nicht zugreifen. Verbinde erneut und erlaube es.',
     syncNoAccessPort:
-      'Firefox lässt keine Anfrage an diese Adresse durch: Eine frühere Version von Tab-Bat hat den Zugriff mit ihrem Port erbeten, und das nimmt Firefox nicht an. Verbinde erneut und erlaube den Zugriff auf die Adresse. Gelöscht wurde nichts.',
+      'Firefox lässt keine Anfrage an diese Adresse durch. Eine frühere Version von Tab-Bat hat den Zugriff mit ihrem Port erbeten, und das nimmt Firefox nicht an. Verbinde erneut und erlaube den Zugriff auf die Adresse. Gelöscht wurde nichts.',
     syncNoAccessFirefox:
-      'Nicht verbunden. Dieser Speicherort braucht Zugriff auf seine Adresse, und Firefox fragt nach „Surf-Aktivität“: gemeint sind Adressen und Titel deiner Tabs, die (standardmäßig verschlüsselt) nur zu deinem Speicherort gehen. Verbinde erneut und erlaube beides.',
+      'Nicht verbunden. Dieser Speicherort braucht Zugriff auf seine Adresse, und Firefox fragt nach „Surf-Aktivität“. Gemeint sind Adressen und Titel deiner Tabs. Sie gehen nur zu deinem Speicherort, standardmäßig verschlüsselt. Verbinde erneut und erlaube beides.',
     syncNoConsent:
-      'Firefox erlaubt Tab-Bat nicht, „Surf-Aktivität“ zu teilen: gemeint sind Adressen und Titel deiner Tabs, die (standardmäßig verschlüsselt) nur zu deinem Speicherort gingen. Daher geht nichts dorthin. Verbinde erneut und erlaube es, oder erlaube es bei den Berechtigungen von Tab-Bat unter about:addons. Gelöscht wurde nichts.',
+      'Firefox erlaubt Tab-Bat nicht, „Surf-Aktivität“ zu teilen. Gemeint sind Adressen und Titel deiner Tabs, die nur zu deinem Speicherort gingen, standardmäßig verschlüsselt. Daher geht nichts dorthin. Verbinde erneut und erlaube es, oder erlaube es bei den Berechtigungen von Tab-Bat unter about:addons. Gelöscht wurde nichts.',
     syncNoKey: 'Der Schlüssel fehlt auf diesem Gerät. Gib ihn ein und verbinde erneut.',
     syncWrongKey: 'Dieser Schlüssel passt nicht zu den Daten im Speicherort.',
     syncUsesCode:
-      'Der Speicherort ist mit einem erzeugten Schlüssel verschlüsselt: das wählen und den Schlüssel eingeben.',
+      'Der Speicherort ist mit einem erzeugten Schlüssel verschlüsselt. Wähle das und gib den Schlüssel ein.',
     syncUsesPassphrase:
-      'Der Speicherort ist mit einer Passphrase verschlüsselt: das wählen und sie eingeben.',
+      'Der Speicherort ist mit einer Passphrase verschlüsselt. Wähle das und gib sie ein.',
     syncPassphraseShort: 'Die Passphrase braucht mindestens 8 Zeichen.',
     syncPassphraseDiffers: 'Die beiden Passphrasen unterscheiden sich.',
     syncNever: 'nie',
     placeTimes: (sync: string, backup: string) =>
       `Zuletzt abgeglichen: ${sync} · Backup: ${backup}`,
     syncFolderAccess:
-      'Tab-Bat darf den Ordner gerade nicht benutzen: Der Browser gibt ihn frei, sobald die Einstellungen geschlossen werden oder nach einem Neustart. Erlaube ihn unter „Lokaler Ordner“ wieder, mit „Bei jedem Besuch erlauben“.',
+      'Tab-Bat darf den Ordner gerade nicht benutzen. Der Browser gibt ihn frei, sobald die Einstellungen geschlossen werden oder nach einem Neustart. Erlaube ihn unter „Lokaler Ordner“ wieder, mit „Bei jedem Besuch erlauben“.',
     syncNoFolder: 'Noch kein Ordner gewählt.',
     syncLocalShort: 'Lokaler Ordner',
     syncKeyChanged:
       'Der Schlüssel im Speicherort wurde auf einem anderen Gerät gewechselt. Gib den neuen ein oder lass dieses Gerät mit Bestätigung beitreten.',
     syncPlaceEncrypted:
-      'Dieser Speicherort ist verschlüsselt, aber dieses Gerät ist auf keine Verschlüsselung („Keine“) eingestellt, daher geht nichts dorthin. Wähle unter „Schlüssel, der den Speicherort verschlüsselt“ die Art von Schlüssel, die er nutzt, und gib diesen Schlüssel ein; ein Gerät, das ihn verschlüsselt, zeigt den Schlüssel dort mit „Schlüssel zeigen“.',
+      'Dieser Speicherort ist verschlüsselt, aber dieses Gerät ist auf keine Verschlüsselung („Keine“) eingestellt, daher geht nichts dorthin. Wähle unter „Schlüssel, der den Speicherort verschlüsselt“ die Art von Schlüssel, die er nutzt, und gib diesen Schlüssel ein. Ein Gerät, das ihn verschlüsselt, zeigt den Schlüssel dort mit „Schlüssel zeigen“.',
     syncListLocked:
-      'Eine Liste ist auf diesem Gerät gesperrt: Sie wird erst wieder abgeglichen, wenn du ihren Schlüssel unter Einstellungen → Listen eingibst, oder stelle sie dort auf „Nicht geladen“, wenn du sie hier nicht brauchst.',
+      'Eine Liste ist auf diesem Gerät gesperrt. Sie wird erst wieder abgeglichen, wenn du ihren Schlüssel unter Einstellungen → Listen eingibst. Brauchst du sie hier nicht, stell sie dort stattdessen auf „Nicht geladen“.',
     placeEncryptedNone:
       'Dieser Speicherort ist verschlüsselt, daher kann dieses Gerät ihn nicht ohne Verschlüsselung nutzen.',
     noEncryptionTitle: 'Auf diesem Gerät nicht mehr verschlüsseln?',
     noEncryptionText:
-      'Dieses Gerät schreibt seine Listen und Backups dann als Klartext in den Speicherort, lesbar für jeden, der ihn öffnen kann, und der Schlüssel wird von diesem Gerät entfernt. Deine anderen Geräte und die Dateien, die schon in deinen Speicherorten liegen, brauchen den Schlüssel weiter: Hast du ihn nirgends sonst aufgehoben, brich ab und heb ihn zuerst auf („Schlüssel zeigen“). Ein verschlüsselter Speicherort bekommt von diesem Gerät ohne seinen Schlüssel nichts.',
+      'Dieses Gerät schreibt seine Listen und Backups dann als Klartext in den Speicherort, lesbar für jeden, der ihn öffnen kann, und der Schlüssel wird von diesem Gerät entfernt. Deine anderen Geräte und die Dateien, die schon in deinen Speicherorten liegen, brauchen den Schlüssel weiter. Hast du ihn nirgends sonst aufgehoben, brich ab und heb ihn zuerst auf („Schlüssel zeigen“). Ein verschlüsselter Speicherort bekommt von diesem Gerät ohne seinen Schlüssel nichts.',
     noEncryptionAction: 'Nicht mehr verschlüsseln',
     serverKeyHereUnused:
-      'Dieser Tab-Bat-Server ist mit dem Schlüssel verschlüsselt, der noch auf diesem Gerät liegt, aber dieses Gerät ist auf „Keine“ eingestellt, daher geht nichts dorthin. Nutze diesen Schlüssel wieder: Dieses Gerät verschlüsselt dann damit, auch für seine anderen Speicherorte.',
+      'Dieser Tab-Bat-Server ist mit dem Schlüssel verschlüsselt, der noch auf diesem Gerät liegt, aber dieses Gerät ist auf „Keine“ eingestellt, daher geht nichts dorthin. Nutzt du diesen Schlüssel wieder, verschlüsselt dieses Gerät damit, auch für seine anderen Speicherorte.',
     serverUseKeyHere: 'Schlüssel dieses Geräts nutzen',
     placeEncryptedKeyKept:
       'Verbunden. Dieser Speicherort ist mit dem Schlüssel dieses Geräts verschlüsselt, daher verschlüsselt dieses Gerät weiter damit („Keine“ wurde nicht gespeichert). Der erste Abgleich läuft.',
@@ -1153,20 +1170,20 @@ export default defineMessages({
     plainAgain: 'Speicherort wieder ohne Verschlüsselung nutzen …',
     plainAgainTitle: 'Diesen Speicherort wieder ohne Verschlüsselung nutzen?',
     plainAgainText:
-      'Damit wird die Datei, die sagt, mit welchem Schlüssel dieser Speicherort verschlüsselt ist (keycheck.json), für alle Geräte entfernt; sie bleibt dort 30 Tage beiseitegelegt. Listen, Backups und alles andere darin bleiben, wie sie sind. Danach gleichen dieses Gerät und deine anderen Geräte mit „Keine“ ohne Verschlüsselung mit ihm ab, als Klartext, lesbar für jeden, der ihn öffnen kann. Tu das nur, wenn kein Gerät ihn mehr verschlüsselt: Geräte, die noch mit seinem Schlüssel verschlüsseln, gleichen dort nicht mehr mit den anderen ab, bis sie auch auf „Keine“ stehen, und auf einem Tab-Bat-Server legen sie die Datei wieder an, sodass die Geräte ohne Verschlüsselung wieder anhalten. Hast du den Schlüssel noch, brich ab und gib ihn stattdessen ein.',
+      'Damit wird die Datei, die sagt, mit welchem Schlüssel dieser Speicherort verschlüsselt ist (keycheck.json), für alle Geräte entfernt. Sie bleibt dort 30 Tage beiseitegelegt. Listen, Backups und alles andere darin bleiben, wie sie sind. Danach gleichen dieses Gerät und deine anderen Geräte mit „Keine“ ohne Verschlüsselung mit ihm ab, als Klartext, lesbar für jeden, der ihn öffnen kann. Tu das nur, wenn kein Gerät ihn mehr verschlüsselt. Geräte, die noch mit seinem Schlüssel verschlüsseln, gleichen dort nicht mehr mit den anderen ab, bis sie auch auf „Keine“ stehen. Auf einem Tab-Bat-Server legen sie die Datei wieder an, sodass die Geräte ohne Verschlüsselung wieder anhalten. Hast du den Schlüssel noch, brich ab und gib ihn stattdessen ein.',
     plainAgainAction: 'Ohne Verschlüsselung nutzen',
     plainAgainDone:
       'Der Speicherort wird wieder ohne Verschlüsselung genutzt. Der erste Abgleich läuft.',
     plainAgainServerOld:
       'Dieser Tab-Bat-Server kann diese Datei (keycheck.json) noch nicht entfernen. Aktualisiere den Server und versuch es dann erneut.',
     syncKeyChangedHere:
-      'Neuer Schlüssel eingerichtet. Schreib ihn dir auf: Deine anderen Geräte brauchen ihn (oder treten mit Bestätigung bei).',
+      'Neuer Schlüssel eingerichtet. Schreib ihn dir auf. Deine anderen Geräte brauchen ihn, oder sie treten mit Bestätigung bei.',
     syncChangeKey: 'Neuen Schlüssel für alle Geräte erzeugen …',
     syncChangeKeyConfirm:
-      'Einen neuen Schlüssel für alle Geräte erzeugen? Deine anderen Geräte können dann nicht mehr lesen oder schreiben, bis sie ihn bekommen (neuen Schlüssel eingeben oder mit Bestätigung beitreten). Gedacht nach dem Entfernen eines Geräts, das nicht mehr mitlesen soll.',
+      'Einen neuen Schlüssel für alle Geräte erzeugen? Deine anderen Geräte können dann nicht mehr lesen oder schreiben, bis sie ihn bekommen (neuen Schlüssel eingeben oder mit Bestätigung beitreten). Das ist für den Fall gedacht, dass du ein Gerät entfernt hast, das nicht mehr mitlesen soll.',
     joinAsk: 'Stattdessen von einem anderen Gerät bestätigen lassen',
     joinAskHint:
-      'Öffne dann die Tab-Bat-Einstellungen auf einem Gerät, das den Schlüssel hat: Dort erscheint eine Anfrage, beide zeigen denselben Vergleichscode, und du bestätigst auf beiden.',
+      'Öffne dann die Tab-Bat-Einstellungen auf einem Gerät, das den Schlüssel hat. Dort erscheint eine Anfrage, beide Geräte zeigen denselben Vergleichscode, und du bestätigst auf beiden.',
     joinWaiting:
       'Warte auf ein anderes Gerät … Öffne dort die Tab-Bat-Einstellungen unter Speicherort.',
     joinCompare: (name: string) =>
@@ -1180,16 +1197,16 @@ export default defineMessages({
     joinRequests: 'Beitrittsanfragen',
     joinCheck: 'Vergleichscode zeigen',
     joinCompareHere:
-      'Vergleiche: Nur wenn das andere Gerät genau diesen Vergleichscode zeigt, bestätige es hier.',
+      'Bestätige es hier nur, wenn das andere Gerät genau diesen Vergleichscode zeigt.',
     joinApprove: 'Vergleichscode gleich: bestätigen',
     joinReject: 'Ablehnen',
     joinApproved: (name: string) => `„${name}“ bekommt jetzt den Schlüssel.`,
     joinKeyOld:
       'Der Schlüssel lässt sich hier nicht weitergeben. Gib ihn hier einmal neu ein („Schlüssel deiner anderen Geräte eingeben“) und bestätige dann erneut.',
     syncOtherKeyElsewhere: (target: string) =>
-      `Verbunden. ${target} enthält Dateien anderer Geräte mit einem anderen Schlüssel; stelle diese Geräte auf diesen Schlüssel um oder verbinde ${target} erneut mit seinem Schlüssel.`,
+      `Verbunden. ${target} enthält Dateien anderer Geräte mit einem anderen Schlüssel. Stelle diese Geräte auf diesen Schlüssel um oder verbinde ${target} erneut mit seinem Schlüssel.`,
     syncOtherKeyServer:
-      'Verbunden. Der Tab-Bat-Server behält seinen anderen Schlüssel: Er enthält Listen oder Dateien anderer Geräte, die damit geschrieben sind. Für einen Schlüssel überall wähle hier „Neuen Schlüssel für alle Geräte erzeugen …“; deine anderen Geräte brauchen dann diesen Schlüssel.',
+      'Verbunden. Der Tab-Bat-Server behält seinen anderen Schlüssel, denn er enthält Listen oder Dateien anderer Geräte, die damit geschrieben sind. Willst du überall einen Schlüssel nutzen, wähle hier „Neuen Schlüssel für alle Geräte erzeugen …“. Deine anderen Geräte brauchen dann diesen Schlüssel.',
     syncKeyOther: 'Schlüssel deiner anderen Geräte eingeben',
     syncKeySave: 'Schlüssel speichern',
     syncKeySaved: 'Schlüssel gespeichert. Der Abgleich nutzt ihn ab jetzt.',
@@ -1200,18 +1217,18 @@ export default defineMessages({
     syncLocal: 'Lokaler Ordner (OneDrive, Dropbox, Google Drive, Syncthing …)',
     syncLocalUnsupportedShort: 'nicht in diesem Browser',
     syncLocalIntro:
-      'Tab-Bat schreibt in einen Ordner auf diesem Gerät, und das Sync-Programm deiner Cloud (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …) bringt ihn zu deinen anderen Geräten. Wähle dort jeweils denselben Ordner der Cloud. Fragt der Browser nach, nimm „Bei jedem Besuch erlauben“: sonst gilt es nur, solange diese Seite offen ist.',
+      'Tab-Bat schreibt in einen Ordner auf diesem Gerät, und das Sync-Programm deiner Cloud (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …) bringt ihn zu deinen anderen Geräten. Wähle dort jeweils denselben Ordner der Cloud. Fragt der Browser nach, nimm „Bei jedem Besuch erlauben“. Sonst gilt der Zugriff nur, solange diese Seite offen ist.',
     syncLocalChosen: (name: string, folder: string) =>
       `Ordner: „${name}“, Tab-Bat schreibt darin nach „${folder}“.`,
     syncLocalChoose: 'Ordner wählen und verbinden …',
     syncLocalOther: 'Anderen Ordner wählen …',
     syncLocalAllow: 'Ordner wieder erlauben',
     syncLocalUnsupported:
-      'Ein lokaler Ordner geht nur in Chrome und anderen Chromium-Browsern; Firefox kann nicht in Ordner schreiben. Nimm dort WebDAV.',
+      'Ein lokaler Ordner geht nur in Chrome und anderen Chromium-Browsern. Firefox kann nicht in Ordner schreiben, nimm dort WebDAV.',
     syncNotRunning: 'Der Hintergrund von Tab-Bat antwortet nicht. Versuch es gleich noch einmal.',
     dockHeading: 'Andocken',
     dockIntro:
-      'Tab-Bat am linken Rand seines Bildschirms, in voller Höhe: wenn es aufgeht, nachdem du es verschoben oder in der Größe geändert hast, und wenn sich die Bildschirme ändern. Die Breite, die du ihm gibst, merkt es sich je Bildschirmgröße. Nicht unter Wayland (Linux).',
+      'Andocken stellt Tab-Bat an den linken Rand seines Bildschirms, in voller Höhe. Das geschieht, wenn Tab-Bat aufgeht, wenn sich die Bildschirme ändern und nachdem du es verschoben oder in der Größe geändert hast. Die Breite, die du ihm gibst, merkt es sich je Bildschirmgröße. Unter Wayland (Linux) geht Andocken nicht.',
     dockModes: { off: 'Aus', tree: 'Nur Tab-Bat', all: 'Tab-Bat und Browserfenster' },
     dockHints: {
       off: '',
@@ -1220,23 +1237,23 @@ export default defineMessages({
     },
     searchHeading: 'Suche',
     searchIntro:
-      'Die Suche findet Tabs über Titel, Adresse, Notiz und Fensternamen. Diese Optionen machen sie klüger; jede wird einzeln ein- oder ausgeschaltet, und alles bleibt auf diesem Gerät.',
+      'Die Suche findet Tabs über Titel, Adresse, Notiz und Fensternamen. Diese Optionen machen sie klüger. Jede schaltest du einzeln ein oder aus, und alles bleibt auf diesem Gerät.',
     searchWords: 'Suche in eigenen Worten',
     searchWordsHint:
-      'Füllwörter wie „der Tab, wo ich … gelesen habe“ fallen weg, kleine Tippfehler zählen (in Wörtern ab fünf Buchstaben), und nicht jedes Wort muss passen: Die besten Treffer kommen zuerst (Enter geht sie durch).',
+      'Füllwörter wie „der Tab, wo ich … gelesen habe“ fallen weg, kleine Tippfehler zählen (in Wörtern ab fünf Buchstaben), und nicht jedes Wort muss passen. Die besten Treffer kommen zuerst, und Enter geht sie durch.',
     searchPageText: 'Auch im Text der Seiten suchen',
     searchPageTextHint:
-      'Liest Seiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. Braucht Zugriff auf alle Seiten; der Browser fragt jetzt danach. Gefunden werden nur Seiten, die seitdem offen waren. Ausgeschaltet wird der Text gelöscht und der Zugriff zurückgegeben.',
+      'Tab-Bat liest Seiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. Dafür braucht es Zugriff auf alle Seiten, und der Browser fragt jetzt danach. Gefunden werden nur Seiten, die seitdem offen waren. Schaltest du es aus, wird der Text gelöscht und der Zugriff zurückgegeben.',
     searchPageTextUse: (pages: number, megabytes: number) =>
       `Derzeit: ${plural(pages, 'Seite', 'Seiten')}, etwa ${megabytes} MB.`,
     searchPageTextBlocked:
-      'Der Browser erlaubt Tab-Bat gerade nicht, Seiten zu lesen (nach einem Update, oder im Browser zurückgenommen): Bis du es wieder erlaubst, kommt kein neuer Seitentext dazu. Was schon gelesen ist, bleibt.',
+      'Der Browser erlaubt Tab-Bat gerade nicht, Seiten zu lesen (nach einem Update, oder im Browser zurückgenommen). Bis du es wieder erlaubst, kommt kein neuer Seitentext dazu. Was schon gelesen ist, bleibt.',
     searchPageTextAllow: 'Wieder erlauben',
     privateHeading: 'Private Fenster',
     privateIntro:
-      'Tab-Bat zeigt offene private Fenster am Ende des Baums unter „Private Fenster“ und speichert sie dort nicht: nicht in einer Liste, nicht in Backups, nicht im Diagnose-Protokoll. Gespeichert wird nur, was du in eine Liste übernimmst, auch in eine private Liste, die ihre Fenster privat öffnet (Listen).',
+      'Tab-Bat zeigt offene private Fenster am Ende des Baums unter „Private Fenster“ und speichert sie dort nicht: nicht in einer Liste, nicht in Backups, nicht im Diagnose-Protokoll. Gespeichert wird nur, was du in eine Liste übernimmst, auch in eine private Liste, die ihre Fenster privat öffnet (Listen), und ein Link oder eine Seite, die du nach der Nachfrage von Tab-Bat aus einem privaten Fenster hinzufügst.',
     privateNotAllowed:
-      'Private Fenster stehen in Tab-Bat unter „Private Fenster“, mit allem, was eine Liste kann, aber nicht gespeichert, außer du übernimmst sie in eine Liste. Dafür Tab-Bat in den Details der Erweiterung im Browser für private Fenster erlauben.',
+      'Private Fenster stehen in Tab-Bat unter „Private Fenster“, mit allem, was eine Liste kann. Gespeichert werden sie nicht, außer du übernimmst eines in eine Liste oder fügst einen Link oder eine Seite daraus hinzu. Erlaube Tab-Bat dafür in den Details der Erweiterung im Browser für private Fenster.',
     privateMoveAsk: 'Fragen, bevor ein Fenster zwischen privat und normal wechselt',
     privateMoveAskHint:
       'Wenn ein Fenster aus einer privaten Liste in eine normale kommt oder umgekehrt. Aus nach „Verstanden, nicht mehr fragen“.',
@@ -1245,16 +1262,16 @@ export default defineMessages({
       'Wenn Einträge aus einer privaten Liste oder den privaten Fenstern in eine andere Liste verschoben oder kopiert werden, wo sie ohne den Schlüssel dieser Liste gespeichert werden. Aus nach „Verstanden, nicht mehr fragen“.',
     privateAsk: 'Beim Schließen eines privaten Fensters anbieten, es zu übernehmen',
     privateAskHint:
-      'Für eine frische Sitzung ohne Cookies, deren Tabs bleiben sollen: Ein Hinweis bietet dann an, die Adressen als gespeichertes Fenster zu übernehmen. Sonst sind private Fenster einfach weg.',
+      'Nützlich für eine frische Sitzung ohne Cookies, deren Tabs bleiben sollen. Schließt ein privates Fenster, bietet ein Hinweis an, seine Adressen als gespeichertes Fenster zu übernehmen. Sonst ist ein geschlossenes privates Fenster weg.',
     openWarningLabel: 'Vor dem Öffnen vieler Tabs auf einmal nachfragen',
     openWarningBefore: 'ab',
     openWarningUnit: 'Tabs',
     openWarningHint:
-      '0 fragt nie. Sehr große Fenster lassen sich außerdem auf „Nur einzeln öffnen“ stellen (Rechtsklick).',
+      '0 fragt nie. Sehr große Fenster kannst du auch auf „Nur einzeln öffnen“ stellen (Rechtsklick).',
     newTabLegend: 'Strg+T setzt den neuen Tab',
     containers: 'Gespeicherte Tabs in ihrer Tab-Umgebung öffnen',
     containersHint:
-      'Ein Tab in einer Tab-Umgebung (Arbeit, Bank) öffnet wieder dort, mit seinen Anmeldungen. Nur auf diesem Gerät: Andere Geräte öffnen ihn ohne Tab-Umgebung. Firefox fragt nach dem Recht, Tab-Umgebungen zu übergeben (Cookies liest Tab-Bat nicht).',
+      'Ein Tab in einer Tab-Umgebung (Arbeit, Bank) öffnet wieder dort, mit seinen Anmeldungen. Das gilt nur auf diesem Gerät, andere Geräte öffnen ihn ohne Tab-Umgebung. Firefox fragt nach dem Recht, Tab-Umgebungen zu übergeben (Cookies liest Tab-Bat nicht).',
     newTabBelowChoice: 'Unter den aktuellen Tab',
     newTabBelowHint: 'Im Baum, und in der Tab-Leiste direkt daneben.',
     newTabEndChoice: 'Ans Ende des Fensters',
@@ -1274,7 +1291,7 @@ export default defineMessages({
       `Aus: Ein Klick auf das Symbol in der Symbolleiste öffnet Tab-Bat.${quick ? ` ${quick} öffnet Tab-Bat mit der Schnellwahl darin.` : ''}`,
     badgeSync: '„!“ am Symbol in der Symbolleiste zeigen, wenn beim Abgleich etwas schiefging',
     badgeSyncHint:
-      'Wenn ein Speicherort nicht abgeglichen werden konnte, auch während Tab-Bat es erneut versucht, damit du es auch bei geschlossenem Tab-Bat-Fenster siehst. Zeigst du mit der Maus auf das Symbol, sagt es dasselbe wie das Abgleich-Symbol in Tab-Bat: den Speicherort, was schiefging und seit wann. Ein fehlgeschlagenes Speichern zeigt „!“ in jedem Fall.',
+      'Das „!“ erscheint, wenn ein Speicherort nicht abgeglichen werden konnte, auch während Tab-Bat es erneut versucht. So siehst du es auch bei geschlossenem Tab-Bat-Fenster. Zeigst du mit der Maus auf das Symbol, sagt es dasselbe wie das Abgleich-Symbol in Tab-Bat: den Speicherort, was schiefging und seit wann. Ein fehlgeschlagenes Speichern zeigt „!“ in jedem Fall.',
     badgeTabs: 'Anzahl der offenen Tabs am Symbol in der Symbolleiste zeigen',
     badgeTabsHint:
       'Tabs privater Fenster zählen nur, wenn Tab-Bat sie zeigt. Gibt es ein „!“ zu zeigen, geht es vor.',
@@ -1298,7 +1315,7 @@ export default defineMessages({
       `Das Archiv enthält ${archived} Fenster. ${dropped === 1 ? 'Das älteste wird' : `Die ${dropped} ältesten werden`} gelöscht.`,
 
     cleanupIntro:
-      'Tab-Bat schlägt ab und zu vor, gespeicherte Tabs zu löschen, die du lange nicht benutzt hast. Ohne dich wird nichts gelöscht; „Aufräumen …“ im Menü ⋯ geht jederzeit.',
+      'Tab-Bat schlägt ab und zu vor, gespeicherte Tabs zu löschen, die du lange nicht benutzt hast. Ohne dich wird nichts gelöscht. „Aufräumen …“ im Menü ⋯ geht jederzeit.',
     cleanupSuggest: 'Vorschlagen',
     cleanupInterval: (days: number) =>
       days === 0
@@ -1324,10 +1341,10 @@ export default defineMessages({
       string
     >,
     downloadBackupLast: (at: string) => `Zuletzt: ${at}`,
-    downloadBackupNone: 'Noch keines; das nächste kommt mit dem nächsten Backup.',
+    downloadBackupNone: 'Noch keines. Das nächste kommt mit dem nächsten Backup.',
     downloadBackupError: (why: string) => `Das letzte ist nicht fertig geworden: ${why}`,
     downloadBackupHint:
-      'Eine Datei unter Downloads/Tab-Bat, ohne dass der Browser fragt. Außerhalb des Browsers: Sie bleibt, wenn Tab-Bat entfernt wird. Praktisch, wo es keinen Speicherort gibt, vor allem in Firefox.',
+      'Tab-Bat legt eine Datei unter Downloads/Tab-Bat ab, ohne dass der Browser fragt. Sie liegt außerhalb des Browsers und bleibt deshalb, wenn Tab-Bat entfernt wird. Das ist praktisch, wo es keinen Speicherort gibt, vor allem in Firefox.',
     downloadBackupKeep: 'Dateien behalten',
     transferSyncOwn:
       'Über den Abgleich von Tab-Bat (WebDAV, Ordner, Tab-Bat-Server; auch zwischen Chrome und Firefox)',
@@ -1348,7 +1365,7 @@ export default defineMessages({
     transferIn: 'Von einem anderen Gerät übernehmen',
     lists: 'Listen',
     devicesHint:
-      'Die Geräte, die die Speicherorte nutzen, mit ihren aktiven Listen. Ausgegraut: seit einem Monat nicht gesehen. Ein entferntes Gerät verschwindet von hier; es kommt wieder, wenn es wieder benutzt wird.',
+      'Die Geräte, die die Speicherorte nutzen, mit ihren aktiven Listen. Ein Gerät, das seit einem Monat nicht gesehen wurde, ist ausgegraut. Ein entferntes Gerät verschwindet von hier und kommt wieder, wenn es wieder benutzt wird.',
     deviceRemoveConfirm: (name: string) =>
       `„${name}“ aus den Geräten entfernen? Seine Listen bleiben.`,
     server: 'Tab-Bat-Server',
@@ -1356,13 +1373,14 @@ export default defineMessages({
       'Ein eigener Tab-Bat-Server ist ein Speicherort für die Listen wie WebDAV oder ein Ordner, und der schnellste: Er sagt den anderen Geräten sofort Bescheid. Er nutzt den Schlüssel unten wie die anderen Speicherorte, außer die Verschlüsselung ist aus.',
     serverKey: 'Der Schlüssel',
     serverKeyHint:
-      'Deine Listen auf dem Server sind mit dem Schlüssel verschlüsselt. Auf dem ersten Gerät einen anlegen, auf den anderen den Schlüssel eingeben.',
+      'Deine Listen auf dem Server sind mit dem Schlüssel verschlüsselt. Leg auf dem ersten Gerät einen an und gib ihn auf den anderen ein.',
     serverKeyEnter: 'Diesen Schlüssel verwenden',
     serverKeyMake: 'Neuen Schlüssel anlegen (erstes Gerät)',
     syncListsHint:
-      'Alle Listen kommen in die hier eingerichteten Speicherorte; auf anderen Geräten erscheinen sie unter Listen, zuerst nur lesend.',
+      'Alle Listen kommen in die hier eingerichteten Speicherorte. Listen von anderen Geräten kommen auf diesem Gerät als „Nicht geladen“ an.',
+    syncListsChoose: 'Unter Listen wählen, welche hier geladen werden',
     listsIntro:
-      'Mehrere Listen von Fenstern, zum Beispiel Arbeit und Zuhause. Aktive Listen stehen auf diesem Gerät in Tab-Bat, jede unter ihrem Kopf; lesende stehen unten; nicht geladene bleiben gespeichert, aber aus dem Weg.',
+      'Mehrere Listen von Fenstern, zum Beispiel Arbeit und Zuhause. Aktive Listen stehen auf diesem Gerät in Tab-Bat, jede unter ihrem Kopf. Lesende Listen stehen unten, nicht geladene bleiben gespeichert, aber aus dem Weg. Eine Liste von einem anderen Gerät kommt hier als „Nicht geladen“ an. Stell sie auf „Nur lesen“ oder „Aktiv“, um sie zu sehen.',
     listsHint:
       'Der Punkt markiert die Liste, die neue Fenster bekommt, die der Browser von sich aus öffnet (beim Start, aus anderen Programmen). Fenster, die du aus einem Fenster einer Liste öffnest, bleiben in dieser Liste.',
     listMain: 'Meine Liste',
@@ -1370,6 +1388,12 @@ export default defineMessages({
     listActive: 'Aktiv',
     listPassive: 'Nur lesen',
     listUnloaded: 'Nicht geladen',
+    listsArrived: (count: number) =>
+      count === 1
+        ? 'Eine Liste von einem anderen Gerät ist hier als „Nicht geladen“ angekommen. Die Zeile dieser Liste zeigt „Neu hier“.'
+        : `${count} Listen von anderen Geräten sind hier als „Nicht geladen“ angekommen. Die Zeilen dieser Listen zeigen „Neu hier“.`,
+    listsArrivedHide: 'Hinweis ausblenden',
+    listNewHere: 'Neu hier',
     listRename: 'Umbenennen …',
     listPrivate: 'Privat: nur Geräte mit ihrem Schlüssel sehen diese Liste',
     listPrivateMore: 'Privat …',
@@ -1380,35 +1404,44 @@ export default defineMessages({
     listMakePrivate: 'Privat machen',
     listOpenPrivately: 'Im Browser privat öffnen',
     listOpenPrivatelyHint:
-      'Die Fenster der Liste gehen als private Fenster auf: nichts davon im Verlauf, Anmeldungen und Cookies enden mit dem Fenster. Die Liste selbst wird gespeichert (verschlüsselt) und kommt auf deine Geräte mit, die ihren Schlüssel haben. Ausgeschaltet schließen sich ihre offenen privaten Fenster und bleiben gespeichert in der Liste.',
+      'Die Fenster der Liste gehen als private Fenster auf. Nichts davon kommt in den Verlauf, und Anmeldungen und Cookies enden mit dem Fenster. Die Liste selbst wird gespeichert (verschlüsselt) und kommt auf deine Geräte mit, die ihren Schlüssel haben. Schaltest du es aus, schließen sich ihre offenen privaten Fenster und bleiben in der Liste gespeichert.',
     listDefaultPrivate: 'Neue private Fenster kommen in',
     listDefaultPrivateNone: 'Private Fenster (nie gespeichert)',
     listMakePublic: 'Wieder öffentlich machen',
     listShowKey: 'Schlüssel zeigen',
     listNewKey: 'Neuer Schlüssel',
+    listKeyLockedHint:
+      'Solange diese Liste gesperrt ist, lässt sich ihr Schlüssel hier nicht ändern: „Privat machen“, „Neuer Schlüssel“ und „Wieder öffentlich machen“ gibt es wieder, sobald ihr aktueller Schlüssel eingegeben ist.',
+    listKeyChangeWaits:
+      'Der Schlüsselwechsel dieser Liste ist nicht hinausgegangen: Dieses Gerät hatte die Liste noch nicht gelesen. Deshalb hat sich in deinen Speicherorten nichts geändert, und die Liste wird hier nicht abgeglichen. „Schlüsselwechsel abbrechen“ macht die Liste hier zu dem, was sie in deinen Speicherorten ist. Nach „Privat machen“ ist sie wieder öffentlich. Nach „Wieder öffentlich machen“ ist sie wieder privat, mit ihrem Schlüssel. Nach „Neuer Schlüssel“ bleibt sie privat und ist hier gesperrt, bis du unter „Einer privaten Liste beitreten“ den Schlüssel eingibst, den sie vorher hatte. Lade sie dann, warte den nächsten Abgleich ab und wechsle ihren Schlüssel noch einmal, wenn du das weiterhin willst.',
+    listKeyChangeCancel: 'Schlüsselwechsel abbrechen',
+    listKeyChangeCancelled: (name: string) =>
+      `Der Schlüsselwechsel von „${name}“ ist abgebrochen. Die Liste ist hier so, wie sie in deinen Speicherorten ist.`,
+    listKeyNeedsLoaded:
+      'Um diese Liste privat zu machen, ihr einen neuen Schlüssel zu geben oder sie wieder öffentlich zu machen, stell sie zuerst auf „Aktiv“ oder „Nur lesen“. Ein Schlüsselwechsel ersetzt die Liste in deinen Speicherorten durch das, was dieses Gerät von ihr gelesen hat, und von einer nicht geladenen Liste ist hier nichts gelesen.',
     listHide: 'Auf diesem Gerät ausblenden',
     listLeave: 'Verlassen …',
     listKeyWrong:
-      'Dieser Schlüssel öffnet keine der privaten Listen in deinen Speicherorten. Vertippt? Bitte prüfen und noch einmal eingeben.',
+      'Dieser Schlüssel öffnet keine der privaten Listen in deinen Speicherorten. Prüf ihn auf Tippfehler und gib ihn noch einmal ein.',
     listHidePrivateHint:
-      'Ausgeblendet bleiben Liste und Schlüssel auf diesem Gerät, nur nicht sichtbar. Zum Entfernen von hier: „Verlassen …“.',
+      'Eine ausgeblendete Liste bleibt mit ihrem Schlüssel auf diesem Gerät, nur nicht sichtbar. Um beide von hier zu entfernen, nimm „Verlassen …“.',
     listLocked:
-      'Gesperrt: Der Schlüssel dieser Liste wurde auf einem anderen Gerät gewechselt. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ den neuen Schlüssel ein, oder entferne die Liste hier mit „Verlassen …“. Auf „Nicht geladen“ gestellt (oder ausgeblendet), bleibt sie hier, ohne dass der Abgleich wegen ihr warnt.',
+      'Gesperrt: Der Schlüssel dieser Liste wurde auf einem anderen Gerät gewechselt. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ den neuen Schlüssel ein, oder entferne die Liste hier mit „Verlassen …“. Ein Schlüssel wird nur in einem Speicherort gefunden, der die private Liste enthält. Richte diesen also auch hier ein. Ohne Schlüssel kannst du die Fenster einer Liste, die hier aktiv ist, trotzdem in eine andere aktive Liste kopieren (Rechtsklick auf ihren Kopf, dann „Alle Fenster kopieren nach ›“; ihr Archiv bleibt zurück). Eine nur gelesene Liste bleibt so angezeigt, wie sie hier zuletzt abgeglichen wurde. Auf „Nicht geladen“ gestellt (oder ausgeblendet), bleibt sie hier, und der Abgleich warnt nicht mehr wegen ihr.',
     listLockedBackups:
       'Backups und Exporte von diesem Gerät behalten sie mit dem bisherigen Schlüssel versiegelt: Den brauchst du, um sie zu öffnen, der neue öffnet sie nicht.',
     listLockedMadePrivate:
-      'Gesperrt: Diese Liste wurde auf einem anderen Gerät privat gemacht, und ihr Schlüssel ist nicht auf diesem Gerät. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ ihren Schlüssel ein. Brauchst du sie auf diesem Gerät nicht? Stelle sie auf „Nicht geladen“ (oder blende sie aus): Sie bleibt hier, wie sie ist, und der Abgleich warnt nicht mehr wegen ihr.',
+      'Gesperrt: Diese Liste wurde auf einem anderen Gerät privat gemacht, und ihr Schlüssel ist nicht auf diesem Gerät. Die Einträge der Liste bleiben hier, aber es wird nichts abgeglichen. Gib unten unter „Einer privaten Liste beitreten“ ihren Schlüssel ein. Ein Schlüssel wird nur in einem Speicherort gefunden, der die private Liste enthält. Richte diesen also auch hier ein. Ohne Schlüssel kannst du die Fenster einer Liste, die hier aktiv ist, trotzdem in eine andere aktive Liste kopieren (Rechtsklick auf ihren Kopf, dann „Alle Fenster kopieren nach ›“; ihr Archiv bleibt zurück). Eine nur gelesene Liste bleibt so angezeigt, wie sie hier zuletzt abgeglichen wurde, und „In meine Liste übernehmen“ an einem ihrer Fenster kopiert dieses Fenster. Brauchst du die Liste auf diesem Gerät nicht, stell sie auf „Nicht geladen“ (oder blende sie aus). Sie bleibt hier, wie sie ist, und der Abgleich warnt nicht mehr wegen ihr.',
     listLockedMadePrivateBackups:
-      'Backups und Exporte von diesem Gerät enthalten sie lesbar ohne ihren Schlüssel, so wie sie hier ist: Hier war sie öffentlich. Sobald ihr Schlüssel hier eingegeben ist, nimmt sie ein Entfernen aus älteren Backups, um das ein anderes Gerät gebeten hat („Privat machen und aus älteren Backups entfernen“), auch aus den Backups dieses Geräts.',
+      'Backups und Exporte von diesem Gerät enthalten sie lesbar ohne ihren Schlüssel, so wie sie hier ist, denn hier war sie öffentlich. Sobald ihr Schlüssel hier eingegeben ist, nimmt sie ein Entfernen aus älteren Backups, um das ein anderes Gerät gebeten hat („Privat machen und aus älteren Backups entfernen“), auch aus den Backups dieses Geräts.',
     listWithoutKey:
-      'Der Schlüssel dieser Liste ist nicht auf diesem Gerät: Backups und Exporte von hier lassen die Liste aus (nie unverschlüsselt). Gib ihren Schlüssel unten unter „Einer privaten Liste beitreten“ ein.',
+      'Der Schlüssel dieser Liste ist nicht auf diesem Gerät, deshalb lassen Backups und Exporte von hier die Liste aus (nie unverschlüsselt). Gib ihren Schlüssel unten unter „Einer privaten Liste beitreten“ ein.',
     listLeaveConfirm: (name: string) =>
-      `„${name}“ auf diesem Gerät verlassen? Die Liste verschwindet hier samt Schlüssel; deine anderen Geräte, die sie haben, behalten sie. Zurück nur mit neuer Einladung oder dem Schlüssel. Hat kein anderes Gerät die Liste und ist der Schlüssel nicht notiert, ist sie verloren. Die offenen Fenster der Liste bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
+      `„${name}“ auf diesem Gerät verlassen? Die Liste verschwindet hier samt Schlüssel, und deine anderen Geräte, die sie haben, behalten sie. Zurück kommt sie nur mit neuer Einladung oder dem Schlüssel. Hat kein anderes Gerät die Liste und ist der Schlüssel nicht notiert, ist sie verloren. Die offenen Fenster der Liste bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
     listLeft: (name: string) => `Du hast „${name}“ auf diesem Gerät verlassen.`,
     listLeaveKept: (name: string) => `„${name}“ bleibt auf diesem Gerät.`,
     leaveSavedTitle: 'Ist die Kopie gespeichert?',
     leaveSavedText: (name: string) =>
-      `Prüf, ob die Datei in deinem Download-Ordner liegt oder dort, wo du sie gespeichert hast. Verlass „${name}“ erst dann: Ohne die Datei, ihren Schlüssel oder ein anderes Gerät, das sie hat, kommt die Liste nicht zurück.`,
+      `Prüf, ob die Datei in deinem Download-Ordner liegt oder dort, wo du sie gespeichert hast. Verlass „${name}“ erst dann. Ohne die Datei, ihren Schlüssel oder ein anderes Gerät, das sie hat, kommt die Liste nicht zurück.`,
     leaveSavedAction: 'Datei gespeichert, jetzt verlassen',
     listUnhide: 'Wieder einblenden',
     listsHidden: (count: number) => `Auf diesem Gerät ausgeblendet (${count})`,
@@ -1416,7 +1449,7 @@ export default defineMessages({
     listKeyWriteDown:
       'Schreib dir diesen Schlüssel auf und bewahre ihn sicher auf. Ohne ihn ist die Liste verloren, sobald kein Gerät sie mehr hat.',
     listPrivateConfirm: (name: string) =>
-      `„${name}“ privat machen? Sie bekommt einen eigenen Schlüssel. Auf deinen anderen Geräten ist sie gesperrt, bis du dort den Schlüssel eingibst. Ältere Backups (hier und in den Speicherorten) enthalten sie noch so, wie sie bisher war.\n\n„Privat machen und aus älteren Backups entfernen“ nimmt sie außerdem aus den automatischen Backups dieses Geräts (auch denen vor dem Löschen) und aus den täglichen Backups dieses Geräts in den Speicherorten; der Rest jedes Backups bleibt. Ein Speicherort, der gerade nicht erreichbar ist, wird bei jedem Abgleich erneut versucht, bis es erledigt ist. Deine anderen Geräte mit dieser Liste tun dasselbe mit ihren eigenen Backups, bei ihrem nächsten Abgleich, ein Gerät ohne ihren Schlüssel erst, wenn dort ihr Schlüssel eingegeben ist (Geräte mit einem älteren Tab-Bat behalten sie in ihren, bis sie ersetzt werden). Das lässt sich nicht rückgängig machen. Backup-Dateien in deinem Download-Ordner und die eigenen Backups eines Tab-Bat-Servers von seiner Datenbank bleiben, wie sie sind.`,
+      `„${name}“ privat machen? Sie bekommt einen eigenen Schlüssel. Auf deinen anderen Geräten ist sie gesperrt, bis du dort den Schlüssel eingibst.\n\n„Privat machen“: Ältere Backups (hier und in den Speicherorten) enthalten sie noch so, wie sie bisher war.\n\n„Privat machen und aus älteren Backups entfernen“: Das Entfernen lässt sich nicht rückgängig machen. Die Liste wird zusätzlich aus den automatischen Backups dieses Geräts (auch denen vor dem Löschen) und aus den täglichen Backups dieses Geräts in den Speicherorten entfernt. Der Rest jedes Backups bleibt. Ein Speicherort, der gerade nicht erreichbar oder ausgeschaltet ist, wird bereinigt, sobald ein Abgleich ihn wieder erreicht. Deine anderen Geräte mit dieser Liste tun dasselbe mit ihren eigenen Backups bei ihrem nächsten Abgleich. Ein Gerät ohne ihren Schlüssel tut es erst, wenn dort ihr Schlüssel eingegeben ist, und Geräte mit einem älteren Tab-Bat behalten sie in ihren Backups, bis diese ersetzt werden. Backup-Dateien in deinem Download-Ordner und die eigenen Backups eines Tab-Bat-Servers von seiner Datenbank bleiben, wie sie sind.`,
     listMakePrivateClean: 'Privat machen und aus älteren Backups entfernen',
     listCleaning: (name: string) =>
       `„${name}“ wird aus den älteren Backups dieses Geräts entfernt …`,
@@ -1424,6 +1457,8 @@ export default defineMessages({
     listCleanLocations: 'die Speicherorte',
     listCleanWaiting: (places: string[]) =>
       `Entfernen aus älteren Backups: wartet auf ${places.join(', ')}.`,
+    listCleanWaitingGone: (count: number, places: string[]) =>
+      `${count === 1 ? 'Eine hier gelöschte oder verlassene Liste wird' : `${count} hier gelöschte oder verlassene Listen werden`} noch aus älteren Backups entfernt: wartet auf ${places.join(', ')}.`,
     listCleaned: (name: string, changed: number, failed: number, notReached: string[]) =>
       [
         changed === 0
@@ -1439,25 +1474,25 @@ export default defineMessages({
             ? `${failed} Backups ließen sich nicht ändern und enthalten sie noch.`
             : '',
         notReached.length > 0
-          ? `Wartet noch auf: ${notReached.join(', ')}. Wird bei jedem Abgleich erneut versucht, bis es erledigt ist.`
+          ? `Wartet noch auf: ${notReached.join(', ')}. Jeder wird bereinigt, sobald ein Abgleich ihn erreicht. Mit Verschlüsselung geht das nur, solange der Schlüssel der Speicherorte auf diesem Gerät ist, und ein ausgeschalteter wird erst bereinigt, wenn er wieder eingeschaltet ist.`
           : '',
       ]
         .filter(Boolean)
         .join(' '),
     listNewKeyConfirm: (name: string) =>
-      `„${name}“ einen neuen Schlüssel geben? Auf Geräten ohne den neuen Schlüssel ist sie gesperrt: Die Kopie dort bleibt, aber nichts Neues kommt mehr an. Ältere Backups enthalten sie noch mit dem alten Schlüssel, und dieses Gerät vergisst ihn: Schreib ihn vorher auf („Schlüssel zeigen“), um sie später zu öffnen.`,
+      `„${name}“ einen neuen Schlüssel geben? Auf Geräten ohne den neuen Schlüssel ist sie gesperrt. Die Kopie dort bleibt, aber nichts Neues kommt mehr an. Ältere Backups enthalten sie noch mit dem alten Schlüssel, und dieses Gerät vergisst ihn. Um sie später zu öffnen, schreib ihn vorher auf („Schlüssel zeigen“).`,
     listPublicConfirm: (name: string, openPrivately: boolean) =>
       `„${name}“ wieder öffentlich machen? Dann sieht sie jedes Gerät mit Zugang zu deinem Speicherort.${openPrivately ? ' Die offenen privaten Fenster der Liste werden geschlossen und bleiben in ihr gespeichert.' : ''}`,
     listEnterKey: 'Einer privaten Liste beitreten: Einladungscode oder Schlüssel',
     listEnterKeyHint:
-      'Mit einem Einladungscode (TBL-…) bestätigt ein Gerät, das die Liste hat; mit dem Schlüssel (TBK-…) geht es sofort. Die Liste erscheint nach dem nächsten Abgleich, zunächst lesend.',
+      'Mit einem Einladungscode (TBL-…) bestätigt ein Gerät, das die Liste hat. Mit dem Schlüssel (TBK-…) geht es sofort. Die Liste erscheint nach dem nächsten Abgleich als „Nicht geladen“. Stell sie oben auf „Nur lesen“ oder „Aktiv“.',
     listEnterKeyButton: 'Beitreten',
     listInviteHint:
-      'Einladungscode: auf dem anderen Gerät unter „Einer privaten Liste beitreten“ eingeben, dann auf beiden Geräten bestätigen. Er enthält nicht den Schlüssel.',
+      'Einladungscode: Gib ihn auf dem anderen Gerät unter „Einer privaten Liste beitreten“ ein und bestätige dann auf beiden Geräten. Er enthält nicht den Schlüssel.',
     listJoinWaiting: 'Warte auf Antwort eines Geräts, das die Liste hat …',
     listJoinOwnCode: (from: string) => `Mit ${from} vergleichen:`,
     listJoinConfirmHint:
-      'Nur wenn das andere Gerät genau diesen Vergleichscode zeigt, bestätige hier und dort.',
+      'Bestätige hier und dort nur, wenn das andere Gerät genau diesen Vergleichscode zeigt.',
     listJoinConfirm: 'Vergleichscode gleich: bestätigen',
     listJoinConfirmed: 'Hier bestätigt. Bestätige jetzt auch auf dem anderen Gerät …',
     listJoinCancel: 'Abbrechen',
@@ -1480,7 +1515,7 @@ export default defineMessages({
     leaveCopyLegend: 'Eine Kopie mitnehmen',
     leaveCopyPassphrase: 'Als Datei, mit einer Passphrase versiegelt (empfohlen)',
     leaveCopyPassphraseHint:
-      'Zum späteren Import reicht diese Passphrase, der Schlüssel der Liste wird nicht gebraucht. Tab-Bat merkt sie sich nicht; ohne sie lässt sich die Datei nicht öffnen.',
+      'Für einen späteren Import brauchst du nur diese Passphrase, nicht den Schlüssel der Liste. Tab-Bat merkt sich die Passphrase nicht. Ohne sie lässt sich die Datei nicht öffnen.',
     leavePassphrase: 'Passphrase',
     leavePassphraseAgain: 'Passphrase wiederholen',
     leavePassphraseMismatch: 'Die beiden stimmen nicht überein.',
@@ -1531,8 +1566,8 @@ export default defineMessages({
     insecureConfirm:
       'Diese Adresse ist nicht verschlüsselt (http://). Passwort oder Token gehen im Klartext über das Netz, ohne Schlüssel auch deine Tabs. ',
     insecureHint:
-      'Nicht verschlüsselt: Passwort oder Token gehen im Klartext über das Netz. Wenn möglich https:// verwenden.',
-    serverOlder: 'Der Server ist älter als dieses Tab-Bat; ein Update des Servers wird empfohlen.',
+      'Nicht verschlüsselt: Passwort oder Token gehen im Klartext über das Netz. Nimm https://, wenn es geht.',
+    serverOlder: 'Der Server ist älter als dieses Tab-Bat. Ein Update des Servers wird empfohlen.',
     serverConnected: 'Mit dem Server verbunden.',
     serverFailed: (reason: string) => `Der Server antwortet nicht wie erwartet: ${reason}`,
     serverKeyLabel: 'Schlüssel',
@@ -1547,7 +1582,7 @@ export default defineMessages({
     listDeleteAsked: (name: string) =>
       `„${name}“ auch hier löschen? Sie wurde auf einem anderen Gerät gelöscht. Vorher wird ein Backup angelegt.`,
     listDeletedThere: (name: string, device: string, ago: string) =>
-      `„${name}“ wurde auf ${device} gelöscht (${ago}), du nutzt sie aber hier. Behältst du sie, kommt sie auf allen Geräten zurück; oder du löschst sie auch hier.`,
+      `„${name}“ wurde auf ${device} gelöscht (${ago}), du nutzt sie aber hier. Behältst du sie, kommt sie auf allen Geräten zurück. Oder du löschst sie auch hier.`,
     listKeepDeleted: 'Behalten (für alle Geräte)',
     listDeleteHereToo: 'Auch hier löschen',
     listKeptDeleted: (name: string) => `„${name}“ bleibt und kommt auf den anderen Geräten zurück.`,
@@ -1557,7 +1592,7 @@ export default defineMessages({
     followHint:
       'Ein Fenster, das auf mehreren deiner Geräte offen ist, zieht mit: Tabs, die anderswo aufgehen, zugehen, verschoben werden oder eine andere Adresse bekommen, tun das hier auch.',
     followActiveTab: 'Auch zum Tab wechseln, der auf dem anderen Gerät aktiv ist',
-    followActiveTabHint: 'Auf jedem Gerät einschalten, das mitmachen soll.',
+    followActiveTabHint: 'Schalte es auf jedem Gerät ein, das mitmachen soll.',
     resetSettings: 'Einstellungen zurücksetzen',
     resetIntro:
       'Setzt die gewählten Bereiche auf den Stand zurück, mit dem Tab-Bat startet. Die Listen, die Speicherorte (Zugang und Schlüssel) und die Fensterpositionen bleiben.',
@@ -1622,11 +1657,11 @@ export default defineMessages({
     transferReplacesServer: (url: string) =>
       `Dieses Gerät nutzt dann nicht mehr den Tab-Bat-Server ${url}, sondern den aus der Datei.`,
     transferEncryptsStaying: (places: string) =>
-      `Dieses Gerät ist auf „Keine“ eingestellt; es verschlüsselt dann mit dem Schlüssel aus der Datei. Hier bleiben, wie sie sind, ohne Verschlüsselung: ${places}. Dieses Gerät schreibt dann verschlüsselte Dateien dorthin, die deine Geräte ohne Verschlüsselung nicht lesen können, und liest ihre Dateien dort nicht mehr. Um den Schlüssel auch dort zu nutzen, verbinde jeden in seinem Abschnitt neu (deine Geräte ohne Verschlüsselung werden dann nach dem Schlüssel gefragt); um sie ohne Verschlüsselung zu lassen, brich ab.`,
+      `Dieses Gerät ist auf „Keine“ eingestellt. Es verschlüsselt dann mit dem Schlüssel aus der Datei. Hier bleiben, wie sie sind, ohne Verschlüsselung: ${places}. Dieses Gerät schreibt dann verschlüsselte Dateien dorthin, die deine Geräte ohne Verschlüsselung nicht lesen können, und liest ihre Dateien dort nicht mehr. Um den Schlüssel auch dort zu nutzen, verbinde jeden in seinem Abschnitt neu (deine Geräte ohne Verschlüsselung werden dann nach dem Schlüssel gefragt). Um sie ohne Verschlüsselung zu lassen, brich ab.`,
     transferNoneMeetsServer: (url: string) =>
-      `Die Datei stellt dieses Gerät auf „Keine“. Der Tab-Bat-Server ${url} bleibt hier: Ist er verschlüsselt, bekommt er von diesem Gerät nichts mehr. Der Schlüssel bleibt auf diesem Gerät; ist der Server damit verschlüsselt, bietet sein Abschnitt an, ihn wieder zu nutzen.`,
+      `Die Datei stellt dieses Gerät auf „Keine“. Der Tab-Bat-Server ${url} bleibt hier. Ist er verschlüsselt, bekommt er von diesem Gerät nichts mehr. Der Schlüssel bleibt auf diesem Gerät. Ist der Server damit verschlüsselt, bietet sein Abschnitt an, ihn wieder zu nutzen.`,
     transferSwitchesOnServer: (url: string) =>
-      `Der Tab-Bat-Server ${url} ist hier eingerichtet, aber ausgeschaltet; beim Übernehmen wird er eingeschaltet.`,
+      `Der Tab-Bat-Server ${url} ist hier eingerichtet, aber ausgeschaltet. Beim Übernehmen wird er eingeschaltet.`,
     transferServerPlace: (url: string, on: boolean) =>
       `Tab-Bat-Server ${url}${on ? '' : ' (ausgeschaltet)'}`,
     transferHasAccess: 'Darin ist der Zugang zu den Speicherorten. Gib sein Passwort ein:',
@@ -1640,11 +1675,11 @@ export default defineMessages({
     transferNotSettings:
       'Das ist keine Einstellungsdatei und kein Einrichtungscode von Tab-Bat. Wähle die Datei, die unter „Als Datei oder Einrichtungscode“ entstanden ist, oder füge den ganzen Einrichtungscode ein.',
     transferAsksAccess: (names: string[]) =>
-      `Beim Übernehmen fragt der Browser nach dem Zugriff für ${names.map((name) => `„${name}“`).join(', ')}. Gibt er ihn nicht, bleibt das hier, wie es ist.`,
+      `Beim Übernehmen fragt der Browser nach dem Zugriff für ${names.map((name) => `„${name}“`).join(', ')}. Gibt er ihn nicht, ${names.length === 1 ? 'bleibt diese Einstellung hier, wie sie ist.' : 'bleiben diese Einstellungen hier, wie sie sind.'}`,
     transferLeftOut: (names: string[]) =>
-      `Ausgelassen, weil der Browser den nötigen Zugriff nicht gegeben hat: ${names.map((name) => `„${name}“`).join(', ')}. Schalte es später in seinem Abschnitt der Einstellungen ein; der Browser fragt dann.`,
+      `Ausgelassen, weil der Browser den nötigen Zugriff nicht gegeben hat: ${names.map((name) => `„${name}“`).join(', ')}. Schalte es später in seinem Abschnitt der Einstellungen ein, dann fragt der Browser.`,
     transferAccessRefused: (names: string[]) =>
-      `Nichts übernommen: Der Browser hat den Zugriff nicht gegeben. Gefragt wurde für die Speicherorte zusammen mit dem Zugriff für ${names.map((name) => `„${name}“`).join(', ')}. Übernimm noch einmal, um nur für die Speicherorte zu fragen; das bleibt dann hier, wie es ist.`,
+      `Nichts übernommen: Der Browser hat den Zugriff nicht gegeben. Gefragt wurde für die Speicherorte zusammen mit dem Zugriff für ${names.map((name) => `„${name}“`).join(', ')}. Übernimm noch einmal, um nur für die Speicherorte zu fragen. ${names.length === 1 ? 'Diese Einstellung bleibt dann hier, wie sie ist.' : 'Diese Einstellungen bleiben dann hier, wie sie sind.'}`,
     backUp: 'Sichern',
     everyMinutes: (minutes: number) => `alle ${minutes} Minuten`,
     hourly: 'stündlich',
@@ -1652,7 +1687,7 @@ export default defineMessages({
     everyHours: (hours: number) => `alle ${hours} Stunden`,
     keepBackupsLabel: 'Backups behalten',
     keepBackupsHint:
-      'Die neuesten; dazu je eines pro Tag der letzten 14 Tage und je eines pro Woche der letzten 8 Wochen. Backups vor dem Löschen (einer Liste, von allem) bleiben einen Monat.',
+      'Die neuesten, dazu je eines pro Tag der letzten 14 Tage und je eines pro Woche der letzten 8 Wochen. Backups vor dem Löschen (einer Liste, von allem) bleiben einen Monat.',
     shortcuts: 'Tastenkürzel',
 
     startOver: 'Neu anfangen',
@@ -1663,7 +1698,7 @@ export default defineMessages({
     confirmClear: (windows: number, tabs: number) =>
       `${windows === 1 ? 'Das Fenster' : `Alle ${windows} Fenster`} mit ${plural(tabs, 'Tab', 'Tabs')}, dazu Notizen, Abschnitte und das Archiv aus Tab-Bat löschen?\n\n` +
       'Offene Fenster bleiben im Browser offen und erscheinen danach als neue Einträge. ' +
-      'Vorher legt Tab-Bat ein automatisches Backup an; Rückgängig im Tab-Bat-Fenster holt alles zurück.',
+      'Vorher legt Tab-Bat ein automatisches Backup an. Rückgängig im Tab-Bat-Fenster holt alles zurück.',
     deleting: 'Lösche …',
     deleted: 'Gelöscht. Rückgängig geht im Tab-Bat-Fenster (Strg+Z).',
 

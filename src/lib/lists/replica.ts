@@ -5,6 +5,7 @@
  *
  * No browser in here: the tree, the places (`EventLog`) and sealing come from outside.
  */
+import { errorKind } from '../diagnostics';
 import { MAX_HELD_AHEAD, MAX_PACK_CHARS } from '../limits';
 import { applyShared, type Applied } from '../shared/apply';
 import {
@@ -96,6 +97,25 @@ export function newListRecord(listId: ListId, member: DeviceId): ListRecord {
     fresh: true,
     pending: [],
   };
+}
+
+/**
+ * A record nothing was read into: made for a list not loaded here, or loaded and not read by
+ * a round yet. It holds nothing of what the storage locations hold of the list.
+ */
+export function neverRead(record: ListRecord): boolean {
+  return record.state.size === 0 && Object.keys(record.cursors).length === 0;
+}
+
+/**
+ * Whether a key change made here can go out for a list: its old events leave every storage
+ * location and the list goes out anew from its record, so the record must hold what they
+ * hold. A record nothing was read into holds nothing (a list not loaded here, or loaded and
+ * not read yet). Without a record, only a list that never went out (`newHere`: active here,
+ * its entries in the tree, no storage location describes it) is complete.
+ */
+export function rekeyCanGo(record: ListRecord | undefined, newHere: boolean): boolean {
+  return record ? !neverRead(record) : newHere;
 }
 
 /**
@@ -373,8 +393,7 @@ async function pullPlace(
       }
     } catch (error) {
       // Why, for the diagnostic log: another key, a newer format, or damaged.
-      const reason =
-        error instanceof SyncError ? error.reason : error instanceof Error ? error.name : 'error';
+      const reason = error instanceof SyncError ? error.reason : errorKind(error);
       block(pack, pack.seq, 'unreadable', reason);
       return;
     }
