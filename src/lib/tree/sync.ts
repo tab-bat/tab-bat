@@ -1797,6 +1797,20 @@ export class TreeSync {
   tabRemoved(tabId: number, { isWindowClosing = false }: { isWindowClosing?: boolean } = {}): void {
     remember(this.closedTabs, tabId, { at: this.now() }, TreeSync.FRESH_MS);
     if (isWindowClosing) return;
+    this.dropTab(tabId);
+  }
+
+  /**
+   * A tab now shows Tab-Bat's own page, which is not part of the tree: its entry goes as on a
+   * close, but the tab is still open and not noted as closed, so that it comes back at once
+   * when it goes to another page.
+   */
+  tabUntracked(tabId: number): void {
+    this.dropTab(tabId);
+  }
+
+  /** The entry of a tab that is gone from the tree: kept as saved where it is kept, else removed. */
+  private dropTab(tabId: number): void {
     const nodeId = this.tabNodes.get(tabId);
     if (nodeId === undefined) return;
     const node = this.tree.get(nodeId);

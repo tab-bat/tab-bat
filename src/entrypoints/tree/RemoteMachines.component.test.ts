@@ -127,7 +127,7 @@ describe('a window set to one by one only in a read-only list', () => {
     vi.unstubAllGlobals();
   });
 
-  it('"Open as a new window here" opens its pinned tab and next tab, not all', async () => {
+  it('"Open as a new window here" opens its pinned tab, pinned, and next tab in front, not all', async () => {
     const tree = new TestTree();
     tree.window('w', { name: 'Reading', locked: true, nextOnClose: 'order' });
     tree.tab('p', 'w', { url: 'https://pinned.example/', title: 'Pinned', pinned: true });
@@ -152,10 +152,11 @@ describe('a window set to one by one only in a read-only list', () => {
         type: 'remote-open',
         machineId: 'other',
         tabs: [
-          { url: 'https://pinned.example/', title: 'Pinned' },
+          { url: 'https://pinned.example/', title: 'Pinned', pinned: true },
           { url: 'https://a.example/', title: 'A' },
         ],
         asWindow: true,
+        front: 1,
       },
     ]);
   });

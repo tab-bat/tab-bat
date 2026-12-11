@@ -8,6 +8,7 @@ import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
 import { placeForOpening, workAreas } from '../../screen';
 import { listOf } from '../../tree/lists';
+import { openBefore } from '../../tree/open-window';
 import { privateListsLeft, type MoveIntoList } from '../../tree/private-list';
 import { windowOf } from '../../tree/rules';
 import type { DropPosition, MoveResult } from '../../tree/sync';
@@ -120,6 +121,8 @@ export function createMoveActions(
       n.type === 'tab' && n.chromeTabId !== null ? [{ id: n.id, tabId: n.chromeTabId }] : [],
     );
     const windowId = node.type === 'window' ? node.chromeWindowId : null;
+    // A one-by-one window opens again with the tabs open now (see `restore`).
+    const asItWas = openBefore([node, ...state.sync.tree.descendantsOf(nodeId)]);
     log('move-across', { node: nodeId, tabCount: openTabs.length });
     commit.allowCrossing('confirmed-move');
     if (windowId !== null) {
@@ -131,7 +134,7 @@ export function createMoveActions(
     }
     await doMove();
     if (windowId !== null) {
-      await restore(nodeId);
+      await restore(nodeId, { asItWas });
     } else {
       // Tabs moved into an open window open there again; into a saved one they stay saved.
       for (const tab of openTabs) {

@@ -111,7 +111,7 @@ export function createBrowserEvents(
       const browserTab = toBrowserTab(tab);
       if (!browserTab) {
         // The tab now shows the tree view itself, which is not part of the tree.
-        state.sync.tabRemoved(tabId);
+        state.sync.tabUntracked(tabId);
       } else if (changeInfo.groupId !== undefined || !state.sync.tabUpdated(browserTab)) {
         await actions.syncWindowById(tab.windowId);
       }

@@ -6,6 +6,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
+import { frontsAtStart } from './front-tabs';
 import { testBackground } from './test-background';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
@@ -340,6 +341,35 @@ describe('a window that works through its tabs', () => {
     expect(fronts().at(-1)).toEqual([[1, 10]]);
   });
 
+  it('a private window open at the start: a new tab goes below its tab in front, nothing kept', async () => {
+    const t = await testBackground();
+    t.state.newTabBelow = true;
+    const arrange = vi.spyOn(t.actions, 'arrangeNewTab').mockResolvedValue(true);
+    // The start's question to the browser: window 5 is private, no event named it yet.
+    frontsAtStart(
+      [
+        { id: 50, windowId: 5, incognito: true },
+        { id: 10, windowId: 1, incognito: false },
+      ],
+      t.state.inFront,
+      t.privateWindows.tabSeen,
+    );
+    expect(t.privateWindows.isPrivate(5)).toBe(true);
+    const blank = { id: 51, windowId: 5, index: 1, incognito: true, url: 'chrome://newtab/' };
+    t.events.tabCreated(blank as Browser.tabs.Tab);
+    await t.settle();
+    expect(arrange).toHaveBeenCalledWith(expect.objectContaining({ id: 51 }), 50);
+    t.events.tabActivated({ tabId: 51, windowId: 5 });
+    await t.settle();
+    await vi.waitFor(() =>
+      expect(t.session.some((items) => items.tabsInFront !== undefined)).toBe(true),
+    );
+    const kept = t.session.flatMap((items) => (items.tabsInFront ? [items.tabsInFront] : []));
+    expect(kept.flat(2)).not.toContain(5);
+    expect(kept.flat(2)).not.toContain(50);
+    expect(kept.flat(2)).not.toContain(51);
+  });
+
   it('the window closed with both its open tabs: it stays closed, nothing opens', async () => {
     const t = await testBackground();
     const { createdTabs, createdWindows } = fakeChrome(t);
@@ -380,6 +410,20 @@ describe('browser events', () => {
     await t.settle();
     expect(t.state.sync.nodeOfTab(11)).toBeUndefined();
     expect(t.state.sync.nodeOfTab(10)).toBeDefined();
+  });
+
+  it('a tab back from the tree view to a page is in the tree again at once', async () => {
+    const t = await testBackground();
+    await openWindow(t, 1, { 10: 'https://example.com/a', 11: 'https://example.com/b' });
+    const own = browser.runtime.getURL('/tree.html');
+    t.events.tabUpdated(11, { url: own }, { ...t.browserModel.tab(11)!, url: own });
+    await t.settle();
+    expect(t.state.sync.nodeOfTab(11)).toBeUndefined();
+    const back = 'https://example.com/c';
+    t.browserModel.windows.get(1)!.tabs.find((tab) => tab.id === 11)!.url = back;
+    t.events.tabUpdated(11, { url: back }, t.browserModel.tab(11)!);
+    await t.settle();
+    expect(t.state.sync.nodeOfTab(11)).toMatchObject({ url: back });
   });
 
   it('a tab replaced by the browser keeps its entry, and the log has only the ids', async () => {

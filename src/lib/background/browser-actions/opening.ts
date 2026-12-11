@@ -13,7 +13,7 @@ import { hasAddress, opensUnloaded } from '../../tree/discard';
 import { placeForOpening, workAreas, type WindowBounds } from '../../screen';
 import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
-import { openingTabs, opensWith } from '../../tree/open-window';
+import { openingTabs, opensAsItWas, opensWith, type OpenBefore } from '../../tree/open-window';
 import { windowOf } from '../../tree/rules';
 import type { BrowserTab, RestorePlan } from '../../tree/sync';
 import type { GroupNode, ListId, NodeId, TabNode, WindowNode } from '../../tree/types';
@@ -225,12 +225,27 @@ export function createOpeningActions(
     }
   }
 
-  async function restore(nodeId: string, { unloaded }: { unloaded?: boolean } = {}): Promise<void> {
+  /**
+   * Opens a saved entry. `asItWas`: Tab-Bat puts back a window it closed (undo, a move between
+   * private and normal windows), and these tabs were open before: a one-by-one window opens
+   * with them again, not as a click opens it. `atStart`: the browser start opens it, and
+   * nobody asked for a next tab: that none is left is not said.
+   */
+  async function restore(
+    nodeId: string,
+    {
+      unloaded,
+      asItWas,
+      atStart = false,
+    }: { unloaded?: boolean; asItWas?: OpenBefore; atStart?: boolean } = {},
+  ): Promise<void> {
     // Windows follow the setting; a tab alone comes to the front, so it loads unless asked not to.
     const unloadWindow = await windowsUnloaded(unloaded);
     const node = state.sync.tree.get(nodeId);
     if (node?.type === 'window' && node.locked && node.chromeWindowId === null) {
-      return openOneByOne(node.id, unloadWindow);
+      const again = asItWas && opensAsItWas(state.sync.tree.map, node.id, asItWas);
+      if (again) return openAsItWas(node.id, again, unloadWindow);
+      return openOneByOne(node.id, unloadWindow, { atStart });
     }
     const windowId = windowOf(state.sync.tree.map, nodeId)?.chromeWindowId ?? null;
     if (node?.type === 'group' && windowId !== null) {
@@ -302,9 +317,13 @@ export function createOpeningActions(
   /**
    * Opens a saved window set to one by one only, as `opensWith` says: with its pinned tabs
    * and, if it works tab by tab, its next tab, which comes to the front. Without either it is
-   * refused; with no next tab left, that is said.
+   * refused; with no next tab left, that is said, unless the browser start opens it.
    */
-  async function openOneByOne(windowId: NodeId, unloaded: boolean): Promise<void> {
+  async function openOneByOne(
+    windowId: NodeId,
+    unloaded: boolean,
+    { atStart }: { atStart: boolean },
+  ): Promise<void> {
     const opening = opensWith(state.sync.tree.map, windowId);
     if (opening?.kind === 'refused') return refuseLocked(windowId);
     if (opening?.kind !== 'tabs') return;
@@ -314,7 +333,7 @@ export function createOpeningActions(
       ...(opening.next ? { source: opening.next.source } : {}),
       ...(opening.through ? { through: true } : {}),
     });
-    if (opening.through) notify(t.background.nextTabDone, { transient: true });
+    if (opening.through && !atStart) notify(t.background.nextTabDone, { transient: true });
     const tabs = openingTabs(opening)
       .map((id) => state.sync.tree.get(id))
       .filter((n): n is TabNode => n?.type === 'tab' && n.chromeTabId === null);
@@ -324,6 +343,19 @@ export function createOpeningActions(
       unloaded,
       opening.next?.id,
     );
+  }
+
+  /** A one-by-one window put back with the tabs that were open before (`opensAsItWas`). */
+  async function openAsItWas(
+    windowId: NodeId,
+    again: { tabs: NodeId[]; front?: NodeId },
+    unloaded: boolean,
+  ): Promise<void> {
+    const tabs = again.tabs
+      .map((id) => state.sync.tree.get(id))
+      .filter((n): n is TabNode => n?.type === 'tab' && n.chromeTabId === null);
+    log('one-by-one-again', { node: windowId, tabCount: tabs.length });
+    await openWindowWith({ kind: 'window', windowNodeId: windowId, tabs }, unloaded, again.front);
   }
 
   /** Opens a saved window with the planned tabs (see `restore`). */

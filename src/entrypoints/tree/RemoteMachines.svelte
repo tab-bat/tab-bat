@@ -153,14 +153,26 @@
   /**
    * Opens tabs of a computer or list through the background, which knows whether the list
    * is private (then only in a private window) and which addresses open by themselves.
+   * `oneByOne`: the tabs a one-by-one window opens with: its pinned tabs stay pinned, and
+   * `front` comes to the front.
    */
-  function openTabs(machineId: string, tabs: TabNode[], asWindow: boolean) {
+  function openTabs(
+    machineId: string,
+    tabs: TabNode[],
+    asWindow: boolean,
+    oneByOne?: { front?: NodeId },
+  ) {
     if (tabs.length === 0) return;
+    const front =
+      oneByOne?.front === undefined ? -1 : tabs.findIndex((tab) => tab.id === oneByOne.front);
     client.send({
       type: 'remote-open',
       machineId,
-      tabs: tabs.map(({ url, title }) => ({ url, title })),
+      tabs: tabs.map(({ url, title, pinned }) =>
+        oneByOne && pinned ? { url, title, pinned: true } : { url, title },
+      ),
       asWindow,
+      ...(front >= 0 ? { front } : {}),
     });
   }
 
@@ -247,7 +259,7 @@
     if (!opening) return openTabs(machineId, tabsOf([row]), true);
     if (opening.refused) client.showNotice(t.background.lockedWindow(row.window?.label ?? ''));
     if (opening.through) client.showNotice(t.background.nextTabDone, { transient: true });
-    openTabs(machineId, opening.tabs, true);
+    openTabs(machineId, opening.tabs, true, { front: opening.front });
   }
 
   /** A window row alone opens as a click on it does (one by one only included). */

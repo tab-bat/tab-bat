@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { oneByOneOpens, openingTabs, opensWith, readOnlyOpening } from './open-window';
+import {
+  oneByOneOpens,
+  openBefore,
+  openingTabs,
+  opensAsItWas,
+  opensWith,
+  readOnlyOpening,
+} from './open-window';
 import { TestTree } from './test-tree';
 import type { TabNode, WindowNode } from './types';
 
@@ -140,6 +147,7 @@ describe('what opening a window does', () => {
     const nodes = [...tree.nodes.values()];
     const before = structuredClone(nodes);
     expect(readOnlyOpening(nodes, 'w')?.tabs.map((tab) => tab.id)).toEqual(['p1', 'p2', 'a']);
+    expect(readOnlyOpening(nodes, 'w')?.front).toBe('a');
     expect(nodes).toEqual(before);
     expect(readOnlyOpening([...sample().nodes.values()], 'w')).toBeUndefined();
     expect(readOnlyOpening(nodes, 'a')).toBeUndefined();
@@ -153,5 +161,45 @@ describe('what opening a window does', () => {
       tabs: [{ id: 'p' }],
       through: true,
     });
+  });
+});
+
+describe('a one-by-one window put back as it was', () => {
+  const before = (open: string[], front: string[] = []) => ({
+    open: new Set(open),
+    front: new Set(front),
+  });
+
+  it('opens the tabs that were open, in its order, the one in front in front', () => {
+    const tree = sample({ locked: true, nextOnClose: 'order' });
+    expect(opensAsItWas(tree.nodes, 'w', before(['d', 'p1', 'b'], ['b']))).toEqual({
+      tabs: ['p1', 'b', 'd'],
+      front: 'b',
+    });
+  });
+
+  it('not its pinned or next tab when they were not open', () => {
+    const tree = sample({ locked: true, nextOnClose: 'order' });
+    expect(opensAsItWas(tree.nodes, 'w', before(['c']))).toEqual({ tabs: ['c'] });
+  });
+
+  it('none of its tabs was open, or it is no closed one-by-one window: as a click opens it', () => {
+    const locked = sample({ locked: true });
+    expect(opensAsItWas(locked.nodes, 'w', before([]))).toBeUndefined();
+    expect(opensAsItWas(locked.nodes, 'w', before(['gone']))).toBeUndefined();
+    expect(opensAsItWas(sample().nodes, 'w', before(['a']))).toBeUndefined();
+    const open = sample({ locked: true, chromeWindowId: 4 });
+    expect(opensAsItWas(open.nodes, 'w', before(['a']))).toBeUndefined();
+    expect(opensAsItWas(locked.nodes, 'a', before(['a']))).toBeUndefined();
+  });
+
+  it('reads what was open, and in front, from nodes as they were', () => {
+    const tree = sample();
+    update(tree, 'a', { chromeTabId: 1, active: true });
+    update(tree, 'b', { chromeTabId: 2 });
+    update(tree, 'c', { active: true });
+    const { open, front } = openBefore([...tree.nodes.values(), null]);
+    expect([...open]).toEqual(['a', 'b']);
+    expect([...front]).toEqual(['a']);
   });
 });

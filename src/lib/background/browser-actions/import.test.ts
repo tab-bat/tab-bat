@@ -52,6 +52,26 @@ describe('opening tabs from elsewhere', () => {
     });
   });
 
+  it('a one-by-one window as a new window: its pinned tabs pinned, its next tab in front', async () => {
+    const t = await testBackground({ lists });
+    const tabs = [
+      { url: 'https://example.com/p', title: 'P', pinned: true },
+      { url: 'https://example.com/a', title: 'A' },
+    ];
+    const opened = { tabs: [{ id: 30 }, { id: 31 }] };
+    vi.spyOn(browser.system.display, 'getInfo').mockResolvedValue([] as never);
+    for (const machineId of ['other', 'list:secret']) {
+      vi.spyOn(browser.windows, 'create').mockResolvedValue({ id: 9, ...opened } as never);
+      const update = vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+      await t.actions.openFromRemote(machineId, tabs, true, 1);
+      expect(update.mock.calls).toEqual([
+        [30, { pinned: true }],
+        [31, { active: true }],
+      ]);
+      update.mockClear();
+    }
+  });
+
   it('of a private list: none that can open privately, or private windows not allowed', async () => {
     const t = await testBackground({ lists });
     const create = vi.spyOn(browser.windows, 'create').mockRejectedValue(new Error('not allowed'));
