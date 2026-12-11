@@ -56,13 +56,43 @@ describe('the labels of undo steps that name their entries', () => {
   it('in English and German: typographic quotes and the count of the others', () => {
     const en = textsIn(background, 'en');
     const de = textsIn(background, 'de');
-    expect(en.moved('Work', 3)).toBe('Moved “Work” and 3 more');
-    expect(de.moved('Work', 3)).toBe('„Work“ und 3 weitere verschoben');
-    expect(en.moved('Work', 0)).toBe('Moved “Work”');
-    expect(de.moved('Work', 0)).toBe('„Work“ verschoben');
-    expect(en.deletedMany('Work', 1)).toBe('“Work” and 1 more deleted');
+    expect(en.moved('Work', 3)).toBe('Moved: “Work” and 3 more');
+    expect(de.moved('Work', 3)).toBe('Verschoben: „Work“ und 3 weitere');
+    expect(en.moved('Work', 0)).toBe('Moved: “Work”');
+    expect(de.moved('Work', 0)).toBe('Verschoben: „Work“');
+    expect(en.deletedNamed('Work', 1)).toBe('Deleted: “Work” and 1 more');
+    expect(de.deletedWithChildren('Work', 0)).toBe('Mit Unter-Tabs gelöscht: „Work“');
     expect(de.withEntries('Farbe ändern', 'Work', 2)).toBe('Farbe ändern: „Work“ und 2 weitere');
-    expect(en.tabsOpenedIn('Work', 1)).toBe('1 tab opened in “Work”');
-    expect(de.tabsOpenedIn('Work', 2)).toBe('2 Tabs in „Work“ geöffnet');
+    expect(en.tabsOpenedIn('Work', 1)).toBe('1 tab opened in: “Work”');
+    expect(de.tabsOpenedIn('Work', 2)).toBe('2 Tabs geöffnet in: „Work“');
+  });
+
+  it('every named label starts with what the step did, before the first name', () => {
+    // So that a label cut short in a narrow history keeps its verb.
+    for (const language of ['en', 'de'] as const) {
+      const texts = textsIn(background, language);
+      const labels = [
+        texts.moved('N', 2),
+        texts.copiedNamed('N', 0),
+        texts.renamed('N'),
+        texts.noteEdited('N'),
+        texts.noteInserted('N'),
+        texts.pasted('N', 1),
+        texts.closedNamed('N', 0),
+        texts.deletedNamed('N', 0),
+        texts.deletedWithChildren('N', 0),
+        texts.closedOrDeletedNamed('N', 3),
+        texts.opened('N', 0),
+        texts.mergedInto('N'),
+        texts.flattened('N'),
+        texts.movedToNewWindow('N', 0),
+        texts.grouped('N', 0),
+        texts.tabClosed('N'),
+        texts.privateUpdated('N'),
+        texts.tabsOpenedIn('N', 2),
+        texts.withEntries('Pin', 'N', 0),
+      ];
+      for (const label of labels) expect(label).toMatch(/^[^“„"]+: [“„]N[”“]/);
+    }
   });
 });

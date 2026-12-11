@@ -90,7 +90,6 @@ export function createViewMessages(
     splitTabs,
     moveEntry,
     takeBack,
-    titleOf,
     naming,
     activate,
     openTabIdsOf,
@@ -128,9 +127,9 @@ export function createViewMessages(
     const texts: Record<NamedStep, NamedText> = {
       moved: t.background.moved,
       copied: t.background.copiedNamed,
-      deleted: t.background.deletedMany,
-      closed: t.background.closedMany,
-      closedOrDeleted: t.background.closedOrDeletedMany,
+      deleted: t.background.deletedNamed,
+      closed: t.background.closedNamed,
+      closedOrDeleted: t.background.closedOrDeletedNamed,
       opened: t.background.opened,
       merged: t.background.mergedInto,
       flattened: t.background.flattened,
@@ -173,7 +172,7 @@ export function createViewMessages(
     'panel-window': () => undefined,
     activate: async (message) => activate(message.nodeId),
     'save-close': async (message) => {
-      const title = titleOf(message.nodeId);
+      const named = naming([message.nodeId], t.background.closedNamed, t.background.closeStep);
       // A group in the private windows only closes (see saveAndClose): it is never kept.
       if (
         state.sync.tree.get(message.nodeId)?.type === 'group' &&
@@ -181,10 +180,10 @@ export function createViewMessages(
       ) {
         const tabIds = state.sync.saveGroup(message.nodeId);
         if (tabIds.length > 0) await ignoreGone(browser.tabs.remove(tabIds));
-        return { label: t.background.closed(title), reopen: [message.nodeId] };
+        return { ...named, reopen: [message.nodeId] };
       }
       await saveAndClose(message.nodeId);
-      return { label: t.background.closed(title), reopen: [message.nodeId] };
+      return { ...named, reopen: [message.nodeId] };
     },
     'save-close-others': async (message) => saveCloseOthers(message.nodeIds),
     'save-close-all': async () => ({
@@ -198,18 +197,26 @@ export function createViewMessages(
       const just = message.onlyIfJust;
       if (just && !holdsJust(state.sync.tree.map, message.nodeId, just)) {
         // Something came into the window since the clean-up looked: only its tabs go.
-        let label: string | undefined;
+        let named: Pick<Undoable, 'label' | 'labelLists'> | undefined;
         const reopen: string[] = [];
         for (const nodeId of just) {
           const part = await handlers.delete({ type: 'delete', nodeId }, port);
           if (!part) continue;
-          label ??= part.label;
+          named ??= {
+            label: part.label,
+            ...(part.labelLists ? { labelLists: part.labelLists } : {}),
+          };
           reopen.push(...(part.reopen ?? []));
         }
-        return label === undefined ? undefined : { label, reopen };
+        return named === undefined ? undefined : { ...named, reopen };
       }
-      const title = titleOf(message.nodeId);
       const withChildren = message.withChildren ?? false;
+      // Named before it is gone.
+      const named = naming(
+        [message.nodeId],
+        withChildren ? t.background.deletedWithChildren : t.background.deletedNamed,
+        t.background.deleteStep,
+      );
       // Deleted from the tree first, so that the close events find nothing to change.
       const windowNodeId = windowOf(state.sync.tree.map, message.nodeId)?.id;
       // Before it is gone: the next tab opens first, so that its window stays.
@@ -222,10 +229,7 @@ export function createViewMessages(
       if (result.tabIds.length > 0) await ignoreGone(browser.tabs.remove(result.tabIds));
       // A dissolved group lets go of its tabs in the browser, too.
       if (windowNodeId !== undefined) await applyGroups(windowNodeId);
-      return {
-        label: t.background.deleted(title, withChildren),
-        reopen: result.reopen,
-      };
+      return { ...named, reopen: result.reopen };
     },
     rename: async (message) => {
       const type = state.sync.tree.get(message.nodeId)?.type;
@@ -428,7 +432,11 @@ export function createViewMessages(
       const done = state.sync.updateSavedWindow(message.nodeId, message.window.tabs);
       if (!done) return;
       log('private-update', { node: message.nodeId, tabCount: message.window.tabs.length });
-      return { label: t.background.privateUpdated(titleOf(message.nodeId)) };
+      return naming(
+        [message.nodeId],
+        t.background.privateUpdated,
+        t.background.privateUpdatedPlain,
+      );
     },
     'sync-now': async () => {
       void state.syncEngine?.now();
@@ -691,13 +699,19 @@ export function createViewMessages(
    */
   function named(message: Extract<FromViewMessage, { type: 'batch' }>): BatchNames | undefined {
     if (!isNamedStep(message.step)) return undefined;
+    // A delete of several with their child tabs says so, as the delete of one does.
+    const withChildren =
+      message.step === 'deleted' &&
+      message.messages.length > 0 &&
+      message.messages.every((part) => part.type === 'delete' && part.withChildren === true);
     const about = Array.isArray(message.about) ? message.about.filter(isNodeId) : undefined;
     const ids =
       about ??
       message.messages.flatMap((part) =>
         'nodeId' in part && isNodeId(part.nodeId) ? [part.nodeId] : [],
       );
-    return naming(ids, namedStepText(message.step), message.label);
+    const text = withChildren ? t.background.deletedWithChildren : namedStepText(message.step);
+    return naming(ids, text, message.label);
   }
 
   async function handleViewMessage(

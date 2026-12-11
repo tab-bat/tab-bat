@@ -3,7 +3,8 @@ import { defineMessages } from '../define';
 /** The tree view: toolbar, search, notices and the undo labels of the tree's own actions. */
 export default defineMessages({
   en: {
-    undoTitle: (label: string) => `Undo: ${label} (Ctrl+Z)`,
+    // The step's label on a line of its own: it has a colon of its own ("Moved: “Work”").
+    undoTitle: (label: string) => `Undo (Ctrl+Z)\n${label}`,
     nothingToUndo: 'Nothing to undo',
     undo: 'Undo',
     syncOk: (time: string) => `Last synced ${time}. Click: storage location settings`,
@@ -11,7 +12,7 @@ export default defineMessages({
     syncOkNever: 'Sync set up, not synced yet. Click: storage location settings',
     syncError: (lines: readonly string[]) =>
       ['Sync problem.', ...lines, 'Click: storage location settings'].join('\n'),
-    redoTitle: (label: string) => `Redo: ${label} (Ctrl+Y)`,
+    redoTitle: (label: string) => `Redo (Ctrl+Y)\n${label}`,
     nothingToRedo: 'Nothing to redo',
     redo: 'Redo',
     history: 'Undo history',
@@ -21,9 +22,9 @@ export default defineMessages({
     historyUndo: 'Steps to undo',
     historyRedo: 'Steps to redo',
     historyUndoTo: (label: string, count: number) =>
-      count === 1 ? `Undo: ${label}` : `Undo ${count} steps, up to: ${label}`,
+      count === 1 ? `Undo this step\n${label}` : `Undo ${count} steps, up to this one\n${label}`,
     historyRedoTo: (label: string, count: number) =>
-      count === 1 ? `Redo: ${label}` : `Redo ${count} steps, up to: ${label}`,
+      count === 1 ? `Redo this step\n${label}` : `Redo ${count} steps, up to this one\n${label}`,
     historyKept: (max: number) =>
       `Tab-Bat keeps the last ${max} steps to undo and to redo, until the browser closes.`,
     showActiveTitle:
@@ -156,7 +157,7 @@ export default defineMessages({
       'Diagnostic log saved. It contains no page titles or addresses, only identifiers.',
   },
   de: {
-    undoTitle: (label: string) => `Rückgängig: ${label} (Strg+Z)`,
+    undoTitle: (label: string) => `Rückgängig (Strg+Z)\n${label}`,
     nothingToUndo: 'Nichts rückgängig zu machen',
     undo: 'Rückgängig',
     syncOk: (time: string) => `Zuletzt abgeglichen ${time}. Klick: Speicherort-Einstellungen`,
@@ -165,7 +166,7 @@ export default defineMessages({
       'Abgleich eingerichtet, noch nicht durchgelaufen. Klick: Speicherort-Einstellungen',
     syncError: (lines: readonly string[]) =>
       ['Problem beim Abgleich.', ...lines, 'Klick: Speicherort-Einstellungen'].join('\n'),
-    redoTitle: (label: string) => `Wiederholen: ${label} (Strg+Y)`,
+    redoTitle: (label: string) => `Wiederholen (Strg+Y)\n${label}`,
     nothingToRedo: 'Nichts zu wiederholen',
     redo: 'Wiederholen',
     history: 'Verlauf der Schritte',
@@ -175,9 +176,13 @@ export default defineMessages({
     historyUndo: 'Schritte zum Rückgängigmachen',
     historyRedo: 'Schritte zum Wiederholen',
     historyUndoTo: (label: string, count: number) =>
-      count === 1 ? `Rückgängig: ${label}` : `${count} Schritte rückgängig, bis: ${label}`,
+      count === 1
+        ? `Diesen Schritt rückgängig machen\n${label}`
+        : `${count} Schritte rückgängig machen, bis zu diesem\n${label}`,
     historyRedoTo: (label: string, count: number) =>
-      count === 1 ? `Wiederholen: ${label}` : `${count} Schritte wiederholen, bis: ${label}`,
+      count === 1
+        ? `Diesen Schritt wiederholen\n${label}`
+        : `${count} Schritte wiederholen, bis zu diesem\n${label}`,
     historyKept: (max: number) =>
       `Tab-Bat behält die letzten ${max} Schritte zum Rückgängigmachen und zum Wiederholen, bis der Browser schließt.`,
     showActiveTitle: 'Aktiven Tab im Baum zeigen · Umschalt+Klick: ihm ab jetzt folgen (an/aus)',

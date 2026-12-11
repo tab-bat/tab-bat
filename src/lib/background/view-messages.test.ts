@@ -10,6 +10,7 @@ import { t as texts } from '../i18n';
 import { ROOT_ID, type TabNode, type TreeNode, type WindowNode } from '../tree/types';
 import { MAIN_LIST } from '../tree/types';
 import { testBackground } from './test-background';
+import { shortName } from '../undo-label';
 import { listId } from '../tree/test-tree';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
@@ -619,6 +620,61 @@ describe('undo steps name their entries', () => {
     expect(latest(t)).toBe(texts.background.copiedNamed('d', 0));
   });
 
+  it('the first name is the first entry in the tree, also for a move after a target', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w', ['a', 'b', 'c']);
+    await savedWindow(t, 'x', ['d']);
+    // After a target the view sends the last one first: each pushes the earlier ones down.
+    await t.fromView({
+      type: 'batch',
+      label: texts.tree.undoMove,
+      step: 'moved',
+      messages: ['c', 'b', 'a'].map((nodeId) => ({
+        type: 'move' as const,
+        nodeId,
+        targetId: 'd',
+        position: 'after' as const,
+      })),
+    });
+    expect(t.state.sync.tree.get('x')?.children).toEqual(['d', 'a', 'b', 'c']);
+    expect(latest(t)).toBe(texts.background.moved('a', 2));
+  });
+
+  it('one entry closed or deleted: cut short, said with its child tabs, unnamed ones not quoted', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w', ['a', 'b']);
+    const long = `Long ${'title '.repeat(40)}`;
+    await t.commit.inQueue((tree) => {
+      tree.update<TabNode>('a', { title: long });
+      tree.update<TabNode>('b', { title: '' });
+    });
+    await t.settle();
+    // A window without a name: no placeholder in quotes.
+    await t.fromView({ type: 'rename', nodeId: 'w', name: '' });
+    expect(latest(t)).toBe(texts.background.rename);
+    await t.fromView({ type: 'delete', nodeId: 'a', withChildren: true });
+    expect(latest(t)).toBe(texts.background.deletedWithChildren(shortName(long), 0));
+    expect(latest(t)!.length).toBeLessThan(long.length);
+    // Without a name: the step as before, no empty quotes, no placeholder in quotes.
+    await t.fromView({ type: 'delete', nodeId: 'b' });
+    expect(latest(t)).toBe(texts.background.deleteStep);
+  });
+
+  it('several deleted with their child tabs say so', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w', ['a', 'b']);
+    await t.fromView({
+      type: 'batch',
+      label: texts.tree.undoDeleted(2),
+      step: 'deleted',
+      messages: [
+        { type: 'delete', nodeId: 'a', withChildren: true },
+        { type: 'delete', nodeId: 'b', withChildren: true },
+      ],
+    });
+    expect(latest(t)).toBe(texts.background.deletedWithChildren('a', 1));
+  });
+
   it('deleted entries by their names before they went', async () => {
     const t = await testBackground();
     await savedWindow(t, 'w', ['a', 'b']);
@@ -631,7 +687,7 @@ describe('undo steps name their entries', () => {
         { type: 'delete', nodeId: 'b' },
       ],
     });
-    expect(latest(t)).toBe(texts.background.deletedMany('a', 1));
+    expect(latest(t)).toBe(texts.background.deletedNamed('a', 1));
   });
 
   it('flattened and merged: by the entry the view says the step is about', async () => {

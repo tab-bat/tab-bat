@@ -6,10 +6,9 @@
  *
  * What goes there: only steps that touch no entry of a list kept private (`keptPrivate`:
  * the private windows and every private list), before or after them, and whose label names
- * none (`labelLists`: a copy out of a private window names the entry it copied). A step that
- * does stops
- * the steps older than it, too, so that undo after a restart takes back the same steps in
- * the same order, only fewer. The steps go newest first, up to `MAX_UNDO_SESSION_BYTES`.
+ * none (`labelLists`: a copy out of a private window names the entry it copied). A step
+ * that does stops the steps older than it, too, so that undo after a restart takes back the
+ * same steps in the same order, only fewer. The steps go newest first, up to `MAX_UNDO_SESSION_BYTES`.
  *
  * What comes back is checked (rule 4): a step that does not fit leaves out it and every
  * older one, and so does a step that names a list not usable here now (gone, not loaded, or

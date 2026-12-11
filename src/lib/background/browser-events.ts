@@ -6,6 +6,7 @@
  */
 import { browser, type Browser } from 'wxt/browser';
 import { t } from '../i18n';
+import { namedLabel } from '../undo-label';
 import { ROOT_ID, type WindowNode } from '../tree/types';
 import { toBrowserTab } from './browser-read';
 import type { createBrowserActions } from './browser-actions';
@@ -161,7 +162,10 @@ export function createBrowserEvents(
       }
       sync.tabRemoved(tabId, { isWindowClosing });
       if (node && !isWindowClosing) {
-        return { label: t.background.tabClosed(node.title), reopen: [node.id] };
+        return {
+          label: namedLabel(t.background.tabClosed, t.background.tabClosedPlain, [node.title]),
+          reopen: [node.id],
+        };
       }
     });
   }

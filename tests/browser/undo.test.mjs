@@ -318,71 +318,94 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
     assert.deepEqual(await w.treeNow(), ['a', '  b', '[Group/green]', '  g1', '  g2', 'd']);
   });
 
-  await t.test('the history names the entries; a long name is cut at 320 px', async () => {
-    const url = `${s.base}/tree.html`;
-    await s.run((u) => chrome.windows.create({ url: u, focused: false }), url);
-    const target = await s.browser.waitForTarget(
-      (x) => x.url().startsWith(url) && !x.url().includes('#'),
-    );
-    const tree = await target.page();
-    tree.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
-    await tree.setViewport({ width: 320, height: 600 });
-    await tree.waitForSelector('.tree .row');
-    const w = await makeWindow('names');
-    // A copy of a tab (a move within an open window is the browser's, no step), and a window
-    // renamed to a name far wider than the view.
-    await s.send({
-      type: 'copy',
-      nodeId: w.tab('c').id,
-      targetId: w.tab('d').id,
-      position: 'after',
-    });
-    await waitFor(async () => (await w.treeNow()).at(-1) === 'c');
-    const long = `Holidays ${'and more plans '.repeat(20)}`.trim();
-    await s.send({ type: 'rename', nodeId: w.id, name: long });
-    await waitFor(async () => (await s.nodes()).some((n) => n.name === long));
-    await tree.waitForSelector('.history-button:not([disabled])');
-    await tree.click('.history-button');
-    await tree.waitForSelector('[role="menu"] [role="menuitem"]');
-    const rows = await tree.$$eval('[role="menuitem"]:not(.redo)', (items) =>
-      items.map((item) => {
-        const label = item.querySelector('.label');
-        const box = item.getBoundingClientRect();
-        return {
-          text: label.textContent,
-          cut: label.scrollWidth > label.clientWidth,
-          oneLine:
-            label.getBoundingClientRect().height <
-            2 * parseFloat(getComputedStyle(label).lineHeight || '20'),
-          left: box.left,
-          right: box.right,
-          tooltip: item.title,
-        };
-      }),
-    );
-    // In the language the test browser has (English or German): the names in their quotes.
-    const texts = rows.map((row) => row.text);
-    const named = (name) =>
-      texts.filter((text) => text.includes(`“${name}”`) || text.includes(`„${name}“`));
-    assert.equal(named('names-c').length, 1, `the copy named: ${texts.join(' | ')}`);
-    assert.equal(named('names').length, 1, `the first rename named: ${texts.join(' | ')}`);
-    const renamed = rows.find((row) => /[“„]Holidays/.test(row.text));
-    assert.ok(renamed, `the long rename: ${texts.join(' | ')}`);
-    assert.ok(renamed.text.includes('…'), 'the name in the label is cut');
-    assert.ok(renamed.cut, 'the history cuts the label further, with an ellipsis');
-    assert.ok(renamed.tooltip.includes(renamed.text), 'the tooltip has the whole label');
-    const width = await tree.evaluate(() => window.innerWidth);
-    for (const row of rows) {
-      assert.ok(row.oneLine, `one line: ${row.text}`);
-      assert.ok(row.left >= 0 && row.right <= width, `in the view at 320 px: ${row.text}`);
-    }
-    const sideways = await tree.evaluate(
-      () => document.documentElement.scrollWidth - window.innerWidth,
-    );
-    assert.ok(sideways <= 0, `the view scrolls ${sideways} px sideways`);
-    await tree.keyboard.press('Escape');
-    await tree.close();
-  });
+  await t.test(
+    'the history names the entries; at 320 px a long name is cut, what the step did stays',
+    async () => {
+      const url = `${s.base}/tree.html`;
+      for (const language of ['en', 'de']) {
+        // The background writes a step's label in the language of the moment.
+        await s.setStorage({ language });
+        await s.run((u) => chrome.windows.create({ url: u, focused: false }), url);
+        const target = await s.browser.waitForTarget(
+          (x) => x.url().startsWith(url) && !x.url().includes('#'),
+        );
+        const tree = await target.page();
+        tree.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
+        await tree.setViewport({ width: 320, height: 600 });
+        await tree.waitForSelector('.tree .row');
+        const prefix = `names-${language}`;
+        const w = await makeWindow(prefix);
+        // A copy of a tab (a move within an open window is the browser's, no step), and a
+        // window renamed to a name far wider than the view.
+        await s.send({
+          type: 'copy',
+          nodeId: w.tab('c').id,
+          targetId: w.tab('d').id,
+          position: 'after',
+        });
+        await waitFor(async () => (await w.treeNow()).at(-1) === 'c');
+        const long = `Holidays ${language} ${'and more plans '.repeat(20)}`.trim();
+        await s.send({ type: 'rename', nodeId: w.id, name: long });
+        await waitFor(async () => (await s.nodes()).some((n) => n.name === long));
+        await tree.waitForSelector('.history-button:not([disabled])');
+        await tree.click('.history-button');
+        await tree.waitForSelector('[role="menu"] [role="menuitem"]');
+        const rows = await tree.$$eval('[role="menuitem"]:not(.redo)', (items) =>
+          items.map((item) => {
+            const label = item.querySelector('.label');
+            const box = item.getBoundingClientRect();
+            const shown = label.getBoundingClientRect();
+            // What the step did: the text before the first name's quote.
+            const text = label.firstChild;
+            const quote = label.textContent.search(/[“„]/);
+            let verbRight = 0;
+            if (text && quote > 0) {
+              const range = document.createRange();
+              range.setStart(text, 0);
+              range.setEnd(text, quote);
+              verbRight = range.getBoundingClientRect().right;
+            }
+            return {
+              text: label.textContent,
+              cut: label.scrollWidth > label.clientWidth,
+              oneLine: shown.height < 2 * parseFloat(getComputedStyle(label).lineHeight || '20'),
+              verbShown: verbRight <= shown.right + 0.5,
+              left: box.left,
+              right: box.right,
+              tooltip: item.title,
+            };
+          }),
+        );
+        const texts = rows.map((row) => row.text);
+        const [open, close] = language === 'en' ? ['“', '”'] : ['„', '“'];
+        const named = (name) => rows.filter((row) => row.text.includes(`${open}${name}${close}`));
+        // Action, colon, name.
+        const copied = named(`${prefix}-c`);
+        assert.equal(copied.length, 1, `the copy named (${language}): ${texts.join(' | ')}`);
+        assert.match(copied[0].text, language === 'en' ? /^Copied: “/ : /^Kopiert: „/);
+        const renamed = rows.find((row) => row.text.includes(`${open}Holidays ${language}`));
+        assert.ok(renamed, `the long rename (${language}): ${texts.join(' | ')}`);
+        assert.match(renamed.text, language === 'en' ? /^Renamed: “/ : /^Umbenannt: „/);
+        assert.ok(renamed.text.includes('…'), 'the name in the label is cut');
+        assert.ok(renamed.cut, 'the history cuts the label further, with an ellipsis');
+        assert.ok(renamed.tooltip.includes(renamed.text), 'the tooltip has the whole label');
+        assert.ok(!/: [^\n]*: [“„]/.test(renamed.tooltip.split('\n')[0]), 'no double colon');
+        const width = await tree.evaluate(() => window.innerWidth);
+        for (const row of rows) {
+          assert.ok(row.oneLine, `one line: ${row.text}`);
+          assert.ok(row.verbShown, `what the step did stays in view (${language}): ${row.text}`);
+          assert.ok(row.left >= 0 && row.right <= width, `in the view at 320 px: ${row.text}`);
+        }
+        const sideways = await tree.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth,
+        );
+        assert.ok(sideways <= 0, `the view scrolls ${sideways} px sideways`);
+        await tree.keyboard.press('Escape');
+        await tree.close();
+      }
+      await s.setStorage({ language: 'en' });
+    },
+  );
 
   assert.deepEqual(s.errors, []);
 });

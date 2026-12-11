@@ -48,18 +48,46 @@ export function createTabActions(bg: Background) {
   }
 
   /**
-   * A step's label naming entries as they are now (`namedLabel`: `plain` without any), with
-   * the lists of those entries, which keep the step out of the session's memory when one is
-   * kept private (`labelLists`). Entries no longer in the tree are left out.
+   * The name an entry has of its own, for a step's label: none for an entry without one
+   * (an unnamed window, an empty note), whose placeholder would read like a name.
+   */
+  function ownName(nodeId: NodeId): string {
+    const node = state.sync.tree.get(nodeId);
+    if (node?.type === 'tab') return node.title;
+    if (node?.type === 'window') return node.name ?? '';
+    if (node?.type === 'note') return node.text.split('\n')[0] ?? '';
+    if (node?.type === 'separator' || node?.type === 'group') {
+      return (node.type === 'group' ? node.title : node.text) ?? '';
+    }
+    return '';
+  }
+
+  /** Entries in the order of the tree, top to bottom. */
+  function inTreeOrder(ids: readonly NodeId[]): NodeId[] {
+    if (ids.length < 2) return [...ids];
+    const position = new Map<NodeId, number>();
+    const walk = (id: NodeId) => {
+      position.set(id, position.size);
+      for (const child of state.sync.tree.get(id)?.children ?? []) walk(child);
+    };
+    walk(ROOT_ID);
+    return [...ids].sort((a, b) => (position.get(a) ?? 0) - (position.get(b) ?? 0));
+  }
+
+  /**
+   * A step's label naming entries as they are now (`namedLabel`: `plain` without any), the
+   * first in the tree first, with the lists of those entries, which keep the step out of the
+   * session's memory when one is kept private (`labelLists`). Entries no longer in the tree
+   * are left out.
    */
   function naming(
     ids: readonly NodeId[],
     text: NamedText,
     plain: string,
   ): Pick<Undoable, 'label' | 'labelLists'> {
-    const present = [...new Set(ids)].filter((id) => state.sync.tree.get(id));
+    const present = inTreeOrder([...new Set(ids)].filter((id) => state.sync.tree.get(id)));
     return {
-      label: namedLabel(text, plain, present.map(titleOf)),
+      label: namedLabel(text, plain, present.map(ownName)),
       ...labelListsOf(present.map((id) => listOf(state.sync.tree.map, id))),
     };
   }

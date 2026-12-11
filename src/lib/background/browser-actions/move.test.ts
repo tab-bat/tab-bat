@@ -179,7 +179,7 @@ describe('moving tabs in the tree moves them in the tab strip', () => {
       labelLists: expect.any(Array) as unknown,
     });
     expect(await t.actions.move('s2', 's', 'inside')).toEqual({
-      label: texts.background.mergedInto(texts.background.window),
+      label: texts.background.mergeWindows,
       labelLists: expect.any(Array) as unknown,
     });
     expect(await t.actions.move('gone', 's', 'inside')).toBeUndefined();
