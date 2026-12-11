@@ -294,7 +294,8 @@ export function scheduleBackups(options: {
       error(`Backup: could not remove ${join(folder, name)}: ${reason}`);
     }
     if (done.notTidied !== undefined) {
-      error(`Backup: written, but older ones not looked at: ${done.notTidied}`);
+      const lead = done.written ? 'Backup: written, but older ones' : 'Backup: older ones';
+      error(`${lead} not looked at: ${done.notTidied}`);
     }
     sayFuture(done.future);
   };
