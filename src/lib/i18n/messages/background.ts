@@ -70,12 +70,6 @@ export default defineMessages({
     mergeWindows: 'Merge windows',
     move: 'Move',
     sortWindows: 'Sort windows',
-    windowsSorted: {
-      name: 'Windows sorted by name.',
-      tabs: 'Windows sorted by tab count.',
-      used: 'Windows sorted by last use.',
-    },
-    windowsAlreadySorted: 'The windows are already in this order.',
     tabsOpened: (count: number) => (count === 1 ? '1 tab opened' : `${count} tabs opened`),
     tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
       [
@@ -91,6 +85,12 @@ export default defineMessages({
     everythingDeleted: 'Everything deleted',
 
     // Notices
+    windowsSorted: {
+      name: 'Windows sorted by name.',
+      tabs: 'Windows sorted by tab count.',
+      used: 'Windows sorted by last use.',
+    },
+    windowsAlreadySorted: 'The windows are already in this order.',
     windowsLinked: (linked: number, unclear: number) => {
       const windows = (count: number) => (count === 1 ? '1 open window' : `${count} open windows`);
       const done =
@@ -326,12 +326,6 @@ export default defineMessages({
     mergeWindows: 'Fenster zusammenführen',
     move: 'Verschieben',
     sortWindows: 'Fenster sortieren',
-    windowsSorted: {
-      name: 'Fenster nach Name sortiert.',
-      tabs: 'Fenster nach Anzahl der Tabs sortiert.',
-      used: 'Fenster nach letzter Nutzung sortiert.',
-    },
-    windowsAlreadySorted: 'Die Fenster sind schon in dieser Reihenfolge.',
     tabsOpened: (count: number) => (count === 1 ? '1 Tab geöffnet' : `${count} Tabs geöffnet`),
     tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
       [
@@ -346,6 +340,12 @@ export default defineMessages({
     windowsRecognized: (names: string) => `Fenster ${names} erkannt`,
     everythingDeleted: 'Alles gelöscht',
 
+    windowsSorted: {
+      name: 'Fenster nach Name sortiert.',
+      tabs: 'Fenster nach Anzahl der Tabs sortiert.',
+      used: 'Fenster nach letzter Nutzung sortiert.',
+    },
+    windowsAlreadySorted: 'Die Fenster sind schon in dieser Reihenfolge.',
     windowsLinked: (linked: number, unclear: number) => {
       const windows = (count: number) =>
         count === 1 ? '1 offenes Fenster' : `${count} offene Fenster`;

@@ -734,6 +734,8 @@ export class TreeClient {
 
   /** The view closed (`stop`): it connects no more and starts no timer. */
   private stopped = false;
+  /** The wait before connecting again after the background dropped the connection. */
+  private reconnecting: ReturnType<typeof setTimeout> | undefined;
 
   connect(): void {
     if (this.stopped) return;
@@ -754,7 +756,8 @@ export class TreeClient {
       this.followHeld = false;
       clearTimeout(this.followRelease);
       this.followRelease = undefined;
-      if (!this.stopped) setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
+      clearTimeout(this.reconnecting);
+      if (!this.stopped) this.reconnecting = setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
     });
   }
 
@@ -769,6 +772,8 @@ export class TreeClient {
     this.port = undefined;
     port?.disconnect();
     this.search.stop();
+    clearTimeout(this.reconnecting);
+    this.reconnecting = undefined;
     clearInterval(this.heartbeat);
     this.heartbeat = undefined;
     clearTimeout(this.noticeTimer);

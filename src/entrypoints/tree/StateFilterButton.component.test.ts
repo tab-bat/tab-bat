@@ -16,6 +16,7 @@ import type { NodeId } from '@/lib/tree/types';
 import { connectedView } from '@/test/view';
 import App from './App.svelte';
 import StateFilterButton from './StateFilterButton.svelte';
+import { TreeClient } from './tree-client.svelte';
 
 /** An open window with an open and a saved tab; a saved favorite window; a saved window. */
 function sample() {
@@ -141,6 +142,34 @@ describe('the state filter button', () => {
       client.showNotice('Late', { transient: true });
       client.connect();
       expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stopped just after the connection dropped, it does not wait to connect again', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      const disconnected: (() => void)[] = [];
+      const port = {
+        name: 'tree-view',
+        postMessage: vi.fn(),
+        onMessage: { addListener: () => undefined },
+        onDisconnect: { addListener: (l: () => void) => disconnected.push(l) },
+        disconnect: vi.fn(),
+      };
+      const connect = vi
+        .spyOn(browser.runtime, 'connect')
+        .mockReturnValue(port as unknown as Browser.runtime.Port);
+      const client = new TreeClient();
+      client.connect();
+      // The background drops the connection: the client waits to connect again.
+      for (const listener of disconnected) listener();
+      expect(vi.getTimerCount()).toBe(1);
+      client.stop();
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(60_000);
+      expect(connect).toHaveBeenCalledTimes(1);
     } finally {
       vi.useRealTimers();
     }

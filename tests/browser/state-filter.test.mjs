@@ -7,8 +7,8 @@
 // front. At 320 px, in English and German, the search bar keeps its buttons inside the
 // page; at 320 and 250 px the menu is inside on both sides. Opened again, the menu focuses
 // the entry that is on; Enter in the empty search goes through what the filter leaves. In
-// forced colours a filter that is on, and following, take the colours of a selection. Screenshots of each language at 320 px go to the folder named by SHOTS_DIR, when it
-// is set.
+// forced colours a filter that is on, and following, take the colours of a selection.
+// Screenshots of each language at 320 px go to the folder named by SHOTS_DIR, when it is set.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
