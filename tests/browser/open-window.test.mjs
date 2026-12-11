@@ -1,6 +1,7 @@
 /* global chrome -- code run in the extension pages */
-// Opening a saved window in Chrome: the window is created with its first tab (pinned right
-// after), the others open after it, and no tab is created and closed again; each entry has
+// Opening a saved window in Chrome: the window is created with the tab that comes to the
+// front, the tabs before it open to its left (pinned ones pinned), the others after it, and
+// no tab is created and closed again; each entry has
 // its own tab, nothing twice. When Chrome refuses the first tab's address, the window opens
 // as before: empty, the tabs, the empty tab closed (Firefox: `firefox.test.mjs`, with the
 // placeholder page).
@@ -69,7 +70,7 @@ async function open(w, count) {
 }
 
 test('opening a saved window in Chrome', { timeout: 120000 }, async (t) => {
-  await t.test('created with its first tab: no tab created and closed again', async () => {
+  await t.test('created with the tab in front: no tab created and closed again', async () => {
     const w = await savedWindow('First tab', [
       { id: 'fp', url: pages.url('first-p'), title: 'p', pinned: true },
       { id: 'fa', url: pages.url('first-a'), title: 'a', active: true },
@@ -88,7 +89,9 @@ test('opening a saved window in Chrome', { timeout: 120000 }, async (t) => {
         ['first-b', false],
       ],
     );
-    assert.equal(tabs.find((tab) => tab.active)?.url, pages.url('first-a'), 'a in front');
+    const front = tabs.find((tab) => tab.active);
+    assert.equal(front?.url, pages.url('first-a'), 'a in front');
+    assert.equal(seen.created[0], front.id, 'the window came with a');
     // Each entry has its own tab, and there is no other entry.
     const entries = descendants(await s.viewNodes(), w.id).filter((n) => n.type === 'tab');
     assert.deepEqual(

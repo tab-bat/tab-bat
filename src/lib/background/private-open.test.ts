@@ -488,7 +488,8 @@ describe('what the browser refuses while opening', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     t.commit.enqueue(() => t.actions.restore('w'));
     await t.settle();
-    expect(create).toHaveBeenCalledTimes(2);
+    // With its tab at the place, then empty at the place, then empty where the browser likes.
+    expect(create).toHaveBeenCalledTimes(3);
     expect(tabNode(t, 'a').chromeTabId).not.toBeNull();
   });
 

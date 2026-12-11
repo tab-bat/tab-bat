@@ -4,8 +4,8 @@
 // there when closed, the window shows in "Add link to" on links, the tree
 // (a virtual list) draws its rows, a section is sorted once from its heading's menu and
 // undone, the state filter shows only the open window, ← and → fold and unfold it, and Esc
-// clears it, following the active tab leaves the filter on, a saved window opens with its
-// first tab (no tab created and closed; a refused one the old way), a tab closed beside a pinned tab
+// clears it, following the active tab leaves the filter on, a saved window opens with the tab
+// in front (no tab created and closed; a refused one the old way), a tab closed beside a pinned tab
 // of a one-by-one window does not come back when the next opens, a tab opened by hand in a
 // window reopened with the tabs open at close takes no saved entry, a private window leaves no
 // trace, and after a restart the tree is still
@@ -259,7 +259,7 @@ test(
     );
 
     await t.test(
-      'a saved window opens with its first tab, none created and closed; a refused one as before',
+      'a saved window opens with the tab in front, none created and closed; a refused one as before',
       async () => {
         // From now on, the tabs Firefox creates and the ones it closes (listened to once).
         const watch = () =>
@@ -303,6 +303,10 @@ test(
         ]);
         assert.deepEqual(first.seen.removed, [], 'no tab closed');
         assert.equal(first.seen.created.length, 2);
+        // The window came with a, which is in front; p opened to its left.
+        const front = first.browserTabs.find((tab) => tab.active);
+        assert.equal(front?.id, first.seen.created[0]);
+        assert.equal(front.url, pages.url(`firsta${plain}`));
         assert.deepEqual(
           first.browserTabs.map((tab) => [tab.id, tab.pinned]),
           first.entries.map((n) => [n.chromeTabId, n.url === pages.url(`firstp${plain}`)]),

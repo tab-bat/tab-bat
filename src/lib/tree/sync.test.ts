@@ -1650,6 +1650,31 @@ describe('TreeSync', () => {
       expect(shape(sync)).toEqual([[9, [90, 91, null]]]);
     });
 
+    it('created with a saved tab that still showed about:blank (Firefox): it goes, nothing twice', () => {
+      const { sync, savedId } = savedWindow();
+      // Woken: the window's own tab (90) without its address yet, and one more tab opened.
+      sync.reconcile(
+        [
+          {
+            id: 9,
+            tabs: [tab(90, 9, { url: 'about:blank', title: '' }), at(91, 9, 11)],
+          },
+        ],
+        { waking: true },
+      );
+      expect(
+        sync.resumeOpening(savedId, {
+          windowId: 9,
+          emptyTabId: null,
+          firstTabId: 90,
+          newWindowIds: [9],
+        }),
+      ).toEqual({ windowId: 9, emptyTabId: 90 });
+      // Its entry stays saved, to open again; no entry for the blank tab.
+      expect(shape(sync)).toEqual([[9, [null, 91, null, null]]]);
+      expect(sync.nodeOfTab(90)).toBeUndefined();
+    });
+
     it('takes a window with only its empty tab', () => {
       const { sync, savedId } = savedWindow();
       sync.reconcile([{ id: 9, tabs: [blank(90, 9)] }], { waking: true });

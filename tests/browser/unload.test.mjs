@@ -1,8 +1,7 @@
 /* global chrome -- code run in the extension pages */
 // Unloaded tabs in Chrome: the tree marks a tab the browser unloaded and forgets the mark when
 // it loads again; "Unload tabs" unloads a window's tabs but its active one; a saved window
-// opened without loading (asked, or by the setting) has only its active tab and its first tab
-// (the window is created with it) loaded, and the
+// opened without loading (asked, or by the setting) has only its active tab loaded, and the
 // unloaded ones keep the titles of their entries in the tree, also in Chrome when a tab is
 // unloaded before its page brought its title. The tabs of a larger window wait together for
 // their addresses: their pages are asked for at the same time, not one after the other.
@@ -172,56 +171,52 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
     },
   );
 
-  await t.test(
-    'a saved window opened without loading: only its active and first tabs load',
-    async () => {
-      // Saved, with titles of their own (not those of the pages), b in front.
-      await s.send({
-        type: 'import',
-        data: backupOf([
-          {
-            id: 'asleep',
-            name: 'Asleep',
-            tabs: ['a', 'b', 'c'].map((n) => ({
-              id: `asleep-${n}`,
-              url: pages.url(`asleep-${n}`),
-              title: `Saved ${n}`,
-              active: n === 'b',
-            })),
-          },
-        ]),
-      });
-      const w = await waitFor(async () =>
-        (await s.viewNodes()).find((n) => n.type === 'window' && n.name === 'Asleep'),
-      );
-      await s.send({ type: 'restore', nodeId: w.id, unloaded: true });
-      const windowId = await opened(w, 3);
-      // a, the first, loads: the window is created with it.
-      assert.ok(
-        await waitFor(async () => (await strip(windowId)).join() === ',*,~', { soft: true }),
-        `c unloaded: ${(await strip(windowId)).join()}`,
-      );
-      assert.ok(
-        await waitFor(
-          async () =>
-            (await tree(w.id)).map((tab) => tab.name).join() === 'asleep-a,asleep-b,asleep-c~',
-        ),
-        `marked: ${JSON.stringify(await tree(w.id))} ${JSON.stringify((await s.viewNodes()).filter((n) => n.type === 'tab'))}`,
-      );
-      // Chrome opens each tab and unloads it once it knows its address; these pages answer at
-      // once, so they bring their titles first, which the entries then take (FEATURES.md: "unless
-      // in Chrome a page brought its own before it was unloaded"). A title of neither kind would
-      // be a mix-up of entries. A tab unloaded before its page brought a title keeps the entry's
-      // own: the next step. Firefox, which opens them unloaded at once, keeps the entries' own
-      // titles (`firefox-unload.test.mjs`).
-      const entries = await tree(w.id);
-      assert.equal(entries.length, 3, 'the three entries are there to look at');
-      entries.forEach((tab, i) => {
-        const name = ['a', 'b', 'c'][i];
-        assert.ok([`Saved ${name}`, `asleep-${name}`].includes(tab.title), `title: ${tab.title}`);
-      });
-    },
-  );
+  await t.test('a saved window opened without loading: only its active tab loads', async () => {
+    // Saved, with titles of their own (not those of the pages), b in front.
+    await s.send({
+      type: 'import',
+      data: backupOf([
+        {
+          id: 'asleep',
+          name: 'Asleep',
+          tabs: ['a', 'b', 'c'].map((n) => ({
+            id: `asleep-${n}`,
+            url: pages.url(`asleep-${n}`),
+            title: `Saved ${n}`,
+            active: n === 'b',
+          })),
+        },
+      ]),
+    });
+    const w = await waitFor(async () =>
+      (await s.viewNodes()).find((n) => n.type === 'window' && n.name === 'Asleep'),
+    );
+    await s.send({ type: 'restore', nodeId: w.id, unloaded: true });
+    const windowId = await opened(w, 3);
+    assert.ok(
+      await waitFor(async () => (await strip(windowId)).join() === '~,*,~', { soft: true }),
+      `a and c unloaded: ${(await strip(windowId)).join()}`,
+    );
+    assert.ok(
+      await waitFor(
+        async () =>
+          (await tree(w.id)).map((tab) => tab.name).join() === 'asleep-a~,asleep-b,asleep-c~',
+      ),
+      `marked: ${JSON.stringify(await tree(w.id))} ${JSON.stringify((await s.viewNodes()).filter((n) => n.type === 'tab'))}`,
+    );
+    // Chrome opens each tab and unloads it once it knows its address; these pages answer at
+    // once, so they bring their titles first, which the entries then take (FEATURES.md: "unless
+    // in Chrome a page brought its own before it was unloaded"). A title of neither kind would
+    // be a mix-up of entries. A tab unloaded before its page brought a title keeps the entry's
+    // own: the next step. Firefox, which opens them unloaded at once, keeps the entries' own
+    // titles (`firefox-unload.test.mjs`).
+    const entries = await tree(w.id);
+    assert.equal(entries.length, 3, 'the three entries are there to look at');
+    entries.forEach((tab, i) => {
+      const name = ['a', 'b', 'c'][i];
+      assert.ok([`Saved ${name}`, `asleep-${name}`].includes(tab.title), `title: ${tab.title}`);
+    });
+  });
 
   await t.test(
     'unloaded before its page brought a title: the entry keeps its own (Chrome)',
@@ -251,37 +246,29 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
       const windowId = await waitFor(
         async () => (await s.viewNodes()).find((n) => n.id === w.id)?.chromeWindowId ?? undefined,
       );
-      // a, the first, loads: the window is created with it.
       const unloadedNow = await waitFor(async () => {
         const now = await strip(windowId);
-        return now.join() === ',*,~' ? now : undefined;
+        return now.join() === '~,*,~' ? now : undefined;
       });
-      assert.ok(unloadedNow, 'c unloaded');
+      assert.ok(unloadedNow, 'a and c unloaded');
       const entries = async () =>
         descendants(await s.viewNodes(), w.id).filter((n) => n.type === 'tab');
       // Unloaded in the tree too, with the addresses as the browser has them.
       assert.ok(
         await waitFor(async () => {
           const now = await entries();
-          return now.length === 3 && !now[0].discarded && now[2].discarded;
+          return now.length === 3 && now[0].discarded && now[2].discarded;
         }),
         `marked: ${JSON.stringify(await entries())}`,
       );
       const titles = async () => (await entries()).map((n) => n.title);
       assert.deepEqual(await titles(), ['Kept a', 'Kept b', 'Kept c'], 'their own titles');
-      // The pages of the loaded tabs bring their titles in the end, and only those entries
-      // take them.
+      // The page of the tab in front brings its title in the end, and only that entry takes it.
       assert.ok(
-        await waitFor(async () => (await titles()).slice(0, 2).join() === 'late-a,late-b', {
-          timeout: LATE_MS + 10000,
-        }),
-        `the loaded tabs take their pages' titles: ${JSON.stringify(await titles())}`,
+        await waitFor(async () => (await titles())[1] === 'late-b', { timeout: LATE_MS + 10000 }),
+        `the loaded tab takes its page's title: ${JSON.stringify(await titles())}`,
       );
-      assert.deepEqual(
-        await titles(),
-        ['late-a', 'late-b', 'Kept c'],
-        'the unloaded keeps its own',
-      );
+      assert.deepEqual(await titles(), ['Kept a', 'late-b', 'Kept c'], 'the unloaded keep theirs');
       assert.deepEqual(await settled(s), []);
     },
   );
@@ -293,9 +280,9 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
       await closeKept(w);
       await s.send({ type: 'restore', nodeId: w.id, unloaded: true });
       const windowId = await opened(w, 3);
-      await waitFor(async () => (await strip(windowId)).join() === ',*,~');
+      await waitFor(async () => (await strip(windowId)).join() === '~,*,~');
       await waitFor(
-        async () => (await tree(w.id)).map((tab) => tab.name).join() === 'undo-a,undo-b,undo-c~',
+        async () => (await tree(w.id)).map((tab) => tab.name).join() === 'undo-a~,undo-b,undo-c~',
       );
       // Undo of a rename reconciles the tree with the browser: the unloaded tabs, which Chrome
       // may report without an address, stay the entries they were.
@@ -313,17 +300,17 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
       );
       assert.deepEqual(
         (await tree(w.id)).map((tab) => tab.name),
-        ['undo-a', 'undo-b', 'undo-c~'],
+        ['undo-a~', 'undo-b', 'undo-c~'],
       );
 
       // A tab never loaded comes to the front: its page loads, and its entry keeps the address.
-      const a = (await s.viewNodes()).find((n) => n.url === pages.url('undo-c'));
+      const a = (await s.viewNodes()).find((n) => n.url === pages.url('undo-a'));
       await s.send({ type: 'activate', nodeId: a.id });
       assert.ok(
         await waitFor(
           async () => {
             const tab = await s.run((id) => chrome.tabs.get(id), a.chromeTabId);
-            return tab.status === 'complete' && tab.url === pages.url('undo-c') && !tab.discarded;
+            return tab.status === 'complete' && tab.url === pages.url('undo-a') && !tab.discarded;
           },
           { soft: true },
         ),
@@ -333,7 +320,7 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
         await waitFor(
           async () => {
             const node = (await s.viewNodes()).find((n) => n.id === a.id);
-            return !node.discarded && node.url === pages.url('undo-c') && node.title === 'undo-c';
+            return !node.discarded && node.url === pages.url('undo-a') && node.title === 'undo-a';
           },
           { soft: true },
         ),
@@ -466,10 +453,9 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
     await s.setStorage({ openLoad: 'unloaded' });
     await s.send({ type: 'restore', nodeId: w.id });
     let windowId = await opened(w, 3);
-    // a, the first, loads: the window is created with it.
     assert.ok(
-      await waitFor(async () => (await strip(windowId)).join() === ',*,~'),
-      `c unloaded: ${(await strip(windowId)).join()}`,
+      await waitFor(async () => (await strip(windowId)).join() === '~,*,~'),
+      `a and c unloaded: ${(await strip(windowId)).join()}`,
     );
 
     await closeKept(w);

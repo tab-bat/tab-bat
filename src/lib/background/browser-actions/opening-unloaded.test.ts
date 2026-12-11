@@ -38,9 +38,8 @@ beforeEach(() => {
 });
 
 /**
- * Saved window s: f, a, b (active when it closed), p (pinned), n (a new tab page); open
- * window w (1) with its tab o and the saved tab x. Each saved tab has its own title and icon.
- * The window is created with f, its first tab, which loads (see `createWithFirstTab`).
+ * Saved window s: a, b (active when it closed), p (pinned), n (a new tab page); open window
+ * w (1) with its tab o and the saved tab x. Each saved tab has its own title and icon.
  */
 async function background() {
   const t = await testBackground();
@@ -51,7 +50,6 @@ async function background() {
     favIconUrl: `https://example.com/${id}.png`,
   });
   tree.window('s');
-  tree.tab('f', 's', look('f'));
   tree.tab('a', 's', look('a'));
   tree.tab('b', 's', { ...look('b'), active: true });
   tree.tab('p', 's', { ...look('p'), pinned: true });
@@ -64,19 +62,22 @@ async function background() {
 }
 
 /**
- * The browser: windows open as window 9 with the tab 99 they are created with (loaded, as
- * `windows.create` opens it); tabs open into the strips and
+ * The browser: windows open as window 9 with the tab 99 they are created with (the one that
+ * comes to the front, loaded); tabs open into the strips and
  * unload as Chrome does it (no title, the address only pending, no icon). Firefox refuses
  * what it refuses for unloaded tabs.
  */
 function browserOpens(strip: FakeStrip) {
-  const createWindow = vi.spyOn(browser.windows, 'create').mockImplementation((data) =>
-    Promise.resolve({
+  const createWindow = vi.spyOn(browser.windows, 'create').mockImplementation((data) => {
+    const url = typeof data?.url === 'string' ? data.url : undefined;
+    strip.strips.set(9, [99]);
+    strip.details(99, { url, title: `Loading ${String(url)}` });
+    return Promise.resolve({
       id: 9,
       incognito: false,
-      tabs: [{ id: 99, windowId: 9, url: data?.url, title: `Loading ${String(data?.url)}` }],
-    } as never),
-  );
+      tabs: [{ id: 99, windowId: 9, url, title: `Loading ${String(url)}` }],
+    } as never);
+  });
   const update = vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
   vi.spyOn(browser.tabs, 'remove').mockResolvedValue(undefined);
   let next = 100;
@@ -117,17 +118,12 @@ describe('a saved window opened without loading', () => {
     const strip = fakeStrip({ 9: [99] });
     const { create, createWindow, discard } = browserOpens(strip);
     await t.actions.restore('s', { unloaded: true });
-    // The first tab: the window is created with it, and it loads.
-    expect(createWindow.mock.calls.map(([data]) => data?.url)).toEqual(['https://example.com/f']);
-    expect(t.state.sync.tree.require('f')).toMatchObject({ chromeTabId: 99 });
-    expect((t.state.sync.tree.require('f') as TabNode).discarded).toBeUndefined();
-    expect(created(create)).toEqual([
-      'https://example.com/a',
-      'https://example.com/b',
-      'https://example.com/p',
-      'new tab',
-    ]);
-    // Tab 100 is a; b (101) comes to the front, p (102) is pinned, n (103) a new tab page.
+    // The window is created with b, which comes to the front; a opens to its left.
+    expect(createWindow.mock.calls.map(([data]) => data?.url)).toEqual(['https://example.com/b']);
+    expect(created(create)).toEqual(['https://example.com/a', 'https://example.com/p', 'new tab']);
+    expect(create.mock.calls[0]![0].index).toBe(0);
+    expect(strip.strips.get(9)).toEqual([100, 99, 101, 102]);
+    // Tab 100 is a; b (99) is in front, p (101) is pinned, n (102) a new tab page.
     expect(discard.mock.calls).toEqual([[100]]);
     const a = t.state.sync.tree.require('a') as TabNode;
     expect(a).toMatchObject({
@@ -136,7 +132,7 @@ describe('a saved window opened without loading', () => {
       title: 'Title a',
       favIconUrl: 'https://example.com/a.png',
     });
-    expect(t.state.sync.tree.require('b')).toMatchObject({ chromeTabId: 101 });
+    expect(t.state.sync.tree.require('b')).toMatchObject({ chromeTabId: 99 });
     expect((t.state.sync.tree.require('b') as TabNode).discarded).toBeUndefined();
   });
 
@@ -148,10 +144,10 @@ describe('a saved window opened without loading', () => {
     expect(discard).not.toHaveBeenCalled();
     const asked = create.mock.calls.map(([p]) => p as { discarded?: boolean; title?: string });
     expect(asked[0]).toMatchObject({ discarded: true, title: 'Title a', active: false });
-    // The active tab loads; so does the pinned one, which Firefox refuses unloaded.
+    // The active tab is the one the window is created with; the pinned one loads too, which
+    // Firefox refuses unloaded.
+    expect(asked[1]).toMatchObject({ pinned: true });
     expect(asked[1]).not.toHaveProperty('discarded');
-    expect(asked[2]).toMatchObject({ pinned: true });
-    expect(asked[2]).not.toHaveProperty('discarded');
     expect(t.state.sync.tree.require('a')).toMatchObject({
       discarded: true,
       title: 'Title a',
@@ -319,17 +315,17 @@ describe('saved tabs opened without loading', () => {
     discard.mockClear();
     const late = addressesLate(strip, create, 3);
     await t.actions.restore('s', { unloaded: true });
-    // a, b (in front), p (pinned), n (new tab page), c, d: a, c and d unload, after all opened.
+    // a, b (in front, the window's own tab), p (pinned), n (new tab page), c, d: a, c and d
+    // unload, after all opened.
     expect(late.events).toEqual([
       'create 100',
       'create 101',
       'create 102',
       'create 103',
       'create 104',
-      'create 105',
       'discard 100',
+      'discard 103',
       'discard 104',
-      'discard 105',
     ]);
     // One wait for all of them: three looks, not three for each tab.
     expect(late.looks()).toBe(3);
@@ -393,7 +389,7 @@ describe('saved tabs opened without loading', () => {
     const tabs = t.state.sync.tree
       .descendantsOf(t.state.sync.tree.require('a').parentId!)
       .filter((n): n is TabNode => n.type === 'tab');
-    expect(tabs.map((n) => n.id)).toEqual(['f', 'a', 'b', 'p', 'n']);
+    expect(tabs.map((n) => n.id)).toEqual(['a', 'b', 'p', 'n']);
     expect(t.state.sync.nodeOfTab(1100)?.id).toBe('a');
   });
 });

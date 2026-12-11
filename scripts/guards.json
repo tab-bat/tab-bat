@@ -1770,10 +1770,10 @@
   },
   {
     "id": "first-tab-only-as-address",
-    "what": "a saved window is created with its first tab only when that tab opens with its address: never with one that opens as the placeholder page or stays saved in a private window",
+    "what": "a saved window is created with a tab only when that tab opens with its address: never with one that opens as the placeholder page or stays saved in a private window",
     "file": "src/lib/background/browser-actions/first-tab.ts",
-    "pattern": "  if (tabOpening(node.url, { privateWindow, ownOrigin, firefox }) !== 'address') return undefined;\n",
-    "mutation": "",
+    "pattern": "(candidate): candidate is TabNode => candidate !== undefined && opensAsAddress(candidate),",
+    "mutation": "(candidate): candidate is TabNode => candidate !== undefined,",
     "tests": [
       "src/lib/background/browser-actions/first-tab.test.ts",
       "src/lib/background/browser-actions/opening.test.ts"
@@ -1783,8 +1783,8 @@
     "id": "first-tab-no-container-privately",
     "what": "the first tab of a private window is never created in a container",
     "file": "src/lib/background/browser-actions/first-tab.ts",
-    "pattern": "container !== undefined && !privateWindow ?",
-    "mutation": "container !== undefined ?",
+    "pattern": "containers && node.container && !privateWindow ?",
+    "mutation": "containers && node.container ?",
     "tests": ["src/lib/background/browser-actions/first-tab.test.ts"]
   },
   {
@@ -1793,6 +1793,14 @@
     "file": "src/lib/background/browser-actions/opening.ts",
     "pattern": "      withFirst ? undefined : created.tabs?.[0]?.id,\n",
     "mutation": "      created.tabs?.[0]?.id,\n",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "first-tab-not-handed",
+    "what": "a window the browser made without handing it back (a private one) gets no second window with the saved tabs",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "    if (withFirst === 'not-handed') return notOpened();\n",
+    "mutation": "",
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   }
 ]
