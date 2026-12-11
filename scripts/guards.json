@@ -1490,7 +1490,7 @@
   },
   {
     "id": "menu-private-asks-first",
-    "what": "a link or page from a private window clicked to a normal target in the browser's menu waits for the yes in the small window",
+    "what": "a link or page from a private window clicked to a normal target in the browser's menu waits for the yes (in the small window or an open view)",
     "file": "src/lib/background/link-menu.ts",
     "pattern": "      if (leaves(source, target.id)) return wait({ menu, link, source, targetId: target.id });",
     "mutation": "",
@@ -1804,8 +1804,8 @@
     "id": "menu-gone-target-forgotten",
     "what": "a link whose target went while it waited forgets that target: it is not asked about again",
     "file": "src/lib/background/link-menu.ts",
-    "pattern": "      waiting.set(token, unasked);\n",
-    "mutation": "",
+    "pattern": "        notify(addTexts(entry.menu).targetGone);\n        waiting.set(token, withoutTarget(entry));\n",
+    "mutation": "        notify(addTexts(entry.menu).targetGone);\n",
     "tests": ["src/lib/background/link-menu.test.ts"]
   },
   {
@@ -2002,5 +2002,56 @@
     "pattern": "      if (source && openTabIdsOf(source.id).length === 0) {\n        state.movedAway.set(windowId, source.id);\n      }",
     "mutation": "",
     "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "menu-view-closed-no",
+    "what": "a view that closes while it asks the browser's menu's question counts as no: nothing of it goes over later",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    for (const [token, asking] of inView) if (asking === view) drop(token);",
+    "mutation": "",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "menu-view-only-questions",
+    "what": "only a question goes to an open view; \"Find a target …\" and a target gone pick in the small window",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    if (entry.targetId !== undefined && deps.askInView) {",
+    "mutation": "    if (deps.askInView) {",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "question-view-tab-bat-window-only",
+    "what": "only the Tab-Bat window's page asks the question; a side panel or the tree page in a tab leaves it to the small window",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "views.filter((v) => v.treePage && v.windowId === treeWindowId)",
+    "mutation": "views.filter((v) => v.treePage || v.windowId === treeWindowId)",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "link-ask-no-is-no",
+    "what": "the question about a link or page from a private page sends the add only on the yes; any other way out is a no",
+    "file": "src/entrypoints/tree/link-ask.ts",
+    "pattern": "    if (!agreed) return no();\n",
+    "mutation": "",
+    "tests": [
+      "src/entrypoints/tree/link-question.component.test.ts",
+      "src/entrypoints/quicklist/LinkWindow.component.test.ts"
+    ]
+  },
+  {
+    "id": "link-question-cancel",
+    "what": "a no to the question in the Tab-Bat window tells the background, so that nothing waits",
+    "file": "src/entrypoints/tree/LinkQuestion.svelte",
+    "pattern": "    client.send({ type: 'link-cancel', token });\n",
+    "mutation": "",
+    "tests": ["src/entrypoints/tree/link-question.component.test.ts"]
+  },
+  {
+    "id": "link-question-reconnect-ends",
+    "what": "after a new connection the Tab-Bat window ends the questions the background forgot, so that later ones are asked",
+    "file": "src/entrypoints/tree/LinkQuestion.svelte",
+    "pattern": "    const old = client.linkQuestions.filter((q) => q.connection !== now);",
+    "mutation": "    const old: typeof client.linkQuestions = [];",
+    "tests": ["src/entrypoints/tree/link-question.component.test.ts"]
   }
 ]

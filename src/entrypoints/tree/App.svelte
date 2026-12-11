@@ -15,6 +15,7 @@
   import Cleanup from './Cleanup.svelte';
   import ConfirmOpen from './ConfirmOpen.svelte';
   import ConfirmAcross from './ConfirmAcross.svelte';
+  import LinkQuestion from './LinkQuestion.svelte';
   import Setup from './Setup.svelte';
   import ContextMenu from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
@@ -670,6 +671,7 @@
 <ConfirmOpen {client} />
 <ConfirmAcross {client} />
 <AskDialog />
+<LinkQuestion {client} />
 
 {#if client.movePicking}
   {@const moving = client.movePicking}
