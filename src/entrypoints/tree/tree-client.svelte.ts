@@ -1511,8 +1511,10 @@ export class TreeClient {
       following = false,
     }: { keepFocus?: boolean; remember?: boolean; select?: boolean; following?: boolean } = {},
   ): void {
-    const hidden = this.filter !== undefined && !this.filter.visible.has(id);
-    if (hidden && following) return;
+    // Following: only what the search or filter hides stays unshown; a search in the whole
+    // list draws every row, so its non-matches are followed (without clearing it).
+    if (following && this.searchHides(id)) return;
+    const hidden = !following && this.filter !== undefined && !this.filter.visible.has(id);
     const plan = revealPlan(this.nodes, id, {
       archiveOpen: this.archiveOpen,
       hiddenLists: this.hiddenLists,

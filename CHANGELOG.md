@@ -6,7 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
-- Following the active tab no longer switches off "Filter by state" or the search at the next tab switch. A tab they hide is not shown; "Show active tab" still clears them to show it.
+- Following the active tab no longer switches off "Filter by state" or the search at the next tab switch. A tab they hide is not shown until you clear them (Esc or ✕).
 
 ## 1.4.0 – 2026-12-11
 

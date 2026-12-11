@@ -532,8 +532,8 @@ describe('TreeClient', () => {
     client.setSearch('nothing here', { now: true });
     background.receive({ type: 'active-tab', nodeId: 'b' });
     expect(client.query).toBe('nothing here');
-    // "Show active tab", asked for: the filter and the search make way.
-    background.receive({ type: 'active-tab', nodeId: 'a', reveal: true });
+    // A row picked in the quick list or the popup: the filter and the search make way.
+    background.receive({ type: 'reveal', nodeId: 'a' });
     expect(client.stateFilter).toBe('all');
     expect(client.query).toBe('');
     expect([...client.selection]).toEqual(['a']);
@@ -550,6 +550,28 @@ describe('TreeClient', () => {
     background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
     expect(cleared).not.toHaveBeenCalled();
     expect(client.stateFilter).toBe('favorites');
+  });
+
+  // A search in the whole list draws every row: a tab it does not find is still followed,
+  // and the search stays.
+  it('following, a search in the whole list follows a tab that is no match and stays', () => {
+    const { client, background, tree } = connectedView();
+    tree.tab('b', 'w', { chromeTabId: 11, title: 'Spaceflight news' });
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.setSearchMode('context');
+    client.setSearch('spaceflight', { now: true });
+    expect(client.searchHides('a')).toBe(false);
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect([...client.selection]).toEqual(['a']);
+    expect(client.query).toBe('spaceflight');
+    // The same tab, filtered: not shown, the search stays.
+    client.selection.clear();
+    client.setSearchMode('filter');
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect([...client.selection]).toEqual(['b']);
+    expect(client.query).toBe('spaceflight');
   });
 
   it('following, a tab waited for stays waited for when it is reported again', () => {
