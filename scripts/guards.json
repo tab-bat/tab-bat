@@ -1599,5 +1599,13 @@
     "pattern": "return [...this.parked.values()].filter((list) => list.top.length > 0).map((l) => l.listId);",
     "mutation": "return [...this.parked.values()].map((l) => l.listId);",
     "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "leave-no-empty-copy",
+    "what": "leaving a private list nothing of which is kept here offers no copy, which would hold none of its entries",
+    "file": "src/entrypoints/options/LeaveDialog.svelte",
+    "pattern": "nothingHere = list.nothingHere ?? false;",
+    "mutation": "nothingHere = false;",
+    "tests": ["src/entrypoints/options/LeaveDialog.component.test.ts"]
   }
 ]

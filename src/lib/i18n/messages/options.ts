@@ -685,11 +685,13 @@ export default defineMessages({
     listDeletePrivateConfirm: (name: string) =>
       `Delete the private list “${name}” with all its entries, on all devices? A backup is made first (sealed). Its open windows stay open under “Private windows” and are saved nowhere.`,
     listDeleteNotHereConfirm: (name: string) =>
-      `Delete the list “${name}” with all its entries, on all devices? It has not been active on this device, so the backup made first holds none of its entries.`,
+      `Delete the list “${name}” with all its entries, on all devices? Nothing of it is kept on this device, so the backup made first holds none of its entries.`,
     listDeletePrivateNotHereConfirm: (name: string) =>
-      `Delete the private list “${name}” with all its entries, on all devices? It has not been active on this device, so the backup made first holds none of its entries.`,
-    listNothingHere:
-      'This list has not been active on this device. Its entries are kept in your storage locations, and backups and exports made here hold none of them. To have them in this device’s backups too, set the list to “Active”.',
+      `Delete the private list “${name}” with all its entries, on all devices? Nothing of it is kept on this device, so the backup made first holds none of its entries.`,
+    listNothingHere: (locations: boolean) =>
+      `Nothing of this list is kept on this device, so backups and exports made here hold none of its entries.${locations ? ' Your storage locations hold them.' : ''} To have them in this device’s backups, set the list to “Active”.`,
+    listLeaveNothingHere:
+      'Nothing of this list is kept on this device, so a copy taken along from here would hold none of its entries. To take its entries along, set the list to “Active” first. To keep the list on this device, only out of sight, use “Hide on this device” instead.',
     listDeleteMoveFirst:
       'To keep its windows, move them first: right-click the list’s head in the tree, “Move all windows to ›”.',
     listDeleted: (name: string) => `“${name}” is deleted.`,
@@ -1545,11 +1547,13 @@ export default defineMessages({
     listDeletePrivateConfirm: (name: string) =>
       `Die private Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Vorher wird ein Backup angelegt (versiegelt). Die offenen Fenster der Liste bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
     listDeleteNotHereConfirm: (name: string) =>
-      `Die Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Sie war auf diesem Gerät noch nicht aktiv, deshalb enthält das Backup, das vorher angelegt wird, keinen ihrer Einträge.`,
+      `Die Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Von ihr ist nichts auf diesem Gerät gespeichert, deshalb enthält das Backup, das vorher angelegt wird, keinen ihrer Einträge.`,
     listDeletePrivateNotHereConfirm: (name: string) =>
-      `Die private Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Sie war auf diesem Gerät noch nicht aktiv, deshalb enthält das Backup, das vorher angelegt wird, keinen ihrer Einträge.`,
-    listNothingHere:
-      'Diese Liste war auf diesem Gerät noch nicht aktiv. Die Einträge der Liste liegen in deinen Speicherorten, und Backups und Exporte von hier enthalten keinen davon. Damit sie auch in die Backups dieses Geräts kommen, stell die Liste auf „Aktiv“.',
+      `Die private Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Von ihr ist nichts auf diesem Gerät gespeichert, deshalb enthält das Backup, das vorher angelegt wird, keinen ihrer Einträge.`,
+    listNothingHere: (locations: boolean) =>
+      `Von dieser Liste ist nichts auf diesem Gerät gespeichert, deshalb enthalten Backups und Exporte von hier keinen ihrer Einträge.${locations ? ' Deine Speicherorte enthalten sie.' : ''} Damit sie in die Backups dieses Geräts kommen, stell die Liste auf „Aktiv“.`,
+    listLeaveNothingHere:
+      'Von dieser Liste ist nichts auf diesem Gerät gespeichert, deshalb enthielte eine Kopie von hier keinen ihrer Einträge. Um ihre Einträge mitzunehmen, stell die Liste zuerst auf „Aktiv“. Um die Liste auf diesem Gerät zu behalten, nur nicht sichtbar, nimm stattdessen „Auf diesem Gerät ausblenden“.',
     listDeleteMoveFirst:
       'Um ihre Fenster zu behalten, verschiebe sie vorher: Rechtsklick auf den Kopf der Liste im Baum, „Alle Fenster verschieben nach ›“.',
     listDeleted: (name: string) => `„${name}“ ist gelöscht.`,

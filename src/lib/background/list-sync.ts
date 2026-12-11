@@ -1137,9 +1137,11 @@ export function createListSync(deps: ListSyncDeps): ListSync {
      * A private list not loaded here, its key here: its events are read into its record as a
      * read-only list's are, so that a removal from older backups asked for on another device
      * is taken up here, and one asked for here goes out. Nothing of it goes into the tree or
-     * is shown, and nothing of it is written but the request. A record of another device id,
-     * or one that waits for a place to be emptied, is left to the list's loading. One that
-     * cannot be read is said in the log only, and tried again next round.
+     * is shown, and nothing new of it is written but the request (packs of its own that wait
+     * in the record go out with it, sealed with its key). A record of another device id is
+     * left to the list's loading; places still to be emptied are left out of reading and
+     * writing, the others are read and get the request. One that cannot be read is said in the
+     * log only, and tried again next round.
      */
     const requestsOfUnloaded = async (list: ListInfo, seal: Seal) => {
       try {

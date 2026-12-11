@@ -7,7 +7,7 @@ Patch versions that only polished the preceding release are grouped under one he
 ## Unreleased
 
 - "Make private and remove from older backups": a device where the list is private with its key and not loaded now cleans its own backups too, and a removal asked for on a device where the list is not loaded goes out to the others. Before, both waited until the list was loaded there, without a word.
-- Settings → Lists says when a list has not been active on this device: its entries are in your storage locations, and the backups and exports made here hold none of them. "Delete …" for such a list asks whether to delete it on all devices or hide it here, and no longer says that the backup made first keeps it.
+- Settings → Lists says when nothing of a list is kept on this device: the backups and exports made here hold none of its entries until the list is active here. "Delete …" for such a list asks whether to delete it on all devices or hide it here, also for a private list, and no longer says that the backup made first keeps it. "Leave …" for such a private list offers no copy to take along, which would be empty, and says so.
 
 ## 1.4.0 – 2026-12-11
 

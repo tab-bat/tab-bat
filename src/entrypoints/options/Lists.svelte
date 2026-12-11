@@ -23,6 +23,8 @@
     listRequestsSetting,
     listsSetting,
     listStatusSetting,
+    serverSetting,
+    syncSetting,
     type ListStatus,
   } from '@/lib/settings';
   import type { ListEdit, ListInfo } from '@/lib/tree/lists';
@@ -41,6 +43,7 @@
   import { cleanupJobsOf, waitingFor, type CleanupJobs } from '@/lib/lists/backup-cleanups';
   import { loadListKey } from '@/lib/sync/keystore';
   import { arrivedHere } from '@/lib/lists/arrived';
+  import { placesSetUp } from '@/lib/sync/forget';
 
   /**
    * The lists: name, how each is loaded on this computer (active, read only, not
@@ -361,7 +364,16 @@
     if (privateOpen === undefined) return;
     void keptNow().then((ids) => (keptHere = ids));
   });
-  /** Not active here, and nothing of it kept here: only the storage locations hold it. */
+  /** Whether a storage location is set up here: only then does one hold a list's entries. */
+  let locationsHere = $state(false);
+  const readLocations = async () => {
+    locationsHere =
+      placesSetUp(await syncSetting.getValue(), await serverSetting.getValue()).length > 0;
+  };
+  void readLocations();
+  syncSetting.watch(() => void readLocations());
+  serverSetting.watch(() => void readLocations());
+  /** Not active here, and nothing of it kept here: no backup or export made here holds it. */
   const nothingHere = (id: ListId, kept: readonly ListId[] | undefined) =>
     kept !== undefined && statusOf(id) !== 'active' && !kept.includes(id);
   let keyShown = $state<{ listId: string; code: string; fresh: boolean } | undefined>();
@@ -584,7 +596,12 @@
   async function leave(list: ListInfo) {
     message = undefined;
     if (lists.length <= 1 || !leaveDialog) return;
-    const copy = await leaveDialog.open({ id: list.id, name: label(list) });
+    // Nothing of it kept here: no copy is offered, it would hold none of its entries.
+    const copy = await leaveDialog.open({
+      id: list.id,
+      name: label(list),
+      nothingHere: nothingHere(list.id, await keptNow()),
+    });
     if (!copy) return;
     try {
       const result = await leaveWithCopy(copy, {
@@ -638,11 +655,13 @@
           ? `${t.options.listDeleteInUse(lastChanged(list.id) ?? usedBy(list.id))} ${question}`
           : question,
         action: t.options.listDeleteEverywhere,
-        alternative: list.private ? t.options.listLeave : t.options.listHide,
+        // Nothing of it kept here: hiding keeps the list and its key here. "Leave …" (its own
+        // button) could take the key from what may be the last device that has it.
+        alternative: list.private && !notHere ? t.options.listLeave : t.options.listHide,
         danger: true,
       });
       if (choice === 'alternative') {
-        if (list.private) await leave(list);
+        if (list.private && !notHere) await leave(list);
         else await hide(list, true);
         return;
       }
@@ -803,7 +822,7 @@
         <li class="panel">
           {#if nothingHere(list.id, keptHere)}
             <!-- Never active here: only the storage locations hold its entries. -->
-            <p class="hint">{t.options.listNothingHere}</p>
+            <p class="hint">{t.options.listNothingHere(locationsHere)}</p>
           {/if}
           <div class="buttons">
             <button type="button" class="btn" onclick={() => void rename(list)}>

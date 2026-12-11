@@ -2,7 +2,9 @@
   /**
    * Leaving a private list: asks whether to take a copy along as a file (sealed with a
    * passphrase, or in the clear when the user wants that) and shows the list's key, which
-   * the automatic backups need.
+   * the automatic backups need. A list nothing of which is kept on this device gets no copy:
+   * one made here would hold none of its entries, and a user who leaves trusting it on the last
+   * device with the key loses the list. The dialog says so instead.
    */
   import { t } from '@/lib/i18n';
   import { LEAVE_PASSPHRASE_MIN, passphraseFits, type LeaveCopy } from '@/lib/lists/leave';
@@ -18,6 +20,8 @@
   let again = $state('');
   let key = $state<string | undefined>();
   let copied = $state(false);
+  /** Nothing of the list kept here: no copy to take along. */
+  let nothingHere = $state(false);
   let resolve: ((copy: LeaveCopy | undefined) => void) | undefined;
 
   const mismatch = $derived(mode === 'passphrase' && again !== '' && passphrase !== again);
@@ -29,11 +33,16 @@
   );
 
   /** Asks; undefined if cancelled. */
-  export function open(list: { id: string; name: string }): Promise<LeaveCopy | undefined> {
+  export function open(list: {
+    id: string;
+    name: string;
+    nothingHere?: boolean;
+  }): Promise<LeaveCopy | undefined> {
     resolve?.(undefined);
     name = list.name;
     listId = list.id;
-    mode = 'passphrase';
+    nothingHere = list.nothingHere ?? false;
+    mode = nothingHere ? 'none' : 'passphrase';
     passphrase = '';
     again = '';
     key = undefined;
@@ -85,50 +94,54 @@
     <h2 id="leave-title">{t.options.listLeaveTitle(name)}</h2>
     <p>{t.options.listLeaveConfirm(name)}</p>
 
-    <fieldset>
-      <legend>{t.options.leaveCopyLegend}</legend>
-      <label class="choice">
-        <input type="radio" bind:group={mode} value="passphrase" />
-        <span>
-          {t.options.leaveCopyPassphrase}
-          <span class="hint">{t.options.leaveCopyPassphraseHint}</span>
-        </span>
-      </label>
-      {#if mode === 'passphrase'}
-        <div class="fields">
-          <label>
-            {t.options.leavePassphrase}
-            <input
-              type="password"
-              autocomplete="new-password"
-              minlength={LEAVE_PASSPHRASE_MIN}
-              bind:value={passphrase}
-            />
-          </label>
-          <span class="hint" class:short={tooShort}>
-            {t.options.leavePassphraseMin(LEAVE_PASSPHRASE_MIN)}
+    {#if nothingHere}
+      <p class="nothing-here">{t.options.listLeaveNothingHere}</p>
+    {:else}
+      <fieldset>
+        <legend>{t.options.leaveCopyLegend}</legend>
+        <label class="choice">
+          <input type="radio" bind:group={mode} value="passphrase" />
+          <span>
+            {t.options.leaveCopyPassphrase}
+            <span class="hint">{t.options.leaveCopyPassphraseHint}</span>
           </span>
-          <label>
-            {t.options.leavePassphraseAgain}
-            <input type="password" autocomplete="new-password" bind:value={again} />
-          </label>
-          {#if mismatch}<span class="warning" role="alert">
-              {t.options.leavePassphraseMismatch}
-            </span>{/if}
-        </div>
-      {/if}
-      <label class="choice">
-        <input type="radio" bind:group={mode} value="plain" />
-        <span>{t.options.leaveCopyPlain}</span>
-      </label>
-      {#if mode === 'plain'}
-        <p class="warning" role="alert">{t.options.leaveCopyPlainWarning}</p>
-      {/if}
-      <label class="choice">
-        <input type="radio" bind:group={mode} value="none" />
-        <span>{t.options.leaveCopyNone}</span>
-      </label>
-    </fieldset>
+        </label>
+        {#if mode === 'passphrase'}
+          <div class="fields">
+            <label>
+              {t.options.leavePassphrase}
+              <input
+                type="password"
+                autocomplete="new-password"
+                minlength={LEAVE_PASSPHRASE_MIN}
+                bind:value={passphrase}
+              />
+            </label>
+            <span class="hint" class:short={tooShort}>
+              {t.options.leavePassphraseMin(LEAVE_PASSPHRASE_MIN)}
+            </span>
+            <label>
+              {t.options.leavePassphraseAgain}
+              <input type="password" autocomplete="new-password" bind:value={again} />
+            </label>
+            {#if mismatch}<span class="warning" role="alert">
+                {t.options.leavePassphraseMismatch}
+              </span>{/if}
+          </div>
+        {/if}
+        <label class="choice">
+          <input type="radio" bind:group={mode} value="plain" />
+          <span>{t.options.leaveCopyPlain}</span>
+        </label>
+        {#if mode === 'plain'}
+          <p class="warning" role="alert">{t.options.leaveCopyPlainWarning}</p>
+        {/if}
+        <label class="choice">
+          <input type="radio" bind:group={mode} value="none" />
+          <span>{t.options.leaveCopyNone}</span>
+        </label>
+      </fieldset>
+    {/if}
 
     <p class="key">
       {t.options.leaveKeyHint}
