@@ -68,7 +68,12 @@ const sortList = (
   by: 'name' | 'tabs' | 'used',
   list: ListId = MAIN_LIST,
   locale = 'en',
-) => sortedTopLevel(tree.map, { listId: list }, by, locale);
+  reversed = false,
+) => sortedTopLevel(tree.map, { listId: list }, by, locale, reversed);
+
+/** The same, the other way round. */
+const sortListReversed = (tree: Tree, by: 'name' | 'tabs' | 'used') =>
+  sortList(tree, by, MAIN_LIST, 'en', true);
 
 describe('sorting the windows of a list once', () => {
   it('by name: A to Z, upper and lower case equal, numbers by value', () => {
@@ -158,6 +163,71 @@ describe('sorting the windows of a list once', () => {
       { id: 'mid2', used: 200 },
     ]);
     expect(sortList(tree, 'used')).toEqual(['new', 'mid', 'mid2', 'old', 'never1', 'never2']);
+  });
+
+  it('by name, Z to A: the collator turned around; unnamed windows still after the named ones', () => {
+    const tree = build([
+      { id: 'u1' },
+      { id: 'b2', name: 'Window 2' },
+      { id: 'a', name: 'apple' },
+      { id: 'u2', name: '  ' },
+      { id: 'b10', name: 'Window 10' },
+      { id: 'A', name: 'Apple' },
+    ]);
+    // Equal names (case does not count) keep their order in both directions.
+    expect(sortListReversed(tree, 'name')).toEqual(['b10', 'b2', 'a', 'A', 'u1', 'u2']);
+    expect(sortList(tree, 'name')).toEqual(['a', 'A', 'b2', 'b10', 'u1', 'u2']);
+  });
+
+  it('by tab count, fewest first, ties stable', () => {
+    const tree = build([
+      { id: 'twoA', tabs: 2 },
+      { id: 'three', tabs: 3 },
+      { id: 'one', tabs: 1 },
+      { id: 'twoB', tabs: 2 },
+    ]);
+    expect(sortListReversed(tree, 'tabs')).toEqual(['one', 'twoA', 'twoB', 'three']);
+  });
+
+  it('by last used, oldest first; never in front here still at the end, in their order', () => {
+    const tree = build([
+      { id: 'never1' },
+      { id: 'new', used: 300 },
+      { id: 'mid', used: 200 },
+      { id: 'never2' },
+      { id: 'old', used: 100 },
+      { id: 'mid2', used: 200 },
+    ]);
+    expect(sortListReversed(tree, 'used')).toEqual([
+      'old',
+      'mid',
+      'mid2',
+      'new',
+      'never1',
+      'never2',
+    ]);
+  });
+
+  it('the other way round from a section heading: only that section, notes with their window', () => {
+    const tree = build([
+      { id: 'a', name: 'A' },
+      { id: 'b', name: 'B' },
+      '#s1',
+      { id: 'c', name: 'C' },
+      '>about-c',
+      { id: 'd', name: 'D' },
+    ]);
+    expect(sortedTopLevel(tree.map, { sectionId: '#s1' }, 'name', 'en', true)).toEqual([
+      'a',
+      'b',
+      '#s1',
+      'd',
+      'c',
+      '>about-c',
+    ]);
+    // Already Z to A: nothing to change.
+    const done = build([{ id: 'b', name: 'B' }, { id: 'a', name: 'A' }, { id: 'u' }]);
+    expect(sortListReversed(done, 'name')).toBeUndefined();
   });
 
   it('section headings stay in place; each section is sorted on its own', () => {
@@ -252,10 +322,12 @@ describe('sorting the windows of a list once', () => {
     const before = tree.map.get(ROOT_ID)!.children;
     for (const by of ['name', 'tabs', 'used'] as const) {
       for (const list of [MAIN_LIST, WORK]) {
-        const after = sortList(tree, by, list) ?? before;
-        expect(after).toHaveLength(before.length);
-        expect(new Set(after).size).toBe(after.length);
-        expect([...after].sort()).toEqual([...before].sort());
+        for (const reversed of [false, true]) {
+          const after = sortList(tree, by, list, 'en', reversed) ?? before;
+          expect(after).toHaveLength(before.length);
+          expect(new Set(after).size).toBe(after.length);
+          expect([...after].sort()).toEqual([...before].sort());
+        }
       }
     }
     expect(sortList(tree, 'name')).toEqual([
