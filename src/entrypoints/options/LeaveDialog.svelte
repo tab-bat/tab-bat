@@ -2,8 +2,8 @@
   /**
    * Leaving a private list: asks whether to take a copy along as a file (sealed with a
    * passphrase, or in the clear when the user wants that) and shows the list's key, which
-   * the automatic backups need. A list nothing of which is kept on this device gets no copy:
-   * one made here would hold none of its entries, and a user who leaves trusting it on the last
+   * the automatic backups need. A list none of whose entries this device holds (not in the
+   * tree, parked or read into its record) gets no copy: it would be empty, and a user who leaves trusting it on the last
    * device with the key loses the list. The dialog says so instead.
    */
   import { t } from '@/lib/i18n';
@@ -20,7 +20,7 @@
   let again = $state('');
   let key = $state<string | undefined>();
   let copied = $state(false);
-  /** Nothing of the list kept here: no copy to take along. */
+  /** No entry of the list on this device: no copy to take along. */
   let nothingHere = $state(false);
   let resolve: ((copy: LeaveCopy | undefined) => void) | undefined;
 

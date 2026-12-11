@@ -5,7 +5,7 @@ import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
 import { newListRecord } from '../lists/replica';
 import type { ToViewMessage } from '../messages';
-import type { RoomEvent } from '../shared/crdt';
+import { applyEvents, Clock, diffEvents, type RoomEvent } from '../shared/crdt';
 import {
   backupCleanupsSetting,
   collapsedListsSetting,
@@ -28,6 +28,7 @@ import {
   PRIVATE_LIST,
   ROOT_ID,
   type ListId,
+  type NodeId,
   type TreeNode,
   type WindowNode,
 } from '../tree/types';
@@ -888,6 +889,49 @@ describe('lists controller: the copy taken along when leaving', () => {
     expect(JSON.stringify(sealed)).not.toContain('example.com/saved');
     const plain = await t.ctl.exportLeaving(SECRET, { mode: 'plain' });
     expect(JSON.stringify(plain)).toContain('example.com/saved');
+  });
+
+  it('of a list never active here is made from what its record read; with nothing read, none', async () => {
+    const t = await setup(lists);
+    await t.ctl.setStatus(SECRET, 'unloaded');
+    await t.settle();
+    // Nothing in the tree, parked empty, its record holds nothing: a copy would be empty.
+    await t.records.edit(SECRET, () => newListRecord(SECRET, deviceId('dev-a')));
+    expect(await t.ctl.leaveCopyHolds(SECRET)).toBe(false);
+    // Read while not loaded: the record holds its window and tab.
+    const read = newListRecord(SECRET, deviceId('dev-a'));
+    const window = {
+      id: 'w',
+      type: 'window',
+      chromeWindowId: null,
+      createdAt: 0,
+      parentId: ROOT_ID,
+      children: ['w-tab'],
+      name: 'Read',
+    } as TreeNode;
+    const tab = {
+      id: 'w-tab',
+      type: 'tab',
+      chromeTabId: null,
+      url: 'https://example.com/read',
+      title: 'Read tab',
+      pinned: false,
+      active: false,
+      parentId: 'w',
+      children: [],
+    } as TreeNode;
+    const nodes = new Map<NodeId, TreeNode>([
+      [ROOT_ID, { id: ROOT_ID, type: 'root', parentId: null, children: ['w'] } as TreeNode],
+      ['w', window],
+      ['w-tab', tab],
+    ]);
+    applyEvents(read.state, diffEvents(nodes, new Map(), new Clock('dev-b')));
+    await t.records.edit(SECRET, () => read);
+    expect(await t.ctl.leaveCopyHolds(SECRET)).toBe(true);
+    const plain = await t.ctl.exportLeaving(SECRET, { mode: 'plain' });
+    expect(JSON.stringify(plain)).toContain('example.com/read');
+    expect(plain.lists).toHaveLength(1);
+    expect(plain.nodes.find((n) => n.id === 'w')?.listId).toBe(plain.lists![0]!.id);
   });
 });
 

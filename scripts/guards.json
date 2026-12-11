@@ -1615,5 +1615,13 @@
     "pattern": "nothingHere = list.nothingHere ?? false;",
     "mutation": "nothingHere = false;",
     "tests": ["src/entrypoints/options/LeaveDialog.component.test.ts"]
+  },
+  {
+    "id": "leave-copy-from-record",
+    "what": "the copy taken along when leaving a private list never active here holds what its record read, not nothing",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": ": entriesOfRecord(await this.records.load(listId), listId);",
+    "mutation": ": this.nodesWithParked();",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
   }
 ]

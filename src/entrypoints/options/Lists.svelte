@@ -596,12 +596,12 @@
   async function leave(list: ListInfo) {
     message = undefined;
     if (lists.length <= 1 || !leaveDialog) return;
-    // Nothing of it kept here: no copy is offered, it would hold none of its entries.
-    const copy = await leaveDialog.open({
-      id: list.id,
-      name: label(list),
-      nothingHere: nothingHere(list.id, await keptNow()),
-    });
+    // No entry of it on this device (not in the tree, parked or read into its record): no
+    // copy is offered, it would be empty. Not known: the copy is offered, as before.
+    const holds = await ask<boolean>({ type: 'lists-leave-copy-holds', listId: list.id }).catch(
+      () => true,
+    );
+    const copy = await leaveDialog.open({ id: list.id, name: label(list), nothingHere: !holds });
     if (!copy) return;
     try {
       const result = await leaveWithCopy(copy, {
@@ -655,7 +655,7 @@
           ? `${t.options.listDeleteInUse(lastChanged(list.id) ?? usedBy(list.id))} ${question}`
           : question,
         action: t.options.listDeleteEverywhere,
-        // Nothing of it kept here: hiding keeps the list and its key here. "Leave …" (its own
+        // None of its entries in this device's backups: hiding keeps the list and its key here. "Leave …" (its own
         // button) could take the key from what may be the last device that has it.
         alternative: list.private && !notHere ? t.options.listLeave : t.options.listHide,
         danger: true,

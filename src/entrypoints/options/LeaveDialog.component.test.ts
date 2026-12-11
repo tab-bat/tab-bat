@@ -1,6 +1,6 @@
 /**
- * Leaving a private list, as the user sees the question: a list nothing of which is kept on
- * this device offers no copy to take along, since one made here would hold none of its entries.
+ * Leaving a private list, as the user sees the question: a list none of whose entries this
+ * device holds offers no copy to take along, since one made here would be empty.
  */
 import { fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -20,15 +20,15 @@ describe('the question before leaving a private list', () => {
     void dialog.open({ id: 'list-a', name: 'Diary' });
     await tick();
     expect(screen.queryByText('Take a copy along')).not.toBeNull();
-    expect(screen.queryByText(/Nothing of this list is kept on this device/)).toBeNull();
+    expect(screen.queryByText(/This device holds none of this list’s entries/)).toBeNull();
   });
 
-  it('offers no copy for a list nothing of which is kept here, and says why', async () => {
+  it('offers no copy for a list none of whose entries are here, and says why', async () => {
     const dialog = show();
     const answer = dialog.open({ id: 'list-a', name: 'Diary', nothingHere: true });
     await tick();
     expect(screen.queryByText('Take a copy along')).toBeNull();
-    expect(screen.queryByText(/Nothing of this list is kept on this device/)).not.toBeNull();
+    expect(screen.queryByText(/This device holds none of this list’s entries/)).not.toBeNull();
     expect(screen.queryByText(/Hide on this device/)).not.toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Leave list', hidden: true }));
     expect(await answer).toEqual({ mode: 'none' });
