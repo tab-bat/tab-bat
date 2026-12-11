@@ -100,6 +100,44 @@ function privateListsLeftBy(
 }
 
 /**
+ * What a move or copy of entries from the lists `from` into the list `to` crosses, as its
+ * question asks it (`ConfirmAcross` in the tree and in Tab-Bat's small window) and the
+ * background needs it said: between private and normal windows (`across`: open entries close
+ * and open again, so `reopen`), saved entries into the private windows (`keptNowhere`), and
+ * the private lists left (`left`, so `leave`). A copy is a new saved entry: nothing reopens.
+ */
+export interface MoveCrossing {
+  /** Into private windows (from normal ones), or out of them. */
+  toPrivate: boolean;
+  across: boolean;
+  keptNowhere: boolean;
+  /** Into or out of the private windows, which keep nothing. */
+  ephemeral: boolean;
+  left: ListId[];
+}
+
+export function moveCrossing(
+  lists: readonly ListInfo[],
+  from: readonly ListId[],
+  to: ListId,
+  { copy = false }: { copy?: boolean } = {},
+): MoveCrossing {
+  const toPrivate = opensPrivately(lists, to);
+  const across = !copy && from.some((list) => opensPrivately(lists, list) !== toPrivate);
+  // From a saved list that opens privately into the private windows: nothing to reopen, but
+  // saved entries become ones kept nowhere.
+  const keptNowhere =
+    !copy && !across && neverStored(to) && from.some((list) => !neverStored(list));
+  return {
+    toPrivate,
+    across,
+    keptNowhere,
+    ephemeral: keptNowhere || (across && (neverStored(to) || from.some(neverStored))),
+    left: privateListsLeft(lists, from, to),
+  };
+}
+
+/**
  * The private lists that taking back a step (undo, or redo of an undo) leaves (see
  * `privateListsLeft`): an entry goes back from the list it had after the step (`listsAfter`)
  * into the one it had before (`lists`), if it is still in the list the step left it in (`now`);

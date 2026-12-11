@@ -38,7 +38,10 @@ const roundTrip = (value: unknown, usable: (id: ListId) => boolean = () => true)
 
 describe('the undo steps in the session’s memory', () => {
   it('go there and come back as they were', () => {
-    const steps = [step('a'), step('b', MAIN_LIST, { reopen: ['x'], close: ['y'] })];
+    const steps = [
+      step('a'),
+      step('b', MAIN_LIST, { reopen: ['x'], close: ['y'], moveBack: ['z'] }),
+    ];
     const back = roundTrip(undoForSession(steps, [step('r')], isVault));
     expect(back.undo).toEqual(steps);
     expect(labels(back.redo)).toEqual(['r']);

@@ -107,6 +107,10 @@ export default defineMessages({
     moveToStart: 'To the top',
     moveToEnd: 'To the bottom',
     moveToList: (list: string) => `Into the list “${list}”`,
+    /** Above the quick list that "Find a target …" of "Move ›" opens. */
+    moveFindHeading: (count: number) =>
+      count === 1 ? 'Where should the entry go?' : `Where should the ${count} entries go?`,
+    moveFindHint: 'Click or Enter: move here',
     copyToList: 'Copy into list ›',
     copyToListHeading: 'Copy into list',
     moveAllWindows: 'Move all windows to ›',
@@ -235,6 +239,9 @@ export default defineMessages({
     moveToStart: 'Ganz nach oben',
     moveToEnd: 'Ganz nach unten',
     moveToList: (list: string) => `In die Liste „${list}“`,
+    moveFindHeading: (count: number) =>
+      count === 1 ? 'Wohin soll der Eintrag?' : `Wohin sollen die ${count} Einträge?`,
+    moveFindHint: 'Klick oder Enter: hierher verschieben',
     copyToList: 'In Liste kopieren ›',
     copyToListHeading: 'In Liste kopieren',
     moveAllWindows: 'Alle Fenster verschieben nach ›',

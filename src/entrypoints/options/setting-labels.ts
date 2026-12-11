@@ -67,6 +67,7 @@ const LABELS: Record<ResettableKey, Label> = {
   linkMenu: { name: () => t.linkMenu.optionOn, value: yesIf },
   linkMenuRecent: { name: () => t.linkMenu.recentLabel, value: number },
   pageMenu: { name: () => t.linkMenu.pageOptionOn, value: yesIf },
+  moveMenu: { name: () => t.linkMenu.moveOptionOn, value: yesIf },
   autostart: { name: () => t.options.autostart, value: yesIf },
   closeStartWindow: { name: () => t.options.closeStartWindow, value: yesIf },
   quickListPopup: { name: () => t.options.quickListPopup, value: yesIf },

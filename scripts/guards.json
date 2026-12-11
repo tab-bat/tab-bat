@@ -1460,7 +1460,7 @@
     "id": "menu-private-picked-asks-first",
     "what": "a link or page from a private window picked in the small window goes to a normal target only with the yes",
     "file": "src/lib/background/link-menu.ts",
-    "pattern": "    if (!leave && leaves(entry.source, target.id)) {",
+    "pattern": "    if (!given.leave && leaves(entry.source, target.id)) {",
     "mutation": "    if (false) {",
     "tests": ["src/lib/background/link-menu.test.ts"]
   },
@@ -1764,9 +1764,57 @@
     "id": "menu-gone-target-forgotten",
     "what": "a link whose target went while it waited forgets that target: it is not asked about again",
     "file": "src/lib/background/link-menu.ts",
-    "pattern": "      waiting.set(token, { menu: entry.menu, link: entry.link, source: entry.source });\n",
+    "pattern": "      waiting.set(token, unasked);\n",
     "mutation": "",
     "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "menu-move-across-asks-first",
+    "what": "a tab moved with the browser's menu between private and normal windows waits for the yes to reopen it",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    if (crossing.across && !answer.reopen) return true;",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "menu-move-leave-asks-first",
+    "what": "a tab moved with the browser's menu out of a private list or private window waits for the yes to leave it",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    if (crossing.left.length > 0 && !answer.leave) return true;",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "menu-move-kept-nowhere-asks-first",
+    "what": "a saved tab moved with the browser's menu into the private windows, which keep nothing, waits for the yes",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    return crossing.keptNowhere && !answer.confirmed;",
+    "mutation": "    return false;",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "targets-used-not-private",
+    "what": "a target in a list kept private never goes into the targets used last",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    if (bg.lists.keptPrivate(listOf(state.sync.tree.map, targetId))) return;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-entry-leave-needs-yes",
+    "what": "a move to a target out of a private list or private window needs the yes to leave it",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "    if (!leave && leavesPrivate([nodeId], to)) return;",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-entry-across-needs-yes",
+    "what": "a move to a target between private and normal windows needs the yes to reopen it",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "      if (!reopen) return;\n      const across = await moveAcross(",
+    "mutation": "      const across = await moveAcross(",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
   },
   {
     "id": "new-tabs-only-kept-window",
@@ -1823,5 +1871,29 @@
     "pattern": "    if (outcome === 'trim') {\n",
     "mutation": "    if (outcome === 'split') {\n",
     "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "undo-moves-back-open",
+    "what": "undo of a move between open windows moves the tabs back open, keeping their history, instead of closing and reloading them",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "    const refused = step.moveBack ? await moveBack(step.moveBack) : [];",
+    "mutation": "    const refused = step.moveBack ?? [];",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-emptied-window-no-step",
+    "what": "a window emptied by moving its tabs to another open window closes without a step of its own, so undo takes back the move",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "    if (!result.sameWindow && !merging) emptiedBy(sourceWindowId);",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-back-emptied-window-no-step",
+    "what": "a window emptied by a redo of a move between open windows closes without a step of its own, so the redo list stays",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "      if (source && openTabIdsOf(source.id).length === 0) {\n        state.movedAway.set(windowId, source.id);\n      }",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
   }
 ]

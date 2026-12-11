@@ -788,3 +788,103 @@ describe('menuFor', () => {
     });
   });
 });
+
+describe('"Move ›" of tabs and tab groups offers the targets of "Add link to"', () => {
+  /**
+   * Open "Office" (o, a tab o1 with o1x below it, the group og), favourite "Later" (l, saved),
+   * locked "Queue" (q), open "Read" (r) with the group rg, private window "P" (p).
+   */
+  function sample() {
+    const tree = new TestTree();
+    tree.window('o', { chromeWindowId: 1, name: 'Office' });
+    tree.tab('o1', 'o', { chromeTabId: 1 });
+    tree.tab('o1x', 'o1', { chromeTabId: 2 });
+    tree.group('og', 'o', { chromeGroupId: 5, title: 'Work' });
+    tree.window('l', { name: 'Later', favoriteAt: 1 });
+    tree.window('q', { name: 'Queue', locked: true });
+    tree.window('r', { chromeWindowId: 2, name: 'Read' });
+    tree.group('rg', 'r', { chromeGroupId: 6, title: 'News' });
+    tree.window('p', { chromeWindowId: 3, name: 'P', listId: PRIVATE_LIST });
+    return tree;
+  }
+  /** A client that records the moves and the lists of choices it is asked for. */
+  function moveClient(tree: TestTree, selected: NodeId[] = [], used: NodeId[] = []) {
+    const moves: [NodeId[], NodeId][] = [];
+    const found: NodeId[][] = [];
+    const client = stubClient(tree.nodes, selected);
+    Object.assign(client, {
+      usedTargets: used,
+      recentTargets: 3,
+      moveToTarget: (ids: NodeId[], targetId: NodeId) => moves.push([ids, targetId]),
+      findMoveTarget: (ids: NodeId[]) => found.push(ids),
+    });
+    return { client, moves, found };
+  }
+  const groupsOf = (client: MenuClient, nodeId: NodeId, choosing: Choosing) =>
+    menuFor(client, { nodeId }, options(choosing)).map((group) => group.map((i) => i.label));
+
+  it('below the other entries, in the sections of "Add link to"; not the own window', () => {
+    const { client } = moveClient(sample(), [], ['r']);
+    expect(groupsOf(client, 'o1', 'move')).toEqual([
+      [text.moveByClick, text.moveToStart, text.moveToEnd],
+      [],
+      ['↻ Read (0)'],
+      ['★ Later (0)'],
+      ['Queue (0)'],
+      [`${t.linkMenu.openWindows} ›`],
+      [t.linkMenu.find],
+      [text.back],
+    ]);
+    // The private window is a target as dropping there is (with the question).
+    expect(groupsOf(client, 'o1', 'moveOpen')).toEqual([['Read (0) ›', 'P (0)'], [text.back]]);
+  });
+
+  it('a window with groups is a list of its own: "(whole window)", then its groups', () => {
+    const { client, moves } = moveClient(sample());
+    expect(groupsOf(client, 'o1', 'moveIn:moveOpen:r')).toEqual([
+      [t.linkMenu.wholeWindow, 'News (0)'],
+      [text.back],
+    ]);
+    const [targets] = menuFor(client, { nodeId: 'o1' }, options('moveIn:moveOpen:r'));
+    targets![1]!.run();
+    targets![0]!.run();
+    expect(moves).toEqual([
+      [['o1'], 'rg'],
+      [['o1'], 'r'],
+    ]);
+  });
+
+  it('back goes to the list it came from', () => {
+    const chosen: Choosing[] = [];
+    const { client } = moveClient(sample());
+    const choose = (choosing: Choosing) =>
+      menuFor(client, { nodeId: 'o1' }, { ...options(choosing), choose: (c) => chosen.push(c) })
+        .flat()
+        .find((i) => i.label === text.back)!
+        .run();
+    choose('moveIn:moveOpen:r');
+    choose('moveIn:move:r');
+    choose('moveOpen');
+    choose('move');
+    expect(chosen).toEqual(['moveOpen', 'move', 'move', undefined]);
+  });
+
+  it('a selection moves as a whole; "Find a target …" opens the search for it', () => {
+    const { client, moves, found } = moveClient(sample(), ['o1', 'og']);
+    const items = menuFor(client, { nodeId: 'o1' }, options('move')).flat();
+    items.find((i) => i.label === 'Queue (0)')!.run();
+    items.find((i) => i.label === t.linkMenu.find)!.run();
+    expect(moves).toEqual([[['o1', 'og'], 'q']]);
+    expect(found).toEqual([['o1', 'og']]);
+    // A group goes into windows only: Read is a leaf then.
+    expect(groupsOf(client, 'o1', 'moveOpen')[0]).toEqual(['Read (0)', 'P (0)']);
+  });
+
+  it('none for a window, a note, or a selection with one', () => {
+    const tree = sample();
+    tree.note('n', 'o');
+    const { client } = moveClient(tree, ['o1', 'l']);
+    expect(groupsOf(client, 'o1', 'move').flat()).not.toContain(t.linkMenu.find);
+    expect(groupsOf(moveClient(tree).client, 'n', 'move').flat()).not.toContain(t.linkMenu.find);
+  });
+});

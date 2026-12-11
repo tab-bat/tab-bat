@@ -34,6 +34,7 @@ interface StoredStep {
   at: number;
   reopen?: string[];
   close?: string[];
+  moveBack?: string[];
   previous: [NodeId, TreeNode | null][];
   lists: [NodeId, ListId][];
   listsAfter: [NodeId, ListId][];
@@ -58,6 +59,7 @@ function toStored(step: UndoStep): StoredStep {
     at: step.at,
     ...(step.reopen ? { reopen: step.reopen } : {}),
     ...(step.close ? { close: step.close } : {}),
+    ...(step.moveBack ? { moveBack: step.moveBack } : {}),
     previous: [...step.previous],
     lists: [...step.lists],
     listsAfter: [...step.listsAfter],
@@ -145,6 +147,7 @@ function isStoredStep(value: unknown): value is StoredStep {
     isStamp(value.at) &&
     (value.reopen === undefined || isIds(value.reopen)) &&
     (value.close === undefined || isIds(value.close)) &&
+    (value.moveBack === undefined || isIds(value.moveBack)) &&
     pairs(value.previous, isNodeOrNull) &&
     pairs(value.lists, isList) &&
     pairs(value.listsAfter, isList) &&
@@ -172,6 +175,7 @@ function readStack(
       at: stored.at,
       ...(stored.reopen ? { reopen: stored.reopen } : {}),
       ...(stored.close ? { close: stored.close } : {}),
+      ...(stored.moveBack ? { moveBack: stored.moveBack } : {}),
       previous: new Map(stored.previous),
       lists: new Map(stored.lists),
       listsAfter: new Map(stored.listsAfter),

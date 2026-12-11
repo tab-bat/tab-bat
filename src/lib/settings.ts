@@ -198,14 +198,26 @@ export const pageMenuSetting = storage.defineItem<boolean>('local:pageMenu', {
   fallback: true,
 });
 
-/** How many targets used last the menus on links and pages show at their top (0 to 10). */
+/**
+ * Whether the browser's menu on a page offers "Tab-Bat: Move this tab to ›", with the targets
+ * of "Add link to": the page's tab moves there, as dropping it at the target's end does.
+ */
+export const moveMenuSetting = storage.defineItem<boolean>('local:moveMenu', {
+  fallback: true,
+});
+
+/**
+ * How many targets used last the browser's menus on links and pages and "Move ›" in the tree
+ * show at their top (0 to 10).
+ */
 export const linkMenuRecentSetting = storage.defineItem<number>('local:linkMenuRecent', {
   fallback: DEFAULT_LINK_RECENT,
 });
 
 /**
- * The targets of that menu used last on this device, newest first: ids of windows and groups
- * of normal lists only (read through `usedTargetsOf`). Not a setting the user sets.
+ * The targets of those menus used last on this device, newest first: ids of windows and groups
+ * of normal lists only (read through `usedTargetsOf`), one history for adding links and pages
+ * and for moving tabs. Not a setting the user sets.
  */
 export const linkTargetsUsedSetting = storage.defineItem<unknown>('local:linkTargetsUsed', {
   fallback: [],
@@ -532,6 +544,7 @@ const PORTABLE_ITEMS = {
   linkMenu: linkMenuSetting,
   linkMenuRecent: linkMenuRecentSetting,
   pageMenu: pageMenuSetting,
+  moveMenu: moveMenuSetting,
   openWarningTabs: openWarningSetting,
   partialWindow: partialWindowSetting,
   openLoad: openLoadSetting,

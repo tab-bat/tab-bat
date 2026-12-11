@@ -78,10 +78,12 @@ export type ToViewMessage =
    */
   | { type: 'link'; token: string; link?: LinkWaiting; added?: boolean };
 
-/** A link from the browser's menu as Tab-Bat's small window shows it. */
+/** A link, page or tab from the browser's menu as Tab-Bat's small window shows it. */
 export interface LinkWaiting {
   url: string;
   title: string;
+  /** "Move this tab to": the tab's entry, which moves. */
+  nodeId?: NodeId;
   /** From a page kept private: a private window, or the private list of this name. */
   fromPrivate?: { list?: string };
   /** The target to confirm before the link leaves the private page's list. */
@@ -272,10 +274,20 @@ export type FromViewMessage =
   /** What waits in Tab-Bat's small window under a token: answered with `link`. */
   | { type: 'link-ask'; token: string }
   /**
-   * Adds the link waiting under a token to a target. From a page kept private into a normal
-   * list only with `leave`, the user's yes; without it the background asks (`link` with `ask`).
+   * Adds the link waiting under a token to a target, or moves the tab waiting there ("Move
+   * this tab to"). From a page kept private into a normal list only with `leave`, the user's
+   * yes, and a tab between private and normal windows only with `reopen`; a tab whose move
+   * asks anything else (into the private windows) only with `confirmed`. Without them the
+   * background asks (`link` with `ask`).
    */
-  | { type: 'link-add'; token: string; targetId: NodeId; leave?: boolean }
+  | {
+      type: 'link-add';
+      token: string;
+      targetId: NodeId;
+      leave?: boolean;
+      reopen?: boolean;
+      confirmed?: boolean;
+    }
   /** The small window closed without adding: the link waits no longer. */
   | { type: 'link-cancel'; token: string }
   /** Saves an automatic backup right now. */
@@ -318,6 +330,20 @@ export type FromViewMessage =
       targetId: NodeId;
       position: DropPosition;
       alone?: boolean;
+      /** Between private and normal windows: closed and opened again in the other kind. */
+      reopen?: boolean;
+      /** Out of a private list into another: the user agreed (see privateListsLeft). */
+      leave?: boolean;
+    }
+  /**
+   * Moves tabs and tab groups to the end of a target of "Move ›" (a window or a group in one,
+   * see `targetMoves`), as dropping them there does, as one step; the target becomes one of
+   * the targets used last.
+   */
+  | {
+      type: 'move-to-target';
+      nodeIds: NodeId[];
+      targetId: NodeId;
       /** Between private and normal windows: closed and opened again in the other kind. */
       reopen?: boolean;
       /** Out of a private list into another: the user agreed (see privateListsLeft). */

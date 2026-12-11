@@ -9,6 +9,7 @@ import type { Undoable } from '../commit';
 import type { Background } from '../context';
 import type { ClosingActions } from './closing';
 import type { GroupActions } from './groups';
+import type { MoveActions } from './move';
 import type { OpeningActions } from './opening';
 
 export function createUndoActions(
@@ -17,9 +18,11 @@ export function createUndoActions(
     saveAndClose,
     applyGroups,
     restore,
+    moveBack,
   }: Pick<ClosingActions, 'saveAndClose'> &
     Pick<GroupActions, 'applyGroups'> &
-    Pick<OpeningActions, 'restore'>,
+    Pick<OpeningActions, 'restore'> &
+    Pick<MoveActions, 'moveBack'>,
 ) {
   const { state, commit, log, notify, broadcast } = bg;
 
@@ -29,7 +32,9 @@ export function createUndoActions(
    * The result goes onto the other list, with what to reopen and close swapped. A step that
    * moved entries between private and normal windows (`moveAcross`) names what it reopened
    * to close (saved where it is first) and what was open before to open again: they go back
-   * into their list and open in their old kind of window.
+   * into their list and open in their old kind of window. Open tabs a step moved between open
+   * windows (`moveBack`) go back as they are, open; only those the browser does not let go
+   * are closed (saved) and opened again.
    */
   async function takeOne(
     kind: 'undo' | 'redo',
@@ -57,6 +62,7 @@ export function createUndoActions(
       nodes: [...step.previous.keys()].map(shown),
       reopenNodes: (step.reopen ?? []).map(shown),
       closeNodes: (step.close ?? []).map(shown),
+      moveBackNodes: (step.moveBack ?? []).map(shown),
     });
     // A step that crossed between private and normal with leave may cross back, and one the
     // user agreed to take out of a private list (the question and this mark decided by
@@ -69,6 +75,9 @@ export function createUndoActions(
     });
     // Taken back in the tree: off the list now, also if the browser part fails below.
     commit.taken(kind, step);
+    // Moved back open, where the tree has them now, before the tree follows the browser.
+    const refused = step.moveBack ? await moveBack(step.moveBack) : [];
+    for (const nodeId of refused) await saveAndClose(nodeId);
     // Groups as they were: the browser follows the tree before the tree follows the browser.
     for (const node of state.sync.tree.childrenOf(ROOT_ID)) {
       if (node.type === 'window' && node.chromeWindowId !== null) await applyGroups(node.id);
@@ -78,8 +87,16 @@ export function createUndoActions(
     // As they were before: a one-by-one window opens with the tabs open then, not as a click
     // opens it.
     const asItWas = openBefore(step.previous.values());
-    for (const nodeId of step.reopen ?? []) await restore(nodeId, { asItWas });
-    return { label: step.label, reopen: step.close, close: step.reopen, kind };
+    for (const nodeId of [...(step.reopen ?? []), ...refused]) {
+      await restore(nodeId, { asItWas });
+    }
+    return {
+      label: step.label,
+      reopen: step.close,
+      close: step.reopen,
+      ...(step.moveBack ? { moveBack: step.moveBack } : {}),
+      kind,
+    };
   }
 
   /**

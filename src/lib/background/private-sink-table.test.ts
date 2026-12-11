@@ -508,6 +508,10 @@ const messages: Record<FromViewMessage['type'], Row> = {
   'new-window': (w) => send(w, { type: 'new-window', nodeIds: [w.one] }),
   // Without `reopen`: the confirmed move (decision 0002) is the user's explicit wish.
   move: (w) => send(w, { type: 'move', nodeId: w.one, targetId: w.normalTab, position: 'after' }),
+  // Without `reopen`: out of the private windows only with the user's yes (decision 0002);
+  // nothing of it may reach the targets used last either.
+  'move-to-target': (w) =>
+    send(w, { type: 'move-to-target', nodeIds: [w.one], targetId: w.normalWindow }),
   'new-window-in-list': (w) => send(w, { type: 'new-window-in-list', listId: PRIVATE_LIST }),
   // Without `reopen` or `copy`: both are the user's explicit wish (decision 0002).
   'move-to-list': (w) => send(w, { type: 'move-to-list', nodeIds: [w.window], listId: MAIN_LIST }),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  isAtTarget,
   marksForFront,
   linkContainer,
   linkLanding,
@@ -8,11 +9,15 @@ import {
   menuLink,
   menuPage,
   MENU_LEVEL_MAX,
+  offersTarget,
   parseLinkRecent,
   parseMenuId,
   rememberTarget,
   targetLabel,
+  targetMoves,
+  targetSections,
   usedTargetsOf,
+  type LinkTarget,
   type MenuEntry,
   type MenuOptions,
 } from './link-targets';
@@ -254,6 +259,13 @@ describe('parseMenuId', () => {
     expect(parseMenuId('tb-pages:find')).toBeUndefined();
     expect(parseMenuId('tb-other:find')).toBeUndefined();
   });
+
+  it('tells the menu that moves a tab by its own ids', () => {
+    expect(parseMenuId('tb-move:find')).toEqual({ menu: 'move', find: true });
+    expect(parseMenuId('tb-move:open:in:t:abc')).toEqual({ menu: 'move', targetId: 'abc' });
+    expect(parseMenuId('tb-move:open:w:abc')).toBeUndefined();
+    expect(parseMenuId('tb-moves:find')).toBeUndefined();
+  });
 });
 
 describe('linkMenu', () => {
@@ -445,5 +457,126 @@ describe('marksForFront', () => {
     expect(marksForFront(nodes, { windowId: 42, incognito: false }, keptPrivate)).toBe(false);
     expect(marksForFront(nodes, undefined, keptPrivate)).toBe(false);
     expect(marksForFront(new Map(), { windowId: 1, incognito: false }, keptPrivate)).toBe(false);
+  });
+});
+
+describe('the menu that moves a tab', () => {
+  it('is the same as the menu on links, under its own ids and title', () => {
+    const nodes = sample();
+    const flat = (entry: MenuEntry): MenuEntry[] =>
+      entry.kind === 'submenu' ? [entry, ...entry.children.flatMap(flat)] : [entry];
+    const move = flat(
+      linkMenu(nodes, {
+        ...options({ used: ['l'] }),
+        menu: 'move',
+        texts: { ...options().texts, root: 'Move this tab to' },
+      }),
+    );
+    const link = flat(linkMenu(nodes, options({ used: ['l'] })));
+    expect(move.map((entry) => entry.id.replace(/^tb-move/, 'tb-link'))).toEqual(
+      link.map((entry) => entry.id),
+    );
+    expect(move[0]).toMatchObject({ id: 'tb-move', title: 'Move this tab to' });
+    for (const entry of move.filter((e) => e.kind === 'target')) {
+      expect(parseMenuId(entry.id)).toMatchObject({ menu: 'move' });
+    }
+  });
+});
+
+describe('targetSections', () => {
+  const names = (items: { target: LinkTarget; groups: { id: NodeId }[] }[]) =>
+    items.map(({ target, groups }) => [target.id, ...groups.map((group) => group.id)].join('+'));
+
+  it('the sections of the menus, with only what is offered, a group only in an offered window', () => {
+    const nodes = sample();
+    const all = targetSections(nodes, {
+      offered: () => true,
+      used: ['og', 'a', 'zz'],
+      recentCount: 3,
+    });
+    expect(names(all.recent)).toEqual(['og']);
+    expect(names(all.favorites)).toEqual(['l', 'fg']);
+    expect(names(all.locked)).toEqual(['q']);
+    expect(names(all.open)).toEqual(['o+og+sg', 'q', 'p']);
+
+    const notOffice = targetSections(nodes, {
+      offered: (target) => target.id !== 'o',
+      used: ['og'],
+      recentCount: 3,
+    });
+    // The group of a window not offered is not offered either.
+    expect(names(notOffice.recent)).toEqual([]);
+    expect(names(notOffice.open)).toEqual(['q', 'p']);
+
+    const noGroups = targetSections(nodes, {
+      offered: (target) => target.type === 'window',
+      used: [],
+      recentCount: 3,
+    });
+    expect(names(noGroups.favorites)).toEqual(['l']);
+    expect(names(noGroups.open)).toEqual(['o', 'q', 'p']);
+  });
+});
+
+describe('moving entries to a target', () => {
+  /**
+   * Open "A" (a) with tabs a1 (a1x below it), a2 and the group ag (ag1); open "B" (b) with b1
+   * and the group bg; a note n in A; archived "Old" (old).
+   */
+  function moving(): Map<NodeId, TreeNode> {
+    const nodes: TreeNode[] = [
+      { id: ROOT_ID, type: 'root', parentId: null, children: ['a', 'b', 'old'] },
+      window('a', ['a1', 'a2', 'ag', 'n'], { chromeWindowId: 1, name: 'A' }),
+      { ...tab('a1', 'a'), children: ['a1x'] } as TreeNode,
+      tab('a1x', 'a1'),
+      tab('a2', 'a'),
+      { id: 'ag', type: 'group', parentId: 'a', children: ['ag1'], chromeGroupId: 3, color: 'red' },
+      tab('ag1', 'ag'),
+      { id: 'n', type: 'note', parentId: 'a', children: [], text: 'note' } as TreeNode,
+      window('b', ['b1', 'bg'], { chromeWindowId: 2, name: 'B' }),
+      tab('b1', 'b'),
+      { id: 'bg', type: 'group', parentId: 'b', children: [], chromeGroupId: 4, color: 'blue' },
+      window('old', [], { name: 'Old', archivedAt: 1 }),
+    ];
+    return new Map(nodes.map((node) => [node.id, node]));
+  }
+
+  it('takes the outermost tabs and groups, in their order; what is below comes along', () => {
+    const nodes = moving();
+    expect(targetMoves(nodes, ['a2', 'a1', 'a1x'], 'b')).toEqual(['a2', 'a1']);
+    expect(targetMoves(nodes, ['ag', 'ag1'], 'b')).toEqual(['ag']);
+    expect(targetMoves(nodes, ['a1', 'gone'], 'bg')).toEqual(['a1']);
+  });
+
+  it('takes nothing with a window, a note, or what cannot go there whole', () => {
+    const nodes = moving();
+    expect(targetMoves(nodes, ['a1', 'a'], 'b')).toEqual([]);
+    expect(targetMoves(nodes, ['n'], 'b')).toEqual([]);
+    expect(targetMoves(nodes, ['a1', 'ag'], 'bg')).toEqual([]);
+    expect(targetMoves(nodes, [], 'b')).toEqual([]);
+    expect(targetMoves(nodes, ['a1'], 'a1x')).toEqual([]);
+  });
+
+  it('offers every target but the window they are all in and its groups', () => {
+    const nodes = moving();
+    const target = (id: NodeId) => linkTarget(nodes, id)!;
+    expect(offersTarget(nodes, ['a1'], target('b'))).toBe(true);
+    expect(offersTarget(nodes, ['a1'], target('bg'))).toBe(true);
+    expect(offersTarget(nodes, ['a1'], target('a'))).toBe(false);
+    expect(offersTarget(nodes, ['a1'], target('ag'))).toBe(false);
+    // From two windows: each of them takes the other's.
+    expect(offersTarget(nodes, ['a1', 'b1'], target('a'))).toBe(true);
+    // A group goes into windows, not into groups.
+    expect(offersTarget(nodes, ['ag'], target('b'))).toBe(true);
+    expect(offersTarget(nodes, ['ag'], target('bg'))).toBe(false);
+    expect(offersTarget(nodes, ['n'], target('b'))).toBe(false);
+  });
+
+  it('tells whether an entry is at a target', () => {
+    const nodes = moving();
+    expect(isAtTarget(nodes, 'a1x', 'a')).toBe(true);
+    expect(isAtTarget(nodes, 'ag1', 'ag')).toBe(true);
+    expect(isAtTarget(nodes, 'a1', 'b')).toBe(false);
+    expect(isAtTarget(nodes, 'a', 'a')).toBe(false);
   });
 });
