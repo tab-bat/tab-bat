@@ -186,7 +186,9 @@ describe('"Move ›" to a target in the tree', () => {
     expect(childIds(t, a.tabs[0]!)).toEqual([a.tabs[1]]);
     expect(t.browserModel.windows.get(2)!.tabs.map((tab) => tab.id)).toEqual([21, 22, 11, 12]);
     expect(t.linkTargetsUsed()).toEqual([b.window]);
-    expect(t.commit.latest('undo')?.label).toBe(texts.background.move);
+    expect(t.commit.latest('undo')?.label).toBe(
+      texts.background.moved('Title of https://example.com/11', 0),
+    );
 
     fake.moves.length = 0;
     await t.fromView({ type: 'undo' });
@@ -222,7 +224,9 @@ describe('"Move ›" to a target in the tree', () => {
     const left = tree(t).get(a.window);
     expect(left?.type === 'window' ? left.closingSince : undefined).toBeUndefined();
     expect(t.commit.undoState().undo).toHaveLength(1);
-    expect(t.commit.latest('undo')?.label).toBe(texts.background.move);
+    expect(t.commit.latest('undo')?.label).toBe(
+      texts.background.moved('Title of https://example.com/11', 0),
+    );
 
     await t.fromView({ type: 'undo' });
     const back = windowOf(tree(t).map, a.tabs[0]!);
@@ -243,7 +247,9 @@ describe('"Move ›" to a target in the tree', () => {
     const again = tree(t).get(a.window);
     expect(again?.type === 'window' ? again.closingSince : undefined).toBeUndefined();
     expect(t.commit.undoState().undo).toHaveLength(1);
-    expect(t.commit.latest('undo')?.label).toBe(texts.background.move);
+    expect(t.commit.latest('undo')?.label).toBe(
+      texts.background.moved('Title of https://example.com/11', 0),
+    );
     await t.fromView({ type: 'undo' });
     expect(windowOf(tree(t).map, a.tabs[0]!)?.id).toBe(a.window);
     expect(tabIdOf(t, a.tabs[0]!)).toBe(11);
@@ -422,7 +428,9 @@ describe('"Tab-Bat: Move this tab to ›" in the browser\'s menu', () => {
     expect(childIds(t, b.window)).toEqual([...b.tabs, a.tabs[0]]);
     expect(notices(t).at(-1)).toMatch(/^Tab moved to “/);
     expect(t.linkTargetsUsed()).toEqual([b.window]);
-    expect(t.commit.latest('undo')?.label).toBe(texts.background.move);
+    expect(t.commit.latest('undo')?.label).toBe(
+      texts.background.moved('Title of https://example.com/11', 0),
+    );
     expect(t.linkWindows).toEqual([]);
   });
 

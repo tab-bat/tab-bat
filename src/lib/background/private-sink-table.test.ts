@@ -724,6 +724,21 @@ describe('every message from a view, on a private window', () => {
 
   rowTests(messages);
 
+  it('undo steps that name private entries: shown in the history, stored nowhere', async () => {
+    const w = await privateWorld();
+    await send(w, { type: 'rename', nodeId: w.window, name: `Trip ${w.secret}` });
+    await send(w, {
+      type: 'batch',
+      label: 'Move',
+      step: 'moved',
+      messages: [{ type: 'move', nodeId: w.saved, targetId: w.one, position: 'before' }],
+    });
+    await w.t.settle();
+    const labels = w.t.commit.undoState().undo.map((step) => step.label);
+    expect(labels.some((label) => label.includes(w.secret))).toBe(true);
+    await expectNoSink(w.t, w.secret, { ids: w.ids });
+  });
+
   it('close and keep on a private group only closes its tabs: nothing of it is kept', async () => {
     const w = await privateWorld();
     const group = `group-${w.secret}`;

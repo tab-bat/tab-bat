@@ -99,6 +99,7 @@ import {
 } from '@/lib/settings';
 import { waitingNotice } from '@/lib/settings-waiting';
 import { leavesUpTo, NO_HISTORY, type UndoHistory } from '@/lib/undo-history';
+import type { NamedStep } from '@/lib/undo-label';
 import { openOptions } from '@/lib/options-link';
 import {
   closeOrDeleteMessages,
@@ -959,9 +960,18 @@ export class TreeClient {
     }
   }
 
-  sendBatch(label: string, messages: FromViewMessage[]): void {
-    if (messages.length === 1) this.send(messages[0]!);
-    else if (messages.length > 1) this.send({ type: 'batch', label, messages });
+  /**
+   * Sends messages as one step. `named`: the background names the entries in the step's
+   * label (see the `batch` message); one entry it is `about` makes even a single message a
+   * batch, as the message alone would be named after the entries it moves.
+   */
+  sendBatch(
+    label: string,
+    messages: FromViewMessage[],
+    named?: { step: NamedStep; about?: NodeId[] },
+  ): void {
+    if (messages.length === 1 && named?.about === undefined) this.send(messages[0]!);
+    else if (messages.length > 0) this.send({ type: 'batch', label, messages, ...named });
   }
 
   /** Deletes as one step, only once a backup for it is stored (clean-up). */
@@ -1136,13 +1146,15 @@ export class TreeClient {
    */
   openMany(ids: NodeId[], { unloaded }: { unloaded?: boolean } = {}): void {
     if (ids.length === 1 && unloaded === undefined) return this.open(ids[0]!);
-    this.sendBatch(t.tree.undoOpen, openManyMessages(this.nodes, ids, { unloaded }));
+    this.sendBatch(t.tree.undoOpen, openManyMessages(this.nodes, ids, { unloaded }), {
+      step: 'opened',
+    });
   }
 
   /** Closes the open ones among the nodes; they stay saved. */
   saveAndClose(ids: NodeId[]): void {
     const messages = saveAndCloseMessages(this.nodes, ids);
-    this.sendBatch(t.tree.undoClosed(messages.length), messages);
+    this.sendBatch(t.tree.undoClosed(messages.length), messages, { step: 'closed' });
   }
 
   /** Whether "close the other tabs and keep them" would close anything for these nodes. */
@@ -1159,7 +1171,13 @@ export class TreeClient {
   }
 
   delete(ids: NodeId[], { withChildren = false, skipNext = false } = {}): void {
-    this.sendBatch(t.tree.undoDeleted(ids.length), deleteMessages(ids, { withChildren, skipNext }));
+    this.sendBatch(
+      t.tree.undoDeleted(ids.length),
+      deleteMessages(ids, { withChildren, skipNext }),
+      {
+        step: 'deleted',
+      },
+    );
   }
 
   /** Whether an open tab is in a window that works through its tabs. */
@@ -1169,7 +1187,9 @@ export class TreeClient {
 
   /** The Delete key: open nodes are closed (and stay saved), saved ones are deleted. */
   closeOrDelete(ids: NodeId[]): void {
-    this.sendBatch(t.tree.undoClosedOrDeleted(ids.length), closeOrDeleteMessages(this.nodes, ids));
+    this.sendBatch(t.tree.undoClosedOrDeleted(ids.length), closeOrDeleteMessages(this.nodes, ids), {
+      step: 'closedOrDeleted',
+    });
   }
 
   /** Puts the tabs among the nodes into a new tab group and starts naming it. */
@@ -1482,6 +1502,7 @@ export class TreeClient {
     this.sendBatch(
       t.tree.undoFlatten,
       flattenMoves(this.nodes, id).map((move) => ({ type: 'move', ...move })),
+      { step: 'flattened', about: [id] },
     );
   }
 
@@ -1612,6 +1633,7 @@ export class TreeClient {
       this.sendBatch(
         t.tree.undoMergeWindows,
         mergeMessages(this.nodes, [parts.target, ...sources], { leave }),
+        { step: 'merged', about: [parts.target] },
       ),
     );
   }
@@ -1631,6 +1653,7 @@ export class TreeClient {
       this.sendBatch(
         t.tree.undoMove,
         moveMessages(ordered, targetId, position, { alone, ...answer }),
+        { step: 'moved' },
       ),
     );
   }
@@ -1677,6 +1700,7 @@ export class TreeClient {
         this.sendBatch(
           t.tree.undoCopy,
           copyMessages(this.nodes, ids, targetId, position, { leave }),
+          { step: 'copied' },
         ),
       { copy: true },
     );

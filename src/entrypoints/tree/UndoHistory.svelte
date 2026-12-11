@@ -203,10 +203,13 @@
     outline-offset: -2px;
   }
 
+  /* One line: a long name is cut with "…"; the row's tooltip has all of it. */
   .label {
     flex: 1;
     min-width: 0;
-    overflow-wrap: anywhere;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .ago {

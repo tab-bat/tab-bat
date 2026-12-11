@@ -749,12 +749,13 @@ describe('TreeClient', () => {
       client.mergeWindows(['m', 'w']);
       expect(client.confirmAcross).toMatchObject({ leaving: ['Vault'] });
       client.confirmAcross!.run();
+      // A batch even of one move: the background names it by the window merged into.
       expect(background.sent.at(-1)).toEqual({
-        type: 'move',
-        nodeId: 'w',
-        targetId: 'm',
-        position: 'inside',
-        leave: true,
+        type: 'batch',
+        label: t.tree.undoMergeWindows,
+        messages: [{ type: 'move', nodeId: 'w', targetId: 'm', position: 'inside', leave: true }],
+        step: 'merged',
+        about: ['m'],
       });
     });
 

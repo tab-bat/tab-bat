@@ -4,6 +4,7 @@
  */
 import { browser } from 'wxt/browser';
 import { t } from '../../i18n';
+import { namedLabel } from '../../undo-label';
 import { listOf } from '../../tree/lists';
 import { nextOpenings } from '../../tree/next-tab';
 import { closesKept, othersClosedKept } from '../../tree/tree-actions';
@@ -26,7 +27,7 @@ export type ClosingActions = ReturnType<typeof createClosingActions>;
 
 export function createClosingActions(
   bg: Background,
-  { restore, titleOf }: Pick<OpeningActions, 'restore'> & Pick<TabActions, 'titleOf'>,
+  { restore, naming }: Pick<OpeningActions, 'restore'> & Pick<TabActions, 'naming'>,
 ) {
   const { state, commit, log, notify } = bg;
   /** When a window last opened its next tab: tabs closed together open only one. */
@@ -158,7 +159,10 @@ export function createClosingActions(
       const tab = state.sync.tree.get(closedId);
       if (tab?.type !== 'tab' || tab.chromeTabId !== null) return;
       state.sync.deleteNode(closedId);
-      return { label: t.background.tabClosed(tab.title), reopen: [closedId] };
+      return {
+        label: namedLabel(t.background.tabClosed, t.background.tabClosedPlain, [tab.title]),
+        reopen: [closedId],
+      };
     });
   }
 
@@ -213,7 +217,10 @@ export function createClosingActions(
     }
     if (closed.length === 0) return;
     log('save-close-others', { tabCount: closed.length });
-    return { label: t.background.othersClosed(closed.length), reopen: closed };
+    return {
+      ...naming(closed, t.background.closedNamed, t.background.othersClosed(closed.length)),
+      reopen: closed,
+    };
   }
 
   /**
@@ -249,9 +256,9 @@ export function createClosingActions(
             .childrenOf(ROOT_ID)
             .find((n) => n.type === 'window' && n.chromeWindowId === window.id);
     if (!node) return;
-    const title = titleOf(node.id);
+    const named = naming([node.id], t.background.closedNamed, t.background.closeStep);
     await saveAndClose(node.id);
-    return { label: t.background.closed(title), reopen: [node.id] };
+    return { ...named, reopen: [node.id] };
   }
 
   /**
@@ -297,7 +304,11 @@ export function createClosingActions(
         commit.enqueue(() => {
           const closed = state.sync.finishPendingClosings(WINDOW_CLOSE_GRACE_MS);
           if (closed.length > 0) log('windows-closed', { nodes: closed });
-          if (closed.length > 0) return { label: t.background.windowClosed, reopen: closed };
+          if (closed.length === 0) return;
+          return {
+            ...naming(closed, t.background.closedNamed, t.background.windowClosed),
+            reopen: closed,
+          };
         }),
       WINDOW_CLOSE_GRACE_MS + 100,
     );

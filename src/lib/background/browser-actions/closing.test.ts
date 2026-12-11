@@ -306,11 +306,13 @@ describe('closing saved', () => {
       tabs: [{ id: 4, active: true }],
     } as never);
     expect(await t.actions.saveCloseCurrent('tab')).toEqual({
-      label: texts.background.closed('d'),
+      label: texts.background.closedNamed('d', 0),
+      labelLists: expect.any(Array) as unknown,
       reopen: ['d'],
     });
     expect(await t.actions.saveCloseCurrent('window')).toEqual({
-      label: texts.background.closed(texts.background.window),
+      label: texts.background.closeStep,
+      labelLists: expect.any(Array) as unknown,
       reopen: ['w'],
     });
     // A window not in the tree, none at all: nothing.
@@ -349,7 +351,8 @@ describe('closing saved', () => {
       });
       const before = t.state.sync.tree.childrenOf('w').map((n) => n.id);
       expect(await t.actions.saveCloseOthers(['a'])).toEqual({
-        label: texts.background.othersClosed(2),
+        label: texts.background.closedNamed('b', 1),
+        labelLists: expect.any(Array) as unknown,
         reopen: ['b', 'd'],
       });
       // The kept tab comes to the front before the one in front closes.
@@ -372,7 +375,8 @@ describe('closing saved', () => {
         return Promise.resolve({} as never);
       });
       expect(await t.actions.saveCloseOthers(['a', 'd'])).toEqual({
-        label: texts.background.othersClosed(1),
+        label: texts.background.closedNamed('b', 0),
+        labelLists: expect.any(Array) as unknown,
         reopen: ['b'],
       });
       expect(update).toHaveBeenCalledWith(1, { active: true });
@@ -399,7 +403,7 @@ describe('closing saved', () => {
       vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
       await t.fromView({ type: 'save-close-others', nodeIds: ['a'] });
       expect(t.commit.undoState().undo[0]).toMatchObject({
-        label: texts.background.othersClosed(2),
+        label: texts.background.closedNamed('b', 1),
       });
       expect(t.commit.latest('undo')?.reopen).toEqual(['b', 'd']);
     });
@@ -419,7 +423,8 @@ describe('closing saved', () => {
         ],
       } as never);
       expect(await t.actions.saveCloseOthersCurrent()).toEqual({
-        label: texts.background.othersClosed(1),
+        label: texts.background.closedNamed('d', 0),
+        labelLists: expect.any(Array) as unknown,
         reopen: ['d'],
       });
       expect(remove).toHaveBeenCalledWith(4);
@@ -489,6 +494,7 @@ describe('closing saved', () => {
     const task = enqueue.mock.calls[0]![0];
     expect(task()).toEqual({
       label: texts.background.windowClosed,
+      labelLists: expect.any(Array) as unknown,
       reopen: ['w'],
     });
     finish.mockReturnValue([]);

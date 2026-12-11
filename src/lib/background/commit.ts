@@ -22,6 +22,11 @@ import { undoForSession, undoFromSession, type StoredUndo } from './undo-session
 /** A step that `undo` can take back, as returned by a task. */
 export interface Undoable {
   label: string;
+  /**
+   * The lists of the entries the label names (`undo-label.ts`): a step naming an entry of a
+   * list kept private stays out of the session's memory, also if it changed none of them.
+   */
+  labelLists?: ListId[];
   /** Nodes to open again after undoing, because the step closed them in the browser. */
   reopen?: string[];
   /** Tabs to close again (they stay saved) before undoing, because the step opened them. */

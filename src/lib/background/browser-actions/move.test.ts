@@ -73,7 +73,8 @@ describe('moving tabs in the tree moves them in the tab strip', () => {
     const strip = fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
     // A step: undo moves it back, open.
     expect(await t.actions.move('a', 'x', 'after')).toEqual({
-      label: texts.background.move,
+      label: texts.background.moved('a', 0),
+      labelLists: expect.any(Array) as unknown,
       moveBack: ['a'],
     });
     expect(strip.moves).toEqual([{ ids: [1], index: 1, windowId: 2 }]);
@@ -116,7 +117,8 @@ describe('moving tabs in the tree moves them in the tab strip', () => {
     t.state.moveIntoSaved = 'close';
     // A step: undo brings them back, saved, and opens them again where they were.
     expect(await t.actions.move('a', 'st', 'after')).toEqual({
-      label: texts.background.move,
+      label: texts.background.moved('a', 0),
+      labelLists: expect.any(Array) as unknown,
       reopen: ['a'],
     });
     expect(remove).toHaveBeenCalledWith([1]);
@@ -127,7 +129,12 @@ describe('moving tabs in the tree moves them in the tab strip', () => {
     strip.strips.set(9, []);
     // Its last open tab goes: the window it leaves closes as moved away.
     const step = await u.actions.move('x', 'st', 'after');
-    expect(step).toEqual({ label: texts.background.move, close: ['s'], reopen: ['x'] });
+    expect(step).toEqual({
+      label: texts.background.moved('x', 0),
+      labelLists: expect.any(Array) as unknown,
+      close: ['s'],
+      reopen: ['x'],
+    });
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ tabId: 5, focused: true }));
     expect(u.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: 9 });
     expect(u.state.movedAway.get(2)).toBe('v');
@@ -167,9 +174,13 @@ describe('moving tabs in the tree moves them in the tab strip', () => {
       tree.window('s2');
       tree.tab('s2t', 's2');
     });
-    expect(await t.actions.move('st', 's2t', 'after')).toEqual({ label: texts.background.move });
+    expect(await t.actions.move('st', 's2t', 'after')).toEqual({
+      label: texts.background.moved('st', 0),
+      labelLists: expect.any(Array) as unknown,
+    });
     expect(await t.actions.move('s2', 's', 'inside')).toEqual({
       label: texts.background.mergeWindows,
+      labelLists: expect.any(Array) as unknown,
     });
     expect(await t.actions.move('gone', 's', 'inside')).toBeUndefined();
   });
@@ -222,7 +233,10 @@ describe('tabs into a new window', () => {
 
   it('saved ones only in the tree; nothing to move, nothing', async () => {
     const t = await withTree(sample);
-    expect(await t.actions.newWindow(['st'])).toEqual({ label: texts.background.moveToNewWindow });
+    expect(await t.actions.newWindow(['st'])).toEqual({
+      label: texts.background.movedToNewWindow('st', 0),
+      labelLists: expect.any(Array) as unknown,
+    });
     expect(await t.actions.newWindow([])).toBeUndefined();
   });
 

@@ -92,6 +92,8 @@ export function createUndoActions(
     }
     return {
       label: step.label,
+      // The names stay with the step taken back: so does the rule for the session's memory.
+      ...(step.labelLists ? { labelLists: step.labelLists } : {}),
       reopen: step.close,
       close: step.reopen,
       ...(step.moveBack ? { moveBack: step.moveBack } : {}),

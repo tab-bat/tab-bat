@@ -48,6 +48,7 @@ import type { TreeSync } from '../tree/sync';
 import { PRIVATE_LIST, type ListId, type NodeId } from '../tree/types';
 import type { MoveActions, MoveAgreed } from './browser-actions/move';
 import type { OpeningActions } from './browser-actions/opening';
+import type { TabActions } from './browser-actions/tabs';
 import type { Undoable } from './commit';
 import type { Background } from './context';
 
@@ -200,7 +201,9 @@ const MAX_WAITING = 20;
 
 export function createLinkMenu(
   bg: Pick<Background, 'state' | 'commit' | 'lists' | 'log' | 'notify'>,
-  actions: Pick<OpeningActions, 'openAddedTabs'> & Pick<MoveActions, 'moveEntry'>,
+  actions: Pick<OpeningActions, 'openAddedTabs'> &
+    Pick<MoveActions, 'moveEntry'> &
+    Pick<TabActions, 'naming'>,
   deps: LinkMenuDeps,
 ) {
   const { state, commit, log, notify } = bg;
@@ -570,7 +573,10 @@ export function createLinkMenu(
           : text.saved(label),
       { transient: true },
     );
-    return { label: text.step, ...(opened.length > 0 ? { close: opened } : {}) };
+    return {
+      ...actions.naming([id], (name) => t.background.withEntries(text.step, name, 0), text.step),
+      ...(opened.length > 0 ? { close: opened } : {}),
+    };
   }
 
   /**
@@ -596,6 +602,8 @@ export function createLinkMenu(
     // end, but said as no move.
     const targetWindow = windowOf(state.sync.tree.map, before.id)?.id;
     const within = moving.every((id) => windowOf(state.sync.tree.map, id)?.id === targetWindow);
+    // Named before the moves, by the same rule as a move in the tree.
+    const named = actions.naming(moving, t.background.moved, t.background.move);
     const steps: (Undoable | void)[] = [];
     for (const id of moving) steps.push(await actions.moveEntry(id, targetId, 'inside', agreed));
     // After the moves: the tree as it is now.
@@ -618,7 +626,7 @@ export function createLinkMenu(
     const reopen = done.flatMap((step) => step.reopen ?? []);
     const moveBack = done.flatMap((step) => step.moveBack ?? []);
     return {
-      label: t.background.move,
+      ...named,
       ...(close.length > 0 ? { close } : {}),
       ...(reopen.length > 0 ? { reopen } : {}),
       ...(moveBack.length > 0 ? { moveBack } : {}),

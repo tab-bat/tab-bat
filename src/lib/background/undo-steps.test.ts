@@ -130,7 +130,7 @@ describe('the history: several steps at once', () => {
     expect(listOf(t.state.sync.tree.map, 'w')).toBe(VAULT);
     expect(labels(t).undo).toHaveLength(1);
     expect(notices(t).map((n) => n.message)).toEqual([
-      `${texts.background.undone(texts.background.rename)} ${texts.background.stoppedAtPrivate('undo')}`,
+      `${texts.background.undone(texts.background.renamed('renamed'))} ${texts.background.stoppedAtPrivate('undo')}`,
     ]);
 
     // With the yes for the list, it goes.

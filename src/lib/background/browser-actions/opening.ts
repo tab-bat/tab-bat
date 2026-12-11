@@ -67,7 +67,8 @@ export function createOpeningActions(
     applyGroups,
     titleOf,
     unloadTab,
-  }: Pick<GroupActions, 'applyGroups'> & Pick<TabActions, 'titleOf' | 'unloadTab'>,
+    naming,
+  }: Pick<GroupActions, 'applyGroups'> & Pick<TabActions, 'titleOf' | 'unloadTab' | 'naming'>,
 ) {
   const { state, commit, lists: listsCtl, log, notify, broadcast, toTreeWindow } = bg;
   const privately = (id: ListId) => listsCtl.privately(id);
@@ -152,7 +153,11 @@ export function createOpeningActions(
     await browser.windows.update(node.chromeWindowId, { focused: true });
     if (opened.length === 0) return;
     return {
-      label: t.background.tabsOpened(opened.length),
+      ...naming(
+        [nodeId],
+        (name) => t.background.tabsOpenedIn(name, opened.length),
+        t.background.tabsOpened(opened.length),
+      ),
       close: opened,
     };
   }
