@@ -9,6 +9,7 @@ import { TestTree } from '../../tree/test-tree';
 import { Tree } from '../../tree/tree';
 import { PRIVATE_LIST, type TabNode, type WindowNode } from '../../tree/types';
 import { testBackground } from '../test-background';
+import { WINDOW_CREATE_MS, type Timer } from '../time-limit';
 
 beforeEach(() => {
   fakeBrowser.reset();
@@ -19,8 +20,11 @@ beforeEach(() => {
   vi.spyOn(console, 'warn').mockImplementation(() => undefined);
 });
 
-async function withTree(build: (tree: TestTree) => void) {
-  const t = await testBackground();
+async function withTree(
+  build: (tree: TestTree) => void,
+  options: Parameters<typeof testBackground>[0] = {},
+) {
+  const t = await testBackground(options);
   const tree = new TestTree();
   build(tree);
   t.state.sync = new TreeSync(Tree.fromNodes(tree.nodes.values()), t.lists.treeOptions());
@@ -122,6 +126,28 @@ describe('a closed one-by-one window', () => {
       ],
     };
   }
+
+  it('shown with its note also when the tree window does not come in time', async () => {
+    const waiting: (() => void)[] = [];
+    const t = await withTree(
+      (tree) => {
+        tree.window('lw', { locked: true });
+        tree.tab('a', 'lw');
+      },
+      {
+        timer: (run) => {
+          waiting.push(run);
+          return () => undefined;
+        },
+        showTreeWindow: () => new Promise(() => undefined),
+      },
+    );
+    const refusing = t.actions.restore('lw');
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    waiting[0]!();
+    await refusing;
+    expect(t.views).toContainEqual({ type: 'reveal', nodeId: 'lw' });
+  });
 
   it('opens with its pinned tabs and its next tab, which comes to the front', async () => {
     const t = await withTree(oneByOne({ nextOnClose: 'order' }));
@@ -624,5 +650,145 @@ describe('opening a saved window', () => {
     const remove = vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
     await t.actions.restore('s');
     expect(remove).not.toHaveBeenCalled();
+  });
+});
+
+describe('a window the browser does not create in time', () => {
+  /** A timer run by hand: `fire` runs what still waits. */
+  function handTimer() {
+    const waiting: { run: () => void; ms: number; stopped: boolean }[] = [];
+    const timer: Timer = (run, ms) => {
+      const entry = { run, ms, stopped: false };
+      waiting.push(entry);
+      return () => {
+        entry.stopped = true;
+      };
+    };
+    const fire = () => {
+      for (const entry of waiting.splice(0)) if (!entry.stopped) entry.run();
+    };
+    return { timer, waiting, fire };
+  }
+
+  /**
+   * Saved window s: f, m (in front), l. The browser makes its window (9, with m as 99) but
+   * answers only when the test says so (Firefox, for a window closed while it starts: never).
+   */
+  async function slowBrowser(build: (tree: TestTree) => void = defaultWindow) {
+    const { timer, waiting, fire } = handTimer();
+    const t = await withTree(build, { timer });
+    const strip = fakeStrip({});
+    const create = opensTabs(strip);
+    let answer!: (window: Browser.windows.Window | undefined) => void;
+    const createWindow = vi.spyOn(browser.windows, 'create').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          answer = resolve as typeof answer;
+        }) as never,
+    );
+    vi.spyOn(browser.tabs, 'remove').mockResolvedValue(undefined);
+    /** Opens s and gives up on the browser's answer. */
+    const openGivenUp = async () => {
+      const restoring = t.actions.restore('s');
+      await vi.waitFor(() => expect(createWindow).toHaveBeenCalled());
+      expect(waiting).toContainEqual(expect.objectContaining({ ms: WINDOW_CREATE_MS }));
+      fire();
+      await restoring;
+    };
+    /** The browser made the window after all (`open`: still open) and answers now. */
+    const answerLate = async (open: boolean) => {
+      if (open) {
+        strip.strips.set(9, [99]);
+        strip.details(99, { url: 'https://example.com/m' });
+        t.browserModel.open(9, false);
+        t.browserModel.addTab(9, 99, 'https://example.com/m');
+      }
+      answer({
+        id: 9,
+        incognito: false,
+        tabs: [{ id: 99, windowId: 9, url: 'https://example.com/m', pinned: false }],
+      } as Browser.windows.Window);
+      await t.settle();
+    };
+    return { t, create, createWindow, openGivenUp, answerLate };
+  }
+  const defaultWindow = (tree: TestTree) => {
+    tree.window('s', { name: 'Saved' });
+    tree.tab('f', 's');
+    tree.tab('m', 's', { active: true });
+    tree.tab('l', 's');
+  };
+  const tabsOf = (t: { state: { sync: TreeSync } }, url: string) =>
+    [...t.state.sync.tree.all()].filter((n) => n.type === 'tab' && n.url === url);
+
+  it('counts as not opened: said, its entries stay saved, no second window is made', async () => {
+    const { t, create, createWindow, openGivenUp } = await slowBrowser();
+    await openGivenUp();
+    expect(createWindow).toHaveBeenCalledTimes(1);
+    expect(create).not.toHaveBeenCalled();
+    expect(t.views).toContainEqual(
+      expect.objectContaining({ message: texts.background.windowNotOpened }),
+    );
+    expect(t.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: null });
+    for (const id of ['f', 'm', 'l']) {
+      expect(t.state.sync.tree.get(id)).toMatchObject({ chromeTabId: null });
+    }
+    expect(t.logged).toContainEqual({
+      kind: 'window-create-timeout',
+      data: { ms: WINDOW_CREATE_MS },
+    });
+  });
+
+  it('in a private list: said as not opened, not as private windows not allowed', async () => {
+    const { t, openGivenUp } = await slowBrowser((tree) => {
+      tree.window('s', { listId: PRIVATE_LIST });
+      tree.tab('m', 's', { active: true });
+    });
+    await openGivenUp();
+    expect(t.views).toContainEqual(
+      expect.objectContaining({ message: texts.background.windowNotOpened }),
+    );
+    expect(t.views).not.toContainEqual(
+      expect.objectContaining({ message: texts.background.privateNotAllowed }),
+    );
+  });
+
+  it('answered late: the window it made is taken over, its other tabs open, nothing twice', async () => {
+    const { t, create, openGivenUp, answerLate } = await slowBrowser();
+    await openGivenUp();
+    await answerLate(true);
+    expect(t.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: 9 });
+    expect(t.state.sync.tree.get('m')).toMatchObject({ chromeTabId: 99 });
+    expect(create.mock.calls.map(([p]) => p.url)).toEqual([
+      'https://example.com/f',
+      'https://example.com/l',
+    ]);
+    for (const url of ['f', 'm', 'l'].map((n) => `https://example.com/${n}`)) {
+      expect(tabsOf(t, url)).toHaveLength(1);
+    }
+    expect([...t.state.sync.tree.all()].filter((n) => n.type === 'window')).toHaveLength(1);
+    // Its record is forgotten once that is saved.
+    expect(
+      (await browser.storage.session.get(OPENING_SESSION_KEY))[OPENING_SESSION_KEY],
+    ).toBeUndefined();
+  });
+
+  it('answered late for a window closed meanwhile: the entries stay as they are', async () => {
+    const { t, create, openGivenUp, answerLate } = await slowBrowser();
+    await openGivenUp();
+    await answerLate(false);
+    expect(t.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: null });
+    expect(create).not.toHaveBeenCalled();
+    for (const url of ['f', 'm', 'l'].map((n) => `https://example.com/${n}`)) {
+      expect(tabsOf(t, url)).toHaveLength(1);
+    }
+  });
+
+  it('answered late, but the saved window was opened again meanwhile: not taken over', async () => {
+    const { t, openGivenUp, answerLate } = await slowBrowser();
+    await openGivenUp();
+    await t.commit.inQueue(() => t.state.sync.linkWindow('s', 5));
+    await answerLate(true);
+    expect(t.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: 5 });
   });
 });

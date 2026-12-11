@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- In Firefox, closing a saved window while it is still opening no longer stops Tab-Bat. Before, Tab-Bat could stop saving and answering until you restarted the browser. If the browser has not opened a window after 15 seconds, Tab-Bat says that the window could not be opened and keeps it saved. If the window opens later after all, the saved window takes it over, so no tab is there twice.
 - A saved window opens with the tab that comes to the front right away, and the other tabs open beside it. Before, it opened with an empty "New Tab" that closed again once the saved tabs were open, which on a slow computer looked as if a tab had been closed by mistake.
 - In Firefox, a saved window you close right after opening it keeps its pages. Before, tabs whose pages had not started to load were kept as blank pages, or the window went away.
 - A window that shows only new tabs or blank pages no longer goes to the archive when you close it in the browser. It goes away, and undo brings it back. A window you named or marked, and one with a note or a saved or marked tab, stays as before; when its other open tabs are only new tabs, they go too, instead of to the archive as a window of their own. Windows of new tabs already in the archive stay there.

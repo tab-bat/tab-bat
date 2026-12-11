@@ -2002,5 +2002,32 @@
     "pattern": "      if (source && openTabIdsOf(source.id).length === 0) {\n        state.movedAway.set(windowId, source.id);\n      }",
     "mutation": "",
     "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "window-create-late-goes-to-caller",
+    "what": "a window the browser makes after Tab-Bat gave up waiting goes to the caller, which takes it over instead of leaving its tabs there twice",
+    "file": "src/lib/background/time-limit.ts",
+    "pattern": "        if (over) {\n          late(value);\n          return;\n        }",
+    "mutation": "",
+    "tests": [
+      "src/lib/background/time-limit.test.ts",
+      "src/lib/background/browser-actions/opening.test.ts"
+    ]
+  },
+  {
+    "id": "window-create-late-taken-over",
+    "what": "a saved window's browser window made late is taken over by the saved window, nothing twice",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "late?.answered(window);",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "window-create-given-up-not-again",
+    "what": "a window creation given up counts as made without being handed back: no second window is created",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "            late?.gaveUp();\n            return undefined;",
+    "mutation": "            late?.gaveUp();\n            throw new Error('timeout');",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   }
 ]

@@ -83,6 +83,7 @@ import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
 import { browserWindows, gone } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
+import { realTimer } from './time-limit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
 import { diagnosticsFile as diagnosticsFileOf, inPrivateList } from './diagnostics-file';
 import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context';
@@ -279,6 +280,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     },
     keptPrivate: () => listsCtl.keptPrivateIds(),
     retryLater: (retry, ms) => void setTimeout(retry, ms),
+    timer: realTimer,
     saveFailing: (reason) => saveMarker.failing(reason),
     // A failure is said and tried again by the queue.
     keepInSession: async (nodes) => {

@@ -9,7 +9,8 @@ import { TreeSync, type BrowserWindow } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type TabNode, type TreeNode, type ListId } from '../tree/types';
 import { UNDO_STEPS_KEPT } from '../undo-history';
-import { BACKUP_RETRY_MS, Commit, SAVE_RETRY_MS, treeFromStore } from './commit';
+import { BACKUP_RETRY_MS, Commit, QUEUE_STUCK_MS, SAVE_RETRY_MS, treeFromStore } from './commit';
+import type { Timer } from './time-limit';
 import { listId } from '../tree/test-tree';
 import { UNKNOWN } from '../unknown';
 
@@ -40,7 +41,10 @@ async function setup({
   timers,
   failSessions = 0,
   missing,
+  timer,
 }: {
+  /** The timer that watches for a task holding the queue too long. */
+  timer?: Timer;
   /** Private lists the backups are without (their keys not here). */
   missing?: () => ListId[];
   /** Writing the private list into the session's memory fails this many times. */
@@ -118,6 +122,7 @@ async function setup({
     onError: () => undefined,
     saveFailing: (reason) => marks.push(reason),
     ...(timers ? { retryLater: (run: () => void, ms: number) => timers.push({ run, ms }) } : {}),
+    ...(timer ? { timer } : {}),
   });
   const run = async (task: Parameters<Commit['enqueue']>[0]) => {
     commit.enqueue(task);
@@ -942,6 +947,52 @@ describe('Commit: waiting for a step', () => {
     await expect(commit.inQueueAsync(() => Promise.reject(new Error('nope')))).rejects.toThrow(
       'nope',
     );
+  });
+});
+
+describe('Commit: a task that holds the queue too long', () => {
+  /** A timer run by hand: `fire` runs what still waits. */
+  function handTimer() {
+    const waiting: { run: () => void; ms: number; stopped: boolean }[] = [];
+    const timer: Timer = (run, ms) => {
+      const entry = { run, ms, stopped: false };
+      waiting.push(entry);
+      return () => {
+        entry.stopped = true;
+      };
+    };
+    const fire = () => {
+      for (const entry of waiting.splice(0)) if (!entry.stopped) entry.run();
+    };
+    return { timer, waiting, fire };
+  }
+
+  it('is logged with times only, and again when it ends; a quick one is not', async () => {
+    const { timer, waiting, fire } = handTimer();
+    const { commit, sync, clock, logged, run } = await setup({ timer });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    expect(waiting).toEqual([expect.objectContaining({ ms: QUEUE_STUCK_MS, stopped: true })]);
+    waiting.length = 0;
+    let answer!: () => void;
+    commit.enqueue(() => new Promise<void>((resolve) => (answer = resolve)));
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    fire();
+    expect(logged).toContainEqual({ kind: 'queue-stuck', data: { ms: QUEUE_STUCK_MS } });
+    clock.now += 60_000;
+    answer();
+    await commit.settled();
+    expect(logged).toContainEqual({ kind: 'queue-moving', data: { ms: 60_000 } });
+    expect(logged.filter((e) => e.kind.startsWith('queue-'))).toHaveLength(2);
+  });
+
+  it('a step waited for until saved is watched too', async () => {
+    const { timer, waiting } = handTimer();
+    const { commit } = await setup({ timer });
+    await commit.inQueueSaved(() => undefined);
+    await commit.settled();
+    expect(waiting).toEqual([expect.objectContaining({ ms: QUEUE_STUCK_MS, stopped: true })]);
   });
 });
 
