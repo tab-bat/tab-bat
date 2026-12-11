@@ -346,7 +346,11 @@ describe('TreeClient', () => {
       windows: [{ windowId: 'n', tabId: 'next' }],
     };
     background.receive(opening);
-    expect(reveal).toHaveBeenCalledWith('next', { select: false, remember: false });
+    expect(reveal).toHaveBeenCalledWith('next', {
+      select: false,
+      remember: false,
+      following: true,
+    });
     expect(client.selection.size).toBe(0);
     // Said again (as when another window joins): not once more.
     background.receive(opening);
@@ -500,6 +504,52 @@ describe('TreeClient', () => {
     client.select('a');
     background.receive({ type: 'active-tab', nodeId: 'b', reveal: true });
     expect([...client.selection]).toEqual(['b']);
+  });
+
+  // A state filter is meant to stay while one works through the tree: following on its own
+  // never switches it (or the search) off; a tab it hides is simply not shown.
+  it('following, a tab the state filter hides leaves the filter on; asked for, it clears it', () => {
+    const { client, background, tree } = connectedView();
+    tree.tab('b', 'w', { chromeTabId: 11, favoriteAt: 1 });
+    tree.window('s', { chromeWindowId: null });
+    tree.tab('x', 's', { chromeTabId: null });
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.setStateFilter('saved');
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect(client.stateFilter).toBe('saved');
+    expect(client.selection.size).toBe(0);
+    // A tab the filter shows is followed as usual.
+    client.setStateFilter('favorites');
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    expect(client.stateFilter).toBe('favorites');
+    expect([...client.selection]).toEqual(['b']);
+    // A tab switch the filter hides: the filter and the place in it stay.
+    background.receive({ type: 'active-tab', nodeId: 'a' });
+    expect(client.stateFilter).toBe('favorites');
+    expect([...client.selection]).toEqual(['b']);
+    // The same with a search.
+    client.setSearch('nothing here', { now: true });
+    background.receive({ type: 'active-tab', nodeId: 'b' });
+    expect(client.query).toBe('nothing here');
+    // "Show active tab", asked for: the filter and the search make way.
+    background.receive({ type: 'active-tab', nodeId: 'a', reveal: true });
+    expect(client.stateFilter).toBe('all');
+    expect(client.query).toBe('');
+    expect([...client.selection]).toEqual(['a']);
+  });
+
+  it('following, the next tab of a window the state filter hides leaves the filter on', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('n', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('next', 'n', {});
+    client.followActive = true;
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.setStateFilter('favorites');
+    const cleared = vi.spyOn(client, 'clearSearch');
+    background.receive({ type: 'next-opening', windows: [{ windowId: 'n', tabId: 'next' }] });
+    expect(cleared).not.toHaveBeenCalled();
+    expect(client.stateFilter).toBe('favorites');
   });
 
   it('following, a tab waited for stays waited for when it is reported again', () => {

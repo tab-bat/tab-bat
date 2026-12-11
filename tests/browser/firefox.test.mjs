@@ -4,7 +4,7 @@
 // there when closed, the window shows in "Add link to" on links, the tree
 // (a virtual list) draws its rows, a section is sorted once from its heading's menu and
 // undone, the state filter shows only the open window, ← and → fold and unfold it, and Esc
-// clears it, a tab closed beside a pinned tab of a one-by-one window does not come back when
+// clears it, following the active tab leaves the filter on, a tab closed beside a pinned tab of a one-by-one window does not come back when
 // the next opens, a private window leaves no trace, and after a restart the tree is still
 // there. Skipped without a test Firefox in `.browsers/` on a developer's
 // machine; on CI that fails.
@@ -445,7 +445,7 @@ test(
     });
 
     await t.test('the state filter shows only the open window; Esc clears it', async () => {
-      const tree = await s.extensionPage('tree.html');
+      let tree = await s.extensionPage('tree.html');
       const titles = () =>
         tree.$$eval('.tree .row[data-id]', (all) => all.map((row) => row.textContent));
       assert.ok(
@@ -498,6 +498,33 @@ test(
         'Esc shows everything again',
       );
       assert.equal(await tree.$('.state-filter > button.on'), null, 'the filter is off');
+
+      // Following the active tab: a saved tab opened under "Only saved" comes to the front and
+      // is open now, so the filter hides it; the filter stays on.
+      await tree.evaluate(() => localStorage.setItem('tab-bat:follow-active', 'true'));
+      await tree.close();
+      tree = await s.extensionPage('tree.html');
+      await tree.waitForSelector('.tree .row[data-id]');
+      await tree.click('.state-filter > button');
+      await tree.waitForSelector('.state-items');
+      await (await tree.$$('.state-items [role="menuitemradio"]'))[2].click();
+      const label = () =>
+        tree.$eval('.state-filter > button', (button) => button.getAttribute('aria-label'));
+      assert.ok(await waitFor(async () => (await label()) === 'Filter by state: Only saved'));
+      const saved = (await s.nodes()).find((n) => n.title === 'Firefox 1-0');
+      await s.send({ type: 'restore', nodeId: saved.id });
+      assert.ok(
+        await waitFor(async () => (await s.nodes()).find((n) => n.id === saved.id)?.chromeTabId),
+        'the saved tab opened',
+      );
+      // Time for the browser to report it as the active tab and for the view to follow it.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      assert.equal(await label(), 'Filter by state: Only saved', 'following leaves the filter on');
+      assert.equal(await tree.$(`.row[data-id="${saved.id}"]`), null, 'the opened tab is hidden');
+      await tree.focus('.search input');
+      await tree.keyboard.press('Escape');
+      assert.ok(await waitFor(async () => (await label()) === 'Filter by state'));
+      await tree.evaluate(() => localStorage.setItem('tab-bat:follow-active', 'false'));
       await tree.close();
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });

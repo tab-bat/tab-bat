@@ -1299,7 +1299,9 @@ export class TreeClient {
     const id = this.waitingActive;
     if (id === undefined || !this.nodes.has(id)) return;
     this.waitingActive = undefined;
-    if (this.followActive && this.activeTabId === id) this.revealActive({ remember: false });
+    if (this.followActive && this.activeTabId === id) {
+      this.revealActive({ remember: false, following: true });
+    }
   }
 
   /** Asks the background for the active tab right now and shows it. */
@@ -1310,7 +1312,8 @@ export class TreeClient {
   /**
    * Shows the active tab of the browser window used last: opens everything that hides it
    * (collapsed parents, a collapsed section, the archive, a search that does not find it),
-   * selects it and scrolls it into the middle of the list.
+   * selects it and scrolls it into the middle of the list. Following on its own leaves the
+   * search and the state filter as they are: a tab they hide is not shown.
    */
   revealActive({ remember = true, following = false } = {}): void {
     const id = this.activeTabId;
@@ -1324,7 +1327,7 @@ export class TreeClient {
       this.showNotice(t.tree.noActiveTab, { transient: true });
       return;
     }
-    this.reveal(id, { remember });
+    this.reveal(id, { remember, following });
   }
 
   /**
@@ -1495,6 +1498,9 @@ export class TreeClient {
    * Shows an entry: opens everything that hides it (collapsed parents, a collapsed section,
    * the archive, a search that does not find it), selects it and scrolls it into the middle
    * of the list. Without `select`, it only scrolls there: the selection and the focus stay.
+   * With `following` (following the active tab on its own, not asked for at that moment),
+   * the search and the state filter stay as the user set them: an entry they hide is not
+   * shown.
    */
   reveal(
     id: NodeId,
@@ -1502,8 +1508,11 @@ export class TreeClient {
       keepFocus = false,
       remember = true,
       select = true,
-    }: { keepFocus?: boolean; remember?: boolean; select?: boolean } = {},
+      following = false,
+    }: { keepFocus?: boolean; remember?: boolean; select?: boolean; following?: boolean } = {},
   ): void {
+    const hidden = this.filter !== undefined && !this.filter.visible.has(id);
+    if (hidden && following) return;
     const plan = revealPlan(this.nodes, id, {
       archiveOpen: this.archiveOpen,
       hiddenLists: this.hiddenLists,
@@ -1511,7 +1520,7 @@ export class TreeClient {
     // Gone meanwhile (for example deleted on another device): nothing to show.
     if (!plan) return;
     if (remember) this.rememberSpot();
-    if (this.filter && !this.filter.visible.has(id)) this.clearSearch();
+    if (hidden) this.clearSearch();
     for (const nodeId of plan.unfold) {
       this.send({ type: 'set-collapsed', nodeId, collapsed: false });
     }
@@ -1794,7 +1803,7 @@ export class TreeClient {
         // Following the active tab: the next tab is where it will be in a moment. Brought into
         // view only, not selected and no jump to come back from; following selects it then.
         if (this.followActive && shown !== undefined) {
-          this.reveal(shown, { select: false, remember: false });
+          this.reveal(shown, { select: false, remember: false, following: true });
         }
         // Following waited for a window opening again; it does not wait any more. The
         // background says so as soon as it opened the window, before the browser reports its

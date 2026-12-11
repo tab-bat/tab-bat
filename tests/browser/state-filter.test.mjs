@@ -3,7 +3,8 @@
 // search field on (Tab to the button, Enter opens the menu, arrows and Enter choose), its
 // name and a status say the filter that is on, only the entries in that state show, ← and
 // → fold and unfold a window it shows, a search narrows it further, and Esc in the search
-// clears both. At 320 px, in English and German, the search bar keeps its buttons inside the
+// clears both. Following the active tab leaves the filter on when a tab it hides comes to the
+// front. At 320 px, in English and German, the search bar keeps its buttons inside the
 // page. Screenshots of each language at 320 px go to the folder named by SHOTS_DIR, when it
 // is set.
 import { after, before, test } from 'node:test';
@@ -142,6 +143,44 @@ test(
       await waitFor(async () => has(await shown(), 'open-page')),
       'the open window shows again',
     );
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'following the active tab leaves the filter on when a tab it hides comes to the front',
+  { timeout: 120000 },
+  async () => {
+    await tree.evaluate(() => localStorage.setItem('tab-bat:follow-active', 'true'));
+    await tree.reload();
+    await tree.waitForSelector('.tree .row[data-id]');
+    try {
+      await tree.click('.state-filter > button');
+      await tree.waitForSelector('.state-items');
+      // "Only saved"; the saved tab opened comes to the front and is open, so the filter hides it.
+      await (await tree.$$('.state-items [role="menuitemradio"]'))[2].click();
+      assert.ok(await waitFor(async () => (await button()) === 'Filter by state: Only saved'));
+      const later = (await s.nodes()).find((n) => n.title === 'Later one');
+      await s.send({ type: 'restore', nodeId: later.id });
+      assert.ok(
+        await waitFor(async () => (await s.nodes()).find((n) => n.id === later.id)?.chromeTabId),
+        'the saved tab opened',
+      );
+      // Time for the browser to report it as the active tab and for the view to follow it.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      assert.equal(await button(), 'Filter by state: Only saved', 'the filter stays on');
+      const rows = await shown();
+      assert.ok(
+        has(rows, 'Long read') && has(rows, 'Kept favorite') && !has(rows, 'open-page'),
+        `only saved entries still show: ${JSON.stringify(rows)}`,
+      );
+      assert.equal(await tree.$(`.row[data-id="${later.id}"]`), null, 'not the opened tab');
+      await tree.focus('.search input');
+      await tree.keyboard.press('Escape');
+      assert.ok(await waitFor(async () => (await button()) === 'Filter by state'));
+    } finally {
+      await tree.evaluate(() => localStorage.setItem('tab-bat:follow-active', 'false'));
+    }
     assert.deepEqual(s.errors, []);
   },
 );
