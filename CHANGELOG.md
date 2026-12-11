@@ -4,6 +4,8 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
+## Unreleased
+
 ## 1.4.0 – 2026-12-11
 
 - "Sort windows ›" in the context menu of a list's head or a section heading puts the windows in order once, by name, by tab count or by last used. Each section is sorted on its own, notes move with the window above them, and the archive stays as it is. Undo takes it back. Windows that came since (a new browser window, one from another device) and the order of other lists keep their place. With the keys, Enter on “Sort windows ›” puts the focus on the first order.
