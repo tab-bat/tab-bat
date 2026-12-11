@@ -597,10 +597,10 @@
     message = undefined;
     if (lists.length <= 1 || !leaveDialog) return;
     // No entry of it on this device (not in the tree, parked or read into its record): no
-    // copy is offered, it would be empty. Not known: the copy is offered, as before.
-    const holds = await ask<boolean>({ type: 'lists-leave-copy-holds', listId: list.id }).catch(
-      () => true,
-    );
+    // copy is offered, it would be empty.
+    const holds = await ask<boolean>({ type: 'lists-leave-copy-holds', listId: list.id })
+      // ignore: not known: the copy is offered, as before.
+      .catch(() => true);
     const copy = await leaveDialog.open({ id: list.id, name: label(list), nothingHere: !holds });
     if (!copy) return;
     try {
