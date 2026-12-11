@@ -16,7 +16,7 @@ export type GroupActions = ReturnType<typeof createGroupActions>;
 
 export function createGroupActions(
   bg: Background,
-  { syncWindowById }: Pick<TabActions, 'syncWindowById'>,
+  { syncWindowById, naming }: Pick<TabActions, 'syncWindowById' | 'naming'>,
 ) {
   const { state, commit, log, notify } = bg;
   /**
@@ -31,11 +31,12 @@ export function createGroupActions(
    * it), and makes a browser group for the open ones.
    */
   async function groupTabs(nodeIds: string[], groupId?: string): Promise<Undoable | void> {
+    const named = naming(nodeIds, t.background.grouped, t.background.groupTogether);
     const groupNodeId = state.sync.groupTabs(nodeIds, undefined, groupId);
     if (groupNodeId === undefined) return;
     const windowNodeId = windowOf(state.sync.tree.map, groupNodeId)?.id;
     if (windowNodeId !== undefined) await applyGroups(windowNodeId);
-    return { label: t.background.groupTogether };
+    return named;
   }
 
   /**

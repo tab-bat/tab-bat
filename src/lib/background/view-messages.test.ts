@@ -68,17 +68,20 @@ describe('the mark "Open at start"', () => {
     };
     await t.fromView({ type: 'set-open-at-start', nodeIds: ['w1', 'a', 'gone'], on: true });
     expect([mark('w1'), mark('a')]).toEqual([true, 'none']);
-    expect(t.commit.latest('undo')?.label).toBe(texts.contextMenu.openAtStart);
+    expect(t.commit.latest('undo')?.label).toBe(
+      texts.background.withEntries(texts.contextMenu.openAtStart, 'w1', 0),
+    );
     await t.fromView({ type: 'undo' });
     expect(mark('w1')).toBeUndefined();
     await t.fromView({ type: 'redo' });
     expect(mark('w1')).toBe(true);
     await t.fromView({ type: 'set-open-at-start', nodeIds: ['w1'], on: false });
     expect(mark('w1')).toBeUndefined();
-    expect(t.commit.latest('undo')?.label).toBe(texts.contextMenu.notOpenAtStart);
+    const off = texts.background.withEntries(texts.contextMenu.notOpenAtStart, 'w1', 0);
+    expect(t.commit.latest('undo')?.label).toBe(off);
     // Nothing that can carry it: no step.
     await t.fromView({ type: 'set-open-at-start', nodeIds: ['a'], on: true });
-    expect(t.commit.latest('undo')?.label).toBe(texts.contextMenu.notOpenAtStart);
+    expect(t.commit.latest('undo')?.label).toBe(off);
   });
 });
 
@@ -572,3 +575,115 @@ async function settleWithTimers(t: Background): Promise<void> {
     await t.commit.settled();
   }
 }
+
+describe('undo steps name their entries', () => {
+  const latest = (t: Background) => t.commit.latest('undo')?.label;
+
+  it('rename, by the new name; a note edited, by its first line', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w', ['a']);
+    await t.fromView({ type: 'rename', nodeId: 'w', name: 'Holidays' });
+    expect(latest(t)).toBe(texts.background.renamed('Holidays'));
+    await t.fromView({
+      type: 'insert',
+      node: { id: 'n', type: 'note', text: 'Call Anna\nabout the trip' },
+      parentId: 'w',
+      index: 0,
+    });
+    expect(latest(t)).toBe(texts.background.noteInserted('Call Anna'));
+    await t.fromView({ type: 'rename', nodeId: 'n', name: 'Call Ben' });
+    expect(latest(t)).toBe(texts.background.noteEdited('Call Ben'));
+    // An empty note and a separator have no name to give.
+    await t.fromView({ type: 'insert', node: { id: 'e', type: 'note' }, parentId: 'w', index: 0 });
+    expect(latest(t)).toBe(texts.background.insertNote);
+  });
+
+  it('a move and a copy of a selection: the first name and how many more', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w', ['a', 'b', 'c']);
+    await savedWindow(t, 'x', ['d']);
+    await t.fromView({
+      type: 'batch',
+      label: texts.tree.undoMove,
+      step: 'moved',
+      messages: ['a', 'b', 'c'].map((nodeId) => ({
+        type: 'move' as const,
+        nodeId,
+        targetId: 'x',
+        position: 'inside' as const,
+      })),
+    });
+    expect(latest(t)).toBe(texts.background.moved('a', 2));
+    expect(t.commit.latest('undo')?.labelLists).toEqual([MAIN_LIST]);
+    await t.fromView({ type: 'copy', nodeId: 'd', targetId: 'w', position: 'inside' });
+    expect(latest(t)).toBe(texts.background.copiedNamed('d', 0));
+  });
+
+  it('deleted entries by their names before they went', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w', ['a', 'b']);
+    await t.fromView({
+      type: 'batch',
+      label: texts.tree.undoDeleted(2),
+      step: 'deleted',
+      messages: [
+        { type: 'delete', nodeId: 'a' },
+        { type: 'delete', nodeId: 'b' },
+      ],
+    });
+    expect(latest(t)).toBe(texts.background.deletedMany('a', 1));
+  });
+
+  it('flattened and merged: by the entry the view says the step is about', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w', ['a', 'b']);
+    await t.fromView({
+      type: 'batch',
+      label: texts.tree.undoFlatten,
+      step: 'flattened',
+      about: ['w'],
+      messages: [{ type: 'move', nodeId: 'b', targetId: 'a', position: 'inside' }],
+    });
+    expect(latest(t)).toBe(texts.background.flattened('w'));
+  });
+
+  it('a step the background does not know, or no entry left: the view’s label', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w', ['a', 'b']);
+    const move = (step: unknown, about?: unknown) =>
+      t.fromView({
+        type: 'batch',
+        label: 'Several',
+        ...({ step, about } as object),
+        messages: [{ type: 'move', nodeId: 'a', targetId: 'b', position: 'after' }],
+      } as never);
+    await move('rename-everything');
+    expect(latest(t)).toBe('Several');
+    await move('flattened', ['gone', 5]);
+    expect(latest(t)).toBe('Several');
+  });
+
+  it('pasted entries by what was pasted, not a window made around them', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w', ['a']);
+    await t.fromView({
+      type: 'paste',
+      items: [
+        { kind: 'tab', text: 'Recipes', url: 'https://example.com/r', children: [] },
+        { kind: 'tab', url: 'https://example.com/s', children: [] },
+      ],
+      rowId: 'a',
+      position: 'after',
+    });
+    expect(latest(t)).toBe(texts.background.pasted('Recipes', 1));
+  });
+
+  it('marks and settings by their menu entry, with the entries', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w', ['a', 'b']);
+    await t.fromView({ type: 'set-favorite', nodeIds: ['a', 'b'], favorite: true });
+    expect(latest(t)).toBe(texts.background.withEntries(texts.background.markFavorite, 'a', 1));
+    await t.fromView({ type: 'set-locked', nodeIds: ['w'], locked: true });
+    expect(latest(t)).toBe(texts.background.withEntries(texts.background.lock, 'w', 0));
+  });
+});

@@ -21,6 +21,7 @@ import type { ClosingActions } from './closing';
 import type { GroupActions } from './groups';
 import { moveIndex as indexToMoveTo, movesWithin } from './move-index';
 import type { OpeningActions } from './opening';
+import type { TabActions } from './tabs';
 
 type MoveTabs = Extract<MoveResult, { kind: 'move-tabs' }>;
 
@@ -58,9 +59,11 @@ export function createMoveActions(
     openAllTabs,
     createWindowAt,
     openTabIdsOf,
+    naming,
   }: Pick<GroupActions, 'applyGroups' | 'keepSplits' | 'resplitSoon'> &
     Pick<OpeningActions, 'restore' | 'openAllTabs' | 'createWindowAt'> &
-    Pick<ClosingActions, 'openTabIdsOf'>,
+    Pick<ClosingActions, 'openTabIdsOf'> &
+    Pick<TabActions, 'naming'>,
 ) {
   const { state, commit, lists: listsCtl, log, notify, broadcast, read } = bg;
 
@@ -69,11 +72,11 @@ export function createMoveActions(
     // Only entries of the first one's list: nothing crosses between lists here.
     const lead = nodeIds.find((id) => state.sync.tree.get(id));
     const list = lead === undefined ? undefined : listOf(state.sync.tree.map, lead);
-    const result = state.sync.newWindowWith(
-      nodeIds.filter((id) => listOf(state.sync.tree.map, id) === list),
-    );
+    const moving = nodeIds.filter((id) => listOf(state.sync.tree.map, id) === list);
+    const named = naming(moving, t.background.movedToNewWindow, t.background.moveToNewWindow);
+    const result = state.sync.newWindowWith(moving);
     if (!result) return;
-    if (result.openTabIds.length === 0) return { label: t.background.moveToNewWindow };
+    if (result.openTabIds.length === 0) return named;
     const [first, ...rest] = result.openTabIds;
     const created = await createWindowAt(undefined, { tabId: first });
     if (created?.id === undefined) return;
@@ -274,6 +277,10 @@ export function createMoveActions(
     alone = false,
   ): Promise<Undoable | void> {
     const merging = state.sync.tree.get(nodeId)?.type === 'window' && position === 'inside';
+    // Named before the move: a merged window is gone after it.
+    const named = merging
+      ? naming([targetId], t.background.mergedInto, t.background.mergeWindows)
+      : naming([nodeId], t.background.moved, t.background.move);
     const sourceWindowId = windowOf(state.sync.tree.map, nodeId)?.id;
     const openMoved = openTabNodes(nodeId);
     await keepSplits([nodeId]);
@@ -283,14 +290,14 @@ export function createMoveActions(
     });
     if (!result) return;
     if (result.kind === 'none') {
-      return { label: merging ? t.background.mergeWindows : t.background.move };
+      return named;
     }
     if (result.kind === 'close-tabs') {
       emptiedBy(sourceWindowId);
       await ignoreGone(browser.tabs.remove(result.tabIds));
       // Undo: they go back, saved, and open again where they were.
       if (merging) return;
-      return { label: t.background.move, ...(openMoved.length > 0 ? { reopen: openMoved } : {}) };
+      return { ...named, ...(openMoved.length > 0 ? { reopen: openMoved } : {}) };
     }
     if (result.kind === 'open-window') {
       emptiedBy(sourceWindowId);
@@ -300,7 +307,7 @@ export function createMoveActions(
       if (sourceWindowId !== undefined) await applyGroups(sourceWindowId);
       // Undo: the window closes again, the tabs go back and open where they were.
       return {
-        label: merging ? t.background.mergeWindows : t.background.move,
+        ...named,
         close: [result.windowNodeId],
         reopen: moved,
       };
@@ -336,7 +343,7 @@ export function createMoveActions(
     // Into another open window: undo moves them back, open. Within the private windows no
     // step, as before: the browser keeps its order there, and the tree follows.
     if (result.sameWindow || merging || neverStored(listOf(state.sync.tree.map, nodeId))) return;
-    return { label: t.background.move, moveBack: openMoved };
+    return { ...named, moveBack: openMoved };
   }
 
   /**
@@ -467,9 +474,10 @@ export function createMoveActions(
     const to = listAt(state.sync.tree.map, targetId);
     if (!leave && leavesPrivate([nodeId], to)) return;
     if (crossesPrivate([nodeId], to)) {
+      const named = naming([nodeId], t.background.moved, t.background.move);
       if (!reopen) return;
       const across = await moveAcross(nodeId, () => move(nodeId, targetId, position, alone));
-      return { label: t.background.move, ...acrossUndo([across]) };
+      return { ...named, ...acrossUndo([across]) };
     }
     allowUserMove([nodeId], to);
     return move(nodeId, targetId, position, alone);

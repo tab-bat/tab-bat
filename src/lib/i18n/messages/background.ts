@@ -6,6 +6,10 @@ const FORMATS_EN =
 const FORMATS_DE =
   'Wähle ein Backup oder einen Export von Tab-Bat, einen Export von Tabs Outliner, eine Lesezeichen-Datei (HTML), die Liste aus OneTab (Text oder HTML) oder den Export von Session Buddy (JSON).';
 
+/** " and 3 more" after the first name of a step's entries. */
+const andMoreEn = (more: number) => (more > 0 ? ` and ${more} more` : '');
+const andMoreDe = (more: number) => (more > 0 ? ` und ${more} weitere` : '');
+
 /** Notices, undo steps and default names from the background and the tree logic. */
 export default defineMessages({
   en: {
@@ -69,8 +73,39 @@ export default defineMessages({
     groupTogether: 'Group tabs',
     mergeWindows: 'Merge windows',
     move: 'Move',
-    sortWindows: 'Sort windows',
+    // Undo steps that name their entries: the first one's name, and how many more
+    moved: (name: string, more: number) => `Moved “${name}”${andMoreEn(more)}`,
+    copiedNamed: (name: string, more: number) => `Copied “${name}”${andMoreEn(more)}`,
+    renamed: (name: string) => `Renamed “${name}”`,
+    noteEdited: (name: string) => `Edited note “${name}”`,
+    noteInserted: (name: string) => `Inserted note “${name}”`,
+    pasted: (name: string, more: number) => `Pasted “${name}”${andMoreEn(more)}`,
+    deletedMany: (name: string, more: number) => `“${name}”${andMoreEn(more)} deleted`,
+    closedMany: (name: string, more: number) => `“${name}”${andMoreEn(more)} closed`,
+    closedOrDeletedMany: (name: string, more: number) =>
+      `“${name}”${andMoreEn(more)} closed or deleted`,
+    opened: (name: string, more: number) => `Opened “${name}”${andMoreEn(more)}`,
+    mergedInto: (name: string) => `Merged windows into “${name}”`,
+    flattened: (name: string) => `Flattened “${name}”`,
+    movedToNewWindow: (name: string, more: number) =>
+      `Moved “${name}”${andMoreEn(more)} to a new window`,
+    grouped: (name: string, more: number) => `Grouped “${name}”${andMoreEn(more)}`,
+    /** A step named after its menu entry, with the entries it changed. */
+    withEntries: (label: string, name: string, more: number) =>
+      `${label}: “${name}”${andMoreEn(more)}`,
+    sortedBy: {
+      name: 'Sort windows by name (A to Z)',
+      tabs: 'Sort windows by tab count (most first)',
+      used: 'Sort windows by last used (latest first)',
+    },
+    sortedByReversed: {
+      name: 'Sort windows by name (Z to A)',
+      tabs: 'Sort windows by tab count (fewest first)',
+      used: 'Sort windows by last used (oldest first)',
+    },
     tabsOpened: (count: number) => (count === 1 ? '1 tab opened' : `${count} tabs opened`),
+    tabsOpenedIn: (name: string, count: number) =>
+      `${count === 1 ? '1 tab' : `${count} tabs`} opened in “${name}”`,
     tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
       [
         unloaded === 1 ? '1 tab unloaded.' : `${unloaded} tabs unloaded.`,
@@ -330,8 +365,38 @@ export default defineMessages({
     groupTogether: 'Als Gruppe zusammenfassen',
     mergeWindows: 'Fenster zusammenführen',
     move: 'Verschieben',
-    sortWindows: 'Fenster sortieren',
+    moved: (name: string, more: number) => `„${name}“${andMoreDe(more)} verschoben`,
+    copiedNamed: (name: string, more: number) => `„${name}“${andMoreDe(more)} kopiert`,
+    renamed: (name: string) => `„${name}“ umbenannt`,
+    noteEdited: (name: string) => `Notiz „${name}“ bearbeitet`,
+    noteInserted: (name: string) => `Notiz „${name}“ eingefügt`,
+    pasted: (name: string, more: number) => `„${name}“${andMoreDe(more)} eingefügt`,
+    deletedMany: (name: string, more: number) => `„${name}“${andMoreDe(more)} gelöscht`,
+    closedMany: (name: string, more: number) => `„${name}“${andMoreDe(more)} geschlossen`,
+    closedOrDeletedMany: (name: string, more: number) =>
+      `„${name}“${andMoreDe(more)} geschlossen oder gelöscht`,
+    opened: (name: string, more: number) => `„${name}“${andMoreDe(more)} geöffnet`,
+    mergedInto: (name: string) => `Fenster in „${name}“ zusammengeführt`,
+    flattened: (name: string) => `Hierarchie von „${name}“ aufgelöst`,
+    movedToNewWindow: (name: string, more: number) =>
+      `„${name}“${andMoreDe(more)} in ein neues Fenster verschoben`,
+    grouped: (name: string, more: number) =>
+      `„${name}“${andMoreDe(more)} als Gruppe zusammengefasst`,
+    withEntries: (label: string, name: string, more: number) =>
+      `${label}: „${name}“${andMoreDe(more)}`,
+    sortedBy: {
+      name: 'Fenster nach Name sortieren (A bis Z)',
+      tabs: 'Fenster nach Anzahl der Tabs sortieren (meiste zuerst)',
+      used: 'Fenster nach letzter Nutzung sortieren (neueste zuerst)',
+    },
+    sortedByReversed: {
+      name: 'Fenster nach Name sortieren (Z bis A)',
+      tabs: 'Fenster nach Anzahl der Tabs sortieren (wenigste zuerst)',
+      used: 'Fenster nach letzter Nutzung sortieren (älteste zuerst)',
+    },
     tabsOpened: (count: number) => (count === 1 ? '1 Tab geöffnet' : `${count} Tabs geöffnet`),
+    tabsOpenedIn: (name: string, count: number) =>
+      `${count === 1 ? '1 Tab' : `${count} Tabs`} in „${name}“ geöffnet`,
     tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
       [
         unloaded === 1 ? '1 Tab entladen.' : `${unloaded} Tabs entladen.`,

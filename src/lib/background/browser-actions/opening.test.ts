@@ -232,7 +232,8 @@ describe("an open window's saved tabs", () => {
     const strip = fakeStrip({ 1: [1], 3: [30] });
     opensTabs(strip);
     expect(await t.actions.openAllTabs('w')).toEqual({
-      label: texts.background.tabsOpened(3),
+      label: texts.background.tabsOpenedIn(texts.background.window, 3),
+      labelLists: expect.any(Array) as unknown,
       close: ['b', 'c', 'gt'],
     });
     expect(strip.strips.get(1)?.slice(0, 3)).toEqual([1, 100, 101]);

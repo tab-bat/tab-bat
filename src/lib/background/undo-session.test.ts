@@ -2,7 +2,14 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 import type { ListInfo } from '../tree/lists';
 import { listId } from '../tree/test-tree';
-import { MAIN_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
+import {
+  MAIN_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TabNode,
+  type TreeNode,
+} from '../tree/types';
 import type { UndoStep } from './commit';
 import { persisted, testBackground } from './test-background';
 import { undoForSession, undoFromSession, UNDO_SESSION_KEY } from './undo-session';
@@ -56,6 +63,28 @@ describe('the undo steps in the session’s memory', () => {
     expect(undoForSession([into], [], isVault).undo).toEqual([]);
     const crossed = step('e', MAIN_LIST, { crossing: 'user-move' });
     expect(undoForSession([crossed], [], isVault).undo).toEqual([]);
+  });
+
+  it('never a step whose label names an entry of a private list, nor any older one', () => {
+    // A copy out of a private list changes only entries of the normal one, but names one.
+    const named = step('Copied “Secret plans”', MAIN_LIST, { labelLists: [VAULT] });
+    const stored = undoForSession([step('a'), named, step('c')], [named], isVault);
+    expect(labels(stored.undo as unknown as UndoStep[])).toEqual(['c']);
+    expect(stored.redo).toEqual([]);
+    expect(JSON.stringify(stored)).not.toContain('Secret plans');
+    // Naming entries of normal lists only: stored, with their lists.
+    const normal = step('Moved “Work”', MAIN_LIST, { labelLists: [MAIN_LIST, WORK] });
+    expect(roundTrip(undoForSession([normal], [], isVault)).undo).toEqual([normal]);
+  });
+
+  it('a stored step naming an entry of a list not usable now goes, with every older one', () => {
+    const named = step('b', MAIN_LIST, { labelLists: [WORK] });
+    const stored = undoForSession([step('a'), named, step('c')], [], isVault);
+    expect(labels(roundTrip(stored, (id) => id !== WORK).undo)).toEqual(['c']);
+    // Lists that are no list ids: not a step Tab-Bat wrote.
+    const odd = JSON.parse(JSON.stringify(stored)) as typeof stored;
+    (odd.undo[2] as { labelLists?: unknown }).labelLists = ['not a list'];
+    expect(roundTrip(odd).undo).toEqual([]);
   });
 
   it('the newest steps up to a size', () => {
@@ -222,6 +251,42 @@ describe('undo after the background slept', () => {
     t.commit.enqueue(() => undefined);
     await t.settle();
     expect(JSON.stringify(kept.session[UNDO_SESSION_KEY])).not.toContain('Soon private');
+  });
+
+  it('a label naming an entry of a private list reaches neither the session’s memory nor the log', async () => {
+    const kept = persisted('undo-session-private-label', LISTS);
+    const t = await testBackground({ persisted: kept });
+    await savedWindow(t, 'm', MAIN_LIST);
+    await savedWindow(t, 'v', VAULT);
+    await t.commit.inQueue((tree) => tree.update<TabNode>('v-tab', { title: 'Secret plans' }));
+    await t.settle();
+    await t.fromView({ type: 'rename', nodeId: 'm', name: 'Older' });
+    // Copied out of the private list with the user's yes: only the normal list changes.
+    await t.fromView({
+      type: 'copy',
+      nodeId: 'v-tab',
+      targetId: 'm',
+      position: 'inside',
+      leave: true,
+    });
+    await t.settle();
+    const label = t.commit.latest('undo')?.label;
+    // The history shows the name.
+    expect(label).toContain('Secret plans');
+    const session = () => JSON.stringify(kept.session[UNDO_SESSION_KEY]);
+    expect(session()).not.toContain('Secret plans');
+    // The step names a private entry: it stops the older ones, as a step of that list does.
+    expect(session()).not.toContain('Older');
+    expect(JSON.stringify(t.logged)).not.toContain('Secret plans');
+    expect(JSON.stringify(t.diagnostics())).not.toContain('Secret plans');
+
+    // Taken back, it waits for redo with its name: still in memory only.
+    await t.fromView({ type: 'undo' });
+    await t.settle();
+    expect(t.commit.latest('redo')?.label).toBe(label);
+    expect(session()).not.toContain('Secret plans');
+    expect(JSON.stringify(t.logged)).not.toContain('Secret plans');
+    expect(JSON.stringify(t.diagnostics())).not.toContain('Secret plans');
   });
 
   it('forgotten steps (a list left this device) do not come back', async () => {

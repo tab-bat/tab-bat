@@ -5,7 +5,9 @@
  * of Tab-Bat.
  *
  * What goes there: only steps that touch no entry of a list kept private (`keptPrivate`:
- * the private windows and every private list), before or after them. A step that does stops
+ * the private windows and every private list), before or after them, and whose label names
+ * none (`labelLists`: a copy out of a private window names the entry it copied). A step that
+ * does stops
  * the steps older than it, too, so that undo after a restart takes back the same steps in
  * the same order, only fewer. The steps go newest first, up to `MAX_UNDO_SESSION_BYTES`.
  *
@@ -35,6 +37,7 @@ interface StoredStep {
   reopen?: string[];
   close?: string[];
   moveBack?: string[];
+  labelLists?: ListId[];
   previous: [NodeId, TreeNode | null][];
   lists: [NodeId, ListId][];
   listsAfter: [NodeId, ListId][];
@@ -53,6 +56,11 @@ function touchesPrivate(step: UndoStep, isPrivate: (listId: ListId) => boolean):
   return [...step.lists.values(), ...step.listsAfter.values()].some(isPrivate);
 }
 
+/** Whether a step's label names an entry of a list for which `isPrivate` holds. */
+function namesPrivate(step: UndoStep, isPrivate: (listId: ListId) => boolean): boolean {
+  return (step.labelLists ?? []).some(isPrivate);
+}
+
 function toStored(step: UndoStep): StoredStep {
   return {
     label: step.label,
@@ -60,6 +68,7 @@ function toStored(step: UndoStep): StoredStep {
     ...(step.reopen ? { reopen: step.reopen } : {}),
     ...(step.close ? { close: step.close } : {}),
     ...(step.moveBack ? { moveBack: step.moveBack } : {}),
+    ...(step.labelLists ? { labelLists: step.labelLists } : {}),
     previous: [...step.previous],
     lists: [...step.lists],
     listsAfter: [...step.listsAfter],
@@ -84,6 +93,8 @@ function storable(
     const step = steps[i]!;
     // A step that crossed between private and normal touched a private list by its nature.
     if (step.crossing || touchesPrivate(step, isPrivate)) break;
+    // Its label names an entry of a private list: the name stays in memory only.
+    if (namesPrivate(step, isPrivate)) break;
     const stored = toStored(step);
     const size = bytes(stored);
     if (size > left) break;
@@ -137,6 +148,8 @@ function pairs<T>(
 
 const isNodeOrNull = (v: unknown, id: NodeId): v is TreeNode | null => v === null || isNode(v, id);
 const isList = (v: unknown): v is ListId => isListId(v);
+const isListIds = (v: unknown): v is ListId[] =>
+  Array.isArray(v) && v.length <= MAX_BACKUP_NODES && v.every(isListId);
 const isIds = (v: unknown): v is string[] =>
   Array.isArray(v) && v.length <= MAX_BACKUP_NODES && v.every(isNodeId);
 
@@ -148,6 +161,7 @@ function isStoredStep(value: unknown): value is StoredStep {
     (value.reopen === undefined || isIds(value.reopen)) &&
     (value.close === undefined || isIds(value.close)) &&
     (value.moveBack === undefined || isIds(value.moveBack)) &&
+    (value.labelLists === undefined || isListIds(value.labelLists)) &&
     pairs(value.previous, isNodeOrNull) &&
     pairs(value.lists, isList) &&
     pairs(value.listsAfter, isList) &&
@@ -170,12 +184,14 @@ function readStack(
     const stored: unknown = value[i];
     if (!isStoredStep(stored)) break;
     if (![...stored.lists, ...stored.listsAfter].every(([, listId]) => usable(listId))) break;
+    if (!(stored.labelLists ?? []).every(usable)) break;
     steps.unshift({
       label: stored.label,
       at: stored.at,
       ...(stored.reopen ? { reopen: stored.reopen } : {}),
       ...(stored.close ? { close: stored.close } : {}),
       ...(stored.moveBack ? { moveBack: stored.moveBack } : {}),
+      ...(stored.labelLists ? { labelLists: stored.labelLists } : {}),
       previous: new Map(stored.previous),
       lists: new Map(stored.lists),
       listsAfter: new Map(stored.listsAfter),

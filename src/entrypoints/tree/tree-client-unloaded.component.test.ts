@@ -42,6 +42,7 @@ describe('opening without loading in the view', () => {
           { type: 'restore', nodeId: 's', unloaded: true },
           { type: 'restore', nodeId: 'b', unloaded: true },
         ],
+        step: 'opened',
       },
     ]);
   });

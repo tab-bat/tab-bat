@@ -318,5 +318,71 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
     assert.deepEqual(await w.treeNow(), ['a', '  b', '[Group/green]', '  g1', '  g2', 'd']);
   });
 
+  await t.test('the history names the entries; a long name is cut at 320 px', async () => {
+    const url = `${s.base}/tree.html`;
+    await s.run((u) => chrome.windows.create({ url: u, focused: false }), url);
+    const target = await s.browser.waitForTarget(
+      (x) => x.url().startsWith(url) && !x.url().includes('#'),
+    );
+    const tree = await target.page();
+    tree.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
+    await tree.setViewport({ width: 320, height: 600 });
+    await tree.waitForSelector('.tree .row');
+    const w = await makeWindow('names');
+    // A copy of a tab (a move within an open window is the browser's, no step), and a window
+    // renamed to a name far wider than the view.
+    await s.send({
+      type: 'copy',
+      nodeId: w.tab('c').id,
+      targetId: w.tab('d').id,
+      position: 'after',
+    });
+    await waitFor(async () => (await w.treeNow()).at(-1) === 'c');
+    const long = `Holidays ${'and more plans '.repeat(20)}`.trim();
+    await s.send({ type: 'rename', nodeId: w.id, name: long });
+    await waitFor(async () => (await s.nodes()).some((n) => n.name === long));
+    await tree.waitForSelector('.history-button:not([disabled])');
+    await tree.click('.history-button');
+    await tree.waitForSelector('[role="menu"] [role="menuitem"]');
+    const rows = await tree.$$eval('[role="menuitem"]:not(.redo)', (items) =>
+      items.map((item) => {
+        const label = item.querySelector('.label');
+        const box = item.getBoundingClientRect();
+        return {
+          text: label.textContent,
+          cut: label.scrollWidth > label.clientWidth,
+          oneLine:
+            label.getBoundingClientRect().height <
+            2 * parseFloat(getComputedStyle(label).lineHeight || '20'),
+          left: box.left,
+          right: box.right,
+          tooltip: item.title,
+        };
+      }),
+    );
+    // In the language the test browser has (English or German): the names in their quotes.
+    const texts = rows.map((row) => row.text);
+    const named = (name) =>
+      texts.filter((text) => text.includes(`“${name}”`) || text.includes(`„${name}“`));
+    assert.equal(named('names-c').length, 1, `the copy named: ${texts.join(' | ')}`);
+    assert.equal(named('names').length, 1, `the first rename named: ${texts.join(' | ')}`);
+    const renamed = rows.find((row) => /[“„]Holidays/.test(row.text));
+    assert.ok(renamed, `the long rename: ${texts.join(' | ')}`);
+    assert.ok(renamed.text.includes('…'), 'the name in the label is cut');
+    assert.ok(renamed.cut, 'the history cuts the label further, with an ellipsis');
+    assert.ok(renamed.tooltip.includes(renamed.text), 'the tooltip has the whole label');
+    const width = await tree.evaluate(() => window.innerWidth);
+    for (const row of rows) {
+      assert.ok(row.oneLine, `one line: ${row.text}`);
+      assert.ok(row.left >= 0 && row.right <= width, `in the view at 320 px: ${row.text}`);
+    }
+    const sideways = await tree.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth,
+    );
+    assert.ok(sideways <= 0, `the view scrolls ${sideways} px sideways`);
+    await tree.keyboard.press('Escape');
+    await tree.close();
+  });
+
   assert.deepEqual(s.errors, []);
 });

@@ -139,7 +139,7 @@ describe('sorting the windows of a list once', () => {
     // One step, named.
     const undo = t.commit.undoState().undo;
     expect(undo).toHaveLength(steps + 1);
-    expect(undo.at(-1)?.label).toBe('Sort windows');
+    expect(undo.at(-1)?.label).toBe('Sort windows by name (A to Z)');
     // Said to the view, for screen readers too: the rows moving say nothing to them.
     expect(t.views).toContainEqual({
       type: 'notice',

@@ -4,8 +4,10 @@
  */
 import { browser, type Browser } from 'wxt/browser';
 import { t } from '../../i18n';
+import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
-import { ROOT_ID } from '../../tree/types';
+import { ROOT_ID, type NodeId } from '../../tree/types';
+import { labelListsOf, namedLabel, type NamedText } from '../../undo-label';
 import { getTreeWindowId } from '../../tree-window';
 import { fitAfterAction } from '../attach';
 import type { Undoable } from '../commit';
@@ -43,6 +45,23 @@ export function createTabActions(bg: Background) {
     if (node?.type === 'separator') return node.text ?? t.background.separator;
     if (node?.type === 'group') return node.title || t.background.group;
     return '';
+  }
+
+  /**
+   * A step's label naming entries as they are now (`namedLabel`: `plain` without any), with
+   * the lists of those entries, which keep the step out of the session's memory when one is
+   * kept private (`labelLists`). Entries no longer in the tree are left out.
+   */
+  function naming(
+    ids: readonly NodeId[],
+    text: NamedText,
+    plain: string,
+  ): Pick<Undoable, 'label' | 'labelLists'> {
+    const present = [...new Set(ids)].filter((id) => state.sync.tree.get(id));
+    return {
+      label: namedLabel(text, plain, present.map(titleOf)),
+      ...labelListsOf(present.map((id) => listOf(state.sync.tree.map, id))),
+    };
   }
 
   /**
@@ -252,6 +271,7 @@ export function createTabActions(bg: Background) {
     syncWindowById,
     unloadTab,
     titleOf,
+    naming,
     adoptedStep,
     openTabBelow,
     currentTab,

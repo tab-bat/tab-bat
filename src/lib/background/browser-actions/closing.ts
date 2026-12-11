@@ -26,7 +26,11 @@ export type ClosingActions = ReturnType<typeof createClosingActions>;
 
 export function createClosingActions(
   bg: Background,
-  { restore, titleOf }: Pick<OpeningActions, 'restore'> & Pick<TabActions, 'titleOf'>,
+  {
+    restore,
+    titleOf,
+    naming,
+  }: Pick<OpeningActions, 'restore'> & Pick<TabActions, 'titleOf' | 'naming'>,
 ) {
   const { state, commit, log, notify } = bg;
   /** When a window last opened its next tab: tabs closed together open only one. */
@@ -213,7 +217,10 @@ export function createClosingActions(
     }
     if (closed.length === 0) return;
     log('save-close-others', { tabCount: closed.length });
-    return { label: t.background.othersClosed(closed.length), reopen: closed };
+    return {
+      ...naming(closed, t.background.closedMany, t.background.othersClosed(closed.length)),
+      reopen: closed,
+    };
   }
 
   /**
@@ -297,7 +304,11 @@ export function createClosingActions(
         commit.enqueue(() => {
           const closed = state.sync.finishPendingClosings(WINDOW_CLOSE_GRACE_MS);
           if (closed.length > 0) log('windows-closed', { nodes: closed });
-          if (closed.length > 0) return { label: t.background.windowClosed, reopen: closed };
+          if (closed.length === 0) return;
+          return {
+            ...naming(closed, t.background.closedMany, t.background.windowClosed),
+            reopen: closed,
+          };
         }),
       WINDOW_CLOSE_GRACE_MS + 100,
     );

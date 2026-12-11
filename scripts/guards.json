@@ -383,8 +383,8 @@
     "id": "new-window-one-list",
     "what": "\"New window\" takes only entries of one list",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "nodeIds.filter((id) => listOf(state.sync.tree.map, id) === list),",
-    "mutation": "nodeIds,",
+    "pattern": "const moving = nodeIds.filter((id) => listOf(state.sync.tree.map, id) === list);",
+    "mutation": "const moving = nodeIds;",
     "tests": ["src/lib/background/browser-actions/move.test.ts"]
   },
   {
@@ -408,6 +408,46 @@
     "what": "a stored undo step holds each node under its own id",
     "file": "src/lib/background/undo-session.ts",
     "pattern": "value.id === id &&",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-session.test.ts"]
+  },
+  {
+    "id": "undo-session-no-private-step",
+    "what": "an undo step touching an entry of a private list stays out of the session's memory",
+    "file": "src/lib/background/undo-session.ts",
+    "pattern": "if (step.crossing || touchesPrivate(step, isPrivate)) break;",
+    "mutation": "if (step.crossing) break;",
+    "tests": ["src/lib/background/undo-session.test.ts"]
+  },
+  {
+    "id": "undo-session-no-private-label",
+    "what": "an undo step whose label names an entry of a private list stays out of the session's memory",
+    "file": "src/lib/background/undo-session.ts",
+    "pattern": "    if (namesPrivate(step, isPrivate)) break;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-session.test.ts"]
+  },
+  {
+    "id": "undo-session-label-lists-usable",
+    "what": "a stored undo step naming an entry of a list not usable now is not read back",
+    "file": "src/lib/background/undo-session.ts",
+    "pattern": "    if (!(stored.labelLists ?? []).every(usable)) break;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-session.test.ts"]
+  },
+  {
+    "id": "undo-label-names-lists",
+    "what": "an undo step's label carries the lists of the entries it names",
+    "file": "src/lib/background/browser-actions/tabs.ts",
+    "pattern": "      ...labelListsOf(present.map((id) => listOf(state.sync.tree.map, id))),\n",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-session.test.ts", "src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "undo-label-lists-kept-by-undo",
+    "what": "a step taken back keeps the lists its label names, so that redo stays out of the session's memory too",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "      ...(step.labelLists ? { labelLists: step.labelLists } : {}),\n",
     "mutation": "",
     "tests": ["src/lib/background/undo-session.test.ts"]
   },

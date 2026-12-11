@@ -309,14 +309,14 @@ describe('undo out of a list made private after the step', () => {
 
   it('the views are told at once that undo now leaves it', async () => {
     const t = await movedThenPrivate();
-    expect(lastUndoState(t).undo).toMatchObject({ label: 'Move', leaves: [WORK] });
+    expect(lastUndoState(t).undo).toMatchObject({ label: 'Moved “Window”', leaves: [WORK] });
   });
 
   it('with the yes the window goes back, nothing refused, the step kept in memory only', async () => {
     const t = await movedThenPrivate();
     await t.fromView({ type: 'undo' });
     expect(listNow(t, 'w')).toBe(WORK);
-    expect(t.commit.latest('undo')?.label).toBe('Move');
+    expect(t.commit.latest('undo')?.label).toBe('Moved “Window”');
 
     await t.fromView({ type: 'undo', leave: [WORK] });
     expect(listNow(t, 'w')).toBe(MAIN_LIST);
@@ -330,7 +330,7 @@ describe('undo out of a list made private after the step', () => {
     const t = await movedThenPrivate();
     await t.fromView({ type: 'undo', leave: [VAULT] });
     expect(listNow(t, 'w')).toBe(WORK);
-    expect(t.commit.latest('undo')?.label).toBe('Move');
+    expect(t.commit.latest('undo')?.label).toBe('Moved “Window”');
     expect(lastUndoState(t).undo).toMatchObject({ leaves: [WORK] });
   });
 });

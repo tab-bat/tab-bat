@@ -18,6 +18,7 @@ import type { SortWindowsBy } from './tree/sort-windows';
 import type { NextOpening } from './tree/next-tab';
 import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
 import type { UndoHistory } from './undo-history';
+import type { NamedStep } from './undo-label';
 
 /** Name of the port that tree views open to the background script. */
 export const TREE_VIEW_PORT = 'tree-view';
@@ -308,12 +309,16 @@ export type FromViewMessage =
   /**
    * Runs several messages as one step, for actions on a selection. It can be undone as a
    * whole if every part can be. `backupFirst`: runs only once a pinned backup is stored
-   * (clean-up), and not at all if that fails.
+   * (clean-up), and not at all if that fails. `step`: the background names the entries in
+   * the label (`undo-label.ts`), those it is `about` or else those its parts act on; `label`
+   * is the label without any name.
    */
   | {
       type: 'batch';
       label: string;
       messages: FromViewMessage[];
+      step?: NamedStep;
+      about?: NodeId[];
       confirmed?: boolean;
       backupFirst?: boolean;
     }
