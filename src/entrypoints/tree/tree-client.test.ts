@@ -532,7 +532,7 @@ describe('TreeClient', () => {
     client.setSearch('nothing here', { now: true });
     background.receive({ type: 'active-tab', nodeId: 'b' });
     expect(client.query).toBe('nothing here');
-    // A row picked in the quick list or the popup: the filter and the search make way.
+    // An entry the quick list or the popup shows in the tree: the filter and the search make way.
     background.receive({ type: 'reveal', nodeId: 'a' });
     expect(client.stateFilter).toBe('all');
     expect(client.query).toBe('');
