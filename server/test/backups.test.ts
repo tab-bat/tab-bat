@@ -542,6 +542,34 @@ describe('the schedule', () => {
     assert.deepEqual(readdirSync(folder), ['tab-bat-2026-12-08-0301.sqlite']);
   });
 
+  it('a listing that fails after a backup of the same minute was there is not called a write', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    const time = fakeClock(AT);
+    const out = quiet();
+    const schedule = scheduleBackups({
+      store,
+      folder,
+      everyHours: 24,
+      keep: 7,
+      clock: time.clock,
+      ...out,
+    });
+    // A backup of the minute it will be tried at appears meanwhile.
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'tab-bat-2026-12-08-0301.sqlite'), '');
+    const undo = failListingAfter(folder, 1);
+    try {
+      time.fire();
+      assert.deepEqual(out.lines, ['! Backup: older ones not looked at: listing refused']);
+    } finally {
+      undo();
+      schedule.stop();
+      store.close();
+    }
+  });
+
   it('a backup written counts as written, also when saying so fails', () => {
     const data = dir();
     const folder = join(data, 'backups');
