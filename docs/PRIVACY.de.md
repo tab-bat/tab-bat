@@ -14,7 +14,7 @@ Auf deinem Gerät, im Browserprofil, lesbar nur für Tab-Bat (und für alles, wa
 
 - **Der Baum:** deine Listen mit ihren Fenstern und Tabs (Adressen, Titel, die Adressen der Symbole, Notizen, Abschnitte, Tabgruppen, wann ein Tab zuletzt benutzt wurde), das Archiv und was jedes Gerät für sich gewählt hat (etwa die zuletzt benutzten Ziele von „Link hinzufügen zu“, nie solche privater Listen).
 - **Automatische Backups** der Listen (standardmäßig die neuesten 20, dazu tägliche und wöchentliche). Sie verschwinden, wenn Tab-Bat entfernt wird.
-- **Einstellungen**, und für einen Speicherort seine Adresse, Benutzername und Passwort oder Token, und der Schlüssel. Schlüssel werden aufbewahrt, damit sie wieder angezeigt und an ein anderes Gerät weitergegeben werden können.
+- **Einstellungen**, und für einen Speicherort seine Adresse, Benutzername und Passwort oder Token, und der Schlüssel. Schlüssel werden aufbewahrt, damit sie wieder angezeigt und an ein anderes Gerät weitergegeben werden können. Manche Notizen zu Listen enthalten nur deren Kennungen, etwa welche Listen als „Nicht geladen“ angekommen sind (für den Hinweis darauf) oder welche auf diesem Gerät gesperrt sind.
 - **Der Text von Seiten,** nur wenn du „Auch im Text der Seiten suchen“ einschaltest (standardmäßig aus): ein kurzer Teil jeder seitdem geladenen Seite (ihre Beschreibung, ihre Überschriften oder sonst ihr Anfang), für die Suche. Er verlässt nie das Gerät und wird gelöscht, wenn du die Suche ausschaltest. Seiten in privaten Fenstern und Seiten privater Listen werden nie gelesen.
 - **Das Diagnose-Protokoll:** die letzten 500 Ereignisse, im Datenspeicher des Browsers für diese Erweiterung (auch über Neustarts des Browsers hinweg), siehe unten.
 

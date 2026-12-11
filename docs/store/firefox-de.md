@@ -82,6 +82,8 @@ Neu in 1.4:
 • „Tab-Bat: Diese Seite hinzufügen zu ›“ im Menü einer Seite fügt eine Kopie der Seite einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht. Die Seite bleibt offen.
 • Ein Fenster auf „Nur einzeln öffnen“ geht jetzt mit seinen angehefteten Tabs auf und, wenn es Tab für Tab abgearbeitet wird, mit seinem nächsten Tab, auch mit „Beim Start öffnen“. Bisher ging es gar nicht auf.
 • Neue Listen kommen auf einem Gerät als „Nicht geladen“ an, auch wenn du es neu einrichtest, und zeigen dort nichts im Baum. Unter Einstellungen → Listen wählst du, welche du lädst. Kommen später Listen an, sagt ein Hinweis, wie viele.
+• Ein gespeichertes Fenster, von dem beim Schließen nur einige Tabs offen waren, wird wiedererkannt, wenn der Browser diese Tabs zurückbringt.
+• Kontextmenü mit der Tastatur: Enter oder → auf „Verschieben ›“ und Ähnlichem setzt den Fokus auf die erste Wahl, „‹ Zurück“, ← oder Esc führen zurück.
 • Dazu Fehlerbehebungen bei privaten Listen, beim Abgleich und bei Backups.
 ```
 
