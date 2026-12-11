@@ -31,7 +31,7 @@ WAS ES KANN
 • Schließen und behalten: Geschlossene Fenster werden aufgehoben. Benannte und favorisierte bleiben dauerhaft als gespeicherte Fenster, die anderen eine Zeit lang im Archiv. Ein Klick öffnet sie wieder, als Ganzes oder Tab für Tab.
 • Arbeitsspeicher und Start: Entlade Tabs, die du gerade nicht brauchst, und öffne ein großes gespeichertes Fenster, ohne seine Tabs zu laden. Fenster und Abschnitte mit „Beim Start öffnen“ gehen auf, wenn der Browser startet.
 • Listen: Fenster gehören zu Listen, zum Beispiel „Arbeit“ und „Zuhause“. Jedes Gerät wählt, welche Listen es lädt. „Fenster sortieren ›“ ordnet die Fenster einer Liste oder eines Abschnitts einmal, nach Name, Anzahl der Tabs oder letzter Nutzung. Listen, die neu auf ein Gerät kommen, bleiben dort „Nicht geladen“, bis du sie lädst.
-• Private Fenster stehen im Baum, solange sie offen sind. Gespeichert werden sie nie, außer du übernimmst eines in eine Liste, fügst einen Link oder eine Seite daraus hinzu oder lässt eine private Liste ihre Fenster privat öffnen. Eine private Liste hat einen eigenen Schlüssel. (Damit Tab-Bat private Fenster sieht, erlaube ihm, in privaten Fenstern zu laufen.)
+• Private Fenster stehen im Baum, solange sie offen sind. Gespeichert werden sie nie, außer du übernimmst eines in eine Liste, fügst nach einer Rückfrage von Tab-Bat einen Link oder eine Seite daraus hinzu oder lässt eine private Liste ihre Fenster privat öffnen. Eine private Liste hat einen eigenen Schlüssel. (Damit Tab-Bat private Fenster sieht, erlaube ihm, in privaten Fenstern zu laufen.)
 • Suche im Baum, und aus der Adressleiste mit dem Stichwort „tb“. Wenn du es einschaltest, sucht Tab-Bat auch im Text der Seiten, die du lädst. Das ist standardmäßig aus, und der Text bleibt auf deinem Gerät. „Nach Zustand filtern“ neben der Suche zeigt nur offene, nur gespeicherte Einträge oder nur Favoriten.
 • Auch für große Bäume: Hunderte Fenster und Tausende Tabs bleiben flüssig.
 • Favoriten und eine Schnellwahl (Alt+Umschalt+F), Tastenkürzel für fast alles, Rückgängig und Wiederholen.
@@ -43,9 +43,9 @@ WAS ES KANN
 
 DATENSCHUTZ
 
-Ohne Speicherort bleibt alles im Browser; mit einem gehen deine Listen, standardmäßig Ende-zu-Ende-verschlüsselt, nur an den Speicherort, den du eingerichtet hast. Nichts geht an den Entwickler, keine Analyse.
+Ohne Speicherort bleibt alles im Browser. Mit einem gehen deine Listen nur an den Speicherort, den du eingerichtet hast, standardmäßig Ende-zu-Ende-verschlüsselt. Nichts geht an den Entwickler, und es gibt keine Analyse.
 
-Wenn du WebDAV oder einen Tab-Bat-Server verbindest, fragt Firefox nach „Surf-Aktivität“. Bei Tab-Bat sind das die Adressen und Titel deiner Tabs, und sie gehen nur an deinen eigenen Speicherort, nie an den Entwickler. Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst lädt der Baum das Symbol eines Tabs unter Umständen von dessen Website. Mehr dazu: https://tab-bat.com/de/datenschutz/
+Wenn du WebDAV oder einen Tab-Bat-Server verbindest, fragt Firefox nach „Surf-Aktivität“. Bei Tab-Bat sind das die Adressen und Titel deiner Tabs, und sie gehen nur an deinen eigenen Speicherort, nie an den Entwickler. Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst kann der Baum das Symbol eines Tabs von dessen Website laden. Mehr dazu: https://tab-bat.com/de/datenschutz/
 
 BERECHTIGUNGEN
 
@@ -90,13 +90,13 @@ Neu in 1.4:
 The German text for AMO's privacy policy field, if the listing gets one per language:
 
 ```text
-Ohne Speicherort bleibt alles im Browser; mit einem gehen deine Listen, standardmäßig Ende-zu-Ende-verschlüsselt, nur an den Speicherort, den du eingerichtet hast. Nichts geht an den Entwickler, keine Analyse.
+Ohne Speicherort bleibt alles im Browser. Mit einem gehen deine Listen nur an den Speicherort, den du eingerichtet hast, standardmäßig Ende-zu-Ende-verschlüsselt. Nichts geht an den Entwickler, und es gibt keine Analyse.
 
 Tab-Bat hat kein Konto, keinen Server des Entwicklers, keine Analyse, kein Tracking, keine Werbung und keinen nachgeladenen Code. Es verkauft keine Daten und gibt sie an niemanden weiter.
 
 Im Browser gespeichert: deine Listen mit ihren Fenstern und Tabs (Adressen, Titel, Notizen), automatische Backups, Einstellungen (mit Zugang und Schlüssel eines Speicherorts, den du einrichtest), der Text von Seiten nur, wenn du die Suche im Text der Seiten einschaltest (nie aus privaten Fenstern), und ein Diagnose-Protokoll ohne Titel und Adressen. Private Fenster bleiben nur im Arbeitsspeicher, außer du übernimmst eines in eine Liste oder lässt eine private Liste ihre Fenster privat öffnen (diese Liste speichert sie, versiegelt mit ihrem eigenen Schlüssel). Ein einzelner Link oder eine Seite aus einem privaten Fenster kommt in eine Liste (mit deren Schlüssel versiegelt, wenn sie privat ist), wenn du „Tab-Bat: Link hinzufügen zu“ oder „Tab-Bat: Diese Seite hinzufügen zu“ benutzt und auf die Nachfrage von Tab-Bat Ja sagst. Nur Adresse und Titel kommen mit.
 
-Den Browser verlässt nur, was du einrichtest. An einen WebDAV- oder Tab-Bat-Server, den du verbindest, gehen deine Listen, Angaben zu den Geräten, tägliche Backups und, wenn du es wählst, deine Einstellungen. Sie sind auf dem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben, außer du hast unter „Verschlüsselung“ „Keine“ gewählt. Dateien, die du speicherst (Exporte, Backups in den Download-Ordner, das Diagnose-Protokoll), liegen dort, wo du sie speicherst. Wie der Browser selbst lädt der Baum das Symbol eines Tabs unter Umständen von dessen Website.
+Den Browser verlässt nur, was du einrichtest. An einen WebDAV- oder Tab-Bat-Server, den du verbindest, gehen deine Listen, Angaben zu den Geräten, tägliche Backups und, wenn du es wählst, deine Einstellungen. Sie sind auf dem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben, außer du hast unter „Verschlüsselung“ „Keine“ gewählt. Dateien, die du speicherst (Exporte, Backups in den Download-Ordner, das Diagnose-Protokoll), liegen dort, wo du sie speicherst. Wie der Browser selbst kann der Baum das Symbol eines Tabs von dessen Website laden.
 
 Wenn du Tab-Bat entfernst, löscht der Browser alles, was Tab-Bat in ihm gespeichert hat.
 

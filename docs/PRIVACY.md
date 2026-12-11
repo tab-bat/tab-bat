@@ -4,7 +4,7 @@
 
 Tab-Bat is a browser extension that manages windows and tabs as a tree. This page says what it stores, where, and what leaves the browser. It is the privacy policy for the store listings.
 
-**Without a storage location everything stays in the browser; with one, your lists go, end-to-end encrypted by default, only to the place you set up. Nothing goes to the developer, no analytics.**
+**Without a storage location, everything stays in the browser. With one, your lists go only to the place you set up, end-to-end encrypted by default. Nothing goes to the developer, and there are no analytics.**
 
 Tab-Bat has no account, no server of the developer, no analytics, no tracking, no advertising and no remote code. It does not sell or share data with anyone.
 
