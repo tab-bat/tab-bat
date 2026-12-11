@@ -1,11 +1,8 @@
-import { NOTHING_TO_SHOW, type MilestoneNews, type NewsEntry } from '../../news';
+import type { MilestoneNews, NewsEntry } from '../../news';
 import { defineMessages } from '../define';
 
 /** A milestone's news, typed so that every language has the same shape. */
 const news = (...entries: NewsEntry[]): MilestoneNews => entries;
-
-/** A milestone with nothing users notice (yet). */
-const nothing: MilestoneNews = NOTHING_TO_SHOW;
 
 /**
  * What is new, once after a bigger update (decision 0020): the line at the top of the tree
@@ -26,7 +23,11 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
-      '1.5': nothing,
+      '1.5': news({
+        title: 'Move a tab to a target',
+        text: 'Right-click a page and choose “Tab-Bat: Move this tab to ›” to move its tab to a window or tab group. In the tree, “Move ›” of tabs and tab groups lists the same targets.',
+        help: 'controls',
+      }),
       '1.4': news(
         {
           title: 'One by one, with pinned tabs',
@@ -230,7 +231,11 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
-      '1.5': nothing,
+      '1.5': news({
+        title: 'Einen Tab zu einem Ziel verschieben',
+        text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat: Diesen Tab verschieben nach ›“, um ihren Tab in ein Fenster oder eine Tabgruppe zu verschieben. Im Baum zeigt „Verschieben ›“ bei Tabs und Tabgruppen dieselben Ziele.',
+        help: 'controls',
+      }),
       '1.4': news(
         {
           title: 'Einzeln, mit angehefteten Tabs',

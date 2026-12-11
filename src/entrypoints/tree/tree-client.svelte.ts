@@ -20,6 +20,8 @@ import {
 } from '@/lib/messages';
 import {
   clickModeSetting,
+  linkMenuRecentSetting,
+  linkTargetsUsedSetting,
   windowLabelSetting,
   partialWindowSetting,
   startWindowHintShownSetting,
@@ -73,10 +75,10 @@ import { closingOutcome, type ClosingOutcome } from '@/lib/tree/closing';
 import { listAt, listOf, topLevelOf, type ListInfo } from '@/lib/tree/lists';
 import {
   keptPrivate,
+  moveCrossing,
   neverStored,
   opensPrivately,
   privateCopyOf,
-  privateListsLeft,
   privateListsPasteLeaves,
   type PrivateCopy,
 } from '@/lib/tree/private-list';
@@ -112,6 +114,7 @@ import {
   savedTabCount,
   worksThrough,
 } from '@/lib/tree/tree-actions';
+import { targetMoves } from '@/lib/tree/link-targets';
 import { visibleOrder } from '@/lib/tree/selection';
 import {
   PRIVATE_LIST,
@@ -142,7 +145,7 @@ const FOLLOW_ACTIVE_KEY = 'tab-bat:follow-active';
 const FOLLOW_RELEASE_MS = 1000;
 
 /** What the user agreed to for a move or copy, as the background wants it said. */
-interface MoveAnswer {
+export interface MoveAnswer {
   /** Between private and normal windows: open entries close and open again. */
   reopen: boolean;
   /** Out of a private list into another. */
@@ -166,7 +169,11 @@ export interface MoveQuestion {
   copy: boolean;
   /** Not a move or copy, but a paste, an undo or a redo that takes entries out. */
   verb?: LeaveVerb;
+  /** Asked whatever "do not ask again" says, and without that choice. */
+  always?: boolean;
   run: () => void;
+  /** What a no does, besides nothing. */
+  cancel?: () => void;
 }
 
 /** What else than a move or copy can take entries out of a private list. */
@@ -297,6 +304,14 @@ export class TreeClient {
   partialWindow = $state<PartialWindowMode>(partialWindowSetting.fallback);
   /** How saved windows open by default: the menu offers the other way. */
   openLoad = $state<OpenLoadMode>(openLoadSetting.fallback);
+  /**
+   * The targets used last as stored (read through `usedTargetsOf`), and how many "Move ›"
+   * shows: those of the browser's menus, one history for both.
+   */
+  usedTargets = $state<unknown>([]);
+  recentTargets = $state<number>(linkMenuRecentSetting.fallback);
+  /** The entries "Find a target …" of "Move ›" picks a target for, in the quick list. */
+  movePicking = $state<NodeId[] | undefined>();
 
   // --- Search (the state and its rules are in `TreeSearch`) --------------------------------
 
@@ -570,36 +585,40 @@ export class TreeClient {
   /**
    * Runs a move or copy into the list `to`, or first asks, once for all its reasons: when it
    * goes between private and normal windows, into the private windows, or out of a private
-   * list. `run` gets whether the entries have to close and open again (`reopen`) and whether
-   * they leave a private list (`leave`), as the background wants both said.
+   * list (`moveCrossing`). `run` gets whether the entries have to close and open again
+   * (`reopen`) and whether they leave a private list (`leave`), as the background wants both
+   * said. With `always` it asks even where "do not ask again" was chosen, and offers no such
+   * choice (Tab-Bat's small window for "Move this tab to", whose menu cannot ask); `cancel`
+   * runs when the answer is no.
    */
-  private acrossOrNot(
+  acrossOrNot(
     ids: NodeId[],
     to: ListId,
     run: (answer: MoveAnswer) => void,
-    { copy = false }: { copy?: boolean } = {},
+    {
+      copy = false,
+      always = false,
+      cancel,
+    }: { copy?: boolean; always?: boolean; cancel?: () => void } = {},
   ): void {
     const from = ids.map((id) => listOf(this.nodes, id));
-    const toPrivate = this.opensPrivately(to);
-    // A copy is a new saved entry: nothing closes or opens again.
-    const across = !copy && from.some((list) => this.opensPrivately(list) !== toPrivate);
+    const crossing = moveCrossing(this.lists, from, to, { copy });
+    const answer: MoveAnswer = { reopen: crossing.across, leave: crossing.left.length > 0 };
     // From a saved list that opens privately into the private windows: nothing to reopen,
     // but saved entries become ones kept nowhere. Asked all the same.
-    const keptNowhere =
-      !copy && !across && neverStored(to) && from.some((list) => !neverStored(list));
-    const left = privateListsLeft(this.lists, from, to);
-    const answer: MoveAnswer = { reopen: across, leave: left.length > 0 };
-    const askMove = (across || keptNowhere) && !this.acrossNoAsk;
-    const askLeave = answer.leave && !this.leaveNoAsk;
+    const askMove = (crossing.across || crossing.keptNowhere) && (always || !this.acrossNoAsk);
+    const askLeave = answer.leave && (always || !this.leaveNoAsk);
     if (!askMove && !askLeave) return run(answer);
     this.confirmAcross = {
-      toPrivate,
-      ephemeral: keptNowhere || (across && (neverStored(to) || from.some(neverStored))),
-      reload: across,
-      keptNowhere,
-      ...this.leaving(left),
+      toPrivate: crossing.toPrivate,
+      ephemeral: crossing.ephemeral,
+      reload: crossing.across,
+      keptNowhere: crossing.keptNowhere,
+      ...this.leaving(crossing.left),
       copy,
+      ...(always ? { always } : {}),
       run: () => run(answer),
+      ...(cancel ? { cancel } : {}),
     };
   }
 
@@ -723,6 +742,11 @@ export class TreeClient {
     openLoadSetting.watch((mode) => (this.openLoad = mode));
     void searchModeSetting.getValue().then((mode) => (this.searchMode = mode));
     searchModeSetting.watch((mode) => (this.searchMode = mode));
+    // The targets used last of "Move ›", shared with the browser's menus (read only here).
+    void linkTargetsUsedSetting.getValue().then((value) => (this.usedTargets = value));
+    linkTargetsUsedSetting.watch((value) => (this.usedTargets = value));
+    void linkMenuRecentSetting.getValue().then((count) => (this.recentTargets = count));
+    linkMenuRecentSetting.watch((count) => (this.recentTargets = count));
     for (const [setting, option] of [
       [searchWordsSetting, 'words'],
       [searchPageTextSetting, 'pageText'],
@@ -1596,6 +1620,39 @@ export class TreeClient {
     );
   }
 
+  /**
+   * Moves entries to the end of a target of "Move ›" (a window or a tab group), as dropping
+   * them there does, with the same question; one step. The background keeps the target among
+   * the targets used last.
+   */
+  moveToTarget(ids: NodeId[], targetId: NodeId): void {
+    const moving = targetMoves(this.nodes, ids, targetId);
+    if (moving.length === 0) return;
+    this.acrossOrNot(moving, listAt(this.nodes, targetId), ({ reopen, leave }) =>
+      this.send({
+        type: 'move-to-target',
+        nodeIds: moving,
+        targetId,
+        ...(reopen ? { reopen } : {}),
+        ...(leave ? { leave } : {}),
+      }),
+    );
+  }
+
+  /** The window all the entries are in, as a set: not a target of theirs. */
+  ownWindowOf(ids: readonly NodeId[]): ReadonlySet<NodeId> | undefined {
+    const [first, ...rest] = ids.map((id) => windowOf(this.nodes, id)?.id);
+    if (first === undefined || rest.some((id) => id !== first)) return undefined;
+    return new SvelteSet([first]);
+  }
+
+  /** "Find a target …" of "Move ›": the quick list's search picks the target. */
+  findMoveTarget(ids: NodeId[]): void {
+    this.contextMenu = undefined;
+    this.quickListOpen = false;
+    this.movePicking = [...ids];
+  }
+
   /** Copies nodes next to or into a target as saved entries (Ctrl+drag). */
   copyMany(ids: NodeId[], targetId: NodeId, position: DropPosition): void {
     this.acrossOrNot(
@@ -1774,6 +1831,7 @@ export class TreeClient {
         this.reveal(revealTarget(this.nodes, message.nodeId));
         break;
       case 'quick-list':
+        this.movePicking = undefined;
         this.quickListOpen = message.toggle ? !this.quickListOpen : true;
         break;
       case 'private-closed': {

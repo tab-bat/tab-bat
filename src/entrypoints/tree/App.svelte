@@ -138,7 +138,7 @@
     releaseScroll();
     // Which keys the tree takes, and which belong to what has them (see `routeKey`).
     const route = routeKey(event, event.target as Element | null, {
-      quickListOpen: client.quickListOpen,
+      quickListOpen: client.quickListOpen || client.movePicking !== undefined,
       dialogOpen: dialogOpen(),
       contextMenuOpen: client.contextMenu !== undefined,
       moving: client.moveIds.length > 0,
@@ -671,7 +671,27 @@
 <ConfirmAcross {client} />
 <AskDialog />
 
-{#if client.quickListOpen}
+{#if client.movePicking}
+  {@const moving = client.movePicking}
+  <!-- "Find a target …" of "Move ›": the quick list picks where the entries go. -->
+  <div class="quick-overlay">
+    <div class="pick-head">
+      <h2>{t.contextMenu.moveFindHeading(moving.length)}</h2>
+    </div>
+    <QuickList
+      {client}
+      currentWindowId={client.currentWindowId}
+      onClose={() => (client.movePicking = undefined)}
+      onReveal={() => undefined}
+      pickHint={t.contextMenu.moveFindHint}
+      leaveOut={client.ownWindowOf(moving)}
+      onPick={(entry) => {
+        client.movePicking = undefined;
+        client.moveToTarget(moving, entry.id);
+      }}
+    />
+  </div>
+{:else if client.quickListOpen}
   <div class="quick-overlay">
     <QuickList
       {client}
@@ -768,6 +788,18 @@
 
   .quick-overlay > :global(.quick) {
     flex: 1;
+    min-height: 0;
+  }
+
+  .pick-head {
+    padding: var(--space-2, 0.5rem) 0.75rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-raised);
+  }
+
+  .pick-head h2 {
+    margin: 0;
+    font-size: 1rem;
   }
 
   /* Global within the search bar: some of its buttons are components of their own. */

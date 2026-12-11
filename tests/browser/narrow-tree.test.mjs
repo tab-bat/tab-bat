@@ -6,7 +6,8 @@
 // scrolling sideways while it is open. The counter in the toolbar ("1 open · 3 windows ·
 // 62 tabs") is never cut at those widths, in English and German, with the sync mark shown:
 // where it does not fit beside the buttons it takes a line below them (seen in 1.3.0: three
-// lines clamped, the end cut off).
+// lines clamped, the end cut off). "Move ›" of a tab with the targets of "Add link to", and the
+// quick list that picks one, stay inside a 320 px window.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { backupOf, extensionCopy, launch, removeTempDirs, tempDir, waitFor } from './lib.mjs';
@@ -237,6 +238,60 @@ test(
       await s.setStorage({ language: 'en' });
       await tree.setViewport({ width: 500, height: 600 });
     }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  '"Move ›" of a tab with its targets, and "Find a target …", in a narrow window',
+  { timeout: 60000 },
+  async () => {
+    await tree.setViewport({ width: 320, height: 600 });
+    /**
+     * How far the page scrolls sideways, and whether the element is inside the window. (The
+     * context menu may lie over the page's scrollbar, as it does without "Move ›".)
+     */
+    const inside = (selector) =>
+      tree.evaluate((sel) => {
+        const page = document.documentElement;
+        const box = document.querySelector(sel).getBoundingClientRect();
+        return {
+          sideways: page.scrollWidth - page.clientWidth,
+          inside: box.left >= 0 && box.right <= window.innerWidth,
+          box: [box.left, box.right, window.innerWidth],
+        };
+      }, selector);
+    /** Clicks the menu's entry with this label. */
+    const choose = (label) =>
+      tree.evaluate((wanted) => {
+        const entry = [...document.querySelectorAll('.context-menu [role="menuitem"]')].find(
+          (button) => button.querySelector('.label')?.textContent.trim() === wanted,
+        );
+        entry?.click();
+        return Boolean(entry);
+      }, label);
+    // A tab of the open window the tree page is in: shown unfolded.
+    const tab = (await s.nodes()).find((n) => n.type === 'tab' && n.chromeTabId !== null);
+    const row = await tree.waitForSelector(`.row[data-id="${tab.id}"] .main`);
+    await row.click({ button: 'right' });
+    await tree.waitForSelector('.context-menu');
+    assert.equal(await choose('Move ›'), true);
+    await tree.waitForFunction(() =>
+      [...document.querySelectorAll('.context-menu .label')].some(
+        (label) => label.textContent.trim() === 'Find a target …',
+      ),
+    );
+    const menu = await inside('.context-menu');
+    assert.ok(menu.sideways <= 0, `the page scrolls ${menu.sideways} px sideways`);
+    assert.ok(menu.inside, `the menu with the targets is inside: ${menu.box}`);
+    assert.equal(await choose('Find a target …'), true);
+    await tree.waitForSelector('.quick-overlay .pick-head');
+    const pick = await inside('.quick-overlay');
+    assert.ok(pick.sideways <= 0, `the page scrolls ${pick.sideways} px sideways`);
+    assert.ok(pick.inside, `the quick list to pick a target is inside: ${pick.box}`);
+    await tree.keyboard.press('Escape');
+    await tree.waitForSelector('.quick-overlay', { hidden: true });
+    await tree.setViewport({ width: 500, height: 600 });
     assert.deepEqual(s.errors, []);
   },
 );

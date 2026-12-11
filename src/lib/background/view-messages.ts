@@ -31,7 +31,7 @@ import { canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-wi
 import { nextOnCloseKnownSetting } from '../settings';
 import { ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
-import type { AcrossUndo } from './browser-actions/move';
+import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
 import type { createPrivateWindowsController } from './private-windows-controller';
 import type { LinkMenu } from './link-menu';
@@ -52,14 +52,7 @@ export interface ViewMessageDeps {
   /** The diagnostic log with the tree as it is now. */
   diagnosticsFile: () => DiagnosticsFile;
   /** "Add link to" in the browser's menu, and its small window. */
-  links: Pick<LinkMenu, 'view' | 'answer' | 'cancel'>;
-}
-
-/** What undo closes and opens again after moves between private and normal windows. */
-function acrossUndo(parts: readonly AcrossUndo[]): Pick<Undoable, 'close' | 'reopen'> {
-  const close = parts.flatMap((part) => part.close);
-  const reopen = parts.flatMap((part) => part.reopen);
-  return { ...(close.length > 0 ? { close } : {}), ...(reopen.length > 0 ? { reopen } : {}) };
+  links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo'>;
 }
 
 /** The private lists a view says the user agreed to leave: only ids, anything else is none. */
@@ -79,13 +72,12 @@ export function createViewMessages(
     groupTabs,
     applyGroups,
     updateBrowserGroup,
-    crossesPrivate,
     leavesPrivate,
     allowUserMove,
     moveAcross,
     intoNewWindow,
     splitTabs,
-    move,
+    moveEntry,
     takeBack,
     titleOf,
     activate,
@@ -346,7 +338,16 @@ export function createViewMessages(
       port.postMessage(links.view(message.token));
     },
     'link-add': async (message, port) =>
-      links.answer(message.token, message.targetId, message.leave === true, port),
+      links.answer(
+        message.token,
+        message.targetId,
+        {
+          leave: message.leave === true,
+          reopen: message.reopen === true,
+          confirmed: message.confirmed === true,
+        },
+        port,
+      ),
     'link-cancel': (message) => {
       links.cancel(message.token);
     },
@@ -525,19 +526,17 @@ export function createViewMessages(
         leave: agreedLists(message.leave),
         steps: stepCount(message.steps, UNDO_STEPS_KEPT),
       }),
-    move: async (message) => {
-      const to = listAt(state.sync.tree.map, message.targetId);
-      if (!message.leave && leavesPrivate([message.nodeId], to)) return;
-      if (crossesPrivate([message.nodeId], to)) {
-        if (!message.reopen) return;
-        const across = await moveAcross(message.nodeId, () =>
-          move(message.nodeId, message.targetId, message.position, message.alone),
-        );
-        return { label: t.background.move, ...acrossUndo([across]) };
-      }
-      allowUserMove([message.nodeId], to);
-      return move(message.nodeId, message.targetId, message.position, message.alone);
-    },
+    move: async (message) =>
+      moveEntry(message.nodeId, message.targetId, message.position, {
+        alone: message.alone,
+        reopen: message.reopen,
+        leave: message.leave,
+      }),
+    'move-to-target': async (message) =>
+      links.moveTo(message.nodeIds, message.targetId, {
+        reopen: message.reopen === true,
+        leave: message.leave === true,
+      }),
     'new-window-in-list': async (message) => {
       // A private window goes into the private list by itself.
       if (neverStored(message.listId)) {

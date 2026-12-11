@@ -8,7 +8,8 @@
    * move tabs there, so they close and open again in the other kind of window. Also asks,
    * without a reload, before saved entries move into the private windows, which keep nothing,
    * and before entries are moved, copied, pasted or taken back (undo, redo) out of a private
-   * list. One question for all the reasons a move has.
+   * list. One question for all the reasons a move has. Shown in the tree, and in Tab-Bat's
+   * small window for "Move this tab to" (there always asked, without "do not ask again").
    */
   let { client }: { client: Pick<TreeClient, 'confirmAcross'> } = $props();
 
@@ -30,8 +31,9 @@
     const pending = client.confirmAcross;
     client.confirmAcross = undefined;
     dialog?.close();
-    if (!go || !pending) return;
-    if (noAsk) {
+    if (!pending) return;
+    if (!go) return pending.cancel?.();
+    if (noAsk && !pending.always) {
       // Switches off the questions this one stood for; both come back in the settings.
       if (pending.reload || pending.keptNowhere) void privateMoveNoAskSetting.setValue(true);
       if (pending.leaving.length > 0 || pending.leavingPrivateWindows) {
@@ -65,10 +67,12 @@
     {#if ask.leavingPrivateWindows}
       <p>{t.dialogs.leavePrivateWindowsText(ask.copy)}</p>
     {/if}
-    <label class="no-ask">
-      <input type="checkbox" bind:checked={noAsk} />
-      {t.dialogs.acrossNoAsk}
-    </label>
+    {#if !ask.always}
+      <label class="no-ask">
+        <input type="checkbox" bind:checked={noAsk} />
+        {t.dialogs.acrossNoAsk}
+      </label>
+    {/if}
     <div class="actions">
       <button class="btn" type="button" bind:this={cancelButton} onclick={() => answer(false)}>
         {t.common.cancel}

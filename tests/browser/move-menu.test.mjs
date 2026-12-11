@@ -1,0 +1,179 @@
+/* global chrome -- code run in the extension pages and its worker */
+// "Tab-Bat: Move this tab to ›" in Chrome's menu on a page, and "Move ›" to a target in the
+// tree (`move-to-target`): the menu is there beside the other two with the same targets and
+// follows its own setting; a click moves the tab itself into the target window, the way a drop
+// there does, and undo brings it back; a tab from a private window moves only after the yes in
+// Tab-Bat's small window, which asks the tree's question. Headless Chrome neither shows nor
+// clicks its own menu: as in page-menu.test.mjs, entries are found with `contextMenus.update`
+// and a click is dispatched to the worker's own listeners with the tab as Chrome gives it.
+import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  extensionCopy,
+  launch,
+  pageServer,
+  removeTempDirs,
+  settled,
+  tempDir,
+  waitFor,
+} from './lib.mjs';
+
+let pages;
+let s;
+
+before(async () => {
+  pages = await pageServer();
+  s = await launch({ profile: tempDir('profile'), extension: extensionCopy() });
+});
+after(async () => {
+  await s?.close();
+  await pages?.close();
+  removeTempDirs();
+});
+
+/** Whether the browser's menu has an entry with this id. */
+const hasEntry = (id) =>
+  s.inWorker(
+    (entry) =>
+      new Promise((resolve) =>
+        chrome.contextMenus.update(entry, {}, () => resolve(!chrome.runtime.lastError)),
+      ),
+    id,
+  );
+
+/** A click on an entry of the menu on the page of a tab, as the browser reports it. */
+const click = (menuItemId, tab) =>
+  s.inWorker(
+    (info, source) => chrome.contextMenus.onClicked.dispatch(info, source),
+    { menuItemId, editable: false, pageUrl: tab.url },
+    tab,
+  );
+
+/** Notes the menu's entries as the background creates them, by id. In the worker's memory. */
+const noteMenu = () =>
+  s.inWorker(() => {
+    if (self.menuItems) return;
+    self.menuItems = {};
+    const api = chrome.contextMenus;
+    const create = api.create.bind(api);
+    api.create = (item, callback) => {
+      self.menuItems[item.id] = item;
+      return create(item, callback);
+    };
+  });
+const menuItem = (id) => s.inWorker((entry) => self.menuItems[entry] ?? null, id);
+
+/** The browser's tab with this id, as Chrome gives it with a click. */
+const browserTab = (id) => s.run((tabId) => chrome.tabs.get(tabId), id);
+const tabsOf = (windowId) =>
+  s.run(
+    (id) => chrome.tabs.query({ windowId: id }).then((tabs) => tabs.map((x) => x.id)),
+    windowId,
+  );
+const nodeOfTab = async (tabId) =>
+  (await s.nodes()).find((n) => n.type === 'tab' && n.chromeTabId === tabId);
+const windowNode = async (windowId) =>
+  (await s.nodes()).find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+
+test('move this tab to', { timeout: 180000 }, async (t) => {
+  await noteMenu();
+  const officeId = await s.run(
+    (url) => chrome.windows.create({ url, focused: false }).then((w) => w.id),
+    pages.url('office'),
+  );
+  const readingId = await s.run(
+    (urls) => chrome.windows.create({ url: urls, focused: false }).then((w) => w.id),
+    [pages.url('reading'), pages.url('more')],
+  );
+  assert.deepEqual(await settled(s, 15000), []);
+  const office = await windowNode(officeId);
+  await s.send({ type: 'rename', nodeId: office.id, name: 'Office' });
+  // The second tab of Reading, which has no tabs below it; its window keeps the first.
+  const [, first] = await tabsOf(readingId);
+
+  await t.test('the menu on pages offers the open windows, beside the other two', async () => {
+    assert.ok(await waitFor(() => hasEntry(`tb-move:open:t:${office.id}`)), 'entry of Office');
+    assert.equal(await hasEntry('tb-move:find'), true);
+    assert.equal(await hasEntry('tb-page:find'), true);
+    const root = await waitFor(() => menuItem('tb-move'));
+    assert.deepEqual(root.contexts, ['page']);
+    assert.deepEqual(root.documentUrlPatterns, ['http://*/*', 'https://*/*', 'file:///*']);
+    assert.match(root.title, /^Tab-Bat: (Move this tab to|Diesen Tab verschieben nach)$/);
+  });
+
+  await t.test('the tab itself moves to the end of the window; undo brings it back', async () => {
+    const before = await nodeOfTab(first);
+    await click(`tb-move:open:t:${office.id}`, await browserTab(first));
+    assert.ok(
+      await waitFor(async () => (await tabsOf(officeId)).includes(first)),
+      'in Office in the browser',
+    );
+    const moved = await waitFor(async () => {
+      const node = await nodeOfTab(first);
+      return node?.parentId === office.id ? node : undefined;
+    });
+    assert.equal(moved.id, before.id, 'the same entry, not a copy');
+    const strip = await tabsOf(officeId);
+    assert.equal(strip.at(-1), first, 'at the end');
+    assert.equal((await tabsOf(readingId)).includes(first), false, 'gone where it was');
+
+    await s.send({ type: 'undo' });
+    const back = await waitFor(async () => {
+      const node = (await s.nodes()).find((n) => n.id === before.id);
+      return node?.chromeTabId && node.parentId !== office.id ? node : undefined;
+    });
+    assert.ok(back, 'back out of Office, open');
+    assert.ok((await tabsOf(readingId)).includes(back.chromeTabId), 'in its window again');
+    assert.equal((await tabsOf(officeId)).includes(back.chromeTabId), false);
+  });
+
+  await t.test('"Move ›" in the tree moves a tab the same way', async () => {
+    const [tabId] = await tabsOf(readingId);
+    const node = await nodeOfTab(tabId);
+    await s.send({ type: 'move-to-target', nodeIds: [node.id], targetId: office.id });
+    assert.ok(await waitFor(async () => (await tabsOf(officeId)).includes(tabId)), 'moved');
+    assert.equal((await s.nodes()).find((n) => n.id === node.id)?.parentId, office.id);
+  });
+
+  await t.test('from a private window only after the yes, as a normal tab', async () => {
+    const privateId = await s.run(
+      (url) => chrome.windows.create({ url, incognito: true, focused: false }).then((w) => w.id),
+      pages.url('private-page'),
+    );
+    const [privateTab] = await tabsOf(privateId);
+    const tab = await waitFor(async () => {
+      const now = await browserTab(privateTab);
+      return now.url ? now : undefined;
+    });
+    // In the tree (private windows are not stored, so not read from the database here).
+    assert.deepEqual(await settled(s, 15000), []);
+    await click(`tb-move:open:t:${office.id}`, tab);
+    const target = await s.browser.waitForTarget(
+      (x) => x.type() === 'page' && x.url().includes('quicklist.html?link='),
+      { timeout: 10000 },
+    );
+    assert.ok(target.url().includes('&move=1'), target.url());
+    const page = await target.page();
+    const yes = await page.waitForSelector('dialog[open] .btn-primary', { timeout: 10000 });
+    assert.equal(await page.$('dialog[open] input[type="checkbox"]'), null, 'always asked');
+    assert.deepEqual(await tabsOf(privateId), [privateTab], 'nothing moved before the yes');
+    await yes.click();
+    const opened = await waitFor(async () =>
+      (await s.run(() => chrome.tabs.query({}))).find(
+        (x) => x.windowId === officeId && x.url === tab.url,
+      ),
+    );
+    assert.ok(opened, 'open in Office');
+    assert.equal(opened.incognito, false, 'as a normal tab');
+  });
+
+  await t.test('switched off, only this menu is gone', async () => {
+    await s.setStorage({ moveMenu: false });
+    assert.ok(await waitFor(async () => !(await hasEntry('tb-move'))), 'gone');
+    assert.equal(await hasEntry('tb-page'), true, 'the menu on pages stays');
+    await s.setStorage({ moveMenu: true });
+    assert.ok(await waitFor(() => hasEntry('tb-move')), 'back');
+  });
+
+  assert.deepEqual(s.errors, []);
+});

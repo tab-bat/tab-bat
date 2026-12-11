@@ -7,9 +7,9 @@ import { browser } from 'wxt/browser';
 import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
 import { placeForOpening, workAreas } from '../../screen';
-import { listOf } from '../../tree/lists';
+import { listAt, listOf } from '../../tree/lists';
 import { openBefore } from '../../tree/open-window';
-import { privateListsLeft, type MoveIntoList } from '../../tree/private-list';
+import { neverStored, privateListsLeft, type MoveIntoList } from '../../tree/private-list';
 import { windowOf } from '../../tree/rules';
 import type { DropPosition, MoveResult } from '../../tree/sync';
 import type { ListId, NodeId } from '../../tree/types';
@@ -30,6 +30,22 @@ export interface AcrossUndo {
   close: NodeId[];
   /** Open before the move: opened again in their old kind of window after it. */
   reopen: NodeId[];
+}
+
+/** What undo closes and opens again after moves between private and normal windows. */
+export function acrossUndo(parts: readonly AcrossUndo[]): Pick<Undoable, 'close' | 'reopen'> {
+  const close = parts.flatMap((part) => part.close);
+  const reopen = parts.flatMap((part) => part.reopen);
+  return { ...(close.length > 0 ? { close } : {}), ...(reopen.length > 0 ? { reopen } : {}) };
+}
+
+/** What the user agreed to for a move, as a view or Tab-Bat's small window says it. */
+export interface MoveAgreed {
+  alone?: boolean;
+  /** Between private and normal windows: closed and opened again in the other kind. */
+  reopen?: boolean;
+  /** Out of a private list into another (see privateListsLeft). */
+  leave?: boolean;
 }
 
 export function createMoveActions(
@@ -245,8 +261,10 @@ export function createMoveActions(
 
   /**
    * Moves a node in the tree, or merges a window into another, and brings the browser in
-   * line. Only moves that stay inside the tree can be undone; moving tabs in the browser
-   * back is not attempted.
+   * line. One step to undo, but for moves within one open window and merges of open windows,
+   * where the browser keeps its own order (the tree follows it), and for open tabs of the
+   * private windows. Open tabs moved to another window are not moved back by undo: they
+   * close there (saved) and open again where they were (`openMoved`), so they load again.
    */
   async function move(
     nodeId: string,
@@ -256,6 +274,7 @@ export function createMoveActions(
   ): Promise<Undoable | void> {
     const merging = state.sync.tree.get(nodeId)?.type === 'window' && position === 'inside';
     const sourceWindowId = windowOf(state.sync.tree.map, nodeId)?.id;
+    const openMoved = openTabNodes(nodeId);
     await keepSplits([nodeId]);
     const result = state.sync.move(nodeId, targetId, position, {
       alone,
@@ -267,7 +286,9 @@ export function createMoveActions(
     }
     if (result.kind === 'close-tabs') {
       await ignoreGone(browser.tabs.remove(result.tabIds));
-      return;
+      // Undo: they go back, saved, and open again where they were.
+      if (merging) return;
+      return { label: t.background.move, ...(openMoved.length > 0 ? { reopen: openMoved } : {}) };
     }
     if (result.kind === 'open-window') {
       const source = sourceWindowId === undefined ? undefined : state.sync.tree.get(sourceWindowId);
@@ -311,6 +332,42 @@ export function createMoveActions(
     if (sourceWindowId !== undefined && sourceWindowId !== destinationId) {
       await applyGroups(sourceWindowId);
     }
+    // Into another open window: undo closes them there (saved) and opens them again where
+    // they were. Closing keeps nothing of the private windows, so there it is no step.
+    if (result.sameWindow || merging || neverStored(listOf(state.sync.tree.map, nodeId))) return;
+    return { label: t.background.move, close: openMoved, reopen: openMoved };
+  }
+
+  /** The open tabs of a node and everything below it, by their entries. */
+  function openTabNodes(nodeId: NodeId): NodeId[] {
+    const node = state.sync.tree.get(nodeId);
+    if (!node) return [];
+    return [node, ...state.sync.tree.descendantsOf(nodeId)].flatMap((n) =>
+      n.type === 'tab' && n.chromeTabId !== null ? [n.id] : [],
+    );
+  }
+
+  /**
+   * A move the user asked for (a drop, "Move ›", "Move this tab to"): out of a private list
+   * only with `leave`, between private and normal windows only with `reopen` (closed and
+   * opened again in the other kind, `moveAcross`); refused otherwise, as the question was not
+   * answered.
+   */
+  async function moveEntry(
+    nodeId: NodeId,
+    targetId: NodeId,
+    position: DropPosition,
+    { alone, reopen = false, leave = false }: MoveAgreed = {},
+  ): Promise<Undoable | void> {
+    const to = listAt(state.sync.tree.map, targetId);
+    if (!leave && leavesPrivate([nodeId], to)) return;
+    if (crossesPrivate([nodeId], to)) {
+      if (!reopen) return;
+      const across = await moveAcross(nodeId, () => move(nodeId, targetId, position, alone));
+      return { label: t.background.move, ...acrossUndo([across]) };
+    }
+    allowUserMove([nodeId], to);
+    return move(nodeId, targetId, position, alone);
   }
 
   /**
@@ -382,8 +439,11 @@ export function createMoveActions(
     intoNewWindow,
     splitTabs,
     move,
+    moveEntry,
     openWindowWith,
     moveWithin,
     moveIndex,
   };
 }
+
+export type MoveActions = ReturnType<typeof createMoveActions>;

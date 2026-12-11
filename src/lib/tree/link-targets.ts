@@ -1,10 +1,12 @@
 /**
- * "Tab-Bat: Add link to ›" in the browser's menu on a link, and "Tab-Bat: Add this page to ›" on
- * a page: which targets the menus offer and in which
- * order, what becomes of the link or page at each target, and what is said about its source.
- * Both menus are the same but for their ids and titles; a page is added as a copy, like a link,
- * and stays open where it is. A target is a window (open or saved) or a tab group in one. Pure:
- * the background builds the menus from `linkMenu` and adds with `linkLanding` and `linkContainer`.
+ * "Tab-Bat: Add link to ›" in the browser's menu on a link, "Tab-Bat: Add this page to ›" and
+ * "Tab-Bat: Move this tab to ›" on a page, and the targets of "Move ›" in the tree's own menu:
+ * which targets the menus offer and in which order, what becomes of the link or page at each
+ * target, which entries a move takes there, and what is said about its source. The browser's
+ * three menus are the same but for their ids and titles; a page is added as a copy, like a
+ * link, and stays open where it is, while a moved tab leaves its window. A target is a window
+ * (open or saved) or a tab group in one. Pure: the background builds the menus from `linkMenu`
+ * and adds with `linkLanding` and `linkContainer`; the tree's menu takes `targetSections`.
  *
  * The menu is the browser's own: Chrome builds it before the right-click, the same in every
  * window, private ones too (one background spans both, `incognito: 'spanning'`). So it offers
@@ -16,7 +18,7 @@ import { MAX_NODE_ID_LENGTH, MAX_TEXT_LENGTH } from '../limits';
 import { droppableUrl } from './dropped-links';
 import { autoWindowLabel, tabsOf } from './labels';
 import { listOf } from './lists';
-import { windowOf } from './rules';
+import { canMove, windowOf } from './rules';
 import {
   ROOT_ID,
   type GroupNode,
@@ -38,11 +40,15 @@ export const MENU_LABEL_MAX = 60;
 /** Characters of a link's title, as it is saved. */
 export const LINK_TITLE_MAX = 1000;
 
-/** Which of the two menus: on a link, or on a page. */
-export type MenuKind = 'link' | 'page';
+/** Which of the three menus: on a link, on a page (a copy of it), or moving the page's tab. */
+export type MenuKind = 'link' | 'page' | 'move';
 
 /** The id of each menu's own entry in the browser's menu; everything of it starts with it. */
-export const MENU_ROOTS: Readonly<Record<MenuKind, string>> = { link: 'tb-link', page: 'tb-page' };
+export const MENU_ROOTS: Readonly<Record<MenuKind, string>> = {
+  link: 'tb-link',
+  page: 'tb-page',
+  move: 'tb-move',
+};
 
 export type LinkTarget = WindowNode | GroupNode;
 
@@ -225,7 +231,10 @@ export interface MenuOptions {
   texts: MenuTexts;
   /** Firefox takes "&" as the mark of a menu key: written twice there. */
   ampersands: boolean;
-  /** The menu on links (the default) or the one on pages; only its ids and texts differ. */
+  /**
+   * The menu on links (the default), the one on pages or the one that moves the page's tab;
+   * only their ids and texts differ.
+   */
   menu?: MenuKind;
 }
 
@@ -243,25 +252,106 @@ const windowMenuId = (root: string, section: string, id: NodeId) => `${root}:${s
 export type MenuAsk = { menu: MenuKind } & ({ find: true } | { targetId: NodeId });
 
 /**
- * What a click on a menu entry asks for: a target, or the search, in the menu on links or the
- * one on pages; undefined if none of ours.
+ * What a click on a menu entry asks for: a target, or the search, in the menu on links, the
+ * one on pages or the one that moves a tab; undefined if none of ours.
  */
 export function parseMenuId(id: unknown): MenuAsk | undefined {
   if (typeof id !== 'string') return undefined;
-  const match = /^tb-(link|page):(?:find|(?:recent|fav|locked|open):(?:in:)?t:(.+))$/s.exec(id);
+  const match = /^tb-(link|page|move):(?:find|(?:recent|fav|locked|open):(?:in:)?t:(.+))$/s.exec(
+    id,
+  );
   if (!match) return undefined;
-  const menu: MenuKind = match[1] === 'page' ? 'page' : 'link';
+  const menu: MenuKind = match[1] === 'page' ? 'page' : match[1] === 'move' ? 'move' : 'link';
   return match[2] === undefined ? { menu, find: true } : { menu, targetId: match[2] };
 }
 
+/** A target as a menu shows it: a window with the groups offered in it, or a leaf. */
+export interface TargetItem {
+  target: LinkTarget;
+  /** A window's groups, after "(whole window)" in its submenu; none: the target is a leaf. */
+  groups: GroupNode[];
+}
+
 /**
- * The menu "Tab-Bat: Add link to ›" (or, with `menu: 'page'`, "Tab-Bat: Add this page to ›"),
- * one entry with the targets below it, in sections, each
- * left out when empty: used last; favourites (windows and groups); windows set to "open tabs
- * one by one only"; "Open windows ›"; "Find a target …". A window with groups is a submenu:
- * "(whole window)", then its groups. At most `MENU_LEVEL_MAX` entries on a level: the sections
- * that come first fill it, and everything else is found through "Find a target …". Every target
- * shows its number of tabs after its name, "(whole window)" not: its window's line above has it.
+ * The targets of the menus, in sections, each empty or not: used last (leaves, a window as a
+ * whole); favourites (windows and groups); windows set to "open tabs one by one only" that are
+ * no favourites; the open windows ("Open windows ›"). At most `MENU_LEVEL_MAX` entries on a
+ * level: two are kept for "Open windows ›" (if any) and "Find a target …", and the sections
+ * that come first fill the rest. Only targets `offered` says yes to, a group only in a window
+ * that is offered too.
+ */
+export interface TargetSections {
+  recent: TargetItem[];
+  favorites: TargetItem[];
+  locked: TargetItem[];
+  open: TargetItem[];
+}
+
+export interface SectionOptions {
+  /** Whether a target may be offered (the browser's menu: none of a list kept private). */
+  offered: (target: LinkTarget) => boolean;
+  /** The targets used last, newest first (`usedTargetsOf`). */
+  used: readonly NodeId[];
+  /** How many of them to show (0 to ten). */
+  recentCount: number;
+}
+
+export function targetSections(nodes: Nodes, options: SectionOptions): TargetSections {
+  const offered = (target: LinkTarget | undefined): target is LinkTarget => {
+    if (target === undefined || !options.offered(target)) return false;
+    if (target.type === 'window') return true;
+    const window = targetWindow(nodes, target);
+    return window !== undefined && options.offered(window);
+  };
+  const windows: WindowNode[] = [];
+  for (const id of nodes.get(ROOT_ID)?.children ?? []) {
+    const node = linkTarget(nodes, id);
+    if (node?.type === 'window' && offered(node)) windows.push(node);
+  }
+  const groupsIn = (window: WindowNode) => groupsOf(nodes, window).filter(offered);
+  const item = (target: LinkTarget, leaf = false): TargetItem => ({
+    target,
+    groups: target.type === 'window' && !leaf ? groupsIn(target).slice(0, MENU_LEVEL_MAX - 1) : [],
+  });
+
+  const recent = options.used
+    .map((id) => linkTarget(nodes, id))
+    .filter(offered)
+    .slice(0, Math.max(0, Math.min(MAX_LINK_RECENT, options.recentCount)))
+    // The very target used: a window as a whole, not its groups to choose from again.
+    .map((target) => item(target, true));
+  const favorites: TargetItem[] = [];
+  for (const window of windows) {
+    if (window.favoriteAt !== undefined) favorites.push(item(window));
+    for (const group of groupsIn(window)) {
+      if (group.favoriteAt !== undefined) favorites.push(item(group));
+    }
+  }
+  const locked = windows
+    .filter((window) => window.locked && window.favoriteAt === undefined)
+    .map((window) => item(window));
+  const open = windows
+    .filter((window) => window.chromeWindowId !== null)
+    .slice(0, MENU_LEVEL_MAX)
+    .map((window) => item(window));
+
+  // The fixed entries at the end take their room first; the sections fill the rest in order.
+  let room = MENU_LEVEL_MAX - 1 - (open.length > 0 ? 1 : 0);
+  const fill = (section: TargetItem[]) => {
+    const taken = section.slice(0, Math.max(0, room));
+    room -= taken.length;
+    return taken;
+  };
+  return { recent: fill(recent), favorites: fill(favorites), locked: fill(locked), open };
+}
+
+/**
+ * The menu "Tab-Bat: Add link to ›" (with `menu: 'page'`, "Tab-Bat: Add this page to ›"; with
+ * `menu: 'move'`, "Tab-Bat: Move this tab to ›"), one entry with the targets below it, in the
+ * sections of `targetSections`, each left out when empty, then "Find a target …". A window
+ * with groups is a submenu: "(whole window)", then its groups. Everything that does not fit
+ * is found through "Find a target …". Every target shows its number of tabs after its name,
+ * "(whole window)" not: its window's line above has it.
  */
 export function linkMenu(nodes: Nodes, options: MenuOptions): MenuEntry {
   const { texts } = options;
@@ -277,20 +367,16 @@ export function linkMenu(nodes: Nodes, options: MenuOptions): MenuEntry {
   };
   /** The tabs of a target as the tree and the quick list count them, open and saved. */
   const counted = (target: LinkTarget) => tabsOf(nodes, target.id).length;
-  const offered = (target: LinkTarget | undefined): target is LinkTarget =>
-    target !== undefined && !options.keptPrivate(listOf(nodes, target.id));
+  const sections = targetSections(nodes, {
+    offered: (target) => !options.keptPrivate(listOf(nodes, target.id)),
+    used: options.used,
+    recentCount: options.recentCount,
+  });
 
-  const windows: WindowNode[] = [];
-  for (const id of nodes.get(ROOT_ID)?.children ?? []) {
-    const node = linkTarget(nodes, id);
-    if (node?.type === 'window' && offered(node)) windows.push(node);
-  }
-
-  /** A target as a leaf, or a window with groups as a submenu (not with `leaf`). */
-  const entry = (section: string, target: LinkTarget, prefix = '', leaf = false): MenuEntry => {
+  /** A target as a leaf, or a window with groups as a submenu. */
+  const entry = (section: string, { target, groups }: TargetItem, prefix = ''): MenuEntry => {
     const label = targetLabel(nodes, target, texts.unnamedGroup);
     const title = `${warn}${prefix}${shown(label, counted(target))}`;
-    const groups = target.type === 'window' && !leaf ? groupsOf(nodes, target) : [];
     if (groups.length === 0) {
       return { kind: 'target', id: targetId(root, section, target.id), title };
     }
@@ -304,7 +390,7 @@ export function linkMenu(nodes: Nodes, options: MenuOptions): MenuEntry {
           id: targetId(root, section, target.id, true),
           title: `${warn}${texts.wholeWindow}`,
         },
-        ...groups.slice(0, MENU_LEVEL_MAX - 1).map((group): MenuEntry => ({
+        ...groups.map((group): MenuEntry => ({
           kind: 'target',
           id: targetId(root, section, group.id, true),
           title: `${warn}${shown(group.title || texts.unnamedGroup, counted(group))}`,
@@ -313,48 +399,24 @@ export function linkMenu(nodes: Nodes, options: MenuOptions): MenuEntry {
     };
   };
 
-  const recent = options.used
-    .map((id) => linkTarget(nodes, id))
-    .filter(offered)
-    .slice(0, Math.max(0, Math.min(MAX_LINK_RECENT, options.recentCount)))
-    // The very target used: a window as a whole, not its groups to choose from again.
-    .map((target) => entry('recent', target, '↻ ', true));
-  const favorites: MenuEntry[] = [];
-  for (const window of windows) {
-    if (window.favoriteAt !== undefined) favorites.push(entry('fav', window, '★ '));
-    for (const group of groupsOf(nodes, window)) {
-      if (group.favoriteAt !== undefined) favorites.push(entry('fav', group, '★ '));
-    }
-  }
-  const locked = windows
-    .filter((window) => window.locked && window.favoriteAt === undefined)
-    .map((window) => entry('locked', window));
-  const open = windows
-    .filter((window) => window.chromeWindowId !== null)
-    .slice(0, MENU_LEVEL_MAX)
-    .map((window) => entry('open', window));
-
-  // The fixed entries at the end take their room first; the sections fill the rest in order.
-  let room = MENU_LEVEL_MAX - 1 - (open.length > 0 ? 1 : 0);
-  const sections: MenuEntry[][] = [];
-  for (const section of [recent, favorites, locked]) {
-    const taken = section.slice(0, Math.max(0, room));
-    room -= taken.length;
-    if (taken.length > 0) sections.push(taken);
-  }
-  if (open.length > 0) {
-    sections.push([
+  const shownSections: MenuEntry[][] = [
+    sections.recent.map((item) => entry('recent', item, '↻ ')),
+    sections.favorites.map((item) => entry('fav', item, '★ ')),
+    sections.locked.map((item) => entry('locked', item)),
+  ].filter((section) => section.length > 0);
+  if (sections.open.length > 0) {
+    shownSections.push([
       {
         kind: 'submenu',
         id: `${root}:open`,
         title: shown(texts.openWindows),
-        children: open,
+        children: sections.open.map((item) => entry('open', item)),
       },
     ]);
   }
-  sections.push([{ kind: 'target', id: `${root}:find`, title: shown(texts.find) }]);
+  shownSections.push([{ kind: 'target', id: `${root}:find`, title: shown(texts.find) }]);
   const children: MenuEntry[] = [];
-  sections.forEach((section, i) => {
+  shownSections.forEach((section, i) => {
     if (i > 0) children.push({ kind: 'separator', id: `${root}:sep:${i}` });
     children.push(...section);
   });
@@ -387,4 +449,53 @@ export function marksForFront(
     }
   }
   return false;
+}
+
+// --- Moving entries to a target ------------------------------------------------------------
+
+/**
+ * The entries a move to a target takes there, in their order: the outermost of `ids` (what is
+ * below them comes along), each put at the end of the target as dropping it there does
+ * (`canMove` into it). Only tabs and tab groups go to a target; a selection with anything
+ * else (a window, a note, a section) takes nothing, and so does one that cannot go there whole
+ * (a group into a group).
+ */
+export function targetMoves(nodes: Nodes, ids: readonly NodeId[], targetId: NodeId): NodeId[] {
+  const taken = new Set(ids.filter((id) => nodes.has(id)));
+  const outer = [...taken].filter((id) => !hasAncestorIn(nodes, id, taken));
+  if (outer.length === 0) return [];
+  for (const id of outer) {
+    const node = nodes.get(id);
+    if (node?.type !== 'tab' && node?.type !== 'group') return [];
+    if (!canMove(nodes, id, targetId, 'inside')) return [];
+  }
+  return outer;
+}
+
+/** Whether one of a node's ancestors is among `ids`. */
+function hasAncestorIn(nodes: Nodes, id: NodeId, ids: ReadonlySet<NodeId>): boolean {
+  let parentId = nodes.get(id)?.parentId ?? null;
+  for (let steps = 0; parentId !== null && steps <= nodes.size; steps++) {
+    if (ids.has(parentId)) return true;
+    parentId = nodes.get(parentId)?.parentId ?? null;
+  }
+  return false;
+}
+
+/**
+ * Whether "Move ›" in the tree offers a target for the entries `ids`: all of them can go
+ * there (`targetMoves`), and it is not the window they are all in, nor a group in it (to the
+ * end of their own window there is "To the bottom"). Every list the tree shows is offered, the
+ * private windows and private lists too: dropping there is allowed, with its question.
+ */
+export function offersTarget(nodes: Nodes, ids: readonly NodeId[], target: LinkTarget): boolean {
+  const moving = targetMoves(nodes, ids, target.id);
+  if (moving.length === 0) return false;
+  const window = targetWindow(nodes, target);
+  return !moving.every((id) => windowOf(nodes, id)?.id === window?.id);
+}
+
+/** Whether a target is now where an entry is: the entry is below it. */
+export function isAtTarget(nodes: Nodes, id: NodeId, targetId: NodeId): boolean {
+  return hasAncestorIn(nodes, id, new Set([targetId]));
 }

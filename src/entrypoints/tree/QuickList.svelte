@@ -28,8 +28,8 @@
    * the tree right away, and a double click goes to it as well; otherwise a click goes to it.
    *
    * With `onPick` it lists the targets of a link or page (`quickList` with `targets`) and a
-   * click or Enter picks one ("Find a target …" of the browser's menus on links and pages);
-   * `pickHint` says so in each entry's tooltip.
+   * click or Enter picks one ("Find a target …" of the browser's menus and of "Move ›" in the
+   * tree); `pickHint` says so in each entry's tooltip.
    */
   let {
     client,
@@ -40,6 +40,7 @@
     onReveal,
     onPick,
     pickHint = t.linkMenu.pickHint,
+    leaveOut,
   }: {
     client: TreeClient;
     /** The browser window the user came from, marked in the list. */
@@ -52,6 +53,8 @@
     /** Picks a target instead of going to it. */
     onPick?: (entry: QuickEntry) => void;
     pickHint?: string;
+    /** With `onPick`: windows not offered as targets (the one the moving entries are in). */
+    leaveOut?: ReadonlySet<string>;
   } = $props();
 
   let query = $state('');
@@ -101,6 +104,7 @@
       sort,
       labelMode: client.windowLabel,
       targets: Boolean(onPick),
+      ...(leaveOut ? { leaveOut } : {}),
       unnamedGroup: t.treeItem.unnamedGroup,
     }),
   );

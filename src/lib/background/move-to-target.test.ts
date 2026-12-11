@@ -1,0 +1,470 @@
+/**
+ * Moving tabs and tab groups to a target, through the real queue, lists and handlers against a
+ * fake browser: "Move ›" of the tree (`move-to-target`) and "Tab-Bat: Move this tab to ›" of the
+ * browser's menu on a page. Each does what dropping the entries at the end of the target does:
+ * open tabs move into an open window, a closed one opens with them or keeps them saved (saved
+ * before they close), what is below them comes along, one step undo takes back; out of a private
+ * list and between private and normal windows only with the yes; the target joins the targets
+ * used last, unless it is kept private.
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { browser, type Browser } from 'wxt/browser';
+import { t as texts } from '../i18n';
+import type { ToViewMessage } from '../messages';
+import type { ListInfo } from '../tree/lists';
+import { listId } from '../tree/test-tree';
+import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId, type NodeId } from '../tree/types';
+import { testBackground } from './test-background';
+
+type Background = Awaited<ReturnType<typeof testBackground>>;
+
+const VAULT: ListId = listId('vault');
+const LISTS: ListInfo[] = [
+  { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+  { id: VAULT, name: 'Vault', private: true, archiveSize: 50 },
+];
+
+/**
+ * The browser's windows and tabs as moving, closing and opening use them: `tabs.move` moves
+ * them in the model too. `removed` notes, for each tab closed, whether its entry was saved
+ * (no browser id any more) at that moment.
+ */
+function fakeChrome(t: Background) {
+  let nextTabId = 100;
+  let nextWindowId = 50;
+  const removed: { id: number; savedFirst: boolean }[] = [];
+  vi.spyOn(browser.system.display, 'getInfo').mockImplementation((() =>
+    Promise.resolve([])) as never);
+  vi.spyOn(browser.runtime, 'getPlatformInfo').mockResolvedValue({ os: 'linux' } as never);
+  vi.spyOn(browser.tabGroups, 'query').mockResolvedValue([] as never);
+  vi.spyOn(browser.windows, 'create').mockImplementation(((data?: Browser.windows.CreateData) => {
+    const id = nextWindowId++;
+    const incognito = Boolean(data?.incognito);
+    t.browserModel.open(id, incognito);
+    let tab: Browser.tabs.Tab;
+    if (data?.tabId !== undefined) {
+      const moved = t.browserModel.tab(data.tabId)!;
+      t.browserModel.removeTab(data.tabId);
+      tab = t.browserModel.addTab(id, data.tabId, moved.url!);
+    } else {
+      tab = t.browserModel.addTab(id, nextTabId++, 'chrome://newtab/');
+    }
+    return Promise.resolve({ id, incognito, tabs: [tab] });
+  }) as never);
+  vi.spyOn(browser.windows, 'remove').mockImplementation(((id: number) => {
+    t.browserModel.windows.delete(id);
+    return Promise.resolve();
+  }) as never);
+  vi.spyOn(browser.windows, 'get').mockImplementation(((id: number) => {
+    const window = t.browserModel.windows.get(id);
+    return window
+      ? Promise.resolve({ id, incognito: Boolean(window.incognito) })
+      : Promise.reject(new Error('No window'));
+  }) as never);
+  vi.spyOn(browser.windows, 'update').mockResolvedValue({} as never);
+  vi.spyOn(browser.tabs, 'create').mockImplementation(((props: Browser.tabs.CreateProperties) =>
+    Promise.resolve(
+      t.browserModel.addTab(props.windowId!, nextTabId++, props.url ?? 'chrome://newtab/'),
+    )) as never);
+  vi.spyOn(browser.tabs, 'remove').mockImplementation(((ids: number | number[]) => {
+    for (const id of [ids].flat()) {
+      const node = t.state.sync.nodeOfTab(id);
+      removed.push({ id, savedFirst: node === undefined });
+      t.browserModel.removeTab(id);
+    }
+    return Promise.resolve();
+  }) as never);
+  vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+  vi.spyOn(browser.tabs, 'move').mockImplementation(((
+    ids: number | number[],
+    props: { windowId?: number; index: number },
+  ) => {
+    for (const id of [ids].flat()) {
+      const tab = t.browserModel.tab(id)!;
+      const windowId = props.windowId ?? tab.windowId;
+      t.browserModel.removeTab(id);
+      t.browserModel.addTab(windowId, id, tab.url!);
+    }
+    return Promise.resolve([]);
+  }) as never);
+  vi.spyOn(browser.tabs, 'query').mockImplementation(((query: { windowId?: number }) =>
+    Promise.resolve(
+      (t.browserModel.windows.get(query.windowId!)?.tabs ?? []).map((tab) =>
+        t.browserModel.tab(tab.id)!,
+      ),
+    )) as never);
+  vi.spyOn(browser.tabs, 'get').mockImplementation(((id: number) => {
+    const tab = t.browserModel.tab(id);
+    return tab ? Promise.resolve(tab) : Promise.reject(new Error('No tab'));
+  }) as never);
+  return { removed };
+}
+
+/** An open window with tabs (ids windowId * 10 + 1 …), as the browser's events bring it. */
+async function openWindow(
+  t: Background,
+  windowId: number,
+  { incognito = false, list, tabs = 2 }: { incognito?: boolean; list?: ListId; tabs?: number } = {},
+): Promise<{ window: NodeId; tabs: NodeId[] }> {
+  t.browserModel.open(windowId, incognito);
+  t.events.windowCreated({ id: windowId, incognito });
+  for (let n = 1; n <= tabs; n++) {
+    const tabId = windowId * 10 + n;
+    t.events.tabCreated(t.browserModel.addTab(windowId, tabId, `https://example.com/${tabId}`));
+  }
+  await t.settle();
+  const window = t.state.sync.tree
+    .childrenOf(ROOT_ID)
+    .find((n) => n.type === 'window' && n.chromeWindowId === windowId)!.id;
+  if (list !== undefined) {
+    t.commit.enqueue(() => {
+      // Put there as the user's own move would be.
+      t.commit.allowCrossing('user-move');
+      t.state.sync.tree.update(window, { listId: list });
+    });
+    await t.settle();
+    expect(t.state.sync.tree.get(window)?.listId).toBe(list);
+  }
+  return { window, tabs: t.state.sync.tree.childrenOf(window).map((n) => n.id) };
+}
+
+/** A saved window with one saved tab, straight into the tree. */
+async function savedWindow(t: Background, id: string, list: ListId = MAIN_LIST): Promise<void> {
+  t.commit.enqueue(() => {
+    const tree = t.state.sync.tree;
+    tree.insert({ id, type: 'window', chromeWindowId: null, createdAt: 0, listId: list }, ROOT_ID);
+    tree.insert(
+      {
+        id: `${id}-1`,
+        type: 'tab',
+        chromeTabId: null,
+        url: `https://example.com/${id}`,
+        title: id,
+        pinned: false,
+        active: false,
+      },
+      id,
+    );
+  });
+  await t.settle();
+}
+
+const tree = (t: Background) => t.state.sync.tree;
+const childIds = (t: Background, id: NodeId) =>
+  tree(t)
+    .childrenOf(id)
+    .map((n) => n.id);
+const tabIdOf = (t: Background, id: NodeId) => {
+  const node = tree(t).get(id);
+  return node?.type === 'tab' ? node.chromeTabId : undefined;
+};
+const notices = (t: Background) =>
+  t.views.flatMap((m: ToViewMessage) => (m.type === 'notice' ? [m.message] : []));
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('"Move ›" to a target in the tree', () => {
+  it('an open tab goes to the end of an open window with its tabs below; one step to undo', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1, { tabs: 3 });
+    const b = await openWindow(t, 2);
+    fakeChrome(t);
+    // The second tab of A below the first.
+    t.commit.enqueue(() => void tree(t).move(a.tabs[1]!, a.tabs[0]!));
+    await t.settle();
+
+    await t.fromView({ type: 'move-to-target', nodeIds: [a.tabs[0]!], targetId: b.window });
+    expect(childIds(t, b.window)).toEqual([...b.tabs, a.tabs[0]]);
+    expect(childIds(t, a.tabs[0]!)).toEqual([a.tabs[1]]);
+    expect(t.browserModel.windows.get(2)!.tabs.map((tab) => tab.id)).toEqual([21, 22, 11, 12]);
+    expect(t.linkTargetsUsed()).toEqual([b.window]);
+    expect(t.commit.latest('undo')?.label).toBe(texts.background.move);
+
+    await t.fromView({ type: 'undo' });
+    // Back where they were, open again (loaded anew), the tab below the first again.
+    expect(childIds(t, a.window)).toEqual([a.tabs[0], a.tabs[2]]);
+    expect(childIds(t, a.tabs[0]!)).toEqual([a.tabs[1]]);
+    expect(tabIdOf(t, a.tabs[0]!)).not.toBe(null);
+    expect(tabIdOf(t, a.tabs[1]!)).not.toBe(null);
+    expect(childIds(t, b.window)).toEqual(b.tabs);
+  });
+
+  it('several tabs of two windows: one step, in their order', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    const b = await openWindow(t, 2);
+    const c = await openWindow(t, 3);
+    fakeChrome(t);
+    await t.fromView({
+      type: 'move-to-target',
+      nodeIds: [b.tabs[1]!, a.tabs[0]!],
+      targetId: c.window,
+    });
+    expect(childIds(t, c.window)).toEqual([...c.tabs, b.tabs[1], a.tabs[0]]);
+    expect(t.commit.undoState().undo).toHaveLength(1);
+  });
+
+  it('into a closed window: it opens with the tab, or keeps it saved, saved before it closes', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    await savedWindow(t, 's');
+    fakeChrome(t);
+    await t.fromView({ type: 'move-to-target', nodeIds: [a.tabs[0]!], targetId: 's' });
+    expect(tree(t).get('s')).toMatchObject({ chromeWindowId: 50 });
+    expect(childIds(t, 's')).toEqual(['s-1', a.tabs[0]]);
+    expect(tabIdOf(t, a.tabs[0]!)).toBe(11);
+
+    const u = await testBackground({ lists: LISTS });
+    const ua = await openWindow(u, 1);
+    await savedWindow(u, 's');
+    const fake = fakeChrome(u);
+    u.state.moveIntoSaved = 'close';
+    await u.fromView({ type: 'move-to-target', nodeIds: [ua.tabs[0]!], targetId: 's' });
+    expect(tree(u).get('s')).toMatchObject({ chromeWindowId: null });
+    expect(childIds(u, 's')).toEqual(['s-1', ua.tabs[0]]);
+    expect(fake.removed).toEqual([{ id: 11, savedFirst: true }]);
+    const stored = await u.store.loadNodes();
+    expect(stored.find((n) => n.id === ua.tabs[0])?.parentId).toBe('s');
+
+    await u.fromView({ type: 'undo' });
+    expect(childIds(u, ua.window)).toContain(ua.tabs[0]);
+    expect(tabIdOf(u, ua.tabs[0]!)).not.toBe(null);
+  });
+
+  it('into a tab group of a closed window: at its end', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    await savedWindow(t, 's');
+    fakeChrome(t);
+    t.state.moveIntoSaved = 'close';
+    t.commit.enqueue(() => {
+      tree(t).insert(
+        { id: 'g', type: 'group', chromeGroupId: null, title: 'Read', color: 'blue' },
+        's',
+      );
+      tree(t).insert(
+        {
+          id: 'g1',
+          type: 'tab',
+          chromeTabId: null,
+          url: 'https://example.com/g1',
+          title: 'g1',
+          pinned: false,
+          active: false,
+        },
+        'g',
+      );
+    });
+    await t.settle();
+    await t.fromView({ type: 'move-to-target', nodeIds: [a.tabs[0]!], targetId: 'g' });
+    expect(childIds(t, 'g')).toEqual(['g1', a.tabs[0]]);
+    expect(t.linkTargetsUsed()).toEqual(['g']);
+  });
+
+  it('a target gone is said; nothing moves', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    fakeChrome(t);
+    await t.fromView({ type: 'move-to-target', nodeIds: [a.tabs[0]!], targetId: 'gone' });
+    expect(childIds(t, a.window)).toEqual(a.tabs);
+    expect(notices(t)).toContain(texts.linkMenu.move.targetGone);
+    expect(t.linkTargetsUsed()).toEqual([]);
+  });
+});
+
+describe('"Move ›" with private windows and lists', () => {
+  it('out of a private window only with the yes to reopen it; then it opens as a normal tab', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const p = await openWindow(t, 7, { incognito: true });
+    const b = await openWindow(t, 2);
+    fakeChrome(t);
+    expect(tree(t).get(p.window)?.listId).toBe(PRIVATE_LIST);
+
+    await t.fromView({ type: 'move-to-target', nodeIds: [p.tabs[0]!], targetId: b.window });
+    // The yes to leaving the private windows alone is not the yes to reopen it.
+    await t.fromView({
+      type: 'move-to-target',
+      nodeIds: [p.tabs[0]!],
+      targetId: b.window,
+      leave: true,
+    });
+    expect(childIds(t, p.window)).toEqual(p.tabs);
+    expect(t.linkTargetsUsed()).toEqual([]);
+
+    await t.fromView({
+      type: 'move-to-target',
+      nodeIds: [p.tabs[0]!],
+      targetId: b.window,
+      reopen: true,
+      leave: true,
+    });
+    expect(childIds(t, b.window)).toEqual([...b.tabs, p.tabs[0]]);
+    expect(tabIdOf(t, p.tabs[0]!)).not.toBe(71);
+    // The target is a normal window: it is kept, and nothing of the private one.
+    expect(t.linkTargetsUsed()).toEqual([b.window]);
+  });
+
+  it('into a private list: only that, never kept among the targets used last', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    const v = await openWindow(t, 2, { list: VAULT });
+    fakeChrome(t);
+    await t.fromView({ type: 'move-to-target', nodeIds: [a.tabs[0]!], targetId: v.window });
+    expect(childIds(t, v.window)).toEqual([...v.tabs, a.tabs[0]]);
+    expect(t.linkTargetsUsed()).toEqual([]);
+  });
+
+  it('out of a private list only with the yes to leave it', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const v = await openWindow(t, 2, { list: VAULT });
+    const a = await openWindow(t, 1);
+    fakeChrome(t);
+    await t.fromView({ type: 'move-to-target', nodeIds: [v.tabs[0]!], targetId: a.window });
+    expect(childIds(t, v.window)).toEqual(v.tabs);
+    await t.fromView({
+      type: 'move-to-target',
+      nodeIds: [v.tabs[0]!],
+      targetId: a.window,
+      leave: true,
+    });
+    expect(childIds(t, a.window)).toEqual([...a.tabs, v.tabs[0]]);
+  });
+});
+
+describe('"Tab-Bat: Move this tab to ›" in the browser\'s menu', () => {
+  it('is built with the targets of the other menus, under its own ids, on pages', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    await openWindow(t, 2, { list: VAULT });
+    await t.links.build();
+    const root = t.linkMenuItems.get('tb-move');
+    expect(root).toMatchObject({ title: texts.linkMenu.move.root, contexts: ['page'] });
+    expect(t.linkMenuItems.has(`tb-move:open:t:${a.window}`)).toBe(true);
+    // No target of a list kept private.
+    expect([...t.linkMenuItems.keys()].filter((id) => id.startsWith('tb-move:open:t:'))).toEqual([
+      `tb-move:open:t:${a.window}`,
+    ]);
+  });
+
+  it('moves the tab the menu was used in, says where, and keeps the target', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    const b = await openWindow(t, 2);
+    fakeChrome(t);
+    t.links.clicked({ menuItemId: `tb-move:open:t:${b.window}` }, { id: 11, incognito: false });
+    await t.settle();
+    expect(childIds(t, b.window)).toEqual([...b.tabs, a.tabs[0]]);
+    expect(notices(t).at(-1)).toMatch(/^Tab moved to “/);
+    expect(t.linkTargetsUsed()).toEqual([b.window]);
+    expect(t.commit.latest('undo')?.label).toBe(texts.background.move);
+    expect(t.linkWindows).toEqual([]);
+  });
+
+  it('a tab Tab-Bat does not know is said, nothing waits', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const b = await openWindow(t, 2);
+    t.links.clicked({ menuItemId: `tb-move:open:t:${b.window}` }, { id: 999, incognito: false });
+    await t.settle();
+    expect(notices(t)).toContain(texts.linkMenu.move.notInTree);
+    expect(t.linkWindows).toEqual([]);
+  });
+
+  it('"Find a target …" and a target gone open the small window; a pick moves it', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    const b = await openWindow(t, 2);
+    fakeChrome(t);
+    t.links.clicked({ menuItemId: 'tb-move:find' }, { id: 11, incognito: false });
+    t.links.clicked({ menuItemId: 'tb-move:open:t:gone' }, { id: 11, incognito: false });
+    await t.settle();
+    expect(t.linkWindows).toHaveLength(2);
+    const [token] = t.linkWindows;
+    expect(t.links.view(token!)).toMatchObject({
+      link: { nodeId: a.tabs[0], url: 'https://example.com/11' },
+    });
+    await t.fromView({ type: 'link-add', token: token!, targetId: b.window });
+    expect(childIds(t, b.window)).toEqual([...b.tabs, a.tabs[0]]);
+    expect(t.views).toContainEqual({ type: 'link', token, added: true });
+  });
+
+  it('from a private window: asked in the small window, always; moved only with the yes', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const p = await openWindow(t, 7, { incognito: true });
+    const b = await openWindow(t, 2);
+    fakeChrome(t);
+    t.links.clicked({ menuItemId: `tb-move:open:t:${b.window}` }, { id: 71, incognito: true });
+    await t.settle();
+    expect(t.linkWindows).toHaveLength(1);
+    const [token] = t.linkWindows;
+    expect(t.links.view(token!)).toMatchObject({
+      link: { nodeId: p.tabs[0], ask: { targetId: b.window }, fromPrivate: {} },
+    });
+    expect(childIds(t, p.window)).toEqual(p.tabs);
+    expect(t.linkTargetsUsed()).toEqual([]);
+
+    // A yes to leaving only does not reopen it: asked again.
+    await t.fromView({ type: 'link-add', token: token!, targetId: b.window, leave: true });
+    expect(childIds(t, p.window)).toEqual(p.tabs);
+    await t.fromView({
+      type: 'link-add',
+      token: token!,
+      targetId: b.window,
+      leave: true,
+      reopen: true,
+      confirmed: true,
+    });
+    expect(childIds(t, b.window)).toEqual([...b.tabs, p.tabs[0]]);
+    expect(t.views).toContainEqual({ type: 'link', token, added: true });
+  });
+
+  it('out of a private list: asked in the small window; moved only with the yes to leave it', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const v = await openWindow(t, 3, { list: VAULT });
+    const b = await openWindow(t, 2);
+    fakeChrome(t);
+    t.links.clicked({ menuItemId: `tb-move:open:t:${b.window}` }, { id: 31, incognito: false });
+    await t.settle();
+    expect(t.linkWindows).toHaveLength(1);
+    const [token] = t.linkWindows;
+    expect(childIds(t, v.window)).toEqual(v.tabs);
+    await t.fromView({ type: 'link-add', token: token!, targetId: b.window, leave: true });
+    expect(childIds(t, b.window)).toEqual([...b.tabs, v.tabs[0]]);
+  });
+
+  it('into the private windows from a list that opens privately: asked, then moved', async () => {
+    const opens: ListInfo[] = [
+      { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+      { id: VAULT, name: 'Vault', private: true, openPrivately: true, archiveSize: 50 },
+    ];
+    const t = await testBackground({ lists: opens });
+    const v = await openWindow(t, 3, { incognito: true, list: VAULT });
+    const p = await openWindow(t, 7, { incognito: true });
+    fakeChrome(t);
+    t.links.clicked({ menuItemId: 'tb-move:find' }, { id: 31, incognito: true });
+    await t.settle();
+    const [token] = t.linkWindows;
+    await t.fromView({ type: 'link-add', token: token!, targetId: p.window });
+    expect(t.links.view(token!)).toMatchObject({ link: { ask: { targetId: p.window } } });
+    expect(childIds(t, v.window)).toEqual(v.tabs);
+    await t.fromView({ type: 'link-add', token: token!, targetId: p.window, confirmed: true });
+    expect(childIds(t, p.window)).toEqual([...p.tabs, v.tabs[0]]);
+    expect(t.linkTargetsUsed()).toEqual([]);
+  });
+
+  it('a tab gone while it waited: nothing waits any more', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1);
+    const b = await openWindow(t, 2);
+    fakeChrome(t);
+    t.links.clicked({ menuItemId: 'tb-move:find' }, { id: 11, incognito: false });
+    await t.settle();
+    const [token] = t.linkWindows;
+    t.commit.enqueue(() => void tree(t).remove(a.tabs[0]!));
+    await t.settle();
+    await t.fromView({ type: 'link-add', token: token!, targetId: b.window });
+    expect(childIds(t, b.window)).toEqual(b.tabs);
+    expect(t.views.at(-1)).toEqual({ type: 'link', token });
+    expect(t.links.view(token!)).toEqual({ type: 'link', token });
+  });
+});
