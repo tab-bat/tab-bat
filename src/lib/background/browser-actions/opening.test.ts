@@ -130,6 +130,34 @@ describe('a closed one-by-one window', () => {
     });
   });
 
+  it('finished after a stop on the way: its next tab comes to the front, not the pinned one', async () => {
+    // The background stopped after the browser window (9, with its empty tab 99) was made.
+    const t = await withTree((tree) => {
+      oneByOne({ nextOnClose: 'order' })(tree);
+      tree.window('nw', { chromeWindowId: 9 });
+      tree.tab('empty', 'nw', { chromeTabId: 99, url: 'chrome://newtab/' });
+    });
+    opensTabs(fakeStrip({ 9: [99] }));
+    await browser.storage.session.set({
+      [OPENING_SESSION_KEY]: {
+        windowNodeId: 'lw',
+        tabs: ['p', 'a'],
+        windowId: 9,
+        emptyTabId: 99,
+        front: 'a',
+      },
+    });
+    await t.actions.resumeOpening([]);
+    const front = t.state.sync.tree.get('a') as TabNode;
+    expect(front.chromeTabId).toEqual(expect.any(Number));
+    expect(t.state.sync.tree.get('p')).toMatchObject({ chromeTabId: expect.any(Number) });
+    expect(browser.tabs.update).toHaveBeenCalledWith(front.chromeTabId, { active: true });
+    expect(browser.tabs.update).not.toHaveBeenCalledWith(
+      (t.state.sync.tree.get('p') as TabNode).chromeTabId,
+      { active: true },
+    );
+  });
+
   it('not tab by tab: only its pinned tabs', async () => {
     const t = await withTree(oneByOne());
     const create = opensWindow();
