@@ -182,8 +182,11 @@ export type FromViewMessage =
   | {
       type: 'remote-open';
       machineId: string;
-      tabs: { url: string; title: string }[];
+      /** `pinned`: pinned once the new window opened (a one-by-one window's start tabs). */
+      tabs: { url: string; title: string; pinned?: boolean }[];
       asWindow: boolean;
+      /** As a new window: the tab (its place in `tabs`) to bring to the front. */
+      front?: number;
     }
   /** Locks windows, or unlocks them. */
   | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }

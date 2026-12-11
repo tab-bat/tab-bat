@@ -6,6 +6,11 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- A window set to "Open tabs one by one only" opened from a read-only list or with "Open in a private window" pins its pinned tabs and brings its next tab to the front, as it does when you open it in your tree. Before, all its tabs opened unpinned, with the first in front.
+- A window set to "Open tabs one by one only" and "Open at start" that has been through all its tabs no longer shows "You have been through all tabs of this window." at every browser start.
+- "Ctrl+T puts the new tab: Below the current tab" works in private windows that were open before Tab-Bat's background woke or started, without choosing a tab there first. Before, the new tab went where the browser puts it.
+- A tab that showed the Tab-Bat window's page and goes to another page is in the tree again at once. Before, it stayed out of the tree for 15 seconds, and a window closed meanwhile was saved without it.
+
 - A window set to "Open tabs one by one only" that you close and then bring back with undo opens with the tabs that were open, and so does one moved between private and normal windows after you agreed. Before, it opened with its pinned tabs and its next tab, so it showed other pages than before, or it stayed closed.
 
 ## 1.4.0 – 2026-12-11

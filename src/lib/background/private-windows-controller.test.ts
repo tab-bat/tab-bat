@@ -171,6 +171,11 @@ describe('a saved window opened privately', () => {
     expect(browser.windows.create).toHaveBeenCalledWith(
       expect.objectContaining({ incognito: true, url: urls.slice(0, 2) }),
     );
+    // Its pinned tab pinned, its next tab in front, as when it opens here.
+    expect(vi.mocked(browser.tabs.update).mock.calls).toEqual([
+      [70, { pinned: true }],
+      [71, { active: true }],
+    ]);
     expect(notices(t)).toEqual([]);
     expect(
       [...t.state.sync.tree.all()].filter((n) => n.id === 'locked' || n.parentId === 'locked'),

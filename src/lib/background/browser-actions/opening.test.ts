@@ -150,6 +150,20 @@ describe('a closed one-by-one window', () => {
     );
   });
 
+  it('opened by the browser start with no saved tab left: its pinned tabs, nothing said', async () => {
+    const t = await withTree((tree) => {
+      tree.window('lw', { locked: true, nextOnClose: 'order', openAtStart: true });
+      tree.tab('p', 'lw', { pinned: true });
+    });
+    const create = opensWindow();
+    // As the tracker wires the start's steps.
+    await t.startDeps.open('lw');
+    expect(create.mock.calls.map(([p]) => p.url)).toEqual(['https://example.com/p']);
+    expect(t.views).not.toContainEqual(
+      expect.objectContaining({ type: 'notice', message: texts.background.nextTabDone }),
+    );
+  });
+
   it('with nothing to open at all: said, no window', async () => {
     const t = await withTree((tree) => tree.window('lw', { locked: true, nextOnClose: 'order' }));
     const created = vi.spyOn(browser.windows, 'create');

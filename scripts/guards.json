@@ -1575,5 +1575,21 @@
     "pattern": "!seenIn.has(list.id) && unread(list.id).size === 0;",
     "mutation": "unread(list.id).size === 0;",
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "front-tabs-kept-not-private",
+    "what": "the tabs in front kept for after a sleep leave out private windows",
+    "file": "src/lib/background/front-tabs.ts",
+    "pattern": "const pairs = [...kept].filter(([windowId]) => !isPrivate(windowId));",
+    "mutation": "const pairs = [...kept];",
+    "tests": ["src/lib/background/front-tabs.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "fronts-at-start-note-private",
+    "what": "a private window's tab in front, asked at the start, notes its window as private first",
+    "file": "src/lib/background/front-tabs.ts",
+    "pattern": "    tabSeen(tab);\n    inFront.set(tab.windowId, tab.id);",
+    "mutation": "    inFront.set(tab.windowId, tab.id);",
+    "tests": ["src/lib/background/browser-events.test.ts"]
   }
 ]

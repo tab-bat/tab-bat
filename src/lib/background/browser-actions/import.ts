@@ -3,7 +3,7 @@
  * opened in open-private-lists.ts, its notice made in import-notice.ts), and tabs of another
  * computer or of a list read only here.
  */
-import { browser } from 'wxt/browser';
+import { browser, type Browser } from 'wxt/browser';
 import {
   createBackup,
   importBackup,
@@ -21,13 +21,16 @@ import { loadListKey } from '../../sync/keystore';
 import { openableUrl } from '../../tree/openable';
 import { remoteCopy } from '../../tree/remote-copy';
 import { isListId, ROOT_ID, type ListId } from '../../tree/types';
-import { canOpenPrivately } from '../browser-io';
+import { canOpenPrivately, ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
 import type { Background } from '../context';
 import type { ImportTarget } from '../lists-controller';
 import type { ClosingActions } from './closing';
 import { importNotice } from './import-notice';
 import type { OpeningActions } from './opening';
+
+/** A tab of another computer or of a list read only here, as the view sends it to open. */
+type RemoteTab = { url: string; title: string; pinned?: boolean };
 
 export function createImportActions(
   bg: Background,
@@ -53,33 +56,48 @@ export function createImportActions(
    * as a tab in the last used normal window that is not private (else a new normal window),
    * saying so for those that could not open. Those of a private list open only in a new private
    * window, and only web pages: in a normal window, the tabs would become entries of a
-   * normal list. Addresses Tab-Bat does not open by itself open as the placeholder page.
+   * normal list. Addresses Tab-Bat does not open by itself open as the placeholder page. In a
+   * new window, tabs marked `pinned` are pinned and the tab at `front` comes to the front (a
+   * one-by-one window's start tabs and next tab).
    */
   async function openFromRemote(
     machineId: string,
-    tabs: readonly { url: string; title: string }[],
+    tabs: readonly RemoteTab[],
     asWindow: boolean,
+    front?: number,
   ): Promise<void> {
     if (tabs.length === 0) return;
+    const frontTab = front === undefined ? undefined : tabs[front];
     if (privateRemote(machineId)) {
-      const urls = [...new Set(tabs.map((tab) => tab.url).filter((url) => canOpenPrivately(url)))];
-      if (urls.length === 0) return notify(t.background.privateNothing);
+      // Each address once.
+      const opening = tabs.filter(
+        (tab, index) =>
+          canOpenPrivately(tab.url) && tabs.findIndex((other) => other.url === tab.url) === index,
+      );
+      if (opening.length === 0) return notify(t.background.privateNothing);
+      let created: Browser.windows.Window | undefined;
       try {
-        await createWindowAt(undefined, { incognito: true, url: urls });
+        created = await createWindowAt(undefined, {
+          incognito: true,
+          url: opening.map((tab) => tab.url),
+        });
       } catch (error) {
         console.warn('Tab-Bat: private window refused', errorForLog(error));
         return notify(t.background.privateNotAllowed);
       }
+      const inFront = opening.findIndex((tab) => tab.url === frontTab?.url);
+      await pinAndFront(created, opening, inFront);
       const left = tabs.filter((tab) => !canOpenPrivately(tab.url)).map((tab) => tab.title);
       return tellStaySaved(left);
     }
     const safe = (url: string) =>
       openableUrl(url, ownOrigin()) ? url : placeholderUrl(url, url, notOpenedReason(url));
     if (asWindow) {
-      await browser.windows
+      const created = await browser.windows
         .create({ url: tabs.map((tab) => safe(tab.url)), focused: true })
         // ignore: refused: nothing opens; the tree is not changed.
         .catch(() => undefined);
+      await pinAndFront(created, tabs, frontTab ? tabs.indexOf(frontTab) : -1);
       return;
     }
     // Never into a private window, where they would become private entries; with no normal
@@ -92,6 +110,26 @@ export function createImportActions(
         ? t.background.tabNotOpened(first!.title || first!.url)
         : t.background.tabsNotOpened(missed.length),
     );
+  }
+
+  /**
+   * In a window just opened with `tabs` (in that order): those marked pinned are pinned, and the
+   * one at `front` (if any) comes to the front. A tab gone meanwhile is passed over.
+   */
+  async function pinAndFront(
+    created: Browser.windows.Window | undefined,
+    tabs: readonly RemoteTab[],
+    front: number,
+  ): Promise<void> {
+    const opened = created?.tabs ?? [];
+    for (const [index, tab] of tabs.entries()) {
+      const id = opened[index]?.id;
+      if (tab.pinned === true && id !== undefined) {
+        await ignoreGone(browser.tabs.update(id, { pinned: true }));
+      }
+    }
+    const frontId = front >= 0 ? opened[front]?.id : undefined;
+    if (frontId !== undefined) await ignoreGone(browser.tabs.update(frontId, { active: true }));
   }
 
   /**

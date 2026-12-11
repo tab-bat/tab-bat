@@ -376,7 +376,7 @@ export function createViewMessages(
     },
     'remote-copy': async (message) => copyFromRemote(message.machineId, message.nodeIds),
     'remote-open': async (message) =>
-      openFromRemote(message.machineId, message.tabs, message.asWindow),
+      openFromRemote(message.machineId, message.tabs, message.asWindow, message.front),
     'set-next-on-close': async (message) => {
       const node = state.sync.tree.get(message.nodeId);
       if (node?.type !== 'window') return;

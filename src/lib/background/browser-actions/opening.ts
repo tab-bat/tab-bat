@@ -228,11 +228,16 @@ export function createOpeningActions(
   /**
    * Opens a saved entry. `asItWas`: Tab-Bat puts back a window it closed (undo, a move between
    * private and normal windows), and these tabs were open before: a one-by-one window opens
-   * with them again, not as a click opens it.
+   * with them again, not as a click opens it. `atStart`: the browser start opens it, and
+   * nobody asked for a next tab: that none is left is not said.
    */
   async function restore(
     nodeId: string,
-    { unloaded, asItWas }: { unloaded?: boolean; asItWas?: OpenBefore } = {},
+    {
+      unloaded,
+      asItWas,
+      atStart = false,
+    }: { unloaded?: boolean; asItWas?: OpenBefore; atStart?: boolean } = {},
   ): Promise<void> {
     // Windows follow the setting; a tab alone comes to the front, so it loads unless asked not to.
     const unloadWindow = await windowsUnloaded(unloaded);
@@ -240,7 +245,7 @@ export function createOpeningActions(
     if (node?.type === 'window' && node.locked && node.chromeWindowId === null) {
       const again = asItWas && opensAsItWas(state.sync.tree.map, node.id, asItWas);
       if (again) return openAsItWas(node.id, again, unloadWindow);
-      return openOneByOne(node.id, unloadWindow);
+      return openOneByOne(node.id, unloadWindow, { atStart });
     }
     const windowId = windowOf(state.sync.tree.map, nodeId)?.chromeWindowId ?? null;
     if (node?.type === 'group' && windowId !== null) {
@@ -312,9 +317,13 @@ export function createOpeningActions(
   /**
    * Opens a saved window set to one by one only, as `opensWith` says: with its pinned tabs
    * and, if it works tab by tab, its next tab, which comes to the front. Without either it is
-   * refused; with no next tab left, that is said.
+   * refused; with no next tab left, that is said, unless the browser start opens it.
    */
-  async function openOneByOne(windowId: NodeId, unloaded: boolean): Promise<void> {
+  async function openOneByOne(
+    windowId: NodeId,
+    unloaded: boolean,
+    { atStart }: { atStart: boolean },
+  ): Promise<void> {
     const opening = opensWith(state.sync.tree.map, windowId);
     if (opening?.kind === 'refused') return refuseLocked(windowId);
     if (opening?.kind !== 'tabs') return;
@@ -324,7 +333,7 @@ export function createOpeningActions(
       ...(opening.next ? { source: opening.next.source } : {}),
       ...(opening.through ? { through: true } : {}),
     });
-    if (opening.through) notify(t.background.nextTabDone, { transient: true });
+    if (opening.through && !atStart) notify(t.background.nextTabDone, { transient: true });
     const tabs = openingTabs(opening)
       .map((id) => state.sync.tree.get(id))
       .filter((n): n is TabNode => n?.type === 'tab' && n.chromeTabId === null);

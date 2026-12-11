@@ -283,9 +283,15 @@ export function createPrivateWindowsController(
     if (through) notify(t.background.nextTabDone, { transient: true });
     const tabs = privateTabsOf(nodeIds);
     if (tabs.length === 0) return through ? undefined : notify(t.background.privateNothing);
+    // A one-by-one window opens as it does here: its pinned tabs pinned, its next tab in front.
+    const oneByOne = openings.flatMap(({ opening }) => (opening?.kind === 'tabs' ? [opening] : []));
+    const pinned = new Set(oneByOne.flatMap((opening) => opening.pinned));
+    const next = oneByOne.find((opening) => opening.next)?.next?.id;
     const activeIndex = Math.max(
       0,
-      tabs.findIndex((tab) => tab.active),
+      next !== undefined
+        ? tabs.findIndex((tab) => tab.id === next)
+        : tabs.findIndex((tab) => tab.active),
     );
     log('open-private', { nodeCount: nodeIds.length, tabCount: tabs.length });
     let created: Browser.windows.Window | undefined;
@@ -303,6 +309,12 @@ export function createPrivateWindowsController(
     if (single?.type === 'window') {
       privateSources.set(created.id, single.id);
       keepPrivateSources();
+    }
+    for (const [index, tab] of tabs.entries()) {
+      const id = created.tabs?.[index]?.id;
+      if (pinned.has(tab.id) && id !== undefined) {
+        await ignoreGone(browser.tabs.update(id, { pinned: true }));
+      }
     }
     const activeTab = created.tabs?.[activeIndex];
     if (activeIndex > 0 && activeTab?.id !== undefined) {

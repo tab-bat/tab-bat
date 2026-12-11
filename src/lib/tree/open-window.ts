@@ -136,14 +136,14 @@ export function oneByOneOpens(nodes: Nodes, windowId: NodeId): OneByOneOpens | u
 /**
  * A window of a read-only list (another device's tree, "Other lists") set to one by one only:
  * what opening it here opens, decided as for a window of this tree that is closed (nothing
- * of it is open here). Nothing is written. Undefined when it is not such a window: then all of
- * its tabs open, as before.
+ * of it is open here). Nothing is written. `front`: its next tab, which comes to the front.
+ * Undefined when it is not such a window: then all of its tabs open, as before.
  */
 export function readOnlyOpening(
   nodes: readonly TreeNode[],
   windowId: NodeId,
   random: () => number = Math.random,
-): { tabs: TabNode[]; refused?: true; through?: true } | undefined {
+): { tabs: TabNode[]; front?: NodeId; refused?: true; through?: true } | undefined {
   const saved = new Map<NodeId, TreeNode>(
     nodes.map((node) => [
       node.id,
@@ -161,5 +161,6 @@ export function readOnlyOpening(
   const tabs = openingTabs(opening)
     .map((id) => saved.get(id))
     .filter((node): node is TabNode => node?.type === 'tab');
-  return opening?.kind === 'tabs' && opening.through ? { tabs, through: true } : { tabs };
+  if (opening?.kind === 'tabs' && opening.through) return { tabs, through: true };
+  return opening?.kind === 'tabs' && opening.next ? { tabs, front: opening.next.id } : { tabs };
 }

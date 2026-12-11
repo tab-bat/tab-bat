@@ -104,6 +104,7 @@ import { openBackupEnvelope, pickedParts } from '../sync/backup-envelope';
 import { partsByDigest } from '../sync/split';
 import { clearSyncFolder, clearSyncKey, loadSyncFolder, loadSyncKey } from '../sync/keystore';
 import { forgetPlaces, forgetRequestOf } from './forget-places';
+import { frontsAtStart } from './front-tabs';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { createToolbarBadge, followBadgeSettings } from './toolbar-badge';
@@ -600,12 +601,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   void followActiveTabSetting.getValue().then((on) => (state.mirrorActive = on));
   followActiveTabSetting.watch((on) => (state.mirrorActive = on));
 
-  void browser.tabs.query({ active: true }).then((tabs) => {
-    // Private windows left out: their tabs in front are not kept (`front-tabs.ts`).
-    for (const tab of tabs) {
-      if (tab.id !== undefined && !tab.incognito) state.inFront.set(tab.windowId, tab.id);
-    }
-  });
+  void browser.tabs
+    .query({ active: true })
+    .then((tabs) => frontsAtStart(tabs, state.inFront, privateWindows.tabSeen));
 
   firefoxTabMenu();
   /** The browser's menus for extensions: Firefox's `menus`, Chrome's `contextMenus`. */

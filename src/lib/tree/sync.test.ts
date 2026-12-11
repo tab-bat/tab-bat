@@ -3162,6 +3162,16 @@ describe('a read of the window that still lists a tab just closed (Firefox)', ()
     expect(shape(sync)).toEqual([[1, [10, 12]]]);
   });
 
+  it('a tab that showed the tree view is taken in again at once when it goes on', () => {
+    const { sync } = opened();
+    sync.tabUntracked(11);
+    expect(sync.nodeOfTab(11)).toBeUndefined();
+    // Back to a normal page right away: its read finds it, no 15 seconds' wait.
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1, { pinned: true }), tab(11, 1)] });
+    expect(sync.nodeOfTab(11)).toBeDefined();
+    expect(entriesOf11(sync)).toHaveLength(1);
+  });
+
   it('a kept entry of the closed tab stays saved, once, and does not take it again', () => {
     const { sync } = opened();
     const kept = sync.nodeOfTab(11)!.id;

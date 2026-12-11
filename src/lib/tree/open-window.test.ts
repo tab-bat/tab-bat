@@ -147,6 +147,7 @@ describe('what opening a window does', () => {
     const nodes = [...tree.nodes.values()];
     const before = structuredClone(nodes);
     expect(readOnlyOpening(nodes, 'w')?.tabs.map((tab) => tab.id)).toEqual(['p1', 'p2', 'a']);
+    expect(readOnlyOpening(nodes, 'w')?.front).toBe('a');
     expect(nodes).toEqual(before);
     expect(readOnlyOpening([...sample().nodes.values()], 'w')).toBeUndefined();
     expect(readOnlyOpening(nodes, 'a')).toBeUndefined();
