@@ -1620,8 +1620,8 @@
     "id": "leave-copy-from-record",
     "what": "the copy taken along when leaving a private list never active here holds what its record read, not nothing",
     "file": "src/lib/background/lists-controller.ts",
-    "pattern": ": entriesOfRecord(await this.records.load(listId), listId);",
-    "mutation": ": this.nodesWithParked();",
+    "pattern": "return entriesOfRecord(record, listId);",
+    "mutation": "return [];",
     "tests": ["src/lib/background/lists-controller.test.ts"]
   },
   {
