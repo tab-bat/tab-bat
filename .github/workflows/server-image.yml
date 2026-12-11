@@ -144,6 +144,10 @@ jobs:
           if [ "$PUSHED" != 'true' ]; then
             DIGEST=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{ .Manifest.Digest }}')
           fi
+          if [ -z "$DIGEST" ]; then
+            echo "::error::No digest for $IMAGE:$VERSION."
+            exit 1
+          fi
           echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
           if [ "$PUSHED" = 'true' ]; then
             echo "needed=true" >> "$GITHUB_OUTPUT"
