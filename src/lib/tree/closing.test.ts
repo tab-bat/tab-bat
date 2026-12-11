@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { closingOutcome, type ClosingOutcome } from './closing';
+import { closingOutcome, onlyNewTabs, type ClosingOutcome } from './closing';
+import { ghostPrint } from './ghost';
 import { TreeSync, type BrowserTab, type BrowserWindow, type SyncOptions } from './sync';
 import { TestTree } from './test-tree';
 import { Tree } from './tree';
@@ -34,10 +35,14 @@ const tabsOf = (sync: TreeSync, id: NodeId) =>
  */
 function predictAndClose(
   prepare: (sync: TreeSync, windowId: NodeId) => void,
-  { archiveSize = 5 }: { archiveSize?: number } = {},
+  { archiveSize = 5, urls }: { archiveSize?: number; urls?: string[] } = {},
 ): { predicted: ClosingOutcome | undefined; actual: ClosingOutcome } {
   const { sync, clock } = setup({ archiveSize });
-  sync.syncWindow(win(1, [10, 11, 12]));
+  sync.syncWindow(
+    urls === undefined
+      ? win(1, [10, 11, 12])
+      : { id: 1, tabs: [10, 11, 12].map((id, i) => tab(id, 1, urls[i % urls.length])) },
+  );
   const windowId = sync.tree.childrenOf(ROOT_ID)[0]!.id;
   prepare(sync, windowId);
   const tabsBefore = tabsOf(sync, windowId).length;
@@ -157,5 +162,158 @@ describe('closingOutcome of a window emptied before it closed', () => {
     const tree = new TestTree();
     tree.window('w', { chromeWindowId: 1, name: 'Trip' });
     expect(closingOutcome(tree.nodes, 'w', 5, false)).toBe('keep');
+  });
+});
+
+describe('a window of new tab pages only', () => {
+  const CHROME = ['chrome://newtab/'];
+  const firstTab = (sync: TreeSync, id: NodeId) => tabsOf(sync, id)[0]!.id;
+  const update = (sync: TreeSync, id: NodeId, fields: Partial<WindowNode>) =>
+    sync.tree.update<WindowNode>(id, fields);
+
+  it.each<[string, string[]]>([
+    ['Chrome', ['chrome://newtab/', 'chrome://new-tab-page/']],
+    ['Firefox', ['about:newtab', 'about:home', 'chrome://browser/content/blanktab.html']],
+    ['a Firefox private window', ['about:privatebrowsing']],
+    ['blank pages', ['about:blank', '']],
+    ['new tabs beside blank pages', ['chrome://newtab/', 'about:blank']],
+  ])('%s: goes, nothing of it stays', (_, urls) => {
+    const { predicted, actual } = predictAndClose(() => {}, { urls });
+    expect(predicted).toBe('remove');
+    expect(actual).toBe('remove');
+  });
+
+  it('with a page beside them: to the archive as today', () => {
+    const { predicted, actual } = predictAndClose(() => {}, {
+      urls: ['chrome://newtab/', 'https://example.com/'],
+    });
+    expect(predicted).toBe('archive');
+    expect(actual).toBe('archive');
+  });
+
+  it('other browser pages are no new tab: to the archive', () => {
+    for (const url of ['chrome://extensions/', 'about:config', 'about:privatebrowsingx']) {
+      expect(predictAndClose(() => {}, { urls: [url] }).actual, url).toBe('archive');
+    }
+  });
+
+  const kept: [string, (sync: TreeSync, id: NodeId) => void, ClosingOutcome][] = [
+    ['a named window', (sync, id) => sync.rename(id, 'Trip'), 'keep'],
+    ['a favorite window', (sync, id) => sync.setFavorite([id], true), 'keep'],
+    ['a window set to one by one only', (sync, id) => sync.setLocked([id], true), 'keep'],
+    [
+      'a window marked "Open at start"',
+      (sync, id) => update(sync, id, { openAtStart: true }),
+      'keep',
+    ],
+    ['a window of a section marked "Open at start"', (sync, id) => section(sync, id, true), 'keep'],
+    ['a saved tab', (sync, id) => sync.saveTab(firstTab(sync, id)), 'split'],
+    [
+      'a tab with a favorite mark',
+      (sync, id) => sync.setFavorite([firstTab(sync, id)], true),
+      'split',
+    ],
+    [
+      'a tab with a note',
+      (sync, id) => sync.tree.update<TabNode>(firstTab(sync, id), { note: 'later' }),
+      'split',
+    ],
+    [
+      'a note',
+      (sync, id) => sync.tree.insert({ id: 'n', type: 'note', text: 'Remember' } as never, id),
+      'split',
+    ],
+    [
+      'a favorite tab group',
+      (sync, id) => {
+        sync.tree.insert(
+          { id: 'g', type: 'group', chromeGroupId: null, favoriteAt: 1 } as never,
+          id,
+        );
+      },
+      'keep',
+    ],
+    [
+      'a window worked tab by tab',
+      (sync, id) => update(sync, id, { nextOnClose: 'order' }),
+      'archive',
+    ],
+  ];
+  it.each(kept)("%s: keeps today's rule", (_, prepare, expected) => {
+    const { predicted, actual } = predictAndClose(prepare, { urls: CHROME });
+    expect(actual).toBe(expected);
+    expect(predicted).toBe(expected);
+  });
+
+  it('a window opened from the archive goes back to it whole', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('t', 'w', { chromeTabId: 10, url: 'chrome://newtab/' });
+    const print = ghostPrint((id) => tree.nodes.get(id), 'w')!;
+    (tree.nodes.get('w') as WindowNode).fromArchive = print;
+    expect(closingOutcome(tree.nodes, 'w', 5, false)).toBe('archive');
+  });
+
+  it('a private window of a stored private list: the same', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('t', 'w', { chromeTabId: 10, url: 'about:privatebrowsing' });
+    expect(closingOutcome(tree.nodes, 'w', 5, false)).toBe('remove');
+    expect(closingOutcome(tree.nodes, 'w', -1, false)).toBe('remove');
+  });
+
+  it('a tab group, or no tab at all: not taken for new tabs only', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('t', 'w', { chromeTabId: 10, url: 'chrome://newtab/' });
+    const window = tree.nodes.get('w') as WindowNode;
+    expect(onlyNewTabs(window, [tree.nodes.get('t')!])).toBe(true);
+    expect(onlyNewTabs(window, [])).toBe(false);
+    expect(
+      onlyNewTabs(window, [
+        tree.nodes.get('t')!,
+        { ...tree.nodes.get('t')!, type: 'group' } as never,
+      ]),
+    ).toBe(false);
+  });
+
+  it('on its own: a window or tab the user chose to keep is never taken for new tabs only', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('t', 'w', { chromeTabId: 10, url: 'chrome://newtab/' });
+    const window = tree.nodes.get('w') as WindowNode;
+    const newTab = tree.nodes.get('t') as TabNode;
+    for (const fields of [
+      { name: 'Trip' },
+      { favoriteAt: 1 },
+      { locked: true },
+      { openAtStart: true },
+      { nextOnClose: 'random' as const },
+    ]) {
+      expect(onlyNewTabs({ ...window, ...fields }, [newTab]), JSON.stringify(fields)).toBe(false);
+    }
+    expect(onlyNewTabs(window, [{ ...newTab, favoriteAt: 1 }])).toBe(false);
+    expect(onlyNewTabs(window, [{ ...newTab, note: 'later' }])).toBe(false);
+    expect(onlyNewTabs(window, [{ ...newTab, url: 'https://example.com/' }])).toBe(false);
+  });
+
+  it('undo brings it back, and nothing already in the archive goes', () => {
+    const { sync, clock } = setup({ archiveSize: 5 });
+    sync.syncWindow({ id: 2, tabs: [tab(20, 2, 'chrome://newtab/')] });
+    const archived = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+    sync.tree.update<WindowNode>(archived, { archivedAt: 500, chromeWindowId: null });
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1, 'chrome://newtab/')] });
+    const windowId = sync.tree.childrenOf(ROOT_ID).find((n) => n.id !== archived)!.id;
+    sync.tree.takeChanges();
+    sync.tabRemoved(10, { isWindowClosing: true });
+    sync.windowRemoved(1);
+    clock.now = 5000;
+    sync.finishPendingClosings();
+    expect(sync.tree.get(windowId)).toBeUndefined();
+    expect((sync.tree.get(archived) as WindowNode).archivedAt).toBe(500);
+    const step = sync.tree.takeChanges();
+    sync.undo(step.previous, step.lists);
+    expect(sync.tree.get(windowId)?.type).toBe('window');
+    expect(tabsOf(sync, windowId).map((t) => t.url)).toEqual(['chrome://newtab/']);
   });
 });

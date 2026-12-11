@@ -16,6 +16,8 @@ import { randomBytes } from 'node:crypto';
 import {
   backupOf,
   chooseByKeys,
+  descendants,
+  graceOver,
   pageServer,
   pastTogether,
   readable,
@@ -148,6 +150,51 @@ test(
         (await s.nodes()).some((n) => n.id === tab.id && n.chromeTabId === null),
         'its tab is back as a saved entry',
       );
+    });
+
+    await t.test('a window of new tabs only goes when closed; a named one stays', async () => {
+      const newTabs = [
+        'about:newtab',
+        'about:home',
+        'about:blank',
+        'chrome://browser/content/blanktab.html',
+      ];
+      const newTabWindow = async () => {
+        const windowId = await s.run(() => chrome.windows.create({}).then((w) => w.id));
+        const node = await waitFor(async () => {
+          const nodes = await s.nodes();
+          const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+          const tabs = window ? descendants(nodes, window.id).filter((n) => n.type === 'tab') : [];
+          return tabs.length > 0 && tabs.every((tab) => newTabs.includes(tab.url))
+            ? window
+            : undefined;
+        });
+        assert.ok(node, 'the window and its new tab are in the tree');
+        return { windowId, node };
+      };
+      const archived = async () =>
+        (await s.nodes()).filter((n) => n.archivedAt !== undefined).length;
+
+      const plainNewTab = await newTabWindow();
+      const before = await archived();
+      await s.run((id) => chrome.windows.remove(id), plainNewTab.windowId);
+      assert.ok(await graceOver(s, plainNewTab.node.id), 'closing was decided');
+      const nodes = await s.nodes();
+      assert.equal(
+        nodes.find((n) => n.id === plainNewTab.node.id),
+        undefined,
+        'gone',
+      );
+      assert.equal(await archived(), before, 'nothing went to the archive');
+
+      const named = await newTabWindow();
+      await s.send({ type: 'rename', nodeId: named.node.id, name: 'Kept new tab' });
+      await waitFor(async () => (await s.nodes()).find((n) => n.id === named.node.id)?.name);
+      await s.run((id) => chrome.windows.remove(id), named.windowId);
+      assert.ok(await graceOver(s, named.node.id), 'closing was decided');
+      const kept = (await s.nodes()).find((n) => n.id === named.node.id);
+      assert.ok(kept && kept.chromeWindowId === null, 'the named window stays saved');
+      assert.equal(kept.archivedAt, undefined, 'in the list, not in the archive');
     });
 
     await t.test(

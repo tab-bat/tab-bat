@@ -12,6 +12,10 @@ const NEW_TAB_PAGES = [
   'vivaldi://newtab/',
   'about:newtab',
   'about:home',
+  // Firefox: the new tab of a private window, and the blank new tab when the new tab page is
+  // set to a blank page.
+  'about:privatebrowsing',
+  'chrome://browser/content/blanktab.html',
 ];
 
 /** Whether an address is the browser's new tab (also with a query, `?q=`). */

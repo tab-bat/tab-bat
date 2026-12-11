@@ -1904,6 +1904,7 @@ export class TreeSync {
   /**
    * A window the user closed goes to the archive, unless it is kept (named, a favourite,
    * one by one only, marked "Open at start" by itself or with its section) or holds saved tabs, notes, separators or tabs with a note or a star.
+   * One of new tab pages only goes away instead.
    * A kept window stays with all its tabs. Any other window keeps only those entries; its
    * other open tabs go to the archive as a window of their own. What happens is decided by
    * `closingOutcome`, which the tree also shows while the window is closing.
@@ -1923,8 +1924,12 @@ export class TreeSync {
       this.unlinkWindow(nodeId);
       return;
     }
-    if (outcome === 'archive' || outcome === 'remove') {
-      // Without an archive, `archive` removes it.
+    if (outcome === 'remove') {
+      // Nothing of it stays: no archive, no entries, or new tab pages only (`closing.ts`).
+      this.removeNode(nodeId);
+      return;
+    }
+    if (outcome === 'archive') {
       this.archive(nodeId);
       return;
     }
