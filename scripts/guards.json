@@ -1591,5 +1591,13 @@
     "pattern": "if (list.private && deps.cleanups && !rekeyWaits.has(list.id)) {",
     "mutation": "if (false) {",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "kept-here-with-entries",
+    "what": "a list never active here (parked empty) is not counted as kept on this device, so the settings do not say its backup holds it",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "return [...this.parked.values()].filter((list) => list.top.length > 0).map((l) => l.listId);",
+    "mutation": "return [...this.parked.values()].map((l) => l.listId);",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
   }
 ]

@@ -506,6 +506,15 @@ export class ListsController {
     );
   }
 
+  /**
+   * The lists whose entries are kept on this device while they are not active here: parked
+   * with something in them, so backups and exports made here hold them. A list that was never
+   * active here is parked empty: only the storage locations hold its entries.
+   */
+  keptHere(): ListId[] {
+    return [...this.parked.values()].filter((list) => list.top.length > 0).map((l) => l.listId);
+  }
+
   /** Passive lists, read only, as the other computers are shown. */
   passiveRemotes(): RemoteTree[] {
     return [...this.parked.values()]
@@ -1483,6 +1492,8 @@ export class ListsController {
         return answer(() => commit.inQueueAsync(() => this.applyEdit(message.edit)));
       case 'lists-status':
         return answer(() => this.chooseStatus(message.listId, message.status));
+      case 'lists-kept-here':
+        return answer(async () => this.keptHere());
       case 'lists-arrived-seen':
         // From a view: `withoutSeen` takes only list ids, and only takes some away.
         return answer(() => this.arrivedSeen(message.listIds));

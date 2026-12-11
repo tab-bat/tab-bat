@@ -347,6 +347,23 @@
 
   /** The list whose private settings are open, and a key shown to write down. */
   let privateOpen = $state<string | undefined>();
+  /**
+   * The lists whose entries are kept on this device while not active here, as the background
+   * has them: one never active here is in no backup or export made here. Asked again when a
+   * list's settings open and when a status changes.
+   */
+  let keptHere = $state<ListId[] | undefined>();
+  const keptNow = () =>
+    // ignore: not known: nothing is said about the list (the question falls back to the plain one).
+    ask<ListId[]>({ type: 'lists-kept-here' }).catch(() => undefined);
+  $effect(() => {
+    void status;
+    if (privateOpen === undefined) return;
+    void keptNow().then((ids) => (keptHere = ids));
+  });
+  /** Not active here, and nothing of it kept here: only the storage locations hold it. */
+  const nothingHere = (id: ListId, kept: readonly ListId[] | undefined) =>
+    kept !== undefined && statusOf(id) !== 'active' && !kept.includes(id);
   let keyShown = $state<{ listId: string; code: string; fresh: boolean } | undefined>();
   let keyPanel = $state<HTMLElement | undefined>();
   /**
@@ -600,15 +617,26 @@
     // active list beside it.
     const moveFirst =
       statusOf(list.id) === 'active' && activeCount > 1 ? ` ${t.options.listDeleteMoveFirst}` : '';
-    const question =
-      (list.private || list.openPrivately
-        ? t.options.listDeletePrivateConfirm(label(list))
-        : t.options.listDeleteConfirm(label(list))) + moveFirst;
+    const isPrivate = list.private || list.openPrivately;
+    // Never active here: the backup made first holds none of it, and the deletion goes to the
+    // devices that have it. Said, with the way that touches no other device first.
+    const notHere = !askOf(list.id) && nothingHere(list.id, await keptNow());
+    const question = notHere
+      ? isPrivate
+        ? t.options.listDeletePrivateNotHereConfirm(label(list))
+        : t.options.listDeleteNotHereConfirm(label(list))
+      : (isPrivate
+          ? t.options.listDeletePrivateConfirm(label(list))
+          : t.options.listDeleteConfirm(label(list))) + moveFirst;
     // Maybe in use elsewhere: said, and first the way that touches no other device.
-    if (!askOf(list.id) && usedElsewhere(list.id, activityOf(list.id), devices, Date.now())) {
+    const inUse =
+      !askOf(list.id) && usedElsewhere(list.id, activityOf(list.id), devices, Date.now());
+    if (inUse || notHere) {
       const choice = await chooseAction({
         title: t.options.listDeleteTitle(label(list)),
-        text: `${t.options.listDeleteInUse(lastChanged(list.id) ?? usedBy(list.id))} ${question}`,
+        text: inUse
+          ? `${t.options.listDeleteInUse(lastChanged(list.id) ?? usedBy(list.id))} ${question}`
+          : question,
         action: t.options.listDeleteEverywhere,
         alternative: list.private ? t.options.listLeave : t.options.listHide,
         danger: true,
@@ -773,6 +801,10 @@
       {/if}
       {#if privateOpen === list.id}
         <li class="panel">
+          {#if nothingHere(list.id, keptHere)}
+            <!-- Never active here: only the storage locations hold its entries. -->
+            <p class="hint">{t.options.listNothingHere}</p>
+          {/if}
           <div class="buttons">
             <button type="button" class="btn" onclick={() => void rename(list)}>
               {t.options.listRename}

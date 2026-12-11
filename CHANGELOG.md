@@ -6,6 +6,9 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- "Make private and remove from older backups": a device where the list is private with its key and not loaded now cleans its own backups too, and a removal asked for on a device where the list is not loaded goes out to the others. Before, both waited until the list was loaded there, without a word.
+- Settings → Lists says when a list has not been active on this device: its entries are in your storage locations, and the backups and exports made here hold none of them. "Delete …" for such a list asks whether to delete it on all devices or hide it here, and no longer says that the backup made first keeps it.
+
 ## 1.4.0 – 2026-12-11
 
 - "Sort windows ›" in the context menu of a list's head or a section heading puts the windows in order once, by name, by tab count or by last used. Each section is sorted on its own, notes move with the window above them, and the archive stays as it is. Undo takes it back. Windows that came since (a new browser window, one from another device) and the order of other lists keep their place. With the keys, Enter on “Sort windows ›” puts the focus on the first order.

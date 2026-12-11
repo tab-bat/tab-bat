@@ -1726,6 +1726,18 @@ describe('lists controller: a status chosen on the settings page', () => {
     expect(t.values.defaultList).toBe(MAIN_LIST);
   });
 
+  it('names the lists whose entries are kept here while not active, not one never active here', async () => {
+    const t = await setup(lists);
+    await t.step(async () => addWindow(t.sync().tree, 'other-saved', OTHER, null));
+    // Unloaded by hand: its window is kept here. The third list was never active here.
+    await t.ctl.setStatus(OTHER, 'unloaded');
+    await t.ctl.setStatus(THIRD, 'unloaded');
+    await t.settle();
+    expect(t.ctl.parked.has(THIRD)).toBe(true);
+    const reply = await t.ctl.handleMessage({ type: 'lists-kept-here' });
+    expect(reply).toEqual({ ok: true, value: [OTHER] });
+  });
+
   it('a list that is gone, or a status that is none: refused, nothing stored', async () => {
     const t = await setup(lists);
     const gone = await t.ctl.handleMessage({
