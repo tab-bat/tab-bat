@@ -127,11 +127,43 @@ jobs:
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
             org.opencontainers.image.revision=${{ steps.version.outputs.revision }}
 
+      # What to sign: the image just pushed or, when the version was there already, that version
+      # if it carries no signed build provenance. Signing is a step of its own (Sigstore answers
+      # 500 now and then), so a version pushed whose signing failed would otherwise stay unsigned:
+      # a second run finds it published and builds nothing. This signs the image that is there,
+      # without a build and without a push.
+      - name: Which image needs signing?
+        id: sign
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          PUSHED: ${{ steps.published.outputs.skip == 'false' }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          if [ "$PUSHED" != 'true' ]; then
+            DIGEST=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{ .Manifest.Digest }}')
+          fi
+          if [ -z "$DIGEST" ]; then
+            echo "::error::No digest for $IMAGE:$VERSION."
+            exit 1
+          fi
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+          if [ "$PUSHED" = 'true' ]; then
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          elif gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$REPOSITORY" > /dev/null 2>&1; then
+            echo "::notice::$IMAGE:$VERSION is signed already."
+            echo "needed=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::$IMAGE:$VERSION has no signed build provenance: signing it now."
+            echo "needed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: steps.published.outputs.skip == 'false'
+        if: steps.sign.outputs.needed == 'true'
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.push.outputs.digest }}
+          subject-digest: ${{ steps.sign.outputs.digest }}
           push-to-registry: true
 
       # The tags that follow a line of versions (1.0, 1, latest) point to the newest version they

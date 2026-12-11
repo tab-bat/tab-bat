@@ -311,6 +311,21 @@ describe('runBodies', () => {
   });
 });
 
+describe('the server image workflow', () => {
+  const text = read('server-image.yml');
+
+  it('signs a published version that carries no attestation, without pushing it again', () => {
+    expect(text).toContain('gh attestation verify');
+    expect(text).toContain("if: steps.sign.outputs.needed == 'true'");
+    // The push stays behind "published already?" alone.
+    const push = text.slice(
+      text.indexOf('name: Build and push'),
+      text.indexOf('name: Which image'),
+    );
+    expect(push).toContain("if: steps.published.outputs.skip == 'false'");
+  });
+});
+
 describe('the website’s build', () => {
   it('takes the legal notice from build secrets, never from arguments', () => {
     const dockerfile = readFileSync('website/Dockerfile', 'utf8');
