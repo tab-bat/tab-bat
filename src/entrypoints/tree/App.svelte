@@ -180,8 +180,9 @@
   function onSearchKeydown(event: KeyboardEvent) {
     // A key of the input method: the word is still being composed.
     if (composing(event)) return;
-    if (event.key === 'Enter' && client.searchText) {
-      // Enter and Shift+Enter go through the matches, as in the browser's own search.
+    if (event.key === 'Enter' && (client.searchText || client.filter)) {
+      // Enter and Shift+Enter go through the matches, as in the browser's own search; also
+      // through what a state filter leaves while the field is empty.
       event.preventDefault();
       client.setSearch(client.searchText, { now: true });
       client.goToHit(event.shiftKey ? -1 : 1, { keepFocus: true });
@@ -791,10 +792,32 @@
     cursor: default;
   }
 
-  /* A switched-on button, such as the search mode or following the active tab, says so. */
+  /* A switched-on button, such as the search mode, says so. */
   .search :global(.tool[aria-pressed='true']) {
     border-color: var(--accent);
     color: var(--accent);
+  }
+
+  /* A state filter that is on, or following the active tab: the accent color, and a bar under
+     the icon so that color is not the only sign. */
+  .search :global(.tool.on) {
+    border-color: var(--accent);
+    box-shadow: inset 0 -2px 0 var(--accent);
+    color: var(--accent);
+  }
+
+  /* Forced colours drop the shadow and give every button the same system colours: a button
+     that is on takes the colours of a selection, also under the pointer. */
+  @media (forced-colors: active) {
+    .search :global(.tool.on),
+    .search :global(.tool.on:hover:not(:disabled)),
+    .search :global(.tool[aria-pressed='true']),
+    .search :global(.tool[aria-pressed='true']:hover:not(:disabled)) {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
+    }
   }
 
   .search :global(.tool + .tool),

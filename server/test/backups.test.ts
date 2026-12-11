@@ -3,7 +3,7 @@
  * writing and pruning in a folder, the schedule with the time passed in, the settings, and the
  * newest one in `stats`.
  */
-import { describe, it } from 'node:test';
+import { describe, it, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import {
@@ -16,6 +16,8 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
+import fs from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -45,6 +47,26 @@ const SERVER = join(import.meta.dirname, '..');
 const HOUR = 60 * 60 * 1000;
 const dir = () => mkdtempSync(join(tmpdir(), 'tbs-backups-'));
 const AT = Date.UTC(2026, 11, 8, 3, 0);
+
+/**
+ * Lets the folder be listed `times` times, then makes listing it fail (not "not there"): what
+ * happens when it becomes unreadable after the backup was written. Returns what undoes it.
+ */
+function failListingAfter(folder: string, times: number): () => void {
+  let left = times;
+  const real = fs.readdirSync;
+  const spy = mock.method(fs, 'readdirSync', ((path: string, ...rest: unknown[]) => {
+    if (path === folder && left-- <= 0) {
+      throw Object.assign(new Error('listing refused'), { code: 'EACCES' });
+    }
+    return (real as (...args: unknown[]) => unknown)(path, ...rest);
+  }) as typeof fs.readdirSync);
+  syncBuiltinESMExports();
+  return () => {
+    spy.mock.restore();
+    syncBuiltinESMExports();
+  };
+}
 
 /** A clock whose time moves only when told, and whose timers run only when told. */
 function fakeClock(start: number) {
@@ -311,6 +333,26 @@ describe('writing a backup', () => {
     },
   );
 
+  it('a backup written whose folder cannot be listed afterwards is said, not thrown', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    // The first listing (before writing) works, the second (to tidy up) fails.
+    const undo = failListingAfter(folder, 1);
+    try {
+      const done = backUp(store, folder, 1, AT);
+      assert.equal(done.written, backupName(AT));
+      assert.deepEqual(done.pruned, []);
+      assert.deepEqual(done.notRemoved, []);
+      assert.deepEqual(done.future, []);
+      assert.match(done.notTidied ?? '', /listing refused/);
+    } finally {
+      undo();
+      store.close();
+    }
+    assert.deepEqual(readdirSync(folder), [backupName(AT)]);
+  });
+
   it('a folder that cannot be listed is an error, not "no backups"', () => {
     const file = join(dir(), 'backups');
     writeFileSync(file, 'in the way');
@@ -465,6 +507,69 @@ describe('the schedule', () => {
     }
   });
 
+  it('a backup written whose folder cannot be listed afterwards is no failed backup', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    const time = fakeClock(AT);
+    const out = quiet();
+    const schedule = scheduleBackups({
+      store,
+      folder,
+      everyHours: 24,
+      keep: 7,
+      clock: time.clock,
+      ...out,
+    });
+    // Listings so far: the schedule's at the start (1); then the backup's own before writing
+    // (1 more) works, the one after it fails.
+    const undo = failListingAfter(folder, 1);
+    try {
+      time.fire();
+      assert.equal(out.lines.length, 2);
+      assert.match(out.lines[0]!, /^Backup: .*tab-bat-2026-12-08-0301\.sqlite$/);
+      assert.equal(
+        out.lines[1],
+        '! Backup: written, but older ones not looked at: listing refused',
+      );
+      assert.equal(time.waits.at(-1)!.ms, 24 * HOUR);
+      assert.equal(schedule.due, AT + FIRST_AFTER_MS + 24 * HOUR);
+    } finally {
+      undo();
+      schedule.stop();
+      store.close();
+    }
+    assert.deepEqual(readdirSync(folder), ['tab-bat-2026-12-08-0301.sqlite']);
+  });
+
+  it('a listing that fails after a backup of the same minute was there is not called a write', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    const time = fakeClock(AT);
+    const out = quiet();
+    const schedule = scheduleBackups({
+      store,
+      folder,
+      everyHours: 24,
+      keep: 7,
+      clock: time.clock,
+      ...out,
+    });
+    // A backup of the minute it will be tried at appears meanwhile.
+    mkdirSync(folder);
+    writeFileSync(join(folder, 'tab-bat-2026-12-08-0301.sqlite'), '');
+    const undo = failListingAfter(folder, 1);
+    try {
+      time.fire();
+      assert.deepEqual(out.lines, ['! Backup: older ones not looked at: listing refused']);
+    } finally {
+      undo();
+      schedule.stop();
+      store.close();
+    }
+  });
+
   it('a backup written counts as written, also when saying so fails', () => {
     const data = dir();
     const folder = join(data, 'backups');
@@ -597,6 +702,46 @@ describe('the schedule', () => {
       time.set(AT + FIRST_AFTER_MS + 49 * HOUR - wait.ms);
       time.fire();
       assert.equal(schedule.due, AT + FIRST_AFTER_MS + 73 * HOUR);
+    } finally {
+      schedule.stop();
+      store.close();
+    }
+  });
+
+  it('a clock set back between failed tries moves the next try and the latest one back', () => {
+    const data = dir();
+    const folder = join(data, 'backups');
+    writeFileSync(folder, 'in the way');
+    const store = new Store(join(data, 'tab-bat.sqlite'));
+    const time = fakeClock(AT);
+    const schedule = scheduleBackups({
+      store,
+      folder,
+      everyHours: 24,
+      keep: 7,
+      clock: time.clock,
+      ...quiet(),
+    });
+    try {
+      time.fire();
+      // Failed at 03:01 (first), next try 04:01; the latest next try is 03:01 a day later.
+      const first = AT + FIRST_AFTER_MS;
+      assert.equal(schedule.due, first + HOUR);
+      // The clock is set back six hours while the timer waits: the try is due at once, as
+      // the hour has passed on the clock's old time, not on its new one.
+      time.set(first + HOUR - 6 * HOUR);
+      time.waits.at(-1)!.run();
+      const second = first - 5 * HOUR;
+      assert.equal(schedule.due, second + 2 * HOUR);
+      // The latest next try moved back with the clock: 18 h after the first, 23 h after this
+      // one, and not 29 h.
+      const after: number[] = [];
+      for (let i = 0; i < 3; i++) {
+        time.fire();
+        after.push((schedule.due - time.clock.now()) / HOUR);
+      }
+      assert.deepEqual(after, [4, 8, 9]);
+      assert.equal(schedule.due, first + 18 * HOUR);
     } finally {
       schedule.stop();
       store.close();

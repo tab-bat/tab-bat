@@ -1,6 +1,7 @@
 <script lang="ts">
   import { intlLocale, t } from '@/lib/i18n';
   import { agoText } from '@/lib/relative-time';
+  import { keepInView } from '@/lib/ui/keep-in-view';
   import { menuKeys } from '@/lib/ui/menu-keys';
   import { historyRows, UNDO_STEPS_KEPT, type HistoryRow, type StepRow } from '@/lib/undo-history';
   import Icon from './Icon.svelte';
@@ -44,21 +45,6 @@
     queueMicrotask(() => menu.querySelector<HTMLElement>('[data-next]')?.focus());
   }
 
-  /**
-   * Below the button, its right edge at the button's; where that would leave the window on
-   * the left (a narrow window, large text), moved right until it is inside, by the margin.
-   * At most as wide as the page without its scrollbar (which `100vw` counts as room), so that
-   * the page never scrolls sideways for it.
-   */
-  function keepInView(panel: HTMLElement) {
-    const margin = 8;
-    const room = document.documentElement.clientWidth - 2 * margin;
-    panel.style.maxWidth = `min(24rem, ${room}px)`;
-    panel.style.minWidth = `min(16rem, ${room}px)`;
-    const left = panel.getBoundingClientRect().left;
-    if (left < margin) panel.style.right = `${left - margin}px`;
-  }
-
   // Nothing left to show (the steps were forgotten meanwhile): closed.
   $effect(() => {
     if (empty) open = false;
@@ -81,7 +67,7 @@
     <Icon name="history" />
   </button>
   {#if open}
-    <div class="history-items" use:keepInView>
+    <div class="history-items" use:keepInView={{ min: '16rem', max: '24rem' }}>
       <div
         role="menu"
         aria-label={t.tree.history}

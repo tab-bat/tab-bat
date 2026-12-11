@@ -3,7 +3,7 @@
  * message's type to its handler. A handler that returns an `Undoable` makes a step that undo
  * can take back. Requests that would open many tabs at once are asked about first.
  */
-import { type Undoable } from './commit';
+import { notice, type Undoable } from './commit';
 import { stepCount, UNDO_STEPS_KEPT } from '../undo-history';
 import { nextTab } from '../tree/next-tab';
 import { droppedTabsToOpen } from '../tree/dropped-links';
@@ -27,7 +27,7 @@ import {
   type WindowNode,
 } from '../tree/types';
 import { canOpenAtStart } from '../tree/start-windows';
-import { isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
+import { canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
 import { nextOnCloseKnownSetting } from '../settings';
 import { ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
@@ -238,7 +238,7 @@ export function createViewMessages(
       for (const id of changed) await updateBrowserGroup(id);
       return { label: message.collapsed ? t.background.collapseAll : t.background.expandAll };
     },
-    'sort-windows': (message) => {
+    'sort-windows': (message, port) => {
       // Not the private windows (no list id), as "Move all windows to ›" is not offered
       // there.
       if (!isListId(message.listId) || !isSortWindowsBy(message.by)) return;
@@ -249,14 +249,20 @@ export function createViewMessages(
         return;
       }
       // Decided and done in this one step, on the tree as it is now: one save, one undo step.
-      const next = sortedTopLevel(
-        state.sync.tree.map,
-        sectionId === undefined ? { listId: message.listId } : { sectionId },
-        message.by,
-        intlLocale(),
-      );
-      if (!next) return;
+      const scope = sectionId === undefined ? { listId: message.listId } : { sectionId };
+      // Nothing to put in order (the menu offers it only when there is): without a word.
+      if (!canSortWindows(state.sync.tree.map, scope)) return;
+      const next = sortedTopLevel(state.sync.tree.map, scope, message.by, intlLocale());
+      // Said to the view that asked, also when nothing moves: the rows moving are no sign for
+      // a screen reader, and an order that is already right would look like an entry that
+      // does nothing.
+      const say = (text: string) => port.postMessage(notice(text, { transient: true }));
+      if (!next) {
+        say(t.background.windowsAlreadySorted);
+        return;
+      }
       state.sync.tree.reorderChildren(ROOT_ID, next);
+      say(t.background.windowsSorted[message.by]);
       return { label: t.background.sortWindows };
     },
     'link-open-windows': async () => {

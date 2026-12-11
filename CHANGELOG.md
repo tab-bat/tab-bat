@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- The Tab-Bat server 1.3.1: when the server's backup folder cannot be read after a backup, the log no longer says a backup was written if none was made in that run because one of the same minute was already there.
 - A window set to "Open tabs one by one only" opened from a read-only list or with "Open in a private window" pins its pinned tabs and brings its next tab to the front, as it does when you open it in your tree. Before, all its tabs opened unpinned, with the first in front.
 - A window set to "Open tabs one by one only" and "Open at start" that has been through all its tabs no longer shows "You have been through all tabs of this window." at every browser start.
 - "Ctrl+T puts the new tab: Below the current tab" works in private windows that were open before Tab-Bat's background woke or started, without choosing a tab there first. Before, the new tab went where the browser puts it.
@@ -14,6 +15,9 @@ Patch versions that only polished the preceding release are grouped under one he
 - "Make private and remove from older backups": a device where the list is private with its key and not loaded now cleans its own backups too, and a removal asked for on a device where the list is not loaded goes out to the others. Before, both waited until the list was loaded there, without a word.
 - Settings → Lists says when this device's backups and exports hold none of a list's entries, because the list has not been active here. "Delete …" for such a list asks whether to delete it on all devices or hide it here, also for a private list, and no longer says that the backup made first keeps it. "Leave …" takes a private list's copy from what this device read of it while it was not active here, or from its entries kept here when those are newer; when this device holds none of its entries, it offers no copy, which would be empty, and says so.
 - Following the active tab no longer switches off "Filter by state" or the search at the next tab switch. A tab they hide is not shown until you clear them (Esc or ✕).
+- "Filter by state": its menu stays inside a narrow window or side panel; before, it was cut off on the left. It opens with the focus on the entry that is on, so Enter keeps the filter. Enter and Shift+Enter in the empty search field go through what the filter shows. In forced colors (Windows' high contrast) the button shows when a filter is on, and "Show active tab" when the tree follows.
+- "Sort windows ›" says what it did in a short notice, which screen readers hear too, and says when the windows were already in that order.
+- Settings at 320 px: "Where your backups are" and the "Setup …" button at the top wrap instead of making the page scroll sideways.
 
 ## 1.4.0 – 2026-12-11
 
