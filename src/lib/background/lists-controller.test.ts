@@ -897,7 +897,7 @@ describe('lists controller: the copy taken along when leaving', () => {
     await t.settle();
     // Nothing in the tree, parked empty, its record holds nothing: a copy would be empty.
     await t.records.edit(SECRET, () => newListRecord(SECRET, deviceId('dev-a')));
-    expect(await t.ctl.leaveCopyHolds(SECRET)).toBe(false);
+    expect(await t.ctl.leaveCopy(SECRET)).toBe('empty');
     // Read while not loaded: the record holds its window and tab.
     const read = newListRecord(SECRET, deviceId('dev-a'));
     const window = {
@@ -927,11 +927,66 @@ describe('lists controller: the copy taken along when leaving', () => {
     ]);
     applyEvents(read.state, diffEvents(nodes, new Map(), new Clock('dev-b')));
     await t.records.edit(SECRET, () => read);
-    expect(await t.ctl.leaveCopyHolds(SECRET)).toBe(true);
+    expect(await t.ctl.leaveCopy(SECRET)).toBe('entries');
     const plain = await t.ctl.exportLeaving(SECRET, { mode: 'plain' });
     expect(JSON.stringify(plain)).toContain('example.com/read');
     expect(plain.lists).toHaveLength(1);
     expect(plain.nodes.find((n) => n.id === 'w')?.listId).toBe(plain.lists![0]!.id);
+  });
+
+  /**
+   * A list unloaded by hand: parked here as it was then, its record read since (a private
+   * list not loaded with its key here is read every round).
+   */
+  async function unloadedWithRecord(changeBefore?: (tree: Tree) => void) {
+    const t = await setup(lists);
+    await t.step(async () => addWindow(t.sync().tree, 'saved', SECRET, null));
+    const tree = t.sync().tree;
+    // The record as the last exchange left it: it knows the window as it is in the tree.
+    const record = newListRecord(SECRET, deviceId('dev-a'));
+    const view = new Map<NodeId, TreeNode>([
+      [ROOT_ID, { id: ROOT_ID, type: 'root', parentId: null, children: ['saved'] } as TreeNode],
+      ['saved', tree.require('saved')],
+      ['saved-tab', tree.require('saved-tab')],
+    ]);
+    applyEvents(record.state, diffEvents(view, record.known, new Clock('dev-a')));
+    // Read since: a tab another device added.
+    const other = new Clock('dev-b');
+    applyEvents(record.state, [
+      {
+        node: 'remote-tab',
+        hlc: other.tick(),
+        fields: {
+          type: 'tab',
+          url: 'https://example.com/remote',
+          title: 'Remote',
+          pinned: false,
+        },
+        place: { parent: 'saved', after: 'saved-tab' },
+      },
+    ]);
+    await t.records.edit(SECRET, () => record);
+    if (changeBefore) await t.step(async () => changeBefore(t.sync().tree));
+    await t.ctl.setStatus(SECRET, 'unloaded');
+    await t.settle();
+    expect(t.ctl.keptHere()).toEqual([SECRET]);
+    return t;
+  }
+
+  it('of a list unloaded by hand is made from its record when that is newer', async () => {
+    const t = await unloadedWithRecord();
+    expect(await t.ctl.leaveCopy(SECRET)).toBe('entries');
+    const plain = JSON.stringify(await t.ctl.exportLeaving(SECRET, { mode: 'plain' }));
+    expect(plain).toContain('example.com/remote');
+    expect(plain).toContain('example.com/saved');
+  });
+
+  it('of a list unloaded by hand with changes made here not sent yet keeps those', async () => {
+    const t = await unloadedWithRecord((tree) =>
+      tree.update<WindowNode>('saved', { name: 'Renamed here' }),
+    );
+    const plain = JSON.stringify(await t.ctl.exportLeaving(SECRET, { mode: 'plain' }));
+    expect(plain).toContain('Renamed here');
   });
 });
 

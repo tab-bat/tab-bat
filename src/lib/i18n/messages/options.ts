@@ -690,6 +690,8 @@ export default defineMessages({
       `Delete the private list “${name}” with all its entries, on all devices? This device’s backups hold none of its entries, so the backup made first does not keep them either.`,
     listNothingHere: (locations: boolean) =>
       `This device’s backups and exports hold none of this list’s entries.${locations ? ' Your storage locations hold them.' : ''} To have them in this device’s backups, set the list to “Active”.`,
+    listLeaveDamaged:
+      'What this device holds of this list cannot be read, so no copy can be taken along from here. To keep the list, cancel and use “Hide on this device” instead.',
     listLeaveNothingHere:
       'This device holds none of this list’s entries, so a copy taken along from here would be empty. To take its entries along, set the list to “Active” first. To keep the list on this device, only out of sight, use “Hide on this device” instead.',
     listDeleteMoveFirst:
@@ -1551,7 +1553,9 @@ export default defineMessages({
     listDeletePrivateNotHereConfirm: (name: string) =>
       `Die private Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Backups dieses Geräts enthalten keinen ihrer Einträge, deshalb behält auch das Backup, das vorher angelegt wird, keinen davon.`,
     listNothingHere: (locations: boolean) =>
-      `Backups und Exporte dieses Geräts enthalten keinen Eintrag dieser Liste.${locations ? ' Deine Speicherorte enthalten sie.' : ''} Damit sie in die Backups dieses Geräts kommen, stell die Liste auf „Aktiv“.`,
+      `Backups und Exporte dieses Geräts enthalten keinen der Einträge dieser Liste.${locations ? ' Deine Speicherorte enthalten sie.' : ''} Damit sie in die Backups dieses Geräts kommen, stell die Liste auf „Aktiv“.`,
+    listLeaveDamaged:
+      'Was dieses Gerät von dieser Liste hat, lässt sich nicht lesen, deshalb kann von hier keine Kopie mitgenommen werden. Um die Liste zu behalten, brich ab und nimm stattdessen „Auf diesem Gerät ausblenden“.',
     listLeaveNothingHere:
       'Dieses Gerät hat keinen Eintrag dieser Liste, deshalb wäre eine Kopie von hier leer. Um ihre Einträge mitzunehmen, stell die Liste zuerst auf „Aktiv“. Um die Liste auf diesem Gerät zu behalten, nur nicht sichtbar, nimm stattdessen „Auf diesem Gerät ausblenden“.',
     listDeleteMoveFirst:

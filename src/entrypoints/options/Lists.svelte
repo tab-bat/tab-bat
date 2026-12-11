@@ -596,12 +596,19 @@
   async function leave(list: ListInfo) {
     message = undefined;
     if (lists.length <= 1 || !leaveDialog) return;
-    // No entry of it on this device (not in the tree, parked or read into its record): no
-    // copy is offered, it would be empty.
-    const holds = await ask<boolean>({ type: 'lists-leave-copy-holds', listId: list.id })
-      // ignore: not known: the copy is offered, as before.
-      .catch(() => true);
-    const copy = await leaveDialog.open({ id: list.id, name: label(list), nothingHere: !holds });
+    // No entry of it on this device (not in the tree, parked or read into its record), or one
+    // that cannot be read: no copy is offered, it would be empty, and the dialog says why.
+    const holds = await ask<'entries' | 'empty' | 'damaged'>({
+      type: 'lists-leave-copy',
+      listId: list.id,
+    })
+      // ignore: not known: the copy is offered, as before; making it says what went wrong.
+      .catch(() => 'entries' as const);
+    const copy = await leaveDialog.open({
+      id: list.id,
+      name: label(list),
+      ...(holds === 'entries' ? {} : { noCopy: holds }),
+    });
     if (!copy) return;
     try {
       const result = await leaveWithCopy(copy, {

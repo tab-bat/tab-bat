@@ -25,12 +25,20 @@ describe('the question before leaving a private list', () => {
 
   it('offers no copy for a list none of whose entries are here, and says why', async () => {
     const dialog = show();
-    const answer = dialog.open({ id: 'list-a', name: 'Diary', nothingHere: true });
+    const answer = dialog.open({ id: 'list-a', name: 'Diary', noCopy: 'empty' });
     await tick();
     expect(screen.queryByText('Take a copy along')).toBeNull();
     expect(screen.queryByText(/This device holds none of this list’s entries/)).not.toBeNull();
     expect(screen.queryByText(/Hide on this device/)).not.toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Leave list', hidden: true }));
     expect(await answer).toEqual({ mode: 'none' });
+  });
+
+  it('offers no copy for a list whose entries here cannot be read, and says so', async () => {
+    const dialog = show();
+    void dialog.open({ id: 'list-a', name: 'Diary', noCopy: 'damaged' });
+    await tick();
+    expect(screen.queryByText('Take a copy along')).toBeNull();
+    expect(screen.queryByText(/cannot be read, so no copy can be taken along/)).not.toBeNull();
   });
 });

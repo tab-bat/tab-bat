@@ -1612,8 +1612,8 @@
     "id": "leave-no-empty-copy",
     "what": "leaving a private list nothing of which is kept here offers no copy, which would hold none of its entries",
     "file": "src/entrypoints/options/LeaveDialog.svelte",
-    "pattern": "nothingHere = list.nothingHere ?? false;",
-    "mutation": "nothingHere = false;",
+    "pattern": "noCopy = list.noCopy;",
+    "mutation": "noCopy = undefined;",
     "tests": ["src/entrypoints/options/LeaveDialog.component.test.ts"]
   },
   {
@@ -1623,5 +1623,21 @@
     "pattern": ": entriesOfRecord(await this.records.load(listId), listId);",
     "mutation": ": this.nodesWithParked();",
     "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "leave-copy-newer-source",
+    "what": "the copy taken along when leaving a list unloaded by hand comes from its record when that is newer, from the parked entries when they hold changes made here",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "return parkedChangedHere(record, Tree.fromNodes([root, ...parked.nodes])) ? 'parked' : 'record';",
+    "mutation": "return 'parked';",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "leave-copy-damaged-said",
+    "what": "a record that cannot be read gives no empty copy when leaving: it is said",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (error) return 'damaged';",
+    "mutation": "",
+    "tests": ["src/lib/background/leave-copy.test.ts"]
   }
 ]

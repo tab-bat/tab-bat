@@ -20,8 +20,12 @@
   let again = $state('');
   let key = $state<string | undefined>();
   let copied = $state(false);
-  /** No entry of the list on this device: no copy to take along. */
-  let nothingHere = $state(false);
+  /**
+   * No copy to take along: no entry of the list on this device ("empty"), or what it holds of
+   * the list cannot be read ("damaged"). Either way the dialog says so instead of offering a
+   * copy that would be empty.
+   */
+  let noCopy = $state<'empty' | 'damaged' | undefined>();
   let resolve: ((copy: LeaveCopy | undefined) => void) | undefined;
 
   const mismatch = $derived(mode === 'passphrase' && again !== '' && passphrase !== again);
@@ -36,13 +40,13 @@
   export function open(list: {
     id: string;
     name: string;
-    nothingHere?: boolean;
+    noCopy?: 'empty' | 'damaged';
   }): Promise<LeaveCopy | undefined> {
     resolve?.(undefined);
     name = list.name;
     listId = list.id;
-    nothingHere = list.nothingHere ?? false;
-    mode = nothingHere ? 'none' : 'passphrase';
+    noCopy = list.noCopy;
+    mode = noCopy ? 'none' : 'passphrase';
     passphrase = '';
     again = '';
     key = undefined;
@@ -94,8 +98,10 @@
     <h2 id="leave-title">{t.options.listLeaveTitle(name)}</h2>
     <p>{t.options.listLeaveConfirm(name)}</p>
 
-    {#if nothingHere}
-      <p class="nothing-here">{t.options.listLeaveNothingHere}</p>
+    {#if noCopy}
+      <p class="nothing-here">
+        {noCopy === 'damaged' ? t.options.listLeaveDamaged : t.options.listLeaveNothingHere}
+      </p>
     {:else}
       <fieldset>
         <legend>{t.options.leaveCopyLegend}</legend>
