@@ -271,10 +271,16 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
 
   await t.test('"Move ›" in the tree moves a tab the same way', async () => {
     const [tabId] = await tabsOf(readingId);
+    assert.equal((await tabsOf(officeId)).includes(tabId), false, 'starts in the reading window');
     const node = await nodeOfTab(tabId);
     await s.send({ type: 'move-to-target', nodeIds: [node.id], targetId: office.id });
     assert.ok(await waitFor(async () => (await tabsOf(officeId)).includes(tabId)), 'moved');
-    assert.equal((await s.nodes()).find((n) => n.id === node.id)?.parentId, office.id);
+    assert.ok(
+      await waitFor(
+        async () => (await s.nodes()).find((n) => n.id === node.id)?.parentId === office.id,
+      ),
+      'in Office in the tree too',
+    );
   });
 
   await t.test('from a private window only after the yes, as a normal tab', async () => {
