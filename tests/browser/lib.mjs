@@ -458,6 +458,47 @@ export async function graceOver(session, nodeId, timeout = 15000) {
 }
 
 /**
+ * Waits until the background has handled the tab `tabId` was created, and everything its
+ * event queued (the read of its window among it): the event is in the log, and a request
+ * sent after that is answered after it (the views' requests and the browser's events go
+ * through one queue). The sign before checking that a read did not bring back what it
+ * should not.
+ */
+export async function tabEventDone(session, tabId) {
+  await waitFor(async () =>
+    (await session.diagnostics()).some(
+      (entry) => entry.kind === 'tab-created' && entry.data?.tab === tabId,
+    ),
+  );
+  await session.diagnostics();
+}
+
+/**
+ * The moment after a next tab opened in which tabs closed count as closed together and open
+ * only one (`NEXT_TOGETHER_MS`), read from the source so that the tests follow when it changes.
+ */
+const NEXT_TOGETHER_MS = (() => {
+  const source = readFileSync(
+    join(ROOT, 'src/lib/background/browser-actions/next-plan.ts'),
+    'utf8',
+  );
+  const found = /export const NEXT_TOGETHER_MS = (\d+);/.exec(source);
+  if (!found) throw new Error('NEXT_TOGETHER_MS not found in next-plan.ts');
+  return Number(found[1]);
+})();
+
+/**
+ * Waits until the moment after the last next tab opened (`next-tab` in the log) is over in
+ * which tabs closed count as closed together (`NEXT_TOGETHER_MS`, with room): a close after
+ * it is one of its own.
+ */
+export async function pastTogether(session) {
+  const last = (await session.diagnostics()).filter((entry) => entry.kind === 'next-tab').at(-1);
+  if (!last) throw new Error('pastTogether: no next tab opened');
+  await sleep(Math.max(0, last.t + NEXT_TOGETHER_MS + 400 - Date.now()));
+}
+
+/**
  * `count` sync rounds on each device, one after the other, each of which must end. The
  * positive sign before checking that nothing arrived meanwhile: without it, such a check
  * would also hold when no round ran at all.
@@ -1180,15 +1221,47 @@ export function differences(nodes, windows, { extensionBase } = {}) {
 }
 
 /**
+ * What a view is told when it connects, up to the active tab, which the background sends
+ * after everything else it says at the start (the trees shown read only among it): read
+ * from a port of its own, not from messages that may never have come.
+ */
+export async function viewGreeting(s) {
+  const page = await s.control();
+  return page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const got = [];
+        const port = chrome.runtime.connect({ name: 'tree-view' });
+        const timer = setTimeout(() => {
+          port.disconnect();
+          reject(new Error(`no 'active-tab' after: ${got.map((m) => m.type).join(', ')}`));
+        }, 10000);
+        port.onMessage.addListener((m) => {
+          got.push(m);
+          if (m.type !== 'active-tab') return;
+          clearTimeout(timer);
+          port.disconnect();
+          resolve(got);
+        });
+      }),
+  );
+}
+
+/**
  * Waits until the stored tree matches the browser, and still does a moment later (late
- * events); returns the differences left.
+ * events); returns the differences left. Never empty without a comparison made: when the tree
+ * or the windows could not be read, the last error is the answer.
  */
 export async function settled(session, timeout = 10000) {
-  let problems = [];
+  let problems = ['not compared: no try in time'];
   const check = async () => {
-    problems = differences(await session.nodes(), await session.windows(), {
-      extensionBase: session.base,
-    });
+    try {
+      problems = differences(await session.nodes(), await session.windows(), {
+        extensionBase: session.base,
+      });
+    } catch (error) {
+      problems = [`not compared: ${String(error).slice(0, 300)}`];
+    }
     return problems.length === 0;
   };
   const end = Date.now() + timeout;

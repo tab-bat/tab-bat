@@ -130,6 +130,22 @@ describe('the browser start', () => {
     expect(actions(w.done)).toEqual(['open m1']);
   });
 
+  it('says in the log when it is through with the marked windows, after the last one', async () => {
+    const w = world({ closeEmpty: false, hintShown: false });
+    w.tree.window('m1', { openAtStart: true });
+    w.tree.tab('t1', 'm1');
+    w.tree.window('m2', { openAtStart: true });
+    w.tree.tab('t2', 'm2');
+    await atBrowserStart(w);
+    const at = (entry: string) => w.done.indexOf(entry);
+    expect(at('open m2')).toBeGreaterThan(-1);
+    expect(at('log start-marked-done')).toBeGreaterThan(at('open m2'));
+
+    const none = world({ closeEmpty: false, hintShown: false });
+    await atBrowserStart(none);
+    expect(none.done).not.toContain('log start-marked-done');
+  });
+
   it('does nothing without a browser start: re-enabled or updated while the browser runs', async () => {
     const w = world();
     w.browserStarted = () => false;

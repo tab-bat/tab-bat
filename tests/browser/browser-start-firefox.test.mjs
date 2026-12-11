@@ -41,6 +41,14 @@ test(
     const daily = pages.url('daily');
     // A one-by-one window works tab by tab: at start its pinned tab and its next tab open.
     const [pinned, first, second] = ['read-pinned', 'read-1', 'read-2'].map((p) => pages.url(p));
+    // One by one with only a pinned tab, with only a next tab, and with neither (stays closed).
+    const [onlyPinned, notPinned, onlyNext, laterNext, neither] = [
+      'only-pinned',
+      'not-pinned',
+      'only-next',
+      'later-next',
+      'neither',
+    ].map((p) => pages.url(p));
     const profile = firefoxProfile();
     const extension = firefoxExtensionCopy();
     s = await launchFirefox({ profile, extension });
@@ -59,17 +67,40 @@ test(
             { id: 'r2', url: second },
           ],
         },
+        {
+          id: 'pinned-only',
+          name: 'Pinned only',
+          locked: true,
+          tabs: [
+            { id: 'po1', url: onlyPinned, pinned: true },
+            { id: 'po2', url: notPinned },
+          ],
+        },
+        {
+          id: 'next-only',
+          name: 'Next only',
+          locked: true,
+          nextOnClose: 'order',
+          tabs: [
+            { id: 'no1', url: onlyNext },
+            { id: 'no2', url: laterNext },
+          ],
+        },
+        { id: 'neither', name: 'Neither', locked: true, tabs: [{ id: 'ne1', url: neither }] },
       ]),
     });
-    const windowOf = async () => {
+    const windowOf = async (url = daily) => {
       const nodes = await s.nodes();
-      const tab = nodes.find((n) => n.type === 'tab' && n.url === daily);
+      const tab = nodes.find((n) => n.type === 'tab' && n.url === url);
       return tab && nodes.find((n) => n.id === tab.parentId);
     };
-    const node = await waitFor(windowOf);
-    const reading = await waitFor(async () => (await s.nodes()).find((n) => n.name === 'Reading'));
-    await s.send({ type: 'set-open-at-start', nodeIds: [node.id, reading.id], on: true });
-    await waitFor(async () => (await windowOf())?.openAtStart === true);
+    const marked = [daily, pinned, onlyPinned, onlyNext, neither];
+    const markedNodes = [];
+    for (const url of marked) markedNodes.push(await waitFor(() => windowOf(url)));
+    await s.send({ type: 'set-open-at-start', nodeIds: markedNodes.map((n) => n.id), on: true });
+    for (const url of marked) {
+      await waitFor(async () => (await windowOf(url))?.openAtStart === true);
+    }
     await s.setStorage({ closeStartWindow: true });
     await s.close();
 
@@ -90,6 +121,8 @@ test(
           now.includes(daily) &&
           now.includes(pinned) &&
           now.includes(first) &&
+          now.includes(onlyPinned) &&
+          now.includes(onlyNext) &&
           !now.includes('about:home')
         );
       },
@@ -99,6 +132,12 @@ test(
     // Tab-Bat has linked the open window to its entry; then a moment more, in which nothing
     // may open twice.
     await waitFor(async () => typeof (await windowOf())?.chromeWindowId === 'number');
+    // The start is through with all marked windows, the one that opens nothing included.
+    const done = await waitFor(
+      async () => (await s.diagnostics()).some((e) => e.kind === 'start-marked-done'),
+      { timeout: 20000, soft: true },
+    );
+    assert.ok(done, 'the start went through the marked windows');
     await sleep(3000);
     const all = await windows();
     assert.equal(all.filter((w) => w.tabs.includes(daily)).length, 1, 'opened once');
@@ -110,15 +149,26 @@ test(
       [[pinned, first]],
       'the one-by-one window opened once, with its pinned tab and its next tab only',
     );
+    const httpTabsOf = (url) =>
+      all
+        .filter((w) => w.tabs.includes(url))
+        .map((w) => w.tabs.filter((u) => u.startsWith('http')));
+    assert.deepEqual(httpTabsOf(onlyPinned), [[onlyPinned]], 'only its pinned tab');
+    assert.deepEqual(httpTabsOf(onlyNext), [[onlyNext]], 'only its next tab');
+    assert.deepEqual(httpTabsOf(neither), [], 'neither pinned nor tab by tab: closed');
     assert.deepEqual(
       all.filter((w) => w.tabs.includes('about:home')),
       [],
       'the start window with the home page closed',
     );
-    // Firefox starts with one window: with it closed, the marked one is the only normal one
+    // Firefox starts with one window: with it closed, the marked ones are the only normal ones
     // (the test's page opens as a tab in it).
     assert.deepEqual(
-      all.filter((w) => w.type === 'normal' && !w.tabs.includes(daily) && !w.tabs.includes(pinned)),
+      all.filter(
+        (w) =>
+          w.type === 'normal' &&
+          ![daily, pinned, onlyPinned, onlyNext].some((url) => w.tabs.includes(url)),
+      ),
       [],
       'no other window left',
     );

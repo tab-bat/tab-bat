@@ -25,6 +25,7 @@ import {
   slowProxy,
   tabBatServer,
   tempDir,
+  viewGreeting,
   waitFor,
 } from './lib.mjs';
 
@@ -80,7 +81,7 @@ const bothRounds = () => rounds([a, b], 'server');
 async function arrives(on, check, timeout = 20000) {
   return waitFor(
     async () => {
-      await bothRounds();
+      if (!(await bothRounds())) return false;
       return check(await on.nodes());
     },
     { timeout, every: 600 },
@@ -94,7 +95,7 @@ async function arrives(on, check, timeout = 20000) {
 async function activate(s, listId) {
   const known = await waitFor(
     async () => {
-      await bothRounds();
+      if (!(await bothRounds())) return false;
       return ((await s.storage('lists')).lists ?? []).some((l) => l.id === listId);
     },
     { timeout: 20000, every: 600 },
@@ -130,14 +131,14 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
 
   await t.test('B, set up second, finds A’s list not loaded and loads it', async () => {
     const listOfA = await waitFor(async () => {
-      await rounds([a], 'server');
+      if (!(await rounds([a], 'server'))) return false;
       const now = (await a.storage('lists')).lists;
       return now && !now.some((l) => l.id === 'main') ? now[0].id : undefined;
     });
     assert.ok(listOfA, 'the first list of A has an id of its own');
     const known = await waitFor(
       async () => {
-        await bothRounds();
+        if (!(await bothRounds())) return false;
         return ((await b.storage('lists')).lists ?? []).some((l) => l.id === listOfA);
       },
       { timeout: 20000, every: 600 },
@@ -149,12 +150,16 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     assert.equal(listStatus[listOfA], 'unloaded');
     const ownOfB = ((await b.storage('lists')).lists ?? []).find((l) => l.id !== listOfA);
     assert.ok(ownOfB && !(ownOfB.id in listStatus), 'B’s own list stays active');
-    await b.messages();
-    await bothRounds();
+    // Rounds that ended on both devices after that: a later round would have loaded it by
+    // then, or shown it read only.
+    await roundsEnded([a, b], 'server', 2);
     assert.equal(windowNamed(await b.nodes(), 'Shared'), undefined, 'not in B’s tree');
+    // As a view is told when it connects: read now, not a message that may never have come.
     const shownOnB = async () => {
-      const sent = (await b.messages()).filter((m) => m.type === 'remotes');
-      return sent.at(-1)?.remotes.find((r) => r.machine.id === `list:${listOfA}`);
+      const told = await viewGreeting(b);
+      assert.equal(told.at(-1)?.type, 'active-tab', 'the greeting came to its end');
+      const remotes = told.filter((m) => m.type === 'remotes').flatMap((m) => m.remotes);
+      return remotes.find((r) => r.machine.id === `list:${listOfA}`);
     };
     assert.equal(await shownOnB(), undefined, 'not shown read only on B');
     // No sync warning for it.
@@ -164,7 +169,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     await b.ask({ type: 'lists-status', listId: listOfA, status: 'passive' });
     const shown = await waitFor(
       async () => {
-        await rounds([b], 'server');
+        if (!(await rounds([b], 'server'))) return false;
         const list = await shownOnB();
         return list && windowNamed(list.nodes, 'Shared') ? list : undefined;
       },
@@ -177,7 +182,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
   await t.test('a new window arrives on the other device', async () => {
     // A's first list gets an id of its own at the first round.
     const lists = await waitFor(async () => {
-      await rounds([a], 'server');
+      if (!(await rounds([a], 'server'))) return false;
       const now = (await a.storage('lists')).lists;
       return now && !now.some((l) => l.id === 'main') ? now : undefined;
     });
@@ -244,7 +249,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     });
     const got = await waitFor(
       async () => {
-        await bothRounds();
+        if (!(await bothRounds())) return false;
         return ((await b.storage('lists')).lists ?? []).find(
           (l) => l.id === own.id && l.name === 'List of A',
         );
@@ -405,7 +410,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
       // Without this the checks below would also hold for a B whose rounds failed.
       const sent = await waitFor(
         async () => {
-          await bothRounds();
+          if (!(await bothRounds())) return false;
           return serverText().includes(list);
         },
         { timeout: 20000, every: 600 },
@@ -433,7 +438,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     await b.ask({ type: 'lists-join', code: `TBL-${list}` });
     const request = await waitFor(
       async () => {
-        await bothRounds();
+        if (!(await bothRounds())) return false;
         return ((await a.storage('listRequests')).listRequests ?? []).find(
           (r) => r.listId === list,
         );
@@ -444,7 +449,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     await a.ask({ type: 'lists-join-check', id: request.id });
     const codes = await waitFor(
       async () => {
-        await bothRounds();
+        if (!(await bothRounds())) return false;
         const mine = ((await a.storage('listRequests')).listRequests ?? []).find(
           (r) => r.id === request.id,
         );
@@ -604,7 +609,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
       await waitFor(async () => windowNamed(await a.nodes(), 'Work window'));
       const seen = await waitFor(
         async () => {
-          await bothRounds();
+          if (!(await bothRounds())) return false;
           return ((await b.storage('lists')).lists ?? []).some((l) => l.id === work);
         },
         { timeout: 30000, every: 600 },
@@ -624,7 +629,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
       );
       // Read only on B: shown with its window, as the rounds send it to the views.
       const shownOnB = async () => {
-        await rounds([b], 'server');
+        if (!(await rounds([b], 'server'))) return false;
         const sent = (await b.messages()).filter((m) => m.type === 'remotes');
         const shown = sent.at(-1)?.remotes.find((r) => r.machine.id === `list:${work}`);
         return Boolean(shown && windowNamed(shown.nodes, 'Work window'));
@@ -634,7 +639,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
       const status = async () => (await b.storage('syncStatus')).syncStatus;
       const locked = await waitFor(
         async () => {
-          await bothRounds();
+          if (!(await bothRounds())) return false;
           return (await status())?.errors?.locked === 'list-locked';
         },
         { timeout: 30000, every: 600 },

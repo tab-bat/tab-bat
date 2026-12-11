@@ -271,6 +271,8 @@ async function openMarkedWindows(
       if (node?.type === 'window' && node.chromeWindowId !== null) opened(node.chromeWindowId);
     });
   }
+  // Through with the marked windows: what stays closed now was not opened.
+  if (chosen.length > 0) deps.log('start-marked-done', { windowCount: chosen.length });
 }
 
 /**

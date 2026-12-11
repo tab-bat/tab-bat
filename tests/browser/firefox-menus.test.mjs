@@ -3,7 +3,9 @@
 // the menu on a link, opened with a real right-click on a page (headless too). Firefox says on
 // which tab the menu opens (`menus.onShown`): in a private window every target gets ⚠, back
 // in a normal window none; the open windows' entries count their tabs. "Tab-Bat: Add this
-// page to ›" on the page itself, with the same targets and marks. And the entry in the menu of
+// page to ›" on the page itself, with the same targets and marks; a click there adds the page
+// to the target, from a private page only after the yes in Tab-Bat's small window, as in
+// Chrome (`page-menu.test.mjs`). And the entry in the menu of
 // the tab strip, which Chrome does not let extensions into: a new tab below the tab, alone
 // there (with two entries Firefox would put them under "Tab-Bat ›").
 // The menus are read and clicked in Firefox's own window (see firefox.mjs); the menu of the tab
@@ -108,6 +110,52 @@ async function blankSpot(page) {
   return '#spot';
 }
 
+/**
+ * Clicks the entry with this label in the open menu on a page, in the submenu of Tab-Bat's
+ * entry `root`: the submenu is opened first and the entry activated there, as a click does
+ * (Firefox then fires `menus.onClicked` with the tab the menu was opened on). False if the
+ * entry is not there.
+ */
+async function clickPageMenu(root, label) {
+  for (const context of await s.chromeWindows()) {
+    const clicked = await s.inChrome(
+      context,
+      async (rootLabel, wanted) => {
+        const menu = document.getElementById('contentAreaContextMenu');
+        if (menu.state !== 'open') return null;
+        const sub = [...menu.querySelectorAll('menu')].find(
+          (entry) => entry.id.startsWith('tab-bat') && !entry.hidden && entry.label === rootLabel,
+        );
+        const item = [...(sub?.querySelectorAll('menuitem') ?? [])].find(
+          (entry) => !entry.hidden && entry.label === wanted,
+        );
+        if (!item) return false;
+        // The submenus from `root` down to the entry, each opened in turn.
+        const path = [];
+        for (let at = item.parentElement; at && at !== menu; at = at.parentElement) {
+          if (at.localName === 'menu') path.unshift(at);
+        }
+        for (const entry of path) {
+          const popup = entry.menupopup;
+          const shown = new Promise((r) => popup.addEventListener('popupshown', r, { once: true }));
+          entry.open = true;
+          const opened = await Promise.race([
+            shown.then(() => true),
+            new Promise((r) => setTimeout(() => r(false), 5000)),
+          ]);
+          if (!opened) throw new Error(`"${entry.label}" did not open (state: ${popup.state})`);
+        }
+        item.parentNode.activateItem(item);
+        return true;
+      },
+      root,
+      label,
+    );
+    if (clicked !== null) return clicked;
+  }
+  return false;
+}
+
 test('Firefox: the link menu and the tab strip menu', { timeout: 180000, skip }, async (t) => {
   const normalUrls = ['a', 'b', 'c'].map((p) => pages.url(`menu-normal-${p}`));
   const privateUrl = pages.url('menu-private');
@@ -199,6 +247,90 @@ test('Firefox: the link menu and the tab strip menu', { timeout: 180000, skip },
     const index = tabs.findIndex((tab) => tab.id === below.chromeTabId);
     assert.equal(index, 1, 'and right after it in the browser');
     assert.equal(tabs.length, normalUrls.length + 1);
+  });
+
+  assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
+});
+
+test('Firefox: a click on "Add this page to"', { timeout: 180000, skip }, async (t) => {
+  // Windows of their own, with names no other test uses: the labels count their tabs.
+  const targetUrl = pages.url('page-target');
+  const sourceUrl = pages.url('page-source');
+  const privateUrl = pages.url('page-private');
+  const targetId = await namedWindow('Page target', [targetUrl]);
+  const sourceId = await namedWindow('Page source', [sourceUrl]);
+  await namedWindow('Page private', [privateUrl], { incognito: true });
+  const target = (await s.nodes()).find(
+    (n) => n.type === 'window' && n.chromeWindowId === targetId,
+  );
+  const withUrl = async (url) => (await s.nodes()).filter((n) => n.type === 'tab' && n.url === url);
+
+  await t.test('a normal page: added to the open window, the page stays', async () => {
+    const page = await linkPage(sourceUrl);
+    const spot = await blankSpot(page);
+    await menuOnLink(page, (labels) => labels.includes('Page target (1)'), spot);
+    assert.equal(await clickPageMenu('Tab-Bat: Add this page to', 'Page target (1)'), true);
+    const copy = await waitFor(async () =>
+      (await withUrl(sourceUrl)).find((n) => n.parentId === target.id && n.chromeTabId !== null),
+    );
+    assert.ok(copy, 'a copy of the page is open in Page target');
+    assert.equal(copy.title, 'page-source', "with the tab's title");
+    const strip = await s.run((id) => chrome.tabs.query({ windowId: id }), targetId);
+    assert.equal(strip.find((x) => x.id === copy.chromeTabId)?.active, false, 'in the background');
+    const still = await s.run((id) => chrome.tabs.query({ windowId: id }), sourceId);
+    assert.deepEqual(
+      still.map((x) => x.url),
+      [sourceUrl],
+      'the page is still open where it was',
+    );
+  });
+
+  await t.test('a private page: only after the yes in the small window', async () => {
+    const page = await linkPage(privateUrl);
+    const spot = await blankSpot(page);
+    // Its tab count does not matter here (one more if the step before added the page).
+    const marked = (labels) => labels.find((l) => /^⚠ Page target \(\d+\)$/.test(l));
+    const shown = await menuOnLink(page, marked, spot);
+    assert.equal(await clickPageMenu('Tab-Bat: Add this page to', marked(shown.labels)), true);
+    const asked = await waitFor(async () =>
+      (await s.run(() => chrome.tabs.query({}))).find((x) =>
+        x.url.includes('quicklist.html?link='),
+      ),
+    );
+    assert.ok(asked, "Tab-Bat's small window opens");
+    assert.ok(asked.url.includes('&page=1'), asked.url);
+    // Firefox does not tell BiDi where an extension page went (see firefox.mjs): the page is
+    // found by its own address.
+    const small = await waitFor(async () => {
+      for (const p of await s.browser.pages()) {
+        // ignore: a page that is closing or loading answers later or never.
+        const href = await p.evaluate(() => location.href).catch(() => '');
+        if (href === asked.url) return p;
+      }
+      return undefined;
+    });
+    assert.ok(small, 'the small window as puppeteer drives it');
+    // The question shown is the sign that the click was handled: nothing may be added by then.
+    const question = await waitFor(() =>
+      small
+        .evaluate(() => {
+          const add = document.querySelector('dialog[open] button[type="submit"]');
+          return add
+            ? { add: add.textContent.trim(), h1: document.querySelector('h1')?.textContent.trim() }
+            : undefined;
+        })
+        // ignore: the page may not have loaded yet; asked again.
+        .catch(() => undefined),
+    );
+    assert.ok(question, 'the small window asks');
+    assert.deepEqual(await withUrl(privateUrl), [], 'nothing added before the yes');
+    assert.equal(question.add, 'Add page');
+    assert.equal(question.h1, 'Where should the page go?');
+    await small.click('dialog[open] button[type="submit"]');
+    assert.ok(await waitFor(async () => (await withUrl(privateUrl)).length === 1), 'added');
+    const [added] = await withUrl(privateUrl);
+    assert.equal(added.parentId, target.id, 'in Page target');
+    assert.equal(added.title, 'page-private');
   });
 
   assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
