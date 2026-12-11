@@ -322,14 +322,31 @@ test(
         const entry = (await s.nodes()).find((n) => n.id === later.id);
         assert.ok(entry, 'the saved entry is still there');
         assert.equal(entry.chromeTabId, null);
+        // Closed, and seen closed: its open tabs go to the archive as a window of their own.
+        // Until Tab-Bat has stored that, the next steps would still find the window open, and
+        // the archived window would come in among their top level.
         await s.run((id) => chrome.windows.remove(id), again);
+        await waitFor(
+          async () => {
+            const nodes = await s.nodes();
+            const archived = nodes.find((n) => n.type === 'tab' && n.url === list[0])?.parentId;
+            return (
+              nodes.find((n) => n.id === windowId)?.chromeWindowId === null &&
+              archived !== windowId &&
+              nodes.find((n) => n.id === archived)?.archivedAt
+            );
+          },
+          { timeout: 10000 },
+        );
       },
     );
 
     await t.test('"Add link to" and "Add this page to" offer the open window', async () => {
-      const window = (await s.nodes()).find(
-        (n) => n.type === 'window' && n.chromeWindowId !== null && n.listId !== 'private',
-      );
+      // The window of the first step, open throughout: not whichever stored window comes first.
+      const nodes = await s.nodes();
+      const tab = nodes.find((n) => n.type === 'tab' && n.url === pages.url(plain));
+      const window = nodes.find((n) => n.id === tab.parentId && n.chromeWindowId !== null);
+      assert.ok(window, 'the window of the first step is open');
       // `menus.update` fails for an entry that is not there.
       const has = (id) =>
         s.run(
