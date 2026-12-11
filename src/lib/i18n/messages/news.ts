@@ -50,6 +50,16 @@ export default defineMessages({
           help: 'controls',
         },
         {
+          title: 'Partly open windows recognized',
+          text: 'A saved window that had only some of its tabs open when it closed is recognized when the browser brings those tabs back, after a restart or when you reopen it in the browser. Before, it came back as a new window beside the saved one.',
+          help: 'states',
+        },
+        {
+          title: 'Context menu by keyboard',
+          text: 'Enter or → on an entry with a list of choices, such as “Move ›”, puts the focus on its first choice. “‹ Back”, ← or Esc go back to that entry.',
+          help: 'shortcuts',
+        },
+        {
           title: 'Side panel shortcut closes it',
           text: 'The keyboard shortcut for the side panel now also closes it when it is open in the current window.',
           help: 'controls',
@@ -241,6 +251,16 @@ export default defineMessages({
           title: 'Diese Seite hinzufügen zu',
           text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat: Diese Seite hinzufügen zu ›“. Das fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
           help: 'controls',
+        },
+        {
+          title: 'Teils offene Fenster wiedererkannt',
+          text: 'Ein gespeichertes Fenster, von dem beim Schließen nur einige Tabs offen waren, wird wiedererkannt, wenn der Browser diese Tabs zurückbringt: nach einem Neustart oder wenn du es im Browser wieder öffnest. Bisher kam es als neues Fenster neben dem gespeicherten zurück.',
+          help: 'states',
+        },
+        {
+          title: 'Kontextmenü mit der Tastatur',
+          text: 'Enter oder → auf einem Eintrag mit einer Auswahl, etwa „Verschieben ›“, setzt den Fokus auf deren erste Wahl. „‹ Zurück“, ← oder Esc führen zurück zu diesem Eintrag.',
+          help: 'shortcuts',
         },
         {
           title: 'Seitenleiste per Kürzel schließen',

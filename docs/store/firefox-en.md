@@ -133,6 +133,8 @@ New in 1.4:
 • "Tab-Bat: Add this page to ›" in the menu on a page adds a copy of the page to a window or tab group, as "Add link to" does for links. The page stays open.
 • A window set to "Open tabs one by one only" now opens with its pinned tabs and, if it works tab by tab, with its next tab, also with "Open at start". Before, it did not open at all.
 • Lists new to a device, also when you set up a new device, arrive there as "Not loaded" and show nothing in the tree. Under Settings → Lists you choose which ones to load. When lists arrive later, a notice says how many.
+• A saved window that had only some of its tabs open when it closed is recognized when the browser brings those tabs back.
+• Context menu with the keys: Enter or → on "Move ›" and the like puts the focus on its first choice, and "‹ Back", ← or Esc go back.
 • Plus fixes for private lists, sync and backups.
 ```
 
