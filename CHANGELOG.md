@@ -4,7 +4,7 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
-## Unreleased
+## 1.4.0 – 2026-12-11
 
 - "Sort windows ›" in the context menu of a list's head or a section heading puts the windows in order once, by name, by tab count or by last used. Each section is sorted on its own, notes move with the window above them, and the archive stays as it is. Undo takes it back. Windows that came since (a new browser window, one from another device) and the order of other lists keep their place. With the keys, Enter on “Sort windows ›” puts the focus on the first order.
 - Undo of a window moved on the top level takes back only that move: windows that came since and order changes in other lists made since, here or on another device, keep their place. Before, undo put the whole top level back as it was, so a new window could land in the last section.
@@ -44,6 +44,8 @@ Patch versions that only polished the preceding release are grouped under one he
 - Tab by tab, in a window kept open by a pinned tab: a tab you close no longer comes back as a second, open-looking entry when the next tab opens (seen in Firefox). Before, closing the next tab then opened nothing, and when the window closed, the closed page stayed in it as an extra saved entry, so that Undo showed it twice.
 - Diagnostic log: the browser tab group ids of private windows are replaced like their window and tab ids, also where a normal tab has the same number. `links` names each window as `{ node, window }`, so that a private browser window is taken out there too. An error is named only by its kind everywhere.
 - The Tab-Bat server 1.3.0: a backup that fails is tried again an hour later, then after two, four and so on hours, never later than it would have come anyway, instead of only at the next time (a day by default); a backup that was written counts as written also when something after it fails. `stats` lists each of the server's backups with its size, so that a sudden drop (an emptied database being backed up) is seen before the good ones rotate out, and counts the devices' backups, not their files (a large backup lies in several). The README says how much room the backups need while one is written, what happens when the disk is full, and that the server answers nothing while it writes one.
+
+- The texts of the extension, its help, the store listings and the website are rewritten in plain, short sentences; what they say stays the same.
 
 ## 1.3.0 – 2026-12-09
 
