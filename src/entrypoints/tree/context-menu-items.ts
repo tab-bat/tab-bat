@@ -515,7 +515,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
   const canSort =
     isSection && canSortIn(client, listOf(client.nodes, nodeId), { sectionId: nodeId });
   if (o.choosing === 'sort' && canSort) {
-    return [sortItems(client, listOf(client.nodes, nodeId), nodeId), [back]];
+    return [...sortItems(client, listOf(client.nodes, nodeId), nodeId), [back]];
   }
   if (o.choosing === 'insert') {
     const insert: Item[] = [
@@ -860,20 +860,31 @@ function canSortIn(client: MenuClient, listId: ListId, scope: SortScope): boolea
   );
 }
 
-/** The orders "Sort windows ›" offers; each sorts once. */
-function sortItems(client: MenuClient, listId: ListId, sectionId?: NodeId): Item[] {
+/**
+ * The orders "Sort windows ›" offers, each in both directions as entries of their own (a
+ * modifier key on the click would be reached by neither the keys nor a screen reader); each
+ * sorts once. One group per order, so the two directions stand together.
+ */
+function sortItems(client: MenuClient, listId: ListId, sectionId?: NodeId): Groups {
   const text = t.contextMenu;
-  const labels = { name: text.sortByName, tabs: text.sortByTabs, used: text.sortByUsed };
-  return SORT_WINDOWS_BYS.map((by) => ({
-    label: labels[by],
-    run: () =>
-      client.send({
-        type: 'sort-windows',
-        listId,
-        by,
-        ...(sectionId !== undefined ? { sectionId } : {}),
-      }),
-  }));
+  const labels = {
+    name: [text.sortByName, text.sortByNameReversed],
+    tabs: [text.sortByTabs, text.sortByTabsReversed],
+    used: [text.sortByUsed, text.sortByUsedReversed],
+  };
+  return SORT_WINDOWS_BYS.map((by) =>
+    [false, true].map((reversed) => ({
+      label: labels[by][reversed ? 1 : 0]!,
+      run: () =>
+        client.send({
+          type: 'sort-windows',
+          listId,
+          by,
+          ...(reversed ? { reversed } : {}),
+          ...(sectionId !== undefined ? { sectionId } : {}),
+        }),
+    })),
+  );
 }
 
 /** The menu of a list's head. */
@@ -890,7 +901,7 @@ export function listGroups(client: MenuClient, listId: ListId, o: MenuOptions): 
   const canMove = targetLists.length > 0;
   const back: Item = { label: text.back, stay: true, run: () => o.choose(undefined) };
   const canSort = canSortIn(client, listId, { listId });
-  if (canSort && o.choosing === 'sort') return [sortItems(client, listId), [back]];
+  if (canSort && o.choosing === 'sort') return [...sortItems(client, listId), [back]];
   if (canMove && (o.choosing === 'moveAll' || o.choosing === 'copyAll')) {
     // Only the names: the heading says what happens.
     const copy = o.choosing === 'copyAll';

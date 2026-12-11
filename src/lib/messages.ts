@@ -223,9 +223,15 @@ export type FromViewMessage =
   | { type: 'collapse-all'; scope: CollapseScope; collapsed: boolean }
   /**
    * Sorts the windows of a list (each section on its own), or with `sectionId` of one
-   * section, once: one undo step, one save.
+   * section, once: one undo step, one save. `reversed` sorts the other way round.
    */
-  | { type: 'sort-windows'; listId: ListId; sectionId?: NodeId; by: SortWindowsBy }
+  | {
+      type: 'sort-windows';
+      listId: ListId;
+      sectionId?: NodeId;
+      by: SortWindowsBy;
+      reversed?: boolean;
+    }
   /** Adds the windows of an import file (already read and filtered) as saved windows. */
   /** With `replace`, everything in the tree goes first (after a backup). */
   | {
