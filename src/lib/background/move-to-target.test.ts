@@ -13,6 +13,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { t as texts } from '../i18n';
 import type { ToViewMessage } from '../messages';
 import type { ListInfo } from '../tree/lists';
+import { windowOf } from '../tree/rules';
 import { listId } from '../tree/test-tree';
 import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId, type NodeId } from '../tree/types';
 import { testBackground } from './test-background';
@@ -34,6 +35,7 @@ function fakeChrome(t: Background) {
   let nextTabId = 100;
   let nextWindowId = 50;
   const removed: { id: number; savedFirst: boolean }[] = [];
+  const moves: number[] = [];
   vi.spyOn(browser.system.display, 'getInfo').mockImplementation((() =>
     Promise.resolve([])) as never);
   vi.spyOn(browser.runtime, 'getPlatformInfo').mockResolvedValue({ os: 'linux' } as never);
@@ -80,12 +82,17 @@ function fakeChrome(t: Background) {
     ids: number | number[],
     props: { windowId?: number; index: number },
   ) => {
-    for (const id of [ids].flat()) {
+    [ids].flat().forEach((id, i) => {
       const tab = t.browserModel.tab(id)!;
       const windowId = props.windowId ?? tab.windowId;
       t.browserModel.removeTab(id);
       t.browserModel.addTab(windowId, id, tab.url!);
-    }
+      // At the index asked (-1: the end), as the browser puts it.
+      const strip = t.browserModel.windows.get(windowId)!.tabs;
+      const moved = strip.pop()!;
+      strip.splice(props.index < 0 ? strip.length : props.index + i, 0, moved);
+    });
+    moves.push(...[ids].flat());
     return Promise.resolve([]);
   }) as never);
   vi.spyOn(browser.tabs, 'query').mockImplementation(((query: { windowId?: number }) =>
@@ -98,7 +105,7 @@ function fakeChrome(t: Background) {
     const tab = t.browserModel.tab(id);
     return tab ? Promise.resolve(tab) : Promise.reject(new Error('No tab'));
   }) as never);
-  return { removed };
+  return { removed, moves };
 }
 
 /** An open window with tabs (ids windowId * 10 + 1 …), as the browser's events bring it. */
@@ -169,7 +176,7 @@ describe('"Move ›" to a target in the tree', () => {
     const t = await testBackground({ lists: LISTS });
     const a = await openWindow(t, 1, { tabs: 3 });
     const b = await openWindow(t, 2);
-    fakeChrome(t);
+    const fake = fakeChrome(t);
     // The second tab of A below the first.
     t.commit.enqueue(() => void tree(t).move(a.tabs[1]!, a.tabs[0]!));
     await t.settle();
@@ -181,13 +188,48 @@ describe('"Move ›" to a target in the tree', () => {
     expect(t.linkTargetsUsed()).toEqual([b.window]);
     expect(t.commit.latest('undo')?.label).toBe(texts.background.move);
 
+    fake.moves.length = 0;
     await t.fromView({ type: 'undo' });
-    // Back where they were, open again (loaded anew), the tab below the first again.
+    // Back where they were, the tab below the first again: moved back open, the same tabs (not
+    // closed and loaded anew, which would lose their history).
     expect(childIds(t, a.window)).toEqual([a.tabs[0], a.tabs[2]]);
     expect(childIds(t, a.tabs[0]!)).toEqual([a.tabs[1]]);
-    expect(tabIdOf(t, a.tabs[0]!)).not.toBe(null);
-    expect(tabIdOf(t, a.tabs[1]!)).not.toBe(null);
+    expect(tabIdOf(t, a.tabs[0]!)).toBe(11);
+    expect(tabIdOf(t, a.tabs[1]!)).toBe(12);
+    expect(fake.removed).toEqual([]);
+    expect(fake.moves).toEqual([11, 12]);
+    expect(t.browserModel.windows.get(1)!.tabs.map((tab) => tab.id)).toEqual([11, 12, 13]);
     expect(childIds(t, b.window)).toEqual(b.tabs);
+
+    // Redo moves them again, still open.
+    await t.fromView({ type: 'redo' });
+    expect(childIds(t, b.window)).toEqual([...b.tabs, a.tabs[0]]);
+    expect(t.browserModel.windows.get(2)!.tabs.map((tab) => tab.id)).toEqual([21, 22, 11, 12]);
+    expect(fake.removed).toEqual([]);
+  });
+
+  it('the only tab of a window: the emptied window is no step; undo brings it back', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1, { tabs: 1 });
+    const b = await openWindow(t, 2);
+    const fake = fakeChrome(t);
+    await t.fromView({ type: 'move-to-target', nodeIds: [a.tabs[0]!], targetId: b.window });
+    // The browser closes the emptied window.
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await t.settle();
+    // Closed at once, not left closing for the grace that would make it "Window closed".
+    const left = tree(t).get(a.window);
+    expect(left?.type === 'window' ? left.closingSince : undefined).toBeUndefined();
+    expect(t.commit.undoState().undo).toHaveLength(1);
+    expect(t.commit.latest('undo')?.label).toBe(texts.background.move);
+
+    await t.fromView({ type: 'undo' });
+    const back = windowOf(tree(t).map, a.tabs[0]!);
+    expect(back?.id).toBe(a.window);
+    expect(back?.type === 'window' && back.chromeWindowId).toBe(50);
+    expect(tabIdOf(t, a.tabs[0]!)).toBe(11);
+    expect(fake.removed).toEqual([]);
   });
 
   it('several tabs of two windows: one step, in their order', async () => {
@@ -338,8 +380,14 @@ describe('"Tab-Bat: Move this tab to ›" in the browser\'s menu', () => {
     const a = await openWindow(t, 1);
     await openWindow(t, 2, { list: VAULT });
     await t.links.build();
+    // Beside "Add this page to": both under Tab-Bat's own entry, with short titles.
+    expect(t.linkMenuItems.get('tb-pages')).toMatchObject({ title: 'Tab-Bat', contexts: ['page'] });
     const root = t.linkMenuItems.get('tb-move');
-    expect(root).toMatchObject({ title: texts.linkMenu.move.root, contexts: ['page'] });
+    expect(root).toMatchObject({
+      title: texts.linkMenu.move.windowTitle,
+      contexts: ['page'],
+      parentId: 'tb-pages',
+    });
     expect(t.linkMenuItems.has(`tb-move:open:t:${a.window}`)).toBe(true);
     // No target of a list kept private.
     expect([...t.linkMenuItems.keys()].filter((id) => id.startsWith('tb-move:open:t:'))).toEqual([

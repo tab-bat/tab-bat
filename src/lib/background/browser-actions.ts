@@ -23,8 +23,8 @@ export function createBrowserActions(bg: Background) {
   const groups = createGroupActions(bg, tabs);
   const opening = createOpeningActions(bg, { ...groups, ...tabs });
   const closing = createClosingActions(bg, { ...opening, ...tabs });
-  const undo = createUndoActions(bg, { ...closing, ...groups, ...opening });
   const moving = createMoveActions(bg, { ...groups, ...opening, ...closing });
+  const undo = createUndoActions(bg, { ...closing, ...groups, ...opening, ...moving });
   const follow = createFollowActions(bg, { ...opening, ...groups });
   const imports = createImportActions(bg, { ...closing, ...opening });
   return { ...tabs, ...groups, ...opening, ...closing, ...undo, ...moving, ...follow, ...imports };

@@ -651,10 +651,12 @@ export function createViewMessages(
     const blocking = steps.some((step, i) => !step && parts[i]?.type !== 'delete');
     if (blocking || steps.every((step) => !step)) return;
     const done = steps.filter((step): step is Undoable => Boolean(step));
+    const moveBack = done.flatMap((step) => step.moveBack ?? []);
     return {
       label,
       reopen: done.flatMap((step) => step.reopen ?? []),
       close: done.flatMap((step) => step.close ?? []),
+      ...(moveBack.length > 0 ? { moveBack } : {}),
     };
   }
 

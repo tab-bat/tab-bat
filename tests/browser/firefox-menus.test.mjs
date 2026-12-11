@@ -95,7 +95,7 @@ async function menuOnLink(page, check, selector = '#link') {
   return shown;
 }
 
-const targets = (labels) => labels.filter((l) => / \(\d+\)$/.test(l) && !l.startsWith('Tab-Bat'));
+const targets = (labels) => labels.filter((l) => / \(\d+\)$/.test(l));
 
 /** A spot of the page away from the link, for the menu on the page itself. */
 async function blankSpot(page) {
@@ -207,11 +207,13 @@ test('Firefox: the link menu and the tab strip menu', { timeout: 180000, skip },
       (labels) => labels.includes('Normal three (3)'),
       spot,
     );
-    // With "Move this tab to" beside it, Firefox puts both under one entry named Tab-Bat.
-    assert.deepEqual(
-      shown.labels.filter((l) => l.startsWith('Tab-Bat')),
-      ['Tab-Bat', 'Tab-Bat: Add this page to', 'Tab-Bat: Move this tab to'],
-      shown.labels.join(' | '),
+    // With "Move this tab to" beside it, both are under Tab-Bat's own entry, short.
+    assert.equal(shown.labels[0], 'Tab-Bat', shown.labels.join(' | '));
+    assert.ok(shown.labels.includes('Add this page to'), shown.labels.join(' | '));
+    assert.ok(shown.labels.includes('Move this tab to'), shown.labels.join(' | '));
+    assert.ok(
+      !shown.labels.some((l) => l.startsWith('Tab-Bat: ')),
+      'Tab-Bat is not named twice: ' + shown.labels.join(' | '),
     );
     assert.ok(!shown.labels.includes('Tab-Bat: Add link to'), shown.labels.join(' | '));
     assert.ok(shown.labels.includes('Find a target …'), shown.labels.join(' | '));
@@ -230,7 +232,7 @@ test('Firefox: the link menu and the tab strip menu', { timeout: 180000, skip },
       spot,
     );
     assert.equal(shown.private, true);
-    assert.ok(shown.labels.includes('Tab-Bat: Add this page to'), shown.labels.join(' | '));
+    assert.ok(shown.labels.includes('Add this page to'), shown.labels.join(' | '));
     const marked = targets(shown.labels);
     assert.ok(marked.length >= 1 && marked.every((l) => l.startsWith('⚠ ')), shown.labels.join());
     await s.closeMenus();
@@ -273,7 +275,7 @@ test('Firefox: a click on "Add this page to"', { timeout: 180000, skip }, async 
     const page = await linkPage(sourceUrl);
     const spot = await blankSpot(page);
     await menuOnLink(page, (labels) => labels.includes('Page target (1)'), spot);
-    assert.equal(await clickPageMenu('Tab-Bat: Add this page to', 'Page target (1)'), true);
+    assert.equal(await clickPageMenu('Add this page to', 'Page target (1)'), true);
     const copy = await waitFor(async () =>
       (await withUrl(sourceUrl)).find((n) => n.parentId === target.id && n.chromeTabId !== null),
     );
@@ -295,7 +297,7 @@ test('Firefox: a click on "Add this page to"', { timeout: 180000, skip }, async 
     // Its tab count does not matter here (one more if the step before added the page).
     const marked = (labels) => labels.find((l) => /^⚠ Page target \(\d+\)$/.test(l));
     const shown = await menuOnLink(page, marked, spot);
-    assert.equal(await clickPageMenu('Tab-Bat: Add this page to', marked(shown.labels)), true);
+    assert.equal(await clickPageMenu('Add this page to', marked(shown.labels)), true);
     const asked = await waitFor(async () =>
       (await s.run(() => chrome.tabs.query({}))).find((x) =>
         x.url.includes('quicklist.html?link='),
@@ -345,34 +347,100 @@ test('Firefox: a click on "Move this tab to"', { timeout: 180000, skip }, async 
   const targetUrl = pages.url('move-target');
   const keepUrl = pages.url('move-keep');
   const sourceUrl = pages.url('move-source');
+  const previousUrl = pages.url('move-previous');
   const targetId = await namedWindow('Move target', [targetUrl]);
-  const sourceId = await namedWindow('Move source', [keepUrl, sourceUrl]);
+  const sourceId = await namedWindow('Move source', [keepUrl, previousUrl]);
+  const source = (await s.nodes()).find(
+    (n) => n.type === 'window' && n.chromeWindowId === sourceId,
+  );
+  // A page with a history: undo must move it back as it is, not load it anew.
+  const history = await waitFor(async () =>
+    (await s.browser.pages()).find((p) => p.url() === previousUrl),
+  );
+  await history.goto(sourceUrl);
   const target = (await s.nodes()).find(
     (n) => n.type === 'window' && n.chromeWindowId === targetId,
   );
 
-  await t.test('the tab itself goes to the end of the open window', async () => {
-    const before = (await s.nodes()).find((n) => n.type === 'tab' && n.url === sourceUrl);
-    const page = await linkPage(sourceUrl);
-    const spot = await blankSpot(page);
-    await menuOnLink(page, (labels) => labels.includes('Move target (1)'), spot);
-    assert.equal(await clickPageMenu('Tab-Bat: Move this tab to', 'Move target (1)'), true);
-    const strip = await waitFor(async () => {
-      const tabs = await s.run((id) => chrome.tabs.query({ windowId: id }), targetId);
-      return tabs.at(-1)?.url === sourceUrl ? tabs : undefined;
-    });
-    assert.ok(strip, 'at the end of Move target in the browser');
-    const left = await s.run((id) => chrome.tabs.query({ windowId: id }), sourceId);
-    assert.deepEqual(
-      left.map((x) => x.url),
-      [keepUrl],
-      'gone where it was',
+  await t.test(
+    'the tab itself goes to the end of the open window; undo moves it back',
+    async () => {
+      const before = await waitFor(async () =>
+        (await s.nodes()).find((n) => n.type === 'tab' && n.url === sourceUrl),
+      );
+      // The menu is built again a second after a change (the page that went on): not while
+      // it is open below.
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      const page = await linkPage(sourceUrl);
+      const spot = await blankSpot(page);
+      await menuOnLink(page, (labels) => labels.includes('Move target (1)'), spot);
+      assert.equal(await clickPageMenu('Move this tab to', 'Move target (1)'), true);
+      const strip = await waitFor(async () => {
+        const tabs = await s.run((id) => chrome.tabs.query({ windowId: id }), targetId);
+        return tabs.at(-1)?.url === sourceUrl ? tabs : undefined;
+      });
+      assert.ok(strip, 'at the end of Move target in the browser');
+      const left = await s.run((id) => chrome.tabs.query({ windowId: id }), sourceId);
+      assert.deepEqual(
+        left.map((x) => x.url),
+        [keepUrl],
+        'gone where it was',
+      );
+      const moved = await waitFor(async () => {
+        const node = (await s.nodes()).find((n) => n.id === before.id);
+        return node?.parentId === target.id ? node : undefined;
+      });
+      assert.ok(moved, 'the same entry, now in Move target');
+
+      await s.send({ type: 'undo' });
+      const back = await waitFor(async () => {
+        const node = (await s.nodes()).find((n) => n.id === before.id);
+        return node?.parentId === source.id && node.chromeTabId === before.chromeTabId
+          ? node
+          : undefined;
+      });
+      assert.ok(back, 'back in Move source, the same tab');
+      const again = await s.run((id) => chrome.tabs.query({ windowId: id }), sourceId);
+      assert.deepEqual(
+        again.map((x) => x.url),
+        [keepUrl, sourceUrl],
+        'at its place again',
+      );
+      assert.equal(await history.evaluate(() => window.history.length), 2, 'with its history');
+      await history.goBack();
+      assert.ok(
+        await waitFor(async () => (await history.evaluate(() => location.href)) === previousUrl),
+        'back goes to the page before',
+      );
+    },
+  );
+
+  await t.test('"Move ›" in the tree into a closed window: it opens with the tab', async () => {
+    const closedId = await namedWindow('Move closed', [pages.url('move-closed')]);
+    const closed = (await s.nodes()).find(
+      (n) => n.type === 'window' && n.chromeWindowId === closedId,
     );
-    const moved = await waitFor(async () => {
-      const node = (await s.nodes()).find((n) => n.id === before.id);
-      return node?.parentId === target.id ? node : undefined;
+    await s.run((id) => chrome.windows.remove(id), closedId);
+    assert.ok(
+      await waitFor(async () => {
+        const now = (await s.nodes()).find((n) => n.id === closed.id);
+        return now?.chromeWindowId === null && now.closingSince === undefined;
+      }),
+      'Move closed is saved',
+    );
+    const keep = (await s.nodes()).find((n) => n.type === 'tab' && n.url === keepUrl);
+    await s.send({ type: 'move-to-target', nodeIds: [keep.id], targetId: closed.id });
+    const opened = await waitFor(async () => {
+      const now = (await s.nodes()).find((n) => n.id === closed.id);
+      return now?.chromeWindowId ? now : undefined;
     });
-    assert.ok(moved, 'the same entry, now in Move target');
+    assert.ok(opened, 'Move closed opened');
+    const tabs = await s.run((id) => chrome.tabs.query({ windowId: id }), opened.chromeWindowId);
+    assert.ok(
+      tabs.some((x) => x.id === keep.chromeTabId),
+      'with the tab, the same one',
+    );
+    assert.equal((await s.nodes()).find((n) => n.id === keep.id)?.parentId, closed.id);
   });
 
   assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');

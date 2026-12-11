@@ -20,6 +20,8 @@ import type { LinkWaiting, ToViewMessage } from '../messages';
 import { editValue, type StoredValue } from '../settings';
 import {
   MENU_ROOTS,
+  PAGE_MENUS_PARENT,
+  PAGE_MENUS_TITLE,
   marksForFront,
   linkContainer,
   linkLanding,
@@ -41,6 +43,7 @@ import {
 } from '../tree/link-targets';
 import { listOf } from '../tree/lists';
 import { moveCrossing, neverStored, privateListsLeft } from '../tree/private-list';
+import { windowOf } from '../tree/rules';
 import type { TreeSync } from '../tree/sync';
 import { PRIVATE_LIST, type ListId, type NodeId } from '../tree/types';
 import type { MoveActions, MoveAgreed } from './browser-actions/move';
@@ -293,6 +296,8 @@ export function createLinkMenu(
         marked = marks(sync);
         const used = usedTargetsOf(await deps.used.getValue());
         const recentCount = await deps.recentCount();
+        // Both menus on pages under Tab-Bat's own entry: their short titles.
+        const short = on.page && on.move;
         const model = (menu: MenuKind) =>
           linkMenu(sync.tree.map, {
             keptPrivate: (id) => bg.lists.keptPrivate(id),
@@ -300,7 +305,7 @@ export function createLinkMenu(
             recentCount,
             fromPrivate: marked,
             texts: {
-              root: addTexts(menu).root,
+              root: short && menu !== 'link' ? addTexts(menu).windowTitle : addTexts(menu).root,
               openWindows: t.linkMenu.openWindows,
               wholeWindow: t.linkMenu.wholeWindow,
               find: t.linkMenu.find,
@@ -331,9 +336,21 @@ export function createLinkMenu(
       await menus.remove(MENU_ROOTS.link);
       await menus.remove(MENU_ROOTS.page);
       await menus.remove(MENU_ROOTS.move);
+      await menus.remove(PAGE_MENUS_PARENT);
       if (models.link) await create(menus, models.link, ['link']);
-      if (models.page) await create(menus, models.page, ['page']);
-      if (models.move) await create(menus, models.move, ['page']);
+      if (models.page && models.move) {
+        await menus.create({
+          id: PAGE_MENUS_PARENT,
+          title: PAGE_MENUS_TITLE,
+          contexts: ['page'],
+          documentUrlPatterns: PAGE_MENU_PATTERNS,
+        });
+        await create(menus, models.page, ['page'], PAGE_MENUS_PARENT);
+        await create(menus, models.move, ['page'], PAGE_MENUS_PARENT);
+      } else {
+        if (models.page) await create(menus, models.page, ['page']);
+        if (models.move) await create(menus, models.move, ['page']);
+      }
       builtMarks = marked;
       return true;
     } catch (error) {
@@ -575,6 +592,10 @@ export function createLinkMenu(
     const before = linkTarget(state.sync.tree.map, targetId);
     if (!before) return notify(t.linkMenu.move.targetGone);
     const moving = targetMoves(state.sync.tree.map, ids, before.id);
+    // Already in the target's window (the browser's menu lists that window too): put at its
+    // end, but said as no move.
+    const targetWindow = windowOf(state.sync.tree.map, before.id)?.id;
+    const within = moving.every((id) => windowOf(state.sync.tree.map, id)?.id === targetWindow);
     const steps: (Undoable | void)[] = [];
     for (const id of moving) steps.push(await actions.moveEntry(id, targetId, 'inside', agreed));
     // After the moves: the tree as it is now.
@@ -582,7 +603,7 @@ export function createLinkMenu(
     const target = linkTarget(map, targetId);
     if (!target || !moving.some((id) => isAtTarget(map, id, targetId))) return;
     remember(targetId);
-    if (say) {
+    if (say && !within) {
       const named = !bg.lists.keptPrivate(listOf(map, targetId));
       const text = t.linkMenu.move;
       notify(
@@ -595,10 +616,12 @@ export function createLinkMenu(
     const done = steps.filter((step): step is Undoable => Boolean(step));
     const close = done.flatMap((step) => step.close ?? []);
     const reopen = done.flatMap((step) => step.reopen ?? []);
+    const moveBack = done.flatMap((step) => step.moveBack ?? []);
     return {
       label: t.background.move,
       ...(close.length > 0 ? { close } : {}),
       ...(reopen.length > 0 ? { reopen } : {}),
+      ...(moveBack.length > 0 ? { moveBack } : {}),
     };
   }
 

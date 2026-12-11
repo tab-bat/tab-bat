@@ -27,6 +27,11 @@ export interface Undoable {
   /** Tabs to close again (they stay saved) before undoing, because the step opened them. */
   close?: string[];
   /**
+   * Open tabs the step moved between open windows: undo (and redo) moves them where the tree
+   * has them then, still open, without loading them again (`moveBack`).
+   */
+  moveBack?: string[];
+  /**
    * Which list the step goes to: a normal step onto the undo list (and redo starts over),
    * an undo onto the redo list, a redo back onto the undo list.
    */

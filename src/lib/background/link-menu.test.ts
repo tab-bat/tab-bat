@@ -876,6 +876,32 @@ describe('the page menu', () => {
     );
   });
 
+  it('with "Move this tab to" on too: both under one entry "Tab-Bat", with short titles', async () => {
+    const s = setup({ moveOn: true });
+    await s.links.build();
+    expect(s.items.get('tb-pages')).toMatchObject({
+      title: 'Tab-Bat',
+      contexts: ['page'],
+      documentUrlPatterns: PAGE_MENU_PATTERNS,
+    });
+    expect(s.items.get('tb-page')).toMatchObject({
+      parentId: 'tb-pages',
+      title: 'Add this page to',
+    });
+    expect(s.items.get('tb-move')).toMatchObject({
+      parentId: 'tb-pages',
+      title: 'Move this tab to',
+    });
+    expect(s.items.get('tb-page')?.documentUrlPatterns).toBeUndefined();
+    // One switched off again: the other back on its own, with its full title.
+    s.faults.moveOn = false;
+    expect(await s.links.build()).toBe(true);
+    expect(s.items.has('tb-pages')).toBe(false);
+    expect(s.items.has('tb-move')).toBe(false);
+    expect(s.items.get('tb-page')).toMatchObject({ title: 'Tab-Bat: Add this page to' });
+    expect(s.items.get('tb-page')?.parentId).toBeUndefined();
+  });
+
   it('is switched on and off on its own', async () => {
     const pageOnly = setup({ on: false });
     await pageOnly.links.build();

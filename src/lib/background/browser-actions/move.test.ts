@@ -71,11 +71,10 @@ describe('moving tabs in the tree moves them in the tab strip', () => {
   it('into another window, after its last tab', async () => {
     const t = await withTree(sample);
     const strip = fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
-    // A step: undo closes it there (saved) and opens it again where it was.
+    // A step: undo moves it back, open.
     expect(await t.actions.move('a', 'x', 'after')).toEqual({
       label: texts.background.move,
-      close: ['a'],
-      reopen: ['a'],
+      moveBack: ['a'],
     });
     expect(strip.moves).toEqual([{ ids: [1], index: 1, windowId: 2 }]);
     expect(strip.strips.get(2)).toEqual([5, 1]);

@@ -1871,5 +1871,21 @@
     "pattern": "    if (outcome === 'trim') {\n",
     "mutation": "    if (outcome === 'split') {\n",
     "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "undo-moves-back-open",
+    "what": "undo of a move between open windows moves the tabs back open, keeping their history, instead of closing and reloading them",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "    const refused = step.moveBack ? await moveBack(step.moveBack) : [];",
+    "mutation": "    const refused = step.moveBack ?? [];",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-emptied-window-no-step",
+    "what": "a window emptied by moving its tabs to another open window closes without a step of its own, so undo takes back the move",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "    if (!result.sameWindow && !merging) emptiedBy(sourceWindowId);",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
   }
 ]

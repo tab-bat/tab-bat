@@ -263,8 +263,9 @@ export function createMoveActions(
    * Moves a node in the tree, or merges a window into another, and brings the browser in
    * line. One step to undo, but for moves within one open window and merges of open windows,
    * where the browser keeps its own order (the tree follows it), and for open tabs of the
-   * private windows. Open tabs moved to another window are not moved back by undo: they
-   * close there (saved) and open again where they were (`openMoved`), so they load again.
+   * private windows. Open tabs moved to another open window are moved back by undo as they
+   * are, open (`moveBack`), so they keep their history and what was typed in them. A window
+   * the move empties closes without a step of its own: undoing the move brings it back.
    */
   async function move(
     nodeId: string,
@@ -285,20 +286,14 @@ export function createMoveActions(
       return { label: merging ? t.background.mergeWindows : t.background.move };
     }
     if (result.kind === 'close-tabs') {
+      emptiedBy(sourceWindowId);
       await ignoreGone(browser.tabs.remove(result.tabIds));
       // Undo: they go back, saved, and open again where they were.
       if (merging) return;
       return { label: t.background.move, ...(openMoved.length > 0 ? { reopen: openMoved } : {}) };
     }
     if (result.kind === 'open-window') {
-      const source = sourceWindowId === undefined ? undefined : state.sync.tree.get(sourceWindowId);
-      if (
-        source?.type === 'window' &&
-        source.chromeWindowId !== null &&
-        openTabIdsOf(source.id).length === 0
-      ) {
-        state.movedAway.set(source.chromeWindowId, source.id);
-      }
+      emptiedBy(sourceWindowId);
       const moved = result.tabIds.flatMap((tabId) => state.sync.nodeOfTab(tabId)?.id ?? []);
       await openWindowWith(result.windowNodeId, result.tabIds);
       if (state.moveIntoSaved === 'open-all') await openAllTabs(result.windowNodeId);
@@ -311,6 +306,7 @@ export function createMoveActions(
       };
     }
     const destinationId = merging ? targetId : windowOf(state.sync.tree.map, nodeId)?.id;
+    if (!result.sameWindow && !merging) emptiedBy(sourceWindowId);
     try {
       if (result.sameWindow) await moveWithin(result);
       else {
@@ -322,6 +318,11 @@ export function createMoveActions(
     } catch (error) {
       console.warn('Tab-Bat: could not move tabs', errorForLog(error));
       notify(t.background.movingRefused);
+      // Not emptied after all: closed later, it is a window closed as any.
+      const source = sourceWindowId === undefined ? undefined : state.sync.tree.get(sourceWindowId);
+      if (source?.type === 'window' && source.chromeWindowId !== null) {
+        state.movedAway.delete(source.chromeWindowId);
+      }
       // Let the tree follow the browser again.
       for (const window of await read.allWindows()) state.sync.syncWindow(window);
       return;
@@ -332,10 +333,84 @@ export function createMoveActions(
     if (sourceWindowId !== undefined && sourceWindowId !== destinationId) {
       await applyGroups(sourceWindowId);
     }
-    // Into another open window: undo closes them there (saved) and opens them again where
-    // they were. Closing keeps nothing of the private windows, so there it is no step.
+    // Into another open window: undo moves them back, open. Within the private windows no
+    // step, as before: the browser keeps its order there, and the tree follows.
     if (result.sameWindow || merging || neverStored(listOf(state.sync.tree.map, nodeId))) return;
-    return { label: t.background.move, close: openMoved, reopen: openMoved };
+    return { label: t.background.move, moveBack: openMoved };
+  }
+
+  /**
+   * An open window that the move just made (in the tree) has no open tab left: when the
+   * browser closes it, it is no step of its own ("Window closed"), so that undo takes back the
+   * move first and brings the window back with it.
+   */
+  function emptiedBy(sourceWindowId: NodeId | undefined): void {
+    const source = sourceWindowId === undefined ? undefined : state.sync.tree.get(sourceWindowId);
+    if (
+      source?.type === 'window' &&
+      source.chromeWindowId !== null &&
+      openTabIdsOf(source.id).length === 0
+    ) {
+      state.movedAway.set(source.chromeWindowId, source.id);
+    }
+  }
+
+  /**
+   * Undo and redo of a move between open windows (`Undoable.moveBack`), with the tree already
+   * taken back: the tabs that are still open go where the tree has them now, without loading
+   * again (history, scroll and what was typed stay), in the tree's order; into a window that
+   * has closed meanwhile, it opens with them. Returns those that could not be moved (the
+   * browser refused): the caller closes them saved and opens them again, as before.
+   */
+  async function moveBack(nodeIds: readonly NodeId[]): Promise<NodeId[]> {
+    const failed: NodeId[] = [];
+    const byWindow = new Map<NodeId, NodeId[]>();
+    for (const id of nodeIds) {
+      const node = state.sync.tree.get(id);
+      // Closed or gone since: nothing open to move.
+      if (node?.type !== 'tab' || node.chromeTabId === null) continue;
+      const window = windowOf(state.sync.tree.map, id);
+      if (!window) continue;
+      byWindow.set(window.id, [...(byWindow.get(window.id) ?? []), id]);
+    }
+    for (const [windowNodeId, ids] of byWindow) {
+      const window = state.sync.tree.get(windowNodeId);
+      if (window?.type !== 'window') continue;
+      const tabIdOf = (id: NodeId) => {
+        const node = state.sync.tree.get(id);
+        return node?.type === 'tab' ? node.chromeTabId : null;
+      };
+      const open =
+        window.chromeWindowId !== null &&
+        (await browser.windows.get(window.chromeWindowId).then(
+          () => true,
+          () => false,
+        ));
+      if (!open) {
+        // In the tree's order: the window opens with them, linked to its entry.
+        const ordered = openTabIdsOf(windowNodeId).filter((id) => ids.includes(id));
+        const tabIds = ordered.flatMap((id) => tabIdOf(id) ?? []);
+        await openWindowWith(windowNodeId, tabIds);
+        const now = state.sync.tree.get(windowNodeId);
+        if (now?.type !== 'window' || now.chromeWindowId === null) failed.push(...ordered);
+        continue;
+      }
+      // Each at its place among the window's open tabs, in the tree's order.
+      for (const id of openTabIdsOf(windowNodeId)) {
+        if (!ids.includes(id)) continue;
+        const tabId = tabIdOf(id);
+        const index = openTabIdsOf(windowNodeId).indexOf(id);
+        if (tabId === null) continue;
+        try {
+          await browser.tabs.move(tabId, { windowId: window.chromeWindowId!, index });
+        } catch (error) {
+          console.warn('Tab-Bat: could not move a tab back', errorForLog(error));
+          failed.push(id);
+        }
+      }
+    }
+    if (byWindow.size > 0) log('move-back', { tabCount: nodeIds.length - failed.length });
+    return failed;
   }
 
   /** The open tabs of a node and everything below it, by their entries. */
@@ -441,6 +516,7 @@ export function createMoveActions(
     move,
     moveEntry,
     openWindowWith,
+    moveBack,
     moveWithin,
     moveIndex,
   };

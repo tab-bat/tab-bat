@@ -31,7 +31,7 @@ export default defineMessages({
         },
         {
           title: 'Move a tab to a target',
-          text: 'Right-click a page and choose “Tab-Bat: Move this tab to ›” to move its tab to a window or tab group. In the tree, “Move ›” of tabs and tab groups lists the same targets.',
+          text: 'Right-click a page and choose “Tab-Bat › Move this tab to ›” to move its tab to a window or tab group. In the tree, “Move ›” of tabs and tab groups lists the same targets.',
           help: 'controls',
         },
       ),
@@ -246,7 +246,7 @@ export default defineMessages({
         },
         {
           title: 'Einen Tab zu einem Ziel verschieben',
-          text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat: Diesen Tab verschieben nach ›“, um ihren Tab in ein Fenster oder eine Tabgruppe zu verschieben. Im Baum zeigt „Verschieben ›“ bei Tabs und Tabgruppen dieselben Ziele.',
+          text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat › Diesen Tab verschieben nach ›“, um ihren Tab in ein Fenster oder eine Tabgruppe zu verschieben. Im Baum zeigt „Verschieben ›“ bei Tabs und Tabgruppen dieselben Ziele.',
           help: 'controls',
         },
       ),

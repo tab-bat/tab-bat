@@ -50,6 +50,14 @@ export const MENU_ROOTS: Readonly<Record<MenuKind, string>> = {
   move: 'tb-move',
 };
 
+/**
+ * Tab-Bat's own entry on pages, when both menus on pages are on: "Add this page to ›" and
+ * "Move this tab to ›" below it, with short titles. The browsers would otherwise put the two
+ * under an entry of their own named Tab-Bat, each still named "Tab-Bat: …".
+ */
+export const PAGE_MENUS_PARENT = 'tb-pages';
+export const PAGE_MENUS_TITLE = 'Tab-Bat';
+
 export type LinkTarget = WindowNode | GroupNode;
 
 /**

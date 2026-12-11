@@ -97,34 +97,137 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     assert.equal(await hasEntry('tb-page:find'), true);
     const root = await waitFor(() => menuItem('tb-move'));
     assert.deepEqual(root.contexts, ['page']);
-    assert.deepEqual(root.documentUrlPatterns, ['http://*/*', 'https://*/*', 'file:///*']);
-    assert.match(root.title, /^Tab-Bat: (Move this tab to|Diesen Tab verschieben nach)$/);
+    // Under Tab-Bat's own entry with "Add this page to", which holds the pages.
+    assert.equal(root.parentId, 'tb-pages');
+    assert.match(root.title, /^(Move this tab to|Diesen Tab verschieben nach)$/);
   });
 
-  await t.test('the tab itself moves to the end of the window; undo brings it back', async () => {
-    const before = await nodeOfTab(first);
-    await click(`tb-move:open:t:${office.id}`, await browserTab(first));
-    assert.ok(
-      await waitFor(async () => (await tabsOf(officeId)).includes(first)),
-      'in Office in the browser',
-    );
-    const moved = await waitFor(async () => {
-      const node = await nodeOfTab(first);
-      return node?.parentId === office.id ? node : undefined;
-    });
-    assert.equal(moved.id, before.id, 'the same entry, not a copy');
-    const strip = await tabsOf(officeId);
-    assert.equal(strip.at(-1), first, 'at the end');
-    assert.equal((await tabsOf(readingId)).includes(first), false, 'gone where it was');
+  await t.test(
+    'the tab itself moves to the end of the window; undo moves it back open',
+    async () => {
+      // A page with a history: undo must not load it anew, which would lose it.
+      const page = await waitFor(async () =>
+        (await s.browser.pages()).find((p) => p.url() === pages.url('more')),
+      );
+      await page.goto(pages.url('more-next'));
+      const before = await waitFor(async () => {
+        const node = await nodeOfTab(first);
+        return node?.url === pages.url('more-next') ? node : undefined;
+      });
+      await click(`tb-move:open:t:${office.id}`, await browserTab(first));
+      assert.ok(
+        await waitFor(async () => (await tabsOf(officeId)).includes(first)),
+        'in Office in the browser',
+      );
+      const moved = await waitFor(async () => {
+        const node = await nodeOfTab(first);
+        return node?.parentId === office.id ? node : undefined;
+      });
+      assert.equal(moved.id, before.id, 'the same entry, not a copy');
+      const strip = await tabsOf(officeId);
+      assert.equal(strip.at(-1), first, 'at the end');
+      assert.equal((await tabsOf(readingId)).includes(first), false, 'gone where it was');
 
+      await s.send({ type: 'undo' });
+      const back = await waitFor(async () => {
+        const node = (await s.nodes()).find((n) => n.id === before.id);
+        return node?.chromeTabId && node.parentId !== office.id ? node : undefined;
+      });
+      assert.ok(back, 'back out of Office, open');
+      assert.equal(back.chromeTabId, first, 'the same tab, moved back, not opened anew');
+      assert.ok((await tabsOf(readingId)).includes(first), 'in its window again');
+      assert.equal((await tabsOf(officeId)).includes(first), false);
+      // Its history is still there: the same page in the browser, and back goes where it was.
+      assert.equal(page.url(), pages.url('more-next'));
+      assert.equal(await page.evaluate(() => history.length), 2);
+      await page.goBack();
+      assert.equal(page.url(), pages.url('more'));
+    },
+  );
+
+  await t.test("a window's only tab: the emptied window is no step of its own", async () => {
+    const aloneId = await s.run(
+      (url) => chrome.windows.create({ url, focused: false }).then((w) => w.id),
+      pages.url('alone'),
+    );
+    const [alone] = await tabsOf(aloneId);
+    const node = await waitFor(() => nodeOfTab(alone));
+    const windowId = node.parentId;
+    await click(`tb-move:open:t:${office.id}`, await browserTab(alone));
+    assert.ok(await waitFor(async () => (await tabsOf(officeId)).includes(alone)), 'moved');
+    assert.ok(
+      await waitFor(
+        async () => !(await s.run(() => chrome.windows.getAll())).some((w) => w.id === aloneId),
+      ),
+      'the browser closed the emptied window',
+    );
+    // Past the grace after which a closed window becomes a step "Window closed".
+    await new Promise((resolve) => setTimeout(resolve, 3000));
     await s.send({ type: 'undo' });
     const back = await waitFor(async () => {
-      const node = (await s.nodes()).find((n) => n.id === before.id);
-      return node?.chromeTabId && node.parentId !== office.id ? node : undefined;
+      const now = (await s.nodes()).find((n) => n.id === node.id);
+      return now?.parentId === windowId && now.chromeTabId === alone ? now : undefined;
     });
-    assert.ok(back, 'back out of Office, open');
-    assert.ok((await tabsOf(readingId)).includes(back.chromeTabId), 'in its window again');
-    assert.equal((await tabsOf(officeId)).includes(back.chromeTabId), false);
+    assert.ok(back, 'one undo: the tab is back in its window, the same tab');
+    const window = (await s.nodes()).find((n) => n.id === windowId);
+    assert.notEqual(window.chromeWindowId, null, 'its window open again');
+    assert.deepEqual(await tabsOf(window.chromeWindowId), [alone]);
+  });
+
+  await t.test('into a closed window: it opens with the tab, or keeps it saved', async () => {
+    const savedId = await s.run(
+      (url) => chrome.windows.create({ url, focused: false }).then((w) => w.id),
+      pages.url('kept'),
+    );
+    const saved = await waitFor(() => windowNode(savedId));
+    await s.send({ type: 'rename', nodeId: saved.id, name: 'Kept' });
+    await s.run((id) => chrome.windows.remove(id), savedId);
+    assert.ok(
+      await waitFor(async () => {
+        const now = (await s.nodes()).find((n) => n.id === saved.id);
+        return now?.chromeWindowId === null && now.closingSince === undefined;
+      }),
+      'Kept is closed and saved',
+    );
+    const sourceId = await s.run(
+      (urls) => chrome.windows.create({ url: urls, focused: false }).then((w) => w.id),
+      [pages.url('source-1'), pages.url('source-2'), pages.url('source-3')],
+    );
+    assert.deepEqual(await settled(s, 15000), []);
+    const [one, two] = await tabsOf(sourceId);
+    // As set by default: the window opens with just this tab, still the same tab.
+    const first = await waitFor(() => nodeOfTab(one));
+    await click(`tb-move:open:t:${saved.id}`, await browserTab(one));
+    const opened = await waitFor(async () => {
+      const now = (await s.nodes()).find((n) => n.id === saved.id);
+      return now?.chromeWindowId ? now : undefined;
+    });
+    assert.ok(opened, 'Kept opened');
+    assert.ok((await tabsOf(opened.chromeWindowId)).includes(one), 'with the tab, the same one');
+    assert.equal((await s.nodes()).find((n) => n.id === first.id)?.parentId, saved.id);
+    await s.run((id) => chrome.windows.remove(id), opened.chromeWindowId);
+    assert.ok(
+      await waitFor(
+        async () => (await s.nodes()).find((n) => n.id === saved.id)?.chromeWindowId === null,
+      ),
+      'Kept closed again',
+    );
+
+    // "Close the moved tabs": saved there first, then closed here.
+    await s.setStorage({ moveIntoSaved: 'close' });
+    const second = await waitFor(() => nodeOfTab(two));
+    await click(`tb-move:open:t:${saved.id}`, await browserTab(two));
+    const kept = await waitFor(async () => {
+      const now = (await s.nodes()).find((n) => n.id === second.id);
+      return now?.parentId === saved.id && now.chromeTabId === null ? now : undefined;
+    });
+    assert.ok(kept, 'saved in Kept');
+    assert.equal(kept.url, second.url);
+    assert.ok(
+      await waitFor(async () => !(await tabsOf(sourceId)).includes(two)),
+      'closed where it was',
+    );
+    await s.setStorage({ moveIntoSaved: 'open-moved' });
   });
 
   await t.test('"Move ›" in the tree moves a tab the same way', async () => {

@@ -42,10 +42,10 @@ export default defineMessages({
       'From 0 to 10. Favorites (windows and tab groups) come next. “Move ›” of a tab in the Tab-Bat window shows the same targets, and moving there counts as using them.',
     pageOptionOn: 'Offer “Add this page to” in the browser’s right-click menu',
     pageOptionOnHint:
-      'When you right-click a page, “Tab-Bat: Add this page to ›” adds a copy of it to a window or tab group. The targets are the same as for “Add link to”, and the page stays open where it is.',
+      'When you right-click a page, “Tab-Bat › Add this page to ›” adds a copy of it to a window or tab group. The targets are the same as for “Add link to”, and the page stays open where it is.',
     moveOptionOn: 'Offer “Move this tab to” in the browser’s right-click menu',
     moveOptionOnHint:
-      'When you right-click a page, “Tab-Bat: Move this tab to ›” moves its tab to a window or tab group, with the targets of “Add link to”. The tab leaves its window, with the tabs below it in the tree. Into a closed window it goes as “Open tabs moved into a closed window” says.',
+      'When you right-click a page, “Tab-Bat › Move this tab to ›” moves its tab to a window or tab group, with the targets of “Add link to”. The tab leaves its window, with the tabs below it in the tree. Into a closed window it goes as “Open tabs moved into a closed window” says.',
     /** The texts of "Move this tab to", where they differ from those of a link. */
     move: {
       root: 'Tab-Bat: Move this tab to',
@@ -57,7 +57,7 @@ export default defineMessages({
       targetGone: 'That target is no longer there. Pick another one.',
       pickHeading: 'Where should the tab go?',
       pickHint: 'Click or Enter: move the tab here',
-      gone: 'This tab is no longer waiting here. Right-click the page again.',
+      gone: 'This tab is no longer waiting here.',
     },
     /** The texts of "Add this page to", where they differ from those of a link. */
     page: {
@@ -115,10 +115,10 @@ export default defineMessages({
       'Von 0 bis 10. Danach kommen die Favoriten (Fenster und Tabgruppen). „Verschieben ›“ eines Tabs im Tab-Bat-Fenster zeigt dieselben Ziele, und was du dorthin verschiebst, zählt als benutzt.',
     pageOptionOn: '„Diese Seite hinzufügen zu“ im Rechtsklick-Menü des Browsers anbieten',
     pageOptionOnHint:
-      'Klickst du mit rechts in eine Seite, fügt „Tab-Bat: Diese Seite hinzufügen zu ›“ eine Kopie davon einem Fenster oder einer Tabgruppe hinzu. Die Ziele sind dieselben wie bei „Link hinzufügen zu“, und die Seite bleibt offen, wo sie ist.',
+      'Klickst du mit rechts in eine Seite, fügt „Tab-Bat › Diese Seite hinzufügen zu ›“ eine Kopie davon einem Fenster oder einer Tabgruppe hinzu. Die Ziele sind dieselben wie bei „Link hinzufügen zu“, und die Seite bleibt offen, wo sie ist.',
     moveOptionOn: '„Diesen Tab verschieben nach“ im Rechtsklick-Menü des Browsers anbieten',
     moveOptionOnHint:
-      'Klickst du mit rechts in eine Seite, verschiebt „Tab-Bat: Diesen Tab verschieben nach ›“ ihren Tab in ein Fenster oder eine Tabgruppe, mit den Zielen von „Link hinzufügen zu“. Der Tab verlässt sein Fenster, zusammen mit den Tabs, die im Baum unter ihm stehen. In ein geschlossenes Fenster kommt er so, wie es „Offene Tabs in ein geschlossenes Fenster verschieben“ sagt.',
+      'Klickst du mit rechts in eine Seite, verschiebt „Tab-Bat › Diesen Tab verschieben nach ›“ ihren Tab in ein Fenster oder eine Tabgruppe, mit den Zielen von „Link hinzufügen zu“. Der Tab verlässt sein Fenster, zusammen mit den Tabs, die im Baum unter ihm stehen. In ein geschlossenes Fenster kommt er so, wie es „Offene Tabs in ein geschlossenes Fenster verschieben“ sagt.',
     move: {
       root: 'Tab-Bat: Diesen Tab verschieben nach',
       windowTitle: 'Diesen Tab verschieben nach',
@@ -129,7 +129,7 @@ export default defineMessages({
       targetGone: 'Dieses Ziel gibt es nicht mehr. Wähle ein anderes.',
       pickHeading: 'Wohin soll der Tab?',
       pickHint: 'Klick oder Enter: Tab hierher verschieben',
-      gone: 'Dieser Tab wartet hier nicht mehr. Klicke noch einmal mit rechts in die Seite.',
+      gone: 'Dieser Tab wartet hier nicht mehr.',
     },
     page: {
       root: 'Tab-Bat: Diese Seite hinzufügen zu',
