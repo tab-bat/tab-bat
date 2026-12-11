@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import {
   applyMutation,
+  guardsTouchedBy,
   outcomeOf,
   parseGuards,
   parseRunReport,
+  passedFiles,
   summarize,
   type Guard,
 } from './mutate-check';
@@ -168,6 +170,51 @@ describe('outcomeOf and summarize', () => {
       'BROKEN   c (not-found)',
       '1 of 3 caught, 2 not.',
     ]);
+  });
+});
+
+describe('passedFiles', () => {
+  it('names the files that passed, with forward slashes', () => {
+    const report = JSON.stringify({
+      testResults: [
+        { name: 'C:\\repo\\a.test.ts', status: 'passed' },
+        { name: '/repo/b.test.ts', status: 'failed' },
+        { name: '/repo/c.test.ts', status: 'passed' },
+        { status: 'passed' },
+      ],
+    });
+    expect([...passedFiles(report)]).toEqual(['C:/repo/a.test.ts', '/repo/c.test.ts']);
+  });
+
+  it('names none for what is not a report', () => {
+    expect(passedFiles('not json').size).toBe(0);
+    expect(passedFiles('{}').size).toBe(0);
+    expect(passedFiles('null').size).toBe(0);
+  });
+});
+
+describe('guardsTouchedBy', () => {
+  const other: Guard = {
+    ...guard,
+    id: 'h',
+    file: 'lib/b.ts',
+    tests: ['lib/b.test.ts', 'c.test.ts'],
+  };
+
+  it('keeps the guards whose file changed', () => {
+    expect(guardsTouchedBy([guard, other], ['a.ts']).map((g) => g.id)).toEqual(['g']);
+  });
+
+  it('keeps the guards one of whose tests changed: a weaker test can let a guard go', () => {
+    expect(guardsTouchedBy([guard, other], ['c.test.ts']).map((g) => g.id)).toEqual(['h']);
+  });
+
+  it('reads paths with backslashes as well', () => {
+    expect(guardsTouchedBy([guard, other], ['lib\\b.ts']).map((g) => g.id)).toEqual(['h']);
+  });
+
+  it('keeps none when nothing of theirs changed', () => {
+    expect(guardsTouchedBy([guard, other], ['README.md', 'lib/a.ts'])).toEqual([]);
   });
 });
 

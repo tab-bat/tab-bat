@@ -72,6 +72,19 @@ export function parseGuards(text: string): Guard[] {
   });
 }
 
+/**
+ * The guards a change can have weakened: those whose file or one of whose test files is among
+ * `changed` (paths relative to the repository, with `/` or a backslash). For day-to-day work
+ * (`--changed-since`); a release tries every guard.
+ */
+export function guardsTouchedBy(guards: readonly Guard[], changed: Iterable<string>): Guard[] {
+  const slash = (path: string) => path.replaceAll('\\', '/');
+  const paths = new Set([...changed].map(slash));
+  return guards.filter(
+    (guard) => paths.has(slash(guard.file)) || guard.tests.some((test) => paths.has(slash(test))),
+  );
+}
+
 export type Mutated =
   { ok: true; source: string } | { ok: false; problem: 'not-found' | 'ambiguous' | 'unchanged' };
 
@@ -140,6 +153,27 @@ export function parseRunReport(text: string): RunReport | undefined {
     if (file.status === 'failed' && failed.length === 0) report.brokenFiles++;
   }
   return report;
+}
+
+/**
+ * The test files Vitest's JSON report names as passed, with `/` in their paths (Vitest gives
+ * them absolute): for the run of all guards' tests at once without a change.
+ */
+export function passedFiles(text: string): Set<string> {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    // ignore: no report, no file passed.
+    return new Set();
+  }
+  const files = (raw as { testResults?: unknown } | null)?.testResults;
+  if (!Array.isArray(files)) return new Set();
+  return new Set(
+    (files as { name?: unknown; status?: unknown }[])
+      .filter((file) => file.status === 'passed' && isString(file.name))
+      .map((file) => (file.name as string).replaceAll('\\', '/')),
+  );
 }
 
 /** The message of a test that Vitest stopped for taking too long. */

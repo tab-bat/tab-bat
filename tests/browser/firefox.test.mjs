@@ -180,11 +180,15 @@ test(
         await s.messages();
         await s.run((id) => chrome.tabs.remove(id), tabId);
         const told = [];
+        // The next tab's entry, noted while its address is the page's: a tab that is still
+        // loading may show another address for a moment later on (seen with other tests running).
+        let nextId;
         const reopened = await waitFor(
           async () => {
             told.push(...(await s.messages()).filter((m) => m.type === 'next-opening'));
             const node = await windowNode();
             const next = await byUrl(`next2${plain}`);
+            nextId = next?.id ?? nextId;
             return node?.chromeWindowId &&
               node.chromeWindowId !== browserWindow &&
               next?.chromeTabId
@@ -201,7 +205,11 @@ test(
         });
         assert.deepEqual(
           told.map((m) => m.windows),
-          [[{ windowId, tabId: (await byUrl(`next2${plain}`)).id }], []],
+          [[{ windowId, tabId: nextId }], []],
+        );
+        assert.ok(
+          (await s.nodes()).some((n) => n.id === nextId && n.type === 'tab'),
+          'the next tab stays in the tree',
         );
       },
     );
