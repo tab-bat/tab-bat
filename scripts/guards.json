@@ -1575,5 +1575,21 @@
     "pattern": "!seenIn.has(list.id) && unread(list.id).size === 0;",
     "mutation": "unread(list.id).size === 0;",
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "snapshot-key-state",
+    "what": "a list made private or public, or given a new key, while the round reads it writes no snapshot sealed with the key of before",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const snapshotTo = asRead(list.id) ? snapshotPlaces(current, ready, Date.now()) : [];",
+    "mutation": "const snapshotTo = snapshotPlaces(current, ready, Date.now());",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "unloaded-private-cleanup-requests",
+    "what": "a private list not loaded here, its key here, takes up a removal from older backups asked for elsewhere and sends one asked for here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (list.private && deps.cleanups && !rekeyWaits.has(list.id)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]
