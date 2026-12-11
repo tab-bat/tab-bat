@@ -177,6 +177,8 @@ export interface MoveQuestion {
   verb?: LeaveVerb;
   /** Asked whatever "do not ask again" says, and without that choice. */
   always?: boolean;
+  /** What is asked about, named above the question (a tab from the browser's menu). */
+  subject?: string;
   run: () => void;
   /** What a no does, besides nothing. */
   cancel?: () => void;
@@ -557,8 +559,21 @@ export class TreeClient {
   confirmOpen = $state<{ count: number; request: ConfirmableMessage } | undefined>();
   /** A move or copy waiting for the user's yes; see `MoveQuestion`. */
   confirmAcross = $state<MoveQuestion | undefined>();
-  /** Tab-Bat's small window for a link from the browser's menu: what waits there, last said. */
+  /**
+   * A link, page or tab from the browser's menu: what waits under a token, as the background
+   * said last (Tab-Bat's small window, or the question this view asks for it).
+   */
   linkWaiting = $state<{ token: string; link?: LinkWaiting; added?: boolean } | undefined>();
+  /**
+   * The questions from the browser's menu this view asks instead of the small window, in the
+   * order they came (`LinkQuestion`); the first is asked. Each with the connection it came
+   * over: the background forgets them when that ends. In memory only.
+   */
+  linkQuestions = $state<{ token: string; menu: 'link' | 'page' | 'move'; connection: number }[]>(
+    [],
+  );
+  /** Counts the connections to the background: a new one means a new start there. */
+  connection = $state(0);
   /** Whether the question about moves between private and normal windows is switched off. */
   private acrossNoAsk = false;
   /** Whether the question about leaving a private list is switched off. */
@@ -594,8 +609,8 @@ export class TreeClient {
    * list (`moveCrossing`). `run` gets whether the entries have to close and open again
    * (`reopen`) and whether they leave a private list (`leave`), as the background wants both
    * said. With `always` it asks even where "do not ask again" was chosen, and offers no such
-   * choice (Tab-Bat's small window for "Move this tab to", whose menu cannot ask); `cancel`
-   * runs when the answer is no.
+   * choice ("Move this tab to" in the browser's menu, which cannot ask); `cancel` runs when
+   * the answer is no; `subject` names what is asked about.
    */
   acrossOrNot(
     ids: NodeId[],
@@ -605,7 +620,8 @@ export class TreeClient {
       copy = false,
       always = false,
       cancel,
-    }: { copy?: boolean; always?: boolean; cancel?: () => void } = {},
+      subject,
+    }: { copy?: boolean; always?: boolean; cancel?: () => void; subject?: string } = {},
   ): void {
     const from = ids.map((id) => listOf(this.nodes, id));
     const crossing = moveCrossing(this.lists, from, to, { copy });
@@ -623,6 +639,7 @@ export class TreeClient {
       ...this.leaving(crossing.left),
       copy,
       ...(always ? { always } : {}),
+      ...(subject !== undefined ? { subject } : {}),
       run: () => run(answer),
       ...(cancel ? { cancel } : {}),
     };
@@ -772,6 +789,7 @@ export class TreeClient {
     if (this.panelWindowId === undefined) this.findPanelWindow();
     const port = browser.runtime.connect({ name: TREE_VIEW_PORT });
     this.port = port;
+    this.connection++;
     this.announcePanel();
     port.onMessage.addListener((message: ToViewMessage) => this.receive(message));
     clearInterval(this.heartbeat);
@@ -1902,8 +1920,14 @@ export class TreeClient {
         window.close();
         break;
       case 'link':
-        // Only the small window of a link gets this.
+        // The small window of a link, or the view asking its question.
         this.linkWaiting = { token: message.token, link: message.link, added: message.added };
+        break;
+      case 'link-question':
+        this.linkQuestions = [
+          ...this.linkQuestions,
+          { token: message.token, menu: message.menu, connection: this.connection },
+        ];
         break;
       case 'remotes':
         this.remotes = message.remotes;

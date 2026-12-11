@@ -5,7 +5,7 @@
 // in a normal window none; the open windows' entries count their tabs. "Tab-Bat: Add this
 // page to ›" on the page itself, with the same targets and marks; a click there adds the page
 // to the target, from a private page only after the yes in Tab-Bat's small window, as in
-// Chrome (`page-menu.test.mjs`). And the entry in the menu of
+// Chrome (`page-menu.test.mjs`), or in the Tab-Bat window while that is open. And the entry in the menu of
 // the tab strip, which Chrome does not let extensions into: a new tab below the tab, alone
 // there (with two entries Firefox would put them under "Tab-Bat ›").
 // The menus are read and clicked in Firefox's own window (see firefox.mjs); the menu of the tab
@@ -104,6 +104,13 @@ async function menuOnLink(page, check, selector = '#link') {
 }
 
 const targets = (labels) => labels.filter((l) => / \(\d+\)$/.test(l));
+
+/** Closes the page of the Tab-Bat window the background opened at the start, if it is open. */
+const closeTabBatWindow = (base) =>
+  s.run(async (url) => {
+    const tabs = await chrome.tabs.query({});
+    await chrome.tabs.remove(tabs.filter((x) => x.url === url).map((x) => x.id));
+  }, `${base}/tree.html`);
 
 /** A spot of the page away from the link, for the menu on the page itself. */
 async function blankSpot(page) {
@@ -300,6 +307,8 @@ test('Firefox: a click on "Add this page to"', { timeout: 180000, skip }, async 
   });
 
   await t.test('a private page: only after the yes in the small window', async () => {
+    // With the Tab-Bat window open, that would ask (the test at the end).
+    await closeTabBatWindow(s.base);
     const page = await linkPage(privateUrl);
     const spot = await blankSpot(page);
     // Its tab count does not matter here (one more if the step before added the page).
@@ -449,6 +458,135 @@ test('Firefox: a click on "Move this tab to"', { timeout: 180000, skip }, async 
       'with the tab, the same one',
     );
     assert.equal((await s.nodes()).find((n) => n.id === keep.id)?.parentId, closed.id);
+  });
+
+  assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
+});
+
+test('Firefox: the question in the open Tab-Bat window', { timeout: 180000, skip }, async (t) => {
+  const privateUrl = pages.url('view-private');
+  await namedWindow('View target', [pages.url('view-target')]);
+  const privateId = await namedWindow('View private', [privateUrl], { incognito: true });
+  const target = (await s.nodes()).find((n) => n.type === 'window' && n.name === 'View target');
+  const withUrl = async (url) => (await s.nodes()).filter((n) => n.type === 'tab' && n.url === url);
+  const smallWindows = async () =>
+    (await s.run(() => chrome.tabs.query({}))).filter((x) => x.url.includes('quicklist.html?link='))
+      .length;
+  const marked = (labels) => labels.find((l) => /^⚠ View target \(\d+\)$/.test(l));
+  /** "Add this page to" › View target on the private page. */
+  const addPrivatePage = async () => {
+    // The menu is built again a second after a change: not while it is open below.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    // Back from the Tab-Bat window, which the question before brought to the front.
+    await s.run((id) => chrome.windows.update(id, { focused: true }), privateId);
+    const page = await linkPage(privateUrl);
+    const spot = await blankSpot(page);
+    const shown = await menuOnLink(page, marked, spot);
+    assert.equal(await clickPageMenu('Add this page to', marked(shown.labels)), true);
+  };
+  // The Tab-Bat window, as the background opens it and knows it.
+  const treeUrl = `${s.base}/tree.html`;
+  const treeWindowId = await s.run(
+    (url) =>
+      chrome.windows.create({ url, type: 'popup', width: 480, height: 700 }).then(async (w) => {
+        await chrome.storage.session.set({ treeWindowId: w.id });
+        return w.id;
+      }),
+    treeUrl,
+  );
+  // Firefox does not tell BiDi where an extension page went (see firefox.mjs): found by its address.
+  const tree = await waitFor(async () => {
+    for (const p of await s.browser.pages()) {
+      // ignore: a page that is closing or loading answers later or never.
+      const href = await p.evaluate(() => location.href).catch(() => '');
+      if (href === treeUrl) return p;
+    }
+    return undefined;
+  });
+  assert.ok(tree, 'the Tab-Bat window as puppeteer drives it');
+  await waitFor(() => tree.evaluate(() => Boolean(document.querySelector('.tree .row'))));
+  const before = await smallWindows();
+
+  await t.test('asked there, no small window; added after the yes', async () => {
+    await addPrivatePage();
+    const question = await waitFor(() =>
+      tree
+        .evaluate(() => {
+          const dialog = document.querySelector('dialog[open]');
+          const add = dialog?.querySelector('button[type="submit"]');
+          return add
+            ? {
+                add: add.textContent.trim(),
+                name: document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent,
+                subject: dialog.querySelector('.subject')?.textContent,
+                focus: document.activeElement?.textContent.trim(),
+              }
+            : undefined;
+        })
+        // ignore: asked again.
+        .catch(() => undefined),
+    );
+    assert.ok(question, 'the Tab-Bat window asks');
+    assert.deepEqual(await withUrl(privateUrl), [], 'nothing added before the yes');
+    assert.equal(question.add, 'Add page');
+    assert.equal(question.name, 'Add a page from a private window?');
+    assert.equal(question.subject, 'view-private');
+    assert.equal(question.focus, 'Cancel');
+    assert.ok(
+      await waitFor(() =>
+        s.run((id) => chrome.windows.get(id).then((w) => w.focused), treeWindowId),
+      ),
+      'the Tab-Bat window is in front',
+    );
+    assert.equal(await smallWindows(), before, 'no small window');
+    await tree.click('dialog[open] button[type="submit"]');
+    assert.ok(await waitFor(async () => (await withUrl(privateUrl)).length === 1), 'added');
+    assert.equal((await withUrl(privateUrl))[0].parentId, target.id, 'in View target');
+  });
+
+  await t.test('a view closed while it asks: no, its yes later adds nothing', async () => {
+    // A view of the test's own in the Tab-Bat window's page, connected last: it gets the
+    // question (its token), then goes away while it asks.
+    await tree.evaluate(() => {
+      window.__token = undefined;
+      const port = chrome.runtime.connect({ name: 'tree-view' });
+      window.__asking = port;
+      port.onMessage.addListener((m) => {
+        if (m.type === 'link-question') window.__token = m.token;
+      });
+    });
+    await addPrivatePage();
+    const token = await waitFor(() => tree.evaluate(() => window.__token));
+    assert.equal(typeof token, 'string', 'the test view got the question');
+    await tree.evaluate(() => window.__asking.disconnect());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    // The yes it would have sent, from another view: nothing waits under the token any more.
+    await tree.evaluate(
+      (tokenAsked, targetId) => {
+        const port = chrome.runtime.connect({ name: 'tree-view' });
+        port.postMessage({ type: 'link-add', token: tokenAsked, targetId, leave: true });
+        setTimeout(() => port.disconnect(), 1000);
+      },
+      token,
+      target.id,
+    );
+    // Asserts that nothing comes.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.equal((await withUrl(privateUrl)).length, 1, 'nothing more added');
+    assert.equal(await smallWindows(), before, 'no small window');
+    await s.run((id) => chrome.windows.remove(id), treeWindowId);
+  });
+
+  await t.test('no Tab-Bat window: the small window asks, as before', async () => {
+    await addPrivatePage();
+    const asked = await waitFor(async () =>
+      (await s.run(() => chrome.tabs.query({}))).find((x) =>
+        x.url.includes('quicklist.html?link='),
+      ),
+    );
+    assert.ok(asked, "Tab-Bat's small window opens");
+    await s.run((id) => chrome.windows.remove(id), asked.windowId);
+    assert.equal((await withUrl(privateUrl)).length, 1, 'nothing more added');
   });
 
   assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');

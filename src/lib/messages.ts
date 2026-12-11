@@ -75,9 +75,17 @@ export type ToViewMessage =
   /**
    * A link from the browser's menu waiting in Tab-Bat's small window (`token`): to pick a
    * target for, or with `ask` to confirm one first. Without `link`, nothing waits (any more);
-   * `added`: it went in, the window closes.
+   * `added`: it went in, the window closes. The answer to `link-ask` and `link-add`, to the
+   * view that sent it (the small window, or a view asking a `link-question`).
    */
-  | { type: 'link'; token: string; link?: LinkWaiting; added?: boolean };
+  | { type: 'link'; token: string; link?: LinkWaiting; added?: boolean }
+  /**
+   * The question about a link, page or tab from the browser's menu (`menu`), asked in this
+   * open view instead of the small window: the view asks for it with `link-ask` and answers
+   * with `link-add` or `link-cancel`, as the small window does. Only the token: what it is
+   * about comes with `link`, in memory only.
+   */
+  | { type: 'link-question'; token: string; menu: 'link' | 'page' | 'move' };
 
 /** A link, page or tab from the browser's menu as Tab-Bat's small window shows it. */
 export interface LinkWaiting {
@@ -272,7 +280,7 @@ export type FromViewMessage =
       /** Lines of OneTab's list left out, to say so with what was pasted. */
       skipped?: number;
     }
-  /** What waits in Tab-Bat's small window under a token: answered with `link`. */
+  /** What waits in Tab-Bat's small window (or a view's question) under a token: answered with `link`. */
   | { type: 'link-ask'; token: string }
   /**
    * Adds the link waiting under a token to a target, or moves the tab waiting there ("Move
@@ -289,7 +297,7 @@ export type FromViewMessage =
       reopen?: boolean;
       confirmed?: boolean;
     }
-  /** The small window closed without adding: the link waits no longer. */
+  /** The small window closed without adding, or the answer was no: the link waits no longer. */
   | { type: 'link-cancel'; token: string }
   /** Saves an automatic backup right now. */
   | { type: 'backup-now' }

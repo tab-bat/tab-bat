@@ -90,7 +90,13 @@ import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context'
 import { toggleQuickList } from './quick-list';
 import { allRemotes as allRemotesOf } from './remotes';
 import { startOmnibox } from './omnibox';
-import { createLinkMenu, linkMenusOf, type BrowserMenusApi, type LinkSourceTab } from './link-menu';
+import {
+  createLinkMenu,
+  linkMenusOf,
+  questionView,
+  type BrowserMenusApi,
+  type LinkSourceTab,
+} from './link-menu';
 import { DEFAULT_LINK_RECENT, LINK_TITLE_MAX, parseLinkRecent } from '../tree/link-targets';
 import { chooseLinkLabel, LINK_LABEL_WAIT_MS, linkLabelsInPage } from '../link-label';
 import { fromOwnPage, ownMessagesOnly, ownPortsOnly } from './own-sender';
@@ -474,6 +480,24 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         height: 560,
         focused: true,
       });
+    },
+    // The question in the open Tab-Bat window instead (`questionView`).
+    askInView: async (token, menu) => {
+      const treeWindowId = await getTreeWindowId();
+      const open = [...views].map((port) => ({
+        port,
+        treePage: isTreeView(port),
+        ...(port.sender?.tab?.windowId !== undefined ? { windowId: port.sender.tab.windowId } : {}),
+      }));
+      const port = questionView(open, treeWindowId);
+      if (!port || treeWindowId === null) return undefined;
+      port.postMessage({ type: 'link-question', token, menu } satisfies ToViewMessage);
+      // The Tab-Bat window to the front, with the keyboard.
+      await browser.windows.update(treeWindowId, { focused: true }).catch((error: unknown) => {
+        // Asked all the same: the window is there, only behind.
+        log('link-view-error', { message: errorForLog(error) });
+      });
+      return port;
     },
   });
   // At once, also in a woken background: a click may be what woke it.
@@ -1169,6 +1193,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     port.onDisconnect.addListener(() => {
       views.delete(port);
       panelWindows.forget(port);
+      // Its questions from the browser's menu count as no, after what it sent before.
+      enqueue(() => linkMenu.viewClosed(port));
     });
     port.onMessage.addListener((message: FromViewMessage) => {
       if (message.type === 'panel-window') {
