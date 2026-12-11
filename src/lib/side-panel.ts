@@ -60,6 +60,11 @@ export class PanelWindows<Port> {
     return [...this.byPort.values()];
   }
 
+  /** The browser window a view is the side panel of; undefined for any other view. */
+  windowOf(port: Port): number | undefined {
+    return this.byPort.get(port);
+  }
+
   portsIn(windowId: number): Port[] {
     return [...this.byPort].filter(([, id]) => id === windowId).map(([port]) => port);
   }

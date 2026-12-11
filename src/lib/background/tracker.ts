@@ -89,7 +89,14 @@ import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context'
 import { toggleQuickList } from './quick-list';
 import { allRemotes as allRemotesOf } from './remotes';
 import { startOmnibox } from './omnibox';
-import { createLinkMenu, linkMenusOf, type BrowserMenusApi, type LinkSourceTab } from './link-menu';
+import {
+  createLinkMenu,
+  linkMenusOf,
+  questionView,
+  type BrowserMenusApi,
+  type LinkSourceTab,
+  type OpenView,
+} from './link-menu';
 import { DEFAULT_LINK_RECENT, LINK_TITLE_MAX, parseLinkRecent } from '../tree/link-targets';
 import { chooseLinkLabel, LINK_LABEL_WAIT_MS, linkLabelsInPage } from '../link-label';
 import { fromOwnPage, ownMessagesOnly, ownPortsOnly } from './own-sender';
@@ -472,6 +479,33 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         height: 560,
         focused: true,
       });
+    },
+    // The question in the open Tab-Bat window or the side panel instead (`questionView`).
+    askInView: async (token, menu, sourceWindowId) => {
+      const treeWindowId = await getTreeWindowId();
+      const open: OpenView<Browser.runtime.Port>[] = [];
+      for (const port of views) {
+        const panelWindow = panelWindows.windowOf(port);
+        if (panelWindow !== undefined) open.push({ port, place: 'panel', windowId: panelWindow });
+        else if (
+          treeWindowId !== null &&
+          isTreeView(port) &&
+          port.sender?.tab?.windowId === treeWindowId
+        ) {
+          open.push({ port, place: 'window' });
+        }
+      }
+      const view = questionView(open, sourceWindowId);
+      if (!view) return undefined;
+      view.port.postMessage({ type: 'link-question', token, menu } satisfies ToViewMessage);
+      // The Tab-Bat window to the front; a side panel is beside the page already.
+      if (view.place === 'window' && treeWindowId !== null) {
+        await browser.windows.update(treeWindowId, { focused: true }).catch((error: unknown) => {
+          // Asked all the same: the window is there, only behind.
+          log('link-view-error', { message: errorForLog(error) });
+        });
+      }
+      return view.port;
     },
   });
   // At once, also in a woken background: a click may be what woke it.
@@ -1167,6 +1201,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     port.onDisconnect.addListener(() => {
       views.delete(port);
       panelWindows.forget(port);
+      // Its questions from the browser's menu count as no, after what it sent before.
+      enqueue(() => linkMenu.viewClosed(port));
     });
     port.onMessage.addListener((message: FromViewMessage) => {
       if (message.type === 'panel-window') {

@@ -14,8 +14,10 @@ import {
   createLinkMenu,
   linkMenusOf,
   PAGE_MENU_PATTERNS,
+  questionView,
   type LinkSourceTab,
   type MenuItem,
+  type OpenView,
 } from './link-menu';
 
 const SECRET = listId('secret');
@@ -64,7 +66,14 @@ interface Faults {
   delayMs?: number;
   /** Chrome: the label the page gives for a link (`linkLabel`); without it, no such read. */
   label?: () => Promise<string | undefined>;
+  /** An open view of Tab-Bat asks the questions instead of the small window (`askInView`). */
+  view?: boolean;
+  /** Handing the question to the view fails. */
+  viewFails?: boolean;
 }
+
+/** The open view that asks in these tests, as `askInView` gives it. */
+const VIEW = { name: 'the Tab-Bat window' };
 
 /** Browser windows by id: whether each is private; any other is gone. */
 const WINDOWS = new Map([
@@ -114,6 +123,8 @@ function setup(start: Faults = {}) {
   const windows: string[] = [];
   /** The menu each small window was opened for, by its token. */
   const windowMenus = new Map<string, string>();
+  /** The questions handed to the open view, with the window the menu was used in. */
+  const inView: { token: string; menu: string; sourceWindowId: number | undefined }[] = [];
   let used: unknown = [];
   const links = createLinkMenu(
     {
@@ -162,6 +173,12 @@ function setup(start: Faults = {}) {
         windows.push(token);
         windowMenus.set(token, menu);
       },
+      askInView: async (token, menu, sourceWindowId) => {
+        if (faults.viewFails) throw new Error('view gone');
+        if (!faults.view) return undefined;
+        inView.push({ token, menu, sourceWindowId });
+        return VIEW;
+      },
       windowIncognito: (windowId) => {
         counts.asked++;
         const answer = () => {
@@ -203,7 +220,7 @@ function setup(start: Faults = {}) {
       .filter((node): node is TabNode => node.type === 'tab' && node.url === LINK);
   const click = async (
     menuItemId: string,
-    tab: { id?: number; incognito: boolean } = { id: 10, incognito: false },
+    tab: { id?: number; windowId?: number; incognito: boolean } = { id: 10, incognito: false },
   ) => {
     links.clicked({ menuItemId, linkUrl: LINK, linkText: 'A story' }, tab);
     await settle();
@@ -239,6 +256,7 @@ function setup(start: Faults = {}) {
     pageClick,
     pagesIn,
     windowMenus,
+    inView,
     used: () => used,
     labelAsked,
     faults,
@@ -1057,5 +1075,132 @@ describe('a page in a private window', () => {
     expect(s.state.sync.tree.childrenOf('v')).toHaveLength(2);
     expect(s.notices.at(-1)).toBe('Page opened in the background.');
     expect(s.used()).toEqual([]);
+  });
+});
+
+describe('the question in an open view of Tab-Bat', () => {
+  const view = (place: 'window' | 'panel', port: string, windowId?: number): OpenView<string> => ({
+    port,
+    place,
+    ...(windowId !== undefined ? { windowId } : {}),
+  });
+
+  it('is the Tab-Bat window, else the side panel of the window the menu was used in', () => {
+    const panel = view('panel', 'panel of 50', 50);
+    const other = view('panel', 'panel of 1', 1);
+    const tabBat = view('window', 'Tab-Bat window');
+    expect(questionView([panel, tabBat, other], 50)).toBe(tabBat);
+    expect(questionView([other, panel], 50)).toBe(panel);
+    // A side panel of another window is out of sight: the small window asks.
+    expect(questionView([other], 50)).toBeUndefined();
+    expect(questionView([panel], undefined)).toBeUndefined();
+    expect(questionView([], 50)).toBeUndefined();
+    // Of several, the one that connected last.
+    const later = view('window', 'Tab-Bat window, again');
+    expect(questionView([tabBat, later], 50)).toBe(later);
+    const laterPanel = view('panel', 'panel of 50, again', 50);
+    expect(questionView([panel, laterPanel], 50)).toBe(laterPanel);
+  });
+
+  it('is asked there instead of in the small window; nothing goes over before the yes', async () => {
+    const s = setup({ view: true });
+    await s.click('tb-link:open:t:o', { id: 77, windowId: 50, incognito: true });
+    expect(s.windows).toEqual([]);
+    expect(s.inView).toEqual([{ token: expect.any(String), menu: 'link', sourceWindowId: 50 }]);
+    const { token } = s.inView[0]!;
+    expect(s.linksIn('o')).toEqual([]);
+    expect(s.links.view(token)).toMatchObject({
+      link: { title: 'A story', fromPrivate: {}, ask: { targetId: 'o', label: 'Office' } },
+    });
+    // The view's answer without the yes is asked again, as the small window's.
+    await s.links.answer(token, 'o', { leave: false }, s.port);
+    expect(s.linksIn('o')).toEqual([]);
+    await s.links.answer(token, 'o', { leave: true }, s.port);
+    expect(s.linksIn('o')).toHaveLength(1);
+    expect(s.views.at(-1)).toEqual({ type: 'link', token, added: true });
+  });
+
+  it('only the question: "Find a target …" and a target gone pick in the small window', async () => {
+    const s = setup({ view: true });
+    await s.click('tb-link:find', { id: 77, incognito: true });
+    await s.click('tb-link:open:t:gone', { id: 77, incognito: true });
+    expect(s.windows).toHaveLength(2);
+    expect(s.inView).toEqual([]);
+    // A link that asks nothing goes in at once, as before.
+    await s.click('tb-link:open:t:o');
+    expect(s.linksIn('o')).toHaveLength(1);
+    expect(s.inView).toEqual([]);
+  });
+
+  it('closing the view counts as no, also for a question it had not shown yet', async () => {
+    const s = setup({ view: true });
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    await s.click('tb-link:fav:t:l', { id: 77, incognito: true });
+    const [first, second] = s.inView.map((q) => q.token);
+    // Another view closing changes nothing.
+    s.links.viewClosed({ name: 'another view' });
+    expect(s.links.view(first!)).toMatchObject({ link: { ask: { targetId: 'o' } } });
+    s.links.viewClosed(VIEW);
+    for (const token of [first!, second!]) {
+      expect(s.links.view(token)).toEqual({ type: 'link', token });
+      await s.links.answer(token, 'o', { leave: true }, s.port);
+      expect(s.views.at(-1)).toEqual({ type: 'link', token });
+    }
+    expect(s.linksIn('o')).toEqual([]);
+    expect(s.linksIn('l')).toEqual([]);
+  });
+
+  it('a view that cannot take it: the small window asks', async () => {
+    const s = setup({ viewFails: true });
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    expect(s.windows).toHaveLength(1);
+    expect(s.logged).toEqual(['link-view-error']);
+    await s.links.answer(s.windows[0]!, 'o', { leave: true }, s.port);
+    expect(s.linksIn('o')).toHaveLength(1);
+  });
+
+  it('a target gone while the view asked: the small window picks another', async () => {
+    const s = setup({ view: true });
+    await s.click('tb-link:fav:t:l', { id: 77, incognito: true });
+    const { token } = s.inView[0]!;
+    s.commit.enqueue(() => void s.state.sync.tree.remove('l'));
+    await s.settle();
+    await s.links.answer(token, 'l', { leave: true }, s.port);
+    expect(s.notices.at(-1)).toBe(
+      'That target is no longer there. Right-click the link again to pick another.',
+    );
+    // Told the view without a question: it is done there.
+    const told = s.views.at(-1) as { link?: { ask?: unknown } };
+    expect(told.link).toBeDefined();
+    expect(told.link?.ask).toBeUndefined();
+    expect(s.windows).toEqual([token]);
+    // The view closing now leaves it to the small window.
+    s.links.viewClosed(VIEW);
+    await s.links.answer(token, 'o', { leave: true }, s.port);
+    expect(s.linksIn('o')).toHaveLength(1);
+  });
+
+  it('a target gone before the view asks for it: the same', async () => {
+    const s = setup({ view: true });
+    await s.click('tb-link:fav:t:l', { id: 77, incognito: true });
+    const { token } = s.inView[0]!;
+    s.commit.enqueue(() => void s.state.sync.tree.remove('l'));
+    await s.settle();
+    const told = s.links.view(token) as { link?: { ask?: unknown } };
+    expect(told.link?.ask).toBeUndefined();
+    expect(s.windows).toEqual([token]);
+    expect(s.notices).toHaveLength(1);
+  });
+
+  it('"Move this tab to" asks there too', async () => {
+    const s = setup({ view: true, moveOn: true });
+    // The tab of the private list "Vault" to "Office": out of a private list.
+    s.links.clicked({ menuItemId: 'tb-move:open:t:o' }, { id: 30, windowId: 3, incognito: false });
+    await s.settle();
+    expect(s.windows).toEqual([]);
+    expect(s.inView).toEqual([{ token: expect.any(String), menu: 'move', sourceWindowId: 3 }]);
+    expect(s.links.view(s.inView[0]!.token)).toMatchObject({
+      link: { nodeId: 'v1', ask: { targetId: 'o' } },
+    });
   });
 });

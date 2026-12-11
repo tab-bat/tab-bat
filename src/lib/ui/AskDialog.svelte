@@ -42,7 +42,12 @@
 <dialog
   bind:this={dialog}
   aria-labelledby="ask-title"
-  aria-describedby={asking.current?.text ? 'ask-text' : undefined}
+  aria-describedby={[
+    asking.current?.subject ? 'ask-subject' : '',
+    asking.current?.text ? 'ask-text' : '',
+  ]
+    .filter(Boolean)
+    .join(' ') || undefined}
   oncancel={(event) => {
     event.preventDefault();
     answer(undefined);
@@ -51,6 +56,9 @@
   {#if asking.current}
     <form onsubmit={submit}>
       <h2 id="ask-title">{asking.current.title}</h2>
+      {#if asking.current.subject}
+        <p id="ask-subject" class="subject">{asking.current.subject}</p>
+      {/if}
       {#if asking.current.text}
         <p id="ask-text">{asking.current.text}</p>
       {/if}
@@ -109,6 +117,12 @@
   p {
     margin: 0 0 0.75rem;
     white-space: pre-line;
+  }
+
+  /* A long title or address wraps anywhere instead of widening the dialog. */
+  .subject {
+    font-weight: 600;
+    overflow-wrap: anywhere;
   }
 
   .field {

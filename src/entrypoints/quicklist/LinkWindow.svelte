@@ -2,10 +2,9 @@
   import { onDestroy } from 'svelte';
   import { addTexts, t } from '@/lib/i18n';
   import AskDialog from '@/lib/ui/AskDialog.svelte';
-  import { confirmAction } from '@/lib/ui/ask.svelte';
-  import { listOf } from '@/lib/tree/lists';
   import { windowOf } from '@/lib/tree/rules';
   import ConfirmAcross from '../tree/ConfirmAcross.svelte';
+  import { askAboutLink } from '../tree/link-ask';
   import QuickList from '../tree/QuickList.svelte';
   import { TreeClient } from '../tree/tree-client.svelte';
 
@@ -14,8 +13,9 @@
    * to ›", "Tab-Bat: Add this page to ›", "Tab-Bat: Move this tab to ›", by `menu`): "Find a
    * target …" picks one in the quick list, and a link or page from a private page asks before
    * it goes into a normal list. A tab to move asks what dropping it at the target asks (the
-   * tree's question, `ConfirmAcross`, here always asked). It waits in the background under
-   * `token`; the background decides whether to ask, and adds or moves it.
+   * tree's question, `ConfirmAcross`, here always asked; `askAboutLink`). It waits in the
+   * background under `token`; the background decides whether to ask, and adds or moves it.
+   * With the Tab-Bat window or a side panel open, that view asks instead (`LinkQuestion`).
    */
   let { token, menu = 'link' }: { token: string; menu?: 'link' | 'page' | 'move' } = $props();
   const texts = $derived(addTexts(menu));
@@ -63,39 +63,9 @@
   let askedTarget: string | undefined;
   $effect(() => {
     const ask = link?.ask;
-    if (!ask || ask.targetId === askedTarget) return;
+    if (!link || !ask || ask.targetId === askedTarget) return;
     askedTarget = ask.targetId;
-    const nodeId = link?.nodeId;
-    if (nodeId !== undefined) {
-      // A tab: the question of a drop there, whatever "do not ask again" says.
-      client.acrossOrNot(
-        [nodeId],
-        listOf(client.nodes, ask.targetId),
-        ({ reopen, leave }) =>
-          client.send({
-            type: 'link-add',
-            token,
-            targetId: ask.targetId,
-            confirmed: true,
-            ...(reopen ? { reopen } : {}),
-            ...(leave ? { leave } : {}),
-          }),
-        { always: true, cancel: () => close(true) },
-      );
-      return;
-    }
-    const from = link?.fromPrivate;
-    void confirmAction({
-      title: from?.list ? texts.askPrivateList(from.list) : texts.askPrivateWindow,
-      text: texts.askText(ask.label),
-      action: texts.add,
-      // The focus on "Cancel": a key still held or typed for the page a moment before must
-      // not answer it, as for the tree's question out of a private list.
-      danger: true,
-    }).then((yes) => {
-      if (yes) client.send({ type: 'link-add', token, targetId: ask.targetId, leave: true });
-      else close(true);
-    });
+    askAboutLink(client, token, menu, { ...link, ask }, () => close(true));
   });
 </script>
 
