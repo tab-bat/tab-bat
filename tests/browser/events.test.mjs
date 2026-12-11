@@ -226,6 +226,55 @@ test(
       },
     );
 
+    await t.test(
+      'nor in a window reopened with the tabs open at close, half of all its tabs',
+      async () => {
+        const list = urls('history', 8);
+        const w6 = await openWindow(list);
+        assert.deepEqual(await settled(s, 15000), []);
+        let nodes = await s.nodes();
+        const windowNode = nodes.find((n) => n.type === 'window' && n.chromeWindowId === w6);
+        // The last four saved (read later), then the window saved and closed with a to d open.
+        for (const url of list.slice(4)) {
+          const tab = nodes.find((n) => n.type === 'tab' && n.url === url);
+          await s.send({ type: 'save-close', nodeId: tab.id });
+          await waitFor(
+            async () => (await s.nodes()).find((n) => n.id === tab.id)?.chromeTabId === null,
+          );
+        }
+        await s.send({ type: 'save-close', nodeId: windowNode.id });
+        await waitFor(
+          async () =>
+            (await s.nodes()).find((n) => n.id === windowNode.id)?.chromeWindowId === null,
+          { timeout: 10000 },
+        );
+        nodes = await s.nodes();
+        const later = nodes.find((n) => n.type === 'tab' && n.url === list[4]);
+
+        // As the browser's history brings it back: a window with just a to d.
+        const w7 = await openWindow(list.slice(0, 4));
+        await waitFor(
+          async () => (await s.nodes()).find((n) => n.id === windowNode.id)?.chromeWindowId === w7,
+          { timeout: 10000 },
+        );
+        // Within the window's first seconds, a tab opened by hand at e's address.
+        const byHand = await s.run(
+          (windowId, url) => chrome.tabs.create({ windowId, url, active: false }).then((t) => t.id),
+          w7,
+          list[4],
+        );
+        await waitFor(async () => (await s.nodes()).some((n) => n.chromeTabId === byHand));
+        assert.equal((await s.nodes()).find((n) => n.id === later.id)?.chromeTabId, null);
+        await s.run((id) => chrome.tabs.remove(id), byHand);
+        await waitFor(async () => !(await s.nodes()).some((n) => n.chromeTabId === byHand));
+        const entry = (await s.nodes()).find((n) => n.id === later.id);
+        assert.ok(entry, 'the saved entry is still there');
+        assert.equal(entry.chromeTabId, null);
+        assert.equal(entry.url, list[4]);
+        assert.deepEqual(await settled(s), []);
+      },
+    );
+
     assert.deepEqual(s.errors, []);
   },
 );

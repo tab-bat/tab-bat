@@ -1489,12 +1489,20 @@
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
-    "id": "adopted-by-last-open-expects-no-tabs",
-    "what": "a window found again by just its tabs open at close expects no more tabs, so a tab opened by hand takes no saved entry",
-    "file": "src/lib/tree/sync.ts",
-    "pattern": "if (savedId === undefined || !adopted.byAllTabs.has(savedId)) return;",
-    "mutation": "if (savedId === undefined) return;",
-    "tests": ["src/lib/tree/fresh.test.ts"]
+    "id": "history-reopen-expects-last-open-only",
+    "what": "a window found by all its tabs that shows only tabs open at close expects just the others open at close, so a tab opened by hand takes no saved entry",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "  return waiting.filter((t) => t.openAtClose).map((t) => t.key);",
+    "mutation": "  return waiting.map((t) => t.key);",
+    "tests": ["src/lib/tree/window-match.test.ts", "src/lib/tree/fresh.test.ts"]
+  },
+  {
+    "id": "history-reopen-complete-expects-none",
+    "what": "a window that shows just the pages open at close expects no more tabs",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "  if (sameAddresses(shown, lastOpen)) return [];",
+    "mutation": "",
+    "tests": ["src/lib/tree/window-match.test.ts"]
   },
   {
     "id": "new-tab-not-private-window",

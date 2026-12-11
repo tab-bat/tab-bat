@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { WindowBounds } from '../screen';
 import {
   pairWindows,
+  tabsOnTheWay,
   unclearWindows,
   type LastOpenRule,
   type MatchOptions,
@@ -227,12 +228,6 @@ describe('pairWindows', () => {
       ]);
     });
 
-    it('says whether the pair was found by all its tabs or only by those open at close', () => {
-      const byAll = (open: string[]) => pairWindows([w('o', open)], [reading()])[0]?.byAllTabs;
-      expect(byAll(['a', 'b', 'c'])).toBe(false);
-      expect(byAll(['a', 'b', 'c', 'd', 'e', 'f', 'g'])).toBe(true);
-    });
-
     it('by all its tabs still, when the open window holds more than were open', () => {
       expect(paired([w('o', ['a', 'b', 'c', 'd', 'e', 'f', 'g'])], [reading()])).toEqual([
         'o=reading',
@@ -341,7 +336,7 @@ describe('unclearWindows', () => {
     const open = [w('linked', ['a', 'b']), w('doubt', ['p', 'q']), w('other', ['z'])];
     const saved = [w('s', ['a', 'b']), w('s1', ['p', 'q', 'r']), w('s2', ['p', 'q', 't'])];
     const pairs = pairWindows(open, saved);
-    expect(pairs).toEqual([{ open: 'linked', saved: 's', byAllTabs: true }]);
+    expect(pairs).toEqual([{ open: 'linked', saved: 's' }]);
     // "other" shares nothing: it has no match at all, not an unclear one.
     expect(unclearWindows(open, saved, pairs)).toEqual(['doubt']);
   });
@@ -352,5 +347,44 @@ describe('unclearWindows', () => {
     expect(unclearWindows(open, [w('s', ['x', 'y', 'z'])], [], { mayPair: () => false })).toEqual(
       [],
     );
+  });
+});
+
+describe('tabsOnTheWay', () => {
+  /** Tabs as `name`: `+` open now, `*` open at close. */
+  const tabs = (...names: string[]) =>
+    names.map((name) => ({
+      key: name.replace(/[+*]/g, ''),
+      url: page(name.replace(/[+*]/g, '')),
+      open: name.includes('+'),
+      openAtClose: name.includes('*'),
+    }));
+
+  it('a window that remembers no tabs open at close: all saved tabs', () => {
+    expect(tabsOnTheWay(tabs('a+', 'b+', 'c', 'd'))).toEqual(['c', 'd']);
+  });
+
+  it('just the pages open at close shown (a reopen from the history): none', () => {
+    expect(tabsOnTheWay(tabs('a+*', 'b+*', 'c', 'd'))).toEqual([]);
+    expect(tabsOnTheWay(tabs('a+*', 'b+*', 'c+*', 'd+*', 'e', 'f', 'g', 'h'))).toEqual([]);
+  });
+
+  it('none also when a page open at close is linked to a saved tab at the same address', () => {
+    // The open a took the saved a that was not open at close; the other a waits.
+    const [savedA, openA, b] = tabs('a+', 'a*', 'b+*');
+    expect(tabsOnTheWay([savedA!, openA!, b!])).toEqual([]);
+  });
+
+  it('some of the pages open at close shown: the others open at close only', () => {
+    expect(tabsOnTheWay(tabs('a+*', 'b+*', 'c*', 'd', 'e'))).toEqual(['c']);
+  });
+
+  it('a page shown that was not open at close (another program): all saved tabs', () => {
+    expect(tabsOnTheWay(tabs('a+*', 'c+', 'b*', 'd'))).toEqual(['b', 'd']);
+  });
+
+  it('blank pages say nothing either way', () => {
+    const blank = { key: 'n', url: 'chrome://newtab/', open: true, openAtClose: false };
+    expect(tabsOnTheWay([...tabs('a+*', 'b+*', 'c'), blank])).toEqual([]);
   });
 });
