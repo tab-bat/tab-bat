@@ -5,7 +5,13 @@
   import { menuItems, menuKeys, scrolledSince, type ScrollSpot } from '@/lib/ui/menu-keys';
   import { placeMenu } from '@/lib/ui/menu-place';
   import { t } from '@/lib/i18n';
-  import { menuFor, menuSelection, type Choosing, type MenuItem } from './context-menu-items';
+  import {
+    menuFor,
+    menuSelection,
+    moveHeading,
+    type Choosing,
+    type MenuItem,
+  } from './context-menu-items';
   import type { TreeClient } from './tree-client.svelte';
 
   let { client }: { client: TreeClient } = $props();
@@ -29,13 +35,16 @@
   /** A list of choices instead of the entries: windows to merge into, colours … */
   let choosing = $state<Choosing>();
 
-  /** The label of the entry that opened the list of choices: "‹ Back" (or ←) returns to it. */
-  let openedFrom: string | undefined;
+  /**
+   * The labels of the entries that opened the lists of choices shown, the latest last: "‹ Back"
+   * (or ←) returns to it (below "Move ›" a list opens another one).
+   */
+  let openedFrom: string[] = [];
 
   $effect(() => {
     void client.contextMenu;
     choosing = undefined;
-    openedFrom = undefined;
+    openedFrom = [];
   });
 
   /** The selected nodes the menu acts on, if the menu belongs to a selection of several. */
@@ -75,8 +84,10 @@
         return text.sortHeading;
       case 'tabByTab':
         return text.tabByTabHeading;
-      default:
+      case undefined:
         return selection.length > 0 ? text.selectedCount(selection.length) : undefined;
+      default:
+        return moveHeading(client, choosing);
     }
   });
 
@@ -123,21 +134,23 @@
     if (!item.stay) close();
     const before = choosing;
     item.run();
-    if (item.stay && choosing !== before) void focusAfterSwitch(before, item.label);
+    if (item.stay && choosing !== before) {
+      void focusAfterSwitch(item.label === t.contextMenu.back, item.label);
+    }
   }
 
   /**
    * The menu changed to a list of choices or back: the entry that had the focus is gone, so
    * the focus goes on purpose to the first choice, or back to the entry that opened the list.
    */
-  async function focusAfterSwitch(before: Choosing, label: string) {
-    if (before === undefined) openedFrom = label;
+  async function focusAfterSwitch(back: boolean, label: string) {
+    const returnTo = back ? openedFrom.pop() : undefined;
+    if (!back) openedFrom.push(label);
     await tick();
     if (!menu) return;
     const items = menuItems(menu);
-    const at = choosing === undefined ? shown.flat().findIndex((i) => i.label === openedFrom) : -1;
+    const at = returnTo === undefined ? -1 : shown.flat().findIndex((i) => i.label === returnTo);
     (items[at] ?? items[0])?.focus();
-    if (choosing === undefined) openedFrom = undefined;
   }
 
   /** "‹ Back" of the list of choices shown, if one is. */
@@ -160,11 +173,13 @@
     let item: MenuItem | undefined;
     if (event.key === 'ArrowLeft') {
       item = backItem();
-    } else if (event.key === 'ArrowRight' && choosing === undefined) {
+    } else if (event.key === 'ArrowRight') {
       const at = menuItems(menu).indexOf(document.activeElement as HTMLElement);
       const focused = at < 0 ? undefined : shown.flat()[at];
-      // Every entry that keeps the menu open opens a list of choices.
-      if (focused?.stay && !focused.disabled) item = focused;
+      // Every entry that keeps the menu open opens a list of choices, but "‹ Back".
+      if (focused?.stay && !focused.disabled && focused.label !== t.contextMenu.back) {
+        item = focused;
+      }
     }
     if (!item) return;
     event.preventDefault();

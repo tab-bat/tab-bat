@@ -288,4 +288,12 @@ describe('tab groups in the quick list', () => {
     const found = quickListOf(nodes, { targets: true, query: 'docs' });
     expect(quickOrder(found).map((e) => e.id)).toEqual(['gr']);
   });
+
+  it('as targets, leaves out the windows asked, with their groups', () => {
+    const list = quickListOf(withGroups(false), {
+      targets: true,
+      leaveOut: new Set(['w1', 'w2']),
+    });
+    expect(quickOrder(list).map((e) => e.id)).toEqual(['w4', 'w6', 'w3', 'gu']);
+  });
 });

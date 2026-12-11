@@ -52,6 +52,7 @@ import {
   OPEN_WARNING_DEFAULT,
   openWarningSetting,
   pageMenuSetting,
+  moveMenuSetting,
   parseBackupsKept,
   parseOpenWarning,
   privateCloseSetting,
@@ -439,7 +440,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   const actions = createBrowserActions(bg);
   const privateWindows = createPrivateWindowsController(bg, actions);
   privateWindowsRef.current = privateWindows;
-  // --- "Tab-Bat: Add link to ›" on links, "Tab-Bat: Add this page to ›" on pages ----------
+  // --- "Tab-Bat: Add link to ›" on links, "Add this page to ›" and "Move this tab to ›" ------
 
   const menus = browserMenus();
   const linkMenu = createLinkMenu(bg, actions, {
@@ -452,6 +453,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     ampersands: isFirefox,
     on: () => linkMenuSetting.getValue(),
     pageOn: () => pageMenuSetting.getValue(),
+    moveOn: () => moveMenuSetting.getValue(),
     recentCount: async () =>
       parseLinkRecent(await linkMenuRecentSetting.getValue()) ?? DEFAULT_LINK_RECENT,
     used: linkTargetsUsedSetting,
@@ -462,7 +464,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     noWindow: browser.windows.WINDOW_ID_NONE,
     // Tab-Bat's small window, to find a target or to ask first; its page is no tab of the tree.
     openWindow: async (token, menu) => {
-      const page = menu === 'page' ? '&page=1' : '';
+      const page = menu === 'page' ? '&page=1' : menu === 'move' ? '&move=1' : '';
       await browser.windows.create({
         url: browser.runtime.getURL(`${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}${page}`),
         type: 'popup',
@@ -494,6 +496,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   for (const setting of [
     linkMenuSetting,
     pageMenuSetting,
+    moveMenuSetting,
     linkMenuRecentSetting,
     languageSetting,
     listsSetting,

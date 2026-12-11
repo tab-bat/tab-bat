@@ -6,6 +6,18 @@
 import { isMac } from '@/lib/platform';
 import { openOptions } from '@/lib/options-link';
 import { tabsOf, windowLabel } from '@/lib/tree/labels';
+import {
+  DEFAULT_LINK_RECENT,
+  groupsOf,
+  linkTarget,
+  offersTarget,
+  parseLinkRecent,
+  targetLabel,
+  targetMoves,
+  targetSections,
+  usedTargetsOf,
+  type TargetItem,
+} from '@/lib/tree/link-targets';
 import { listOf, listTargets, wholeList } from '@/lib/tree/lists';
 import { canSortWindows, SORT_WINDOWS_BYS, type SortScope } from '@/lib/tree/sort-windows';
 import { neverStored } from '@/lib/tree/private-list';
@@ -57,12 +69,18 @@ type Item = MenuItem;
 export type MenuGroups = MenuItem[][];
 type Groups = MenuGroups;
 
-/** A list of choices the menu shows instead of its entries (merge into, colours …). */
+/**
+ * A list of choices the menu shows instead of its entries (merge into, colours …). Below
+ * "Move ›": the open windows (`moveOpen`), and a window's groups (`moveIn:<from>:<window>`,
+ * `from` the list it was opened in, to go back to).
+ */
 export type Choosing =
   | 'merge'
   | 'color'
   | 'insert'
   | 'move'
+  | 'moveOpen'
+  | `moveIn:${'move' | 'moveOpen'}:${NodeId}`
   | 'copyTo'
   | 'moveAll'
   | 'copyAll'
@@ -118,6 +136,10 @@ export type MenuClient = Omit<
     | 'activeLists'
     | 'listLabel'
     | 'moveToList'
+    | 'moveToTarget'
+    | 'findMoveTarget'
+    | 'usedTargets'
+    | 'recentTargets'
   >,
   'nodes'
 > & { nodes: ReadonlyMap<NodeId, TreeNode> };
@@ -242,6 +264,76 @@ function toListItems(client: MenuClient, ids: NodeId[], copy: boolean): Item[] {
     label: copy ? client.listLabel(list) : t.contextMenu.moveToList(client.listLabel(list)),
     run: () => client.moveToList(ids, list.id, copy),
   }));
+}
+
+/**
+ * The targets of "Move ›" for tabs and tab groups, below its other entries: those of the
+ * browser's "Add link to" (`targetSections`), in its sections and order: used last, favorites,
+ * windows that open tabs one by one only, "Open windows ›", "Find a target …". A window with
+ * groups opens a list of its own: "(whole window)", then its groups. The window the entries
+ * are in is left out (`offersTarget`). A target moves them there as dropping them at its end
+ * does (`moveToTarget`). None for anything else (windows, notes, sections).
+ */
+function moveTargetGroups(client: MenuClient, ids: NodeId[], o: MenuOptions): Item[][] {
+  const nodes = client.nodes;
+  if (ids.length === 0 || ids.some((id) => !targetMovable(nodes, id))) return [];
+  const sections = targetSections(nodes, {
+    offered: (target) => offersTarget(nodes, ids, target),
+    used: usedTargetsOf(client.usedTargets),
+    recentCount: parseLinkRecent(client.recentTargets) ?? DEFAULT_LINK_RECENT,
+  });
+  const item = (from: 'move' | 'moveOpen', { target, groups }: TargetItem, prefix = ''): Item => {
+    const label = `${prefix}${targetLabel(nodes, target, t.treeItem.unnamedGroup)} ${t.linkMenu.tabCount(tabsOf(nodes, target.id).length)}`;
+    if (groups.length === 0) return { label, run: () => client.moveToTarget(ids, target.id) };
+    return { label: `${label} ›`, stay: true, run: () => o.choose(`moveIn:${from}:${target.id}`) };
+  };
+  if (o.choosing === 'moveOpen') return [sections.open.map((open) => item('moveOpen', open))];
+  return [
+    sections.recent.map((recent) => item('move', recent, '↻ ')),
+    sections.favorites.map((favorite) => item('move', favorite, '★ ')),
+    sections.locked.map((locked) => item('move', locked)),
+    sections.open.length > 0
+      ? [{ label: `${t.linkMenu.openWindows} ›`, stay: true, run: () => o.choose('moveOpen') }]
+      : [],
+    [{ label: t.linkMenu.find, run: () => client.findMoveTarget(ids) }],
+  ];
+}
+
+/** Whether an entry can go to a target of "Move ›" at all: a tab or a tab group. */
+function targetMovable(nodes: ReadonlyMap<NodeId, TreeNode>, id: NodeId): boolean {
+  const type = nodes.get(id)?.type;
+  return type === 'tab' || type === 'group';
+}
+
+/** "(whole window)" and the groups of a window, as targets of "Move ›". */
+function moveInItems(client: MenuClient, ids: NodeId[], windowId: NodeId): Item[] {
+  const nodes = client.nodes;
+  const window = linkTarget(nodes, windowId);
+  if (window?.type !== 'window') return [];
+  const count = (id: NodeId) => t.linkMenu.tabCount(tabsOf(nodes, id).length);
+  return [
+    { label: t.linkMenu.wholeWindow, run: () => client.moveToTarget(ids, window.id) },
+    ...groupsOf(nodes, window)
+      .filter((group) => targetMoves(nodes, ids, group.id).length > 0)
+      .map((group) => ({
+        label: `${group.title || t.treeItem.unnamedGroup} ${count(group.id)}`,
+        run: () => client.moveToTarget(ids, group.id),
+      })),
+  ];
+}
+
+/** What a list of choices below "Move ›" says above it: "Open windows", or a window's name. */
+export function moveHeading(client: MenuClient, choosing: Choosing): string | undefined {
+  if (choosing === 'moveOpen') return t.linkMenu.openWindows;
+  const windowId = moveInWindow(choosing);
+  const window = windowId === undefined ? undefined : linkTarget(client.nodes, windowId);
+  return window ? targetLabel(client.nodes, window, t.treeItem.unnamedGroup) : undefined;
+}
+
+/** The window of a `moveIn` list of choices, and the list it was opened in. */
+function moveInWindow(choosing: Choosing): NodeId | undefined {
+  const match = /^moveIn:(?:move|moveOpen):(.+)$/s.exec(choosing ?? '');
+  return match?.[1];
 }
 
 /** The way into the lists to copy into, if there is one. */
@@ -452,7 +544,20 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
   const outer = selection.length > 0 ? client.targetsFor(node.id) : [];
   const acted = selection.length > 0 ? outer : [node.id];
   if (o.choosing === 'move') {
-    return [moveItems(client, acted, k), toListItems(client, acted, false), [back]];
+    return [
+      moveItems(client, acted, k),
+      toListItems(client, acted, false),
+      ...moveTargetGroups(client, acted, o),
+      [back],
+    ];
+  }
+  if (o.choosing === 'moveOpen') {
+    return [...moveTargetGroups(client, acted, o), [{ ...back, run: () => o.choose('move') }]];
+  }
+  const inWindow = moveInWindow(o.choosing);
+  if (inWindow !== undefined) {
+    const from = o.choosing?.startsWith('moveIn:moveOpen:') ? 'moveOpen' : 'move';
+    return [moveInItems(client, acted, inWindow), [{ ...back, run: () => o.choose(from) }]];
   }
   if (o.choosing === 'copyTo') return [toListItems(client, acted, true), [back]];
   if (selection.length > 0 && o.choosing !== 'merge') {

@@ -48,6 +48,8 @@ interface Faults {
   on?: boolean;
   /** The menu on pages switched on (on unless given). */
   pageOn?: boolean;
+  /** The menu that moves a page's tab switched on (off unless given; its tests are elsewhere). */
+  moveOn?: boolean;
   /** No menus for extensions in this browser. */
   noMenus?: boolean;
   /** Without the tree: the start has not loaded it yet. */
@@ -96,6 +98,7 @@ function setup(start: Faults = {}) {
   const logged: string[] = [];
   const opened: NodeId[][] = [];
   const actions = {
+    moveEntry: vi.fn(async () => undefined),
     openAddedTabs: vi.fn(async (ids: Iterable<NodeId>) => {
       const list = [...ids];
       opened.push(list);
@@ -145,6 +148,7 @@ function setup(start: Faults = {}) {
         return faults.on!;
       },
       pageOn: async () => faults.pageOn!,
+      moveOn: async () => faults.moveOn === true,
       recentCount: async () => 3,
       used: {
         getValue: async () => used,
@@ -381,15 +385,15 @@ describe('a link from a private page', () => {
     });
 
     // The window's pick alone is not the yes: the background asks.
-    await s.links.answer(token, 'l', false, s.port);
+    await s.links.answer(token, 'l', { leave: false }, s.port);
     expect(s.linksIn('l')).toEqual([]);
     expect(s.views.at(-1)).toMatchObject({ link: { ask: { targetId: 'l' } } });
 
-    await s.links.answer(token, 'l', true, s.port);
+    await s.links.answer(token, 'l', { leave: true }, s.port);
     expect(s.linksIn('l')).toHaveLength(1);
     expect(s.views.at(-1)).toEqual({ type: 'link', token, added: true });
     // Asked once only.
-    await s.links.answer(token, 'l', true, s.port);
+    await s.links.answer(token, 'l', { leave: true }, s.port);
     expect(s.linksIn('l')).toHaveLength(1);
     expect(s.views.at(-1)).toEqual({ type: 'link', token });
   });
@@ -407,7 +411,7 @@ describe('a link from a private page', () => {
     await s.click('tb-link:find', { id: 30, incognito: false });
     const token = s.windows[0]!;
     expect(s.links.view(token)).toMatchObject({ link: { fromPrivate: { list: 'Vault' } } });
-    await s.links.answer(token, 'v', false, s.port);
+    await s.links.answer(token, 'v', { leave: false }, s.port);
     expect(s.linksIn('v')).toHaveLength(1);
     // Neither named in the notice nor kept among the targets used last.
     expect(s.notices.at(-1)).not.toContain('Vault');
@@ -420,14 +424,14 @@ describe('a link from a private page', () => {
     await s.click('tb-link:find', { id: 30, incognito: true });
     const token = s.windows[0]!;
     expect(s.links.view(token)).toMatchObject({ link: { fromPrivate: { list: 'Vault' } } });
-    await s.links.answer(token, 'v', false, s.port);
+    await s.links.answer(token, 'v', { leave: false }, s.port);
     expect(s.linksIn('v')).toHaveLength(1);
     expect(s.views.at(-1)).toEqual({ type: 'link', token, added: true });
     expect(s.notices.at(-1)).not.toContain('Vault');
 
     await s.click('tb-link:find', { id: 30, incognito: true });
     const again = s.windows[1]!;
-    await s.links.answer(again, 'l', false, s.port);
+    await s.links.answer(again, 'l', { leave: false }, s.port);
     expect(s.linksIn('l')).toEqual([]);
     expect(s.views.at(-1)).toMatchObject({
       link: { fromPrivate: { list: 'Vault' }, ask: { targetId: 'l' } },
@@ -447,7 +451,7 @@ describe('a link from a private page', () => {
     const token = s.windows[0]!;
     s.links.cancel(token);
     expect(s.links.view(token)).toEqual({ type: 'link', token });
-    await s.links.answer(token, 'o', true, s.port);
+    await s.links.answer(token, 'o', { leave: true }, s.port);
     expect(s.linksIn('o')).toEqual([]);
   });
 });
@@ -600,7 +604,7 @@ describe('where a link comes from', () => {
     const token = s.windows[0]!;
     s.commit.enqueue(() => void s.state.sync.tree.remove('l'));
     await s.settle();
-    await s.links.answer(token, 'l', true, s.port);
+    await s.links.answer(token, 'l', { leave: true }, s.port);
     expect(s.notices.at(-1)).toBe(
       'That target is no longer there. Right-click the link again to pick another.',
     );
@@ -619,7 +623,7 @@ describe('where a link comes from', () => {
     expect(s.state.sync.tree.get('l')).toBeDefined();
     expect((s.links.view(token) as { link?: { ask?: unknown } }).link?.ask).toBeUndefined();
     // Still waiting, for another target (with the question again).
-    await s.links.answer(token, 'o', false, s.port);
+    await s.links.answer(token, 'o', { leave: false }, s.port);
     expect(s.views.at(-1)).toMatchObject({ link: { ask: { targetId: 'o' } } });
   });
 });
@@ -872,6 +876,32 @@ describe('the page menu', () => {
     );
   });
 
+  it('with "Move this tab to" on too: both under one entry "Tab-Bat", with short titles', async () => {
+    const s = setup({ moveOn: true });
+    await s.links.build();
+    expect(s.items.get('tb-pages')).toMatchObject({
+      title: 'Tab-Bat',
+      contexts: ['page'],
+      documentUrlPatterns: PAGE_MENU_PATTERNS,
+    });
+    expect(s.items.get('tb-page')).toMatchObject({
+      parentId: 'tb-pages',
+      title: 'Add this page to',
+    });
+    expect(s.items.get('tb-move')).toMatchObject({
+      parentId: 'tb-pages',
+      title: 'Move this tab to',
+    });
+    expect(s.items.get('tb-page')?.documentUrlPatterns).toBeUndefined();
+    // One switched off again: the other back on its own, with its full title.
+    s.faults.moveOn = false;
+    expect(await s.links.build()).toBe(true);
+    expect(s.items.has('tb-pages')).toBe(false);
+    expect(s.items.has('tb-move')).toBe(false);
+    expect(s.items.get('tb-page')).toMatchObject({ title: 'Tab-Bat: Add this page to' });
+    expect(s.items.get('tb-page')?.parentId).toBeUndefined();
+  });
+
   it('is switched on and off on its own', async () => {
     const pageOnly = setup({ on: false });
     await pageOnly.links.build();
@@ -959,7 +989,7 @@ describe('the page menu', () => {
     expect(s.links.view(s.windows[0]!)).toMatchObject({
       link: { url: PAGE, title: 'A page' },
     });
-    await s.links.answer(s.windows[0]!, 'l', false, s.port);
+    await s.links.answer(s.windows[0]!, 'l', { leave: false }, s.port);
     expect(s.pagesIn('l')).toHaveLength(1);
     expect(s.notices.at(-1)).toBe('Page saved in “Later”.');
   });
@@ -969,7 +999,7 @@ describe('the page menu', () => {
     await s.pageClick('tb-page:fav:t:l', { id: 77, incognito: true, url: PAGE, title: 'Secret' });
     s.commit.enqueue(() => void s.state.sync.tree.remove('l'));
     await s.settle();
-    await s.links.answer(s.windows[0]!, 'l', true, s.port);
+    await s.links.answer(s.windows[0]!, 'l', { leave: true }, s.port);
     expect(s.notices.at(-1)).toBe(
       'That target is no longer there. Right-click the page again to pick another.',
     );
@@ -994,13 +1024,13 @@ describe('a page in a private window', () => {
       link: { url: secret.url, title: 'Secret', fromPrivate: {}, ask: { targetId: 'o' } },
     });
     // The window's pick alone is not the yes; cancelled, it is gone.
-    await s.links.answer(s.windows[0]!, 'l', false, s.port);
+    await s.links.answer(s.windows[0]!, 'l', { leave: false }, s.port);
     s.links.cancel(s.windows[1]!);
     expect(leaked(s)).toBe(false);
     expect(s.used()).toEqual([]);
     expect(s.opened).toEqual([]);
 
-    await s.links.answer(s.windows[0]!, 'o', true, s.port);
+    await s.links.answer(s.windows[0]!, 'o', { leave: true }, s.port);
     expect(s.state.sync.tree.childrenOf('o')).toContainEqual(
       expect.objectContaining({ url: secret.url, title: 'Secret' }),
     );
@@ -1023,7 +1053,7 @@ describe('a page in a private window', () => {
     await s.pageClick('tb-page:find', { ...secret, id: 30, incognito: false });
     const token = s.windows[0]!;
     expect(s.links.view(token)).toMatchObject({ link: { fromPrivate: { list: 'Vault' } } });
-    await s.links.answer(token, 'v', false, s.port);
+    await s.links.answer(token, 'v', { leave: false }, s.port);
     expect(s.state.sync.tree.childrenOf('v')).toHaveLength(2);
     expect(s.notices.at(-1)).toBe('Page opened in the background.');
     expect(s.used()).toEqual([]);

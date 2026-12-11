@@ -596,27 +596,31 @@ test(
       },
     );
 
-    await t.test('"Add link to" and "Add this page to" offer the open window', async () => {
-      // The window of the first step, open throughout: not whichever stored window comes first.
-      const nodes = await s.nodes();
-      const tab = nodes.find((n) => n.type === 'tab' && n.url === pages.url(plain));
-      const window = nodes.find((n) => n.id === tab.parentId && n.chromeWindowId !== null);
-      assert.ok(window, 'the window of the first step is open');
-      // `menus.update` fails for an entry that is not there.
-      const has = (id) =>
-        s.run(
-          (entry) =>
-            browser.menus.update(entry, {}).then(
-              () => true,
-              () => false,
-            ),
-          id,
-        );
-      assert.ok(await waitFor(() => has(`tb-link:open:t:${window.id}`)), 'entry of the window');
-      assert.equal(await has('tb-link:find'), true);
-      assert.ok(await waitFor(() => has(`tb-page:open:t:${window.id}`)), 'on pages too');
-      assert.equal(await has('tb-page:find'), true);
-    });
+    await t.test(
+      '"Add link to", "Add this page to" and "Move this tab to" offer the open window',
+      async () => {
+        // The window of the first step, open throughout: not whichever stored window comes first.
+        const nodes = await s.nodes();
+        const tab = nodes.find((n) => n.type === 'tab' && n.url === pages.url(plain));
+        const window = nodes.find((n) => n.id === tab.parentId && n.chromeWindowId !== null);
+        assert.ok(window, 'the window of the first step is open');
+        // `menus.update` fails for an entry that is not there.
+        const has = (id) =>
+          s.run(
+            (entry) =>
+              browser.menus.update(entry, {}).then(
+                () => true,
+                () => false,
+              ),
+            id,
+          );
+        assert.ok(await waitFor(() => has(`tb-link:open:t:${window.id}`)), 'entry of the window');
+        assert.equal(await has('tb-link:find'), true);
+        assert.ok(await waitFor(() => has(`tb-page:open:t:${window.id}`)), 'on pages too');
+        assert.equal(await has('tb-page:find'), true);
+        assert.ok(await waitFor(() => has(`tb-move:open:t:${window.id}`)), 'and to move the tab');
+      },
+    );
 
     await t.test('the tree draws only the rows near the view', async () => {
       await manyImported();

@@ -95,11 +95,15 @@ test('add this page to', { timeout: 180000 }, async (t) => {
     assert.ok(await waitFor(() => hasEntry(`tb-page:open:t:${office.id}`)), 'entry of Office');
     assert.equal(await hasEntry('tb-page:find'), true);
     assert.equal(await hasEntry('tb-link:find'), true);
-    const root = await waitFor(() => menuItem('tb-page'));
-    assert.deepEqual(root.contexts, ['page']);
+    // With "Move this tab to" on too (the default): both under Tab-Bat's own entry.
+    const parent = await waitFor(() => menuItem('tb-pages'));
+    assert.deepEqual(parent.contexts, ['page']);
+    assert.equal(parent.title, 'Tab-Bat');
     // Only on web pages and files: not on Tab-Bat's own pages.
-    assert.deepEqual(root.documentUrlPatterns, ['http://*/*', 'https://*/*', 'file:///*']);
-    assert.match(root.title, /^Tab-Bat: (Add this page to|Diese Seite hinzufügen zu)$/);
+    assert.deepEqual(parent.documentUrlPatterns, ['http://*/*', 'https://*/*', 'file:///*']);
+    const root = await waitFor(() => menuItem('tb-page'));
+    assert.equal(root.parentId, 'tb-pages');
+    assert.match(root.title, /^(Add this page to|Diese Seite hinzufügen zu)$/);
   });
 
   await t.test('a copy of the page opens in the background; the page stays', async () => {
