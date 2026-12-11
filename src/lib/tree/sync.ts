@@ -14,7 +14,7 @@ import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
-import { pairWindows, unclearWindows, type LastOpenRule } from './window-match';
+import { pairWindows, tabsOnTheWay, unclearWindows, type LastOpenRule } from './window-match';
 import {
   canBeFavorite,
   isArchivedWindow,
@@ -826,21 +826,8 @@ export class TreeSync {
   adoptOpenWindows(
     candidateIds: NodeId[],
     preferred: ReadonlySet<NodeId> = new Set(),
-    options: { openIds?: NodeId[]; lastOpenRule?: LastOpenRule } = {},
+    { openIds, lastOpenRule = 'exact' }: { openIds?: NodeId[]; lastOpenRule?: LastOpenRule } = {},
   ): { linked: number; unclear: number } {
-    const { linked, unclear } = this.takeOverMatches(candidateIds, preferred, options);
-    return { linked, unclear };
-  }
-
-  /**
-   * `adoptOpenWindows`, and which saved windows took over an open one found by all their tabs,
-   * not only by those open when they closed (`byAllTabs`).
-   */
-  private takeOverMatches(
-    candidateIds: NodeId[],
-    preferred: ReadonlySet<NodeId>,
-    { openIds, lastOpenRule = 'exact' }: { openIds?: NodeId[]; lastOpenRule?: LastOpenRule },
-  ): { linked: number; unclear: number; byAllTabs: Set<NodeId> } {
     const open = [...this.windowNodes]
       .filter(([, nodeId]) => !openIds || openIds.includes(nodeId))
       // Only windows that are nothing but open tabs, as the browser or another program just
@@ -881,13 +868,11 @@ export class TreeSync {
       lastOpenRule,
     });
     const unclear = unclearWindows(openWindows, savedWindows, pairs, { mayPair }).length;
-    const byAllTabs = new Set<NodeId>();
-    for (const { open: openId, saved: savedId, byAllTabs: byAll } of pairs) {
+    for (const { open: openId, saved: savedId } of pairs) {
       this.takeOverWindow(openId, savedId);
       this.adopted.push(savedId);
-      if (byAll) byAllTabs.add(savedId);
     }
-    return { linked: pairs.length, unclear, byAllTabs };
+    return { linked: pairs.length, unclear };
   }
 
   /** An open window without a name that holds only open tabs. */
@@ -1324,23 +1309,29 @@ export class TreeSync {
           ? [n.id]
           : [],
       );
-    const adopted = this.takeOverMatches(candidates, new Set(), {
+    const adopted = this.adoptOpenWindows(candidates, new Set(), {
       openIds: [windowNodeId],
       lastOpenRule: 'exact',
     });
     if (adopted.linked === 0) {
       return;
     }
-    // The window is still filling in (another program opens its tabs one by one): its other
-    // saved tabs take the tabs that come with their addresses, while the window is new. Not
-    // for a window found by just the tabs open when it closed (a reopen from the browser's
-    // history): it shows all of them already, nothing else is on the way, and a tab the user
-    // opens in it must not take a saved entry.
+    // The window may still be filling in (another program opens its tabs one by one, or the
+    // browser brings back those open at close): its saved tabs that may still come take the
+    // tabs that come with their addresses, while the window is new. Only those: a tab the
+    // user opens in a window reopened from the browser's history must not take a saved entry.
     const savedId = chromeWindowId === null ? undefined : this.windowNodes.get(chromeWindowId);
-    if (savedId === undefined || !adopted.byAllTabs.has(savedId)) return;
-    for (const n of this.tree.descendantsOf(savedId)) {
-      if (n.type === 'tab' && n.chromeTabId === null) this.openingTabs.set(n.id, since);
-    }
+    if (savedId === undefined) return;
+    const tabs = this.tree
+      .descendantsOf(savedId)
+      .filter((n): n is TabNode => n.type === 'tab')
+      .map((n) => ({
+        key: n.id,
+        url: n.url,
+        open: n.chromeTabId !== null,
+        openAtClose: n.openAtClose === true,
+      }));
+    for (const id of tabsOnTheWay(tabs)) this.openingTabs.set(id, since);
   }
 
   /**
