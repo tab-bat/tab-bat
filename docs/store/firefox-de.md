@@ -45,7 +45,7 @@ DATENSCHUTZ
 
 Ohne Speicherort bleibt alles im Browser. Mit einem gehen deine Listen nur an den Speicherort, den du eingerichtet hast, standardmäßig Ende-zu-Ende-verschlüsselt. Nichts geht an den Entwickler, und es gibt keine Analyse.
 
-Wenn du WebDAV oder einen Tab-Bat-Server verbindest, fragt Firefox nach „Surf-Aktivität“. Bei Tab-Bat sind das die Adressen und Titel deiner Tabs, und sie gehen nur an deinen eigenen Speicherort, nie an den Entwickler. Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst lädt der Baum das Symbol eines Tabs unter Umständen von dessen Website. Mehr dazu: https://tab-bat.com/de/datenschutz/
+Wenn du WebDAV oder einen Tab-Bat-Server verbindest, fragt Firefox nach „Surf-Aktivität“. Bei Tab-Bat sind das die Adressen und Titel deiner Tabs, und sie gehen nur an deinen eigenen Speicherort, nie an den Entwickler. Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst kann der Baum das Symbol eines Tabs von dessen Website laden. Mehr dazu: https://tab-bat.com/de/datenschutz/
 
 BERECHTIGUNGEN
 
@@ -96,7 +96,7 @@ Tab-Bat hat kein Konto, keinen Server des Entwicklers, keine Analyse, kein Track
 
 Im Browser gespeichert: deine Listen mit ihren Fenstern und Tabs (Adressen, Titel, Notizen), automatische Backups, Einstellungen (mit Zugang und Schlüssel eines Speicherorts, den du einrichtest), der Text von Seiten nur, wenn du die Suche im Text der Seiten einschaltest (nie aus privaten Fenstern), und ein Diagnose-Protokoll ohne Titel und Adressen. Private Fenster bleiben nur im Arbeitsspeicher, außer du übernimmst eines in eine Liste oder lässt eine private Liste ihre Fenster privat öffnen (diese Liste speichert sie, versiegelt mit ihrem eigenen Schlüssel). Ein einzelner Link oder eine Seite aus einem privaten Fenster kommt in eine Liste (mit deren Schlüssel versiegelt, wenn sie privat ist), wenn du „Tab-Bat: Link hinzufügen zu“ oder „Tab-Bat: Diese Seite hinzufügen zu“ benutzt und auf die Nachfrage von Tab-Bat Ja sagst. Nur Adresse und Titel kommen mit.
 
-Den Browser verlässt nur, was du einrichtest. An einen WebDAV- oder Tab-Bat-Server, den du verbindest, gehen deine Listen, Angaben zu den Geräten, tägliche Backups und, wenn du es wählst, deine Einstellungen. Sie sind auf dem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben, außer du hast unter „Verschlüsselung“ „Keine“ gewählt. Dateien, die du speicherst (Exporte, Backups in den Download-Ordner, das Diagnose-Protokoll), liegen dort, wo du sie speicherst. Wie der Browser selbst lädt der Baum das Symbol eines Tabs unter Umständen von dessen Website.
+Den Browser verlässt nur, was du einrichtest. An einen WebDAV- oder Tab-Bat-Server, den du verbindest, gehen deine Listen, Angaben zu den Geräten, tägliche Backups und, wenn du es wählst, deine Einstellungen. Sie sind auf dem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben, außer du hast unter „Verschlüsselung“ „Keine“ gewählt. Dateien, die du speicherst (Exporte, Backups in den Download-Ordner, das Diagnose-Protokoll), liegen dort, wo du sie speicherst. Wie der Browser selbst kann der Baum das Symbol eines Tabs von dessen Website laden.
 
 Wenn du Tab-Bat entfernst, löscht der Browser alles, was Tab-Bat in ihm gespeichert hat.
 

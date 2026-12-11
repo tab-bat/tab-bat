@@ -91,7 +91,7 @@ export const home: Record<Language, HomeText> = {
       {
         title: 'Your data stays yours',
         label: 'no account · no analytics',
-        text: 'Without a storage location everything stays in the browser. Nothing goes to the developer.',
+        text: 'Without a storage location, everything stays in the browser. Nothing goes to the developer.',
       },
       {
         title: 'Sync without an account',

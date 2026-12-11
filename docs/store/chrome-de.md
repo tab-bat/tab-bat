@@ -45,7 +45,7 @@ DATENSCHUTZ
 
 Ohne Speicherort bleibt alles im Browser. Mit einem gehen deine Listen nur an den Speicherort, den du eingerichtet hast, standardmäßig Ende-zu-Ende-verschlüsselt. Nichts geht an den Entwickler, und es gibt keine Analyse.
 
-Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst lädt der Baum das Symbol eines Tabs unter Umständen von dessen Website. Was wo gespeichert ist und was ein Speicherort trotzdem sieht: https://tab-bat.com/de/datenschutz/
+Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst kann der Baum das Symbol eines Tabs von dessen Website laden. Was wo gespeichert ist und was ein Speicherort trotzdem sieht: https://tab-bat.com/de/datenschutz/
 
 BERECHTIGUNGEN
 
