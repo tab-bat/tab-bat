@@ -361,9 +361,15 @@ test(
             const nodes = await s.nodes();
             // In the tree's order: the stored nodes come in no particular order.
             const entries = descendants(nodes, w.id).filter((n) => n.type === 'tab');
-            return entries.every((n) => n.chromeTabId) ? entries : undefined;
+            // Linked, with their own addresses: Firefox reports a tab it just created as
+            // about:blank until its page starts to load, and the entry follows that report
+            // for the moment.
+            return entries.length === tabs.length &&
+              entries.every((n, i) => n.chromeTabId && n.url === tabs[i].url)
+              ? entries
+              : undefined;
           });
-          assert.ok(opened, 'every entry has its tab');
+          assert.ok(opened, 'every entry has its tab and its address');
           const windowId = (await s.nodes()).find((n) => n.id === w.id).chromeWindowId;
           const browserTabs = await waitFor(async () => {
             const now = await s.run((id) => chrome.tabs.query({ windowId: id }), windowId);
