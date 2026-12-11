@@ -348,12 +348,12 @@ export default defineMessages({
     windowsSorted: {
       name: 'Fenster nach Name sortiert (A bis Z).',
       tabs: 'Fenster nach Anzahl der Tabs sortiert (meiste zuerst).',
-      used: 'Fenster nach letzter Nutzung sortiert (zuletzt genutzte zuerst).',
+      used: 'Fenster nach letzter Nutzung sortiert (neueste zuerst).',
     },
     windowsSortedReversed: {
       name: 'Fenster nach Name sortiert (Z bis A).',
       tabs: 'Fenster nach Anzahl der Tabs sortiert (wenigste zuerst).',
-      used: 'Fenster nach letzter Nutzung sortiert (am längsten ungenutzte zuerst).',
+      used: 'Fenster nach letzter Nutzung sortiert (älteste zuerst).',
     },
     windowsAlreadySorted: 'Die Fenster sind schon in dieser Reihenfolge.',
     windowsLinked: (linked: number, unclear: number) => {

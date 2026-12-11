@@ -257,6 +257,46 @@ test(
         .then(() => true),
       'the notice says the order',
     );
+    // German, the longer language: the six orders still one line each, inside 320 px.
+    await s.setStorage({ language: 'de' });
+    await tree.reload();
+    // The rows are drawn again while the page starts: right-click until the menu opens.
+    assert.ok(
+      await waitFor(
+        async () => {
+          await tree
+            .click(`.row[data-id="${SECTION}"]`, { button: 'right' })
+            .catch(() => undefined);
+          return (await tree.$('.context-menu [role="menuitem"]')) !== null;
+        },
+        { timeout: 30000, every: 500 },
+      ),
+      'the menu of the heading opens',
+    );
+    await pick('Fenster sortieren ›');
+    const german = await (
+      await tree.waitForFunction(
+        () => {
+          const element = document.querySelector('.context-menu');
+          const items = [...(element?.querySelectorAll('[role="menuitem"]') ?? [])];
+          if (items.length < 7) return undefined;
+          const box = element.getBoundingClientRect();
+          const lines = items.map((item) => {
+            const label = item.querySelector('.label');
+            const lineHeight = parseFloat(getComputedStyle(label).lineHeight);
+            return Math.round(label.getBoundingClientRect().height / lineHeight);
+          });
+          return { left: box.left, right: box.right, lines };
+        },
+        { timeout: 10000 },
+      )
+    ).jsonValue();
+    assert.ok(german.left >= 0 && german.right <= 320, `inside 320 px: ${JSON.stringify(german)}`);
+    assert.ok(
+      german.lines.every((count) => count === 1),
+      `one line each: ${JSON.stringify(german)}`,
+    );
+    await tree.keyboard.press('Escape');
     assert.equal(
       await s.run(() => chrome.windows.getAll().then((all) => all.length)),
       browserWindows,

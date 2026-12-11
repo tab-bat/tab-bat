@@ -1,4 +1,4 @@
-import { type MilestoneNews, type NewsEntry } from '../../news';
+import type { MilestoneNews, NewsEntry } from '../../news';
 import { defineMessages } from '../define';
 
 /** A milestone's news, typed so that every language has the same shape. */
@@ -233,7 +233,7 @@ export default defineMessages({
     milestones: {
       '1.5': news({
         title: 'Fenster andersherum sortieren',
-        text: '„Fenster sortieren ›“ sortiert jetzt auch nach Name von Z bis A, nach Anzahl der Tabs mit den wenigsten zuerst und nach letzter Nutzung mit den am längsten ungenutzten zuerst.',
+        text: '„Fenster sortieren ›“ sortiert jetzt auch andersherum: nach Name von Z bis A, nach Anzahl der Tabs mit den wenigsten zuerst und nach letzter Nutzung mit den ältesten zuerst.',
         help: 'lists',
       }),
       '1.4': news(

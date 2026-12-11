@@ -495,13 +495,7 @@ test(
         node: { id: section, type: 'separator', text: 'Sorted' },
         parentId: 'root',
       });
-      await s.send({
-        type: 'move',
-        nodeId: section,
-        targetId: a,
-        position: 'before',
-        alone: true,
-      });
+      await s.send({ type: 'move', nodeId: section, targetId: a, position: 'before', alone: true });
       const following = async (id) => {
         const ids = await top();
         return ids.slice(ids.indexOf(id) + 1, ids.indexOf(id) + 4);
