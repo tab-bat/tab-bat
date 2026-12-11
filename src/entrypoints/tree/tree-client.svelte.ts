@@ -732,7 +732,11 @@ export class TreeClient {
     }
   }
 
+  /** The view closed (`stop`): it connects no more and starts no timer. */
+  private stopped = false;
+
   connect(): void {
+    if (this.stopped) return;
     if (this.panelWindowId === undefined) this.findPanelWindow();
     const port = browser.runtime.connect({ name: TREE_VIEW_PORT });
     this.port = port;
@@ -750,15 +754,21 @@ export class TreeClient {
       this.followHeld = false;
       clearTimeout(this.followRelease);
       this.followRelease = undefined;
-      setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
+      if (!this.stopped) setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
     });
   }
 
   /**
-   * The view closes: nothing it started runs on (the ping, a notice closing, following the
-   * active tab, the wait for a row to be shown).
+   * The view closes: nothing it started runs on (the connection and its reconnecting, the
+   * ping, a notice closing, following the active tab, the wait for a row to be shown, the
+   * search waiting for the typing to pause).
    */
   stop(): void {
+    this.stopped = true;
+    const port = this.port;
+    this.port = undefined;
+    port?.disconnect();
+    this.search.stop();
     clearInterval(this.heartbeat);
     this.heartbeat = undefined;
     clearTimeout(this.noticeTimer);
@@ -787,7 +797,7 @@ export class TreeClient {
     this.notice = message;
     this.noticeAction = action;
     this.noticeClose = onClose ? { message, run: onClose } : undefined;
-    if (transient) {
+    if (transient && !this.stopped) {
       this.noticeTimer = setTimeout(() => {
         if (this.notice === message) this.notice = undefined;
       }, NOTICE_SECONDS * 1000);

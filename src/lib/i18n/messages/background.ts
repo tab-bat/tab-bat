@@ -70,6 +70,12 @@ export default defineMessages({
     mergeWindows: 'Merge windows',
     move: 'Move',
     sortWindows: 'Sort windows',
+    windowsSorted: {
+      name: 'Windows sorted by name.',
+      tabs: 'Windows sorted by tab count.',
+      used: 'Windows sorted by last use.',
+    },
+    windowsAlreadySorted: 'The windows are already in this order.',
     tabsOpened: (count: number) => (count === 1 ? '1 tab opened' : `${count} tabs opened`),
     tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
       [
@@ -320,6 +326,12 @@ export default defineMessages({
     mergeWindows: 'Fenster zusammenführen',
     move: 'Verschieben',
     sortWindows: 'Fenster sortieren',
+    windowsSorted: {
+      name: 'Fenster nach Name sortiert.',
+      tabs: 'Fenster nach Anzahl der Tabs sortiert.',
+      used: 'Fenster nach letzter Nutzung sortiert.',
+    },
+    windowsAlreadySorted: 'Die Fenster sind schon in dieser Reihenfolge.',
     tabsOpened: (count: number) => (count === 1 ? '1 Tab geöffnet' : `${count} Tabs geöffnet`),
     tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
       [

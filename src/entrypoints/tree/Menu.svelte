@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { menuKeys } from '@/lib/ui/menu-keys';
   import { intlLocale, t } from '@/lib/i18n';
   import { downloadJson, downloadText, fileTimestamp } from '@/lib/download';
@@ -23,6 +24,9 @@
 
   let menuOpen = $state(false);
   let backupsTimedOut = $state(false);
+  /** The wait for the list of backups; it ends with the view. */
+  let backupsTimer: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(backupsTimer));
   /** How often automatic backups are made, for the text of the backups dialog. */
   let backupInterval = $state(backupIntervalSetting.fallback);
   let fileInput: HTMLInputElement;
@@ -84,7 +88,11 @@
     backupsTimedOut = false;
     void backupIntervalSetting.getValue().then((minutes) => (backupInterval = minutes));
     client.send({ type: 'list-backups' });
-    setTimeout(() => (backupsTimedOut = client.backups === undefined), BACKUPS_TIMEOUT_MS);
+    clearTimeout(backupsTimer);
+    backupsTimer = setTimeout(
+      () => (backupsTimedOut = client.backups === undefined),
+      BACKUPS_TIMEOUT_MS,
+    );
     backupsDialog.showModal();
   }
 

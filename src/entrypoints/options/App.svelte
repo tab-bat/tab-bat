@@ -146,10 +146,12 @@
     padding: 1.5rem 1rem 3rem;
   }
 
+  /* Narrow: the button goes to a line of its own instead of past the page. */
   header {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.75rem;
+    gap: 0.25rem 0.75rem;
     margin-bottom: 1rem;
   }
 
