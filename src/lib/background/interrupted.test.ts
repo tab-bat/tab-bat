@@ -115,7 +115,9 @@ function fakeOpening(w: World): void {
   vi.spyOn(browser.windows, 'create').mockImplementation(((data?: Browser.windows.CreateData) => {
     const id = nextWindowId++;
     model.open(id, Boolean(data?.incognito));
-    const tab = model.addTab(id, nextTabId++, 'chrome://newtab/');
+    // With the address it is created with, else the browser's new tab page.
+    const url = typeof data?.url === 'string' ? data.url : 'chrome://newtab/';
+    const tab = model.addTab(id, nextTabId++, url);
     return Promise.resolve({ id, incognito: Boolean(data?.incognito), tabs: [tab] });
   }) as never);
   vi.spyOn(browser.windows, 'get').mockImplementation(((id: number) =>

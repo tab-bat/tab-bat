@@ -52,7 +52,9 @@ function fakeChrome(t: Background, refuse = { now: false }) {
     const incognito = Boolean(data?.incognito);
     created.push({ id, incognito });
     t.browserModel.open(id, incognito);
-    const tab = t.browserModel.addTab(id, nextTabId++, 'chrome://newtab/');
+    // With the address it is created with, else the browser's new tab page.
+    const url = typeof data?.url === 'string' ? data.url : 'chrome://newtab/';
+    const tab = t.browserModel.addTab(id, nextTabId++, url);
     return Promise.resolve({ id, incognito, tabs: [tab] });
   }) as never);
   vi.spyOn(browser.windows, 'remove').mockImplementation(((id: number) => {
@@ -428,8 +430,12 @@ describe('a one-by-one window put back as it was', () => {
     });
     await t.settle();
     const fake = fakeChrome(t);
+    // A window's first tab is created with the window.
     const opened = () =>
-      vi.mocked(browser.tabs.create).mock.calls.map(([properties]) => properties.url);
+      [
+        ...vi.mocked(browser.windows.create).mock.calls.map(([data]) => data?.url),
+        ...vi.mocked(browser.tabs.create).mock.calls.map(([properties]) => properties.url),
+      ].filter((url) => url !== undefined);
     return { id, fake, opened };
   }
 

@@ -60,7 +60,8 @@ async function savedWindow(
 /**
  * The browser's windows and tabs as far as opening uses them. A page of the extension asked
  * for in a private window lands in the normal window `normalId`, as in Chrome.
- * `elsewhere`: every new tab lands there, whatever was asked.
+ * `elsewhere`: every new tab lands there, whatever was asked. `created` lists the tabs asked
+ * for, a window's first tab (created with it) among them.
  */
 function fakeChrome(
   t: Background,
@@ -78,7 +79,12 @@ function fakeChrome(
   vi.spyOn(browser.windows, 'create').mockImplementation(((data?: Browser.windows.CreateData) => {
     const id = nextWindowId++;
     t.browserModel.open(id, Boolean(data?.incognito));
-    const tab = t.browserModel.addTab(id, nextTabId++, 'chrome://newtab/');
+    const url = typeof data?.url === 'string' ? data.url : undefined;
+    const cookieStoreId = (data as { cookieStoreId?: string } | undefined)?.cookieStoreId;
+    if (url !== undefined || cookieStoreId !== undefined) {
+      created.push({ windowId: id, url, ...(cookieStoreId ? { cookieStoreId } : {}) });
+    }
+    const tab = t.browserModel.addTab(id, nextTabId++, url ?? 'chrome://newtab/');
     return Promise.resolve({ id, incognito: Boolean(data?.incognito), tabs: [tab] });
   }) as never);
   vi.spyOn(browser.windows, 'get').mockImplementation(((id: number) => {
@@ -181,8 +187,12 @@ describe('opening a tab of a private window', () => {
   it('a tab the browser puts into another window is closed and stays saved', async () => {
     const t = await testBackground({ lists: LISTS });
     await normalWindow(t);
-    await savedWindow(t, 'w', SECRET, { a: `https://example.com/${MARKER}` });
-    // The window opens privately, and then the browser puts the tab into the normal window.
+    await savedWindow(t, 'w', SECRET, {
+      first: 'https://example.com/first',
+      a: `https://example.com/${MARKER}`,
+    });
+    // The window opens privately with its first tab, and then the browser puts the next tab
+    // into the normal window.
     const fake = fakeChrome(t, { elsewhere: 1 });
 
     t.commit.enqueue(() => t.actions.restore('w'));
@@ -397,6 +407,13 @@ describe('Firefox containers', () => {
       'cookieStoreId' in props
         ? Promise.reject(new Error('No cookie store'))
         : (plain as (p: Browser.tabs.CreateProperties) => unknown)(props)) as never);
+    // The window cannot be created with the tab in its container either: it opens empty.
+    const createWindow = vi.mocked(browser.windows.create);
+    const plainWindow = createWindow.getMockImplementation()!;
+    createWindow.mockImplementation(((data?: Browser.windows.CreateData) =>
+      data && 'cookieStoreId' in data
+        ? Promise.reject(new Error('No cookie store'))
+        : (plainWindow as (d?: Browser.windows.CreateData) => unknown)(data)) as never);
     t.commit.enqueue(() => t.actions.restore('w'));
     await t.settle();
     expect(fake.created.map((props) => props.url)).toEqual(['https://example.com/work']);
@@ -429,6 +446,15 @@ describe('what the browser refuses while opening', () => {
       props.url === 'https://example.com/work'
         ? Promise.reject(new Error(`Refused https://example.com/work`))
         : plain(props)) as never);
+    // Refused as the window's first tab too: the window opens empty, as before.
+    const createWindow = vi.mocked(browser.windows.create);
+    const plainWindow = createWindow.getMockImplementation()! as (
+      d?: Browser.windows.CreateData,
+    ) => unknown;
+    createWindow.mockImplementation(((data?: Browser.windows.CreateData) =>
+      data?.url === 'https://example.com/work'
+        ? Promise.reject(new Error(`Refused https://example.com/work`))
+        : plainWindow(data)) as never);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     t.commit.enqueue(() => t.actions.restore('w'));
     await t.settle();
@@ -462,7 +488,8 @@ describe('what the browser refuses while opening', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     t.commit.enqueue(() => t.actions.restore('w'));
     await t.settle();
-    expect(create).toHaveBeenCalledTimes(2);
+    // With its tab at the place, then empty at the place, then empty where the browser likes.
+    expect(create).toHaveBeenCalledTimes(3);
     expect(tabNode(t, 'a').chromeTabId).not.toBeNull();
   });
 
