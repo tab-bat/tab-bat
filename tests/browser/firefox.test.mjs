@@ -535,10 +535,27 @@ test(
         now.slice(0, now.indexOf(section)),
         original.slice(0, original.indexOf(section)),
       );
+      // The other way round, its own entry, by the keys too.
+      await heading.click();
+      await tree.keyboard.down('Shift');
+      await tree.keyboard.press('F10');
+      await tree.keyboard.up('Shift');
+      await chooseByKeys(tree, {
+        entry: 'Sort windows ›',
+        first: 'By name (A to Z)',
+        choice: 'By name (Z to A)',
+      });
+      assert.ok(
+        await waitFor(
+          async () => JSON.stringify(await following(section)) === JSON.stringify([a, c, b]),
+        ),
+        'Gamma, Beta, alpha: Z to A',
+      );
+      await s.send({ type: 'undo' });
       await s.send({ type: 'undo' });
       assert.ok(
         await waitFor(async () => JSON.stringify(await top()) === JSON.stringify(original)),
-        'one undo step takes it back',
+        'one undo step for each sort takes them back',
       );
       await tree.close();
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');

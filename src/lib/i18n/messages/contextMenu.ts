@@ -118,6 +118,9 @@ export default defineMessages({
     sortByName: 'By name (A to Z)',
     sortByTabs: 'By tab count (most first)',
     sortByUsed: 'By last used (latest first)',
+    sortByNameReversed: 'By name (Z to A)',
+    sortByTabsReversed: 'By tab count (fewest first)',
+    sortByUsedReversed: 'By last used (oldest first)',
     flatten: 'Flatten hierarchy',
     openPrivate: 'Open in a private window',
     openPrivateNotAllowed:
@@ -242,7 +245,10 @@ export default defineMessages({
     sortHeading: 'Fenster einmal sortieren',
     sortByName: 'Nach Name (A bis Z)',
     sortByTabs: 'Nach Anzahl der Tabs (meiste zuerst)',
-    sortByUsed: 'Nach letzter Nutzung (zuletzt genutzte zuerst)',
+    sortByUsed: 'Nach letzter Nutzung (neueste zuerst)',
+    sortByNameReversed: 'Nach Name (Z bis A)',
+    sortByTabsReversed: 'Nach Anzahl der Tabs (wenigste zuerst)',
+    sortByUsedReversed: 'Nach letzter Nutzung (älteste zuerst)',
     flatten: 'Hierarchie auflösen',
     openPrivate: 'Privat öffnen',
     openPrivateNotAllowed:

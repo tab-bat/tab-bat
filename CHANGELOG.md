@@ -17,6 +17,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - Following the active tab no longer switches off "Filter by state" or the search at the next tab switch. A tab they hide is not shown until you clear them (Esc or ✕).
 - "Filter by state": its menu stays inside a narrow window or side panel; before, it was cut off on the left. It opens with the focus on the entry that is on, so Enter keeps the filter. Enter and Shift+Enter in the empty search field go through what the filter shows. In forced colors (Windows' high contrast) the button shows when a filter is on, and "Show active tab" when the tree follows.
 - "Sort windows ›" says what it did in a short notice, which screen readers hear too, and says when the windows were already in that order.
+- "Sort windows ›" also sorts the other way round: "By name (Z to A)", "By tab count (fewest first)" and "By last used (oldest first)". Windows without a name, and windows never in front on this device, come last in both directions.
 - Settings at 320 px: "Where your backups are" and the "Setup …" button at the top wrap instead of making the page scroll sideways.
 
 ## 1.4.0 – 2026-12-11
