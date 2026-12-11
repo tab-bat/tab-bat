@@ -1820,6 +1820,22 @@
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
+    "id": "opened-tab-awaits-after-waking",
+    "what": "after the background slept, a tab still blank for a saved page waits for its address again",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "          this.awaitingAddress.add(nodeId);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-forgotten-when-removed",
+    "what": "a removed entry no longer waits for an address, so it does not when it comes back",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      this.awaitingAddress.delete(n.id);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
     "id": "new-tabs-only-kept-window",
     "what": "a window the user named, marked or set to open one by one or tab by tab goes to the archive or stays, even with new tab pages only",
     "file": "src/lib/tree/closing.ts",

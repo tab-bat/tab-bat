@@ -359,8 +359,8 @@ export function tabLook(
 
 /**
  * How an entry Tab-Bat opened a tab for looks while that tab has no address of its own yet
- * (`awaiting`): Firefox reports a tab it just created as `about:blank`, empty in Chrome before
- * the address is known, until its page starts to load, and may say so in an update or in a
+ * (`awaiting`): Firefox reports a tab it just created as `about:blank` (or empty) until its
+ * page starts to load, and may say so in an update or in a
  * read of the window. Meanwhile the entry keeps its address, title and icon: taken over and
  * saved, a close in that moment would keep a blank page instead of the page, and a window of
  * such tabs would count as one of new tabs only. Otherwise as `tabLook`.
@@ -736,6 +736,12 @@ export class TreeSync {
       const browserTab = browserTabs.get(tabId);
       if (waking) {
         if (!browserTab) continue;
+        // The background slept, and with it the entries awaiting their tab's address: a tab
+        // still blank for a saved page has not shown it yet (a blank page gone to on purpose
+        // would be the entry's address already).
+        if (!isBlankPage(node.url) && (browserTab.url === '' || browserTab.url === 'about:blank')) {
+          this.awaitingAddress.add(nodeId);
+        }
       } else if (!browserTab || !showsEntry(node.url, browserTab)) this.unlinkTab(nodeId);
     }
 
@@ -1070,6 +1076,7 @@ export class TreeSync {
     this.freshTabs.clear();
     this.unlinkedTabs.clear();
     this.madeForTabs.clear();
+    this.awaitingAddress.clear();
   }
 
   /**
@@ -3210,6 +3217,7 @@ export class TreeSync {
   private removeNode(nodeId: NodeId): void {
     const node = this.tree.require(nodeId);
     for (const n of [node, ...this.tree.descendantsOf(nodeId)]) {
+      this.awaitingAddress.delete(n.id);
       if (n.type === 'tab' && n.chromeTabId !== null) this.tabNodes.delete(n.chromeTabId);
       if (n.type === 'window' && n.chromeWindowId !== null) {
         this.windowNodes.delete(n.chromeWindowId);

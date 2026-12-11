@@ -410,6 +410,49 @@ describe('TreeSync', () => {
     ]);
   });
 
+  it('after the background slept, a tab still blank for a saved page keeps waiting for it', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11])]);
+    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
+    sync.rename(windowNode.id, 'Kept');
+    sync.saveWindow(windowNode.id);
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    const [first, second] = sync.tree.childrenOf(windowNode.id) as TabNode[];
+    sync.linkWindow(windowNode.id, 2);
+    // Linked as a woken background has them: the links, not what awaited its address.
+    sync.linkTab(first!.id, tab(20, 2, { url: 'https://example.com/10' }));
+    sync.linkTab(second!.id, tab(21, 2, { url: 'https://example.com/11' }));
+    const blank = tab(20, 2, { url: 'about:blank', title: '' });
+    const shown = tab(21, 2, { url: 'https://example.com/11' });
+    sync.reconcile([{ id: 2, tabs: [blank, shown] }], { waking: true });
+    sync.syncWindow({ id: 2, tabs: [blank, shown] });
+    expect(sync.tree.require(first!.id)).toMatchObject({ url: 'https://example.com/10' });
+    // Its page comes: from then on its address is the tab's.
+    sync.tabUpdated(tab(20, 2, { url: 'https://example.com/12' }));
+    sync.tabUpdated(tab(20, 2, { url: 'about:blank', title: '' }));
+    expect(sync.tree.require(first!.id)).toMatchObject({ url: 'about:blank' });
+  });
+
+  it('an entry removed while its tab was blank does not wait when it comes back', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10])]);
+    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
+    sync.rename(windowNode.id, 'Kept');
+    sync.saveWindow(windowNode.id);
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    const entry = sync.tree.childrenOf(windowNode.id)[0] as TabNode;
+    sync.linkWindow(windowNode.id, 2);
+    sync.linkOpened(entry.id, tab(20, 2, { url: 'about:blank' }));
+    const kept = { ...(sync.tree.require(entry.id) as TabNode), chromeTabId: null };
+    sync.deleteNode(entry.id);
+    // Back with the same id (as undo brings it), linked to a blank tab: the blank page counts.
+    sync.tree.insert(kept, windowNode.id, 0);
+    sync.linkTab(entry.id, tab(21, 2, { url: 'about:blank', title: '' }));
+    expect(sync.tree.require(entry.id)).toMatchObject({ url: 'about:blank' });
+  });
+
   it('once the tab showed its page, a blank page it goes to later counts', () => {
     const sync = newSync();
     sync.reconcile([win(1, [10])]);
