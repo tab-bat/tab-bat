@@ -474,14 +474,28 @@ export async function tabEventDone(session, tabId) {
 }
 
 /**
+ * The moment after a next tab opened in which tabs closed count as closed together and open
+ * only one (`NEXT_TOGETHER_MS`), read from the source so that the tests follow when it changes.
+ */
+const NEXT_TOGETHER_MS = (() => {
+  const source = readFileSync(
+    join(ROOT, 'src/lib/background/browser-actions/next-plan.ts'),
+    'utf8',
+  );
+  const found = /export const NEXT_TOGETHER_MS = (\d+);/.exec(source);
+  if (!found) throw new Error('NEXT_TOGETHER_MS not found in next-plan.ts');
+  return Number(found[1]);
+})();
+
+/**
  * Waits until the moment after the last next tab opened (`next-tab` in the log) is over in
- * which tabs closed count as closed together and open only one (600 ms in next-plan.ts,
- * with room): a close after it is one of its own.
+ * which tabs closed count as closed together (`NEXT_TOGETHER_MS`, with room): a close after
+ * it is one of its own.
  */
 export async function pastTogether(session) {
   const last = (await session.diagnostics()).filter((entry) => entry.kind === 'next-tab').at(-1);
   if (!last) throw new Error('pastTogether: no next tab opened');
-  await sleep(Math.max(0, last.t + 1000 - Date.now()));
+  await sleep(Math.max(0, last.t + NEXT_TOGETHER_MS + 400 - Date.now()));
 }
 
 /**

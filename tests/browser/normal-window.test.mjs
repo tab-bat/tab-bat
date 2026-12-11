@@ -13,6 +13,7 @@ import {
   launch,
   pageServer,
   removeTempDirs,
+  sleep,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -105,6 +106,24 @@ async function windowsWith(tree, url) {
   );
 }
 
+/**
+ * Asserts that one tab holds this address, now and for a moment more, looked at again and
+ * again: a second one opened by the same click would come right after the first, which the
+ * caller has waited for (the sign that the click was handled).
+ */
+async function staysOnce(tree, url, message) {
+  const end = Date.now() + 1500;
+  do {
+    const count = await tree.evaluate(
+      async (u) =>
+        (await chrome.tabs.query({})).filter((tab) => (tab.pendingUrl ?? tab.url) === u).length,
+      url,
+    );
+    assert.equal(count, 1, message);
+    await sleep(150);
+  } while (Date.now() < end);
+}
+
 /** The first visible element matching the selector whose text includes this, once there. */
 async function element(page, selector, text) {
   const handle = await waitFor(async () => {
@@ -168,6 +187,7 @@ test(
 
       const shownIn = await windowsWith(tree, url);
       assert.equal(shownIn?.length, 1, 'the tab opened once');
+      await staysOnce(tree, url, 'the tab opened once');
       assert.notEqual(shownIn[0].id, ids.priv, 'not in the private window');
       assert.equal(shownIn[0].incognito, false);
       assert.equal(shownIn[0].id, ids.used, 'in the normal window used last');
@@ -207,6 +227,7 @@ test(
 
       const shownIn = await windowsWith(tree, `${options}#lists`);
       assert.equal(shownIn?.length, 1, 'the settings opened once, at Lists');
+      await staysOnce(tree, `${options}#lists`, 'the settings opened once, at Lists');
       assert.notEqual(shownIn[0].id, ids.priv, 'not in the private window');
       assert.equal(shownIn[0].incognito, false);
       assert.equal(shownIn[0].id, ids.used, 'in the normal window used last');

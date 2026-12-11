@@ -309,12 +309,20 @@ test('a large tree in the view', { timeout: 600000 }, async (t) => {
       await view.evaluate(() => new Promise((done) => requestAnimationFrame(() => done())));
       return Date.now() - start;
     };
+    // An open window is drawn before the choice, so that "none drawn" shows the list drawn
+    // again (the class is on the entry's item, around its row).
+    assert.ok(
+      await waitFor(() =>
+        view.evaluate(() => document.querySelector('.tree .open-window') !== null),
+      ),
+      'an open window is drawn before the choice',
+    );
     // Run in the page: no open window among the rows, or only a few rows left.
     const saved = await choose(
       'Only saved',
       () =>
         document.querySelector('.tree .row[data-id]') !== null &&
-        !document.querySelector('.tree .row.open-window'),
+        !document.querySelector('.tree .open-window'),
     );
     const savedRows = await view.evaluate(
       () => document.querySelectorAll('.tree .row[data-id]').length,

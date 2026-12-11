@@ -127,7 +127,7 @@ test('Firefox: two profiles against the Tab-Bat server', { timeout: 240000, skip
     await connect(b);
     const known = await waitFor(
       async () => {
-        await rounds([a, b], 'server');
+        if (!(await rounds([a, b], 'server'))) return undefined;
         return (await listsOf(b)).some((l) => l.id === listOfA);
       },
       { timeout: 30000, every: 500 },
@@ -152,7 +152,7 @@ test('Firefox: two profiles against the Tab-Bat server', { timeout: 240000, skip
     await b.ask({ type: 'lists-status', listId: listOfA, status: 'passive' });
     const shown = await waitFor(
       async () => {
-        await rounds([b], 'server');
+        if (!(await rounds([b], 'server'))) return undefined;
         const list = await shownReadOnly(b, listOfA);
         return list && windowNamed(list.nodes, 'Shared') ? list : undefined;
       },
@@ -167,7 +167,7 @@ test('Firefox: two profiles against the Tab-Bat server', { timeout: 240000, skip
     await b.ask({ type: 'lists-status', listId: listOfA, status: 'active' });
     const got = await waitFor(
       async () => {
-        await rounds([b], 'server');
+        if (!(await rounds([b], 'server'))) return undefined;
         return windowNamed(await b.nodes(), 'Shared');
       },
       { timeout: 30000, every: 500 },
