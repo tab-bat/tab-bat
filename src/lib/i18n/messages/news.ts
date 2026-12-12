@@ -39,6 +39,11 @@ export default defineMessages({
           text: 'With more than one browser profile, give each a name and a color under Settings → The Tab-Bat window → This profile. The name shows in the title of the Tab-Bat window, the color in a strip at its top, and the first letter on the toolbar icon.',
           help: 'controls',
         },
+        {
+          title: 'Open tabs at the top',
+          text: 'The numbers at the top of Tab-Bat show how many of all windows and tabs are open, for example “4/25” beside the window icon and “23/4,233” beside the tab icon. Point at them to read it in words.',
+          help: 'states',
+        },
       ),
       '1.4': news(
         {
@@ -258,6 +263,11 @@ export default defineMessages({
           title: 'Name und Farbe für dieses Profil',
           text: 'Mit mehreren Browser-Profilen gibst du jedem unter Einstellungen → Das Tab-Bat-Fenster → Dieses Profil einen Namen und eine Farbe. Der Name steht im Titel des Tab-Bat-Fensters, die Farbe in einem Streifen oben darin und der erste Buchstabe am Symbol in der Symbolleiste.',
           help: 'controls',
+        },
+        {
+          title: 'Offene Tabs oben',
+          text: 'Die Zahlen oben in Tab-Bat zeigen, wie viele Fenster und Tabs von allen offen sind, zum Beispiel „4/25“ neben dem Fenster-Symbol und „23/4.233“ neben dem Tab-Symbol. Zeig auf sie, um es in Worten zu lesen.',
+          help: 'states',
         },
       ),
       '1.4': news(

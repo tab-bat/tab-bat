@@ -12,6 +12,7 @@
       | 'history'
       | 'window'
       | 'window-named'
+      | 'tab'
       | 'note'
       | 'locate'
       | 'close-all'
@@ -60,6 +61,10 @@
     <path d="M2.5 3.5h11v9h-11zM2.5 6h11" />
   {:else if name === 'window'}
     <path d="M2.5 3.5h11v9h-11zM2.5 6h11M4.5 4.75h.01M6 4.75h.01" />
+  {:else if name === 'tab'}
+    <!-- A page with its tab standing up at the top left: a tab (unlike the window, whose
+         title bar runs across). -->
+    <path d="M2.5 3.5h11v9h-11zM7.5 3.5v3h6" />
   {:else if name === 'close-all'}
     <!-- Two windows, the front one with an ×: close them all. -->
     <path d="M5.5 5V2.5h8v7H11M2.5 5.5h8.5v8H2.5zM2.5 7.75h8.5M5 9.75l3.5 2.5M8.5 9.75L5 12.25" />

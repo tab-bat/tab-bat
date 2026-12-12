@@ -835,9 +835,10 @@ export async function takePictures(chrome, lang, plan) {
         await openTree(size);
         await send({ type: 'collapse-all', scope: 'all', collapsed: true });
         await sleep(1500);
-        const shown = await view.evaluate(
-          () => document.querySelector('.toolbar .overview')?.textContent ?? '',
-        );
+        const shown = await view.evaluate(() => {
+          const head = document.querySelector('.toolbar .overview');
+          return head ? `${head.querySelector('.sr-only')?.textContent} (${head.title})` : '';
+        });
         console.log(`${lang}: large tree: ${shown}`);
         await capture(shot, size);
       },
@@ -866,10 +867,11 @@ export async function takePictures(chrome, lang, plan) {
     /** The large tree: generated saved windows after the sample, up to the counts in LARGE. */
     const addLarge = async () => {
       await openTree();
-      const counted = await view.evaluate(() =>
-        (document.querySelector('.toolbar .overview')?.textContent ?? '').match(/\d+/g).map(Number),
-      );
-      const [, windowsNow, tabsNow] = counted;
+      // The head's numbers as data, whatever its text or the language's grouping.
+      const { windowsNow, tabsNow } = await view.evaluate(() => {
+        const head = document.querySelector('.toolbar .overview');
+        return { windowsNow: Number(head.dataset.windows), tabsNow: Number(head.dataset.tabs) };
+      });
       await send({
         type: 'import',
         target: 'main',
