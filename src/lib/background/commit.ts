@@ -114,7 +114,9 @@ export interface CommitDeps {
   /** The database; opened by the first task. */
   store: () => TreeStore;
   /** The tree with its sync; undefined until the start loaded it (or if that failed). */
-  sync: () => Pick<TreeSync, 'tree' | 'normalizeLists'> | undefined;
+  sync: () =>
+    | (Pick<TreeSync, 'tree' | 'normalizeLists'> & Partial<Pick<TreeSync, 'settleReadingMarks'>>)
+    | undefined;
   broadcast: (message: ToViewMessage) => void;
   now: () => number;
   log: (kind: string, data?: Record<string, unknown>) => void;
@@ -305,7 +307,8 @@ export class Commit {
     return undefined;
   }
 
-  private get sync(): Pick<TreeSync, 'tree' | 'normalizeLists'> {
+  private get sync(): Pick<TreeSync, 'tree' | 'normalizeLists'> &
+    Partial<Pick<TreeSync, 'settleReadingMarks'>> {
     const sync = this.deps.sync();
     if (!sync) throw new Error('Tab-Bat: the tree is not loaded');
     return sync;
@@ -422,7 +425,8 @@ export class Commit {
             }
             let saved = false;
             try {
-              await this.flush();
+              // What came from elsewhere: the device that made it moved its reading marks.
+              await this.flush(undefined, { fromElsewhere: true });
               saved = !this.saveFailing && this.unsaved.size === 0;
             } finally {
               resolve({ value, saved });
@@ -686,9 +690,19 @@ export class Commit {
     else await work();
   }
 
-  /** Saves what the last task changed, as a step if it is one, and makes a backup when due. */
-  async flush(undoable?: Undoable): Promise<void> {
+  /**
+   * Saves what the last task changed, as a step if it is one, and makes a backup when due.
+   * `fromElsewhere`: the changes came from another device (`inQueueSaved`).
+   */
+  async flush(
+    undoable?: Undoable,
+    { fromElsewhere = false }: { fromElsewhere?: boolean } = {},
+  ): Promise<void> {
     const sync = this.sync;
+    // Tab by tab: a reading mark this step took away moves on, in the same step. Not for
+    // what came from elsewhere, nor for undo and redo, which put the marks back themselves.
+    const kind = undoable?.kind ?? 'step';
+    if (!fromElsewhere && kind === 'step') sync.settleReadingMarks?.();
     // Every entry on the top level in its list, the lists together.
     sync.normalizeLists();
     const crossing = this.guardCrossings(

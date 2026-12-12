@@ -2112,5 +2112,53 @@
     "pattern": "incognito && created === undefined && !slow",
     "mutation": "incognito && created === undefined",
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "reading-mark-moves-on",
+    "what": "tab by tab: a reading mark a step of this device took away (deleted, moved out, pinned, done) moves on in the same step",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "    if (!fromElsewhere && kind === 'step') sync.settleReadingMarks?.();\n",
+    "mutation": "",
+    "tests": ["src/lib/background/commit.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "reading-mark-not-from-elsewhere",
+    "what": "tab by tab: changes from another device, undo and redo do not move the reading mark again (the device that made the change did)",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "    if (!fromElsewhere && kind === 'step') sync.settleReadingMarks?.();\n",
+    "mutation": "    sync.settleReadingMarks?.();\n",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "reading-mark-put-back-no-reading",
+    "what": "tab by tab: tabs Tab-Bat puts back (undo of a close) do not take the reading mark",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "    if (!asItWas) return restoreEntry(nodeId, { unloaded, atStart });\n    puttingBack++;\n",
+    "mutation": "    if (!asItWas) return restoreEntry(nodeId, { unloaded, atStart });\n",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "reading-mark-kept-tab-done",
+    "what": "tab by tab: the tab being read, closed and kept by a note or star, is done: its mark goes on",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        this.tree.update<TabNode>(nodeId, { readingMark: undefined });\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "reading-mark-stays-when-window-ends",
+    "what": "tab by tab: the tab being read stays saved in its window with its mark when the window closes",
+    "file": "src/lib/tree/closing.ts",
+    "pattern": "      !(reading && n.readingMark === true && !n.pinned),\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "open-next-only-offered",
+    "what": "\"Open this tab next\" changes nothing where it is not offered (open, pinned, next anyway, not tab by tab)",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "  if (!canOpenNext(nodes, tabId)) return [];\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/reading-mark.test.ts", "src/lib/background/browser-events.test.ts"]
   }
 ]

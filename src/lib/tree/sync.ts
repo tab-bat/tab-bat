@@ -14,6 +14,7 @@ import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
+import { carriesMark, markOnOpening, settleMarks, type MarkChange } from './reading-mark';
 import { pairWindows, tabsOnTheWay, unclearWindows, type LastOpenRule } from './window-match';
 import {
   canBeFavorite,
@@ -493,6 +494,32 @@ export class TreeSync {
     settleLists(this.tree, fallback, active && active.length > 0 ? new Set(active) : undefined);
     groupLists(this.tree, this.listOrder());
     this.dropEmptyArchived();
+  }
+
+  /**
+   * Tab by tab: the reading marks the changes since the last save took away move on in the
+   * same step (`settleMarks`): a marked tab deleted, moved out of its window or pinned. Run
+   * before a save of this device's own changes; not for what came from elsewhere (the device
+   * that made it moved the mark) nor for undo (which puts the marks back itself).
+   */
+  settleReadingMarks(): void {
+    this.applyMarks(settleMarks(this.tree.pendingChanges().previous, this.tree.map));
+  }
+
+  /** Applies changes of the reading mark (`reading-mark.ts`). */
+  private applyMarks(changes: readonly MarkChange[]): void {
+    for (const change of changes) {
+      if (this.tree.get(change.id)?.type !== 'tab') continue;
+      this.tree.update<TabNode>(change.id, { readingMark: change.readingMark });
+    }
+  }
+
+  /**
+   * Changes of the reading mark worked out on the tree as it is now ("Open this tab next",
+   * `openNextChanges`; tab by tab switched on, `markOnSwitchOn`).
+   */
+  setReadingMarks(changes: readonly MarkChange[]): void {
+    this.applyMarks(changes);
   }
 
   /**
@@ -1862,7 +1889,11 @@ export class TreeSync {
     if (nodeId === undefined) return;
     const node = this.tree.get(nodeId);
     if (node && isKeptEntry(node)) {
-      // A tab with a note (as in TO) or a star is kept.
+      // A tab with a note (as in TO) or a star is kept. Tab by tab it is done all the same:
+      // its reading mark goes, and moves on (`settleReadingMarks`).
+      if (carriesMark(node) && windowOf(this.tree.map, nodeId)?.nextOnClose) {
+        this.tree.update<TabNode>(nodeId, { readingMark: undefined });
+      }
       this.unlinkTab(nodeId);
       return;
     }
@@ -1984,7 +2015,7 @@ export class TreeSync {
     // The open tabs do not just go: into the archive, as a window of their own, like a
     // window of open tabs only. Saved entries below them stay in the window, in their place.
     const open: NodeId[] = [];
-    for (const n of goingTabs(descendants)) {
+    for (const n of goingTabs(descendants, node)) {
       if (this.tree.get(n.id)) {
         this.liftChildren(n.id);
         open.push(n.id);
@@ -2643,10 +2674,17 @@ export class TreeSync {
    * Links a saved entry to the tab Tab-Bat just opened for it: until that tab shows an
    * address of its own, the entry keeps its address (see `lookWhileOpening`).
    */
-  linkOpened(nodeId: NodeId, tab: BrowserTab): void {
+  linkOpened(
+    nodeId: NodeId,
+    tab: BrowserTab,
+    { reading = true }: { reading?: boolean } = {},
+  ): void {
     const node = this.tree.require(nodeId) as TabNode;
     if (!isBlankPage(node.url)) this.awaitingAddress.add(nodeId);
     this.linkTab(nodeId, tab);
+    // Tab by tab: opened alone, it is the tab being read now. Not when Tab-Bat puts back
+    // what was open before (`reading` false): that is no new reading.
+    if (reading) this.applyMarks(markOnOpening(this.tree.map, nodeId));
   }
 
   /**

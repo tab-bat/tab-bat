@@ -84,7 +84,10 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
     opensTabs();
     await t.actions.openNextFirst(['a']);
     expect(restored(t)).toEqual(['b']);
-    expect(t.logged).toContainEqual({ kind: 'next-tab', data: { node: 'w', mode: 'order' } });
+    expect(t.logged).toContainEqual({
+      kind: 'next-tab',
+      data: { node: 'w', mode: 'order', source: 'order' },
+    });
     await t.actions.openNextFirst(['a']);
     expect(restored(t)).toEqual(['b']);
   });
@@ -102,7 +105,7 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
     expect(restored(t)).toEqual(['b']);
     expect(t.logged).toContainEqual({
       kind: 'next-tab',
-      data: { node: 'w', mode: 'order', wrapped: true },
+      data: { node: 'w', mode: 'order', source: 'order', wrapped: true },
     });
     expect(t.views).toContainEqual(
       expect.objectContaining({ type: 'notice', message: 'Back to the top of the window' }),
@@ -129,7 +132,7 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
 describe('the next tab when a tab is closed in the browser', () => {
   it('is worked out at once for the last open tab; tabs closed together plan only one', async () => {
     const t = await withTree(working);
-    expect(t.actions.nextFor('a')).toEqual({ windowId: 'w', next: 'b' });
+    expect(t.actions.nextFor('a')).toEqual({ windowId: 'w', next: 'b', source: 'order' });
     expect(t.actions.nextFor('a')).toBeUndefined();
   });
 
@@ -142,10 +145,13 @@ describe('the next tab when a tab is closed in the browser', () => {
     });
     opensTabs();
     const plan = t.actions.nextFor('a');
-    expect(plan).toEqual({ windowId: 'w', next: 'b', stays: true });
+    expect(plan).toEqual({ windowId: 'w', next: 'b', source: 'order', stays: true });
     await t.actions.openNext(plan!);
     expect(restored(t)).toEqual(['b']);
-    expect(t.logged).toContainEqual({ kind: 'next-tab', data: { node: 'w', mode: 'order' } });
+    expect(t.logged).toContainEqual({
+      kind: 'next-tab',
+      data: { node: 'w', mode: 'order', source: 'order' },
+    });
   });
 
   it('opens nothing for a window that stopped working through or closed, a tab open by now, or none left', async () => {

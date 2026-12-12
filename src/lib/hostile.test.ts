@@ -542,6 +542,7 @@ const FIELD_KINDS: Record<string, Record<string, readonly FieldKind[]>> = {
     lastAccessed: ['time'],
     keptAt: ['time'],
     openAtClose: ['flag'],
+    readingMark: ['flag'],
     note: ['text'],
     favoriteAt: ['time'],
     container: [],

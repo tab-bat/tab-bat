@@ -73,18 +73,25 @@ export function closingOutcome(
     if (archiveSize === 0 || window.children.length === 0) return 'remove';
     return onlyNewTabs(window, descendants) ? 'remove' : 'archive';
   }
-  const going = goingTabs(descendants);
+  const going = goingTabs(descendants, window);
   if (going.length === 0) return 'keep';
   return archiveSize === 0 || blankOnly(going) ? 'trim' : 'split';
 }
 
 /**
  * The tabs that leave a closed window that keeps its saved entries: its open tabs that are not
- * kept themselves. Their children that are kept stay in the window.
+ * kept themselves. Their children that are kept stay in the window. In a window worked
+ * through tab by tab the tab being read (its reading mark) stays too, with its mark: the
+ * window ended while it was open, so it opens next time.
  */
-export function goingTabs(descendants: readonly TreeNode[]): TabNode[] {
+export function goingTabs(descendants: readonly TreeNode[], window?: WindowNode): TabNode[] {
+  const reading = Boolean(window?.nextOnClose);
   return descendants.filter(
-    (n): n is TabNode => n.type === 'tab' && n.chromeTabId !== null && !isKeptEntry(n),
+    (n): n is TabNode =>
+      n.type === 'tab' &&
+      n.chromeTabId !== null &&
+      !isKeptEntry(n) &&
+      !(reading && n.readingMark === true && !n.pinned),
   );
 }
 

@@ -888,3 +888,33 @@ describe('"Move ›" of tabs and tab groups offers the targets of "Add link to"'
     expect(groupsOf(moveClient(tree).client, 'n', 'move').flat()).not.toContain(t.linkMenu.find);
   });
 });
+
+describe('"Open this tab next"', () => {
+  it('on a saved tab of a window worked tab by tab, not on the one next anyway; it sends the mark', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('a', 'w', { chromeTabId: 1, readingMark: true });
+    tree.tab('b', 'w');
+    tree.tab('c', 'w');
+    tree.tab('p', 'w', { pinned: true });
+    const sent: unknown[] = [];
+    const client = stubClient(tree.nodes);
+    (client as { send: (m: unknown) => void }).send = (m) => sent.push(m);
+    expect(labels(client, 'c')).toContain(text.openNext);
+    // b opens next anyway; a is open; p is pinned.
+    for (const id of ['b', 'a', 'p']) expect(labels(client, id)).not.toContain(text.openNext);
+    menuFor(client, { nodeId: 'c' }, options())
+      .flat()
+      .find((item) => item.label === text.openNext)
+      ?.run();
+    expect(sent).toEqual([{ type: 'open-next', nodeId: 'c' }]);
+  });
+
+  it('not in a window that does not work tab by tab', () => {
+    const tree = new TestTree();
+    tree.window('w');
+    tree.tab('a', 'w');
+    tree.tab('b', 'w');
+    expect(labels(stubClient(tree.nodes), 'b')).not.toContain(text.openNext);
+  });
+});

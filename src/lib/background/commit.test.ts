@@ -7,7 +7,14 @@ import { TreeStore } from '../storage/db';
 import { listOf } from '../tree/lists';
 import { TreeSync, type BrowserWindow } from '../tree/sync';
 import { Tree } from '../tree/tree';
-import { PRIVATE_LIST, ROOT_ID, type TabNode, type TreeNode, type ListId } from '../tree/types';
+import {
+  PRIVATE_LIST,
+  ROOT_ID,
+  type TabNode,
+  type TreeNode,
+  type ListId,
+  type WindowNode,
+} from '../tree/types';
 import { UNDO_STEPS_KEPT } from '../undo-history';
 import { BACKUP_RETRY_MS, Commit, QUEUE_STUCK_MS, SAVE_RETRY_MS, treeFromStore } from './commit';
 import type { Timer } from './time-limit';
@@ -202,6 +209,62 @@ describe('Commit: every change in the database', () => {
     // Nothing changed: nothing to save, nothing to tell.
     await run(() => undefined);
     expect(saved).toHaveLength(1);
+  });
+});
+
+describe('Commit: the reading mark moves on in the step that took it away', () => {
+  /** A window worked tab by tab in order: tab 10 open with the mark, two saved tabs after it. */
+  async function reading() {
+    const t = await setup();
+    await t.run(() => {
+      t.sync.syncWindow(window(1, [10]));
+      const w = t.sync.tree.childrenOf(ROOT_ID)[0]!.id;
+      t.sync.tree.update<WindowNode>(w, { nextOnClose: 'order' });
+      t.sync.tree.update<TabNode>(t.sync.nodeOfTab(10)!.id, { readingMark: true });
+      for (const id of ['s1', 's2']) {
+        t.sync.tree.insert(
+          {
+            id,
+            type: 'tab',
+            chromeTabId: null,
+            url: `https://${id}`,
+            title: id,
+            pinned: false,
+            active: false,
+          },
+          w,
+        );
+      }
+    });
+    const marked = () =>
+      [...t.sync.tree.all()]
+        .filter((n) => n.type === 'tab' && n.readingMark === true)
+        .map((n) => n.id);
+    return { ...t, marked };
+  }
+
+  it('a step of this device: the mark jumps, saved with it', async () => {
+    const { sync, run, marked, stored } = await reading();
+    await run(() => {
+      sync.tabRemoved(10);
+      return { label: 'closed' };
+    });
+    expect(marked()).toEqual(['s1']);
+    expect((await stored()).get('s1')).toMatchObject({ readingMark: true });
+  });
+
+  it('a change from another device, an undo and a redo: no jump', async () => {
+    const { commit, sync, marked } = await reading();
+    await commit.inQueueSaved(() => sync.tabRemoved(10));
+    expect(marked()).toEqual([]);
+    for (const kind of ['undo', 'redo'] as const) {
+      const again = await reading();
+      await again.run(() => {
+        again.sync.tabRemoved(10);
+        return { label: 'step', kind };
+      });
+      expect(again.marked()).toEqual([]);
+    }
   });
 });
 

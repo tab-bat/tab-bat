@@ -34,6 +34,11 @@ export default defineMessages({
           text: 'Right-click a page and choose “Tab-Bat › Move this tab to ›” to move its tab to a window or tab group. In the tree, “Move ›” of tabs and tab groups lists the same targets.',
           help: 'controls',
         },
+        {
+          title: 'A reading mark, tab by tab',
+          text: 'A window worked tab by tab shows “Opens next” at the tab that opens next, also on your other devices. “Open this tab next” in the context menu of a saved tab chooses it yourself.',
+          help: 'tab-by-tab',
+        },
       ),
       '1.4': news(
         {
@@ -248,6 +253,11 @@ export default defineMessages({
           title: 'Einen Tab zu einem Ziel verschieben',
           text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat › Diesen Tab verschieben nach ›“, um ihren Tab in ein Fenster oder eine Tabgruppe zu verschieben. Im Baum zeigt „Verschieben ›“ bei Tabs und Tabgruppen dieselben Ziele.',
           help: 'controls',
+        },
+        {
+          title: 'Eine Lesemarke, Tab für Tab',
+          text: 'Ein Fenster, das du Tab für Tab abarbeitest, zeigt „Geht als Nächstes auf“ an dem Tab, der als Nächstes aufgeht, auch auf deinen anderen Geräten. Mit „Diesen Tab als nächsten öffnen“ im Kontextmenü eines gespeicherten Tabs wählst du ihn selbst.',
+          help: 'tab-by-tab',
         },
       ),
       '1.4': news(

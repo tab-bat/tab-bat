@@ -13,6 +13,7 @@ import {
   type NamedText,
 } from '../undo-label';
 import { nextTab } from '../tree/next-tab';
+import { markOnSwitchOn, openNextChanges } from '../tree/reading-mark';
 import { droppedTabsToOpen } from '../tree/dropped-links';
 import { cleanItems } from '../tree/markdown';
 import { browser, type Browser } from 'wxt/browser';
@@ -461,9 +462,14 @@ export function createViewMessages(
     'set-next-on-close': async (message) => {
       const node = state.sync.tree.get(message.nodeId);
       if (node?.type !== 'window') return;
+      const switchedOn = !node.nextOnClose && message.mode !== null;
       state.sync.tree.update<WindowNode>(message.nodeId, {
         nextOnClose: message.mode ?? undefined,
       });
+      // On again in an open window: the reading mark anew, on the tab in front.
+      if (switchedOn) {
+        state.sync.setReadingMarks(markOnSwitchOn(state.sync.tree.map, message.nodeId));
+      }
       // Known now: the hint when locking is not needed any more.
       if (message.mode) void nextOnCloseKnownSetting.setValue(true);
       return entriesStep([message.nodeId], t.background.nextOnCloseStep);
@@ -543,10 +549,22 @@ export function createViewMessages(
       );
     },
     'open-random-tab': async (message) => {
-      const next = nextTab(state.sync.tree.map, message.nodeId, 'random');
+      // Chance only: the reading mark does not count here.
+      const next = nextTab(state.sync.tree.map, message.nodeId, 'random', { ignoreMark: true });
       if (next === undefined) return notify(t.background.nextTabNone, { transient: true });
       await restore(next.id);
       return;
+    },
+    'open-next': (message) => {
+      // Decided on the tree as it is now: not offered (any more) changes nothing.
+      const changes = openNextChanges(state.sync.tree.map, message.nodeId);
+      if (changes.length === 0) return;
+      state.sync.setReadingMarks(changes);
+      // Not of a private window: nothing of it reaches the log.
+      if (!neverStored(listOf(state.sync.tree.map, message.nodeId))) {
+        log('reading-mark', { node: message.nodeId });
+      }
+      return entriesStep([message.nodeId], t.contextMenu.openNext);
     },
     'set-locked': async (message) => {
       if (state.sync.setLocked(message.nodeIds, message.locked) === 0) return;

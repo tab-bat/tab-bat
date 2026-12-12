@@ -208,6 +208,8 @@ export type FromViewMessage =
   /** Marks windows and sections to open at a browser start, or takes the mark away. */
   | { type: 'set-open-at-start'; nodeIds: NodeId[]; on: boolean }
   | { type: 'open-random-tab'; nodeId: NodeId }
+  /** Tab by tab: "Open this tab next", the reading mark on a saved tab (`reading-mark.ts`). */
+  | { type: 'open-next'; nodeId: NodeId }
   /** Two tabs side by side in Chrome's split view, or no longer. */
   | { type: 'split'; nodeIds: [NodeId, NodeId] }
   | { type: 'unsplit'; nodeId: NodeId }

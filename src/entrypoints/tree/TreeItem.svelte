@@ -29,6 +29,7 @@
   import { intlLocale, t } from '@/lib/i18n';
   import Icon from './Icon.svelte';
   import NextOpeningMark from './NextOpeningMark.svelte';
+  import ReadingMark from './ReadingMark.svelte';
   import { isFirefox, isMac } from '@/lib/platform';
   import { showsContainerMark } from '@/lib/tree/container';
   import type { TreeClient } from './tree-client.svelte';
@@ -199,6 +200,10 @@
   const opensNext = $derived(node?.type === 'window' && client.opensNext(id));
   /** Tab by tab: the tab such a window opens again with (`nextTabShown`). */
   const opensAsNext = $derived(node?.type === 'tab' && client.opensAsNext(id));
+  /** Tab by tab: the saved tab that opens next, by the reading mark (`showsOpensNext`). */
+  const readingNext = $derived(
+    node?.type === 'tab' && !opensAsNext && client.readingNext(id, flat.row.windowId),
+  );
   /** A row inside an open window has the window's tint. */
   const inOpenWindow = $derived.by(() => {
     const windowId = flat.row.windowId;
@@ -897,6 +902,9 @@
             {#if opensAsNext}
               <!-- Tab by tab: the tab its window opens again with in a moment. -->
               <NextOpeningMark text={t.treeItem.nextTabSoon} title={t.treeItem.nextTabSoonTitle} />
+            {:else if readingNext}
+              <!-- Tab by tab: the saved tab that opens next. -->
+              <ReadingMark text={t.treeItem.opensNext} title={t.treeItem.opensNextTitle} />
             {/if}
             {#if open && node.discarded}
               <!-- Unloaded: in the browser's tab strip, its page loads when it comes to the front. -->

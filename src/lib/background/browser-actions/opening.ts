@@ -85,6 +85,11 @@ export function createOpeningActions(
   const { state, commit, lists: listsCtl, log, notify, broadcast, toTreeWindow } = bg;
   const timer = bg.timer ?? realTimer;
   const privately = (id: ListId) => listsCtl.privately(id);
+  /**
+   * Tab-Bat is putting back what was open before (undo, a move between private and normal
+   * windows): the tabs it opens are no new reading, so the reading mark stays where it is.
+   */
+  let puttingBack = 0;
 
   /**
    * Whether a window's tabs open without loading: as the request says, else as the settings
@@ -305,6 +310,19 @@ export function createOpeningActions(
       asItWas,
       atStart = false,
     }: { unloaded?: boolean; asItWas?: OpenBefore; atStart?: boolean } = {},
+  ): Promise<void> {
+    if (!asItWas) return restoreEntry(nodeId, { unloaded, atStart });
+    puttingBack++;
+    try {
+      return await restoreEntry(nodeId, { unloaded, asItWas, atStart });
+    } finally {
+      puttingBack--;
+    }
+  }
+
+  async function restoreEntry(
+    nodeId: string,
+    { unloaded, asItWas, atStart }: { unloaded?: boolean; asItWas?: OpenBefore; atStart: boolean },
   ): Promise<void> {
     // Windows follow the setting; a tab alone comes to the front, so it loads unless asked not to.
     const unloadWindow = await windowsUnloaded(unloaded);
@@ -596,7 +614,7 @@ export function createOpeningActions(
       ? await gone(browser.tabs.update(tab.id, { pinned: true }))
       : undefined;
     const linked = { ...tab, pinned: node.pinned ? (updated?.pinned ?? true) : tab.pinned };
-    state.sync.linkOpened(node.id, linked);
+    state.sync.linkOpened(node.id, linked, { reading: puttingBack === 0 });
     return linked;
   }
 
@@ -983,7 +1001,7 @@ export function createOpeningActions(
       if (privateWindow) staySaved.push(tabNode.title);
       return undefined;
     }
-    state.sync.linkOpened(tabNode.id, tab);
+    state.sync.linkOpened(tabNode.id, tab, { reading: puttingBack === 0 });
     return { tab, placeholder };
   }
 
