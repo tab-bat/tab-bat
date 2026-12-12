@@ -3,8 +3,8 @@
 // reach comes up above it, also the head of an empty last list, where the stops end (seen in
 // 1.3.0: the head lay under the notice, only a sliver of its focus ring showed). The undo
 // history at 320 px and at 250 px (a 500 px side panel at 200 %) stays inside the page: no
-// scrolling sideways while it is open. The counter in the toolbar ("1 open · 3 windows ·
-// 62 tabs") is never cut at those widths, in English and German, with the sync mark shown:
+// scrolling sideways while it is open. The counter in the toolbar ("1/3" windows,
+// "1/62" tabs) is never cut at those widths, in English and German, with the sync mark shown:
 // where it does not fit beside the buttons it takes a line below them (seen in 1.3.0: three
 // lines clamped, the end cut off). "Move ›" of a tab with the targets of "Add link to", and the
 // quick list that picks one, stay inside a 320 px window.

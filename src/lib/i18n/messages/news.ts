@@ -34,6 +34,11 @@ export default defineMessages({
           text: 'Right-click a page and choose “Tab-Bat › Move this tab to ›” to move its tab to a window or tab group. In the tree, “Move ›” of tabs and tab groups lists the same targets.',
           help: 'controls',
         },
+        {
+          title: 'Open tabs at the top',
+          text: 'The numbers at the top of Tab-Bat show how many of all windows and tabs are open, for example “4/25” beside the window icon and “23/4,233” beside the tab icon. Point at them to read it in words.',
+          help: 'states',
+        },
       ),
       '1.4': news(
         {
@@ -248,6 +253,11 @@ export default defineMessages({
           title: 'Einen Tab zu einem Ziel verschieben',
           text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat › Diesen Tab verschieben nach ›“, um ihren Tab in ein Fenster oder eine Tabgruppe zu verschieben. Im Baum zeigt „Verschieben ›“ bei Tabs und Tabgruppen dieselben Ziele.',
           help: 'controls',
+        },
+        {
+          title: 'Offene Tabs oben',
+          text: 'Die Zahlen oben in Tab-Bat zeigen, wie viele Fenster und Tabs von allen offen sind, zum Beispiel „4/25“ neben dem Fenster-Symbol und „23/4.233“ neben dem Tab-Symbol. Zeig auf sie, um es in Worten zu lesen.',
+          help: 'states',
         },
       ),
       '1.4': news(
