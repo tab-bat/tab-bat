@@ -552,3 +552,109 @@ describe('a window the user closed', () => {
     }
   });
 });
+
+describe('Chrome unpins a pinned tab just before it closes it', () => {
+  /** Pins a tab in the fake browser and reports it, as the browser does. */
+  function setPinned(t: Background, tabId: number, pinned: boolean) {
+    for (const window of t.browserModel.windows.values()) {
+      const tab = window.tabs.find((tab) => tab.id === tabId);
+      if (tab) tab.pinned = pinned;
+    }
+    t.events.tabUpdated(tabId, { pinned }, t.browserModel.tab(tabId)!);
+  }
+  const pinnedOf = (t: Background, nodeId: NodeId) =>
+    (t.state.sync.tree.get(nodeId) as TabNode | undefined)?.pinned;
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  async function pinnedWindow(t: Background) {
+    fakeChrome(t);
+    await openWindow(t, 1, { 10: 'https://example.com/p', 11: 'https://example.com/b' });
+    setPinned(t, 10, true);
+    await t.settle();
+    const node = t.state.sync.nodeOfTab(10)!;
+    expect(node.pinned).toBe(true);
+    return node.id;
+  }
+
+  it('its window closing: the saved entry keeps its pin', async () => {
+    const t = await testBackground();
+    const id = await pinnedWindow(t);
+    setPinned(t, 10, false);
+    t.browserModel.windows.delete(1);
+    t.events.tabRemoved(10, { windowId: 1, isWindowClosing: true });
+    t.events.tabRemoved(11, { windowId: 1, isWindowClosing: true });
+    t.events.windowRemoved(1);
+    await t.settle();
+    await wait(200);
+    await t.settle();
+    expect(pinnedOf(t, id)).toBe(true);
+  });
+
+  it('the tab alone closing, its entry kept for its note: the entry keeps its pin', async () => {
+    const t = await testBackground();
+    const id = await pinnedWindow(t);
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<TabNode>(id, { note: 'kept' });
+    });
+    setPinned(t, 10, false);
+    closeTab(t, 1, 10, false);
+    await t.settle();
+    await wait(200);
+    await t.settle();
+    expect(t.state.sync.tree.get(id)).toMatchObject({ chromeTabId: null, pinned: true });
+  });
+
+  it('replaced by a tab with a new id meanwhile: the held unpin does not count', async () => {
+    const t = await testBackground();
+    const id = await pinnedWindow(t);
+    setPinned(t, 10, false);
+    t.browserModel.removeTab(10);
+    t.browserModel.addTab(1, 30, 'https://example.com/p');
+    t.browserModel.windows.get(1)!.tabs.find((tab) => tab.id === 30)!.pinned = true;
+    t.events.tabReplaced(30, 10);
+    await t.settle();
+    await wait(200);
+    await t.settle();
+    expect(t.state.sync.nodeOfTab(30)?.id).toBe(id);
+    expect(pinnedOf(t, id)).toBe(true);
+  });
+
+  it('unpinned by hand: the entry follows after a moment', async () => {
+    const t = await testBackground();
+    const id = await pinnedWindow(t);
+    setPinned(t, 10, false);
+    await t.settle();
+    expect(pinnedOf(t, id)).toBe(true);
+    await wait(200);
+    await t.settle();
+    expect(pinnedOf(t, id)).toBe(false);
+  });
+
+  it('one by one: a pinned tab closed beside only pinned tabs brings no next tab', async () => {
+    const t = await testBackground();
+    const { createdTabs, createdWindows } = fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, { 10: 'https://example.com/p', 11: 'https://example.com/q' });
+    setPinned(t, 10, true);
+    setPinned(t, 11, true);
+    await t.settle();
+    await nextOnClose(t, w, 'next');
+    // Chrome unpins it just before it closes it: it still counts as pinned.
+    setPinned(t, 10, false);
+    closeTab(t, 1, 10, false);
+    await t.settle();
+    await wait(200);
+    await t.settle();
+    expect(createdTabs).toEqual([]);
+    expect(createdWindows).toEqual([]);
+    expect(t.state.sync.tree.get('next')).toMatchObject({ chromeTabId: null });
+  });
+
+  it('Firefox: an unpin counts at once', async () => {
+    const t = await testBackground({ unpinsBeforeClose: false });
+    const id = await pinnedWindow(t);
+    setPinned(t, 10, false);
+    await t.settle();
+    expect(pinnedOf(t, id)).toBe(false);
+  });
+});

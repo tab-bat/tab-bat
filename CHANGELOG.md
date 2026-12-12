@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- In Chrome, a pinned tab stays pinned in your tree when you close it or its window. Before, the saved tab lost its pin, so the window opened again without it pinned. This happened since 1.0.0. In a window set to "Open tabs one by one only", closing a pinned tab while only other pinned tabs stay open no longer opens the next tab, as in Firefox.
 - The numbers at the top of Tab-Bat show the open tabs too: "4/25" beside a window icon means 4 of 25 windows are open, "23/4,233" beside a tab icon 23 of 4,233 tabs, with the open number in bold. Large numbers are grouped as your language writes them (4,233 or 4.233). Pointing at them, or a screen reader, says it in words, and the help explains it. They take less room in a narrow window or side panel than the old "2 open · 4 windows · 9 tabs".
 - In Firefox, closing a saved window while it is still opening no longer stops Tab-Bat. Before, Tab-Bat could stop saving and answering until you restarted the browser. If the browser has not opened a window after 15 seconds, Tab-Bat says that it is taking a long time and keeps the window saved. If the window opens later after all, the saved window takes it over, so no tab is there twice.
 - A saved window opens with the tab that comes to the front right away, and the other tabs open beside it. Before, it opened with an empty "New Tab" that closed again once the saved tabs were open, which on a slow computer looked as if a tab had been closed by mistake.
