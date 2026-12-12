@@ -2,7 +2,8 @@
 // `server/`, on this computer with a test token and its database in a temp folder. Device A
 // has a list with a window; B, set up second, knows A's list but has it not loaded: nothing
 // of it in B's tree, not shown read only, no sync warning. Set to read only (as Settings →
-// Lists does), B shows it with its window; set active, the window arrives in B's tree.
+// Lists does), B shows it with its window; set active, the window arrives in B's tree, and
+// the reading mark of a window worked tab by tab arrives with it.
 // The access to the server and the consent to send "browsing activity" are asked for in one
 // click, as the settings do when connecting, and granted without the prompt
 // (`GRANT_WITHOUT_PROMPT`, see firefox.mjs).
@@ -175,6 +176,25 @@ test('Firefox: two profiles against the Tab-Bat server', { timeout: 240000, skip
     assert.deepEqual(tabsBelow(await b.nodes(), got.id), urls);
     const { listStatus = {} } = await b.storage('listStatus');
     assert.ok(!(listOfA in listStatus) || listStatus[listOfA] === 'active', 'active on B');
+  });
+
+  await t.test('the reading mark of a window worked tab by tab arrives', async () => {
+    const marks = (nodes) =>
+      nodes.filter((n) => n.type === 'tab' && n.readingMark === true).map((n) => n.url);
+    const nodes = await a.nodes();
+    const win = windowNamed(nodes, 'Shared');
+    await a.send({ type: 'set-next-on-close', nodeId: win.id, mode: 'order' });
+    // The first tab opens next anyway: the mark goes on the last.
+    const last = nodes.find((n) => n.type === 'tab' && n.url === urls[2]);
+    await a.send({ type: 'open-next', nodeId: last.id });
+    const got = await waitFor(
+      async () => {
+        if (!(await rounds([a, b], 'server'))) return undefined;
+        return marks(await b.nodes()).join() === urls[2];
+      },
+      { timeout: 30000, every: 500 },
+    );
+    assert.ok(got, 'the mark arrived on B');
   });
 
   assert.deepEqual(await a.pageErrors(), [], 'no errors in the pages of A');
