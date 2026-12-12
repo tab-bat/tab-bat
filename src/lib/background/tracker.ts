@@ -83,6 +83,7 @@ import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
 import { browserWindows, gone } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
+import { realTimer } from './time-limit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
 import { diagnosticsFile as diagnosticsFileOf, inPrivateList } from './diagnostics-file';
 import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context';
@@ -285,6 +286,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     },
     keptPrivate: () => listsCtl.keptPrivateIds(),
     retryLater: (retry, ms) => void setTimeout(retry, ms),
+    timer: realTimer,
     saveFailing: (reason) => saveMarker.failing(reason),
     // A failure is said and tried again by the queue.
     keepInSession: async (nodes) => {
@@ -471,13 +473,20 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // Tab-Bat's small window, to find a target or to ask first; its page is no tab of the tree.
     openWindow: async (token, menu) => {
       const page = menu === 'page' ? '&page=1' : menu === 'move' ? '&move=1' : '';
-      await browser.windows.create({
-        url: browser.runtime.getURL(`${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}${page}`),
-        type: 'popup',
-        width: 420,
-        height: 560,
-        focused: true,
-      });
+      // Opened in a queue task: not waited for forever (see `windowInTime`). Taking long, it
+      // is said; the link waits for the small window, which may still come.
+      const made = await actions.windowInTime(
+        browser.windows.create({
+          url: browser.runtime.getURL(
+            `${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}${page}`,
+          ),
+          type: 'popup',
+          width: 420,
+          height: 560,
+          focused: true,
+        }),
+      );
+      if (!made.done) notify(t.background.newWindowSlow);
     },
     // The question in the open Tab-Bat window instead (`questionView`).
     askInView: async (token, menu) => {

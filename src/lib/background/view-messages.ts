@@ -101,6 +101,7 @@ export function createViewMessages(
     openAllTabs,
     restore,
     createWindowAt,
+    windowInTime,
     clearAllStep,
     copyFromRemote,
     openFromRemote,
@@ -336,10 +337,22 @@ export function createViewMessages(
       // In a list that opens privately, a private window.
       const incognito = privately(listAt(state.sync.tree.map, message.afterId));
       // ignore: refused: a private window says so below; else nothing opens.
-      const created = await createWindowAt(undefined, incognito ? { incognito } : {}).catch(
-        () => undefined,
-      );
-      if (incognito && created === undefined) return notify(t.background.privateNotAllowed);
+      // Taking long is said as such, not as private windows not allowed.
+      let slow = false;
+      const late = {
+        gaveUp: () => {
+          slow = true;
+          notify(t.background.newWindowSlow);
+        },
+        answered: () => undefined,
+      };
+      const created = await createWindowAt(undefined, incognito ? { incognito } : {}, {
+        late,
+        // ignore: refused: a private window says so below; else nothing opens.
+      }).catch(() => undefined);
+      if (incognito && created === undefined && !slow) {
+        return notify(t.background.privateNotAllowed);
+      }
       if (created?.id === undefined) return;
       const window = await readWindow(created.id);
       if (!window) return;
@@ -551,7 +564,8 @@ export function createViewMessages(
       );
     },
     'show-in-tree': async (message) => {
-      await showTreeWindow();
+      // Not waited for forever (see `windowInTime`); the reveal waits for the window itself.
+      await windowInTime(showTreeWindow());
       if (message.nodeId !== undefined) toTreeWindow({ type: 'reveal', nodeId: message.nodeId });
       return;
     },

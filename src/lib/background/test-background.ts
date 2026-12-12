@@ -27,6 +27,7 @@ import { treeStartDeps } from './browser-start';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
 import { Commit, treeFromStore } from './commit';
+import type { Timer } from './time-limit';
 import { newState, type Background } from './context';
 import { diagnosticsFile, inPrivateList } from './diagnostics-file';
 import { privateScrubbedLog, windowLinks } from './log-context';
@@ -230,7 +231,13 @@ export async function testBackground({
   device = { id: deviceId('dev-test'), name: 'Test', browser: 'Chrome', app: '' },
   backupIntervalMs = 0,
   hasBoundsEvent = true,
+  timer,
+  showTreeWindow = () => Promise.resolve(),
 }: {
+  /** Brings up the tree window; at once by default. */
+  showTreeWindow?: () => Promise<unknown>;
+  /** The timer for time limits on browser calls; without it, the real one. */
+  timer?: Timer;
   onError?: (error: unknown) => void;
   lists?: ListInfo[];
   /** What the session storage holds at the start (it may come late, as after waking). */
@@ -364,10 +371,11 @@ export async function testBackground({
     notify: (message) => views.push({ type: 'notice', message }),
     broadcast: (message) => views.push(message),
     toTreeWindow: (message) => views.push(message),
-    showTreeWindow: () => Promise.resolve(),
+    showTreeWindow,
     // The lists read only here (no sync in tests).
     allRemotes: () => listsCtl.passiveRemotes(),
     windowLinks: () => windowLinks(state.sync.tree),
+    ...(timer ? { timer } : {}),
   };
   const actions = createBrowserActions(bg);
   const fromSession = kept ? Promise.resolve(kept.session) : stored;

@@ -172,6 +172,9 @@ export default defineMessages({
         ? 'The tab could not be opened. Try again in a moment.'
         : `The ${count} tabs could not be opened. Try again in a moment.`,
     windowNotOpened: 'The window could not be opened. Try again in a moment.',
+    windowSlow:
+      'The window is taking a long time to open. It stays saved. If the browser opens it after all, the tree shows it as open.',
+    newWindowSlow: 'The window is taking a long time to open. It may still appear in a moment.',
     windowNotRemembered:
       'The window was not opened because the browser has no room left to remember private windows until it is closed. It stays saved. Try again in a moment, or close private windows to make room.',
     openedAsPlaceholders: (titles: string[]) =>
@@ -472,6 +475,9 @@ export default defineMessages({
         ? 'Der Tab konnte nicht geöffnet werden. Versuch es gleich noch einmal.'
         : `Die ${count} Tabs konnten nicht geöffnet werden. Versuch es gleich noch einmal.`,
     windowNotOpened: 'Das Fenster konnte nicht geöffnet werden. Versuch es gleich noch einmal.',
+    windowSlow:
+      'Das Fenster braucht lange zum Öffnen. Es bleibt gespeichert. Öffnet der Browser es doch noch, zeigt der Baum es als offen.',
+    newWindowSlow: 'Das Fenster braucht lange zum Öffnen. Vielleicht erscheint es gleich noch.',
     windowNotRemembered:
       'Das Fenster wurde nicht geöffnet, weil der Browser keinen Platz mehr hat, um sich private Fenster zu merken, bis er geschlossen wird. Es bleibt gespeichert. Versuch es gleich noch einmal oder schließ private Fenster, damit Platz wird.',
     openedAsPlaceholders: (titles: string[]) =>
