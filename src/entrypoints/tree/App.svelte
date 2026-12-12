@@ -7,9 +7,9 @@
   import { menuKeys } from '@/lib/ui/menu-keys';
   import { t } from '@/lib/i18n';
   import { hiddenBySections } from '@/lib/tree/sections';
-  import { tabsOf } from '@/lib/tree/labels';
+  import { overviewCounts } from '@/lib/tree/overview';
   import { revealTarget } from '@/lib/tree/quick-list';
-  import { isArchivedWindow, ROOT_ID, type WindowNode } from '@/lib/tree/types';
+  import { isArchivedWindow, ROOT_ID } from '@/lib/tree/types';
   import AskDialog from '@/lib/ui/AskDialog.svelte';
   import Archive from './Archive.svelte';
   import Cleanup from './Cleanup.svelte';
@@ -28,6 +28,7 @@
   import ShowActiveButton from './ShowActiveButton.svelte';
   import StateFilterButton from './StateFilterButton.svelte';
   import SyncBadge from './SyncBadge.svelte';
+  import TreeOverview from './TreeOverview.svelte';
   import UndoHistory from './UndoHistory.svelte';
   import VirtualTree from './VirtualTree.svelte';
   import { handleTreeKey, listHeadAt, ownsPaste, routeKey } from './keyboard';
@@ -295,22 +296,8 @@
   );
 
   /** A short overview in the toolbar, where the window title already names Tab-Bat. */
-  const overview = $derived.by(() => {
-    let windows = 0;
-    let tabs = 0;
-    for (const id of allWindowIds) {
-      if (isArchived(id)) continue;
-      const node = client.nodes.get(id);
-      if (node?.type !== 'window') continue;
-      windows++;
-      tabs += tabsOf(client.nodes, id).length;
-    }
-    return { windows, tabs };
-  });
-  const openWindowCount = $derived(
-    windowIds.filter((id) => (client.nodes.get(id) as WindowNode | undefined)?.chromeWindowId)
-      .length,
-  );
+  const overview = $derived(overviewCounts(client.nodes, allWindowIds));
+  const openWindowCount = $derived(overview.openWindows);
 
   // A link in the settings asks for the help at a part: shown here, then forgotten.
   const showRequestedHelp = (request: Parameters<typeof freshRequest>[0]) => {
@@ -394,9 +381,7 @@
 
 <div class="top" bind:clientHeight={topHeight}>
   <header class="toolbar">
-    <span class="overview" title={t.tree.overviewTitle(version)}>
-      {t.tree.overview(openWindowCount, overview.windows, overview.tabs)}
-    </span>
+    <TreeOverview counts={overview} {version} />
     <!-- The buttons stay together: the counter goes below them, not between them. -->
     <div class="actions">
       <button
@@ -740,19 +725,6 @@
     padding: 0.4rem 0.5rem 0.4rem 0.75rem;
     background: var(--bg-raised);
     border-bottom: 1px solid var(--border);
-  }
-
-  /*
-   * Its width as one line decides whether it stays beside the buttons; on a line of its own
-   * it wraps between its parts if it must, and nothing of it is cut.
-   */
-  .overview {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    color: var(--text-muted);
-    font-size: 0.85em;
-    line-height: 1.2;
   }
 
   .actions {

@@ -39,6 +39,11 @@ export default defineMessages({
           text: 'A window worked tab by tab shows “Opens next” at the tab that opens next, also on your other devices. “Open this tab next” in the context menu of a saved tab chooses it yourself.',
           help: 'tab-by-tab',
         },
+        {
+          title: 'Open tabs at the top',
+          text: 'The numbers at the top of Tab-Bat show how many of all windows and tabs are open, for example “4/25” beside the window icon and “23/4,233” beside the tab icon. Point at them to read it in words.',
+          help: 'states',
+        },
       ),
       '1.4': news(
         {
@@ -258,6 +263,11 @@ export default defineMessages({
           title: 'Eine Lesemarke, Tab für Tab',
           text: 'Ein Fenster, das du Tab für Tab abarbeitest, zeigt „Geht als Nächstes auf“ an dem Tab, der als Nächstes aufgeht, auch auf deinen anderen Geräten. Mit „Diesen Tab als nächsten öffnen“ im Kontextmenü eines gespeicherten Tabs wählst du ihn selbst.',
           help: 'tab-by-tab',
+        },
+        {
+          title: 'Offene Tabs oben',
+          text: 'Die Zahlen oben in Tab-Bat zeigen, wie viele Fenster und Tabs von allen offen sind, zum Beispiel „4/25“ neben dem Fenster-Symbol und „23/4.233“ neben dem Tab-Symbol. Zeig auf sie, um es in Worten zu lesen.',
+          help: 'states',
         },
       ),
       '1.4': news(

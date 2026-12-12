@@ -70,4 +70,23 @@ describe('a browser call with a time limit', () => {
     await flush();
     expect(late).toEqual([]);
   });
+
+  it('an error that is not an Error object in time: thrown as an Error with its text', async () => {
+    const { timer, waiting } = handTimer();
+    const answer = inTime(Promise.reject('refused as text'), 1000, { timer, late: () => {} });
+    await expect(answer).rejects.toThrow(new Error('refused as text'));
+    expect(waiting[0]?.stopped).toBe(true);
+  });
+
+  it('past the limit, then an error that is not an Error object: still dropped', async () => {
+    const { timer, fire } = handTimer();
+    const work = deferred<number>();
+    const late: number[] = [];
+    const answer = inTime(work.promise, 1000, { timer, late: (v) => late.push(v) });
+    fire();
+    await expect(answer).resolves.toEqual({ done: false });
+    work.reject('gone as text');
+    await flush();
+    expect(late).toEqual([]);
+  });
 });
