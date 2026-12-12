@@ -1,7 +1,6 @@
 <script lang="ts">
   import DefaultHint from '../marks/DefaultHint.svelte';
   import { t } from '@/lib/i18n';
-  import { MAX_PROFILE_NAME_LENGTH } from '@/lib/limits';
   import {
     cleanProfileName,
     PROFILE_COLORS,
@@ -18,12 +17,20 @@
    * when it is switched off. Each change is an edit of the setting as stored then.
    */
   let profile = $state<ProfileSetting>(PROFILE_DEFAULT);
-  void profileSetting.getValue().then((stored) => (profile = profileOf(stored)));
+  void profileSetting.getValue().then(
+    (stored) => (profile = profileOf(stored)),
+    // ignore: not readable: the defaults show until the next change of the setting.
+    () => undefined,
+  );
   profileSetting.watch((stored) => (profile = profileOf(stored)));
 
   /** The sync's name of this device: suggested as the name when it is switched on. */
   let deviceName = $state('');
-  void syncSetting.getValue().then((sync) => (deviceName = cleanProfileName(sync.machineName)));
+  void syncSetting.getValue().then(
+    (sync) => (deviceName = cleanProfileName(sync.machineName)),
+    // ignore: not readable: no name is suggested.
+    () => undefined,
+  );
   syncSetting.watch((sync) => (deviceName = cleanProfileName(sync.machineName)));
 
   const change = (edit: (now: ProfileSetting) => ProfileSetting) =>
@@ -61,7 +68,6 @@
   <span>{t.options.profileName}</span>
   <input
     type="text"
-    maxlength={MAX_PROFILE_NAME_LENGTH}
     placeholder={deviceName}
     value={profile.name}
     onchange={(event) => rename(event.currentTarget.value)}

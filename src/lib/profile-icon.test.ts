@@ -14,8 +14,10 @@ import {
 } from './profile-icon';
 
 /** A 2D context that notes each call with the fill style in effect. */
-function recording() {
+function recording({ wide = 1, tall = 1 } = {}) {
   const calls: string[] = [];
+  /** A letter's box as a font of this size draws it: 0.7 of it above the line, 0.1 below. */
+  const px = () => Number(/(\d+)px/.exec(context.font)?.[1] ?? 0);
   const context: IconContext<string> = {
     fillStyle: '',
     font: '',
@@ -26,6 +28,11 @@ function recording() {
     beginPath: () => calls.push('path'),
     roundRect: (...args) => calls.push(`rect ${args.join(',')}`),
     fill: () => calls.push(`fill ${String(context.fillStyle)}`),
+    measureText: () => ({
+      width: px() * 0.8 * wide,
+      actualBoundingBoxAscent: px() * 0.7 * tall,
+      actualBoundingBoxDescent: px() * 0.1 * tall,
+    }),
     fillText: (text, ...args) =>
       calls.push(`text ${text} ${args.join(',')} ${String(context.fillStyle)} ${context.font}`),
   };
@@ -54,10 +61,25 @@ describe('drawMarkedIcon', () => {
       'path',
       'rect 2,2,16,16,3',
       `fill ${work.color.icon.fill}`,
-      `text W 10,11,16 ${work.color.icon.on} bold 16px system-ui, sans-serif`,
+      `text W 10,15,16 ${work.color.icon.on} bold 16px system-ui, sans-serif`,
     ]);
     expect(context.textAlign).toBe('center');
-    expect(context.textBaseline).toBe('middle');
+    expect(context.textBaseline).toBe('alphabetic');
+  });
+
+  it('draws a letter taller than the square smaller, inside the ring', () => {
+    const { context, calls } = recording({ tall: 2 });
+    drawMarkedIcon(context, 'base', 32, markOf(work));
+    // 16 px would cover 25.6 px; 15 of the 16 inside the ring are left: 9 px.
+    expect(calls.at(-1)).toBe(
+      `text W 10,15,16 ${work.color.icon.on} bold 9px system-ui, sans-serif`,
+    );
+  });
+
+  it('draws a letter wider than the square smaller', () => {
+    const { context, calls } = recording({ wide: 2 });
+    drawMarkedIcon(context, 'base', 16, markOf(work));
+    expect(calls.at(-1)).toContain('bold 5px');
   });
 });
 

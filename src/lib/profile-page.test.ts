@@ -21,6 +21,18 @@ describe('followProfile', () => {
   });
 });
 
+describe('followProfile, first read and change', () => {
+  it('drops a first read that ends after a change was seen', async () => {
+    await profileSetting.setValue({ show: true, name: 'Work', color: 'red' });
+    const seen: (string | undefined)[] = [];
+    const stop = followProfile((profile) => seen.push(profile?.name));
+    await profileSetting.setValue({ show: true, name: 'Home', color: 'red' });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(seen).toEqual(['Home']);
+    stop();
+  });
+});
+
 /** A page's title and icon, with drawings that wait until let go. */
 function page() {
   const state = { title: '', icon: '/icon/32.png' };

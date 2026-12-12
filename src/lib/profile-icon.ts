@@ -52,6 +52,11 @@ export interface IconContext<Image> {
   roundRect(x: number, y: number, width: number, height: number, radius: number): void;
   fill(): void;
   fillText(text: string, x: number, y: number, maxWidth?: number): void;
+  measureText(text: string): {
+    width: number;
+    actualBoundingBoxAscent: number;
+    actualBoundingBoxDescent: number;
+  };
   fillStyle: unknown;
   font: string;
   textAlign: string;
@@ -78,11 +83,24 @@ export function drawMarkedIcon<Image>(
   context.roundRect(ring, ring, size - 2 * ring, size - 2 * ring, Math.max(0, radius - ring));
   context.fill();
   context.fillStyle = mark.on;
-  context.font = `bold ${font}px system-ui, sans-serif`;
   context.textAlign = 'center';
-  context.textBaseline = 'middle';
-  // A wide letter (W, an emoji) is drawn narrower rather than over the ring.
-  context.fillText(mark.letter, size / 2, size / 2 + ring / 2, size - 2 * ring);
+  context.textBaseline = 'alphabetic';
+  const inner = size - 2 * ring;
+  const fontOf = (px: number) => `bold ${px}px system-ui, sans-serif`;
+  context.font = fontOf(font);
+  // A letter taller or wider than the square (an emoji, "İ", "W") is drawn smaller, so that
+  // it stays inside the ring, and is centered by what it really covers.
+  let box = context.measureText(mark.letter);
+  const height = box.actualBoundingBoxAscent + box.actualBoundingBoxDescent;
+  const scale = Math.min(1, (inner - 1) / Math.max(height, 1), inner / Math.max(box.width, 1));
+  if (scale < 1) {
+    context.font = fontOf(Math.max(1, Math.floor(font * scale)));
+    box = context.measureText(mark.letter);
+  }
+  const baseline = Math.round(
+    size / 2 + (box.actualBoundingBoxAscent - box.actualBoundingBoxDescent) / 2,
+  );
+  context.fillText(mark.letter, size / 2, baseline, inner);
 }
 
 /** A canvas of one size: its context, and what it holds when drawn (image data, an address). */

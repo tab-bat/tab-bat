@@ -19,9 +19,19 @@ export function followProfile(changed: (profile: ShownProfile | undefined) => vo
     last = { profile };
     changed(profile);
   };
-  // ignore: not readable: the page stays as it is until the next change of the setting.
-  void profileSetting.getValue().then(feed, () => undefined);
-  const unwatch = profileSetting.watch(feed);
+  let changedMeanwhile = false;
+  const unwatch = profileSetting.watch((stored) => {
+    changedMeanwhile = true;
+    feed(stored);
+  });
+  // A first read that ends after a change was seen may hold the older value: dropped.
+  void profileSetting.getValue().then(
+    (stored) => {
+      if (!changedMeanwhile) feed(stored);
+    },
+    // ignore: not readable: the page stays as it is until the next change of the setting.
+    () => undefined,
+  );
   return () => {
     stopped = true;
     unwatch();

@@ -2147,10 +2147,18 @@
   },
   {
     "id": "toolbar-icon-off-unchanged",
-    "what": "with the profile never shown, the toolbar icon is never written",
+    "what": "with the profile never shown in this browser session, the toolbar icon is never written",
     "file": "src/lib/background/toolbar-icon.ts",
-    "pattern": "let shown: Shown = { profile: undefined };",
-    "mutation": "let shown: Shown = 'unknown';",
+    "pattern": "shown = (await deps.marked.read()) ? 'unknown' : { profile: undefined };",
+    "mutation": "shown = 'unknown';",
+    "tests": ["src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "toolbar-icon-marked-after-restart",
+    "what": "a background started after the letter was set writes the plain icon when the profile is no longer shown",
+    "file": "src/lib/background/toolbar-icon.ts",
+    "pattern": "shown = (await deps.marked.read()) ? 'unknown' : { profile: undefined };",
+    "mutation": "shown = { profile: undefined };",
     "tests": ["src/lib/background/toolbar-icon.test.ts"]
   }
 ]

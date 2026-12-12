@@ -52,6 +52,11 @@ after(async () => {
 });
 
 const iconWrites = () => s.inWorker(() => globalThis.iconWrites);
+/** The session's flag that the toolbar icon may carry the letter. */
+const marked = () =>
+  s.run(() =>
+    chrome.storage.session.get('profileIconMarked').then((stored) => stored.profileIconMarked),
+  );
 const page = () =>
   tree.evaluate(() => {
     const strip = document.querySelector('.profile');
@@ -163,6 +168,23 @@ test(
         done: true,
       });
       assert.deepEqual((await s.storage(['profile'])).profile, { ...WORK, show: false });
+      assert.equal(await marked(), false);
+    });
+
+    // The icon lasts for the browser session, the worker does not: a new worker must still
+    // take the letter off. The session's flag is cleared only once the plain icon is set.
+    await t.test('off after the worker stopped: the plain icon comes back', async () => {
+      await s.setStorage({ profile: WORK });
+      await waitFor(async () => (await marked()) === true);
+      await waitFor(async () => (await iconWrites())?.at(-1)?.done === true);
+      assert.ok(await s.stopWorker(), 'the worker is stopped');
+      await s.setStorage({ profile: { ...WORK, show: false } });
+      await waitFor(async () => (await marked()) === false);
+      await waitFor(async () => (await page()).title === before.title);
+      assert.ok(
+        !(await s.diagnostics()).some((entry) => entry.kind === 'toolbar-icon-error'),
+        'no failed write of the icon',
+      );
       assert.deepEqual(s.errors, []);
     });
   },

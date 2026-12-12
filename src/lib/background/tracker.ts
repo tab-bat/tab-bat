@@ -117,7 +117,7 @@ import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { createToolbarBadge, followBadgeSettings } from './toolbar-badge';
 import { openTabCount } from '../toolbar-badge';
-import { createToolbarIcon, followProfileIcon } from './toolbar-icon';
+import { createToolbarIcon, followProfileIcon, iconMarkedItem } from './toolbar-icon';
 import {
   ICON_SIZES,
   iconPath,
@@ -283,6 +283,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       browser.action.setIcon({
         path: Object.fromEntries(ICON_SIZES.map((size) => [size, iconPath(size)])),
       }),
+    marked: { read: () => iconMarkedItem.getValue(), write: (on) => iconMarkedItem.setValue(on) },
     log,
   });
   followProfileIcon(toolbarIcon);

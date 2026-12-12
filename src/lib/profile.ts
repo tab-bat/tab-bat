@@ -135,13 +135,20 @@ export interface ShownProfile {
   color: ProfileColor;
 }
 
+const graphemes = (text: string): number =>
+  Array.from(new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)).length;
+
 /**
  * The first letter of a name, as a capital: the first character as the reader sees it, an
  * accent or an emoji of several code points included.
  */
 export function profileLetter(name: string): string {
   const segments = new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(name.trim());
-  for (const { segment } of segments) return segment.toLocaleUpperCase();
+  for (const { segment } of segments) {
+    // A capital that is more than one character ("ß" gives "SS") keeps the letter as typed.
+    const capital = segment.toLocaleUpperCase();
+    return graphemes(capital) === 1 ? capital : segment;
+  }
   return '';
 }
 

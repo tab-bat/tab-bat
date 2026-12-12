@@ -85,6 +85,8 @@ test('Firefox: this profile, off, on and off again', { timeout: 120000, skip }, 
   await t.test('off again: as before, the name and color kept', async () => {
     await s.setStorage({ profile: { ...WORK, show: false } });
     await waitFor(async () => (await page()).strip === null);
+    await waitFor(async () => (await page()).title === plain.title);
+    await waitFor(async () => (await page()).icon === plain.icon);
     assert.deepEqual(await page(), plain);
     await waitFor(async () => (await iconWrites())[1]?.done !== undefined);
     assert.deepEqual((await iconWrites())[1], {

@@ -142,7 +142,9 @@ describe('profileLetter', () => {
   it('is the first character as a capital', () => {
     expect(profileLetter('work')).toBe('W');
     expect(profileLetter('  ärger')).toBe('Ä');
-    expect(profileLetter('ß')).toBe('SS');
+    // A capital of two letters keeps the letter as typed.
+    expect(profileLetter('ßeta')).toBe('ß');
+    expect(profileLetter('ﬁsh')).toBe('ﬁ');
   });
 
   it('keeps a character of several code points whole', () => {
