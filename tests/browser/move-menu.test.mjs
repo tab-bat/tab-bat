@@ -173,7 +173,9 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     // kept for undo are as they were right after the move (a late step would show there).
     const lastUndoIsAlone = async () => {
       const steps = await undoSteps();
-      return steps.redo.length === 0 && steps.undo.at(-1)?.includes('„alone“') ? steps : undefined;
+      return steps.redo.length === 0 && /[„“"]alone[“”"]/.test(steps.undo.at(-1) ?? '')
+        ? steps
+        : undefined;
     };
     const afterMove = await waitFor(lastUndoIsAlone);
     assert.ok(afterMove, 'the move is the last step');
