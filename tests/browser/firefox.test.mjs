@@ -22,6 +22,7 @@ import {
   descendants,
   graceOver,
   headNumbers,
+  headSentence,
   headSeen,
   pageServer,
   pastTogether,
@@ -888,7 +889,8 @@ test(
             seen.shown.join(' ') ===
               `${counts.openWindows}/${counts.windows} ${counts.openTabs}/${counts.tabs}` &&
             seen.hidden === 'true' &&
-            seen.label.startsWith(`${counts.openWindows} `) &&
+            // In English since the sorted section's step above.
+            seen.label === headSentence(counts, 'en') &&
             seen.title === `${seen.label}\nTab-Bat ${version}`
             ? counts
             : undefined;

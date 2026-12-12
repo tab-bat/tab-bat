@@ -3,13 +3,15 @@
 // numbers bold, grouped as the language writes them ("1,201" / "1.201"); a screen reader reads
 // one sentence and the tooltip shows the same, with the version. They follow windows opening
 // and closing, count a private window the tree shows (nothing of it is stored by this), and
-// keep the open numbers marked by weight in forced colors, at 320 px.
+// keep the open numbers marked by weight in forced colors, at 320 px. A window that goes to
+// the archive leaves the numbers.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   backupOf,
   extensionCopy,
   headNumbers,
+  headSentence,
   headSeen,
   launch,
   pageServer,
@@ -24,23 +26,6 @@ let pages;
 let tree;
 let version;
 
-const words = {
-  en: (c) => {
-    const n = (v) => v.toLocaleString('en');
-    return (
-      `${n(c.openWindows)} of ${n(c.windows)} ${c.windows === 1 ? 'window' : 'windows'} open, ` +
-      `${n(c.openTabs)} of ${n(c.tabs)} ${c.tabs === 1 ? 'tab' : 'tabs'} open`
-    );
-  },
-  de: (c) => {
-    const n = (v) => v.toLocaleString('de');
-    return (
-      `${n(c.openWindows)} von ${n(c.windows)} ${c.windows === 1 ? 'Fenster' : 'Fenstern'} offen, ` +
-      `${n(c.openTabs)} von ${n(c.tabs)} ${c.tabs === 1 ? 'Tab' : 'Tabs'} offen`
-    );
-  },
-};
-
 /**
  * Waits until the head shows the numbers of the view's tree, and those numbers are as `until`
  * wants them (a change still on its way); returns them.
@@ -51,12 +36,13 @@ async function headMatches(language, until = () => true) {
     async () => {
       const counts = headNumbers(await s.viewNodes());
       const seen = await headSeen(tree);
-      const label = words[language](counts);
+      const label = headSentence(counts, language);
       last = { counts, seen, label };
+      const n = (v) => v.toLocaleString(language);
       return (
         until(counts) &&
         seen.shown.join(' ') ===
-          `${counts.openWindows}/${counts.windows} ${counts.openTabs}/${counts.tabs}` &&
+          `${n(counts.openWindows)}/${n(counts.windows)} ${n(counts.openTabs)}/${n(counts.tabs)}` &&
         seen.bold.join(' ') ===
           `${counts.openWindows.toLocaleString(language)} ${counts.openTabs.toLocaleString(language)}` &&
         seen.hidden === 'true' &&
@@ -110,6 +96,7 @@ test('the head shows open/all, one sentence for the tooltip and a screen reader'
   const counts = await headMatches('en');
   assert.ok(counts.tabs > 1200 && counts.windows >= 2, JSON.stringify(counts));
   assert.match((await headSeen(tree)).label, /of 1,2\d\d tabs open$/);
+  assert.match((await headSeen(tree)).shown[1], /^\d+\/1,2\d\d$/, 'the total is grouped');
   // Nothing is cut or scrolls sideways at 320 px.
   const fits = await tree.evaluate(() => {
     const head = document.querySelector('.toolbar .overview');
@@ -151,6 +138,13 @@ test('the numbers follow windows opening and closing, a private window counts', 
   await s.run((id) => chrome.windows.remove(id), windowId);
   const closed = await headMatches('en', (c) => c.openWindows === before.openWindows);
   assert.equal(closed.openWindows, before.openWindows);
+  // The closed window went to the archive, which the head leaves out.
+  assert.ok(
+    await waitFor(async () => (await s.nodes()).some((n) => n.archivedAt !== undefined)),
+    'the closed window is in the archive',
+  );
+  const archived = await headMatches('en', (c) => c.windows === before.windows);
+  assert.equal(archived.tabs, before.tabs, 'its tabs are not counted either');
   assert.deepEqual(s.errors, []);
 });
 
@@ -161,6 +155,7 @@ test('German numbers and words; forced colors keep the open numbers bold', async
     await tree.waitForSelector('.toolbar .overview');
     await headMatches('de');
     assert.match((await headSeen(tree)).label, /von 1\.2\d\d Tabs offen$/);
+    assert.match((await headSeen(tree)).shown[1], /^\d+\/1\.2\d\d$/, 'grouped the German way');
     await tree.emulateMediaFeatures([{ name: 'forced-colors', value: 'active' }]);
     const weights = await tree.$$eval('.toolbar .overview .open', (all) =>
       all.map((e) => getComputedStyle(e).fontWeight),

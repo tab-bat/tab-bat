@@ -36,7 +36,7 @@ export default defineMessages({
       'The “Show in the tree” button next to an entry shows it in the tree, with everything around it. “Back to clean-up” at the bottom brings the list back, with your choice.',
     head: 'The numbers at the top',
     headText:
-      'At the top of Tab-Bat, “4/25” beside the window icon means that 4 of 25 windows are open, and “23/4,233” beside the tab icon that 23 of 4,233 tabs are open. The open number is bold. The numbers count every list in the tree and the private windows Tab-Bat shows. Windows in the archive, read-only lists and other devices’ trees are not counted. Pointing at the numbers says the same in words, with the version of Tab-Bat.',
+      'At the top of Tab-Bat, “4/25” beside the window icon means that 4 of 25 windows are open, and “23/4,233” beside the tab icon that 23 of 4,233 tabs are open. The open number is bold. The numbers count every list in the tree and the private windows Tab-Bat shows. Windows in the archive, read-only lists and other devices’ trees are not counted. A search, a filter or collapsed lists and sections do not change the numbers. Pointing at the numbers says the same in words, with the version of Tab-Bat.',
 
     controlsHeading: 'Controls',
     clickItem: (click: string): HelpPart[] => [
@@ -384,7 +384,7 @@ export default defineMessages({
       'Der Knopf „Im Baum zeigen“ neben einem Eintrag zeigt ihn im Baum, mit allem, was ihn umgibt. „Zurück zum Aufräumen“ unten bringt die Liste wieder, mit deiner Auswahl.',
     head: 'Die Zahlen oben',
     headText:
-      'Oben in Tab-Bat heißt „4/25“ neben dem Fenster-Symbol, dass 4 von 25 Fenstern offen sind, und „23/4.233“ neben dem Tab-Symbol, dass 23 von 4.233 Tabs offen sind. Die offene Zahl ist fett. Gezählt werden alle Listen im Baum und die privaten Fenster, die Tab-Bat zeigt. Fenster im Archiv, lesende Listen und die Bäume anderer Geräte zählen nicht mit. Zeigst du auf die Zahlen, steht dasselbe in Worten da, dazu die Version von Tab-Bat.',
+      'Oben in Tab-Bat heißt „4/25“ neben dem Fenster-Symbol, dass 4 von 25 Fenstern offen sind, und „23/4.233“ neben dem Tab-Symbol, dass 23 von 4.233 Tabs offen sind. Die offene Zahl ist fett. Gezählt werden alle Listen im Baum und die privaten Fenster, die Tab-Bat zeigt. Fenster im Archiv, lesende Listen und die Bäume anderer Geräte zählen nicht mit. Eine Suche, ein Filter oder zugeklappte Listen und Abschnitte ändern die Zahlen nicht. Zeigst du auf die Zahlen, steht dasselbe in Worten da, dazu die Version von Tab-Bat.',
 
     controlsHeading: 'Bedienung',
     clickItem: (click: string): HelpPart[] => [

@@ -7,7 +7,8 @@
    * The numbers in the tree's head: a window icon with open/all windows, a tab icon with
    * open/all tabs, the open numbers bold. The tooltip and a screen reader get the same
    * sentence ("4 of 25 windows open, 23 of 4,233 tabs open"); the short form is hidden from
-   * a screen reader.
+   * a screen reader. The tooltip sits on the visible part for the mouse; a screen reader that
+   * reads titles too may hear the sentence twice there, as it did with the old counter.
    */
   let { counts, version }: { counts: OverviewCounts; version: string } = $props();
 
@@ -15,7 +16,15 @@
   const count = (value: number) => t.tree.overviewCount(value);
 </script>
 
-<div class="overview" title={t.tree.overviewTitle(label, version)}>
+<!-- The numbers as data too, for the store pictures' script, which must not parse the text. -->
+<div
+  class="overview"
+  title={t.tree.overviewTitle(label, version)}
+  data-open-windows={counts.openWindows}
+  data-windows={counts.windows}
+  data-open-tabs={counts.openTabs}
+  data-tabs={counts.tabs}
+>
   <span class="sr-only">{label}</span>
   <span class="shown" aria-hidden="true">
     <span class="part">

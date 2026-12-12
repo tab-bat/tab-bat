@@ -1148,14 +1148,24 @@ export function headNumbers(nodes) {
   return counts;
 }
 
+/** The sentence a screen reader reads for the head's numbers, as the tests expect it. */
+export function headSentence(c, language) {
+  const n = (v) => v.toLocaleString(language);
+  return language === 'de'
+    ? `${n(c.openWindows)} von ${n(c.windows)} ${c.windows === 1 ? 'Fenster' : 'Fenstern'} offen, ` +
+        `${n(c.openTabs)} von ${n(c.tabs)} ${c.tabs === 1 ? 'Tab' : 'Tabs'} offen`
+    : `${n(c.openWindows)} of ${n(c.windows)} ${c.windows === 1 ? 'window' : 'windows'} open, ` +
+        `${n(c.openTabs)} of ${n(c.tabs)} ${c.tabs === 1 ? 'tab' : 'tabs'} open`;
+}
+
 /**
- * What the tree's head shows in a page: the short numbers ("4/25 23/4,233" without the
- * grouping), the bold ones, what a screen reader reads and the tooltip.
+ * What the tree's head shows in a page: the short numbers as shown ("4/25", "23/4,233"), the
+ * bold ones, what a screen reader reads and the tooltip.
  */
 export function headSeen(page) {
   return page.$eval('.toolbar .overview', (head) => ({
     shown: [...head.querySelectorAll('.shown .part')].map((part) =>
-      part.textContent.replace(/[^0-9/]/g, ''),
+      part.textContent.replace(/\s/g, ''),
     ),
     bold: [...head.querySelectorAll('.shown .open')].map((e) => e.textContent),
     hidden: head.querySelector('.shown').getAttribute('aria-hidden'),

@@ -80,6 +80,23 @@ describe('the numbers in the tree head at the edges', () => {
     });
   });
 
+  it('leaves the archive out', () => {
+    const tree = new TestTree();
+    tree.window('w1', { chromeWindowId: 1 });
+    tree.tab('t1', 'w1', { chromeTabId: 11 });
+    tree.window('a1', { archivedAt: 5 });
+    tree.tab('at1', 'a1');
+    tree.tab('at2', 'a1');
+    tree.window('a2', { chromeWindowId: 2, archivedAt: 6 });
+    tree.tab('at3', 'a2', { chromeTabId: 21 });
+    expect(overviewCounts(tree.nodes, ['w1', 'a1', 'a2'])).toEqual({
+      openWindows: 1,
+      openTabs: 1,
+      windows: 1,
+      tabs: 1,
+    });
+  });
+
   it('counts a private window the tree shows, as any other', () => {
     const tree = new TestTree();
     tree.window('p1', { chromeWindowId: 3, listId: PRIVATE_LIST });

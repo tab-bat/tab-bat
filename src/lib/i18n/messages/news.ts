@@ -36,7 +36,7 @@ export default defineMessages({
         },
         {
           title: 'Open tabs at the top',
-          text: 'The numbers at the top of Tab-Bat show how many windows and tabs are open of all, for example “4/25” beside the window icon and “23/4,233” beside the tab icon. Point at them to read it in words.',
+          text: 'The numbers at the top of Tab-Bat show how many of all windows and tabs are open, for example “4/25” beside the window icon and “23/4,233” beside the tab icon. Point at them to read it in words.',
           help: 'states',
         },
       ),

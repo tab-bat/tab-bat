@@ -1,5 +1,5 @@
 import { tabsOf } from './labels';
-import { isOpen, type NodeId, type TreeNode } from './types';
+import { isArchivedWindow, isOpen, type NodeId, type TreeNode } from './types';
 
 /** The numbers in the tree's head: open windows and tabs, and all of them. */
 export interface OverviewCounts {
@@ -11,7 +11,8 @@ export interface OverviewCounts {
 
 /**
  * Counts the windows among `ids` and their tabs (also those below other tabs, notes and
- * groups), and of them the open ones. Notes and separators among them are skipped.
+ * groups), and of them the open ones. Archived windows, notes and separators among them are
+ * skipped: the head counts the tree without the archive.
  */
 export function overviewCounts(
   nodes: ReadonlyMap<NodeId, TreeNode>,
@@ -20,7 +21,7 @@ export function overviewCounts(
   const counts: OverviewCounts = { openWindows: 0, openTabs: 0, windows: 0, tabs: 0 };
   for (const id of ids) {
     const node = nodes.get(id);
-    if (node?.type !== 'window') continue;
+    if (node?.type !== 'window' || isArchivedWindow(node)) continue;
     const tabs = tabsOf(nodes, id);
     counts.windows++;
     counts.tabs += tabs.length;

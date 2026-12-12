@@ -296,7 +296,7 @@
   );
 
   /** A short overview in the toolbar, where the window title already names Tab-Bat. */
-  const overview = $derived(overviewCounts(client.nodes, windowIds));
+  const overview = $derived(overviewCounts(client.nodes, allWindowIds));
   const openWindowCount = $derived(overview.openWindows);
 
   // A link in the settings asks for the help at a part: shown here, then forgotten.
