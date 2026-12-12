@@ -593,7 +593,9 @@ describe('Chrome unpins a pinned tab just before it closes it', () => {
   it('the tab alone closing, its entry kept for its note: the entry keeps its pin', async () => {
     const t = await testBackground();
     const id = await pinnedWindow(t);
-    t.commit.enqueue(() => t.state.sync.tree.update<TabNode>(id, { note: 'kept' }));
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<TabNode>(id, { note: 'kept' });
+    });
     setPinned(t, 10, false);
     closeTab(t, 1, 10, false);
     await t.settle();
