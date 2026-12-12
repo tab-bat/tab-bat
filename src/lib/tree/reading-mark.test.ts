@@ -170,6 +170,14 @@ describe('"Opens next" in the tree', () => {
     expect(showsOpensNext(tree.map, 'b', 'w')).toBe(false);
     expect(showsOpensNext(tree.map, 'a', 'w')).toBe(false);
   });
+
+  it('not in the archive: neither shown nor offered there', () => {
+    const tree = setup();
+    expect(canOpenNext(tree.map, 'c')).toBe(true);
+    tree.update<WindowNode>('w', { archivedAt: 5 });
+    expect(showsOpensNext(tree.map, 'b', 'w')).toBe(false);
+    expect(canOpenNext(tree.map, 'c')).toBe(false);
+  });
 });
 
 describe('"Open this tab next"', () => {

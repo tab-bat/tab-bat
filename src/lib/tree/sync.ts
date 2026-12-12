@@ -2677,13 +2677,13 @@ export class TreeSync {
   linkOpened(
     nodeId: NodeId,
     tab: BrowserTab,
-    { reading = true }: { reading?: boolean } = {},
+    { reading = false }: { reading?: boolean } = {},
   ): void {
     const node = this.tree.require(nodeId) as TabNode;
     if (!isBlankPage(node.url)) this.awaitingAddress.add(nodeId);
     this.linkTab(nodeId, tab);
-    // Tab by tab: opened alone, it is the tab being read now. Not when Tab-Bat puts back
-    // what was open before (`reading` false): that is no new reading.
+    // Tab by tab: a tab opened on its own (`reading`), alone in its window, is the tab being
+    // read now. Not a whole window opening, nor what Tab-Bat puts back (undo).
     if (reading) this.applyMarks(markOnOpening(this.tree.map, nodeId));
   }
 
@@ -3089,6 +3089,9 @@ export class TreeSync {
 
   /** A copy of a node with everything below it, as saved entries, right after it. */
   private cloneBeside(nodeId: NodeId, parentOf: NodeId): NodeId {
+    // The reading mark belongs to its window: a copy of the whole window keeps it, a tab
+    // copied without it does not (it would be a second mark, opening next as a duplicate).
+    const withWindow = this.tree.require(nodeId).type === 'window';
     const clone = (id: NodeId, parentId: NodeId, index?: number): NodeId => {
       const original = this.tree.require(id);
       const fields: Record<string, unknown> = { ...original, id: this.newId() };
@@ -3110,6 +3113,7 @@ export class TreeSync {
           active: false,
           ...OPEN_TAB_STATES,
         });
+        if (!withWindow) delete fields.readingMark;
       }
       if (original.type === 'group') fields.chromeGroupId = null;
       const created = this.tree.insert(fields as unknown as NewNode, parentId, index);

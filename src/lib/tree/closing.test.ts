@@ -321,6 +321,29 @@ describe('a window of new tab pages only', () => {
     expect(actual).toBe('split');
   });
 
+  it('tab by tab: a window of open tabs only keeps the tab being read, the others go to the archive', () => {
+    const { predicted, actual } = predictAndClose((sync, windowId) => {
+      sync.tree.update<WindowNode>(windowId, { nextOnClose: 'order' });
+      const [, second] = tabsOf(sync, windowId);
+      sync.tree.update<TabNode>(second!.id, { readingMark: true });
+    });
+    expect(predicted).toBe('split');
+    expect(actual).toBe('split');
+  });
+
+  it('tab by tab: a window whose only open tab is the one being read stays as it is', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('e', 'w', { chromeTabId: 10, readingMark: true });
+    expect(closingOutcome(tree.nodes, 'w', 5, false)).toBe('keep');
+    // Not tab by tab, or the mark on a pinned tab: to the archive as before.
+    (tree.nodes.get('w') as WindowNode).nextOnClose = undefined;
+    expect(closingOutcome(tree.nodes, 'w', 5, false)).toBe('archive');
+    (tree.nodes.get('w') as WindowNode).nextOnClose = 'order';
+    (tree.nodes.get('e') as TabNode).pinned = true;
+    expect(closingOutcome(tree.nodes, 'w', 5, false)).toBe('archive');
+  });
+
   it('a window opened from the archive goes back to it whole', () => {
     const tree = new TestTree();
     tree.window('w', { chromeWindowId: 1 });

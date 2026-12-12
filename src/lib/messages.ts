@@ -128,7 +128,14 @@ export type FromViewMessage =
    * Opens a saved tab or window again. `unloaded`: a window's tabs but its active one, or the
    * tab itself, open without loading where they can; such a tab does not come to the front.
    */
-  | { type: 'restore'; nodeId: NodeId; confirmed?: boolean; unloaded?: boolean }
+  | {
+      type: 'restore';
+      nodeId: NodeId;
+      confirmed?: boolean;
+      unloaded?: boolean;
+      /** One of several entries opened at once: no step of reading tab by tab. */
+      together?: boolean;
+    }
   /**
    * Removes a tab or window from the tree, and closes it in the browser if it is open.
    * A tab's nested tabs move up into its place unless `withChildren` is set.

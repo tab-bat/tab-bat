@@ -193,7 +193,8 @@ export function createViewMessages(
       reopen: await saveAndCloseAll(),
     }),
     'save-close-quit': async () => saveCloseQuit(),
-    restore: async (message) => restore(message.nodeId, { unloaded: message.unloaded }),
+    restore: async (message) =>
+      restore(message.nodeId, { unloaded: message.unloaded, together: message.together }),
     'open-all-tabs': async (message) => openAllTabs(message.nodeId, { unloaded: message.unloaded }),
     delete: async (message, port) => {
       const just = message.onlyIfJust;

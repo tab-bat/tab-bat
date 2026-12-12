@@ -48,6 +48,8 @@ interface OpeningWindow {
   unloaded?: boolean;
   /** The tab to bring to the front, if not the one that was in front when it closed. */
   front?: NodeId;
+  /** A tab opened on its own, read tab by tab: it takes the reading mark (`restore`). */
+  reading?: boolean;
 }
 
 /**
@@ -85,12 +87,6 @@ export function createOpeningActions(
   const { state, commit, lists: listsCtl, log, notify, broadcast, toTreeWindow } = bg;
   const timer = bg.timer ?? realTimer;
   const privately = (id: ListId) => listsCtl.privately(id);
-  /**
-   * Tab-Bat is putting back what was open before (undo, a move between private and normal
-   * windows): the tabs it opens are no new reading, so the reading mark stays where it is.
-   */
-  let puttingBack = 0;
-
   /**
    * Whether a window's tabs open without loading: as the request says, else as the settings
    * say. Read before the tree, which may change while it waits.
@@ -249,6 +245,7 @@ export function createOpeningActions(
         atPlace: true,
         unloaded: kept.unloaded === true,
         front: kept.front,
+        reading: kept.reading === true,
       });
     } finally {
       forgetOpeningLater(kept.windowNodeId);
@@ -301,7 +298,8 @@ export function createOpeningActions(
    * Opens a saved entry. `asItWas`: Tab-Bat puts back a window it closed (undo, a move between
    * private and normal windows), and these tabs were open before: a one-by-one window opens
    * with them again, not as a click opens it. `atStart`: the browser start opens it, and
-   * nobody asked for a next tab: that none is left is not said.
+   * nobody asked for a next tab: that none is left is not said. `together`: one of several
+   * entries opened at once.
    */
   async function restore(
     nodeId: string,
@@ -309,20 +307,26 @@ export function createOpeningActions(
       unloaded,
       asItWas,
       atStart = false,
-    }: { unloaded?: boolean; asItWas?: OpenBefore; atStart?: boolean } = {},
+      together = false,
+    }: { unloaded?: boolean; asItWas?: OpenBefore; atStart?: boolean; together?: boolean } = {},
   ): Promise<void> {
-    if (!asItWas) return restoreEntry(nodeId, { unloaded, atStart });
-    puttingBack++;
-    try {
-      return await restoreEntry(nodeId, { unloaded, asItWas, atStart });
-    } finally {
-      puttingBack--;
-    }
+    // Tab by tab, only a tab opened on its own is a step of reading that takes the reading
+    // mark: by hand, or the next one after a tab is done. A whole window opening (a click,
+    // the start's windows), several entries opened at once (the tabs open last), or Tab-Bat
+    // putting back what was open before (undo, a move between private and normal windows)
+    // leaves the mark where it is.
+    const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';
+    return restoreEntry(nodeId, { unloaded, asItWas, atStart, reading });
   }
 
   async function restoreEntry(
     nodeId: string,
-    { unloaded, asItWas, atStart }: { unloaded?: boolean; asItWas?: OpenBefore; atStart: boolean },
+    {
+      unloaded,
+      asItWas,
+      atStart,
+      reading,
+    }: { unloaded?: boolean; asItWas?: OpenBefore; atStart: boolean; reading: boolean },
   ): Promise<void> {
     // Windows follow the setting; a tab alone comes to the front, so it loads unless asked not to.
     const unloadWindow = await windowsUnloaded(unloaded);
@@ -356,7 +360,7 @@ export function createOpeningActions(
         plan.chromeWindowId,
         await tabIndexFor(plan),
         staySaved,
-        { unloaded: unload, later },
+        { unloaded: unload, later, reading },
       );
       await later.finish();
       if (!opened) {
@@ -372,7 +376,7 @@ export function createOpeningActions(
       return;
     }
 
-    return openWindowWith(plan, unloadWindow);
+    return openWindowWith(plan, unloadWindow, undefined, reading);
   }
 
   /**
@@ -383,12 +387,14 @@ export function createOpeningActions(
     plan: Extract<RestorePlan, { kind: 'window' }>,
     unloaded: boolean,
     front?: NodeId,
+    reading = false,
   ): Promise<void> {
     const opening: OpeningWindow = {
       windowNodeId: plan.windowNodeId,
       tabs: plan.tabs.map((tab) => tab.id),
       ...(unloaded ? { unloaded: true } : {}),
       ...(front !== undefined ? { front } : {}),
+      ...(reading ? { reading: true } : {}),
     };
     // Not opened at all when it cannot be remembered: the window stays saved.
     if (!(await rememberOpening(opening))) return notify(t.background.windowNotRemembered);
@@ -492,7 +498,9 @@ export function createOpeningActions(
       (await createWindowAt(place, extra, { late: waited(false) }).catch(() => undefined));
     if (created?.id === undefined) return notOpened();
     state.sync.linkWindow(plan.windowNodeId, created.id, { fromArchive: true });
-    const firstTab = withFirst && (await linkFirstTab(withFirst.first.node, withFirst.window));
+    const firstTab =
+      withFirst &&
+      (await linkFirstTab(withFirst.first.node, withFirst.window, opening.reading === true));
     const first = withFirst && firstTab && { node: withFirst.first.node, tab: firstTab };
     // Not remembered with its browser window (logged): the record from before still names the
     // saved window, and a start after a stop finds its browser window among the new ones.
@@ -539,7 +547,12 @@ export function createOpeningActions(
       created.id,
       plan.tabs,
       withFirst ? undefined : created.tabs?.[0]?.id,
-      { unloaded: opening.unloaded === true, front: opening.front, first },
+      {
+        unloaded: opening.unloaded === true,
+        front: opening.front,
+        first,
+        reading: opening.reading === true,
+      },
     );
   }
 
@@ -606,6 +619,7 @@ export function createOpeningActions(
   async function linkFirstTab(
     node: TabNode,
     window: Browser.windows.Window,
+    reading: boolean,
   ): Promise<BrowserTab | undefined> {
     const created = window.tabs?.[0];
     const tab = created && toBrowserTab(created);
@@ -614,7 +628,7 @@ export function createOpeningActions(
       ? await gone(browser.tabs.update(tab.id, { pinned: true }))
       : undefined;
     const linked = { ...tab, pinned: node.pinned ? (updated?.pinned ?? true) : tab.pinned };
-    state.sync.linkOpened(node.id, linked, { reading: puttingBack === 0 });
+    state.sync.linkOpened(node.id, linked, { reading });
     return linked;
   }
 
@@ -635,11 +649,13 @@ export function createOpeningActions(
       unloaded = false,
       front: frontId,
       first,
+      reading = false,
     }: {
       atPlace?: boolean;
       unloaded?: boolean;
       front?: NodeId;
       first?: { node: TabNode; tab: BrowserTab };
+      reading?: boolean;
     } = {},
   ): Promise<void> {
     // Tabs are opened one by one, so that one tab the browser refuses does not stop the
@@ -660,7 +676,11 @@ export function createOpeningActions(
       const plan = atPlace ? state.sync.restorePlan(tabNode.id) : undefined;
       const index =
         plan?.kind === 'tab' ? await tabIndexFor(plan) : at < firstAt ? before : undefined;
-      const how = { unloaded: unloaded && opensUnloaded(tabNode, tabNode === front), later };
+      const how = {
+        unloaded: unloaded && opensUnloaded(tabNode, tabNode === front),
+        later,
+        reading,
+      };
       const result = await openTab(tabNode, windowId, index, staySaved, how);
       if (!result) continue;
       opened.push(result.tab);
@@ -913,7 +933,11 @@ export function createOpeningActions(
     windowId: number,
     index?: number,
     staySaved: string[] = [],
-    { unloaded = false, later = unloadLater() }: { unloaded?: boolean; later?: UnloadLater } = {},
+    {
+      unloaded = false,
+      later = unloadLater(),
+      reading = false,
+    }: { unloaded?: boolean; later?: UnloadLater; reading?: boolean } = {},
   ): Promise<{ tab: BrowserTab; placeholder: boolean } | undefined> {
     const privateWindow = await intoPrivateWindow(tabNode, windowId);
     // Firefox: into its container again, if the user allowed it (see `containerToOpen`).
@@ -1001,7 +1025,7 @@ export function createOpeningActions(
       if (privateWindow) staySaved.push(tabNode.title);
       return undefined;
     }
-    state.sync.linkOpened(tabNode.id, tab, { reading: puttingBack === 0 });
+    state.sync.linkOpened(tabNode.id, tab, { reading });
     return { tab, placeholder };
   }
 

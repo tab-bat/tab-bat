@@ -2133,8 +2133,8 @@
     "id": "reading-mark-put-back-no-reading",
     "what": "tab by tab: tabs Tab-Bat puts back (undo of a close) do not take the reading mark",
     "file": "src/lib/background/browser-actions/opening.ts",
-    "pattern": "    if (!asItWas) return restoreEntry(nodeId, { unloaded, atStart });\n    puttingBack++;\n",
-    "mutation": "    if (!asItWas) return restoreEntry(nodeId, { unloaded, atStart });\n",
+    "pattern": "    const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "mutation": "    const reading = !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
     "tests": ["src/lib/background/browser-events.test.ts"]
   },
   {
@@ -2149,9 +2149,33 @@
     "id": "reading-mark-stays-when-window-ends",
     "what": "tab by tab: the tab being read stays saved in its window with its mark when the window closes",
     "file": "src/lib/tree/closing.ts",
-    "pattern": "      !(reading && n.readingMark === true && !n.pinned),\n",
-    "mutation": "      true,\n",
+    "pattern": " && n.readingMark === true && !n.pinned;\n",
+    "mutation": " && false;\n",
     "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "reading-mark-whole-window-no-reading",
+    "what": "tab by tab: opening a whole window does not move the reading mark",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "    const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "mutation": "    const reading = !asItWas && !together;\n",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "reading-mark-together-no-reading",
+    "what": "tab by tab: tabs opened together (the tabs open last) do not move the reading mark",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "    const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "mutation": "    const reading = !asItWas && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "reading-mark-tab-copy-unmarked",
+    "what": "a tab copied without its window does not carry the reading mark",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        if (!withWindow) delete fields.readingMark;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
     "id": "open-next-only-offered",

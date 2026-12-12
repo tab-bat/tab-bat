@@ -68,7 +68,8 @@ export function canOpenNext(nodes: Nodes, tabId: NodeId): boolean {
   const tab = nodes.get(tabId);
   if (tab?.type !== 'tab' || tab.chromeTabId !== null || tab.pinned) return false;
   const window = windowOf(nodes, tabId);
-  if (!window?.nextOnClose) return false;
+  // Not in the archive: it is only shown there.
+  if (!window?.nextOnClose || window.archivedAt !== undefined) return false;
   return nextShown(nodes, window.id) !== tabId;
 }
 
@@ -184,6 +185,8 @@ export function showsOpensNext(nodes: Nodes, tabId: NodeId, windowId: NodeId | u
   const tab = nodes.get(tabId);
   if (tab?.type !== 'tab' || tab.chromeTabId !== null || tab.pinned) return false;
   const window = nodes.get(windowId);
-  if (window?.type !== 'window' || !window.nextOnClose) return false;
+  if (window?.type !== 'window' || !window.nextOnClose || window.archivedAt !== undefined) {
+    return false;
+  }
   return nextShown(nodes, windowId) === tabId;
 }

@@ -69,7 +69,9 @@ export function closingOutcome(
   // of its section alone keeps nothing, since nothing would open from it.
   if (window.children.length === 0 && !isKeptWindow(window)) return 'remove';
   if (staysWhenClosed(nodes, window) || descendants.some(isFavoriteGroup)) return 'keep';
-  if (!descendants.some((n) => !isOpen(n) || isKeptEntry(n))) {
+  // A window of open tabs only goes to the archive whole, unless one of them is the tab being
+  // read tab by tab: that one stays saved with its mark, as below.
+  if (!descendants.some((n) => !isOpen(n) || isKeptEntry(n) || readHere(window, n))) {
     if (archiveSize === 0 || window.children.length === 0) return 'remove';
     return onlyNewTabs(window, descendants) ? 'remove' : 'archive';
   }
@@ -85,14 +87,15 @@ export function closingOutcome(
  * window ended while it was open, so it opens next time.
  */
 export function goingTabs(descendants: readonly TreeNode[], window?: WindowNode): TabNode[] {
-  const reading = Boolean(window?.nextOnClose);
   return descendants.filter(
     (n): n is TabNode =>
-      n.type === 'tab' &&
-      n.chromeTabId !== null &&
-      !isKeptEntry(n) &&
-      !(reading && n.readingMark === true && !n.pinned),
+      n.type === 'tab' && n.chromeTabId !== null && !isKeptEntry(n) && !readHere(window, n),
   );
+}
+
+/** Whether a tab is the one being read in a window worked through tab by tab (its mark). */
+function readHere(window: WindowNode | undefined, n: TreeNode): boolean {
+  return Boolean(window?.nextOnClose) && n.type === 'tab' && n.readingMark === true && !n.pinned;
 }
 
 /**

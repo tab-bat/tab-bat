@@ -704,6 +704,168 @@ describe('the reading mark of a window worked through tab by tab', () => {
     expect(marked(t, w)).toEqual(['f']);
   });
 
+  it('a tab Tab-Bat puts back (undo) is no new reading: the mark stays', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, { 10: 'https://example.com/e' });
+    await savedTabs(t, w, ['f', 'g']);
+    await t.fromView({ type: 'set-next-on-close', nodeId: w, mode: 'order' });
+    const e = t.state.sync.nodeOfTab(10)!.id;
+    await t.fromView({ type: 'open-next', nodeId: 'g' });
+    await t.fromView({ type: 'delete', nodeId: e });
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await t.settle();
+    // The window opened again with g, the next.
+    expect((t.state.sync.tree.get('g') as TabNode).chromeTabId).not.toBeNull();
+    await t.fromView({ type: 'undo' });
+    await t.settle();
+    // e open again on its own; g, saved again, keeps the mark.
+    expect((t.state.sync.tree.get(e) as TabNode).chromeTabId).not.toBeNull();
+    expect((t.state.sync.tree.get('g') as TabNode).chromeTabId).toBeNull();
+    expect(marked(t, w)).toEqual(['g']);
+  });
+
+  /**
+   * A window worked in order, not one by one: e (10, in front, marked) and b (11) open, f, g
+   * and h saved; another window keeps the browser running.
+   */
+  async function readingTwoOpen(t: Background) {
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, {
+      10: 'https://example.com/e',
+      11: 'https://example.com/b',
+    });
+    t.events.tabActivated({ tabId: 10, windowId: 1 });
+    await savedTabs(t, w, ['f', 'g', 'h']);
+    await t.fromView({ type: 'set-next-on-close', nodeId: w, mode: 'order' });
+    await t.settle();
+    return { w, e: t.state.sync.nodeOfTab(10)!.id, b: t.state.sync.nodeOfTab(11)!.id };
+  }
+
+  /** The user closes window 1 with its close button: its tabs, then the window. */
+  async function closeWindowOne(t: Background, w: NodeId, tabs: number[]) {
+    for (const id of tabs) closeTab(t, 1, id, true);
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await t.settle();
+    // The grace is over.
+    t.commit.enqueue(() => t.state.sync.finishClosingOf(w));
+    await t.settle();
+  }
+
+  it('the close button with several open tabs: the tab being read stays saved with its mark', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    const { w, e, b } = await readingTwoOpen(t);
+    expect(marked(t, w)).toEqual([e]);
+    await closeWindowOne(t, w, [10, 11]);
+    const window = t.state.sync.tree.get(w) as WindowNode;
+    expect(window.chromeWindowId).toBeNull();
+    expect(window.archivedAt).toBeUndefined();
+    expect(t.state.sync.tree.get(e)).toMatchObject({ parentId: w, chromeTabId: null });
+    expect(marked(t, w)).toEqual([e]);
+    // b went to the archive, in a window of its own.
+    const archived = t.state.sync.tree.get(t.state.sync.tree.get(b)!.parentId!) as WindowNode;
+    expect(archived.id).not.toBe(w);
+    expect(archived.archivedAt).toBeDefined();
+  });
+
+  it('the close button with open tabs only: the tab being read stays, the others go to the archive', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, {
+      10: 'https://example.com/e',
+      11: 'https://example.com/b',
+    });
+    t.events.tabActivated({ tabId: 10, windowId: 1 });
+    await t.fromView({ type: 'set-next-on-close', nodeId: w, mode: 'order' });
+    await t.settle();
+    const e = t.state.sync.nodeOfTab(10)!.id;
+    expect(marked(t, w)).toEqual([e]);
+    await closeWindowOne(t, w, [10, 11]);
+    expect((t.state.sync.tree.get(w) as WindowNode).archivedAt).toBeUndefined();
+    expect(t.state.sync.tree.get(e)).toMatchObject({ parentId: w, chromeTabId: null });
+    expect(marked(t, w)).toEqual([e]);
+  });
+
+  it('the close button on its only open tab: done, the next opens and takes the mark', async () => {
+    const t = await testBackground();
+    const { createdWindows } = fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, { 10: 'https://example.com/e' });
+    await savedTabs(t, w, ['f', 'g']);
+    await t.fromView({ type: 'set-next-on-close', nodeId: w, mode: 'order' });
+    const e = t.state.sync.nodeOfTab(10)!.id;
+    expect(marked(t, w)).toEqual([e]);
+    // Chrome reports the last tab as closing alone, then the window.
+    closeTab(t, 1, 10, false);
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await vi.waitFor(async () => {
+      await t.settle();
+      expect(createdWindows).toHaveLength(1);
+    });
+    await t.settle();
+    expect((t.state.sync.tree.get('f') as TabNode).chromeTabId).not.toBeNull();
+    expect(marked(t, w)).toEqual(['f']);
+    expect(t.state.sync.tree.get(e)).toBeUndefined();
+  });
+
+  /** `readingTwoOpen` with the mark set on h, then closed with "Close and keep". */
+  async function closedWithMarkOnH(t: Background) {
+    const opened = await readingTwoOpen(t);
+    await t.fromView({ type: 'open-next', nodeId: 'h' });
+    await t.fromView({ type: 'save-close', nodeId: opened.w });
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await t.settle();
+    expect(marked(t, opened.w)).toEqual(['h']);
+    return opened;
+  }
+
+  it('opening the whole window leaves the mark where it is', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    const { w, e } = await closedWithMarkOnH(t);
+    await t.fromView({ type: 'restore', nodeId: w });
+    await t.settle();
+    expect((t.state.sync.tree.get(e) as TabNode).chromeTabId).not.toBeNull();
+    expect((t.state.sync.tree.get('h') as TabNode).chromeTabId).not.toBeNull();
+    expect(marked(t, w)).toEqual(['h']);
+  });
+
+  it('several of its tabs opened at once (the tabs open last) leave the mark where it is', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    const { w, e, b } = await closedWithMarkOnH(t);
+    // e opens first, alone in its window.
+    await t.fromView({
+      type: 'batch',
+      label: 'open',
+      messages: [
+        { type: 'restore', nodeId: e, together: true },
+        { type: 'restore', nodeId: b, together: true },
+      ],
+      step: 'opened',
+    });
+    await t.settle();
+    expect((t.state.sync.tree.get(e) as TabNode).chromeTabId).not.toBeNull();
+    expect(marked(t, w)).toEqual(['h']);
+  });
+
+  it('one saved tab opened by hand in the closed window takes the mark', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    const { w } = await closedWithMarkOnH(t);
+    await t.fromView({ type: 'restore', nodeId: 'g' });
+    await t.settle();
+    expect((t.state.sync.tree.get('g') as TabNode).chromeTabId).not.toBeNull();
+    expect(marked(t, w)).toEqual(['g']);
+  });
+
   it('switched off: the mark stays stored and does nothing; switching between modes keeps it', async () => {
     const t = await testBackground();
     fakeChrome(t);
