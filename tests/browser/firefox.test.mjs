@@ -9,7 +9,8 @@
 // pages, a tab closed beside a pinned tab
 // of a one-by-one window does not come back when the next opens, a tab opened by hand in a
 // window reopened with the tabs open at close takes no saved entry, a private window leaves no
-// trace, and after a restart the tree is still
+// trace, the head shows open/all windows and tabs and follows a window opening, and after a
+// restart the tree is still
 // there. Skipped without a test Firefox in `.browsers/` on a developer's
 // machine; on CI that fails.
 import { after, test } from 'node:test';
@@ -20,6 +21,9 @@ import {
   chooseByKeys,
   descendants,
   graceOver,
+  headNumbers,
+  headSentence,
+  headSeen,
   pageServer,
   pastTogether,
   readable,
@@ -871,6 +875,46 @@ test(
       await tree.close();
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
+
+    await t.test(
+      'the head shows open/all, its tooltip the sentence a screen reader reads',
+      async () => {
+        const tree = await s.extensionPage('tree.html');
+        await tree.waitForSelector('.toolbar .overview');
+        const version = await s.run(() => chrome.runtime.getManifest().version);
+        const matches = async (until) => {
+          const counts = headNumbers(await s.viewNodes());
+          const seen = await headSeen(tree);
+          return until(counts) &&
+            seen.shown.join(' ') ===
+              `${counts.openWindows}/${counts.windows} ${counts.openTabs}/${counts.tabs}` &&
+            seen.hidden === 'true' &&
+            // In English since the sorted section's step above.
+            seen.label === headSentence(counts, 'en') &&
+            seen.title === `${seen.label}\nTab-Bat ${version}`
+            ? counts
+            : undefined;
+        };
+        const before = await waitFor(() => matches(() => true), { timeout: 15000 });
+        assert.ok(
+          before,
+          `the head shows the tree's numbers: ${JSON.stringify(await headSeen(tree))}`,
+        );
+        const windowId = await s.run(
+          (url) => chrome.windows.create({ url }).then((w) => w.id),
+          pages.url(`head${plain}`),
+        );
+        assert.ok(
+          await waitFor(() => matches((c) => c.openWindows === before.openWindows + 1), {
+            timeout: 15000,
+          }),
+          'a window opening counts at once',
+        );
+        await s.run((id) => chrome.windows.remove(id), windowId);
+        await tree.close();
+        assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+      },
+    );
 
     await t.test('a private window is shown, but stored nowhere', async () => {
       const privateId = await s.run(

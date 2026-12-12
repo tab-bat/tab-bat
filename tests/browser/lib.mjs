@@ -1126,6 +1126,54 @@ export function backupOf(windows) {
   return { format: 'tab-bat-backup', version: 2, createdAt: Date.now(), nodes };
 }
 
+/**
+ * The numbers the tree's head should show for these nodes (as the view has them, private
+ * windows included): the windows of the tree without the archive and their tabs, and of them
+ * the open ones, as "open/all" for windows and tabs.
+ */
+export function headNumbers(nodes) {
+  const root = nodes.find((n) => n.type === 'root');
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const counts = { openWindows: 0, openTabs: 0, windows: 0, tabs: 0 };
+  for (const id of root?.children ?? []) {
+    const window = byId.get(id);
+    if (window?.type !== 'window' || window.archivedAt !== undefined) continue;
+    const tabs = descendants(nodes, id).filter((n) => n.type === 'tab');
+    counts.windows++;
+    counts.tabs += tabs.length;
+    if (window.chromeWindowId === null) continue;
+    counts.openWindows++;
+    counts.openTabs += tabs.filter((tab) => tab.chromeTabId !== null).length;
+  }
+  return counts;
+}
+
+/** The sentence a screen reader reads for the head's numbers, as the tests expect it. */
+export function headSentence(c, language) {
+  const n = (v) => v.toLocaleString(language);
+  return language === 'de'
+    ? `${n(c.openWindows)} von ${n(c.windows)} ${c.windows === 1 ? 'Fenster' : 'Fenstern'} offen, ` +
+        `${n(c.openTabs)} von ${n(c.tabs)} ${c.tabs === 1 ? 'Tab' : 'Tabs'} offen`
+    : `${n(c.openWindows)} of ${n(c.windows)} ${c.windows === 1 ? 'window' : 'windows'} open, ` +
+        `${n(c.openTabs)} of ${n(c.tabs)} ${c.tabs === 1 ? 'tab' : 'tabs'} open`;
+}
+
+/**
+ * What the tree's head shows in a page: the short numbers as shown ("4/25", "23/4,233"), the
+ * bold ones, what a screen reader reads and the tooltip.
+ */
+export function headSeen(page) {
+  return page.$eval('.toolbar .overview', (head) => ({
+    shown: [...head.querySelectorAll('.shown .part')].map((part) =>
+      part.textContent.replace(/\s/g, ''),
+    ),
+    bold: [...head.querySelectorAll('.shown .open')].map((e) => e.textContent),
+    hidden: head.querySelector('.shown').getAttribute('aria-hidden'),
+    label: head.querySelector('.sr-only').textContent,
+    title: head.title,
+  }));
+}
+
 /** The children of a node in the tree, in order. */
 export function childrenOf(nodes, id) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
