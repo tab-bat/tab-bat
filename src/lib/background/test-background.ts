@@ -202,7 +202,7 @@ export class FakeWindows {
         url: tab.url,
         title: tab.title,
         ...(tab.favIconUrl !== undefined ? { favIconUrl: tab.favIconUrl } : {}),
-        pinned: false,
+        pinned: tab.pinned,
         active: tab.active,
         highlighted: false,
         incognito: window.incognito === true,
@@ -231,6 +231,7 @@ export async function testBackground({
   device = { id: deviceId('dev-test'), name: 'Test', browser: 'Chrome', app: '' },
   backupIntervalMs = 0,
   hasBoundsEvent = true,
+  unpinsBeforeClose = true,
   timer,
   showTreeWindow = () => Promise.resolve(),
 }: {
@@ -249,6 +250,8 @@ export async function testBackground({
   backupIntervalMs?: number;
   /** False as in Firefox: a window's place is read when the focus leaves it. */
   hasBoundsEvent?: boolean;
+  /** False as in Firefox: no unpin before a pinned tab closes. */
+  unpinsBeforeClose?: boolean;
 } = {}) {
   run++;
   watchOutward();
@@ -404,6 +407,7 @@ export async function testBackground({
     readPageText: (tabId, url) => pageReader.read(tabId, url),
     treeWindowId: () => Promise.resolve(null),
     hasBoundsEvent,
+    unpinsBeforeClose,
     noWindow: -1,
     session: sessionStore,
   });

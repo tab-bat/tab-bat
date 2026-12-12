@@ -1,8 +1,12 @@
 /* global chrome -- code run in the extension pages */
-// Investigation: which events Chrome sends for a pinned tab when it or its window closes,
-// and whether the saved window keeps the pin.
+// Chrome unpins every pinned tab a few milliseconds before it closes it, when its window
+// closes and when the tab alone closes (`pinned: false` in `tabs.onUpdated`, then
+// `tabs.onRemoved`). A saved entry keeps its pin; unpinning by hand still unpins (Firefox:
+// `firefox-pinned-close.test.mjs`).
 import { after, before, test } from 'node:test';
+import assert from 'node:assert/strict';
 import {
+  descendants,
   extensionCopy,
   launch,
   pageServer,
@@ -26,90 +30,97 @@ after(async () => {
   removeTempDirs();
 });
 
+/** Notes the pin changes Chrome reports, and its closes, from now on. */
 async function watch() {
   await s.run(() => {
-    if (!globalThis.ev) {
-      chrome.tabs.onUpdated.addListener((id, info, tab) => {
-        if ('pinned' in info)
-          globalThis.ev.push(['updated', id, { pinned: info.pinned, w: tab.windowId }]);
+    if (!globalThis.seen) {
+      chrome.tabs.onUpdated.addListener((id, info) => {
+        if ('pinned' in info) globalThis.seen.push(['pinned', id, info.pinned]);
       });
-      chrome.tabs.onRemoved.addListener((id, info) =>
-        globalThis.ev.push(['removed', id, { closing: info.isWindowClosing }]),
-      );
-      chrome.windows.onRemoved.addListener((id) => globalThis.ev.push(['window-removed', id]));
+      chrome.tabs.onRemoved.addListener((id) => globalThis.seen.push(['removed', id]));
     }
-    globalThis.ev = [];
+    globalThis.seen = [];
   });
 }
-const events = () => s.run(() => globalThis.ev);
 
-/** A window with `pinned` pinned tabs and `plain` unpinned ones. */
-async function makeWindow(pinned, plain) {
-  const urls = [];
-  for (let i = 0; i < pinned + plain; i++) urls.push(pages.url(`p${i}`));
+/** A named window (kept when closed) with `pinned` pinned tabs first, then `plain` others. */
+async function pinnedWindow(name, pinned, plain) {
+  const urls = Array.from({ length: pinned + plain }, (_, i) => pages.url(`${name}-${i}`));
   const w = await s.run(
     async (urls, pinned) => {
       const w = await chrome.windows.create({ url: urls });
       const tabs = await chrome.tabs.query({ windowId: w.id });
-      for (let i = 0; i < pinned; i++) await chrome.tabs.update(tabs[i].id, { pinned: true });
-      return { id: w.id, tabs: (await chrome.tabs.query({ windowId: w.id })).map((t) => t.id) };
+      for (const tab of tabs.slice(0, pinned)) await chrome.tabs.update(tab.id, { pinned: true });
+      return { id: w.id, tabs: tabs.map((tab) => tab.id) };
     },
     urls,
     pinned,
   );
+  const node = await waitFor(async () =>
+    (await s.viewNodes()).find((n) => n.type === 'window' && n.chromeWindowId === w.id),
+  );
+  await s.send({ type: 'rename', nodeId: node.id, name });
+  await waitFor(async () => (await entries(node.id)).filter((n) => n.pinned).length === pinned);
   await settled(s, 15000);
-  return w;
+  return { ...w, node: node.id };
 }
 
-async function pinnedInTree(windowId) {
-  const nodes = await s.nodes();
-  const win = nodes.find((n) => n.type === 'window' && n.chromeWindowId === windowId);
-  return win;
+/** The tab entries of a window, in tree order, as the background has them. */
+async function entries(windowNodeId) {
+  return descendants(await s.viewNodes(), windowNodeId).filter((n) => n.type === 'tab');
 }
 
-async function treeTabs(winNodeId) {
-  const nodes = await s.nodes();
-  const out = [];
-  const walk = (id) => {
-    for (const n of nodes.filter((x) => x.parentId === id)) {
-      if (n.type === 'tab') out.push({ pinned: n.pinned, open: n.chromeTabId !== null });
-      walk(n.id);
-    }
-  };
-  walk(winNodeId);
-  return out;
+/** Past the wait for an unpin (`UNPIN_WAIT_MS`) and what follows it. */
+async function pastUnpinWait() {
+  await sleep(1000);
+  await settled(s, 15000);
 }
 
-const cases = [
-  ['windows.remove, 1 pinned only', 1, 0, 'window'],
-  ['windows.remove, 1 pinned + 1', 1, 1, 'window'],
-  ['windows.remove, 2 pinned only', 2, 0, 'window'],
-  ['windows.remove, 2 pinned + 1', 2, 1, 'window'],
-  ['tabs.remove of the only (pinned) tab', 1, 0, 'tab'],
-  ['tabs.remove of all tabs, 1 pinned + 1', 1, 1, 'tabs'],
-  ['tabs.remove of the pinned tab beside 1 other', 1, 1, 'pinned-tab'],
-];
-
-test('pinned tabs on close', { timeout: 300000 }, async (t) => {
-  for (const [name, pinned, plain, how] of cases) {
-    await t.test(name, async () => {
-      const w = await makeWindow(pinned, plain);
-      const winNode = await waitFor(() => pinnedInTree(w.id));
-      // A name keeps the window as saved after the close.
-      await s.send({ type: 'rename', nodeId: winNode.id, name: name });
-      await sleep(500);
+test('Chrome: closing pinned tabs keeps their pins', { timeout: 180000 }, async (t) => {
+  for (const [pinned, plain] of [
+    [1, 0],
+    [2, 0],
+    [2, 1],
+  ]) {
+    await t.test(`a window of ${pinned} pinned and ${plain} other tabs closed`, async () => {
+      const w = await pinnedWindow(`close-${pinned}-${plain}`, pinned, plain);
       await watch();
-      if (how === 'window') await s.run((id) => chrome.windows.remove(id), w.id);
-      else if (how === 'tab') await s.run((id) => chrome.tabs.remove(id), w.tabs[0]);
-      else if (how === 'tabs') await s.run((ids) => chrome.tabs.remove(ids), w.tabs);
-      else await s.run((id) => chrome.tabs.remove(id), w.tabs[0]);
-      await sleep(3000);
-      await settled(s, 15000);
-      console.log(
-        JSON.stringify({ name, events: await events(), tree: await treeTabs(winNode.id) }),
+      await s.run((id) => chrome.windows.remove(id), w.id);
+      await pastUnpinWait();
+      // What the fix is for: Chrome still unpins before the close.
+      const seen = await s.run(() => globalThis.seen);
+      assert.equal(seen.filter(([kind, , value]) => kind === 'pinned' && !value).length, pinned);
+      const saved = await entries(w.node);
+      assert.deepEqual(
+        saved.map((n) => ({ open: n.chromeTabId !== null, pinned: n.pinned })),
+        [
+          ...Array.from({ length: pinned }, () => ({ open: false, pinned: true })),
+          ...Array.from({ length: plain }, () => ({ open: false, pinned: false })),
+        ],
       );
-      if (how === 'pinned-tab') await s.run((id) => chrome.windows.remove(id), w.id);
-      await sleep(1000);
     });
   }
+
+  await t.test('a pinned tab with a star closed alone stays saved and pinned', async () => {
+    const w = await pinnedWindow('star', 1, 1);
+    const [entry] = await entries(w.node);
+    await s.send({ type: 'set-favorite', nodeIds: [entry.id], favorite: true });
+    await waitFor(async () => (await entries(w.node))[0].favoriteAt !== undefined);
+    await s.run((id) => chrome.tabs.remove(id), w.tabs[0]);
+    await pastUnpinWait();
+    const kept = (await entries(w.node)).find((n) => n.id === entry.id);
+    assert.equal(kept?.chromeTabId, null);
+    assert.equal(kept?.pinned, true);
+    await s.run((id) => chrome.windows.remove(id), w.id);
+  });
+
+  await t.test('unpinned by hand: the entry is unpinned', async () => {
+    const w = await pinnedWindow('by-hand', 1, 1);
+    await s.run((id) => chrome.tabs.update(id, { pinned: false }), w.tabs[0]);
+    await pastUnpinWait();
+    const [entry] = await entries(w.node);
+    assert.notEqual(entry.chromeTabId, null);
+    assert.equal(entry.pinned, false);
+    await s.run((id) => chrome.windows.remove(id), w.id);
+  });
 });
