@@ -630,6 +630,26 @@ describe('Chrome unpins a pinned tab just before it closes it', () => {
     expect(pinnedOf(t, id)).toBe(false);
   });
 
+  it('one by one: a pinned tab closed beside only pinned tabs brings no next tab', async () => {
+    const t = await testBackground();
+    const { createdTabs, createdWindows } = fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, { 10: 'https://example.com/p', 11: 'https://example.com/q' });
+    setPinned(t, 10, true);
+    setPinned(t, 11, true);
+    await t.settle();
+    await nextOnClose(t, w, 'next');
+    // Chrome unpins it just before it closes it: it still counts as pinned.
+    setPinned(t, 10, false);
+    closeTab(t, 1, 10, false);
+    await t.settle();
+    await wait(200);
+    await t.settle();
+    expect(createdTabs).toEqual([]);
+    expect(createdWindows).toEqual([]);
+    expect(t.state.sync.tree.get('next')).toMatchObject({ chromeTabId: null });
+  });
+
   it('Firefox: an unpin counts at once', async () => {
     const t = await testBackground({ unpinsBeforeClose: false });
     const id = await pinnedWindow(t);

@@ -89,7 +89,11 @@ test('Chrome: closing pinned tabs keeps their pins', { timeout: 180000 }, async 
       await pastUnpinWait();
       // What the fix is for: Chrome still unpins before the close.
       const seen = await s.run(() => globalThis.seen);
-      assert.equal(seen.filter(([kind, , value]) => kind === 'pinned' && !value).length, pinned);
+      assert.equal(
+        seen.filter(([kind, , value]) => kind === 'pinned' && !value).length,
+        pinned,
+        'Chrome no longer unpins a tab before it closes it: the hold of unpins (src/lib/background/unpin.ts) may go',
+      );
       const saved = await entries(w.node);
       assert.deepEqual(
         saved.map((n) => ({ open: n.chromeTabId !== null, pinned: n.pinned })),
@@ -117,10 +121,11 @@ test('Chrome: closing pinned tabs keeps their pins', { timeout: 180000 }, async 
   await t.test('unpinned by hand: the entry is unpinned', async () => {
     const w = await pinnedWindow('by-hand', 1, 1);
     await s.run((id) => chrome.tabs.update(id, { pinned: false }), w.tabs[0]);
-    await pastUnpinWait();
-    const [entry] = await entries(w.node);
+    const entry = await waitFor(async () => {
+      const [first] = await entries(w.node);
+      return first?.pinned === false ? first : undefined;
+    });
     assert.notEqual(entry.chromeTabId, null);
-    assert.equal(entry.pinned, false);
     await s.run((id) => chrome.windows.remove(id), w.id);
   });
 });
