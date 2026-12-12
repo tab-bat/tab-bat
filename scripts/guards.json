@@ -2150,7 +2150,7 @@
     "what": "tab by tab: the tab being read stays saved in its window with its mark when the window closes",
     "file": "src/lib/tree/closing.ts",
     "pattern": "      !(reading && n.readingMark === true && !n.pinned),\n",
-    "mutation": "",
+    "mutation": "      true,\n",
     "tests": ["src/lib/tree/closing.test.ts"]
   },
   {
