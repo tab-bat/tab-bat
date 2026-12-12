@@ -302,6 +302,8 @@
       <dd>{t.help.cleanupText}</dd>
       <dd>{t.help.cleanupDuplicatesText}</dd>
       <dd>{t.help.cleanupShowText}</dd>
+      <dt>{t.help.head}</dt>
+      <dd>{t.help.headText}</dd>
     </dl>
   </section>
 

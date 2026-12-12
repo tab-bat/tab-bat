@@ -134,28 +134,13 @@ export default defineMessages({
     searchMode: 'Show matches in the whole tree',
     modeFilterTitle: 'Showing only the matches. Click to show them in the whole tree instead',
     modeContextTitle: 'Showing the matches in the whole tree. Click to show only the matches',
-    // The head's numbers. No-break spaces: in a narrow panel a line wraps only between
-    // the parts.
-    overviewOpen: 'open',
-    overviewTotal: 'total',
-    overviewOpenRow: 'Open',
-    overviewTotalRow: 'Total',
+    // The head's numbers: "4/25" beside a window icon, "23/4,233" beside a tab icon.
     overviewCount: (count: number) => count.toLocaleString('en'),
-    overviewWindows: (count: number) =>
-      count === 1 ? '1\u00a0window' : `${count.toLocaleString('en')}\u00a0windows`,
-    overviewTabs: (count: number) =>
-      count === 1 ? '1\u00a0tab' : `${count.toLocaleString('en')}\u00a0tabs`,
-    /** Open of all, for example "4/25 windows"; the noun follows the total. */
-    overviewWindowsOf: (open: number, all: number) =>
-      `${open.toLocaleString('en')}/${all.toLocaleString('en')}\u00a0${all === 1 ? 'window' : 'windows'}`,
-    overviewTabsOf: (open: number, all: number) =>
-      `${open.toLocaleString('en')}/${all.toLocaleString('en')}\u00a0${all === 1 ? 'tab' : 'tabs'}`,
-    /** What a screen reader reads for the head, whatever its layout. */
+    /** What a screen reader reads for the head, and the first line of its tooltip. */
     overviewLabel: (c: OverviewCounts) =>
       `${c.openWindows.toLocaleString('en')} of ${c.windows.toLocaleString('en')} ${c.windows === 1 ? 'window' : 'windows'} open, ` +
       `${c.openTabs.toLocaleString('en')} of ${c.tabs.toLocaleString('en')} ${c.tabs === 1 ? 'tab' : 'tabs'} open`,
-    overviewTitle: (version: string) =>
-      `Open windows and tabs, and all windows and tabs in the tree (without the archive). Tab-Bat ${version}`,
+    overviewTitle: (label: string, version: string) => `${label}\nTab-Bat ${version}`,
     previousOpenWindow: 'Previous open window (Alt+Page Up)',
     nextOpenWindow: 'Next open window (Alt+Page Down)',
     collapseMenu: 'Collapse or expand all',
@@ -312,23 +297,11 @@ export default defineMessages({
     searchMode: 'Treffer im ganzen Baum zeigen',
     modeFilterTitle: 'Zeigt nur die Treffer. Klicken, um sie im ganzen Baum zu zeigen',
     modeContextTitle: 'Zeigt die Treffer im ganzen Baum. Klicken, um nur die Treffer zu zeigen',
-    overviewOpen: 'offen',
-    overviewTotal: 'gesamt',
-    overviewOpenRow: 'Offen',
-    overviewTotalRow: 'Gesamt',
     overviewCount: (count: number) => count.toLocaleString('de'),
-    overviewWindows: (count: number) => `${count.toLocaleString('de')}\u00a0Fenster`,
-    overviewTabs: (count: number) =>
-      count === 1 ? '1\u00a0Tab' : `${count.toLocaleString('de')}\u00a0Tabs`,
-    overviewWindowsOf: (open: number, all: number) =>
-      `${open.toLocaleString('de')}/${all.toLocaleString('de')}\u00a0Fenster`,
-    overviewTabsOf: (open: number, all: number) =>
-      `${open.toLocaleString('de')}/${all.toLocaleString('de')}\u00a0${all === 1 ? 'Tab' : 'Tabs'}`,
     overviewLabel: (c: OverviewCounts) =>
       `${c.openWindows.toLocaleString('de')} von ${c.windows.toLocaleString('de')} ${c.windows === 1 ? 'Fenster' : 'Fenstern'} offen, ` +
       `${c.openTabs.toLocaleString('de')} von ${c.tabs.toLocaleString('de')} ${c.tabs === 1 ? 'Tab' : 'Tabs'} offen`,
-    overviewTitle: (version: string) =>
-      `Offene Fenster und Tabs, dazu alle Fenster und Tabs im Baum (ohne Archiv). Tab-Bat ${version}`,
+    overviewTitle: (label: string, version: string) => `${label}\nTab-Bat ${version}`,
     previousOpenWindow: 'Voriges offenes Fenster (Alt+Bild↑)',
     nextOpenWindow: 'Nächstes offenes Fenster (Alt+Bild↓)',
     collapseMenu: 'Alles auf- oder zuklappen',

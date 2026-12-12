@@ -30,13 +30,3 @@ export function overviewCounts(
   }
   return counts;
 }
-
-/** The layouts of the head the maintainer chooses from; see `TreeOverview.svelte`. */
-export const OVERVIEW_VARIANTS = ['a', 'b', 'c', 'd'] as const;
-export type OverviewVariant = (typeof OVERVIEW_VARIANTS)[number];
-
-/** The layout asked for in the page address (`?head=b`), otherwise the first. */
-export function overviewVariant(search: string): OverviewVariant {
-  const asked = new URLSearchParams(search).get('head')?.toLowerCase();
-  return OVERVIEW_VARIANTS.find((variant) => variant === asked) ?? OVERVIEW_VARIANTS[0];
-}

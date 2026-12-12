@@ -55,7 +55,6 @@ function themeColors(id: string) {
     accent,
     danger: get('--danger'),
     favorite: get('--favorite'),
-    openColor: get('--open'),
     raised: mix(text, 0.05, bg),
     archive: mix(text, 0.06, bg),
     hover: mix(text, 0.09, bg),
@@ -102,8 +101,6 @@ describe('contrast in every theme', () => {
         ['ghost line on selected', c.ghostLine, c.selectedInOpen, 3],
         ['ghost line on hover', c.ghostLine, mix(c.text, 0.09, c.open), 3],
         ['favorite on bg', c.favorite, c.bg, 3],
-        // The icons of the open windows and tabs in the tree's head.
-        ['open icon on raised', c.openColor, c.raised, 3],
         ['favorite on selected', c.favorite, c.selected, 3],
         ...COLORS.map(
           (name) =>

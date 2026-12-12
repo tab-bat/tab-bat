@@ -34,6 +34,9 @@ export default defineMessages({
       'The second tab of “Clean up …”, “Duplicate tabs”, finds the same address more than once within a list. The part after # never counts. The part after ? counts, unless you clear the checkbox at the top. Private windows are left out. It keeps one of each (“Keep none” deletes them all). First choice is one in a window that stays (saved, named or favorite), then open comes before saved, and with a note or favorite before without.',
     cleanupShowText:
       'The “Show in the tree” button next to an entry shows it in the tree, with everything around it. “Back to clean-up” at the bottom brings the list back, with your choice.',
+    head: 'The numbers at the top',
+    headText:
+      'At the top of Tab-Bat, “4/25” beside the window icon means that 4 of 25 windows are open, and “23/4,233” beside the tab icon that 23 of 4,233 tabs are open. The open number is bold. The numbers count every list in the tree and the private windows Tab-Bat shows. Windows in the archive, read-only lists and other devices’ trees are not counted. Pointing at the numbers says the same in words, with the version of Tab-Bat.',
 
     controlsHeading: 'Controls',
     clickItem: (click: string): HelpPart[] => [
@@ -379,6 +382,9 @@ export default defineMessages({
       'Der zweite Reiter von „Aufräumen …“, „Doppelte Tabs“, findet dieselbe Adresse mehrfach in einer Liste. Was nach # kommt, zählt nie. Was nach ? kommt, zählt, außer du nimmst oben den Haken aus dem Kästchen. Private Fenster bleiben außen vor. Von jeder Adresse bleibt ein Tab („Keinen behalten“ löscht alle). Vorrang hat ein Tab in einem Fenster, das bleibt (gespeichert, benannt oder Favorit), danach offen vor gespeichert und mit Notiz oder Favorit vor ohne.',
     cleanupShowText:
       'Der Knopf „Im Baum zeigen“ neben einem Eintrag zeigt ihn im Baum, mit allem, was ihn umgibt. „Zurück zum Aufräumen“ unten bringt die Liste wieder, mit deiner Auswahl.',
+    head: 'Die Zahlen oben',
+    headText:
+      'Oben in Tab-Bat heißt „4/25“ neben dem Fenster-Symbol, dass 4 von 25 Fenstern offen sind, und „23/4.233“ neben dem Tab-Symbol, dass 23 von 4.233 Tabs offen sind. Die offene Zahl ist fett. Gezählt werden alle Listen im Baum und die privaten Fenster, die Tab-Bat zeigt. Fenster im Archiv, lesende Listen und die Bäume anderer Geräte zählen nicht mit. Zeigst du auf die Zahlen, steht dasselbe in Worten da, dazu die Version von Tab-Bat.',
 
     controlsHeading: 'Bedienung',
     clickItem: (click: string): HelpPart[] => [

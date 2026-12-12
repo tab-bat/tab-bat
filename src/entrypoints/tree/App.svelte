@@ -7,7 +7,7 @@
   import { menuKeys } from '@/lib/ui/menu-keys';
   import { t } from '@/lib/i18n';
   import { hiddenBySections } from '@/lib/tree/sections';
-  import { overviewCounts, overviewVariant } from '@/lib/tree/overview';
+  import { overviewCounts } from '@/lib/tree/overview';
   import { revealTarget } from '@/lib/tree/quick-list';
   import { isArchivedWindow, ROOT_ID } from '@/lib/tree/types';
   import AskDialog from '@/lib/ui/AskDialog.svelte';
@@ -298,8 +298,6 @@
   /** A short overview in the toolbar, where the window title already names Tab-Bat. */
   const overview = $derived(overviewCounts(client.nodes, windowIds));
   const openWindowCount = $derived(overview.openWindows);
-  /** The head's layout while the maintainer chooses one (`?head=b`). */
-  const overviewLayout = overviewVariant(location.search);
 
   // A link in the settings asks for the help at a part: shown here, then forgotten.
   const showRequestedHelp = (request: Parameters<typeof freshRequest>[0]) => {
@@ -383,11 +381,7 @@
 
 <div class="top" bind:clientHeight={topHeight}>
   <header class="toolbar">
-    <TreeOverview
-      counts={overview}
-      variant={overviewLayout}
-      title={t.tree.overviewTitle(version)}
-    />
+    <TreeOverview counts={overview} {version} />
     <!-- The buttons stay together: the counter goes below them, not between them. -->
     <div class="actions">
       <button
