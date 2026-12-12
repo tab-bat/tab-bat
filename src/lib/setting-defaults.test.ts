@@ -16,6 +16,7 @@ import {
   privateMoveNoAskSetting,
   syncSetting,
 } from './settings';
+import { profileOf } from './profile';
 
 const settings = Object.keys(SETTING_DEFAULTS) as DefaultedSetting[];
 
@@ -31,6 +32,8 @@ describe('the defaults the settings page shows', () => {
         expect(value).toBe(!item.fallback);
       } else if (setting === 'settingsSyncOwn') {
         expect(value).toBe(settingsSyncConfig.fallback.own ?? false);
+      } else if (setting === 'profileShow') {
+        expect(value).toBe(profileOf(item.fallback).show);
       } else if (setting === 'encryption') {
         expect(value).toBe(syncSetting.fallback.encryption);
       } else {

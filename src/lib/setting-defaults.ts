@@ -4,6 +4,7 @@
  * into a text, so that the page cannot say another default than the one in effect.
  */
 import { settingsSyncConfig } from './background/settings-sync';
+import { profileOf } from './profile';
 import {
   arrangeTabStripSetting,
   autostartSetting,
@@ -33,6 +34,7 @@ import {
   privateCloseSetting,
   privateLeaveNoAskSetting,
   privateMoveNoAskSetting,
+  profileSetting,
   quickListPopupSetting,
   searchPageTextSetting,
   searchWordsSetting,
@@ -97,6 +99,7 @@ export const SETTING_DEFAULTS = {
   downloadBackup: choice(downloadBackupSetting),
   downloadBackupKeep: number(downloadBackupKeepSetting),
   followActiveTab: toggle(followActiveTabSetting),
+  profileShow: entry(profileSetting, (stored) => ({ kind: 'switch', on: profileOf(stored).show })),
   settingsSyncOwn: entry(settingsSyncConfig, (config) => ({
     kind: 'switch',
     on: config.own ?? false,

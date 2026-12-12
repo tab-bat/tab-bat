@@ -12,6 +12,7 @@ import type { DeviceId } from './guards';
 import { MAIN_LIST, PRIVATE_LIST, type ListId } from './tree/types';
 import type { LabChoices } from './labs';
 import type { CleanupJobs } from './lists/backup-cleanups';
+import { PROFILE_DEFAULT } from './profile';
 
 export { UNLIMITED_ARCHIVE };
 
@@ -794,6 +795,15 @@ export const containerOfferAnsweredSetting = storage.defineItem<boolean>(
 /** Tab by tab was switched on once: the hint when locking a window is not needed then. */
 export const nextOnCloseKnownSetting = storage.defineItem<boolean>('local:nextOnCloseKnown', {
   fallback: false,
+});
+
+/**
+ * This profile's name and color, and whether they are shown (`profile.ts`; off by default).
+ * Read through `profileOf`. Of this profile only: not portable, so not synced and not in
+ * settings files; backups hold no settings. A reset leaves it, as it leaves the device's name.
+ */
+export const profileSetting = storage.defineItem<unknown>('local:profile', {
+  fallback: PROFILE_DEFAULT,
 });
 
 /** Lists hidden on this computer: not loaded, and folded away in the settings. */

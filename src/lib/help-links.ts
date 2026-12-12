@@ -33,6 +33,7 @@ export const HELP_FOR_SECTION: Record<string, HelpPart> = {
   clicking: 'controls',
   'new-tabs': 'controls',
   dock: 'controls',
+  profile: 'controls',
   lists: 'lists',
   search: 'search',
   cleanup: 'states',

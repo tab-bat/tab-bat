@@ -117,6 +117,15 @@ import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { createToolbarBadge, followBadgeSettings } from './toolbar-badge';
 import { openTabCount } from '../toolbar-badge';
+import { createToolbarIcon, followProfileIcon, iconMarkedItem } from './toolbar-icon';
+import {
+  ICON_SIZES,
+  iconPath,
+  imageDataOf,
+  markedIcons,
+  markOf,
+  offscreenIcons,
+} from '../profile-icon';
 import { matchSession } from './session-start';
 import {
   atBrowserStart,
@@ -259,6 +268,25 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     log,
   });
   followBadgeSettings(toolbarBadge);
+
+  /** The toolbar icon with this profile's letter in its color, when that is shown. */
+  const toolbarIcon = createToolbarIcon({
+    setMarked: async (profile) => {
+      const imageData = await markedIcons(
+        ICON_SIZES,
+        markOf(profile),
+        offscreenIcons((path) => browser.runtime.getURL(path), imageDataOf),
+      );
+      await browser.action.setIcon({ imageData });
+    },
+    setPlain: () =>
+      browser.action.setIcon({
+        path: Object.fromEntries(ICON_SIZES.map((size) => [size, iconPath(size)])),
+      }),
+    marked: { read: () => iconMarkedItem.getValue(), write: (on) => iconMarkedItem.setValue(on) },
+    log,
+  });
+  followProfileIcon(toolbarIcon);
 
   /** A failed save, marked where it outlasts the background, and on the toolbar button. */
   const saveMarker = saveMark({
