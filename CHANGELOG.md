@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Settings → The Tab-Bat window → This profile gives this browser profile a name and a color, for when you use Tab-Bat in more than one profile. Switched on, the name goes into the title of the Tab-Bat window, a strip in the color with the name sits at the top of the Tab-Bat window and the side panel, and the first letter in the color marks the toolbar icon and the icon of the Tab-Bat page. It is off by default, is not synced, and keeps name and color when you switch it off.
 - In Firefox, closing a saved window while it is still opening no longer stops Tab-Bat. Before, Tab-Bat could stop saving and answering until you restarted the browser. If the browser has not opened a window after 15 seconds, Tab-Bat says that it is taking a long time and keeps the window saved. If the window opens later after all, the saved window takes it over, so no tab is there twice.
 - A saved window opens with the tab that comes to the front right away, and the other tabs open beside it. Before, it opened with an empty "New Tab" that closed again once the saved tabs were open, which on a slow computer looked as if a tab had been closed by mistake.
 - In Firefox, a saved window you close right after opening it keeps its pages. Before, tabs whose pages had not started to load were kept as blank pages, or the window went away.

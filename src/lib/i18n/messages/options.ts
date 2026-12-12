@@ -444,6 +444,23 @@ export default defineMessages({
     badgeTabs: 'Show the number of open tabs on the toolbar icon',
     badgeTabsHint:
       'Tabs of private windows count only when Tab-Bat shows them. When there is a “!” to show, it comes first.',
+    profileHeading: 'This profile',
+    profileShow: 'Show a name and color for this profile',
+    profileShowHint:
+      'For more than one browser profile with Tab-Bat, so that you can tell their Tab-Bat windows apart. The name goes into the title of the Tab-Bat window, which the system shows in the taskbar and when you switch windows. A strip in the color with the name sits at the top of the Tab-Bat window and the side panel (Firefox: sidebar), and the first letter in the color marks the toolbar icon and the icon of the Tab-Bat page. Name and color are not synced. Switched off, they are kept.',
+    profileName: 'Name',
+    profileNameHint: 'Without a name, nothing of it is shown.',
+    profileColor: 'Color',
+    profileColors: {
+      blue: 'Blue',
+      green: 'Green',
+      red: 'Red',
+      orange: 'Orange',
+      purple: 'Purple',
+      pink: 'Pink',
+      teal: 'Teal',
+      gray: 'Gray',
+    },
     shortcutsLink: 'Keyboard shortcuts',
 
     archive: 'Archive',
@@ -1305,6 +1322,23 @@ export default defineMessages({
     badgeTabs: 'Anzahl der offenen Tabs am Symbol in der Symbolleiste zeigen',
     badgeTabsHint:
       'Tabs privater Fenster zählen nur, wenn Tab-Bat sie zeigt. Gibt es ein „!“ zu zeigen, geht es vor.',
+    profileHeading: 'Dieses Profil',
+    profileShow: 'Name und Farbe für dieses Profil zeigen',
+    profileShowHint:
+      'Für mehrere Browser-Profile mit Tab-Bat, damit du ihre Tab-Bat-Fenster auseinanderhältst. Der Name steht im Titel des Tab-Bat-Fensters, den das System in der Taskleiste und beim Wechseln der Fenster zeigt. Ein Streifen in der Farbe mit dem Namen steht oben im Tab-Bat-Fenster und in der Seitenleiste, und der erste Buchstabe in der Farbe markiert das Symbol in der Symbolleiste und das Symbol der Tab-Bat-Seite. Name und Farbe werden nicht abgeglichen. Schaltest du es aus, bleiben sie erhalten.',
+    profileName: 'Name',
+    profileNameHint: 'Ohne Namen zeigt Tab-Bat nichts davon.',
+    profileColor: 'Farbe',
+    profileColors: {
+      blue: 'Blau',
+      green: 'Grün',
+      red: 'Rot',
+      orange: 'Orange',
+      purple: 'Lila',
+      pink: 'Pink',
+      teal: 'Petrol',
+      gray: 'Grau',
+    },
     shortcutsLink: 'Tastenkürzel',
 
     archive: 'Archiv',

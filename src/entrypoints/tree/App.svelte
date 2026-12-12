@@ -28,6 +28,7 @@
   import ShowActiveButton from './ShowActiveButton.svelte';
   import StateFilterButton from './StateFilterButton.svelte';
   import SyncBadge from './SyncBadge.svelte';
+  import ProfileStrip from './ProfileStrip.svelte';
   import UndoHistory from './UndoHistory.svelte';
   import VirtualTree from './VirtualTree.svelte';
   import { handleTreeKey, listHeadAt, ownsPaste, routeKey } from './keyboard';
@@ -393,6 +394,8 @@
 />
 
 <div class="top" bind:clientHeight={topHeight}>
+  <!-- This profile's name and color, when shown (settings, "This profile"). -->
+  <ProfileStrip />
   <header class="toolbar">
     <span class="overview" title={t.tree.overviewTitle(version)}>
       {t.tree.overview(openWindowCount, overview.windows, overview.tabs)}

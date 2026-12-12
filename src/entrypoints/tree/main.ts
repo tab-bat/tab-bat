@@ -7,6 +7,16 @@ import { followLanguageSetting, loadLanguageSetting } from '@/lib/language';
 import { followThemeSetting } from '@/lib/theme';
 import { handleBoundsChanged } from '@/lib/tree-window';
 import { quietResizeLoop } from './resize-loop';
+import { treeTitle } from '@/lib/profile';
+import { followPageProfile } from '@/lib/profile-page';
+import {
+  dataUrlOf,
+  iconPath,
+  markedIcons,
+  markOf,
+  offscreenIcons,
+  PAGE_ICON_SIZE,
+} from '@/lib/profile-icon';
 
 followThemeSetting();
 quietResizeLoop(window);
@@ -37,7 +47,25 @@ await loadLanguageSetting();
 followLanguageSetting({ reload: true });
 document.documentElement.lang = locale();
 
-// The version behind the name, in the window's title bar.
-document.title = `Tab-Bat ${appVersion()}`;
+// The version behind the name, in the window's title bar; between them this profile's name,
+// when it is shown. Its letter and color go into the page's icon then.
+document.title = treeTitle(appVersion(), undefined);
+const pageIcon = document.querySelector<HTMLLinkElement>('link[rel="icon"]');
+followPageProfile({
+  title: (profile) => treeTitle(appVersion(), profile),
+  setTitle: (title) => (document.title = title),
+  plainIcon: iconPath(PAGE_ICON_SIZE),
+  setIcon: (href) => {
+    if (pageIcon) pageIcon.href = href;
+  },
+  drawIcon: async (profile) =>
+    (
+      await markedIcons(
+        [PAGE_ICON_SIZE],
+        markOf(profile),
+        offscreenIcons((path) => browser.runtime.getURL(path), dataUrlOf),
+      )
+    )[PAGE_ICON_SIZE] ?? iconPath(PAGE_ICON_SIZE),
+});
 
 export default mount(App, { target });
