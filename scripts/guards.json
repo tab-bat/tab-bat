@@ -2184,5 +2184,21 @@
     "pattern": "  if (!canOpenNext(nodes, tabId)) return [];\n",
     "mutation": "",
     "tests": ["src/lib/tree/reading-mark.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "unpin-before-close-held",
+    "what": "Chrome's unpin just before a close does not take the pin from a saved entry",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "!state.sync.tabUpdated(held ? { ...browserTab, pinned: true } : browserTab)",
+    "mutation": "!state.sync.tabUpdated(browserTab)",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "unpin-held-same-entry",
+    "what": "a held unpin counts only for the entry it was held for, its tab still open",
+    "file": "src/lib/background/unpin.ts",
+    "pattern": "return tab !== undefined && !tab.pinned && linked === heldFor;",
+    "mutation": "return tab !== undefined;",
+    "tests": ["src/lib/background/unpin.test.ts", "src/lib/background/browser-events.test.ts"]
   }
 ]
