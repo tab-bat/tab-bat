@@ -255,6 +255,33 @@ export function parseBaseline(value: unknown): Baseline {
   return baseline;
 }
 
+/**
+ * The part of the baseline a run of only some tests can judge: the entries of the changed
+ * files, under their name or the name they were renamed from (`--only-changed` of
+ * `scripts/check-coverage.mjs`). The numbers of a file no change touched come from the
+ * tests that happened to run and say nothing about it.
+ */
+export function baselineOfChanges(
+  baseline: Baseline,
+  changes: ReadonlyMap<string, ChangedFile>,
+): Baseline {
+  const kept: Baseline = {};
+  for (const [path, change] of changes) {
+    for (const name of [path, change.renamedFrom]) {
+      const entry = lookup(baseline, name);
+      if (name !== undefined && entry !== undefined) {
+        Object.defineProperty(kept, name, {
+          value: entry,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+    }
+  }
+  return kept;
+}
+
 /** Whether a file meets the mark for new and changed files. */
 export const meetsMark = (file: { lines: number; branches: number }) =>
   file.lines >= MARK.lines && file.branches >= MARK.branches;

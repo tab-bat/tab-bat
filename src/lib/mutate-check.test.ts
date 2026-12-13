@@ -224,21 +224,52 @@ describe('guardsTouchedBy', () => {
     expect(guardsTouchedBy([folder], ['src/lib/treehouse.ts'])).toEqual([]);
   });
 
-  it('keeps all when the list, a shared test helper or the test setup changed', () => {
+  it('keeps all when a shared test helper, the test setup or the packages changed', () => {
     for (const shared of [
-      'scripts/guards.json',
       'src/lib/background/test-background.ts',
       'src\\lib\\tree\\test-tree.ts',
       'src/lib/test/large.ts',
       'src/test/setup.ts',
       'vitest.config.ts',
+      'package.json',
       'package-lock.json',
     ]) {
       expect(
-        guardsTouchedBy([guard, other], [shared]).map((g) => g.id),
+        guardsTouchedBy([guard, other], [shared], [guard, other]).map((g) => g.id),
         shared,
       ).toEqual(['g', 'h']);
     }
+  });
+
+  it('of a changed list, keeps only the entries that are new or differ, by id', () => {
+    const added: Guard = { ...guard, id: 'new', file: 'n.ts', tests: ['n.test.ts'] };
+    const moved: Guard = { ...other, tests: ['lib/b.test.ts'] };
+    expect(
+      guardsTouchedBy([guard, moved, added], ['scripts/guards.json'], [guard, other]).map(
+        (g) => g.id,
+      ),
+    ).toEqual(['h', 'new']);
+    expect(guardsTouchedBy([guard, other], ['scripts/guards.json'], [guard, other])).toEqual([]);
+  });
+
+  it('of a changed list, still keeps the guards whose file or tests changed', () => {
+    expect(
+      guardsTouchedBy([guard, other], ['scripts/guards.json', 'a.ts'], [guard, other]).map(
+        (g) => g.id,
+      ),
+    ).toEqual(['g']);
+  });
+
+  it('keeps all when the list changed and its former state is not known', () => {
+    expect(guardsTouchedBy([guard, other], ['scripts/guards.json']).map((g) => g.id)).toEqual([
+      'g',
+      'h',
+    ]);
+  });
+
+  it('a list that did not change: its former state does not count', () => {
+    const changedSince: Guard = { ...guard, mutation: 'x' };
+    expect(guardsTouchedBy([changedSince], ['README.md'], [guard])).toEqual([]);
   });
 
   it('the guards of the repository: a shared helper picks every one', () => {
@@ -248,6 +279,7 @@ describe('guardsTouchedBy', () => {
     );
     expect(sharedByGuards('src/lib/background/commit.ts')).toBe(false);
     expect(sharedByGuards('src/lib/background/commit.test.ts')).toBe(false);
+    expect(sharedByGuards('scripts/guards.json')).toBe(false);
   });
 });
 

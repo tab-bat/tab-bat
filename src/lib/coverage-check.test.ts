@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  baselineOfChanges,
   changedLinesCovered,
   coverageProblems,
   fromIstanbul,
@@ -433,5 +434,44 @@ describe('risenFiles', () => {
 
   it('names nothing without a baseline', () => {
     expect(risenFiles(coverage, {})).toEqual([]);
+  });
+});
+
+describe('baselineOfChanges', () => {
+  const baseline = {
+    'src/lib/a.ts': { lines: 50, branches: 60 },
+    'src/lib/old.ts': { lines: 40, branches: 40 },
+    'src/lib/untouched.ts': { lines: 10, branches: 10 },
+  };
+
+  it('keeps the entries of the changed files, also under the name they were renamed from', () => {
+    const changes = new Map<string, ChangedFile>([
+      ['src/lib/a.ts', changed([1])],
+      ['src/lib/new.ts', { added: false, renamedFrom: 'src/lib/old.ts', lines: [] }],
+      ['src/lib/b.ts', changed([1], true)],
+    ]);
+    expect(baselineOfChanges(baseline, changes)).toEqual({
+      'src/lib/a.ts': { lines: 50, branches: 60 },
+      'src/lib/old.ts': { lines: 40, branches: 40 },
+    });
+  });
+
+  it('a partial run: an untouched file of the baseline neither fails nor counts as risen', () => {
+    // Only the tests of a.ts ran: untouched.ts was not measured, and a.ts rose.
+    const coverage = new Map([['src/lib/a.ts', lines(7)]]);
+    const changes = new Map([['src/lib/a.ts', changed([1])]]);
+    const part = baselineOfChanges(baseline, changes);
+    expect(coverageProblems(coverage, changes, part)).toEqual([]);
+    expect(risenFiles(coverage, part, 1)).toEqual(['src/lib/a.ts']);
+    expect(coverageProblems(coverage, changes, baseline)).toEqual([
+      expect.stringContaining('src/lib/old.ts'),
+      expect.stringContaining('src/lib/untouched.ts'),
+    ]);
+  });
+
+  it('takes a name like __proto__ as an entry of its own', () => {
+    const odd = parseBaseline(JSON.parse('{"__proto__": {"lines": 1, "branches": 2}}'));
+    const kept = baselineOfChanges(odd, new Map([['__proto__', changed([1])]]));
+    expect(Object.hasOwn(kept, '__proto__')).toBe(true);
   });
 });
