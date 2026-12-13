@@ -224,7 +224,7 @@ describe('guardsTouchedBy', () => {
     expect(guardsTouchedBy([folder], ['src/lib/treehouse.ts'])).toEqual([]);
   });
 
-  it('keeps all when a shared test helper, the test setup or the packages changed', () => {
+  it('keeps all when a shared test helper, the test setup, the packages or the check itself changed', () => {
     for (const shared of [
       'src/lib/background/test-background.ts',
       'src\\lib\\tree\\test-tree.ts',
@@ -233,6 +233,8 @@ describe('guardsTouchedBy', () => {
       'vitest.config.ts',
       'package.json',
       'package-lock.json',
+      'scripts/mutate.mjs',
+      'src/lib/mutate-check.ts',
     ]) {
       expect(
         guardsTouchedBy([guard, other], [shared], [guard, other]).map((g) => g.id),

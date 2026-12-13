@@ -73,17 +73,26 @@ export function parseGuards(text: string): Guard[] {
 }
 
 /**
- * Files many guards' tests depend on: the test setup and shared test helpers (`src/test/`,
+ * Files many tests depend on: the test setup and shared test helpers (`src/test/`,
  * `src/lib/test/`, `test-*.ts` such as `test-background.ts`), Vitest's configuration and the
- * packages. A change to one of them can weaken any guard. The list itself is not one of them:
- * a change to it is read entry by entry (`guardsTouchedBy`).
+ * packages.
  */
-export function sharedByGuards(path: string): boolean {
+export function sharedByTests(path: string): boolean {
   return (
     ['vitest.config.ts', 'package.json', 'package-lock.json'].includes(path) ||
     /^src\/(lib\/)?test\//.test(path) ||
     /^src\/.*\btest-[^/]*\.ts$/.test(path)
   );
+}
+
+/**
+ * Files every guard depends on: those many tests depend on (`sharedByTests`), and the
+ * mutation spot check itself, which applies each mutation and judges its outcome. A change
+ * to one can weaken any guard. The list is not one of them: a change to it is read entry by
+ * entry (`guardsTouchedBy`).
+ */
+export function sharedByGuards(path: string): boolean {
+  return sharedByTests(path) || ['scripts/mutate.mjs', 'src/lib/mutate-check.ts'].includes(path);
 }
 
 const GUARDS_FILE = 'scripts/guards.json';

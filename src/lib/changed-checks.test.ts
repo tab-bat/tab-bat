@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { readdirSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
 import {
   BROWSER_SMOKE,
   browserTestPlan,
   needsServer,
   needsWebsite,
+  readsFiles,
+  removedTexts,
   runsAllUnitTests,
   unitTestPlan,
   type TestFile,
@@ -118,6 +121,114 @@ describe('unitTestPlan', () => {
   it('a folder of one level does not count: every test names src or scripts', () => {
     expect(unitTestPlan(['scripts/other.mjs'], tests, there).tests).toEqual([]);
   });
+
+  it('for any change, runs the tests that read files: imports do not lead to them', () => {
+    const scan: TestFile = {
+      path: 'src/lib/export.test.ts',
+      source: "import { readdirSync } from 'node:fs';\nreaddirSync('src/entrypoints')",
+    };
+    for (const changed of [
+      ['src/entrypoints/tree/App.svelte'],
+      ['docs/WRITING.md'],
+      ['README.md'],
+    ]) {
+      expect(unitTestPlan(changed, [...tests, scan], there).tests, changed[0]).toContain(
+        'src/lib/export.test.ts',
+      );
+    }
+    expect(unitTestPlan([], [...tests, scan], there).tests).toEqual([]);
+  });
+
+  it('for changed texts, also runs the tests that hold a removed text', () => {
+    const component: TestFile = {
+      path: 'src/entrypoints/tree/Cleanup.component.test.ts',
+      source: "getByRole('button', { name: 'Select none' })",
+    };
+    expect(
+      unitTestPlan(['src/lib/i18n/messages/dialogs.ts'], [...tests, component], there, [
+        'Select none',
+      ]).tests,
+    ).toContain('src/entrypoints/tree/Cleanup.component.test.ts');
+  });
+});
+
+describe('readsFiles', () => {
+  it('knows a test by its use of the file system or of git', () => {
+    for (const source of [
+      "import { readFileSync } from 'node:fs';",
+      "import { readdir } from 'node:fs/promises';",
+      "import { execFileSync } from 'node:child_process';",
+      "import { readFileSync } from 'fs';",
+      "const pages = import.meta.glob('./pages/*.svelte');",
+    ]) {
+      expect(readsFiles({ path: 'a.test.ts', source }), source).toBe(true);
+    }
+    expect(readsFiles({ path: 'a.test.ts', source: "import { t } from './i18n';" })).toBe(false);
+  });
+
+  it('the tests of the repository: each that reads files is known as one', () => {
+    // A test that reads files in a way `readsFiles` misses would not run for the changes it
+    // checks; then widen `readsFiles`.
+    const files = execFileSync(
+      'git',
+      ['ls-files', '--', 'src/**/*.test.ts', 'eslint-rules/**/*.test.js'],
+      { encoding: 'utf8' },
+    )
+      .split('\n')
+      .filter(Boolean);
+    expect(files.length).toBeGreaterThan(100);
+    const missed = files.filter((path) => {
+      const source = readFileSync(path, 'utf8');
+      return (
+        /\b(readFileSync|readdirSync|readFile|readdir|existsSync|statSync|execFileSync|execSync|spawnSync|globSync|ls-files)\b/.test(
+          source,
+        ) && !readsFiles({ path, source })
+      );
+    });
+    expect(missed).toEqual([]);
+    expect(
+      files.filter((path) => readsFiles({ path, source: readFileSync(path, 'utf8') })),
+    ).toEqual(
+      expect.arrayContaining([
+        'src/entrypoints/options/pages.test.ts',
+        'src/lib/docs-links.test.ts',
+        'src/lib/errors.test.ts',
+        'src/lib/export.test.ts',
+        'src/lib/source-characters.test.ts',
+        'src/lib/tree/private-list.test.ts',
+        'src/lib/ui/live-regions.test.ts',
+      ]),
+    );
+  });
+});
+
+describe('removedTexts', () => {
+  const diff = [
+    'diff --git a/src/lib/i18n/messages/dialogs.ts b/src/lib/i18n/messages/dialogs.ts',
+    '--- a/src/lib/i18n/messages/dialogs.ts',
+    '+++ b/src/lib/i18n/messages/dialogs.ts',
+    '@@ -3,3 +3,3 @@',
+    "-    selectNone: 'Select none',",
+    "-    none: 'Keine auswählen', ok: 'OK',",
+    '-    count: (n: number) => `${n} tabs left in “${name}”`,',
+    "-    quote: 'Don\\'t ask again',",
+    "+    selectNone: 'Select nothing',",
+    'diff --git a/src/lib/tree/sort.ts b/src/lib/tree/sort.ts',
+    "-    const label = 'Not a text of the interface';",
+  ].join('\n');
+
+  it('takes the strings and the fixed parts of templates on removed lines of the texts', () => {
+    expect(removedTexts(diff)).toEqual([
+      "Don't ask again",
+      'Keine auswählen',
+      'Select none',
+      'tabs left in “',
+    ]);
+  });
+
+  it('nothing without a diff of the texts', () => {
+    expect(removedTexts('')).toEqual([]);
+  });
 });
 
 describe('needsServer and needsWebsite', () => {
@@ -149,7 +260,11 @@ describe('browserTestPlan', () => {
     'tests/browser/tree-events.test.mjs',
     'tests/browser/undo.test.mjs',
   ];
-  const picked = (changed: string[]) => [...browserTestPlan(changed, files).files.keys()];
+  const sources = files.map((path) => ({
+    path,
+    source: path.endsWith('sort-windows.test.mjs') ? "await click('Sort windows ›');" : '',
+  }));
+  const picked = (changed: string[]) => [...browserTestPlan(changed, sources).files.keys()];
 
   it('runs none when nothing the extension is built from changed', () => {
     expect(
@@ -169,7 +284,7 @@ describe('browserTestPlan', () => {
       'wxt.config.ts',
       'package-lock.json',
     ]) {
-      const plan = browserTestPlan([path], files);
+      const plan = browserTestPlan([path], sources);
       expect(plan.all, path).toBe(true);
       expect(plan.files.size).toBe(files.length);
     }
@@ -183,7 +298,7 @@ describe('browserTestPlan', () => {
   it('adds changed browser tests and those named after a changed file, in both browsers', () => {
     const plan = browserTestPlan(
       ['src/lib/tree/sort-windows.ts', 'tests/browser/undo.test.mjs'],
-      files,
+      sources,
     );
     expect([...plan.files]).toEqual([
       ['tests/browser/firefox-sort-windows.test.mjs', 'named after src/lib/tree/sort-windows.ts'],
@@ -219,12 +334,22 @@ describe('browserTestPlan', () => {
     ]);
   });
 
+  it('adds the tests that hold a removed text', () => {
+    expect([
+      ...browserTestPlan(['src/lib/i18n/messages/contextMenu.ts'], sources, ['Sort windows ›'])
+        .files,
+    ]).toContainEqual([
+      'tests/browser/sort-windows.test.mjs',
+      'holds the changed text "Sort windows ›"',
+    ]);
+  });
+
   it('the smoke run and the areas name browser tests that exist', () => {
     const real = readdirSync('tests/browser').map((f) => `tests/browser/${f}`);
     for (const file of BROWSER_SMOKE) expect(real).toContain(file);
     const plan = browserTestPlan(
       ['src/lib/background/tracker.ts', 'src/lib/sync/round.ts', 'src/lib/shared/crdt.ts'],
-      real,
+      real.map((path) => ({ path, source: '' })),
     );
     expect(plan.files.size).toBe(BROWSER_SMOKE.length + 4);
   });

@@ -26,11 +26,13 @@
 //   npm run check:release -- --base <ref>           coverage of the changes since <ref> (main)
 //   npm run check:release -- --skip mutation,browser   leave out phases
 //   npm run check:changed -- --since <ref>          the targeted checks for the changes since <ref>
+//   npm run check:changed -- --since <ref> --allow-empty   also when nothing changed
 import { execFileSync, spawn } from 'node:child_process';
 import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   browserTestPlan,
+  removedTexts,
   needsServer,
   needsWebsite,
   unitTestPlan,
@@ -70,11 +72,14 @@ const branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
 }).trim();
 const strict = /^(release|hotfix)\//.test(branch) ? ' --strict-baseline' : '';
 const website = existsSync('website/node_modules');
+/** Below Windows' cap on a command line: a longer list of tests runs all of them instead. */
+const MAX_COMMAND = 30_000;
 
 /**
  * The checks of each phase: a name (also of its log) and a command, in a folder; or `steps`,
  * run one after another until one fails: a command line for the shell, or the arguments of a
- * program started without one (no limit on the length of a list of files).
+ * program started without one (no shell to quote for; Windows still caps a command line at
+ * 32,767 characters, see `MAX_COMMAND`).
  */
 const full = {
   checks: [
@@ -125,6 +130,28 @@ function targetedPlan() {
     .filter(Boolean)
     .sort();
   console.log(`${changed.length} file(s) changed since ${base} (${from.slice(0, 8)}).`);
+  if (changed.length === 0 && !process.argv.includes('--allow-empty')) {
+    // Nothing to select from: a wrong ref (the branch itself, one already merged in) would
+    // otherwise pass with almost nothing run.
+    console.error(
+      `\nNOTHING CHANGED since ${base}: is it the branch this one was made from? Run with --allow-empty to check anyway.`,
+    );
+    process.exit(1);
+  }
+  // The texts the changes removed or rewrote: tests that check them by their words.
+  const texts = removedTexts(
+    git(
+      'diff',
+      '--unified=0',
+      '--no-color',
+      '--no-ext-diff',
+      '--no-renames',
+      from,
+      '--',
+      'src/lib/i18n/messages/',
+    ),
+  );
+  if (texts.length > 0) console.log(`${texts.length} text(s) of the interface changed.`);
 
   const checks = full.checks.filter(
     (c) => !['server-check', 'server-test', 'website'].includes(c.name),
@@ -138,7 +165,7 @@ function targetedPlan() {
     .split('\n')
     .filter(Boolean)
     .map((path) => ({ path, source: readFileSync(path, 'utf8') }));
-  const unit = unitTestPlan(changed, testFiles, existsSync);
+  const unit = unitTestPlan(changed, testFiles, existsSync, texts);
   let coverage = [];
   if (unit.all) {
     console.log(`Unit tests: all, ${unit.why}.`);
@@ -151,36 +178,49 @@ function targetedPlan() {
     const measured = changed.filter(
       (path) => inScope(path) && !path.startsWith('server/') && existsSync(path),
     );
+    const length = [
+      ...measured.map((path) => `--coverage.include=${path}`),
+      ...unit.related,
+      ...unit.tests,
+    ].join(' ').length;
     console.log(
-      `Unit tests: those importing ${unit.related.length} changed file(s), and ${unit.tests.length} test file(s) that check changed texts or read a changed file.`,
+      `Unit tests: those importing ${unit.related.length} changed file(s), and ${unit.tests.length} test file(s) that read files, check changed texts or name a changed file.`,
     );
-    coverage = [
-      {
-        name: 'coverage',
-        env: { TAB_BAT_SOME_TESTS: '1' },
-        steps: [
-          [
-            process.execPath,
-            'node_modules/vitest/vitest.mjs',
-            'related',
-            '--run',
-            '--passWithNoTests',
-            ...(measured.length > 0
-              ? ['--coverage', ...measured.map((path) => `--coverage.include=${path}`)]
-              : []),
-            ...unit.related,
-            ...unit.tests,
+    if (length > MAX_COMMAND) {
+      console.log('Unit tests: all instead, the list is too long for one command line.');
+      coverage = full.coverage;
+    } else
+      coverage = [
+        {
+          name: 'coverage',
+          env: { TAB_BAT_SOME_TESTS: '1' },
+          steps: [
+            [
+              process.execPath,
+              'node_modules/vitest/vitest.mjs',
+              'related',
+              '--run',
+              '--passWithNoTests',
+              ...(measured.length > 0
+                ? ['--coverage', ...measured.map((path) => `--coverage.include=${path}`)]
+                : []),
+              ...unit.related,
+              ...unit.tests,
+            ],
+            `node scripts/check-coverage.mjs --base ${base} --only-changed${strict}`,
           ],
-          `node scripts/check-coverage.mjs --base ${base} --only-changed${strict}`,
-        ],
-      },
-    ];
+        },
+      ];
   }
 
   const browserFiles = readdirSync('tests/browser')
     .filter((f) => f.endsWith('.test.mjs'))
     .map((f) => `tests/browser/${f}`);
-  const browser = browserTestPlan(changed, browserFiles);
+  const browser = browserTestPlan(
+    changed,
+    browserFiles.map((path) => ({ path, source: readFileSync(path, 'utf8') })),
+    texts,
+  );
   let browserChecks = [];
   if (browser.all) {
     console.log(`Browser tests: all, ${[...browser.files.values()][0] ?? ''}.`);

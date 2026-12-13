@@ -1,4 +1,4 @@
-import { sharedByGuards } from './mutate-check.ts';
+import { sharedByTests } from './mutate-check.ts';
 import { isWebsiteInput } from './website-texts.ts';
 
 /**
@@ -22,7 +22,46 @@ export interface TestFile {
  * with them). A change to one runs all unit tests.
  */
 export function runsAllUnitTests(path: string): boolean {
-  return sharedByGuards(path) || ['tsconfig.json', 'wxt.config.ts'].includes(path);
+  return sharedByTests(path) || ['tsconfig.json', 'wxt.config.ts'].includes(path);
+}
+
+/**
+ * Whether a test reads files (the source tree, the documentation, configuration) instead of
+ * only importing them: a test of the files themselves, such as "no view makes a backup of its
+ * own". Vitest's imports do not lead to it, so it runs for every change; together these take
+ * seconds. `changed-checks.test.ts` fails when a test reads files in a way this misses.
+ */
+export function readsFiles(test: TestFile): boolean {
+  return /\bnode:(fs|child_process)\b|from '(fs|child_process)'|import\.meta\.glob/.test(
+    test.source,
+  );
+}
+
+/**
+ * The texts on the removed lines of the texts' diff (`git diff --unified=0` of
+ * `src/lib/i18n/messages/`), in every language: the quoted strings, and the fixed parts of a
+ * template. A test that checks a text by its words (a button's name) must see the change.
+ * Pieces shorter than four characters or without a letter say too little to search for.
+ */
+export function removedTexts(diff: string): string[] {
+  const found = new Set<string>();
+  let inTexts = false;
+  for (const line of diff.split(/\r?\n/)) {
+    if (line.startsWith('diff --git '))
+      inTexts = /^diff --git a\/src\/lib\/i18n\/messages\//.test(line);
+    if (!inTexts || !line.startsWith('-') || line.startsWith('---')) continue;
+    const text = line.slice(1);
+    for (const match of text.matchAll(
+      /'((?:[^'\\]|\\.)*)'|"((?:[^"\\]|\\.)*)"|`((?:[^`\\]|\\.)*)`/g,
+    )) {
+      const literal = match[1] ?? match[2] ?? match[3] ?? '';
+      for (const piece of literal.split(/\$\{[^}]*\}/)) {
+        const plain = piece.replace(/\\(.)/g, '$1').trim();
+        if (plain.length >= 4 && /\p{L}/u.test(plain)) found.add(plain);
+      }
+    }
+  }
+  return [...found].sort();
 }
 
 /** A file of code that tests import: Vitest follows the imports to the tests that use it. */
@@ -41,7 +80,7 @@ export interface UnitTestPlan {
   why: string;
   /** Changed files of code (and changed tests): Vitest runs the tests that import them. */
   related: string[];
-  /** Test files picked by name: those that check changed texts or read a changed file. */
+  /** Test files picked by name: those that read files, check changed texts or name a changed file. */
   tests: string[];
 }
 
@@ -54,8 +93,10 @@ export interface UnitTestPlan {
  * - Texts (`src/lib/i18n/messages/<part>.ts`): almost every module imports the texts, so
  *   following the imports would run every test. Instead the tests of `src/lib/i18n/`, those
  *   that name the part (`t.<part>`, `messages/<part>`) and those named after it.
+ *   Also every test that holds one of the removed texts (`removedTexts`).
  * - Any other file (documentation, scripts, workflows, data): the tests that name it, its
  *   name, or its folder (two levels or more, such as `tests/browser`): they read it.
+ * - For any change, the tests that read files (`readsFiles`): they may read any file.
  *
  * `exists` says whether a file is still there: a deleted file has no tests that import it,
  * only those that named it, which changed with it.
@@ -64,6 +105,7 @@ export function unitTestPlan(
   changed: readonly string[],
   tests: readonly TestFile[],
   exists: (path: string) => boolean,
+  texts: readonly string[] = [],
 ): UnitTestPlan {
   const shared = changed.find(runsAllUnitTests);
   if (shared !== undefined) {
@@ -71,6 +113,9 @@ export function unitTestPlan(
   }
   const related: string[] = [];
   const picked = new Set<string>();
+  if (changed.length > 0) for (const test of tests) if (readsFiles(test)) picked.add(test.path);
+  for (const test of tests)
+    if (texts.some((text) => test.source.includes(text))) picked.add(test.path);
   for (const path of changed) {
     const texts = TEXTS.exec(path);
     if (texts) {
@@ -172,7 +217,8 @@ export interface BrowserTestPlan {
 }
 
 /**
- * The browser tests a change needs, among `files` (the `tests/browser/*.test.mjs`).
+ * The browser tests a change needs, among `files` (the `tests/browser/*.test.mjs` with their
+ * text).
  *
  * - Nothing the extension is built from and no browser test changed: none.
  * - A helper of the browser tests, the script that runs them, the build's configuration or
@@ -180,16 +226,18 @@ export interface BrowserTestPlan {
  * - Otherwise a smoke run in Chrome and Firefox (`BROWSER_SMOKE`), each changed browser test,
  *   the tests named after a changed file (`sort-windows.ts` → `sort-windows.test.mjs` and
  *   `firefox-sort-windows.test.mjs`; a name that starts with the other's and a hyphen counts
- *   too), and for the background and sync the tests of their events
- *   (`AREAS`).
+ *   too), for the background and sync the tests of their events (`AREAS`), and the tests
+ *   that hold one of the removed texts (`removedTexts`).
  *
  * Imports are not followed: the browser tests use the built extension. The full checks run
  * every file.
  */
 export function browserTestPlan(
   changed: readonly string[],
-  files: readonly string[],
+  tests: readonly TestFile[],
+  texts: readonly string[] = [],
 ): BrowserTestPlan {
+  const files = tests.map((test) => test.path);
   const picked = new Map<string, string>();
   const all = changed.find(runsAllBrowserTests);
   if (all !== undefined) {
@@ -220,6 +268,10 @@ export function browserTestPlan(
       for (const name of area.files)
         pick(`tests/browser/${name}.test.mjs`, `events of ${area.folder}`);
     }
+  }
+  for (const test of tests) {
+    const text = texts.find((t) => test.source.includes(t));
+    if (text !== undefined) pick(test.path, `holds the changed text "${text}"`);
   }
   for (const file of BROWSER_SMOKE) pick(file, 'smoke run');
   return { all: false, files: new Map([...picked].sort(([a], [b]) => (a < b ? -1 : 1))) };

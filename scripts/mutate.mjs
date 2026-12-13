@@ -11,7 +11,7 @@
 //                                   where this branch left <ref> (also changes not committed
 //                                   yet), and the entries of guards.json added or changed
 //                                   since; all after a change to a shared test helper, the
-//                                   test setup or the packages. For day-to-day work; the full
+//                                   test setup, the packages or this check. For day-to-day work; the full
 //                                   checks try every guard
 //   npm run mutate -- --report <file>   also the outcome of each guard as JSON (for scripts/stats.mjs)
 import { execFileSync, spawnSync } from 'node:child_process';
