@@ -163,6 +163,10 @@ export default defineMessages({
             b('Docking'),
             ' (Settings → The Tab-Bat window → Docking) keeps the Tab-Bat window at the left edge of its screen, and browser windows next to it if you like.',
           ],
+    profileItem: (firefox: boolean): HelpPart[] => [
+      b('This profile'),
+      `: with more than one browser profile, their Tab-Bat windows look alike. Under Settings → The Tab-Bat window → This profile, you can give this profile a name and a color and switch them on. The name then goes into the title of the Tab-Bat window. A strip in the color with the name sits at the top of the Tab-Bat window and the ${firefox ? 'sidebar' : 'side panel'}. The first letter of the name in the color marks the toolbar icon and the icon of the Tab-Bat page. Name and color stay on this device and are not synced. Switched off, they are kept.`,
+    ],
     placeholderItem:
       'Addresses that can run code or come from elsewhere (data:, blob:, javascript:, view-source:, pages of other extensions), and most of the browser’s own pages, do not open directly. Instead a placeholder page says why and offers “Open anyway”. In a private window there is no placeholder page: such a tab stays saved and does not open.',
     newsText:
@@ -509,6 +513,10 @@ export default defineMessages({
             b('Andocken'),
             ' (Einstellungen → Das Tab-Bat-Fenster → Andocken) hält das Tab-Bat-Fenster am linken Rand seines Bildschirms, auf Wunsch die Browserfenster daneben.',
           ],
+    profileItem: (firefox: boolean): HelpPart[] => [
+      b('Dieses Profil'),
+      `: Mit mehreren Browser-Profilen sehen ihre Tab-Bat-Fenster gleich aus. Unter Einstellungen → Das Tab-Bat-Fenster → Dieses Profil kannst du diesem Profil einen Namen und eine Farbe geben und sie einschalten. Der Name steht dann im Titel des Tab-Bat-Fensters. Ein Streifen in der Farbe mit dem Namen steht oben im Tab-Bat-Fenster und in der ${firefox ? 'Seitenleiste von Firefox' : 'Seitenleiste'}. Der erste Buchstabe des Namens in der Farbe markiert das Symbol in der Symbolleiste und das Symbol der Tab-Bat-Seite. Name und Farbe bleiben auf diesem Gerät und werden nicht abgeglichen. Schaltest du es aus, bleiben sie erhalten.`,
+    ],
     placeholderItem:
       'Adressen, die Code ausführen können oder von anderswo stammen (data:, blob:, javascript:, view-source:, Seiten anderer Erweiterungen), und die meisten eigenen Seiten des Browsers öffnen sich nicht direkt. Stattdessen sagt eine Platzhalterseite, warum, und bietet „Trotzdem öffnen“ an. In einem privaten Fenster gibt es keine Platzhalterseite: Dort bleibt ein solcher Tab gespeichert und öffnet sich nicht.',
     newsText:

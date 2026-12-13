@@ -28,6 +28,7 @@
   import ShowActiveButton from './ShowActiveButton.svelte';
   import StateFilterButton from './StateFilterButton.svelte';
   import SyncBadge from './SyncBadge.svelte';
+  import ProfileStrip from './ProfileStrip.svelte';
   import TreeOverview from './TreeOverview.svelte';
   import UndoHistory from './UndoHistory.svelte';
   import VirtualTree from './VirtualTree.svelte';
@@ -380,6 +381,8 @@
 />
 
 <div class="top" bind:clientHeight={topHeight}>
+  <!-- This profile's name and color, when shown (settings, "This profile"). -->
+  <ProfileStrip />
   <header class="toolbar">
     <TreeOverview counts={overview} {version} />
     <!-- The buttons stay together: the counter goes below them, not between them. -->

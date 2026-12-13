@@ -40,6 +40,11 @@ export default defineMessages({
           help: 'tab-by-tab',
         },
         {
+          title: 'Name and color for this profile',
+          text: 'With more than one browser profile, give each a name and a color under Settings → The Tab-Bat window → This profile. The name shows in the title of the Tab-Bat window, the color in a strip at its top, and the first letter on the toolbar icon.',
+          help: 'controls',
+        },
+        {
           title: 'Open tabs at the top',
           text: 'The numbers at the top of Tab-Bat show how many of all windows and tabs are open, for example “4/25” beside the window icon and “23/4,233” beside the tab icon. Point at them to read it in words.',
           help: 'states',
@@ -263,6 +268,11 @@ export default defineMessages({
           title: 'Eine Lesemarke, Tab für Tab',
           text: 'Ein Fenster, das du Tab für Tab abarbeitest, zeigt „Geht als Nächstes auf“ an dem Tab, der als Nächstes aufgeht, auch auf deinen anderen Geräten. Mit „Diesen Tab als nächsten öffnen“ im Kontextmenü eines gespeicherten Tabs wählst du ihn selbst.',
           help: 'tab-by-tab',
+        },
+        {
+          title: 'Name und Farbe für dieses Profil',
+          text: 'Mit mehreren Browser-Profilen gibst du jedem unter Einstellungen → Das Tab-Bat-Fenster → Dieses Profil einen Namen und eine Farbe. Der Name steht im Titel des Tab-Bat-Fensters, die Farbe in einem Streifen oben darin und der erste Buchstabe am Symbol in der Symbolleiste.',
+          help: 'controls',
         },
         {
           title: 'Offene Tabs oben',

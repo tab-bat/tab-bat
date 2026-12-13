@@ -348,6 +348,7 @@
         <li>{@render rich(t.help.containerItem)}</li>
       {/if}
       <li>{@render rich(t.help.sidePanelItem(isFirefox))}</li>
+      <li>{@render rich(t.help.profileItem(isFirefox))}</li>
       <li>{t.help.buttonsHint}</li>
       <li>
         <span class="icon" title={t.help.showActive}><Icon name="locate" /></span>{t.help

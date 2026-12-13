@@ -1,0 +1,129 @@
+<script lang="ts">
+  import DefaultHint from '../marks/DefaultHint.svelte';
+  import { t } from '@/lib/i18n';
+  import {
+    cleanProfileName,
+    PROFILE_COLORS,
+    PROFILE_DEFAULT,
+    profileOf,
+    type ProfileColorId,
+    type ProfileSetting,
+  } from '@/lib/profile';
+  import { editValue, profileSetting, syncSetting } from '@/lib/settings';
+  import { save } from './save.svelte';
+
+  /**
+   * This profile's name and color, and whether they are shown (`profile.ts`). The values stay
+   * when it is switched off. Each change is an edit of the setting as stored then.
+   */
+  let profile = $state<ProfileSetting>(PROFILE_DEFAULT);
+  void profileSetting.getValue().then(
+    (stored) => (profile = profileOf(stored)),
+    // ignore: not readable: the defaults show until the next change of the setting.
+    () => undefined,
+  );
+  profileSetting.watch((stored) => (profile = profileOf(stored)));
+
+  /** The sync's name of this device: suggested as the name when it is switched on. */
+  let deviceName = $state('');
+  void syncSetting.getValue().then(
+    (sync) => (deviceName = cleanProfileName(sync.machineName)),
+    // ignore: not readable: no name is suggested.
+    () => undefined,
+  );
+  syncSetting.watch((sync) => (deviceName = cleanProfileName(sync.machineName)));
+
+  const change = (edit: (now: ProfileSetting) => ProfileSetting) =>
+    save(editValue(profileSetting, (stored) => edit(profileOf(stored))));
+
+  function switchTo(show: boolean) {
+    const suggested = deviceName;
+    profile = { ...profile, show };
+    void change((now) => ({ ...now, show, name: show && !now.name ? suggested : now.name }));
+  }
+
+  function rename(name: string) {
+    const cleaned = cleanProfileName(name);
+    profile = { ...profile, name: cleaned };
+    void change((now) => ({ ...now, name: cleaned }));
+  }
+
+  function recolor(color: ProfileColorId) {
+    profile = { ...profile, color };
+    void change((now) => ({ ...now, color }));
+  }
+</script>
+
+<label>
+  <input
+    type="checkbox"
+    checked={profile.show}
+    onchange={(event) => switchTo(event.currentTarget.checked)}
+  />
+  {t.options.profileShow}
+  <span class="hint">{t.options.profileShowHint}</span>
+  <DefaultHint setting="profileShow" />
+</label>
+<label class="field">
+  <span>{t.options.profileName}</span>
+  <input
+    type="text"
+    placeholder={deviceName}
+    value={profile.name}
+    onchange={(event) => rename(event.currentTarget.value)}
+  />
+  <span class="hint">{t.options.profileNameHint}</span>
+</label>
+<fieldset>
+  <legend>{t.options.profileColor}</legend>
+  <div class="profile-colors">
+    {#each PROFILE_COLORS as color (color.id)}
+      <label>
+        <input
+          type="radio"
+          name="profile-color"
+          checked={profile.color === color.id}
+          onchange={() => recolor(color.id)}
+        />
+        <span class="color">
+          <span class="swatch" style:background={color.icon.fill} aria-hidden="true"></span>
+          {t.options.profileColors[color.id]}
+        </span>
+      </label>
+    {/each}
+  </div>
+</fieldset>
+
+<style>
+  .profile-colors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1rem;
+  }
+
+  .profile-colors > label {
+    margin: 0;
+    min-height: 24px;
+  }
+
+  .color {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+
+  .swatch {
+    display: inline-block;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 0.25rem;
+    /* A frame in the text's color: the swatch stays visible in forced colors too. */
+    border: 1px solid var(--text);
+  }
+
+  @media (forced-colors: active) {
+    .swatch {
+      forced-color-adjust: none;
+    }
+  }
+</style>

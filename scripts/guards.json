@@ -2208,5 +2208,53 @@
     "pattern": "return tab !== undefined && !tab.pinned && linked === heldFor;",
     "mutation": "return tab !== undefined;",
     "tests": ["src/lib/background/unpin.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "profile-shown-needs-name",
+    "what": "this profile's color is never shown without its name",
+    "file": "src/lib/profile.ts",
+    "pattern": "  if (!name) return undefined;",
+    "mutation": "",
+    "tests": ["src/lib/profile.test.ts"]
+  },
+  {
+    "id": "profile-color-known",
+    "what": "a stored profile color that is not one of the palette's falls back to the default",
+    "file": "src/lib/profile.ts",
+    "pattern": "color: isColorId(stored.color) ? stored.color : PROFILE_DEFAULT.color,",
+    "mutation": "color: stored.color as ProfileColorId,",
+    "tests": ["src/lib/profile.test.ts"]
+  },
+  {
+    "id": "profile-name-bounded",
+    "what": "a stored profile name is cut to its longest length",
+    "file": "src/lib/profile.ts",
+    "pattern": "return Array.from(one).slice(0, MAX_PROFILE_NAME_LENGTH).join('').trim();",
+    "mutation": "return one;",
+    "tests": ["src/lib/profile.test.ts"]
+  },
+  {
+    "id": "profile-show-only-true",
+    "what": "only a stored true shows the profile",
+    "file": "src/lib/profile.ts",
+    "pattern": "show: stored.show === true,",
+    "mutation": "show: Boolean(stored.show),",
+    "tests": ["src/lib/profile.test.ts"]
+  },
+  {
+    "id": "toolbar-icon-off-unchanged",
+    "what": "with the profile never shown in this browser session, the toolbar icon is never written",
+    "file": "src/lib/background/toolbar-icon.ts",
+    "pattern": "shown = (await deps.marked.read()) ? 'unknown' : { profile: undefined };",
+    "mutation": "shown = 'unknown';",
+    "tests": ["src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "toolbar-icon-marked-after-restart",
+    "what": "a background started after the letter was set writes the plain icon when the profile is no longer shown",
+    "file": "src/lib/background/toolbar-icon.ts",
+    "pattern": "shown = (await deps.marked.read()) ? 'unknown' : { profile: undefined };",
+    "mutation": "shown = { profile: undefined };",
+    "tests": ["src/lib/background/toolbar-icon.test.ts"]
   }
 ]

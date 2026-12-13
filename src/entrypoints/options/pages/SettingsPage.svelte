@@ -18,6 +18,8 @@
   import Dock, { canDock } from '../parts/Dock.svelte';
   import QuickListPopup from '../parts/QuickListPopup.svelte';
   import ToolbarBadge from '../parts/ToolbarBadge.svelte';
+  import Profile from '../parts/Profile.svelte';
+  import SettingMark from '../marks/SettingMark.svelte';
   import Colors from '../parts/Colors.svelte';
   import WindowLabel from '../parts/WindowLabel.svelte';
   import Motion from '../parts/Motion.svelte';
@@ -60,6 +62,10 @@
   <BrowserStart />
   <QuickListPopup />
   <ToolbarBadge />
+  <Section id="profile" level={3} title={t.options.profileHeading}>
+    {#snippet mark()}<SettingMark keys={['profile']} heading />{/snippet}
+    <Profile />
+  </Section>
   {#if canDock()}
     <Section id="dock" level={3} title={t.options.dockHeading}>
       <Dock />
