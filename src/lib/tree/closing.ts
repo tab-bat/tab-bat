@@ -69,23 +69,33 @@ export function closingOutcome(
   // of its section alone keeps nothing, since nothing would open from it.
   if (window.children.length === 0 && !isKeptWindow(window)) return 'remove';
   if (staysWhenClosed(nodes, window) || descendants.some(isFavoriteGroup)) return 'keep';
-  if (!descendants.some((n) => !isOpen(n) || isKeptEntry(n))) {
+  // A window of open tabs only goes to the archive whole, unless one of them is the tab being
+  // read tab by tab: that one stays saved with its mark, as below.
+  if (!descendants.some((n) => !isOpen(n) || isKeptEntry(n) || readHere(window, n))) {
     if (archiveSize === 0 || window.children.length === 0) return 'remove';
     return onlyNewTabs(window, descendants) ? 'remove' : 'archive';
   }
-  const going = goingTabs(descendants);
+  const going = goingTabs(descendants, window);
   if (going.length === 0) return 'keep';
   return archiveSize === 0 || blankOnly(going) ? 'trim' : 'split';
 }
 
 /**
  * The tabs that leave a closed window that keeps its saved entries: its open tabs that are not
- * kept themselves. Their children that are kept stay in the window.
+ * kept themselves. Their children that are kept stay in the window. In a window worked
+ * through tab by tab the tab being read (its reading mark) stays too, with its mark: the
+ * window ended while it was open, so it opens next time.
  */
-export function goingTabs(descendants: readonly TreeNode[]): TabNode[] {
+export function goingTabs(descendants: readonly TreeNode[], window?: WindowNode): TabNode[] {
   return descendants.filter(
-    (n): n is TabNode => n.type === 'tab' && n.chromeTabId !== null && !isKeptEntry(n),
+    (n): n is TabNode =>
+      n.type === 'tab' && n.chromeTabId !== null && !isKeptEntry(n) && !readHere(window, n),
   );
+}
+
+/** Whether a tab is the one being read in a window worked through tab by tab (its mark). */
+function readHere(window: WindowNode | undefined, n: TreeNode): boolean {
+  return Boolean(window?.nextOnClose) && n.type === 'tab' && n.readingMark === true && !n.pinned;
 }
 
 /**

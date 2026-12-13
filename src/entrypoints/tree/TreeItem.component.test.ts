@@ -656,3 +656,35 @@ describe('the twisty under a filter', () => {
     expect(folds(sent)).toEqual([{ type: 'set-collapsed', nodeId: 's', collapsed: false }]);
   });
 });
+
+describe('the reading mark of a window worked tab by tab', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('"Opens next" at the saved tab that opens next, with its name for screen readers', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Reading', readingMark: true });
+    tree.tab('b', 'w', { title: 'Next one' });
+    tree.tab('c', 'w', { title: 'Later' });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w');
+    const marks = screen.getAllByRole('img', { name: 'Tab by tab: opens next' });
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest('li')?.textContent).toContain('Next one');
+    expect(marks[0]!.getAttribute('title')).toBe('Tab by tab: opens next');
+    expect(marks[0]!.textContent).toContain('Opens next');
+  });
+
+  it('at random only on a marked saved tab; none while tab by tab is off', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'random' });
+    tree.tab('a', 'w', { chromeTabId: 10, readingMark: true });
+    tree.tab('b', 'w');
+    tree.window('v');
+    tree.tab('c', 'v', { readingMark: true });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w', 'v');
+    expect(screen.queryAllByRole('img', { name: 'Tab by tab: opens next' })).toHaveLength(0);
+  });
+});

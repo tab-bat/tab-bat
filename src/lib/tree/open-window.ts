@@ -128,7 +128,7 @@ export function oneByOneOpens(nodes: Nodes, windowId: NodeId): OneByOneOpens | u
   if (opening?.kind === 'refused') return { opens: 'nothing', pinned: false };
   if (opening?.kind !== 'tabs') return undefined;
   const pinned = opening.pinned.length > 0;
-  if (opening.next) return { opens: opening.next.source === 'order' ? 'next' : 'random', pinned };
+  if (opening.next) return { opens: opening.next.source === 'random' ? 'random' : 'next', pinned };
   if (pinned) return { opens: 'pinned', pinned };
   return { opens: opening.through ? 'through' : 'nothing', pinned };
 }

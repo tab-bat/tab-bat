@@ -157,7 +157,9 @@ export function createMoveActions(
     } else {
       // Tabs moved into an open window open there again; into a saved one they stay saved.
       for (const tab of openTabs) {
-        if (state.sync.restorePlan(tab.id)?.kind === 'tab') await restore(tab.id);
+        // Put back, not read: the reading mark stays where it is.
+        if (state.sync.restorePlan(tab.id)?.kind === 'tab')
+          await restore(tab.id, { together: true });
       }
     }
     // What did not open again (refused, gone) stays saved where it went: nothing to close.
@@ -224,7 +226,8 @@ export function createMoveActions(
       await openWindowWith(windowNodeId, result.tabIds);
     }
     // Those closed to change between private and normal windows open again in it.
-    if (keepOpen) for (const tab of across) await restore(tab.id);
+    // Put back, not read: the reading mark stays where it is.
+    if (keepOpen) for (const tab of across) await restore(tab.id, { together: true });
     if (keepOpen && state.moveIntoSaved === 'open-all') await openAllTabs(windowNodeId);
     for (const id of sources) await applyGroups(id);
     const window = state.sync.tree.get(windowNodeId);

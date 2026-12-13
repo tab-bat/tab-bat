@@ -35,6 +35,11 @@ export default defineMessages({
           help: 'controls',
         },
         {
+          title: 'A reading mark, tab by tab',
+          text: 'A window worked tab by tab shows “Opens next” at the tab that opens next, also on your other devices. “Open this tab next” in the context menu of a saved tab chooses it yourself.',
+          help: 'tab-by-tab',
+        },
+        {
           title: 'Name and color for this profile',
           text: 'With more than one browser profile, give each a name and a color under Settings → The Tab-Bat window → This profile. The name shows in the title of the Tab-Bat window, the color in a strip at its top, and the first letter on the toolbar icon.',
           help: 'controls',
@@ -258,6 +263,11 @@ export default defineMessages({
           title: 'Einen Tab zu einem Ziel verschieben',
           text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat › Diesen Tab verschieben nach ›“, um ihren Tab in ein Fenster oder eine Tabgruppe zu verschieben. Im Baum zeigt „Verschieben ›“ bei Tabs und Tabgruppen dieselben Ziele.',
           help: 'controls',
+        },
+        {
+          title: 'Eine Lesemarke, Tab für Tab',
+          text: 'Ein Fenster, das du Tab für Tab abarbeitest, zeigt „Geht als Nächstes auf“ an dem Tab, der als Nächstes aufgeht, auch auf deinen anderen Geräten. Mit „Diesen Tab als nächsten öffnen“ im Kontextmenü eines gespeicherten Tabs wählst du ihn selbst.',
+          help: 'tab-by-tab',
         },
         {
           title: 'Name und Farbe für dieses Profil',

@@ -29,6 +29,8 @@ export interface NextPlan {
   stays?: boolean;
   /** In order, no saved tab followed: the next is the first from the top, which is said. */
   wrapped?: boolean;
+  /** How the next was chosen: by the reading mark, in order or at random (for the log). */
+  source?: NextChoice['source'];
 }
 
 /** The open tabs of a window that stay when `going` goes, in the window's order. */
@@ -65,9 +67,11 @@ function workingWindow(
 }
 
 /** The part of a plan that the choice of the next tab gives. */
-function planned(next: NextChoice | undefined): Pick<NextPlan, 'next' | 'wrapped'> {
+function planned(next: NextChoice | undefined): Pick<NextPlan, 'next' | 'wrapped' | 'source'> {
   if (!next) return { next: undefined };
-  return next.wrapped ? { next: next.id, wrapped: true } : { next: next.id };
+  return next.wrapped
+    ? { next: next.id, wrapped: true, source: next.source }
+    : { next: next.id, source: next.source };
 }
 
 /**

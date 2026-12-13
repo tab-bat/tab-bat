@@ -55,9 +55,15 @@ export function createClosingActions(
     tellWrapped(plan);
   }
 
-  /** The flag the log notes when the next tab came from the top of the window. */
-  function wrappedFlag(plan: NextPlan): { wrapped?: true } {
-    return plan.wrapped ? { wrapped: true } : {};
+  /**
+   * The flags the log notes of a next tab: how it was chosen (by the reading mark, in order
+   * or at random), and whether it came from the top of the window.
+   */
+  function wrappedFlag(plan: NextPlan): { wrapped?: true; source?: NextPlan['source'] } {
+    return {
+      ...(plan.source ? { source: plan.source } : {}),
+      ...(plan.wrapped ? { wrapped: true as const } : {}),
+    };
   }
 
   /** In order, no saved tab followed: the next came from the top of the window, which is said. */

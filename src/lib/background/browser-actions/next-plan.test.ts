@@ -29,6 +29,7 @@ describe('the next tab when tabs are deleted', () => {
     expect(nextBeforeDeleting(sample(), ['a'], new Map(), NOW)).toEqual({
       windowId: 'w',
       next: 'b',
+      source: 'order',
       mode: 'order',
     });
     expect(nextBeforeDeleting(sample(), ['a', 'b'], new Map(), NOW)?.next).toBe('c');
@@ -51,12 +52,14 @@ describe('the next tab when tabs are deleted', () => {
     expect(nextBeforeDeleting(tree.nodes, ['c'], new Map(), NOW)).toEqual({
       windowId: 'w',
       next: 'b',
+      source: 'order',
       wrapped: true,
       mode: 'order',
     });
     expect(nextAfterClosing(tree.nodes, 'c', new Map(), NOW)).toEqual({
       windowId: 'w',
       next: 'b',
+      source: 'order',
       wrapped: true,
     });
   });
@@ -80,7 +83,11 @@ describe('the next tab when tabs are deleted', () => {
 
 describe('the next tab when a tab is closed in the browser', () => {
   it('the next saved one after it', () => {
-    expect(nextAfterClosing(sample(), 'a', new Map(), NOW)).toEqual({ windowId: 'w', next: 'b' });
+    expect(nextAfterClosing(sample(), 'a', new Map(), NOW)).toEqual({
+      windowId: 'w',
+      next: 'b',
+      source: 'order',
+    });
   });
 
   it('at random: any saved one', () => {
@@ -113,6 +120,7 @@ describe('only the last open tab of the window brings the next one', () => {
     expect(nextAfterClosing(opened(false).nodes, 'a', new Map(), NOW)).toEqual({
       windowId: 'w',
       next: 'c',
+      source: 'order',
     });
   });
 
@@ -140,6 +148,7 @@ describe('only the last open tab of the window brings the next one', () => {
     expect(nextBeforeDeleting(opened().nodes, ['a', 'b'], new Map(), NOW)).toEqual({
       windowId: 'w',
       next: 'c',
+      source: 'order',
       mode: 'order',
     });
   });
@@ -161,6 +170,7 @@ describe('pinned tabs stay where they are', () => {
     expect(nextAfterClosing(pinned().nodes, 'a', new Map(), NOW)).toEqual({
       windowId: 'w',
       next: 'b',
+      source: 'order',
       stays: true,
     });
     expect(nextBeforeDeleting(pinned().nodes, ['a'], new Map(), NOW)?.next).toBe('b');
@@ -194,6 +204,7 @@ describe('pinned tabs stay where they are', () => {
     expect(nextAfterClosing(alone.nodes, 'p', new Map(), NOW)).toEqual({
       windowId: 'w',
       next: 'b',
+      source: 'order',
     });
   });
 });

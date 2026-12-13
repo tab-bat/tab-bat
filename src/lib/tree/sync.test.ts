@@ -13,7 +13,7 @@ import {
 } from './sync';
 import { Tree } from './tree';
 import { listPrivacy } from './private-list';
-import { ROOT_ID, type TabNode, type WindowNode, type ListId } from './types';
+import { MAIN_LIST, ROOT_ID, type TabNode, type WindowNode, type ListId } from './types';
 import { listId } from './test-tree';
 import { listOf } from './lists';
 
@@ -2467,6 +2467,27 @@ describe('copy', () => {
       [1, [10, 11]],
       [2, [20, null]],
     ]);
+  });
+
+  it('the reading mark goes with a copy of its whole window, not with a tab copied alone', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11]), win(2, [20])]);
+    const [w1, w2] = sync.tree.childrenOf(ROOT_ID).map((n) => n.id);
+    const tab11 = sync.tree.childrenOf(w1!)[1]!.id;
+    sync.tree.update<TabNode>(tab11, { readingMark: true });
+    const marks = (id: string) =>
+      sync.tree.childrenOf(id).map((t) => (t as TabNode).readingMark === true);
+    // Ctrl+drag of the tab, into its own window and into another.
+    sync.copy(tab11, sync.tree.childrenOf(w1!)[0]!.id, 'before');
+    sync.copy(tab11, w2!, 'inside');
+    expect(marks(w1!)).toEqual([false, false, true]);
+    expect(marks(w2!)).toEqual([false, false]);
+    // "Copy into list" of the tab: a new window without the mark.
+    const loose = sync.copyIntoNewWindow([tab11], MAIN_LIST);
+    expect(marks(loose!)).toEqual([false]);
+    // The whole window: the copy keeps it.
+    const copyId = sync.copy(w1!, w2!, 'after');
+    expect(marks(copyId!)).toEqual([false, false, true]);
   });
 
   it('does not copy into itself', () => {

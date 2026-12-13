@@ -303,6 +303,33 @@ describe('moving between private and normal windows', () => {
     await u.actions.moveAcross('gone', nothing);
     expect(nothing).toHaveBeenCalledTimes(1);
   });
+
+  it('a tab moved into a window worked tab by tab opens there again without taking its reading mark', async () => {
+    const t = await withTree((tree) => {
+      tree.window('w', { chromeWindowId: 1 });
+      tree.tab('a', 'w', { chromeTabId: 1 });
+      tree.tab('b', 'w', { chromeTabId: 2 });
+      tree.window('v', { chromeWindowId: 2, nextOnClose: 'order' });
+      tree.tab('x', 'v', { chromeTabId: 5, pinned: true });
+      tree.tab('y', 'v', { readingMark: true });
+    });
+    vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+    fakeStrip({ 1: [1, 2], 2: [5] });
+    vi.spyOn(browser.tabs, 'create').mockResolvedValue({
+      id: 30,
+      windowId: 2,
+      index: 1,
+      url: 'https://example.com/a',
+    } as never);
+    vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+    vi.spyOn(browser.windows, 'update').mockResolvedValue({} as never);
+    await t.actions.moveAcross('a', () => t.state.sync.move('a', 'x', 'after'));
+    expect(t.logged.filter((e) => e.kind === 'restore').map((e) => e.data?.node)).toEqual(['a']);
+    expect(t.state.sync.tree.get('a')).toMatchObject({ parentId: 'v' });
+    expect(t.state.sync.tree.get('a')).not.toMatchObject({ chromeTabId: null });
+    expect(t.state.sync.tree.get('a')).not.toMatchObject({ readingMark: true });
+    expect(t.state.sync.tree.get('y')).toMatchObject({ readingMark: true });
+  });
 });
 
 describe('two tabs side by side', () => {

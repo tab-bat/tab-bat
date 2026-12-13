@@ -29,6 +29,7 @@
       | 'quick-list'
       | 'one-by-one'
       | 'next'
+      | 'reading-mark'
       | 'start'
       | 'split'
       | 'pin'
@@ -141,6 +142,9 @@
     <!-- A tab, then an arrow to the next one: working through a window tab by tab. -->
     <rect x="1.5" y="4.5" width="6" height="7" rx="1" />
     <path d="M9.5 8h5M12 5.5l2.5 2.5-2.5 2.5" />
+  {:else if name === 'reading-mark'}
+    <!-- A bookmark ribbon: the reading mark of a window worked through tab by tab. -->
+    <path d="M4.5 1.5h7v13L8 11.5l-3.5 3z" />
   {:else if name === 'split'}
     <!-- Two panes side by side: Chrome's split view. -->
     <rect x="1.5" y="3.5" width="13" height="9" rx="1" />

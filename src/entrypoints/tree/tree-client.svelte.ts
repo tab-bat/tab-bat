@@ -121,6 +121,7 @@ import {
   worksThrough,
 } from '@/lib/tree/tree-actions';
 import { targetMoves } from '@/lib/tree/link-targets';
+import { showsOpensNext } from '@/lib/tree/reading-mark';
 import { visibleOrder } from '@/lib/tree/selection';
 import {
   PRIVATE_LIST,
@@ -1313,6 +1314,11 @@ export class TreeClient {
   /** Whether a tab shows that it is the one that opens in a moment (`nextTabShown`). */
   opensAsNext(tabId: NodeId): boolean {
     return nextTabShown(this.nodes, tabId, this.nextOpening);
+  }
+
+  /** Tab by tab: whether a saved tab shows "Opens next" (`showsOpensNext`). */
+  readingNext(tabId: NodeId, windowId: NodeId | undefined): boolean {
+    return showsOpensNext(this.nodes, tabId, windowId);
   }
 
   /** Whether a window the browser just closed came from the archive, unchanged since. */
