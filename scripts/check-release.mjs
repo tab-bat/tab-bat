@@ -299,7 +299,7 @@ for (const phase of PHASES) {
   console.log(`# ${phase} took ${Math.round((Date.now() - phaseStarted) / 1000)} s`);
 }
 
-const width = Math.max(...results.map((r) => r.name.length));
+const width = Math.max('Check'.length, ...results.map((r) => r.name.length));
 console.log(`\n${'Check'.padEnd(width + 2)}Result  Time    Log`);
 for (const r of results) {
   console.log(
