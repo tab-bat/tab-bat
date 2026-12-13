@@ -9,7 +9,10 @@
 //   npm run mutate -- --only <id>   one guard (ids are in scripts/guards.json)
 //   npm run mutate -- --changed-since <ref>   only the guards whose file or tests changed since
 //                                   where this branch left <ref> (also changes not committed
-//                                   yet): for day-to-day work; a release tries every guard
+//                                   yet), and the entries of guards.json added or changed
+//                                   since; all after a change to a shared test helper, the
+//                                   test setup, the packages or this check. For day-to-day work; the full
+//                                   checks try every guard
 //   npm run mutate -- --report <file>   also the outcome of each guard as JSON (for scripts/stats.mjs)
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -52,7 +55,20 @@ if (since) {
     ...git('diff', '--name-only', '--no-renames', from).split('\n'),
     ...git('ls-files', '--others', '--exclude-standard').split('\n'),
   ].filter(Boolean);
-  guards = guardsTouchedBy(guards, changed);
+  // The list where this branch left <ref>: its entries tell which ones are new or changed.
+  let before;
+  try {
+    before = parseGuards(
+      execFileSync('git', ['show', `${from}:scripts/guards.json`], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'ignore'],
+        maxBuffer: 64 * 1024 * 1024,
+      }),
+    );
+  } catch {
+    // ignore: no list then, or one that cannot be read; every guard counts as changed.
+  }
+  guards = guardsTouchedBy(guards, changed, before);
   console.log(`${guards.length} of ${all.length} guards touched since ${since}.`);
   if (guards.length === 0) process.exit(0);
 }

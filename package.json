@@ -39,6 +39,7 @@
     "check:publish": "node scripts/check-publish.mjs",
     "check:pitfalls": "node scripts/check-pitfalls.mjs",
     "check:release": "node scripts/check-release.mjs",
+    "check:changed": "node scripts/check-release.mjs --changed",
     "mutate": "node scripts/mutate.mjs"
   },
   "devDependencies": {
