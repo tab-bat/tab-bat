@@ -228,7 +228,7 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   'Duplicate tabs': { part: 'states', mentioned: /Duplicate tabs/ },
   // 11. Appearance and windows
   'Themes and colors': { none: 'in the settings, where each option shows what it changes' },
-  'Language and animations': { none: 'in the settings, where each option shows what it changes' },
+  'Animations and language': { none: 'in the settings, where each option shows what it changes' },
   'The tree window': {
     none: 'opening it, autostart and the setup: in the settings and the setup, whose hints say what they do',
   },
