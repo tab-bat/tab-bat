@@ -36,7 +36,34 @@ To see that a release ran once: in the Actions list, the release branch's last p
 
 ## 1. Checks
 
-For a release, all of step 1 in one command:
+There are two ways to run the checks:
+
+- **Targeted, for each change** (an issue branch before its merge, a fix): only what the change can have broken. About 1 to 3 minutes.
+- **Full, before each review with Fable and at the release:** everything. About 19 minutes.
+
+CI always runs the full checks ([What CI runs](#what-ci-runs)).
+
+### Targeted checks
+
+```bash
+npm run check:changed -- --since release/1.5.0   # the branch this one was made from
+```
+
+They look at the files changed since this branch left the given branch, including changes not committed yet, and run:
+
+- tsc, svelte-check, ESLint, Prettier, knip and the pitfalls, as in the full checks (under a minute).
+- The unit tests that import a changed file, and the coverage check for the changed files only (`check-coverage.mjs --only-changed`). Vitest finds those tests by following the imports (`vitest related`). A change to texts in `src/lib/i18n/messages/` runs the tests of `src/lib/i18n/` and the tests that name the changed part (`t.help`, `messages/help`); almost every module imports the texts, so following the imports would run every test. Any other file (documentation, a script, a workflow) runs the tests that name it. All unit tests run when a shared test helper (`src/test/`, `src/lib/test/`, `test-*.ts`), Vitest's, TypeScript's or WXT's configuration or the packages changed.
+- The server's type check and tests when `server/`, the changelog or `src/lib/test/` changed; the website's checks when something they read changed, as in CI.
+- The mutation spot check for the guards the change touched (`--changed-since`, below).
+- Some browser tests: `firefox.test.mjs` and `tree-events.test.mjs` as a smoke run, each changed browser test, the tests named after a changed file (`sort-windows.ts` runs `sort-windows.test.mjs` and `firefox-sort-windows.test.mjs`), and the event tests for `src/lib/background/` or the sync tests for `src/lib/sync/` and `src/lib/shared/`. None when nothing the extension is built from changed; all when a helper of the browser tests, `scripts/test-browser.mjs`, the build's configuration or the packages changed. The browser tests run against the built extension, so imports are not followed: a change can break a browser test that is not picked. The full checks find it.
+
+The rules are in `src/lib/changed-checks.ts`. The output and the table at the end are the same as for the full checks; the table also names what was left out and why. `--skip` works here too.
+
+Measured on an 8-core Windows machine: the change that added sorting in both directions (18 files: code, texts, guards, browser tests) took 3 minutes instead of 19; a change of texts only 1.5 minutes; a change of the server only under a minute.
+
+### Full checks
+
+For a review with Fable and for a release, all of step 1 in one command:
 
 ```bash
 npm run check:release   # about 19 minutes on an 8-core Windows machine (32 when run one after another)
@@ -96,10 +123,10 @@ For releases (not on every push; about 10 minutes), the mutation spot check:
 
 ```bash
 npm run mutate -- --report .stats/mutate.json   # each guard in scripts/guards.json removed or flipped once; the tests must fail
-npm run mutate -- --changed-since main          # day to day: only the guards whose file or tests changed since the branch left main
+npm run mutate -- --changed-since main          # day to day: only the guards the changes since the branch left main touched
 ```
 
-First all guards' tests run once at once without a change (each file on its own, as Vitest runs them; a guard whose files did not all pass there has them run again alone), then one guard after another. `--changed-since` takes every guard when `scripts/guards.json`, a shared test helper (`src/test/`, `src/lib/test/`, `test-*.ts`), Vitest's configuration or the packages changed; other files the guarded file or its tests import are not followed, so a change there is only tried at the release. The guards do not run side by side: each changes its file in place in the working tree, and another guard's tests may load that file.
+First all guards' tests run once at once without a change (each file on its own, as Vitest runs them; a guard whose files did not all pass there has them run again alone), then one guard after another. `--changed-since` takes the guards whose file or tests changed, and of a changed `scripts/guards.json` the entries that are new or differ, compared by id; every guard when a shared test helper (`src/test/`, `src/lib/test/`, `test-*.ts`), Vitest's configuration or the packages changed; other files the guarded file or its tests import are not followed, so a change there is only tried at the release. The guards do not run side by side: each changes its file in place in the working tree, and another guard's tests may load that file.
 
 It changes one line at a time (a guard of the review findings or of a critical or high fix), runs the tests named for it and puts the file back; every mutation must be caught: a test fails one of its checks. A run in which tests only timed out, a test file could not be loaded or no report was written says nothing about the guard and counts as broken, not as caught. A survivor means no test would notice if that guard were removed: add the test, not an exception. Every closed critical or high finding has its guard line there: a fix of one adds it to `scripts/guards.json` (file, the line, what replaces it, the tests that must fail); `npm run mutate -- --only <id>` tries one.
 
