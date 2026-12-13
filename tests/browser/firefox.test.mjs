@@ -1008,11 +1008,19 @@ test(
           assert.equal(shown ? wanted : await badge(), wanted);
         };
         await badgeIs('');
+        // Counted only once no window is closing: the window an earlier step closed keeps its
+        // tabs open in the tree for the grace period, and the count drops by them after it.
+        const settled = await waitFor(async () => {
+          const nodes = await s.viewNodes();
+          if (nodes.some((n) => n.type === 'window' && n.closingSince !== undefined)) {
+            return undefined;
+          }
+          return nodes.filter((n) => n.type === 'tab' && n.chromeTabId !== null).length;
+        });
+        assert.ok(settled, 'no window is still closing');
         await s.setStorage({ badgeTabs: true });
-        const start = Number(
-          await waitFor(async () => (/^\d+$/.test(await badge()) ? badge() : undefined)),
-        );
-        assert.ok(start > 0, `the open tabs are counted (${start})`);
+        await badgeIs(String(settled));
+        const start = settled;
         // A tab of a private window counts, as Tab-Bat shows it.
         const privateId = await s.run(
           (url) => chrome.windows.create({ url, incognito: true }).then((w) => w.id),
