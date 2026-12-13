@@ -391,8 +391,8 @@
     "id": "move-across-saved-stays-saved",
     "what": "tabs moved across into a saved window stay saved",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "if (state.sync.restorePlan(tab.id)?.kind === 'tab') await restore(tab.id);",
-    "mutation": "await restore(tab.id);",
+    "pattern": "if (state.sync.restorePlan(tab.id)?.kind === 'tab')\n          await restore(tab.id, { together: true });",
+    "mutation": "await restore(tab.id, { together: true });",
     "tests": ["src/lib/background/browser-actions/move.test.ts"]
   },
   {
