@@ -312,9 +312,9 @@ export function createOpeningActions(
   ): Promise<void> {
     // Tab by tab, only a tab opened on its own is a step of reading that takes the reading
     // mark: by hand, or the next one after a tab is done. A whole window opening (a click,
-    // the start's windows), several entries opened at once (the tabs open last), or Tab-Bat
-    // putting back what was open before (undo, a move between private and normal windows)
-    // leaves the mark where it is.
+    // the start's windows), several entries opened at once (the tabs open last, tabs moved
+    // between private and normal windows), or Tab-Bat putting back what was open before
+    // (undo, a confirmed move) leaves the mark where it is.
     const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';
     return restoreEntry(nodeId, { unloaded, asItWas, atStart, reading });
   }
