@@ -103,9 +103,9 @@ Active lists each show under their own head ("My list" is the first list); read-
 - Shift+right-click shows the browser's own menu instead (for example to inspect).
 - Right-clicking a list head offers "New window in this list" (for private windows "New private window"), collapse/expand, "Move all windows to ›", "Sort windows ›", "Lists in the settings …" and "Copy all windows to ›"; the head of the private windows also offers "Keep all" and "Close all" (and no moving, copying or sorting of all).
 - Main entries by kind:
-  - Window: Open / Bring to front / Open all tabs / Only bring to front (a closed one-by-one window: Open with the next tab / Open with a random tab / Open pinned tabs), Open without loading / Open and load all tabs, "Open the N tabs open last", Open in a private window, Unload tabs, New tab in this window, Move ›, Merge with ›, Rename, favorite, Open tabs one by one only, Open at start / Don't open at start, Tab by tab ›, Insert ›, Copy, Copy with structure, Copy into list ›, Close and keep, Delete / Close and delete.
-  - Tab: Open / Show, Open in a private window, Open without loading (a saved tab of an open window), New tab below, Mute/Unmute tab, Unload tab, Unload the other tabs, Move ›, Move to new window, Add to new group, No longer side by side, Pin/Unpin tab, Flatten hierarchy, note on the tab, favorite, Insert ›, Copy address, Copy, Copy with structure, Close and keep, Close the other tabs and keep them, Delete, Delete with child tabs.
-  - Several selected: Open, Open without loading / Open and load all tabs (both with saved tabs of open windows), Open in a private window, Unload tabs, Unload the other tabs, Move ›, Move to new window, Group tabs, Show side by side (two tabs, Chrome), Merge windows, Keep in the list (windows opened from the archive), favorites, Open windows one by one only, Copy, Copy with structure, Copy addresses, Copy into list › (windows), Close and keep, Close the other tabs and keep them (open tabs among them), Delete.
+  - Window: Open / Bring to front / Open all tabs / Only bring to front (a closed one-by-one window: Open with the next tab / Open with a random tab / Open pinned tabs), Open without loading / Open and load all tabs, "Open the N tabs open last", Open in a private window, Unload tabs, New tab in this window, Move ›, Merge with ›, Flatten hierarchy, Keep in the list (opened from the archive), Rename, favorite, Open tabs one by one only, Open at start / Don't open at start, Tab by tab ›, Insert ›, Copy, Copy with structure, Copy into list ›, Close and keep, Delete / Close and delete, Close and delete, without opening the next (tab by tab).
+  - Tab: Open / Show, Open in a private window, Open this tab next (tab by tab), Open without loading (a saved tab of an open window), New tab below, Mute/Unmute tab, Unload tab, Unload the other tabs, Move ›, Move to new window, Add to new group, No longer side by side, Pin/Unpin tab, Flatten hierarchy, note on the tab, favorite, Insert ›, Copy address, Copy, Copy with structure, Close and keep, Close the other tabs and keep them, Delete, Close and delete, without opening the next (tab by tab), Delete with child tabs.
+  - Several selected: Open, Open without loading / Open and load all tabs (both with saved tabs of open windows), Open in a private window, Unload tabs, Unload the other tabs, Move ›, Move to new window, Group tabs, Show side by side (two tabs, Chrome), Merge windows, Keep in the list (windows opened from the archive), favorites, Open windows one by one only, Open at start / Don't open at start, Copy, Copy with structure, Copy addresses, Copy into list › (windows), Close and keep, Close the other tabs and keep them (open tabs among them), Delete, Close and delete, without opening the next (tab by tab).
 
 ### Drag and drop
 
@@ -555,10 +555,10 @@ Settings → The Tab-Bat window → Docking: off (default), "Tab-Bat only" (the 
 
 Settings → Appearance → Colors: like the system (default; light or dark), then Light and High contrast light side by side, Dark and High contrast dark below them; folded under "More colors": Muted, Slate, Night. Each can be customized there (background, text, saved entries, green marks, selection and highlight, named windows, notes, notices) and reset. "More colors" is open from the start when one of its themes is chosen or colors were changed.
 
-### Language and animations
+### Animations and language
 
-- Language: like the browser (default), English or German. The extension's name in the browser's own menus follows the browser's language.
 - Animations: as the system says (default; none with "reduce motion"), normal, short or off.
+- Language: like the browser (default), English or German. The extension's name in the browser's own menus follows the browser's language.
 
 ### The settings page
 
