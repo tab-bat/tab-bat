@@ -131,9 +131,9 @@ export const features: Record<Language, FeaturesText> = {
           'Right-click a link on a page: “Tab-Bat: Add link to ›” puts it into a window or tab group. If the window is open, the link opens there in the background; otherwise it is saved',
           'Right-click the page itself: “Tab-Bat › Add this page to ›” adds a copy of the page the same way, and the page stays open',
           '“Tab-Bat › Move this tab to ›” on the page moves the tab itself to one of these targets, and “Move ›” in the tree offers the same targets for tabs and tab groups',
+          '“Open without loading” opens a saved window with only its active tab loaded. The others keep their titles and icons in the tree. Settings → Clicking and opening → “When a saved window opens” makes it the default. Chrome cannot open a tab unloaded, so there the tabs start to load for a moment first',
           'Pinned tabs and tabs playing sound are marked, and can be pinned or muted from the tree',
           'A moon marks an unloaded tab, also one the browser unloaded itself. “Unload tab”, “Unload tabs” and “Unload the other tabs” free memory. The active tab stays loaded, and the others load again when you go to them',
-          '“Open without loading” opens a saved window with only its active tab loaded. The others keep their titles and icons in the tree. Settings → Clicking and opening → “When a saved window opens” makes it the default. Chrome cannot open a tab unloaded, so there the tabs start to load for a moment first',
           'Side by side: two tabs in Chrome’s split view (where the browser has it)',
           'Keyboard shortcuts in the tree and anywhere in the browser. The help lists them all',
         ],
@@ -153,11 +153,12 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'With its tabs, groups, pinned tabs and window position, on the screen it was on',
           '“Open the N tabs open last” opens only the tabs that were open when the window closed',
-          '“Tab by tab ›” is for a window full of tabs to work through. Closing the last open tab opens the next one or a random one, and pinned tabs stay. When the last open tab took the window along, its row shows “Opening the next tab …” until it opens again',
-          'A window set to “Open tabs one by one only” never opens as a whole. It opens with its pinned tabs (its start tabs) and, if it works tab by tab, with its next tab',
           '“Open in a private window” opens a saved window or tab privately',
-          'Before more than 50 tabs open at once, Tab-Bat asks. The number is a setting',
+          'A window set to “Open tabs one by one only” never opens as a whole. It opens with its pinned tabs (its start tabs) and, if it works tab by tab, with its next tab',
           '“Open at start” on a window or section opens it when the browser starts. It never opens twice, because Tab-Bat recognizes a window the browser brings back itself. A marked window, like every window of a marked section, stays in the list when you close it. The mark belongs to this device',
+          '“Tab by tab ›” is for a window full of tabs to work through. Closing the last open tab opens the next one or a random one, and pinned tabs stay. When the last open tab took the window along, its row shows “Opening the next tab …” until it opens again',
+          'A reading mark shows which tab of such a window opens next (“Opens next”) and moves on with each tab you finish. “Open this tab next” chooses it yourself. When the window ends while you are reading a tab, that tab opens next time, also on your other devices',
+          'Before more than 50 tabs open at once, Tab-Bat asks. The number is a setting',
           '“Close the browser’s empty start window” (off by default) closes the window with only a new tab that the browser starts with. A start page you chose in the browser stays',
           '“Close all windows and keep them”, and if you like, quit the browser as well',
           'Addresses that could run code, and some of the browser’s own pages, open through a page that says why, with “Open anyway”',
@@ -247,7 +248,7 @@ export const features: Record<Language, FeaturesText> = {
         intro:
           'A storage location keeps your lists outside the browser and syncs them between your devices. This works between Chrome and Firefox too. There is no account.',
         points: [
-          'A local folder that your cloud’s program syncs (Chrome only), a WebDAV server, or a Tab-Bat server you run yourself',
+          'A WebDAV server, a local folder that your cloud’s program syncs (Chrome only), or a Tab-Bat server you run yourself',
           'A Tab-Bat server tells your other devices about a change at once. The other storage locations sync every two minutes',
           'By default your lists are encrypted on your device (AES-GCM), with a key only your devices have. A passphrase instead is only as strong as the passphrase',
           'Write the key down. Without it, nobody can read your lists again. A device with a generated key shows it again with “Show key”',
@@ -301,9 +302,9 @@ export const features: Record<Language, FeaturesText> = {
           '⋯ → “Automatic backups …” lists them. “Add” brings a backup’s windows back as saved windows and overwrites nothing',
           'If you like, a daily or weekly backup into the download folder, which stays when Tab-Bat is removed',
           'Each storage location keeps one backup per device and day, and ⋯ → “Backup from a storage location …” brings one back, also from a Tab-Bat server',
+          'Take your settings along as a file or a setup code',
           'Import Tab-Bat files, Tabs Outliner exports, bookmark files, OneTab’s list (as a text file or pasted into the tree) and its HTML export and Session Buddy’s JSON export. An import adds and overwrites nothing, unless you choose to replace everything. A Tab-Bat backup shows its windows under the list they come from, each list with a checkbox',
           'Export all lists as a file, or as bookmarks for moving to another program',
-          'Take your settings along as a file or a setup code',
         ],
         pictures: {
           shots: [
@@ -502,9 +503,9 @@ export const features: Record<Language, FeaturesText> = {
           'Rechtsklick auf einen Link in einer Seite: „Tab-Bat: Link hinzufügen zu ›“ bringt ihn in ein Fenster oder eine Tabgruppe. Ist das Fenster offen, geht der Link dort im Hintergrund auf, sonst wird er gespeichert',
           'Rechtsklick in die Seite selbst: „Tab-Bat › Diese Seite hinzufügen zu ›“ fügt auf dieselbe Weise eine Kopie der Seite hinzu, und die Seite bleibt offen',
           '„Tab-Bat › Diesen Tab verschieben nach ›“ in der Seite verschiebt den Tab selbst zu einem dieser Ziele, und „Verschieben ›“ im Baum bietet für Tabs und Tabgruppen dieselben Ziele',
+          '„Öffnen ohne zu laden“ öffnet ein gespeichertes Fenster, in dem nur der aktive Tab lädt. Die anderen behalten im Baum Titel und Symbol. Einstellungen → Klicken und Öffnen → „Wenn sich ein gespeichertes Fenster öffnet“ macht das zum Standard. Chrome kann keinen Tab entladen öffnen, dort laden die Tabs deshalb erst kurz an',
           'Angeheftete Tabs und Tabs, die Ton abspielen, sind markiert und lassen sich im Baum anheften oder stummschalten',
           'Ein Mond zeigt einen entladenen Tab, auch einen, den der Browser selbst entladen hat. „Tab entladen“, „Tabs entladen“ und „Andere Tabs entladen“ geben Arbeitsspeicher frei. Der aktive Tab bleibt geladen, die anderen laden wieder, wenn du zu ihnen gehst',
-          '„Öffnen ohne zu laden“ öffnet ein gespeichertes Fenster, in dem nur der aktive Tab lädt. Die anderen behalten im Baum Titel und Symbol. Einstellungen → Klicken und Öffnen → „Wenn sich ein gespeichertes Fenster öffnet“ macht das zum Standard. Chrome kann keinen Tab entladen öffnen, dort laden die Tabs deshalb erst kurz an',
           'Nebeneinander: zwei Tabs in der geteilten Ansicht von Chrome (wo der Browser sie hat)',
           'Tastenkürzel im Baum und überall im Browser. Die Hilfe zeigt sie alle',
         ],
@@ -525,11 +526,12 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'Mit seinen Tabs, Gruppen, angehefteten Tabs und seiner Fensterposition, auf dem Bildschirm, auf dem es war',
           '„Die N zuletzt offenen Tabs öffnen“ öffnet nur die Tabs, die beim Schließen des Fensters offen waren',
-          '„Tab für Tab ›“ ist für ein Fenster voller Tabs zum Abarbeiten. Schließt du den letzten offenen Tab, geht der nächste oder ein zufälliger auf, und angeheftete Tabs bleiben. Nahm der letzte offene Tab das Fenster mit, zeigt seine Zeile „Nächster Tab geht auf …“, bis es wieder offen ist',
-          'Ein Fenster auf „Nur einzeln öffnen“ öffnet sich nie als Ganzes. Es geht mit seinen angehefteten Tabs auf (seinen Start-Tabs) und, wenn es Tab für Tab abgearbeitet wird, mit seinem nächsten Tab',
           '„Privat öffnen“ öffnet ein gespeichertes Fenster oder einen Tab in einem privaten Fenster',
-          'Bevor mehr als 50 Tabs auf einmal aufgehen, fragt Tab-Bat nach. Die Zahl ist einstellbar',
+          'Ein Fenster auf „Nur einzeln öffnen“ öffnet sich nie als Ganzes. Es geht mit seinen angehefteten Tabs auf (seinen Start-Tabs) und, wenn es Tab für Tab abgearbeitet wird, mit seinem nächsten Tab',
           '„Beim Start öffnen“ an einem Fenster oder Abschnitt öffnet es beim Start des Browsers. Es geht nie doppelt auf, denn Tab-Bat erkennt ein Fenster, das der Browser selbst zurückholt. Ein markiertes Fenster bleibt wie jedes Fenster eines markierten Abschnitts beim Schließen in der Liste. Die Markierung gilt nur auf diesem Gerät',
+          '„Tab für Tab ›“ ist für ein Fenster voller Tabs zum Abarbeiten. Schließt du den letzten offenen Tab, geht der nächste oder ein zufälliger auf, und angeheftete Tabs bleiben. Nahm der letzte offene Tab das Fenster mit, zeigt seine Zeile „Nächster Tab geht auf …“, bis es wieder offen ist',
+          'Eine Lesemarke zeigt, welcher Tab eines solchen Fensters als Nächstes aufgeht („Geht als Nächstes auf“), und wandert mit jedem erledigten Tab weiter. Mit „Diesen Tab als nächsten öffnen“ wählst du ihn selbst. Endet das Fenster, während du einen Tab liest, geht dieser beim nächsten Mal auf, auch auf deinen anderen Geräten',
+          'Bevor mehr als 50 Tabs auf einmal aufgehen, fragt Tab-Bat nach. Die Zahl ist einstellbar',
           '„Das leere Startfenster des Browsers schließen“ (standardmäßig aus) schließt das Fenster mit nur einem neuen Tab, mit dem der Browser startet. Eine Startseite, die du im Browser gewählt hast, bleibt',
           '„Alle Fenster schließen und behalten“, auf Wunsch auch gleich mit dem Beenden des Browsers',
           'Adressen, die Code ausführen könnten, und manche Seiten des Browsers selbst öffnen sich über eine Seite, die sagt, warum, mit „Trotzdem öffnen“',
@@ -619,7 +621,7 @@ export const features: Record<Language, FeaturesText> = {
         intro:
           'Ein Speicherort hält deine Listen außerhalb des Browsers und gleicht sie zwischen deinen Geräten ab. Das geht auch zwischen Chrome und Firefox. Es gibt kein Konto.',
         points: [
-          'Ein lokaler Ordner, den das Programm deiner Cloud abgleicht (nur Chrome), ein WebDAV-Server oder ein Tab-Bat-Server, den du selbst betreibst',
+          'Ein WebDAV-Server, ein lokaler Ordner, den das Programm deiner Cloud abgleicht (nur Chrome), oder ein Tab-Bat-Server, den du selbst betreibst',
           'Ein Tab-Bat-Server meldet eine Änderung sofort an deine anderen Geräte. Die anderen Speicherorte gleichen alle zwei Minuten ab',
           'Standardmäßig werden deine Listen auf deinem Gerät verschlüsselt (AES-GCM), mit einem Schlüssel, den nur deine Geräte haben. Eine Passphrase stattdessen ist nur so stark wie die Passphrase',
           'Schreib den Schlüssel auf. Ohne ihn kann niemand deine Listen wieder lesen. Ein Gerät mit einem erzeugten Schlüssel zeigt ihn mit „Schlüssel zeigen“ wieder',
@@ -673,9 +675,9 @@ export const features: Record<Language, FeaturesText> = {
           '⋯ → „Automatische Backups …“ zeigt sie. „Hinzufügen“ holt die Fenster eines Backups als gespeicherte Fenster zurück und überschreibt nichts',
           'Auf Wunsch täglich oder wöchentlich ein Backup in den Download-Ordner, das bleibt, wenn Tab-Bat entfernt wird',
           'Jeder Speicherort hält ein Backup je Gerät und Tag, und ⋯ → „Backup aus einem Speicherort …“ holt eines zurück, auch von einem Tab-Bat-Server',
+          'Deine Einstellungen als Datei oder Einrichtungscode mitnehmen',
           'Tab-Bat-Dateien, Exporte von Tabs Outliner, Lesezeichen-Dateien, die Liste von OneTab (als Textdatei oder in den Baum eingefügt) und ihren HTML-Export und den JSON-Export von Session Buddy importieren. Ein Import fügt hinzu und überschreibt nichts, außer du wählst, alles zu ersetzen. Ein Backup von Tab-Bat zeigt seine Fenster unter der Liste, aus der sie kommen, jede Liste mit einem Kästchen',
           'Alle Listen als Datei exportieren, oder als Lesezeichen für den Umzug in ein anderes Programm',
-          'Deine Einstellungen als Datei oder Einrichtungscode mitnehmen',
         ],
         pictures: {
           shots: [

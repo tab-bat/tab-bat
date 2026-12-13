@@ -576,6 +576,33 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     },
   );
 
+  await t.test('the reading mark of a window worked tab by tab arrives, and moves on', async () => {
+    const marks = (nodes) =>
+      nodes.filter((n) => n.type === 'tab' && n.readingMark === true).map((n) => n.url);
+    const nodes = await a.nodes();
+    const win = windowNamed(nodes, 'Renamed');
+    await a.send({ type: 'set-next-on-close', nodeId: win.id, mode: 'order' });
+    // urls[2] comes first and opens next anyway: the mark goes on urls[0].
+    const second = nodes.find((n) => n.type === 'tab' && n.url === urls[0]);
+    await a.send({ type: 'open-next', nodeId: second.id });
+    assert.ok(
+      await waitFor(async () => marks(await a.nodes()).join() === urls[0]),
+      'the mark on A',
+    );
+    assert.ok(await arrives(b, (n) => marks(n).join() === urls[0]), 'the mark arrived on B');
+    // B deletes the marked tab and moves the mark on itself (from the top: urls[2]); A takes
+    // that in as it is.
+    const onB = (await b.nodes()).find((n) => n.type === 'tab' && n.url === urls[0]);
+    await b.send({ type: 'delete', nodeId: onB.id });
+    assert.ok(
+      await arrives(
+        a,
+        (n) => marks(n).join() === urls[2] && !n.some((x) => x.type === 'tab' && x.url === urls[0]),
+      ),
+      'the mark moved on, on A too',
+    );
+  });
+
   await t.test('deleting a whole window arrives', async () => {
     const win = windowNamed(await a.nodes(), 'Renamed');
     await a.send({ type: 'delete', nodeId: win.id });

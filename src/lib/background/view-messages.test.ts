@@ -86,6 +86,31 @@ describe('the mark "Open at start"', () => {
   });
 });
 
+describe('marks on saved entries: a step only when something changed', () => {
+  it('pin, lock, keep from the archive and favorite: on and off, each its label; none on nothing', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    const label = () => t.commit.latest('undo')?.label;
+    // A window is not pinned: no step.
+    await t.fromView({ type: 'set-pinned', nodeId: 'w1', pinned: true });
+    expect(label()).toBeUndefined();
+    await t.fromView({ type: 'set-pinned', nodeId: 'a', pinned: true });
+    expect((t.state.sync.tree.get('a') as TabNode).pinned).toBe(true);
+    await t.fromView({ type: 'set-pinned', nodeId: 'a', pinned: false });
+    expect(label()).toBe(texts.background.withEntries(texts.contextMenu.unpin, 'a', 0));
+    await t.fromView({ type: 'set-locked', nodeIds: ['w1'], locked: true });
+    await t.fromView({ type: 'set-locked', nodeIds: ['w1'], locked: false });
+    expect(label()).toBe(texts.background.withEntries(texts.background.unlock, 'w1', 0));
+    // Nothing left to change: no new step.
+    await t.fromView({ type: 'set-locked', nodeIds: ['w1'], locked: false });
+    await t.fromView({ type: 'keep-from-archive', nodeIds: ['w1'] });
+    expect(label()).toBe(texts.background.withEntries(texts.background.unlock, 'w1', 0));
+    await t.fromView({ type: 'set-favorite', nodeIds: ['a'], favorite: true });
+    await t.fromView({ type: 'set-favorite', nodeIds: ['a'], favorite: false });
+    expect(label()).toBe(texts.background.withEntries(texts.background.unmarkFavorite, 'a', 0));
+  });
+});
+
 describe('a batch from a view', () => {
   // Deleting a selection where one entry is gone by now (deleted on another device, or in
   // a second view): the rest is deleted, and the whole can still be undone.

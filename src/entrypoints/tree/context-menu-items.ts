@@ -25,6 +25,7 @@ import { oneByOneOpens } from '@/lib/tree/open-window';
 import { canOpenAtStart } from '@/lib/tree/start-windows';
 import { closesKept } from '@/lib/tree/tree-actions';
 import { windowOf } from '@/lib/tree/rules';
+import { canOpenNext } from '@/lib/tree/reading-mark';
 import { tabsToUnload } from '@/lib/tree/discard';
 import {
   canBeFavorite,
@@ -824,6 +825,10 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         : { label: text.open, key: k.enter, run: () => send({ type: 'restore', nodeId }) },
       privateItem(client, [nodeId], o),
     );
+    // Tab by tab: the reading mark on this saved tab, so that it opens next.
+    if (canOpenNext(client.nodes, nodeId)) {
+      show.push({ label: text.openNext, run: () => send({ type: 'open-next', nodeId }) });
+    }
     // Into its open window, behind the active tab.
     if (!open && windowOf(client.nodes, nodeId)?.chromeWindowId != null) {
       show.push({

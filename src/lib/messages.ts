@@ -128,7 +128,14 @@ export type FromViewMessage =
    * Opens a saved tab or window again. `unloaded`: a window's tabs but its active one, or the
    * tab itself, open without loading where they can; such a tab does not come to the front.
    */
-  | { type: 'restore'; nodeId: NodeId; confirmed?: boolean; unloaded?: boolean }
+  | {
+      type: 'restore';
+      nodeId: NodeId;
+      confirmed?: boolean;
+      unloaded?: boolean;
+      /** One of several entries opened at once: no step of reading tab by tab. */
+      together?: boolean;
+    }
   /**
    * Removes a tab or window from the tree, and closes it in the browser if it is open.
    * A tab's nested tabs move up into its place unless `withChildren` is set.
@@ -208,6 +215,8 @@ export type FromViewMessage =
   /** Marks windows and sections to open at a browser start, or takes the mark away. */
   | { type: 'set-open-at-start'; nodeIds: NodeId[]; on: boolean }
   | { type: 'open-random-tab'; nodeId: NodeId }
+  /** Tab by tab: "Open this tab next", the reading mark on a saved tab (`reading-mark.ts`). */
+  | { type: 'open-next'; nodeId: NodeId }
   /** Two tabs side by side in Chrome's split view, or no longer. */
   | { type: 'split'; nodeIds: [NodeId, NodeId] }
   | { type: 'unsplit'; nodeId: NodeId }

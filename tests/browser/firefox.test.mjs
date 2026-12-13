@@ -6,7 +6,8 @@
 // undone, the state filter shows only the open window, ← and → fold and unfold it, and Esc
 // clears it, following the active tab leaves the filter on, a saved window opens with the tab
 // in front (no tab created and closed; a refused one the old way) and, closed at once, keeps its
-// pages, a tab closed beside a pinned tab
+// pages, the reading mark of a window worked tab by tab moves on, stays with "Close and keep"
+// and after the restart, a tab closed beside a pinned tab
 // of a one-by-one window does not come back when the next opens, a tab opened by hand in a
 // window reopened with the tabs open at close takes no saved entry, a private window leaves no
 // trace, the head shows open/all windows and tabs and follows a window opening, and after a
@@ -42,6 +43,8 @@ import {
 
 let pages;
 let s;
+/** The tab kept saved with its reading mark by "Close and keep", for the restart. */
+let markKept;
 const plain = `normal${randomBytes(6).toString('hex')}`;
 const secret = `secret${randomBytes(6).toString('hex')}`;
 /** Saved windows for the virtual tree: more rows than fit near the view. */
@@ -261,6 +264,8 @@ test(
         const browserWindow = (await windowNode()).chromeWindowId;
         await s.send({ type: 'set-next-on-close', nodeId: windowId, mode: 'order' });
         await waitFor(async () => (await windowNode())?.nextOnClose === 'order');
+        // Switched on in the open window: the reading mark on the tab in front.
+        assert.equal((await byUrl(`next1${plain}`)).readingMark, true, 'the mark on the open tab');
         await s.messages();
         await s.run((id) => chrome.tabs.remove(id), tabId);
         const told = [];
@@ -294,6 +299,65 @@ test(
           return node?.chromeTabId && node.url === pages.url(`next2${plain}`) ? node : undefined;
         });
         assert.ok(nextAfter, 'the next tab is open with its own address');
+        assert.equal(nextAfter.readingMark, true, 'the next tab took the reading mark');
+      },
+    );
+
+    await t.test(
+      'tab by tab: "Open this tab next", the mark moves on and stays with "Close and keep"',
+      async () => {
+        await s.send({
+          type: 'import',
+          target: 'keep',
+          data: backupOf([
+            {
+              id: 'mark',
+              name: `Mark ${plain}`,
+              locked: true,
+              nextOnClose: 'order',
+              tabs: ['d', 'e', 'f', 'g'].map((id) => ({
+                id: `m${id}`,
+                url: pages.url(`mark${id}${plain}`),
+              })),
+            },
+          ]),
+        });
+        const byUrl = async (id) =>
+          (await s.nodes()).find(
+            (n) => n.type === 'tab' && n.url === pages.url(`mark${id}${plain}`),
+          );
+        const e = await waitFor(() => byUrl('e'));
+        const windowId = e.parentId;
+        // d opens next anyway: the mark on e.
+        await s.send({ type: 'open-next', nodeId: e.id });
+        assert.ok(await waitFor(async () => (await byUrl('e'))?.readingMark === true));
+        await s.send({ type: 'restore', nodeId: windowId });
+        const tabId = await waitFor(async () => (await byUrl('e'))?.chromeTabId, {
+          timeout: 15000,
+        });
+        assert.ok(tabId, 'e opened');
+        assert.equal((await byUrl('d')).chromeTabId, null, 'd stays saved');
+        // e done: the window opens again with f, which takes the mark.
+        await s.run((id) => chrome.tabs.remove(id), tabId);
+        const f = await waitFor(
+          async () => {
+            const tab = await byUrl('f');
+            return tab?.chromeTabId && tab.readingMark === true ? tab : undefined;
+          },
+          { timeout: 20000 },
+        );
+        assert.ok(f, 'f opened with the mark');
+        assert.ok(await waitFor(async () => (await byUrl('e')) === undefined), 'e is done');
+        // "Close and keep": f stays saved with its mark, for the restart below.
+        await s.send({ type: 'save-close', nodeId: windowId });
+        assert.ok(
+          await waitFor(async () => {
+            const tab = await byUrl('f');
+            return tab?.chromeTabId === null && tab.readingMark === true;
+          }),
+          'f saved with its mark',
+        );
+        markKept = f.id;
       },
     );
 
@@ -1044,6 +1108,19 @@ test(
         (await s.nodes()).find((n) => n.type === 'tab' && n.url === pages.url(plain)),
       );
       assert.ok(kept, 'the tab is still in the tree');
+      // The reading mark kept with "Close and keep" is still there, and opening its window
+      // opens that tab.
+      if (markKept) {
+        const marked = (await s.nodes()).find((n) => n.id === markKept);
+        assert.equal(marked?.readingMark, true, 'the reading mark is still there');
+        await s.send({ type: 'restore', nodeId: marked.parentId });
+        assert.ok(
+          await waitFor(async () => (await s.nodes()).find((n) => n.id === markKept)?.chromeTabId, {
+            timeout: 15000,
+          }),
+          'its tab opens next',
+        );
+      }
       seen = '';
       await s.send({ type: 'ping' });
       assert.ok(await viewSaw(plain), 'and in the tree view');

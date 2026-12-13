@@ -175,6 +175,14 @@ export interface TabNode extends BaseNode {
    */
   favoriteAt?: number;
   /**
+   * Tab by tab: the reading mark of its window (`reading-mark.ts`). On a saved tab it is the
+   * one that opens next; on an open one, the tab being read, after which the window goes on.
+   * At most one per window; with two (set on two devices at once) the first in the window's
+   * order counts, and the next move clears the others. Shared and backed up; kept but without
+   * effect while the window does not work tab by tab.
+   */
+  readingMark?: boolean;
+  /**
    * Firefox: the container the tab lives in (`firefox-container-3`, see `container.ts`), so
    * that it opens there again. Of this browser profile: kept in its backups, but not sent to
    * other devices, where the same id may be another container.
