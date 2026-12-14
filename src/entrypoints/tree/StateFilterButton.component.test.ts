@@ -16,6 +16,7 @@ import type { NodeId } from '@/lib/tree/types';
 import { connectedView } from '@/test/view';
 import App from './App.svelte';
 import StateFilterButton from './StateFilterButton.svelte';
+import { TreeClient } from './tree-client.svelte';
 
 /** An open window with an open and a saved tab; a saved favorite window; a saved window. */
 function sample() {
@@ -110,12 +111,68 @@ describe('the state filter button', () => {
     expect(client.stateFilter).toBe('open');
   });
 
+  it('opened again, the focus is on the entry that is on: Enter keeps the filter', async () => {
+    const { client } = show();
+    client.setStateFilter('saved');
+    await tick();
+    menuButton().focus();
+    await fireEvent.click(menuButton());
+    await tick();
+    await Promise.resolve();
+    expect(document.activeElement?.getAttribute('aria-checked')).toBe('true');
+    expect(document.activeElement?.textContent).toContain('Only saved');
+    await fireEvent.click(document.activeElement!);
+    expect(client.stateFilter).toBe('saved');
+  });
+
   it('closes its menu on a click elsewhere', async () => {
     show();
     await fireEvent.click(menuButton());
     expect(screen.getByRole('menu')).toBeTruthy();
     await fireEvent.click(document.body);
     expect(screen.queryByRole('menu')).toBeNull();
+  });
+
+  it('stopped, a notice that closes by itself starts no timer', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      const { client } = connectedView(sample());
+      client.stop();
+      expect(vi.getTimerCount()).toBe(0);
+      client.showNotice('Late', { transient: true });
+      client.connect();
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('stopped just after the connection dropped, it does not wait to connect again', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    try {
+      const disconnected: (() => void)[] = [];
+      const port = {
+        name: 'tree-view',
+        postMessage: vi.fn(),
+        onMessage: { addListener: () => undefined },
+        onDisconnect: { addListener: (l: () => void) => disconnected.push(l) },
+        disconnect: vi.fn(),
+      };
+      const connect = vi
+        .spyOn(browser.runtime, 'connect')
+        .mockReturnValue(port as unknown as Browser.runtime.Port);
+      const client = new TreeClient();
+      client.connect();
+      // The background drops the connection: the client waits to connect again.
+      for (const listener of disconnected) listener();
+      expect(vi.getTimerCount()).toBe(1);
+      client.stop();
+      expect(vi.getTimerCount()).toBe(0);
+      vi.advanceTimersByTime(60_000);
+      expect(connect).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('stores nothing: neither in the browser storage nor in the page', async () => {
@@ -144,18 +201,22 @@ describe('the state filter in the tree view', () => {
 
   async function treeView() {
     const listeners: ((message: ToViewMessage) => void)[] = [];
+    const disconnected: (() => void)[] = [];
     const port = {
       name: 'tree-view',
-      postMessage: () => undefined,
+      postMessage: vi.fn(),
       onMessage: { addListener: (l: (message: ToViewMessage) => void) => listeners.push(l) },
-      onDisconnect: { addListener: () => undefined },
-      disconnect: () => undefined,
+      onDisconnect: { addListener: (l: () => void) => disconnected.push(l) },
+      disconnect: vi.fn(),
     };
-    vi.spyOn(browser.runtime, 'connect').mockReturnValue(port as unknown as Browser.runtime.Port);
+    const connect = vi
+      .spyOn(browser.runtime, 'connect')
+      .mockReturnValue(port as unknown as Browser.runtime.Port);
     render(App);
     await tick();
     for (const listener of listeners) listener({ type: 'snapshot', nodes: [...sample().values()] });
     await vi.waitFor(() => expect(row('plain')).not.toBeNull());
+    return { port, connect, disconnected };
   }
 
   const row = (id: NodeId) => document.querySelector(`.row[data-id="${id}"]`);
@@ -186,6 +247,18 @@ describe('the state filter in the tree view', () => {
     await fireEvent.input(searchBox(), { target: { value: 'plain' } });
     await fireEvent.keyDown(searchBox(), { key: 'Enter' });
     await vi.waitFor(() => expect(screen.getByText(t.tree.nothingFound)).toBeTruthy());
+  });
+
+  it('Enter in the empty search goes through what the filter leaves', async () => {
+    await treeView();
+    await choose(/Only saved/);
+    expect((searchBox() as HTMLInputElement).value).toBe('');
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    searchBox().dispatchEvent(enter);
+    expect(enter.defaultPrevented).toBe(true);
+    await vi.waitFor(() => expect(screen.getByText('1/3')).toBeTruthy());
+    await fireEvent.keyDown(searchBox(), { key: 'Enter', shiftKey: true });
+    await vi.waitFor(() => expect(screen.getByText('3/3')).toBeTruthy());
   });
 
   it('Esc in the search clears the search and the filter at once', async () => {
@@ -228,5 +301,25 @@ describe('the state filter in the tree view', () => {
     expect(vi.getTimerCount()).toBeGreaterThan(0);
     cleanup();
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('closed, it lets the connection go and connects no more, also when it drops', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    const { port, connect, disconnected } = await treeView();
+    expect(connect).toHaveBeenCalledTimes(1);
+    // Typing that the search still waits to apply (Svelte's own timer of the event done).
+    await fireEvent.input(searchBox(), { target: { value: 'pla' } });
+    vi.advanceTimersByTime(0);
+    expect(vi.getTimerCount()).toBeGreaterThan(0);
+    cleanup();
+    expect(vi.getTimerCount()).toBe(0);
+    expect(port.disconnect).toHaveBeenCalledTimes(1);
+    port.postMessage.mockClear();
+    // The background drops the connection as well: no reconnecting, no ping.
+    for (const listener of disconnected) listener();
+    expect(vi.getTimerCount()).toBe(0);
+    vi.advanceTimersByTime(60_000);
+    expect(connect).toHaveBeenCalledTimes(1);
+    expect(port.postMessage).not.toHaveBeenCalled();
   });
 });

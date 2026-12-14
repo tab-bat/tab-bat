@@ -444,6 +444,23 @@ export default defineMessages({
     badgeTabs: 'Show the number of open tabs on the toolbar icon',
     badgeTabsHint:
       'Tabs of private windows count only when Tab-Bat shows them. When there is a “!” to show, it comes first.',
+    profileHeading: 'This profile',
+    profileShow: 'Show a name and color for this profile',
+    profileShowHint:
+      'For more than one browser profile with Tab-Bat, so that you can tell their Tab-Bat windows apart. The name goes into the title of the Tab-Bat window. A strip in the color with the name sits at the top of the Tab-Bat window and the side panel (Firefox: sidebar), and the first letter in the color marks the toolbar icon and the icon of the Tab-Bat page. Name and color are not synced. Switched off, they are kept.',
+    profileName: 'Name',
+    profileNameHint: 'Without a name, nothing of it is shown.',
+    profileColor: 'Color',
+    profileColors: {
+      blue: 'Blue',
+      green: 'Green',
+      red: 'Red',
+      orange: 'Orange',
+      purple: 'Purple',
+      pink: 'Pink',
+      teal: 'Teal',
+      gray: 'Gray',
+    },
     shortcutsLink: 'Keyboard shortcuts',
 
     archive: 'Archive',
@@ -528,7 +545,7 @@ export default defineMessages({
       'All lists go into the storage locations set up here. Lists from other devices arrive on this device as “Not loaded”.',
     syncListsChoose: 'Choose under Lists which ones to load here',
     listsIntro:
-      'Several lists of windows, for example work and home. Active lists are in Tab-Bat on this device, each under its head. Read-only lists show at the bottom, and lists that are not loaded stay saved but out of the way. A list from another device arrives here as “Not loaded”. To see it, set it to “Read only” or “Active”.',
+      'Several lists of windows, for example work and home. Active lists are in Tab-Bat on this device, each under its head. Read-only lists show at the bottom, and lists that are not loaded stay saved but out of the way. A list from another device arrives here as “Not loaded”. To see it, set it to “Read only” or “Active”. Backups and exports made on this device hold a list’s entries only once it has been active here.',
     listsHint:
       'The dot marks the list that takes new windows the browser opens on its own (at start, from other programs). Windows you open from a window of a list stay in that list.',
     listMain: 'My list',
@@ -684,6 +701,16 @@ export default defineMessages({
       `Delete the list “${name}” with all its entries? A backup is made first. Its open windows stay open and go to another list.`,
     listDeletePrivateConfirm: (name: string) =>
       `Delete the private list “${name}” with all its entries, on all devices? A backup is made first (sealed). Its open windows stay open under “Private windows” and are saved nowhere.`,
+    listDeleteNotHereConfirm: (name: string) =>
+      `Delete the list “${name}” with all its entries, on all devices? This device’s backups hold none of its entries, so the backup made first does not keep them either.`,
+    listDeletePrivateNotHereConfirm: (name: string) =>
+      `Delete the private list “${name}” with all its entries, on all devices? This device’s backups hold none of its entries, so the backup made first does not keep them either.`,
+    listNothingHere: (locations: boolean) =>
+      `This device’s backups and exports hold none of this list’s entries.${locations ? ' Your storage locations hold them.' : ''} To have them in this device’s backups, set the list to “Active”.`,
+    listLeaveDamaged:
+      'What this device holds of this list cannot be read, so no copy can be taken along from here. To keep the list, cancel and use “Hide on this device” instead.',
+    listLeaveNothingHere:
+      'This device holds none of this list’s entries, so a copy taken along from here would be empty. To take its entries along, set the list to “Active” first. To keep the list on this device, only out of sight, use “Hide on this device” instead.',
     listDeleteMoveFirst:
       'To keep its windows, move them first: right-click the list’s head in the tree, “Move all windows to ›”.',
     listDeleted: (name: string) => `“${name}” is deleted.`,
@@ -741,7 +768,7 @@ export default defineMessages({
     followActiveTabHint: 'Switch it on on every device that should take part.',
     resetSettings: 'Reset settings',
     resetIntro:
-      'Resets the chosen parts of the settings to how Tab-Bat starts. The lists, the storage locations (access and key) and the window positions stay.',
+      'Resets the chosen parts of the settings to how Tab-Bat starts. The lists, the storage locations (access and key), the window positions and this profile’s name, color and whether they show stay.',
     resetAll: 'Choose all',
     resetChosen: 'Reset chosen …',
     resetConfirm: (sections: string) => `Reset to the defaults: ${sections}?`,
@@ -1295,6 +1322,23 @@ export default defineMessages({
     badgeTabs: 'Anzahl der offenen Tabs am Symbol in der Symbolleiste zeigen',
     badgeTabsHint:
       'Tabs privater Fenster zählen nur, wenn Tab-Bat sie zeigt. Gibt es ein „!“ zu zeigen, geht es vor.',
+    profileHeading: 'Dieses Profil',
+    profileShow: 'Name und Farbe für dieses Profil zeigen',
+    profileShowHint:
+      'Für mehrere Browser-Profile mit Tab-Bat, damit du ihre Tab-Bat-Fenster auseinanderhältst. Der Name steht im Titel des Tab-Bat-Fensters. Ein Streifen in der Farbe mit dem Namen steht oben im Tab-Bat-Fenster und in der Seitenleiste, und der erste Buchstabe in der Farbe markiert das Symbol in der Symbolleiste und das Symbol der Tab-Bat-Seite. Name und Farbe werden nicht abgeglichen. Schaltest du es aus, bleiben sie erhalten.',
+    profileName: 'Name',
+    profileNameHint: 'Ohne Namen zeigt Tab-Bat nichts davon.',
+    profileColor: 'Farbe',
+    profileColors: {
+      blue: 'Blau',
+      green: 'Grün',
+      red: 'Rot',
+      orange: 'Orange',
+      purple: 'Lila',
+      pink: 'Pink',
+      teal: 'Petrol',
+      gray: 'Grau',
+    },
     shortcutsLink: 'Tastenkürzel',
 
     archive: 'Archiv',
@@ -1380,7 +1424,7 @@ export default defineMessages({
       'Alle Listen kommen in die hier eingerichteten Speicherorte. Listen von anderen Geräten kommen auf diesem Gerät als „Nicht geladen“ an.',
     syncListsChoose: 'Unter Listen wählen, welche hier geladen werden',
     listsIntro:
-      'Mehrere Listen von Fenstern, zum Beispiel Arbeit und Zuhause. Aktive Listen stehen auf diesem Gerät in Tab-Bat, jede unter ihrem Kopf. Lesende Listen stehen unten, nicht geladene bleiben gespeichert, aber aus dem Weg. Eine Liste von einem anderen Gerät kommt hier als „Nicht geladen“ an. Stell sie auf „Nur lesen“ oder „Aktiv“, um sie zu sehen.',
+      'Mehrere Listen von Fenstern, zum Beispiel Arbeit und Zuhause. Aktive Listen stehen auf diesem Gerät in Tab-Bat, jede unter ihrem Kopf. Lesende Listen stehen unten, nicht geladene bleiben gespeichert, aber aus dem Weg. Eine Liste von einem anderen Gerät kommt hier als „Nicht geladen“ an. Stell sie auf „Nur lesen“ oder „Aktiv“, um sie zu sehen. Backups und Exporte von diesem Gerät enthalten die Einträge einer Liste erst, wenn sie hier einmal aktiv war.',
     listsHint:
       'Der Punkt markiert die Liste, die neue Fenster bekommt, die der Browser von sich aus öffnet (beim Start, aus anderen Programmen). Fenster, die du aus einem Fenster einer Liste öffnest, bleiben in dieser Liste.',
     listMain: 'Meine Liste',
@@ -1538,6 +1582,16 @@ export default defineMessages({
       `Die Liste „${name}“ mit allen Einträgen löschen? Vorher wird ein Backup angelegt. Die offenen Fenster der Liste bleiben offen und kommen in eine andere Liste.`,
     listDeletePrivateConfirm: (name: string) =>
       `Die private Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Vorher wird ein Backup angelegt (versiegelt). Die offenen Fenster der Liste bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
+    listDeleteNotHereConfirm: (name: string) =>
+      `Die Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Backups dieses Geräts enthalten keinen ihrer Einträge, deshalb behält auch das Backup, das vorher angelegt wird, keinen davon.`,
+    listDeletePrivateNotHereConfirm: (name: string) =>
+      `Die private Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Backups dieses Geräts enthalten keinen ihrer Einträge, deshalb behält auch das Backup, das vorher angelegt wird, keinen davon.`,
+    listNothingHere: (locations: boolean) =>
+      `Backups und Exporte dieses Geräts enthalten keinen der Einträge dieser Liste.${locations ? ' Deine Speicherorte enthalten sie.' : ''} Damit sie in die Backups dieses Geräts kommen, stell die Liste auf „Aktiv“.`,
+    listLeaveDamaged:
+      'Was dieses Gerät von dieser Liste hat, lässt sich nicht lesen, deshalb kann von hier keine Kopie mitgenommen werden. Um die Liste zu behalten, brich ab und nimm stattdessen „Auf diesem Gerät ausblenden“.',
+    listLeaveNothingHere:
+      'Dieses Gerät hat keinen Eintrag dieser Liste, deshalb wäre eine Kopie von hier leer. Um ihre Einträge mitzunehmen, stell die Liste zuerst auf „Aktiv“. Um die Liste auf diesem Gerät zu behalten, nur nicht sichtbar, nimm stattdessen „Auf diesem Gerät ausblenden“.',
     listDeleteMoveFirst:
       'Um ihre Fenster zu behalten, verschiebe sie vorher: Rechtsklick auf den Kopf der Liste im Baum, „Alle Fenster verschieben nach ›“.',
     listDeleted: (name: string) => `„${name}“ ist gelöscht.`,
@@ -1595,7 +1649,7 @@ export default defineMessages({
     followActiveTabHint: 'Schalte es auf jedem Gerät ein, das mitmachen soll.',
     resetSettings: 'Einstellungen zurücksetzen',
     resetIntro:
-      'Setzt die gewählten Bereiche auf den Stand zurück, mit dem Tab-Bat startet. Die Listen, die Speicherorte (Zugang und Schlüssel) und die Fensterpositionen bleiben.',
+      'Setzt die gewählten Bereiche auf den Stand zurück, mit dem Tab-Bat startet. Die Listen, die Speicherorte (Zugang und Schlüssel), die Fensterpositionen sowie Name und Farbe dieses Profils und ob sie sich zeigen bleiben.',
     resetAll: 'Alle wählen',
     resetChosen: 'Ausgewählte zurücksetzen …',
     resetConfirm: (sections: string) => `Auf die Standardwerte zurücksetzen: ${sections}?`,

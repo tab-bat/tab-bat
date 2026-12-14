@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { menuKeys } from '@/lib/ui/menu-keys';
   import { composing } from '@/lib/ui/composing';
   import { isGenericFavicon, loadableFavicon, storedFavicon } from '@/lib/favicon';
@@ -27,8 +28,8 @@
    * the tree right away, and a double click goes to it as well; otherwise a click goes to it.
    *
    * With `onPick` it lists the targets of a link or page (`quickList` with `targets`) and a
-   * click or Enter picks one ("Find a target …" of the browser's menus on links and pages);
-   * `pickHint` says so in each entry's tooltip.
+   * click or Enter picks one ("Find a target …" of the browser's menus and of "Move ›" in the
+   * tree); `pickHint` says so in each entry's tooltip.
    */
   let {
     client,
@@ -39,6 +40,7 @@
     onReveal,
     onPick,
     pickHint = t.linkMenu.pickHint,
+    leaveOut,
   }: {
     client: TreeClient;
     /** The browser window the user came from, marked in the list. */
@@ -51,6 +53,8 @@
     /** Picks a target instead of going to it. */
     onPick?: (entry: QuickEntry) => void;
     pickHint?: string;
+    /** With `onPick`: windows not offered as targets (the one the moving entries are in). */
+    leaveOut?: ReadonlySet<string>;
   } = $props();
 
   let query = $state('');
@@ -60,6 +64,9 @@
    * double click, which then neither reaches the tree below nor chooses again.
    */
   let done = $state(false);
+  /** The wait before closing after a choice; it ends with the list. */
+  let closing: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(closing));
   /**
    * Whether it is gone at once rather than fading out. It goes at once when another window
    * comes to the front: the browser stops drawing this one, and a fade would still be
@@ -97,6 +104,7 @@
       sort,
       labelMode: client.windowLabel,
       targets: Boolean(onPick),
+      ...(leaveOut ? { leaveOut } : {}),
       unnamedGroup: t.treeItem.unnamedGroup,
     }),
   );
@@ -119,7 +127,8 @@
   function finish() {
     done = true;
     // A double click's second click lands here, not on the tree below.
-    setTimeout(onClose, 500);
+    clearTimeout(closing);
+    closing = setTimeout(onClose, 500);
   }
 
   function onEntryClick(entry: QuickEntry) {

@@ -52,6 +52,7 @@ import {
   OPEN_WARNING_DEFAULT,
   openWarningSetting,
   pageMenuSetting,
+  moveMenuSetting,
   parseBackupsKept,
   parseOpenWarning,
   privateCloseSetting,
@@ -82,13 +83,20 @@ import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
 import { browserWindows, gone } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
+import { realTimer } from './time-limit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
 import { diagnosticsFile as diagnosticsFileOf, inPrivateList } from './diagnostics-file';
 import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context';
 import { toggleQuickList } from './quick-list';
 import { allRemotes as allRemotesOf } from './remotes';
 import { startOmnibox } from './omnibox';
-import { createLinkMenu, linkMenusOf, type BrowserMenusApi, type LinkSourceTab } from './link-menu';
+import {
+  createLinkMenu,
+  linkMenusOf,
+  questionView,
+  type BrowserMenusApi,
+  type LinkSourceTab,
+} from './link-menu';
 import { DEFAULT_LINK_RECENT, LINK_TITLE_MAX, parseLinkRecent } from '../tree/link-targets';
 import { chooseLinkLabel, LINK_LABEL_WAIT_MS, linkLabelsInPage } from '../link-label';
 import { fromOwnPage, ownMessagesOnly, ownPortsOnly } from './own-sender';
@@ -104,10 +112,13 @@ import { openBackupEnvelope, pickedParts } from '../sync/backup-envelope';
 import { partsByDigest } from '../sync/split';
 import { clearSyncFolder, clearSyncKey, loadSyncFolder, loadSyncKey } from '../sync/keystore';
 import { forgetPlaces, forgetRequestOf } from './forget-places';
+import { frontsAtStart } from './front-tabs';
 import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { createToolbarBadge, followBadgeSettings } from './toolbar-badge';
 import { openTabCount } from '../toolbar-badge';
+import { createToolbarIcon, followToolbarIcon, iconMarkedItem } from './toolbar-icon';
+import { decodePixels, ICON_SIZES, iconPath } from '../icon-mark';
 import { matchSession } from './session-start';
 import {
   atBrowserStart,
@@ -251,6 +262,26 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   });
   followBadgeSettings(toolbarBadge);
 
+  /**
+   * The toolbar icon with this profile's letter in its color, when that is shown: as a page
+   * drew it. Nothing is drawn here (no canvas, no text measured): that could hang the worker
+   * at a browser start. Followed only after the start's work (below).
+   */
+  const toolbarIcon = createToolbarIcon({
+    setMarked: (icon) =>
+      browser.action.setIcon({
+        imageData: Object.fromEntries(
+          ICON_SIZES.map((size) => [size, new ImageData(decodePixels(icon.pixels[size]), size)]),
+        ),
+      }),
+    setPlain: () =>
+      browser.action.setIcon({
+        path: Object.fromEntries(ICON_SIZES.map((size) => [size, iconPath(size)])),
+      }),
+    marked: { read: () => iconMarkedItem.getValue(), write: (on) => iconMarkedItem.setValue(on) },
+    log,
+  });
+
   /** A failed save, marked where it outlasts the background, and on the toolbar button. */
   const saveMarker = saveMark({
     read: () => saveFailedItem.getValue(),
@@ -277,6 +308,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     },
     keptPrivate: () => listsCtl.keptPrivateIds(),
     retryLater: (retry, ms) => void setTimeout(retry, ms),
+    timer: realTimer,
     saveFailing: (reason) => saveMarker.failing(reason),
     // A failure is said and tried again by the queue.
     keepInSession: async (nodes) => {
@@ -288,6 +320,14 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     },
   });
   const enqueue = commit.enqueue.bind(commit);
+  /**
+   * A window Tab-Bat opened for itself (the small window): Firefox shows its page as a blank
+   * tab first, which would make it a window of the tree, stored and synced, and its close a
+   * step to undo (`TreeSync.ownWindow`).
+   */
+  const ownWindow = (window: { id?: number } | undefined) => {
+    if (window?.id !== undefined) state.sync.ownWindow(window.id);
+  };
 
   /** The private list as the session's memory keeps it; throws if it cannot be read. */
   async function readPrivateSession(): Promise<TreeNode[] | undefined> {
@@ -438,7 +478,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   const actions = createBrowserActions(bg);
   const privateWindows = createPrivateWindowsController(bg, actions);
   privateWindowsRef.current = privateWindows;
-  // --- "Tab-Bat: Add link to ›" on links, "Tab-Bat: Add this page to ›" on pages ----------
+  // --- "Tab-Bat: Add link to ›" on links, "Add this page to ›" and "Move this tab to ›" ------
 
   const menus = browserMenus();
   const linkMenu = createLinkMenu(bg, actions, {
@@ -451,6 +491,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     ampersands: isFirefox,
     on: () => linkMenuSetting.getValue(),
     pageOn: () => pageMenuSetting.getValue(),
+    moveOn: () => moveMenuSetting.getValue(),
     recentCount: async () =>
       parseLinkRecent(await linkMenuRecentSetting.getValue()) ?? DEFAULT_LINK_RECENT,
     used: linkTargetsUsedSetting,
@@ -459,16 +500,44 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // a page that refuses scripts or takes too long leaves the address as the title.
     ...(isFirefox ? {} : { linkLabel: readLinkLabel }),
     noWindow: browser.windows.WINDOW_ID_NONE,
-    // Tab-Bat's small window, to find a target or to ask first; its page is no tab of the tree.
+    // Tab-Bat's small window, to find a target or to ask first; it is no window of the tree.
     openWindow: async (token, menu) => {
-      const page = menu === 'page' ? '&page=1' : '';
-      await browser.windows.create({
-        url: browser.runtime.getURL(`${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}${page}`),
-        type: 'popup',
-        width: 420,
-        height: 560,
-        focused: true,
+      const page = menu === 'page' ? '&page=1' : menu === 'move' ? '&move=1' : '';
+      // Opened in a queue task: not waited for forever (see `windowInTime`). Taking long, it
+      // is said; the link waits for the small window, which may still come.
+      const made = await actions.windowInTime(
+        browser.windows.create({
+          url: browser.runtime.getURL(
+            `${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}${page}`,
+          ),
+          type: 'popup',
+          width: 420,
+          height: 560,
+          focused: true,
+        }),
+        // Come late after all: no window of the tree either.
+        (late) => enqueue(() => ownWindow(late)),
+      );
+      if (made.done) ownWindow(made.value);
+      else notify(t.background.newWindowSlow);
+    },
+    // The question in the open Tab-Bat window instead (`questionView`).
+    askInView: async (token, menu) => {
+      const treeWindowId = await getTreeWindowId();
+      const open = [...views].map((port) => ({
+        port,
+        treePage: isTreeView(port),
+        ...(port.sender?.tab?.windowId !== undefined ? { windowId: port.sender.tab.windowId } : {}),
+      }));
+      const port = questionView(open, treeWindowId);
+      if (!port || treeWindowId === null) return undefined;
+      port.postMessage({ type: 'link-question', token, menu } satisfies ToViewMessage);
+      // The Tab-Bat window to the front, with the keyboard.
+      await browser.windows.update(treeWindowId, { focused: true }).catch((error: unknown) => {
+        // Asked all the same: the window is there, only behind.
+        log('link-view-error', { message: errorForLog(error) });
       });
+      return port;
     },
   });
   // At once, also in a woken background: a click may be what woke it.
@@ -493,6 +562,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   for (const setting of [
     linkMenuSetting,
     pageMenuSetting,
+    moveMenuSetting,
     linkMenuRecentSetting,
     languageSetting,
     listsSetting,
@@ -600,12 +670,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   void followActiveTabSetting.getValue().then((on) => (state.mirrorActive = on));
   followActiveTabSetting.watch((on) => (state.mirrorActive = on));
 
-  void browser.tabs.query({ active: true }).then((tabs) => {
-    // Private windows left out: their tabs in front are not kept (`front-tabs.ts`).
-    for (const tab of tabs) {
-      if (tab.id !== undefined && !tab.incognito) state.inFront.set(tab.windowId, tab.id);
-    }
-  });
+  void browser.tabs
+    .query({ active: true })
+    .then((tabs) => frontsAtStart(tabs, state.inFront, privateWindows.tabSeen));
 
   firefoxTabMenu();
   /** The browser's menus for extensions: Firefox's `menus`, Chrome's `contextMenus`. */
@@ -821,6 +888,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       throw error;
     }
   });
+  // The toolbar icon follows the profile once the start's work is done (or failed): a task
+  // that only starts following, so the start never waits for the icon.
+  enqueue(() => followToolbarIcon(toolbarIcon, log));
 
   /** The start once the tree is in use: matched with the browser, then the lists and the sync. */
   async function startWith(store: TreeStore, sync: TreeSync): Promise<void> {
@@ -1166,6 +1236,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     port.onDisconnect.addListener(() => {
       views.delete(port);
       panelWindows.forget(port);
+      // Its questions from the browser's menu count as no, after what it sent before.
+      enqueue(() => linkMenu.viewClosed(port));
     });
     port.onMessage.addListener((message: FromViewMessage) => {
       if (message.type === 'panel-window') {

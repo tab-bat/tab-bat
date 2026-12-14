@@ -17,15 +17,26 @@ import { Tree, type TreeChanges } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError, type Unknown } from '../unknown';
 import { historyOf, UNDO_STEPS_KEPT } from '../undo-history';
+import type { Timer } from './time-limit';
 import { undoForSession, undoFromSession, type StoredUndo } from './undo-session';
 
 /** A step that `undo` can take back, as returned by a task. */
 export interface Undoable {
   label: string;
+  /**
+   * The lists of the entries the label names (`undo-label.ts`): a step naming an entry of a
+   * list kept private stays out of the session's memory, also if it changed none of them.
+   */
+  labelLists?: ListId[];
   /** Nodes to open again after undoing, because the step closed them in the browser. */
   reopen?: string[];
   /** Tabs to close again (they stay saved) before undoing, because the step opened them. */
   close?: string[];
+  /**
+   * Open tabs the step moved between open windows: undo (and redo) moves them where the tree
+   * has them then, still open, without loading them again (`moveBack`).
+   */
+  moveBack?: string[];
   /**
    * Which list the step goes to: a normal step onto the undo list (and redo starts over),
    * an undo onto the redo list, a redo back onto the undo list.
@@ -93,12 +104,19 @@ export const BACKUP_RETRY_MS = 10 * 60 * 1000;
  */
 export const SAVE_RETRY_MS = 5 * 1000;
 export const SAVE_RETRY_MAX_MS = 5 * 60 * 1000;
+/**
+ * A task that holds the queue this long is logged (and again when it ends, with how long it
+ * took): everything after it waits, the browser's events and the saves too.
+ */
+export const QUEUE_STUCK_MS = 20 * 1000;
 
 export interface CommitDeps {
   /** The database; opened by the first task. */
   store: () => TreeStore;
   /** The tree with its sync; undefined until the start loaded it (or if that failed). */
-  sync: () => Pick<TreeSync, 'tree' | 'normalizeLists'> | undefined;
+  sync: () =>
+    | (Pick<TreeSync, 'tree' | 'normalizeLists'> & Partial<Pick<TreeSync, 'settleReadingMarks'>>)
+    | undefined;
   broadcast: (message: ToViewMessage) => void;
   now: () => number;
   log: (kind: string, data?: Record<string, unknown>) => void;
@@ -132,6 +150,8 @@ export interface CommitDeps {
   onError?: (error: unknown) => void;
   /** Runs `retry` in `ms` (a timer); without it, a failed save waits for the next change. */
   retryLater?: (retry: () => void, ms: number) => void;
+  /** For the log of a task that holds the queue too long; without it, none is logged. */
+  timer?: Timer;
   /**
    * Saving started failing (with the reason) or works again (undefined): for a mark that
    * outlasts the background and needs no open view. Never throws.
@@ -287,7 +307,8 @@ export class Commit {
     return undefined;
   }
 
-  private get sync(): Pick<TreeSync, 'tree' | 'normalizeLists'> {
+  private get sync(): Pick<TreeSync, 'tree' | 'normalizeLists'> &
+    Partial<Pick<TreeSync, 'settleReadingMarks'>> {
     const sync = this.deps.sync();
     if (!sync) throw new Error('Tab-Bat: the tree is not loaded');
     return sync;
@@ -320,19 +341,44 @@ export class Commit {
    */
   enqueue(task: Task): void {
     this.queue = this.queue
-      .then(async () => {
-        const undoable = await Promise.resolve()
-          .then(task)
-          .catch((error: unknown) => {
-            // What the task changed before it threw is saved all the same, but as no step
-            // (and not as part of the next task's step either).
-            this.failed(error);
-            this.deps.log('task-error', { message: errorForLog(error) });
-            return undefined;
-          });
-        await this.flush(undoable ?? undefined);
-      })
+      .then(
+        this.watched(async () => {
+          const undoable = await Promise.resolve()
+            .then(task)
+            .catch((error: unknown) => {
+              // What the task changed before it threw is saved all the same, but as no step
+              // (and not as part of the next task's step either).
+              this.failed(error);
+              this.deps.log('task-error', { message: errorForLog(error) });
+              return undefined;
+            });
+          await this.flush(undoable ?? undefined);
+        }),
+      )
       .catch((error: unknown) => this.failed(error));
+  }
+
+  /**
+   * A turn of the queue, watched: one that holds it longer than `QUEUE_STUCK_MS` is logged,
+   * and again when it ends. Only times: nothing of the entries or the browser's tabs.
+   */
+  private watched(turn: () => Promise<void>): () => Promise<void> {
+    return async () => {
+      const timer = this.deps.timer;
+      if (!timer) return turn();
+      const started = this.deps.now();
+      let stuck = false;
+      const stop = timer(() => {
+        stuck = true;
+        this.deps.log('queue-stuck', { ms: QUEUE_STUCK_MS });
+      }, QUEUE_STUCK_MS);
+      try {
+        await turn();
+      } finally {
+        stop();
+        if (stuck) this.deps.log('queue-moving', { ms: this.deps.now() - started });
+      }
+    };
   }
 
   /** Waits until everything queued so far is done (for tests and the start). */
@@ -366,24 +412,27 @@ export class Commit {
   inQueueSaved<T>(step: (tree: Tree) => T): Promise<{ value: T; saved: boolean }> {
     return new Promise((resolve, reject) => {
       this.queue = this.queue
-        .then(async () => {
-          let value: T;
-          try {
-            value = step(this.sync.tree);
-          } catch (error) {
-            // What it changed before it threw is saved all the same, as with `enqueue`.
-            reject(error instanceof Error ? error : new Error(String(error)));
-            await this.flush();
-            return;
-          }
-          let saved = false;
-          try {
-            await this.flush();
-            saved = !this.saveFailing && this.unsaved.size === 0;
-          } finally {
-            resolve({ value, saved });
-          }
-        })
+        .then(
+          this.watched(async () => {
+            let value: T;
+            try {
+              value = step(this.sync.tree);
+            } catch (error) {
+              // What it changed before it threw is saved all the same, as with `enqueue`.
+              reject(error instanceof Error ? error : new Error(String(error)));
+              await this.flush();
+              return;
+            }
+            let saved = false;
+            try {
+              // What came from elsewhere: the device that made it moved its reading marks.
+              await this.flush(undefined, { fromElsewhere: true });
+              saved = !this.saveFailing && this.unsaved.size === 0;
+            } finally {
+              resolve({ value, saved });
+            }
+          }),
+        )
         .catch((error: unknown) => this.failed(error));
     });
   }
@@ -641,9 +690,19 @@ export class Commit {
     else await work();
   }
 
-  /** Saves what the last task changed, as a step if it is one, and makes a backup when due. */
-  async flush(undoable?: Undoable): Promise<void> {
+  /**
+   * Saves what the last task changed, as a step if it is one, and makes a backup when due.
+   * `fromElsewhere`: the changes came from another device (`inQueueSaved`).
+   */
+  async flush(
+    undoable?: Undoable,
+    { fromElsewhere = false }: { fromElsewhere?: boolean } = {},
+  ): Promise<void> {
     const sync = this.sync;
+    // Tab by tab: a reading mark this step took away moves on, in the same step. Not for
+    // what came from elsewhere, nor for undo and redo, which put the marks back themselves.
+    const kind = undoable?.kind ?? 'step';
+    if (!fromElsewhere && kind === 'step') sync.settleReadingMarks?.();
     // Every entry on the top level in its list, the lists together.
     sync.normalizeLists();
     const crossing = this.guardCrossings(

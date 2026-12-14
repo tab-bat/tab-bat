@@ -4,6 +4,8 @@
 // together with a window open in the browser. Everything arrives in one step, in its order;
 // the open window stays open and is linked to its new list; nothing opens or closes, and the
 // view stays usable.
+// It checks durations against a budget: never next to other files (scripts/test-browser.mjs).
+// test-browser: alone
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extensionCopy, launch, pageServer, removeTempDirs, tempDir, waitFor } from './lib.mjs';

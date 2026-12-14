@@ -39,9 +39,10 @@ describe('opening without loading in the view', () => {
         type: 'batch',
         label: expect.any(String) as string,
         messages: [
-          { type: 'restore', nodeId: 's', unloaded: true },
-          { type: 'restore', nodeId: 'b', unloaded: true },
+          { type: 'restore', nodeId: 's', unloaded: true, together: true },
+          { type: 'restore', nodeId: 'b', unloaded: true, together: true },
         ],
+        step: 'opened',
       },
     ]);
   });

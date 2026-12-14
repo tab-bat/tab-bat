@@ -30,6 +30,7 @@ export const PORTABLE_GROUPS = {
     'moveIntoSaved',
     'linkMenu',
     'pageMenu',
+    'moveMenu',
     'linkMenuRecent',
   ],
   window: [

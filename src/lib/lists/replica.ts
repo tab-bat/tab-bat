@@ -608,6 +608,19 @@ export function exchange(
 export function changedHere(record: ListRecord, tree: Tree): boolean {
   // Not taken into the tree yet: whatever the tree has of it is not a change made here.
   if (record.fresh) return false;
+  return differsFromKnown(record, tree);
+}
+
+/**
+ * Whether the entries of a list parked here hold changes made here that its record does not
+ * (made between its last exchange and the moment it was parked): they go out only once it is
+ * loaded. What the record read since does not count; it is not in the parked entries.
+ */
+export function parkedChangedHere(record: ListRecord, parked: Tree): boolean {
+  return differsFromKnown(record, parked);
+}
+
+function differsFromKnown(record: ListRecord, tree: Tree): boolean {
   const view = listView(tree, record.listId);
   const known = new Map(record.known);
   // Waiting to be closed: taken as agreed, as `exchange` does.

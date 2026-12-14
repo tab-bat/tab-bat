@@ -78,7 +78,8 @@ export interface QuickList {
  *
  * With `targets`, the places a link can go ("Find a target …", `link-targets.ts`): every
  * window that is neither archived nor closing (saved unnamed ones under "named"), each
- * followed by its groups, and no tabs or sections.
+ * followed by its groups, and no tabs or sections; the windows in `leaveOut` (that of a tab
+ * to move) are left out with their groups.
  */
 export function quickList(
   nodes: ReadonlyMap<NodeId, TreeNode>,
@@ -88,6 +89,7 @@ export function quickList(
     sort = DEFAULT_QUICK_SORT,
     labelMode = 'domains',
     targets = false,
+    leaveOut,
     unnamedGroup = '',
   }: {
     query?: string;
@@ -95,6 +97,8 @@ export function quickList(
     sort?: QuickSort;
     labelMode?: WindowLabelMode;
     targets?: boolean;
+    /** Windows not offered as targets. */
+    leaveOut?: ReadonlySet<NodeId>;
     /** The name of a group without a title. */
     unnamedGroup?: string;
   } = {},
@@ -118,7 +122,7 @@ export function quickList(
       continue;
     }
     if (node?.type !== 'window' || node.archivedAt !== undefined) continue;
-    if (targets && !linkTarget(nodes, id)) continue;
+    if (targets && (!linkTarget(nodes, id) || leaveOut?.has(id))) continue;
     // The same states as the tree's state filter.
     const open = inState(node, 'open');
     const favorite = inState(node, 'favorites');

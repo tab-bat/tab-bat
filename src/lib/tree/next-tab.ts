@@ -28,10 +28,19 @@ export function tabsInOrder(nodes: Nodes, windowId: NodeId): TabNode[] {
 /** The next tab of a window that works tab by tab, as `nextTab` chose it. */
 export interface NextChoice {
   id: NodeId;
-  /** Chosen in the window's order or at random. */
-  source: NextOnClose;
+  /** Chosen by the reading mark, in the window's order or at random. */
+  source: NextOnClose | 'mark';
   /** In order: no saved tab followed, so the first one from the top of the window came. */
   wrapped: boolean;
+}
+
+/**
+ * The reading mark of a window that counts: the first tab in the window's order that carries
+ * it and is not pinned. Two marks come from two devices setting one at once; the next move
+ * clears the others (`markOnly` in `reading-mark.ts`).
+ */
+export function markedTab(tabs: readonly TabNode[]): TabNode | undefined {
+  return tabs.find((tab) => tab.readingMark === true && !tab.pinned);
 }
 
 /**
@@ -41,8 +50,10 @@ export interface NextChoice {
  * itself opens (no `after`). Only saved tabs that are not pinned count: pinned tabs are the
  * window's start tabs, which open with it, never as its next tab.
  *
- * In order: the first such tab after `after`, else the first from the top (`wrapped`). At
- * random: any of them. Undefined: none left.
+ * The reading mark (`markedTab`) comes first: on a saved tab, that tab opens next, in both
+ * modes. In order, the place of the mark counts instead of `after`: the first such tab after
+ * it, else the first from the top (`wrapped`); without a mark, after `after`. At random: any
+ * of them. `ignoreMark`: "Open a random tab", which asks for chance only. Undefined: none left.
  */
 export function nextTab(
   nodes: Nodes,
@@ -52,22 +63,45 @@ export function nextTab(
     after,
     exclude = new Set(),
     random = Math.random,
-  }: { after?: NodeId; exclude?: ReadonlySet<NodeId>; random?: () => number } = {},
+    ignoreMark = false,
+  }: {
+    after?: NodeId;
+    exclude?: ReadonlySet<NodeId>;
+    random?: () => number;
+    ignoreMark?: boolean;
+  } = {},
 ): NextChoice | undefined {
   const tabs = tabsInOrder(nodes, windowId);
   const candidate = (tab: TabNode) =>
     tab.chromeTabId === null && !tab.pinned && !exclude.has(tab.id);
+  const mark = ignoreMark ? undefined : markedTab(tabs);
+  if (mark && candidate(mark)) return { id: mark.id, source: 'mark', wrapped: false };
   if (mode === 'random') {
     const candidates = tabs.filter(candidate);
     if (candidates.length === 0) return undefined;
     const index = Math.min(candidates.length - 1, Math.floor(random() * candidates.length));
     return { id: candidates[index]!.id, source: 'random', wrapped: false };
   }
-  const index = after === undefined ? -1 : tabs.findIndex((tab) => tab.id === after);
+  const anchor = mark?.id ?? after;
+  const index = anchor === undefined ? -1 : tabs.findIndex((tab) => tab.id === anchor);
   const following = tabs.slice(index + 1).find(candidate);
   if (following) return { id: following.id, source: 'order', wrapped: false };
   const first = tabs.slice(0, index + 1).find(candidate);
   return first && { id: first.id, source: 'order', wrapped: true };
+}
+
+/**
+ * The saved tab the tree marks with "Opens next" in a window that works tab by tab: in order
+ * the one `nextTab` gives when the window opens (the marked one, or the first after the
+ * mark's place); at random only a marked saved tab, as the rest is chance. Never the open tab
+ * being read. Undefined: none, or the window does not work tab by tab.
+ */
+export function nextShown(nodes: Nodes, windowId: NodeId): NodeId | undefined {
+  const window = nodes.get(windowId);
+  if (window?.type !== 'window' || !window.nextOnClose) return undefined;
+  if (window.nextOnClose === 'order') return nextTab(nodes, windowId, 'order')?.id;
+  const mark = markedTab(tabsInOrder(nodes, windowId));
+  return mark && mark.chromeTabId === null ? mark.id : undefined;
 }
 
 /** A window that went with its last open tab and opens again in a moment, with this tab. */

@@ -6,7 +6,7 @@ import type { ListInfo } from '../tree/lists';
 import { TreeSync } from '../tree/sync';
 import { listId, TestTree } from '../tree/test-tree';
 import { Tree } from '../tree/tree';
-import { MAIN_LIST, type NodeId, type TabNode, type WindowNode } from '../tree/types';
+import { MAIN_LIST, ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
 import { Commit } from './commit';
 import { newState } from './context';
 import type { ListsController } from './lists-controller';
@@ -14,6 +14,7 @@ import {
   createLinkMenu,
   linkMenusOf,
   PAGE_MENU_PATTERNS,
+  questionView,
   type LinkSourceTab,
   type MenuItem,
 } from './link-menu';
@@ -48,6 +49,8 @@ interface Faults {
   on?: boolean;
   /** The menu on pages switched on (on unless given). */
   pageOn?: boolean;
+  /** The menu that moves a page's tab switched on (off unless given; its tests are elsewhere). */
+  moveOn?: boolean;
   /** No menus for extensions in this browser. */
   noMenus?: boolean;
   /** Without the tree: the start has not loaded it yet. */
@@ -62,7 +65,16 @@ interface Faults {
   delayMs?: number;
   /** Chrome: the label the page gives for a link (`linkLabel`); without it, no such read. */
   label?: () => Promise<string | undefined>;
+  /** An open view of Tab-Bat asks the questions instead of the small window (`askInView`). */
+  view?: boolean;
+  /** Handing the question to the view fails. */
+  viewFails?: boolean;
+  /** Each entry the browser is given waits for this first (a build that takes its time). */
+  createGate?: Promise<void>;
 }
+
+/** The open view that asks in these tests, as `askInView` gives it. */
+const VIEW = { name: 'the Tab-Bat window' };
 
 /** Browser windows by id: whether each is private; any other is gone. */
 const WINDOWS = new Map([
@@ -96,6 +108,8 @@ function setup(start: Faults = {}) {
   const logged: string[] = [];
   const opened: NodeId[][] = [];
   const actions = {
+    moveEntry: vi.fn(async () => undefined),
+    naming: (_ids: readonly NodeId[], _text: unknown, plain: string) => ({ label: plain }),
     openAddedTabs: vi.fn(async (ids: Iterable<NodeId>) => {
       const list = [...ids];
       opened.push(list);
@@ -111,6 +125,8 @@ function setup(start: Faults = {}) {
   const windows: string[] = [];
   /** The menu each small window was opened for, by its token. */
   const windowMenus = new Map<string, string>();
+  /** The questions handed to the open Tab-Bat window. */
+  const inView: { token: string; menu: string }[] = [];
   let used: unknown = [];
   const links = createLinkMenu(
     {
@@ -126,6 +142,7 @@ function setup(start: Faults = {}) {
         ? undefined
         : {
             create: async (item) => {
+              if (faults.createGate) await faults.createGate;
               if (faults.createFails) throw new Error('menu refused');
               items.set(item.id, item);
             },
@@ -145,6 +162,7 @@ function setup(start: Faults = {}) {
         return faults.on!;
       },
       pageOn: async () => faults.pageOn!,
+      moveOn: async () => faults.moveOn === true,
       recentCount: async () => 3,
       used: {
         getValue: async () => used,
@@ -157,6 +175,12 @@ function setup(start: Faults = {}) {
         if (faults.windowFails) throw new Error('no window');
         windows.push(token);
         windowMenus.set(token, menu);
+      },
+      askInView: async (token, menu) => {
+        if (faults.viewFails) throw new Error('view gone');
+        if (!faults.view) return undefined;
+        inView.push({ token, menu });
+        return VIEW;
       },
       windowIncognito: (windowId) => {
         counts.asked++;
@@ -235,6 +259,7 @@ function setup(start: Faults = {}) {
     pageClick,
     pagesIn,
     windowMenus,
+    inView,
     used: () => used,
     labelAsked,
     faults,
@@ -381,15 +406,15 @@ describe('a link from a private page', () => {
     });
 
     // The window's pick alone is not the yes: the background asks.
-    await s.links.answer(token, 'l', false, s.port);
+    await s.links.answer(token, 'l', { leave: false }, s.port);
     expect(s.linksIn('l')).toEqual([]);
     expect(s.views.at(-1)).toMatchObject({ link: { ask: { targetId: 'l' } } });
 
-    await s.links.answer(token, 'l', true, s.port);
+    await s.links.answer(token, 'l', { leave: true }, s.port);
     expect(s.linksIn('l')).toHaveLength(1);
     expect(s.views.at(-1)).toEqual({ type: 'link', token, added: true });
     // Asked once only.
-    await s.links.answer(token, 'l', true, s.port);
+    await s.links.answer(token, 'l', { leave: true }, s.port);
     expect(s.linksIn('l')).toHaveLength(1);
     expect(s.views.at(-1)).toEqual({ type: 'link', token });
   });
@@ -407,7 +432,7 @@ describe('a link from a private page', () => {
     await s.click('tb-link:find', { id: 30, incognito: false });
     const token = s.windows[0]!;
     expect(s.links.view(token)).toMatchObject({ link: { fromPrivate: { list: 'Vault' } } });
-    await s.links.answer(token, 'v', false, s.port);
+    await s.links.answer(token, 'v', { leave: false }, s.port);
     expect(s.linksIn('v')).toHaveLength(1);
     // Neither named in the notice nor kept among the targets used last.
     expect(s.notices.at(-1)).not.toContain('Vault');
@@ -420,14 +445,14 @@ describe('a link from a private page', () => {
     await s.click('tb-link:find', { id: 30, incognito: true });
     const token = s.windows[0]!;
     expect(s.links.view(token)).toMatchObject({ link: { fromPrivate: { list: 'Vault' } } });
-    await s.links.answer(token, 'v', false, s.port);
+    await s.links.answer(token, 'v', { leave: false }, s.port);
     expect(s.linksIn('v')).toHaveLength(1);
     expect(s.views.at(-1)).toEqual({ type: 'link', token, added: true });
     expect(s.notices.at(-1)).not.toContain('Vault');
 
     await s.click('tb-link:find', { id: 30, incognito: true });
     const again = s.windows[1]!;
-    await s.links.answer(again, 'l', false, s.port);
+    await s.links.answer(again, 'l', { leave: false }, s.port);
     expect(s.linksIn('l')).toEqual([]);
     expect(s.views.at(-1)).toMatchObject({
       link: { fromPrivate: { list: 'Vault' }, ask: { targetId: 'l' } },
@@ -447,7 +472,7 @@ describe('a link from a private page', () => {
     const token = s.windows[0]!;
     s.links.cancel(token);
     expect(s.links.view(token)).toEqual({ type: 'link', token });
-    await s.links.answer(token, 'o', true, s.port);
+    await s.links.answer(token, 'o', { leave: true }, s.port);
     expect(s.linksIn('o')).toEqual([]);
   });
 });
@@ -475,6 +500,24 @@ describe("the browser's menus for the link menu", () => {
     return linkMenusOf(api, { firefox: false, lastError: () => lastError });
   }
   const item = (id: string): MenuItem => ({ id, title: id, contexts: ['link'] });
+
+  it('Firefox: a refresh the browser refuses is no unhandled error', async () => {
+    const refused = vi.fn(() => Promise.reject(new Error('menu closed')));
+    const menus = linkMenusOf(
+      { create: (_item, done) => done(), remove: async () => {}, refresh: refused },
+      { firefox: true, lastError: () => undefined },
+    );
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      menus.refresh?.();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(refused).toHaveBeenCalledTimes(1);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
 
   it('a create the browser refuses fails; a remove of what is not there does not', async () => {
     const menus = chromeMenus();
@@ -543,11 +586,44 @@ describe('the link menu when something fails', () => {
   it('Firefox: the menu shown changed is refreshed; unchanged it is not', async () => {
     const s = setup();
     await s.links.build();
+    s.refreshed.mockClear();
     s.links.shown({ id: 10, incognito: false });
     await s.settle();
     expect(s.refreshed).not.toHaveBeenCalled();
     s.links.shown({ id: 10, incognito: true });
     await s.settle();
+    expect(s.refreshed).toHaveBeenCalledTimes(1);
+  });
+
+  it('Firefox: a menu shown while a build is under way is refreshed once that build ends', async () => {
+    const s = setup();
+    await s.links.build();
+    s.refreshed.mockClear();
+    let letGo = () => {};
+    s.faults.createGate = new Promise<void>((resolve) => (letGo = resolve));
+    s.state.sync.tree.insert(
+      {
+        id: 'new',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://new.example/',
+        title: 'new',
+        pinned: false,
+        active: false,
+      },
+      'o',
+    );
+    // The build for the change has removed the menu and created its first entry when the
+    // menu opens: the browser shows only that much.
+    const building = s.links.build();
+    await s.settle();
+    s.links.shown({ id: 10, incognito: false });
+    await s.settle();
+    expect(s.refreshed).not.toHaveBeenCalled();
+    letGo();
+    expect(await building).toBe(true);
+    await s.settle();
+    expect([...s.items.values()].map((item) => item.title)).toContain('Office (2)');
     expect(s.refreshed).toHaveBeenCalledTimes(1);
   });
 
@@ -600,15 +676,26 @@ describe('where a link comes from', () => {
     const token = s.windows[0]!;
     s.commit.enqueue(() => void s.state.sync.tree.remove('l'));
     await s.settle();
-    await s.links.answer(token, 'l', true, s.port);
+    await s.links.answer(token, 'l', { leave: true }, s.port);
     expect(s.notices.at(-1)).toBe(
       'That target is no longer there. Right-click the link again to pick another.',
     );
     const told = s.views.at(-1) as { link?: { ask?: unknown; url: string } };
     expect(told.link?.url).toBe(LINK);
     expect(told.link?.ask).toBeUndefined();
+    // The target it was asked about is forgotten: back again (an undo), it is not asked for.
+    s.commit.enqueue(
+      () =>
+        void s.state.sync.tree.insert(
+          { id: 'l', type: 'window', chromeWindowId: null, createdAt: 0, name: 'Later' },
+          ROOT_ID,
+        ),
+    );
+    await s.settle();
+    expect(s.state.sync.tree.get('l')).toBeDefined();
+    expect((s.links.view(token) as { link?: { ask?: unknown } }).link?.ask).toBeUndefined();
     // Still waiting, for another target (with the question again).
-    await s.links.answer(token, 'o', false, s.port);
+    await s.links.answer(token, 'o', { leave: false }, s.port);
     expect(s.views.at(-1)).toMatchObject({ link: { ask: { targetId: 'o' } } });
   });
 });
@@ -861,6 +948,32 @@ describe('the page menu', () => {
     );
   });
 
+  it('with "Move this tab to" on too: both under one entry "Tab-Bat", with short titles', async () => {
+    const s = setup({ moveOn: true });
+    await s.links.build();
+    expect(s.items.get('tb-pages')).toMatchObject({
+      title: 'Tab-Bat',
+      contexts: ['page'],
+      documentUrlPatterns: PAGE_MENU_PATTERNS,
+    });
+    expect(s.items.get('tb-page')).toMatchObject({
+      parentId: 'tb-pages',
+      title: 'Add this page to',
+    });
+    expect(s.items.get('tb-move')).toMatchObject({
+      parentId: 'tb-pages',
+      title: 'Move this tab to',
+    });
+    expect(s.items.get('tb-page')?.documentUrlPatterns).toBeUndefined();
+    // One switched off again: the other back on its own, with its full title.
+    s.faults.moveOn = false;
+    expect(await s.links.build()).toBe(true);
+    expect(s.items.has('tb-pages')).toBe(false);
+    expect(s.items.has('tb-move')).toBe(false);
+    expect(s.items.get('tb-page')).toMatchObject({ title: 'Tab-Bat: Add this page to' });
+    expect(s.items.get('tb-page')?.parentId).toBeUndefined();
+  });
+
   it('is switched on and off on its own', async () => {
     const pageOnly = setup({ on: false });
     await pageOnly.links.build();
@@ -948,7 +1061,7 @@ describe('the page menu', () => {
     expect(s.links.view(s.windows[0]!)).toMatchObject({
       link: { url: PAGE, title: 'A page' },
     });
-    await s.links.answer(s.windows[0]!, 'l', false, s.port);
+    await s.links.answer(s.windows[0]!, 'l', { leave: false }, s.port);
     expect(s.pagesIn('l')).toHaveLength(1);
     expect(s.notices.at(-1)).toBe('Page saved in “Later”.');
   });
@@ -958,7 +1071,7 @@ describe('the page menu', () => {
     await s.pageClick('tb-page:fav:t:l', { id: 77, incognito: true, url: PAGE, title: 'Secret' });
     s.commit.enqueue(() => void s.state.sync.tree.remove('l'));
     await s.settle();
-    await s.links.answer(s.windows[0]!, 'l', true, s.port);
+    await s.links.answer(s.windows[0]!, 'l', { leave: true }, s.port);
     expect(s.notices.at(-1)).toBe(
       'That target is no longer there. Right-click the page again to pick another.',
     );
@@ -983,13 +1096,13 @@ describe('a page in a private window', () => {
       link: { url: secret.url, title: 'Secret', fromPrivate: {}, ask: { targetId: 'o' } },
     });
     // The window's pick alone is not the yes; cancelled, it is gone.
-    await s.links.answer(s.windows[0]!, 'l', false, s.port);
+    await s.links.answer(s.windows[0]!, 'l', { leave: false }, s.port);
     s.links.cancel(s.windows[1]!);
     expect(leaked(s)).toBe(false);
     expect(s.used()).toEqual([]);
     expect(s.opened).toEqual([]);
 
-    await s.links.answer(s.windows[0]!, 'o', true, s.port);
+    await s.links.answer(s.windows[0]!, 'o', { leave: true }, s.port);
     expect(s.state.sync.tree.childrenOf('o')).toContainEqual(
       expect.objectContaining({ url: secret.url, title: 'Secret' }),
     );
@@ -1012,9 +1125,128 @@ describe('a page in a private window', () => {
     await s.pageClick('tb-page:find', { ...secret, id: 30, incognito: false });
     const token = s.windows[0]!;
     expect(s.links.view(token)).toMatchObject({ link: { fromPrivate: { list: 'Vault' } } });
-    await s.links.answer(token, 'v', false, s.port);
+    await s.links.answer(token, 'v', { leave: false }, s.port);
     expect(s.state.sync.tree.childrenOf('v')).toHaveLength(2);
     expect(s.notices.at(-1)).toBe('Page opened in the background.');
     expect(s.used()).toEqual([]);
+  });
+});
+
+describe('the question in an open view of Tab-Bat', () => {
+  it('is the Tab-Bat window only: not a side panel, not the tree page in a tab', () => {
+    const tabBat = { port: 'Tab-Bat window', treePage: true, windowId: 9 };
+    const panel = { port: 'side panel', treePage: false };
+    const inTab = { port: 'tree page in a tab', treePage: true, windowId: 1 };
+    const quickList = { port: 'small window', treePage: false, windowId: 9 };
+    expect(questionView([panel, tabBat, inTab, quickList], 9)).toBe('Tab-Bat window');
+    // A side panel alone does not get the keyboard: the small window asks.
+    expect(questionView([panel], 9)).toBeUndefined();
+    expect(questionView([inTab, quickList], 9)).toBeUndefined();
+    expect(questionView([tabBat], null)).toBeUndefined();
+    // Of several, the one that connected last.
+    const again = { port: 'Tab-Bat window, again', treePage: true, windowId: 9 };
+    expect(questionView([tabBat, again], 9)).toBe('Tab-Bat window, again');
+  });
+
+  it('is asked there instead of in the small window; nothing goes over before the yes', async () => {
+    const s = setup({ view: true });
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    expect(s.windows).toEqual([]);
+    expect(s.inView).toEqual([{ token: expect.any(String), menu: 'link' }]);
+    const { token } = s.inView[0]!;
+    expect(s.linksIn('o')).toEqual([]);
+    expect(s.links.view(token)).toMatchObject({
+      link: { title: 'A story', fromPrivate: {}, ask: { targetId: 'o', label: 'Office' } },
+    });
+    // The view's answer without the yes is asked again, as the small window's.
+    await s.links.answer(token, 'o', { leave: false }, s.port);
+    expect(s.linksIn('o')).toEqual([]);
+    await s.links.answer(token, 'o', { leave: true }, s.port);
+    expect(s.linksIn('o')).toHaveLength(1);
+    expect(s.views.at(-1)).toEqual({ type: 'link', token, added: true });
+  });
+
+  it('only the question: "Find a target …" and a target gone pick in the small window', async () => {
+    const s = setup({ view: true });
+    await s.click('tb-link:find', { id: 77, incognito: true });
+    await s.click('tb-link:open:t:gone', { id: 77, incognito: true });
+    expect(s.windows).toHaveLength(2);
+    expect(s.inView).toEqual([]);
+    // A link that asks nothing goes in at once, as before.
+    await s.click('tb-link:open:t:o');
+    expect(s.linksIn('o')).toHaveLength(1);
+    expect(s.inView).toEqual([]);
+  });
+
+  it('closing the view counts as no, also for a question it had not shown yet', async () => {
+    const s = setup({ view: true });
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    await s.click('tb-link:fav:t:l', { id: 77, incognito: true });
+    const [first, second] = s.inView.map((q) => q.token);
+    // Another view closing changes nothing.
+    s.links.viewClosed({ name: 'another view' });
+    expect(s.links.view(first!)).toMatchObject({ link: { ask: { targetId: 'o' } } });
+    s.links.viewClosed(VIEW);
+    for (const token of [first!, second!]) {
+      expect(s.links.view(token)).toEqual({ type: 'link', token });
+      await s.links.answer(token, 'o', { leave: true }, s.port);
+      expect(s.views.at(-1)).toEqual({ type: 'link', token });
+    }
+    expect(s.linksIn('o')).toEqual([]);
+    expect(s.linksIn('l')).toEqual([]);
+  });
+
+  it('a view that cannot take it: the small window asks', async () => {
+    const s = setup({ viewFails: true });
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    expect(s.windows).toHaveLength(1);
+    expect(s.logged).toEqual(['link-view-error']);
+    await s.links.answer(s.windows[0]!, 'o', { leave: true }, s.port);
+    expect(s.linksIn('o')).toHaveLength(1);
+  });
+
+  it('a target gone while the view asked: the small window picks another', async () => {
+    const s = setup({ view: true });
+    await s.click('tb-link:fav:t:l', { id: 77, incognito: true });
+    const { token } = s.inView[0]!;
+    s.commit.enqueue(() => void s.state.sync.tree.remove('l'));
+    await s.settle();
+    await s.links.answer(token, 'l', { leave: true }, s.port);
+    expect(s.notices.at(-1)).toBe(
+      'That target is no longer there. Right-click the link again to pick another.',
+    );
+    // Told the view without a question: it is done there.
+    const told = s.views.at(-1) as { link?: { ask?: unknown } };
+    expect(told.link).toBeDefined();
+    expect(told.link?.ask).toBeUndefined();
+    expect(s.windows).toEqual([token]);
+    // The view closing now leaves it to the small window.
+    s.links.viewClosed(VIEW);
+    await s.links.answer(token, 'o', { leave: true }, s.port);
+    expect(s.linksIn('o')).toHaveLength(1);
+  });
+
+  it('a target gone before the view asks for it: the same', async () => {
+    const s = setup({ view: true });
+    await s.click('tb-link:fav:t:l', { id: 77, incognito: true });
+    const { token } = s.inView[0]!;
+    s.commit.enqueue(() => void s.state.sync.tree.remove('l'));
+    await s.settle();
+    const told = s.links.view(token) as { link?: { ask?: unknown } };
+    expect(told.link?.ask).toBeUndefined();
+    expect(s.windows).toEqual([token]);
+    expect(s.notices).toHaveLength(1);
+  });
+
+  it('"Move this tab to" asks there too', async () => {
+    const s = setup({ view: true, moveOn: true });
+    // The tab of the private list "Vault" to "Office": out of a private list.
+    s.links.clicked({ menuItemId: 'tb-move:open:t:o' }, { id: 30, incognito: false });
+    await s.settle();
+    expect(s.windows).toEqual([]);
+    expect(s.inView).toEqual([{ token: expect.any(String), menu: 'move' }]);
+    expect(s.links.view(s.inView[0]!.token)).toMatchObject({
+      link: { nodeId: 'v1', ask: { targetId: 'o' } },
+    });
   });
 });

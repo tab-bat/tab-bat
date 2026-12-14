@@ -2,7 +2,7 @@
 // "Tab-Bat: Add link to ›" in Chrome's menu on links: the menu is there and follows the tree
 // and its setting, a click adds the link (opened in the background in an open window, saved
 // in a saved one), and a link from a private window goes into a normal list only after the
-// yes in Tab-Bat's small window. Headless Chrome neither shows nor clicks its own menu: the
+// yes in Tab-Bat's small window, or in the Tab-Bat window while that is open. Headless Chrome neither shows nor clicks its own menu: the
 // entries are found with `contextMenus.update` (which fails for an entry that is not there),
 // and a click is dispatched to the worker's own `contextMenus.onClicked` listeners. Chrome
 // cannot read its menu's titles back: the worker's `contextMenus.create` is wrapped to note
@@ -253,5 +253,142 @@ test('add link to', { timeout: 180000 }, async (t) => {
     assert.ok(await waitFor(() => hasEntry('tb-link')), 'back');
   });
 
+  assert.deepEqual(s.errors, []);
+});
+
+test('the question in the open Tab-Bat window', { timeout: 120000 }, async (t) => {
+  const office = (await s.nodes()).find((n) => n.type === 'window' && n.name === 'Office');
+  assert.ok(office, 'Office from the test before');
+  const privateId = await s.run(
+    (url) => chrome.windows.create({ url, incognito: true, focused: true }).then((w) => w.id),
+    pages.url('private-asking'),
+  );
+  const [privateTab] = await s.run((id) => chrome.tabs.query({ windowId: id }), privateId);
+  const source = { id: privateTab.id, windowId: privateId, incognito: true };
+  const smallWindows = () =>
+    s.browser
+      .targets()
+      .filter((x) => x.type() === 'page' && x.url().includes('quicklist.html?link=')).length;
+  const before = smallWindows();
+  // Opened as its shortcut does.
+  await s.inWorker(() => chrome.commands.onCommand.dispatch('open-tree'));
+  const treeTarget = await s.browser.waitForTarget(
+    (x) => x.type() === 'page' && x.url() === `${s.base}/tree.html`,
+    { timeout: 10000 },
+  );
+  let tree = await treeTarget.page();
+  tree.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
+  await tree.waitForSelector('.tree .row', { timeout: 10000 });
+  const treeWindowId = await tree.evaluate(() => chrome.windows.getCurrent().then((w) => w.id));
+
+  await t.test('asked there, at 320 px, no small window; added after the yes', async () => {
+    await tree.setViewport({ width: 320, height: 640 });
+    await s.run((id) => chrome.windows.update(id, { focused: true }), privateId);
+    const url = pages.url('asked-in-view');
+    await click(`tb-link:fav:t:${office.id}`, url, source);
+    const add = await tree.waitForSelector('dialog[open] button[type="submit"]', {
+      timeout: 10000,
+    });
+    const shown = await tree.evaluate(() => {
+      const dialog = document.querySelector('dialog[open]');
+      const box = dialog.getBoundingClientRect();
+      return {
+        fits: box.left >= 0 && box.right <= window.innerWidth,
+        sideways: document.documentElement.scrollWidth - window.innerWidth,
+        name: document.getElementById(dialog.getAttribute('aria-labelledby'))?.textContent,
+        subject: dialog.querySelector('.subject')?.textContent,
+        focus: document.activeElement?.textContent.trim(),
+      };
+    });
+    assert.ok(shown.fits, 'the dialog fits 320 px');
+    assert.ok(shown.sideways <= 0, `the window scrolls ${shown.sideways} px sideways`);
+    assert.match(shown.name, /privat/i);
+    assert.equal(shown.subject, 'A linked page');
+    assert.match(shown.focus, /^(Cancel|Abbrechen)$/);
+    assert.ok(
+      await waitFor(() =>
+        s.run((id) => chrome.windows.get(id).then((w) => w.focused), treeWindowId),
+      ),
+      'the Tab-Bat window is in front',
+    );
+    assert.equal(smallWindows(), before, 'no small window');
+    assert.deepEqual(await withUrl(url), [], 'nothing added before the yes');
+    await add.click();
+    assert.ok(await waitFor(async () => (await withUrl(url)).length === 1), 'added after the yes');
+    assert.equal((await withUrl(url))[0].parentId, office.id);
+    await tree.setViewport(null);
+  });
+
+  await t.test('Esc is a no', async () => {
+    const url = pages.url('escaped-in-view');
+    await click(`tb-link:fav:t:${office.id}`, url, source);
+    await tree.waitForSelector('dialog[open] button[type="submit"]', { timeout: 10000 });
+    await tree.keyboard.press('Escape');
+    assert.ok(await waitFor(() => tree.evaluate(() => !document.querySelector('dialog[open]'))));
+    // Asserts that nothing comes.
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    assert.deepEqual(await withUrl(url), []);
+    assert.equal(smallWindows(), before, 'no small window');
+  });
+
+  await t.test('a view closed while it asks: no, its yes later adds nothing', async () => {
+    // A view of the test's own in the Tab-Bat window's page, connected last: it gets the
+    // question (its token), then goes away while it asks.
+    const asking = tree.evaluate(
+      () =>
+        new Promise((resolve) => {
+          const port = chrome.runtime.connect({ name: 'tree-view' });
+          window.__asking = port;
+          port.onMessage.addListener((m) => m.type === 'link-question' && resolve(m.token));
+        }),
+    );
+    // Connected before the click.
+    await tree.evaluate(() => new Promise((resolve) => setTimeout(resolve, 300)));
+    const url = pages.url('closed-in-view');
+    await click(`tb-link:fav:t:${office.id}`, url, source);
+    const token = await asking;
+    assert.equal(typeof token, 'string');
+    await tree.evaluate(() => window.__asking.disconnect());
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    // The yes it would have sent, from another view: nothing waits under the token any more.
+    await tree.evaluate(
+      (tokenAsked, targetId) => {
+        const port = chrome.runtime.connect({ name: 'tree-view' });
+        port.postMessage({ type: 'link-add', token: tokenAsked, targetId, leave: true });
+        setTimeout(() => port.disconnect(), 1000);
+      },
+      token,
+      office.id,
+    );
+    // Asserts that nothing comes.
+    await new Promise((resolve) => setTimeout(resolve, 1500));
+    assert.deepEqual(await withUrl(url), [], 'not added');
+    assert.equal(smallWindows(), before, 'no small window');
+    await tree.close();
+    assert.ok(
+      await waitFor(async () =>
+        s.browser.targets().every((x) => x.url() !== `${s.base}/tree.html`),
+      ),
+    );
+  });
+
+  await t.test('no Tab-Bat window: the small window asks, as before', async () => {
+    const url = pages.url('asked-in-small-window');
+    await click(`tb-link:fav:t:${office.id}`, url, source);
+    const target = await s.browser.waitForTarget(
+      (x) => x.type() === 'page' && x.url().includes('quicklist.html?link=') && !asked.has(x.url()),
+      { timeout: 10000 },
+    );
+    asked.add(target.url());
+    const page = await target.page();
+    const add = await page.waitForSelector('dialog[open] button[type="submit"]', {
+      timeout: 10000,
+    });
+    assert.deepEqual(await withUrl(url), []);
+    await add.click();
+    assert.ok(await waitFor(async () => (await withUrl(url)).length === 1), 'added after the yes');
+  });
+
+  await s.run((id) => chrome.windows.remove(id), privateId);
   assert.deepEqual(s.errors, []);
 });

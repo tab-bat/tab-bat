@@ -6,6 +6,15 @@ const FORMATS_EN =
 const FORMATS_DE =
   'Wähle ein Backup oder einen Export von Tab-Bat, einen Export von Tabs Outliner, eine Lesezeichen-Datei (HTML), die Liste aus OneTab (Text oder HTML) oder den Export von Session Buddy (JSON).';
 
+/**
+ * An undo step that names its entries: what it did, a colon, the first entry's name and how
+ * many more. The action comes first, so that a label cut short in a narrow history keeps it.
+ */
+const namedEn = (action: string, name: string, more: number) =>
+  `${action}: “${name}”${more > 0 ? ` and ${more} more` : ''}`;
+const namedDe = (action: string, name: string, more: number) =>
+  `${action}: „${name}“${more > 0 ? ` und ${more} weitere` : ''}`;
+
 /** Notices, undo steps and default names from the background and the tree logic. */
 export default defineMessages({
   en: {
@@ -17,7 +26,8 @@ export default defineMessages({
     tabsWithoutWindow: 'Tabs without a window',
 
     // Undo steps
-    tabClosed: (title: string) => `Tab “${title}” closed`,
+    tabClosed: (name: string) => namedEn('Tab closed', name, 0),
+    tabClosedPlain: 'Tab closed',
     syncSharedId:
       'This Tab-Bat shared its device identity with another one (a copied browser profile?) and got a new one. Give it its own name in the settings.',
     roomJoined: 'Join a list',
@@ -30,19 +40,19 @@ export default defineMessages({
     remoteCopyPrivate:
       'Entries of a private list are not copied into another list. To work with them, set the list to Active in the settings under Lists.',
     windowClosed: 'Window closed',
-    closed: (title: string) => `“${title}” closed`,
+    closeStep: 'Close',
     othersClosed: (count: number) =>
       count === 1 ? '1 other tab closed' : `${count} other tabs closed`,
     allWindowsClosed: 'All windows closed',
     sidePanelUnavailable:
       'This browser has no side panel for extensions. Tab-Bat shows all windows here in its own window instead.',
-    deleted: (title: string, withChildren: boolean) =>
-      `“${title}” ${withChildren ? 'with child tabs ' : ''}deleted`,
+    deleteStep: 'Delete',
     editNote: 'Edit note',
     rename: 'Rename',
     privateAdopted: 'Keep private windows',
     privateAdoptedInto: (list: string) => `Kept as saved windows in the list “${list}”.`,
-    privateUpdated: (title: string) => `Update “${title}” from the private window`,
+    privateUpdated: (name: string) => namedEn('Updated from the private window', name, 0),
+    privateUpdatedPlain: 'Update from the private window',
     privateNotAllowed:
       'Tab-Bat may not open private windows. Allow it on the extension’s page (Chrome: “Allow in Incognito”, Firefox: “Run in Private Windows”).',
     privateNothing: 'There is no web page among them to open privately.',
@@ -69,8 +79,38 @@ export default defineMessages({
     groupTogether: 'Group tabs',
     mergeWindows: 'Merge windows',
     move: 'Move',
-    sortWindows: 'Sort windows',
+    // Undo steps that name their entries: the first one's name, and how many more
+    moved: (name: string, more: number) => namedEn('Moved', name, more),
+    copiedNamed: (name: string, more: number) => namedEn('Copied', name, more),
+    renamed: (name: string) => namedEn('Renamed', name, 0),
+    noteEdited: (name: string) => namedEn('Note edited', name, 0),
+    noteInserted: (name: string) => namedEn('Note inserted', name, 0),
+    pasted: (name: string, more: number) => namedEn('Pasted', name, more),
+    closedNamed: (name: string, more: number) => namedEn('Closed', name, more),
+    deletedNamed: (name: string, more: number) => namedEn('Deleted', name, more),
+    deletedWithChildren: (name: string, more: number) =>
+      namedEn('Deleted with child tabs', name, more),
+    closedOrDeletedNamed: (name: string, more: number) => namedEn('Closed or deleted', name, more),
+    opened: (name: string, more: number) => namedEn('Opened', name, more),
+    mergedInto: (name: string) => namedEn('Windows merged into', name, 0),
+    flattened: (name: string) => namedEn('Hierarchy flattened', name, 0),
+    movedToNewWindow: (name: string, more: number) => namedEn('Moved to a new window', name, more),
+    grouped: (name: string, more: number) => namedEn('Grouped', name, more),
+    /** A step named after its menu entry, with the entries it changed. */
+    withEntries: (label: string, name: string, more: number) => namedEn(label, name, more),
+    sortedBy: {
+      name: 'Windows sorted by name (A to Z)',
+      tabs: 'Windows sorted by tab count (most first)',
+      used: 'Windows sorted by last used (latest first)',
+    },
+    sortedByReversed: {
+      name: 'Windows sorted by name (Z to A)',
+      tabs: 'Windows sorted by tab count (fewest first)',
+      used: 'Windows sorted by last used (oldest first)',
+    },
     tabsOpened: (count: number) => (count === 1 ? '1 tab opened' : `${count} tabs opened`),
+    tabsOpenedIn: (name: string, count: number) =>
+      namedEn(count === 1 ? '1 tab opened in' : `${count} tabs opened in`, name, 0),
     tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
       [
         unloaded === 1 ? '1 tab unloaded.' : `${unloaded} tabs unloaded.`,
@@ -81,10 +121,21 @@ export default defineMessages({
       ]
         .filter(Boolean)
         .join(' '),
-    windowsRecognized: (names: string) => `Window ${names} recognized`,
+    windowsRecognized: (names: string) => `Window recognized: ${names}`,
     everythingDeleted: 'Everything deleted',
 
     // Notices
+    windowsSorted: {
+      name: 'Windows sorted by name (A to Z).',
+      tabs: 'Windows sorted by tab count (most first).',
+      used: 'Windows sorted by last use (latest first).',
+    },
+    windowsSortedReversed: {
+      name: 'Windows sorted by name (Z to A).',
+      tabs: 'Windows sorted by tab count (fewest first).',
+      used: 'Windows sorted by last use (oldest first).',
+    },
+    windowsAlreadySorted: 'The windows are already in this order.',
     windowsLinked: (linked: number, unclear: number) => {
       const windows = (count: number) => (count === 1 ? '1 open window' : `${count} open windows`);
       const done =
@@ -107,8 +158,10 @@ export default defineMessages({
     omniboxSaved: 'saved',
     omniboxWindow: 'window',
     movingRefused: 'The browser refused to move the tabs (for example pinned tabs).',
-    undone: (label: string) => `Undone: ${label}`,
-    redone: (label: string) => `Redone: ${label}`,
+    moveTargetGone:
+      'Nothing was moved. The target is no longer there, or the entry cannot go there now.',
+    undone: (label: string) => `${label} (undone)`,
+    redone: (label: string) => `${label} (redone)`,
     undoneSteps: (count: number) => `Undone: ${count} steps`,
     redoneSteps: (count: number) => `Redone: ${count} steps`,
     stoppedAtPrivate: (kind: 'undo' | 'redo'): string =>
@@ -121,6 +174,9 @@ export default defineMessages({
         ? 'The tab could not be opened. Try again in a moment.'
         : `The ${count} tabs could not be opened. Try again in a moment.`,
     windowNotOpened: 'The window could not be opened. Try again in a moment.',
+    windowSlow:
+      'The window is taking a long time to open. It stays saved. If the browser opens it after all, the tree shows it as open.',
+    newWindowSlow: 'The window is taking a long time to open. It may still appear in a moment.',
     windowNotRemembered:
       'The window was not opened because the browser has no room left to remember private windows until it is closed. It stays saved. Try again in a moment, or close private windows to make room.',
     openedAsPlaceholders: (titles: string[]) =>
@@ -266,7 +322,8 @@ export default defineMessages({
     group: 'Gruppe',
     tabsWithoutWindow: 'Tabs ohne Fenster',
 
-    tabClosed: (title: string) => `Tab „${title}“ geschlossen`,
+    tabClosed: (name: string) => namedDe('Tab geschlossen', name, 0),
+    tabClosedPlain: 'Tab geschlossen',
     syncSharedId:
       'Dieses Tab-Bat teilte seine Geräte-Kennung mit einem anderen (kopiertes Browserprofil?) und hat eine neue bekommen. Gib ihm in den Einstellungen einen eigenen Namen.',
     roomJoined: 'Liste beitreten',
@@ -279,20 +336,20 @@ export default defineMessages({
     remoteCopyPrivate:
       'Einträge einer privaten Liste werden nicht in eine andere Liste übernommen. Um mit ihnen zu arbeiten, stell die Liste in den Einstellungen unter Listen auf Aktiv.',
     windowClosed: 'Fenster geschlossen',
-    closed: (title: string) => `„${title}“ geschlossen`,
+    closeStep: 'Schließen',
     othersClosed: (count: number) =>
       count === 1 ? '1 anderer Tab geschlossen' : `${count} andere Tabs geschlossen`,
     allWindowsClosed: 'Alle Fenster geschlossen',
     sidePanelUnavailable:
       'Dieser Browser hat keine Seitenleiste für Erweiterungen. Tab-Bat zeigt alle Fenster stattdessen hier in seinem eigenen Fenster.',
-    deleted: (title: string, withChildren: boolean) =>
-      `„${title}“ ${withChildren ? 'mit Unter-Tabs ' : ''}gelöscht`,
+    deleteStep: 'Löschen',
     editNote: 'Notiz bearbeiten',
     rename: 'Umbenennen',
     privateAdopted: 'Private Fenster übernehmen',
     privateAdoptedInto: (list: string) =>
       `Als gespeicherte Fenster in die Liste „${list}“ übernommen.`,
-    privateUpdated: (title: string) => `„${title}“ aus dem privaten Fenster aktualisieren`,
+    privateUpdated: (name: string) => namedDe('Aus dem privaten Fenster aktualisiert', name, 0),
+    privateUpdatedPlain: 'Aus dem privaten Fenster aktualisieren',
     privateNotAllowed:
       'Tab-Bat darf keine privaten Fenster öffnen. Erlaube es auf der Seite der Erweiterung (Chrome: „Im Inkognitomodus zulassen“, Firefox: „In privaten Fenstern ausführen“).',
     privateNothing: 'Darunter ist keine Webseite, die sich privat öffnen ließe.',
@@ -319,8 +376,38 @@ export default defineMessages({
     groupTogether: 'Als Gruppe zusammenfassen',
     mergeWindows: 'Fenster zusammenführen',
     move: 'Verschieben',
-    sortWindows: 'Fenster sortieren',
+    moved: (name: string, more: number) => namedDe('Verschoben', name, more),
+    copiedNamed: (name: string, more: number) => namedDe('Kopiert', name, more),
+    renamed: (name: string) => namedDe('Umbenannt', name, 0),
+    noteEdited: (name: string) => namedDe('Notiz bearbeitet', name, 0),
+    noteInserted: (name: string) => namedDe('Notiz eingefügt', name, 0),
+    pasted: (name: string, more: number) => namedDe('Eingefügt', name, more),
+    closedNamed: (name: string, more: number) => namedDe('Geschlossen', name, more),
+    deletedNamed: (name: string, more: number) => namedDe('Gelöscht', name, more),
+    deletedWithChildren: (name: string, more: number) =>
+      namedDe('Mit Unter-Tabs gelöscht', name, more),
+    closedOrDeletedNamed: (name: string, more: number) =>
+      namedDe('Geschlossen oder gelöscht', name, more),
+    opened: (name: string, more: number) => namedDe('Geöffnet', name, more),
+    mergedInto: (name: string) => namedDe('Fenster zusammengeführt in', name, 0),
+    flattened: (name: string) => namedDe('Hierarchie aufgelöst', name, 0),
+    movedToNewWindow: (name: string, more: number) =>
+      namedDe('In neues Fenster verschoben', name, more),
+    grouped: (name: string, more: number) => namedDe('Als Gruppe zusammengefasst', name, more),
+    withEntries: (label: string, name: string, more: number) => namedDe(label, name, more),
+    sortedBy: {
+      name: 'Fenster nach Name sortiert (A bis Z)',
+      tabs: 'Fenster nach Anzahl der Tabs sortiert (meiste zuerst)',
+      used: 'Fenster nach letzter Nutzung sortiert (neueste zuerst)',
+    },
+    sortedByReversed: {
+      name: 'Fenster nach Name sortiert (Z bis A)',
+      tabs: 'Fenster nach Anzahl der Tabs sortiert (wenigste zuerst)',
+      used: 'Fenster nach letzter Nutzung sortiert (älteste zuerst)',
+    },
     tabsOpened: (count: number) => (count === 1 ? '1 Tab geöffnet' : `${count} Tabs geöffnet`),
+    tabsOpenedIn: (name: string, count: number) =>
+      namedDe(count === 1 ? '1 Tab geöffnet in' : `${count} Tabs geöffnet in`, name, 0),
     tabsUnloaded: (unloaded: number, failed: number, audible: number) =>
       [
         unloaded === 1 ? '1 Tab entladen.' : `${unloaded} Tabs entladen.`,
@@ -331,9 +418,20 @@ export default defineMessages({
       ]
         .filter(Boolean)
         .join(' '),
-    windowsRecognized: (names: string) => `Fenster ${names} erkannt`,
+    windowsRecognized: (names: string) => `Fenster erkannt: ${names}`,
     everythingDeleted: 'Alles gelöscht',
 
+    windowsSorted: {
+      name: 'Fenster nach Name sortiert (A bis Z).',
+      tabs: 'Fenster nach Anzahl der Tabs sortiert (meiste zuerst).',
+      used: 'Fenster nach letzter Nutzung sortiert (neueste zuerst).',
+    },
+    windowsSortedReversed: {
+      name: 'Fenster nach Name sortiert (Z bis A).',
+      tabs: 'Fenster nach Anzahl der Tabs sortiert (wenigste zuerst).',
+      used: 'Fenster nach letzter Nutzung sortiert (älteste zuerst).',
+    },
+    windowsAlreadySorted: 'Die Fenster sind schon in dieser Reihenfolge.',
     windowsLinked: (linked: number, unclear: number) => {
       const windows = (count: number) =>
         count === 1 ? '1 offenes Fenster' : `${count} offene Fenster`;
@@ -364,8 +462,10 @@ export default defineMessages({
     omniboxWindow: 'Fenster',
     movingRefused:
       'Der Browser hat das Verschieben abgelehnt (zum Beispiel bei angehefteten Tabs).',
-    undone: (label: string) => `Rückgängig: ${label}`,
-    redone: (label: string) => `Wiederholt: ${label}`,
+    moveTargetGone:
+      'Nichts wurde verschoben. Das Ziel gibt es nicht mehr, oder der Eintrag kann jetzt nicht dorthin.',
+    undone: (label: string) => `${label} (rückgängig gemacht)`,
+    redone: (label: string) => `${label} (wiederholt)`,
     undoneSteps: (count: number) => `Rückgängig: ${count} Schritte`,
     redoneSteps: (count: number) => `Wiederholt: ${count} Schritte`,
     stoppedAtPrivate: (kind: 'undo' | 'redo'): string =>
@@ -379,6 +479,9 @@ export default defineMessages({
         ? 'Der Tab konnte nicht geöffnet werden. Versuch es gleich noch einmal.'
         : `Die ${count} Tabs konnten nicht geöffnet werden. Versuch es gleich noch einmal.`,
     windowNotOpened: 'Das Fenster konnte nicht geöffnet werden. Versuch es gleich noch einmal.',
+    windowSlow:
+      'Das Fenster braucht lange zum Öffnen. Es bleibt gespeichert. Öffnet der Browser es doch noch, zeigt der Baum es als offen.',
+    newWindowSlow: 'Das Fenster braucht lange zum Öffnen. Vielleicht erscheint es gleich noch.',
     windowNotRemembered:
       'Das Fenster wurde nicht geöffnet, weil der Browser keinen Platz mehr hat, um sich private Fenster zu merken, bis er geschlossen wird. Es bleibt gespeichert. Versuch es gleich noch einmal oder schließ private Fenster, damit Platz wird.',
     openedAsPlaceholders: (titles: string[]) =>

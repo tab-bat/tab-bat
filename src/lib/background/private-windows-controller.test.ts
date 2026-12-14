@@ -171,10 +171,37 @@ describe('a saved window opened privately', () => {
     expect(browser.windows.create).toHaveBeenCalledWith(
       expect.objectContaining({ incognito: true, url: urls.slice(0, 2) }),
     );
+    // Its pinned tab pinned, its next tab in front, as when it opens here.
+    expect(vi.mocked(browser.tabs.update).mock.calls).toEqual([
+      [70, { pinned: true }],
+      [71, { active: true }],
+    ]);
     expect(notices(t)).toEqual([]);
     expect(
       [...t.state.sync.tree.all()].filter((n) => n.id === 'locked' || n.parentId === 'locked'),
     ).toEqual(before.filter((n) => n.id === 'locked' || n.parentId === 'locked'));
+  });
+
+  it('a one-by-one window at random opens privately with the tab it drew in front', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    const urls = ['https://example.com/p', 'https://example.com/a', 'https://example.com/b'];
+    await savedWindow(t, 'locked', urls, { locked: true, nextOnClose: 'random' });
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<TabNode>('locked-0', { pinned: true });
+    });
+    await t.settle();
+    // Each draw differs: a second draw would name another tab than the one that opens.
+    const draws = [0.9, 0.0, 0.0];
+    vi.spyOn(Math, 'random').mockImplementation(() => draws.shift() ?? 0);
+    await t.fromView({ type: 'open-private', nodeIds: ['locked'] });
+    expect(browser.windows.create).toHaveBeenCalledWith(
+      expect.objectContaining({ url: [urls[0], urls[2]] }),
+    );
+    expect(vi.mocked(browser.tabs.update).mock.calls).toEqual([
+      [70, { pinned: true }],
+      [71, { active: true }],
+    ]);
   });
 
   it('nothing that can open privately: said, no window', async () => {

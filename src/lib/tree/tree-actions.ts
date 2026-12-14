@@ -126,19 +126,21 @@ export function openManyMessages(
   ids: NodeId[],
   { unloaded }: { unloaded?: boolean } = {},
 ): FromViewMessage[] {
-  return ids
-    .filter((id) => {
-      const node = nodes.get(id);
-      return (
-        (node?.type === 'window' || node?.type === 'tab' || node?.type === 'group') &&
-        !countsAsOpen(node)
-      );
-    })
-    .map((nodeId) => ({
-      type: 'restore',
-      nodeId,
-      ...(unloaded === undefined ? {} : { unloaded }),
-    }));
+  const opening = ids.filter((id) => {
+    const node = nodes.get(id);
+    return (
+      (node?.type === 'window' || node?.type === 'tab' || node?.type === 'group') &&
+      !countsAsOpen(node)
+    );
+  });
+  // Several at once (the tabs open last, a selection): none of them is a step of reading
+  // tab by tab, so the reading mark stays where it is.
+  return opening.map((nodeId) => ({
+    type: 'restore',
+    nodeId,
+    ...(unloaded === undefined ? {} : { unloaded }),
+    ...(opening.length > 1 ? { together: true } : {}),
+  }));
 }
 
 /** Closes the open ones among the nodes that may be kept (see `closesKept`); they stay saved. */

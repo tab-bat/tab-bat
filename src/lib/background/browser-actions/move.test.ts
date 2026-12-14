@@ -7,6 +7,7 @@ import { fakeStrip } from '../../test/fake-strip';
 import { listOf } from '../../tree/lists';
 import { TreeSync } from '../../tree/sync';
 import { listId, TestTree } from '../../tree/test-tree';
+import { PRIVATE_LIST } from '../../tree/types';
 import { Tree } from '../../tree/tree';
 import { testBackground } from '../test-background';
 
@@ -70,9 +71,32 @@ describe('moving tabs in the tree moves them in the tab strip', () => {
   it('into another window, after its last tab', async () => {
     const t = await withTree(sample);
     const strip = fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
-    await t.actions.move('a', 'x', 'after');
+    // A step: undo moves it back, open.
+    expect(await t.actions.move('a', 'x', 'after')).toEqual({
+      label: texts.background.moved('a', 0),
+      labelLists: expect.any(Array) as unknown,
+      moveBack: ['a'],
+    });
     expect(strip.moves).toEqual([{ ids: [1], index: 1, windowId: 2 }]);
     expect(strip.strips.get(2)).toEqual([5, 1]);
+  });
+
+  it('within its window, and between private windows, no step: the browser keeps its order', async () => {
+    const t = await withTree(sample);
+    fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
+    expect(await t.actions.move('a', 'c', 'after')).toBeUndefined();
+
+    const u = await withTree((tree) => {
+      tree.window('p', { chromeWindowId: 1, listId: PRIVATE_LIST });
+      tree.tab('pa', 'p', { chromeTabId: 1 });
+      tree.tab('pb', 'p', { chromeTabId: 2 });
+      tree.window('q', { chromeWindowId: 2, listId: PRIVATE_LIST });
+      tree.tab('qa', 'q', { chromeTabId: 5 });
+    });
+    fakeStrip({ 1: [1, 2], 2: [5] });
+    // Closing keeps nothing of the private windows: an undo could not bring it back.
+    expect(await u.actions.move('pa', 'qa', 'after')).toBeUndefined();
+    expect(u.state.sync.tree.get('pa')?.parentId).toBe('q');
   });
 
   it('a move the browser refuses is said, and the tree follows the browser', async () => {
@@ -91,7 +115,12 @@ describe('moving tabs in the tree moves them in the tab strip', () => {
     fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
     const remove = vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
     t.state.moveIntoSaved = 'close';
-    expect(await t.actions.move('a', 'st', 'after')).toBeUndefined();
+    // A step: undo brings them back, saved, and opens them again where they were.
+    expect(await t.actions.move('a', 'st', 'after')).toEqual({
+      label: texts.background.moved('a', 0),
+      labelLists: expect.any(Array) as unknown,
+      reopen: ['a'],
+    });
     expect(remove).toHaveBeenCalledWith([1]);
 
     const u = await withTree(sample);
@@ -100,7 +129,12 @@ describe('moving tabs in the tree moves them in the tab strip', () => {
     strip.strips.set(9, []);
     // Its last open tab goes: the window it leaves closes as moved away.
     const step = await u.actions.move('x', 'st', 'after');
-    expect(step).toEqual({ label: texts.background.move, close: ['s'], reopen: ['x'] });
+    expect(step).toEqual({
+      label: texts.background.moved('x', 0),
+      labelLists: expect.any(Array) as unknown,
+      close: ['s'],
+      reopen: ['x'],
+    });
     expect(create).toHaveBeenCalledWith(expect.objectContaining({ tabId: 5, focused: true }));
     expect(u.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: 9 });
     expect(u.state.movedAway.get(2)).toBe('v');
@@ -140,9 +174,13 @@ describe('moving tabs in the tree moves them in the tab strip', () => {
       tree.window('s2');
       tree.tab('s2t', 's2');
     });
-    expect(await t.actions.move('st', 's2t', 'after')).toEqual({ label: texts.background.move });
+    expect(await t.actions.move('st', 's2t', 'after')).toEqual({
+      label: texts.background.moved('st', 0),
+      labelLists: expect.any(Array) as unknown,
+    });
     expect(await t.actions.move('s2', 's', 'inside')).toEqual({
       label: texts.background.mergeWindows,
+      labelLists: expect.any(Array) as unknown,
     });
     expect(await t.actions.move('gone', 's', 'inside')).toBeUndefined();
   });
@@ -195,7 +233,10 @@ describe('tabs into a new window', () => {
 
   it('saved ones only in the tree; nothing to move, nothing', async () => {
     const t = await withTree(sample);
-    expect(await t.actions.newWindow(['st'])).toEqual({ label: texts.background.moveToNewWindow });
+    expect(await t.actions.newWindow(['st'])).toEqual({
+      label: texts.background.movedToNewWindow('st', 0),
+      labelLists: expect.any(Array) as unknown,
+    });
     expect(await t.actions.newWindow([])).toBeUndefined();
   });
 
@@ -246,8 +287,9 @@ describe('moving between private and normal windows', () => {
       'a',
       'below',
     ]);
-    // Into a saved window: they stay saved there, and the window stays closed.
+    // Into a saved window with "Close them, the window stays closed": they stay saved there.
     const s = await withTree(sample);
+    s.state.moveIntoSaved = 'close';
     vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
     fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
     const create = makesWindows(9);
@@ -261,6 +303,33 @@ describe('moving between private and normal windows', () => {
     await u.actions.moveAcross('st', nothing);
     await u.actions.moveAcross('gone', nothing);
     expect(nothing).toHaveBeenCalledTimes(1);
+  });
+
+  it('a tab moved into a window worked tab by tab opens there again without taking its reading mark', async () => {
+    const t = await withTree((tree) => {
+      tree.window('w', { chromeWindowId: 1 });
+      tree.tab('a', 'w', { chromeTabId: 1 });
+      tree.tab('b', 'w', { chromeTabId: 2 });
+      tree.window('v', { chromeWindowId: 2, nextOnClose: 'order' });
+      tree.tab('x', 'v', { chromeTabId: 5, pinned: true });
+      tree.tab('y', 'v', { readingMark: true });
+    });
+    vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
+    fakeStrip({ 1: [1, 2], 2: [5] });
+    vi.spyOn(browser.tabs, 'create').mockResolvedValue({
+      id: 30,
+      windowId: 2,
+      index: 1,
+      url: 'https://example.com/a',
+    } as never);
+    vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+    vi.spyOn(browser.windows, 'update').mockResolvedValue({} as never);
+    await t.actions.moveAcross('a', () => t.state.sync.move('a', 'x', 'after'));
+    expect(t.logged.filter((e) => e.kind === 'restore').map((e) => e.data?.node)).toEqual(['a']);
+    expect(t.state.sync.tree.get('a')).toMatchObject({ parentId: 'v' });
+    expect(t.state.sync.tree.get('a')).not.toMatchObject({ chromeTabId: null });
+    expect(t.state.sync.tree.get('a')).not.toMatchObject({ readingMark: true });
+    expect(t.state.sync.tree.get('y')).toMatchObject({ readingMark: true });
   });
 });
 

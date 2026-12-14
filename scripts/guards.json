@@ -383,17 +383,44 @@
     "id": "new-window-one-list",
     "what": "\"New window\" takes only entries of one list",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "nodeIds.filter((id) => listOf(state.sync.tree.map, id) === list),",
-    "mutation": "nodeIds,",
+    "pattern": "const moving = nodeIds.filter((id) => listOf(state.sync.tree.map, id) === list);",
+    "mutation": "const moving = nodeIds;",
     "tests": ["src/lib/background/browser-actions/move.test.ts"]
   },
   {
     "id": "move-across-saved-stays-saved",
-    "what": "tabs moved across into a saved window stay saved",
+    "what": "tabs moved across into a closed window stay saved there with \"Close them, the window stays closed\"",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "if (state.sync.restorePlan(tab.id)?.kind === 'tab') await restore(tab.id);",
-    "mutation": "await restore(tab.id);",
-    "tests": ["src/lib/background/browser-actions/move.test.ts"]
+    "pattern": "if (plan === undefined || (plan === 'window' && !opensClosed)) continue;",
+    "mutation": "if (plan === undefined) continue;",
+    "tests": [
+      "src/lib/background/browser-actions/move.test.ts",
+      "src/lib/background/move-to-target.test.ts"
+    ]
+  },
+  {
+    "id": "move-entry-target-first",
+    "what": "a move to a target gone or refused closes nothing (decided before a move between private and normal windows closes)",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "if (!canMove(state.sync.tree.map, nodeId, targetId, position, { alone })) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-to-list-known-list",
+    "what": "a move onto a list gone meanwhile closes nothing",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "if (!listKnown(message.listId)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-pick-reads-first",
+    "what": "the target picked in \"Find a target …\" gets the entries the quick list was opened for",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "const ids = this.movePicking;\n    this.movePicking = undefined;",
+    "mutation": "this.movePicking = undefined;\n    const ids = this.movePicking;",
+    "tests": ["src/entrypoints/tree/move-find-target.component.test.ts"]
   },
   {
     "id": "undo-session-lists-after",
@@ -408,6 +435,46 @@
     "what": "a stored undo step holds each node under its own id",
     "file": "src/lib/background/undo-session.ts",
     "pattern": "value.id === id &&",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-session.test.ts"]
+  },
+  {
+    "id": "undo-session-no-private-step",
+    "what": "an undo step touching an entry of a private list stays out of the session's memory",
+    "file": "src/lib/background/undo-session.ts",
+    "pattern": "if (step.crossing || touchesPrivate(step, isPrivate)) break;",
+    "mutation": "if (step.crossing) break;",
+    "tests": ["src/lib/background/undo-session.test.ts"]
+  },
+  {
+    "id": "undo-session-no-private-label",
+    "what": "an undo step whose label names an entry of a private list stays out of the session's memory",
+    "file": "src/lib/background/undo-session.ts",
+    "pattern": "    if (namesPrivate(step, isPrivate)) break;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-session.test.ts"]
+  },
+  {
+    "id": "undo-session-label-lists-usable",
+    "what": "a stored undo step naming an entry of a list not usable now is not read back",
+    "file": "src/lib/background/undo-session.ts",
+    "pattern": "    if (!(stored.labelLists ?? []).every(usable)) break;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-session.test.ts"]
+  },
+  {
+    "id": "undo-label-names-lists",
+    "what": "an undo step's label carries the lists of the entries it names",
+    "file": "src/lib/background/browser-actions/tabs.ts",
+    "pattern": "      ...labelListsOf(present.map((id) => listOf(state.sync.tree.map, id))),\n",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-session.test.ts", "src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "undo-label-lists-kept-by-undo",
+    "what": "a step taken back keeps the lists its label names, so that redo stays out of the session's memory too",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "      ...(step.labelLists ? { labelLists: step.labelLists } : {}),\n",
     "mutation": "",
     "tests": ["src/lib/background/undo-session.test.ts"]
   },
@@ -1450,7 +1517,7 @@
   },
   {
     "id": "menu-private-asks-first",
-    "what": "a link or page from a private window clicked to a normal target in the browser's menu waits for the yes in the small window",
+    "what": "a link or page from a private window clicked to a normal target in the browser's menu waits for the yes (in the small window or an open view)",
     "file": "src/lib/background/link-menu.ts",
     "pattern": "      if (leaves(source, target.id)) return wait({ menu, link, source, targetId: target.id });",
     "mutation": "",
@@ -1460,7 +1527,7 @@
     "id": "menu-private-picked-asks-first",
     "what": "a link or page from a private window picked in the small window goes to a normal target only with the yes",
     "file": "src/lib/background/link-menu.ts",
-    "pattern": "    if (!leave && leaves(entry.source, target.id)) {",
+    "pattern": "    if (!given.leave && leaves(entry.source, target.id)) {",
     "mutation": "    if (false) {",
     "tests": ["src/lib/background/link-menu.test.ts"]
   },
@@ -1489,12 +1556,20 @@
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
-    "id": "adopted-by-last-open-expects-no-tabs",
-    "what": "a window found again by just its tabs open at close expects no more tabs, so a tab opened by hand takes no saved entry",
-    "file": "src/lib/tree/sync.ts",
-    "pattern": "if (savedId === undefined || !adopted.byAllTabs.has(savedId)) return;",
-    "mutation": "if (savedId === undefined) return;",
-    "tests": ["src/lib/tree/fresh.test.ts"]
+    "id": "history-reopen-expects-last-open-only",
+    "what": "a window found by all its tabs that shows only tabs open at close expects just the others open at close, so a tab opened by hand takes no saved entry",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "  return waiting.filter((t) => t.openAtClose).map((t) => t.key);",
+    "mutation": "  return waiting.map((t) => t.key);",
+    "tests": ["src/lib/tree/window-match.test.ts", "src/lib/tree/fresh.test.ts"]
+  },
+  {
+    "id": "history-reopen-complete-expects-none",
+    "what": "a window that shows just the pages open at close expects no more tabs",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "  if (sameAddresses(shown, lastOpen)) return [];",
+    "mutation": "",
+    "tests": ["src/lib/tree/window-match.test.ts"]
   },
   {
     "id": "new-tab-not-private-window",
@@ -1575,5 +1650,761 @@
     "pattern": "!seenIn.has(list.id) && unread(list.id).size === 0;",
     "mutation": "unread(list.id).size === 0;",
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
+  },
+  {
+    "id": "front-tabs-kept-not-private",
+    "what": "the tabs in front kept for after a sleep leave out private windows",
+    "file": "src/lib/background/front-tabs.ts",
+    "pattern": "const pairs = [...kept].filter(([windowId]) => !isPrivate(windowId));",
+    "mutation": "const pairs = [...kept];",
+    "tests": ["src/lib/background/front-tabs.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "fronts-at-start-note-private",
+    "what": "a private window's tab in front, asked at the start, notes its window as private first",
+    "file": "src/lib/background/front-tabs.ts",
+    "pattern": "    tabSeen(tab);\n    inFront.set(tab.windowId, tab.id);",
+    "mutation": "    inFront.set(tab.windowId, tab.id);",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "snapshot-key-state",
+    "what": "a list made private or public, or given a new key, while the round reads it writes no snapshot sealed with the key of before",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const snapshotTo = asRead(list.id) ? snapshotPlaces(current, ready, Date.now()) : [];",
+    "mutation": "const snapshotTo = snapshotPlaces(current, ready, Date.now());",
+    "tests": ["src/lib/background/list-sync.test.ts"]
+  },
+  {
+    "id": "unloaded-private-cleanup-requests",
+    "what": "a private list not loaded here, its key here, takes up a removal from older backups asked for elsewhere and sends one asked for here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (list.private && deps.cleanups && !rekeyWaits.has(list.id)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "kept-here-with-entries",
+    "what": "a list never active here (parked empty) is not counted as kept on this device, so the settings do not say its backup holds it",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "return [...this.parked.values()].filter((list) => list.top.length > 0).map((l) => l.listId);",
+    "mutation": "return [...this.parked.values()].map((l) => l.listId);",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "leave-no-empty-copy",
+    "what": "leaving a private list nothing of which is kept here offers no copy, which would hold none of its entries",
+    "file": "src/entrypoints/options/LeaveDialog.svelte",
+    "pattern": "noCopy = list.noCopy;",
+    "mutation": "noCopy = undefined;",
+    "tests": ["src/entrypoints/options/LeaveDialog.component.test.ts"]
+  },
+  {
+    "id": "leave-copy-from-record",
+    "what": "the copy taken along when leaving a private list never active here holds what its record read, not nothing",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "return entriesOfRecord(record, listId);",
+    "mutation": "return [];",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "leave-copy-newer-source",
+    "what": "the copy taken along when leaving a list unloaded by hand comes from its record when that is newer, from the parked entries when they hold changes made here",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "return parkedChangedHere(record, Tree.fromNodes([root, ...parked.nodes])) ? 'parked' : 'record';",
+    "mutation": "return 'parked';",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "leave-copy-damaged-said",
+    "what": "a record that cannot be read gives no empty copy when leaving: it is said",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (error) return 'damaged';",
+    "mutation": "",
+    "tests": ["src/lib/background/leave-copy.test.ts"]
+  },
+  {
+    "id": "state-filter-no-archive",
+    "what": "a state filter never shows a window in the archive",
+    "file": "src/lib/tree/state-filter.ts",
+    "pattern": "      if (isArchivedWindow(node)) continue;",
+    "mutation": "",
+    "tests": ["src/lib/tree/state-filter.test.ts"]
+  },
+  {
+    "id": "state-filter-archive-not-saved",
+    "what": "a window in the archive is not saved for the state filter",
+    "file": "src/lib/tree/state-filter.ts",
+    "pattern": "!isOpen(node) && !isArchivedWindow(node)",
+    "mutation": "!isOpen(node)",
+    "tests": ["src/lib/tree/state-filter.test.ts"]
+  },
+  {
+    "id": "state-filter-counts-notes",
+    "what": "the state filter counts the notes inside an entry shown whole",
+    "file": "src/lib/tree/state-filter.ts",
+    "pattern": "if (child.type === 'tab' || child.type === 'note') counted.add(childId);",
+    "mutation": "if (child.type === 'tab') counted.add(childId);",
+    "tests": ["src/lib/tree/state-filter.test.ts"]
+  },
+  {
+    "id": "state-filter-group-one-hit",
+    "what": "a favorite tab group is one hit: the tabs in it are no hits of their own",
+    "file": "src/lib/tree/state-filter.ts",
+    "pattern": "        hits.add(childId);\n        continue;",
+    "mutation": "        hits.add(childId);",
+    "tests": ["src/lib/tree/state-filter.test.ts"]
+  },
+  {
+    "id": "sort-windows-section-resets",
+    "what": "\"Sort windows\" is offered only for two windows in one stretch: a section heading starts the count anew",
+    "file": "src/lib/tree/sort-windows.ts",
+    "pattern": "      heading = id;\n      windows = 0;",
+    "mutation": "      heading = id;",
+    "tests": ["src/lib/tree/sort-windows.test.ts"]
+  },
+  {
+    "id": "sort-windows-reversed",
+    "what": "the reverse orders of \"Sort windows\" (Z to A, fewest tabs, oldest first) turn the order around",
+    "file": "src/lib/tree/sort-windows.ts",
+    "pattern": "    const directed = reversed ? -compared : compared;",
+    "mutation": "    const directed = compared;",
+    "tests": ["src/lib/tree/sort-windows.test.ts"]
+  },
+  {
+    "id": "sort-windows-reversed-unnamed-last",
+    "what": "in the reverse orders of \"Sort windows\" unnamed windows and windows never in front here stay after the others",
+    "file": "src/lib/tree/sort-windows.ts",
+    "pattern": "      if (a.key !== b.key) return a.key === undefined ? 1 : -1;",
+    "mutation": "      if (a.key !== b.key) return (a.key === undefined ? 1 : -1) * (reversed ? -1 : 1);",
+    "tests": ["src/lib/tree/sort-windows.test.ts"]
+  },
+  {
+    "id": "one-by-one-refused",
+    "what": "a one-by-one window without pinned tabs that does not work tab by tab opens nothing",
+    "file": "src/lib/tree/open-window.ts",
+    "pattern": "return pinned.length > 0 ? { kind: 'tabs', pinned, through: false } : { kind: 'refused' };",
+    "mutation": "return { kind: 'tabs', pinned, through: false };",
+    "tests": ["src/lib/tree/open-window.test.ts"]
+  },
+  {
+    "id": "read-only-window-as-closed",
+    "what": "a one-by-one window of a read-only list opens as a closed one, not as everything it holds",
+    "file": "src/lib/tree/open-window.ts",
+    "pattern": "          ? { ...node, chromeWindowId: null }",
+    "mutation": "          ? node",
+    "tests": ["src/lib/tree/open-window.test.ts"]
+  },
+  {
+    "id": "one-by-one-resume-front",
+    "what": "a one-by-one window finished after a stop on the way brings its next tab to the front",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "        front: kept.front,\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "normal-window-private-open-names",
+    "what": "with a private window open, a new tab of the settings or of another device names its normal window",
+    "file": "src/lib/normal-window.ts",
+    "pattern": "const privateOpen = windows.some((w) => w.type === 'normal' && w.incognito);",
+    "mutation": "const privateOpen = false;",
+    "tests": ["src/lib/normal-window.test.ts"]
+  },
+  {
+    "id": "normal-window-new-not-private",
+    "what": "the new window for tabs that belong in a normal window is never private",
+    "file": "src/lib/normal-window.ts",
+    "pattern": "focused: true, incognito: false })",
+    "mutation": "focused: true })",
+    "tests": ["src/lib/normal-window.test.ts"]
+  },
+  {
+    "id": "menu-private-tab-unknown-list",
+    "what": "a link or page from a private tab without a known private list counts as private and asks",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "return list !== undefined && keptPrivate(list) ? list : PRIVATE_LIST;",
+    "mutation": "return list;",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "menu-gone-target-forgotten",
+    "what": "a link whose target went while it waited forgets that target: it is not asked about again",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "        notify(addTexts(entry.menu).targetGone);\n        waiting.set(token, withoutTarget(entry));\n",
+    "mutation": "        notify(addTexts(entry.menu).targetGone);\n",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "first-tab-only-as-address",
+    "what": "a saved window is created with a tab only when that tab opens with its address: never with one that opens as the placeholder page or stays saved in a private window",
+    "file": "src/lib/background/browser-actions/first-tab.ts",
+    "pattern": "(candidate): candidate is TabNode => candidate !== undefined && opensAsAddress(candidate),",
+    "mutation": "(candidate): candidate is TabNode => candidate !== undefined,",
+    "tests": [
+      "src/lib/background/browser-actions/first-tab.test.ts",
+      "src/lib/background/browser-actions/opening.test.ts"
+    ]
+  },
+  {
+    "id": "first-tab-no-container-privately",
+    "what": "the first tab of a private window is never created in a container",
+    "file": "src/lib/background/browser-actions/first-tab.ts",
+    "pattern": "containers && node.container && !privateWindow ?",
+    "mutation": "containers && node.container ?",
+    "tests": ["src/lib/background/browser-actions/first-tab.test.ts"]
+  },
+  {
+    "id": "first-tab-not-closed",
+    "what": "a window created with its first saved tab has no empty tab: that tab is never closed as one",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "      withFirst ? undefined : created.tabs?.[0]?.id,\n",
+    "mutation": "      created.tabs?.[0]?.id,\n",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "first-tab-not-handed",
+    "what": "a window the browser made without handing it back (a private one) gets no second window with the saved tabs",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "    if (withFirst === 'not-handed') return notOpened();\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "opened-tab-keeps-address",
+    "what": "a saved entry whose tab Tab-Bat just opened keeps its address while the browser reports the tab as about:blank or without an address: a close then keeps the page, not a blank page",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "  if (awaiting && reportsNoAddress(tab.url)) {\n",
+    "mutation": "  if (false) {\n",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-awaits-address",
+    "what": "an entry Tab-Bat opens a tab for waits for that tab to show an address of its own",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (!isBlankPage(node.url)) this.awaitingAddress.set(nodeId, null);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-awaits-after-waking",
+    "what": "after the background slept, a tab still blank for a saved page waits for its address again",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "          this.awaitingAddress.set(nodeId, null);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-waits-for-its-page",
+    "what": "an entry Tab-Bat opened a tab for keeps its address against blank reports until the tab shows an address of its own, however long the page takes: not by time alone",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (!isBlankPage(node.url)) this.awaitingAddress.set(nodeId, null);\n",
+    "mutation": "    if (!isBlankPage(node.url)) this.awaitingAddress.set(nodeId, this.now());\n",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-waits-for-its-page-after-waking",
+    "what": "after the background slept, a tab still blank for a saved page keeps the entry's address until it shows one, however long that takes",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "          this.awaitingAddress.set(nodeId, null);\n",
+    "mutation": "          this.awaitingAddress.set(nodeId, this.now());\n",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-wait-starts-when-shown",
+    "what": "the timed rest of an opened tab's wait starts only when the tab first shows an address of its own",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      if (!reportsNoAddress(tab.url)) this.awaitingAddress.set(nodeId, this.now());\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-stale-blank-ignored",
+    "what": "a blank report of a tab Tab-Bat just opened, handled after the tab showed its page, keeps the entry's address",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (shownAt !== undefined && this.now() - shownAt <= TreeSync.FRESH_MS) return true;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "small-window-not-in-tree",
+    "what": "Tab-Bat's small window never becomes a window of the tree (stored, synced, a step to undo)",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (this.closingByUs.has(read.id) || this.ownWindows.has(read.id)) return;\n",
+    "mutation": "    if (this.closingByUs.has(read.id)) return;\n",
+    "tests": ["src/lib/tree/sync.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "opened-tab-forgotten-when-removed",
+    "what": "a removed entry no longer waits for an address, so it does not when it comes back",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      this.awaitingAddress.delete(n.id);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "menu-move-across-asks-first",
+    "what": "a tab moved with the browser's menu between private and normal windows waits for the yes to reopen it",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    if (crossing.across && !answer.reopen) return true;",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "menu-move-leave-asks-first",
+    "what": "a tab moved with the browser's menu out of a private list or private window waits for the yes to leave it",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    if (crossing.left.length > 0 && !answer.leave) return true;",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "menu-move-kept-nowhere-asks-first",
+    "what": "a saved tab moved with the browser's menu into the private windows, which keep nothing, waits for the yes",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    return crossing.keptNowhere && !answer.confirmed;",
+    "mutation": "    return false;",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "targets-used-not-private",
+    "what": "a target in a list kept private never goes into the targets used last",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    if (bg.lists.keptPrivate(listOf(state.sync.tree.map, targetId))) return;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-entry-leave-needs-yes",
+    "what": "a move to a target out of a private list or private window needs the yes to leave it",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "    if (!leave && leavesPrivate([nodeId], to)) return;",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-entry-across-needs-yes",
+    "what": "a move to a target between private and normal windows needs the yes to reopen it",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "      if (!reopen) return;\n      const across = await moveAcross(",
+    "mutation": "      const across = await moveAcross(",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "new-tabs-only-kept-window",
+    "what": "a window the user named, marked or set to open one by one or tab by tab goes to the archive or stays, even with new tab pages only",
+    "file": "src/lib/tree/closing.ts",
+    "pattern": "  if (isKeptWindow(window) || window.nextOnClose !== undefined) return false;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "new-tabs-only-tabs-only",
+    "what": "a window with a tab group or a kept tab is not taken for one of new tab pages only",
+    "file": "src/lib/tree/closing.ts",
+    "pattern": "(n) => n.type === 'tab' && !isKeptEntry(n) && ",
+    "mutation": "(n) => ",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "new-tabs-only-pages",
+    "what": "a window with a page beside its new tabs goes to the archive",
+    "file": "src/lib/tree/closing.ts",
+    "pattern": "&& isBlankPage(n.url));",
+    "mutation": ");",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "new-tabs-only-else-archive",
+    "what": "a window of open tabs that are not all new tab pages goes to the archive",
+    "file": "src/lib/tree/closing.ts",
+    "pattern": "return onlyNewTabs(window, descendants) ? 'remove' : 'archive';",
+    "mutation": "return 'remove';",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "new-tabs-only-going-trim",
+    "what": "the open tabs that leave a window with saved entries go to the archive as a window of their own, unless they are new tab pages only",
+    "file": "src/lib/tree/closing.ts",
+    "pattern": "return archiveSize === 0 || blankOnly(going) ? 'trim' : 'split';",
+    "mutation": "return archiveSize === 0 ? 'trim' : 'split';",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "new-tabs-only-going-pages",
+    "what": "open tabs that leave a window with saved entries go to the archive when a page is among them",
+    "file": "src/lib/tree/closing.ts",
+    "pattern": "tabs.every((tab) => isBlankPage(tab.url))",
+    "mutation": "tabs.every(() => true)",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "new-tabs-only-trim-removes",
+    "what": "a trim removes only the open tabs that leave; the others go to the archive as a window of their own",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (outcome === 'trim') {\n",
+    "mutation": "    if (outcome === 'split') {\n",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "undo-moves-back-open",
+    "what": "undo of a move between open windows moves the tabs back open, keeping their history, instead of closing and reloading them",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "    const refused = step.moveBack ? await moveBack(step.moveBack) : [];",
+    "mutation": "    const refused = step.moveBack ?? [];",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-emptied-window-no-step",
+    "what": "a window emptied by moving its tabs to another open window closes without a step of its own, so undo takes back the move",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "    if (!result.sameWindow && !merging) emptiedBy(sourceWindowId);",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-back-emptied-window-no-step",
+    "what": "a window emptied by a redo of a move between open windows closes without a step of its own, so the redo list stays",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "      if (source && openTabIdsOf(source.id).length === 0) {\n        state.movedAway.set(windowId, source.id);\n      }",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "menu-view-closed-no",
+    "what": "a view that closes while it asks the browser's menu's question counts as no: nothing of it goes over later",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    for (const [token, asking] of inView) if (asking === view) drop(token);",
+    "mutation": "",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "menu-view-only-questions",
+    "what": "only a question goes to an open view; \"Find a target …\" and a target gone pick in the small window",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    if (entry.targetId !== undefined && deps.askInView) {",
+    "mutation": "    if (deps.askInView) {",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "question-view-tab-bat-window-only",
+    "what": "only the Tab-Bat window's page asks the question; a side panel or the tree page in a tab leaves it to the small window",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "views.filter((v) => v.treePage && v.windowId === treeWindowId)",
+    "mutation": "views.filter((v) => v.treePage || v.windowId === treeWindowId)",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "link-ask-no-is-no",
+    "what": "the question about a link or page from a private page sends the add only on the yes; any other way out is a no",
+    "file": "src/entrypoints/tree/link-ask.ts",
+    "pattern": "    if (!agreed) return no();\n",
+    "mutation": "",
+    "tests": [
+      "src/entrypoints/tree/link-question.component.test.ts",
+      "src/entrypoints/quicklist/LinkWindow.component.test.ts"
+    ]
+  },
+  {
+    "id": "link-question-cancel",
+    "what": "a no to the question in the Tab-Bat window tells the background, so that nothing waits",
+    "file": "src/entrypoints/tree/LinkQuestion.svelte",
+    "pattern": "    client.send({ type: 'link-cancel', token });\n",
+    "mutation": "",
+    "tests": ["src/entrypoints/tree/link-question.component.test.ts"]
+  },
+  {
+    "id": "link-question-reconnect-ends",
+    "what": "after a new connection the Tab-Bat window ends the questions the background forgot, so that later ones are asked",
+    "file": "src/entrypoints/tree/LinkQuestion.svelte",
+    "pattern": "    const old = client.linkQuestions.filter((q) => q.connection !== now);",
+    "mutation": "    const old: typeof client.linkQuestions = [];",
+    "tests": ["src/entrypoints/tree/link-question.component.test.ts"]
+  },
+  {
+    "id": "window-create-late-goes-to-caller",
+    "what": "a window the browser makes after Tab-Bat gave up waiting goes to the caller, which takes it over instead of leaving its tabs there twice",
+    "file": "src/lib/background/time-limit.ts",
+    "pattern": "        if (over) {\n          late(value);\n          return;\n        }",
+    "mutation": "",
+    "tests": [
+      "src/lib/background/time-limit.test.ts",
+      "src/lib/background/browser-actions/opening.test.ts"
+    ]
+  },
+  {
+    "id": "window-create-late-taken-over",
+    "what": "a saved window's browser window made late is taken over by the saved window, nothing twice",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "late?.answered(window);",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "window-create-given-up-not-again",
+    "what": "a window creation given up counts as made without being handed back: no second window is created",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "            if (late) late.gaveUp();\n            else notify(t.background.newWindowSlow);\n            return undefined;",
+    "mutation": "            if (late) late.gaveUp();\n            else notify(t.background.newWindowSlow);\n            throw new Error('timeout');",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "show-in-tree-not-stuck",
+    "what": "show in the tree waits for the tree window at most as long as for any window, so the queue goes on",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "      await windowInTime(showTreeWindow());",
+    "mutation": "      await showTreeWindow();",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "remote-window-slow-said",
+    "what": "tabs of another computer whose window does not come in time: that is said, and the late window gets its pins",
+    "file": "src/lib/background/browser-actions/import.ts",
+    "pattern": "      if (made?.done === false) return notify(t.background.newWindowSlow);",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "new-window-slow-said",
+    "what": "a new window the browser does not make in time is said to take long",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "            else notify(t.background.newWindowSlow);",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "new-window-slow-not-private-refusal",
+    "what": "a private window that takes long is not said to be refused",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "incognito && created === undefined && !slow",
+    "mutation": "incognito && created === undefined",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "reading-mark-moves-on",
+    "what": "tab by tab: a reading mark a step of this device took away (deleted, moved out, pinned, done) moves on in the same step",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "    if (!fromElsewhere && kind === 'step') sync.settleReadingMarks?.();\n",
+    "mutation": "",
+    "tests": ["src/lib/background/commit.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "reading-mark-not-from-elsewhere",
+    "what": "tab by tab: changes from another device, undo and redo do not move the reading mark again (the device that made the change did)",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "    if (!fromElsewhere && kind === 'step') sync.settleReadingMarks?.();\n",
+    "mutation": "    sync.settleReadingMarks?.();\n",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "reading-mark-put-back-no-reading",
+    "what": "tab by tab: tabs Tab-Bat puts back (undo of a close) do not take the reading mark",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "    const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "mutation": "    const reading = !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "reading-mark-kept-tab-done",
+    "what": "tab by tab: the tab being read, closed and kept by a note or star, is done: its mark goes on",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        this.tree.update<TabNode>(nodeId, { readingMark: undefined });\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "reading-mark-stays-when-window-ends",
+    "what": "tab by tab: the tab being read stays saved in its window with its mark when the window closes",
+    "file": "src/lib/tree/closing.ts",
+    "pattern": " && n.readingMark === true && !n.pinned;\n",
+    "mutation": " && false;\n",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "reading-mark-whole-window-no-reading",
+    "what": "tab by tab: opening a whole window does not move the reading mark",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "    const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "mutation": "    const reading = !asItWas && !together;\n",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "reading-mark-together-no-reading",
+    "what": "tab by tab: tabs opened together (the tabs open last) do not move the reading mark",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "    const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "mutation": "    const reading = !asItWas && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "reading-mark-moved-across-no-reading",
+    "what": "tab by tab: a tab moved between private and normal windows opens again without taking the reading mark",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "      // Put back, not read: the reading mark stays where it is.\n      await restore(tab.id, { together: true });\n",
+    "mutation": "      // Put back, not read: the reading mark stays where it is.\n      await restore(tab.id);\n",
+    "tests": ["src/lib/background/browser-actions/move.test.ts"]
+  },
+  {
+    "id": "reading-mark-tab-copy-unmarked",
+    "what": "a tab copied without its window does not carry the reading mark",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        if (!withWindow) delete fields.readingMark;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "open-next-only-offered",
+    "what": "\"Open this tab next\" changes nothing where it is not offered (open, pinned, next anyway, not tab by tab)",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "  if (!canOpenNext(nodes, tabId)) return [];\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/reading-mark.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "unpin-before-close-held",
+    "what": "Chrome's unpin just before a close does not take the pin from a saved entry",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "!state.sync.tabUpdated(held ? { ...browserTab, pinned: true } : browserTab)",
+    "mutation": "!state.sync.tabUpdated(browserTab)",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "unpin-held-same-entry",
+    "what": "a held unpin counts only for the entry it was held for, its tab still open",
+    "file": "src/lib/background/unpin.ts",
+    "pattern": "return tab !== undefined && !tab.pinned && linked === heldFor;",
+    "mutation": "return tab !== undefined;",
+    "tests": ["src/lib/background/unpin.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "profile-shown-needs-name",
+    "what": "this profile's color is never shown without its name",
+    "file": "src/lib/profile.ts",
+    "pattern": "  if (!name) return undefined;",
+    "mutation": "",
+    "tests": ["src/lib/profile.test.ts"]
+  },
+  {
+    "id": "profile-color-known",
+    "what": "a stored profile color that is not one of the palette's falls back to the default",
+    "file": "src/lib/profile.ts",
+    "pattern": "color: isColorId(stored.color) ? stored.color : PROFILE_DEFAULT.color,",
+    "mutation": "color: stored.color as ProfileColorId,",
+    "tests": ["src/lib/profile.test.ts"]
+  },
+  {
+    "id": "profile-name-bounded",
+    "what": "a stored profile name is cut to its longest length",
+    "file": "src/lib/profile.ts",
+    "pattern": "return Array.from(one).slice(0, MAX_PROFILE_NAME_LENGTH).join('').trim();",
+    "mutation": "return one;",
+    "tests": ["src/lib/profile.test.ts"]
+  },
+  {
+    "id": "profile-show-only-true",
+    "what": "only a stored true shows the profile",
+    "file": "src/lib/profile.ts",
+    "pattern": "show: stored.show === true,",
+    "mutation": "show: Boolean(stored.show),",
+    "tests": ["src/lib/profile.test.ts"]
+  },
+  {
+    "id": "toolbar-icon-off-unchanged",
+    "what": "with the profile never shown in this browser session, the toolbar icon is never written",
+    "file": "src/lib/background/toolbar-icon.ts",
+    "pattern": "shown = (await deps.marked.read()) ? 'unknown' : { icon: undefined };",
+    "mutation": "shown = 'unknown';",
+    "tests": ["src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "toolbar-icon-marked-after-restart",
+    "what": "a background started after the letter was set writes the plain icon when the profile is no longer shown",
+    "file": "src/lib/background/toolbar-icon.ts",
+    "pattern": "shown = (await deps.marked.read()) ? 'unknown' : { icon: undefined };",
+    "mutation": "shown = { icon: undefined };",
+    "tests": ["src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "worker-draws-no-text",
+    "what": "the service worker never draws or measures text (it could hang at a browser start); it only sets the icon a page drew",
+    "file": "src/lib/background/tracker.ts",
+    "pattern": "import { decodePixels, ICON_SIZES, iconPath } from '../icon-mark';",
+    "mutation": "import { decodePixels, ICON_SIZES, iconPath } from '../icon-mark';\nimport '../profile-icon';",
+    "tests": ["src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "toolbar-icon-after-start",
+    "what": "the toolbar icon follows the profile only in a task after the start, so the start never waits for it",
+    "file": "src/lib/background/tracker.ts",
+    "pattern": "enqueue(() => followToolbarIcon(toolbarIcon, log));",
+    "mutation": "",
+    "tests": ["src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "stored-icon-same-mark",
+    "what": "the background sets a stored toolbar icon only when it was drawn for the profile's current letter and color",
+    "file": "src/lib/icon-mark.ts",
+    "pattern": "if (!sameMark({ letter, fill, on }, mark)) return undefined;",
+    "mutation": "",
+    "tests": ["src/lib/icon-mark.test.ts", "src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "pages-measure-no-text",
+    "what": "no Tab-Bat page measures or draws text on a canvas (it can freeze at a browser start); the letter is an SVG image decoded asynchronously",
+    "file": "src/lib/profile-icon.ts",
+    "pattern": "await image.decode();",
+    "mutation": "await image.decode();\n      new OffscreenCanvas(1, 1).getContext('2d')?.measureText('W');",
+    "tests": ["src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "reading-mark-successor-takes-it",
+    "what": "tab by tab: the tab being read deleted in Tab-Bat, the tab opened in its place takes the reading mark, as after a close in the browser",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "    if (successor !== undefined) {\n",
+    "mutation": "    if (false) {\n",
+    "tests": [
+      "src/lib/tree/reading-mark.test.ts",
+      "src/lib/background/browser-actions/closing.test.ts"
+    ]
+  },
+  {
+    "id": "reading-mark-switch-on-not-pinned",
+    "what": "tab by tab switched on again with a pinned tab in front leaves the reading mark on the saved tab that carries it",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "    (tab) => tab.active && tab.chromeTabId !== null && !tab.pinned,\n",
+    "mutation": "    (tab) => tab.active && tab.chromeTabId !== null,\n",
+    "tests": ["src/lib/tree/reading-mark.test.ts"]
+  },
+  {
+    "id": "small-window-not-in-tree-reconcile",
+    "what": "Tab-Bat's small window is left out of a read of all windows (a wake, a browser start): it is linked to no window of the tree",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        windows.filter((w) => !this.ownWindows.has(w.id)),\n",
+    "mutation": "        windows,\n",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-wait-keeps-link",
+    "what": "a read of all windows (after an undo, an import) keeps an entry linked to its tab while the tab is still blank for it: no unnamed window of blank tabs in place of the saved one",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    return this.awaitingAddress.has(nodeId) && reportsNoAddress(tab.url);\n",
+    "mutation": "    return !this.awaitingAddress.has(nodeId) && reportsNoAddress(tab.url);\n",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "reading-mark-successor-not-pinned",
+    "what": "tab by tab: a pinned tab open beside it does not keep the tab opened for a deleted tab being read from taking the reading mark",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "    (tab) => tab.chromeTabId !== null && !tab.pinned,\n",
+    "mutation": "    (tab) => tab.chromeTabId !== null,\n",
+    "tests": ["src/lib/tree/reading-mark.test.ts"]
+  },
+  {
+    "id": "reading-mark-successor-was-read",
+    "what": "tab by tab: only a mark on a tab being read (open) passes to the tab the same step opened; a mark on a saved tab jumps on",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "  if (!wasRead) return undefined;\n",
+    "mutation": "  if (wasRead === undefined) return undefined;\n",
+    "tests": ["src/lib/tree/reading-mark.test.ts"]
   }
 ]

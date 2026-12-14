@@ -6,11 +6,14 @@
  */
 import { browser, type Browser } from 'wxt/browser';
 import { t } from '../i18n';
-import { ROOT_ID, type WindowNode } from '../tree/types';
+import { namedLabel } from '../undo-label';
+import { isFirefox } from '../platform';
+import { ROOT_ID, type NodeId, type WindowNode } from '../tree/types';
 import { toBrowserTab } from './browser-read';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
 import { createFrontTabs } from './front-tabs';
+import { holdsUnpin, UNPIN_WAIT_MS, unpinApplies } from './unpin';
 import {
   browserSession,
   type createPrivateWindowsController,
@@ -30,6 +33,8 @@ export interface BrowserEventDeps {
   noWindow: number;
   /** Where the tab in front of each window outlives the background going to sleep. */
   session?: SessionStore;
+  /** Chrome reports `pinned: false` just before it closes a pinned tab; Firefox does not. */
+  unpinsBeforeClose?: boolean;
 }
 
 /** The browser's tab as far as the events need it. */
@@ -45,6 +50,7 @@ export function createBrowserEvents(
     hasBoundsEvent,
     noWindow,
     session = browserSession,
+    unpinsBeforeClose = !isFirefox,
   }: BrowserEventDeps,
 ) {
   const { state, commit, log } = bg;
@@ -109,14 +115,34 @@ export function createBrowserEvents(
     }
     enqueue(async () => {
       const browserTab = toBrowserTab(tab);
+      // Chrome unpins a tab just before it closes it: the entry keeps its pin until the
+      // tab is seen unpinned after a moment (see `unpin.ts`). The timer starts here, in
+      // the queue, after what came before.
+      const entry = browserTab && state.sync.nodeOfTab(tabId);
+      const held =
+        browserTab && holdsUnpin(changeInfo, entry, unpinsBeforeClose) ? entry : undefined;
+      if (held) setTimeout(() => enqueue(() => unpinLater(tabId, held.id)), UNPIN_WAIT_MS);
       if (!browserTab) {
         // The tab now shows the tree view itself, which is not part of the tree.
-        state.sync.tabRemoved(tabId);
-      } else if (changeInfo.groupId !== undefined || !state.sync.tabUpdated(browserTab)) {
+        state.sync.tabUntracked(tabId);
+      } else if (
+        changeInfo.groupId !== undefined ||
+        !state.sync.tabUpdated(held ? { ...browserTab, pinned: true } : browserTab)
+      ) {
         await actions.syncWindowById(tab.windowId);
       }
       return actions.adoptedStep();
     });
+  }
+
+  /** A held unpin, after the wait: counts only for the same entry, the tab still open. */
+  async function unpinLater(tabId: number, heldFor: NodeId): Promise<void> {
+    // ignore: the tab is gone: it closed, the entry keeps its pin.
+    const read = await browser.tabs.get(tabId).catch(() => undefined);
+    const tab = read && toBrowserTab(read);
+    if (unpinApplies(tab, { heldFor, linked: state.sync.nodeOfTab(tabId)?.id })) {
+      state.sync.tabUpdated(tab);
+    }
   }
 
   function tabRemoved(
@@ -161,7 +187,10 @@ export function createBrowserEvents(
       }
       sync.tabRemoved(tabId, { isWindowClosing });
       if (node && !isWindowClosing) {
-        return { label: t.background.tabClosed(node.title), reopen: [node.id] };
+        return {
+          label: namedLabel(t.background.tabClosed, t.background.tabClosedPlain, [node.title]),
+          reopen: [node.id],
+        };
       }
     });
   }

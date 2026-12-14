@@ -27,6 +27,7 @@ import { treeStartDeps } from './browser-start';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
 import { Commit, treeFromStore } from './commit';
+import type { Timer } from './time-limit';
 import { newState, type Background } from './context';
 import { diagnosticsFile, inPrivateList } from './diagnostics-file';
 import { privateScrubbedLog, windowLinks } from './log-context';
@@ -201,7 +202,7 @@ export class FakeWindows {
         url: tab.url,
         title: tab.title,
         ...(tab.favIconUrl !== undefined ? { favIconUrl: tab.favIconUrl } : {}),
-        pinned: false,
+        pinned: tab.pinned,
         active: tab.active,
         highlighted: false,
         incognito: window.incognito === true,
@@ -230,7 +231,14 @@ export async function testBackground({
   device = { id: deviceId('dev-test'), name: 'Test', browser: 'Chrome', app: '' },
   backupIntervalMs = 0,
   hasBoundsEvent = true,
+  unpinsBeforeClose = true,
+  timer,
+  showTreeWindow = () => Promise.resolve(),
 }: {
+  /** Brings up the tree window; at once by default. */
+  showTreeWindow?: () => Promise<unknown>;
+  /** The timer for time limits on browser calls; without it, the real one. */
+  timer?: Timer;
   onError?: (error: unknown) => void;
   lists?: ListInfo[];
   /** What the session storage holds at the start (it may come late, as after waking). */
@@ -242,6 +250,8 @@ export async function testBackground({
   backupIntervalMs?: number;
   /** False as in Firefox: a window's place is read when the focus leaves it. */
   hasBoundsEvent?: boolean;
+  /** False as in Firefox: no unpin before a pinned tab closes. */
+  unpinsBeforeClose?: boolean;
 } = {}) {
   run++;
   watchOutward();
@@ -364,10 +374,11 @@ export async function testBackground({
     notify: (message) => views.push({ type: 'notice', message }),
     broadcast: (message) => views.push(message),
     toTreeWindow: (message) => views.push(message),
-    showTreeWindow: () => Promise.resolve(),
+    showTreeWindow,
     // The lists read only here (no sync in tests).
     allRemotes: () => listsCtl.passiveRemotes(),
     windowLinks: () => windowLinks(state.sync.tree),
+    ...(timer ? { timer } : {}),
   };
   const actions = createBrowserActions(bg);
   const fromSession = kept ? Promise.resolve(kept.session) : stored;
@@ -396,6 +407,7 @@ export async function testBackground({
     readPageText: (tabId, url) => pageReader.read(tabId, url),
     treeWindowId: () => Promise.resolve(null),
     hasBoundsEvent,
+    unpinsBeforeClose,
     noWindow: -1,
     session: sessionStore,
   });
@@ -440,6 +452,7 @@ export async function testBackground({
     ampersands: false,
     on: () => Promise.resolve(true),
     pageOn: () => Promise.resolve(true),
+    moveOn: () => Promise.resolve(true),
     recentCount: () => Promise.resolve(3),
     used: {
       getValue: () => Promise.resolve(linkTargetsUsed),

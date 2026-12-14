@@ -245,6 +245,55 @@ describe('a request to take a private list out of older backups', () => {
     expect(a.tree.get('w')).toBeDefined();
   });
 
+  it('is taken up and sent by a device where the list is private with its key and not loaded', async () => {
+    // Was a bug: a list not loaded was not read at all, so its device neither took up a
+    // removal asked for elsewhere nor sent one asked for here, and nothing said so.
+    const store = new MemoryStore();
+    const place: ListPlace = { id: placeId('folder'), store, log: new FileLog(store) };
+    run++;
+    const secret: ListInfo = { id: LIST, name: 'Holiday', private: true };
+    const asking = jobs();
+    const taking = jobs();
+    const a = device('A', place, [secret], `a${run}`, asking.deps);
+    const b = device('B', place, [], `b${run}`, taking.deps);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: LIST, name: 'Hol' },
+      ROOT_ID,
+    );
+    const key = (await generateKey()).key;
+    await a.keys.saveListKey(LIST, key);
+    await b.keys.saveListKey(LIST, key);
+    await a.round();
+    await b.round();
+    expect(b.status.get(LIST)).toBe('unloaded');
+    expect(taking.seen).toEqual([]);
+
+    // Asked for on A (the same device and databases, the background started anew) while the
+    // list is not loaded there: it goes out all the same.
+    const sentBy = jobs(42);
+    const a2 = device('A', place, [secret], `a${run}`, sentBy.deps);
+    a2.status.set(LIST, 'unloaded');
+    await a2.round();
+    expect(sentBy.sent).toEqual([{ at: 42, hlc: expect.any(String) as string }]);
+
+    // B, the list still not loaded, takes it up; nothing of it goes into its tree, and B
+    // writes nothing of its own.
+    await b.round();
+    expect(b.status.get(LIST)).toBe('unloaded');
+    expect(taking.seen.at(-1)).toBe(sentBy.sent[0]!.hlc);
+    expect([...b.tree.all()].map((n) => n.id)).toEqual([ROOT_ID]);
+    expect((await b.records.load(LIST))!.seq).toBe(0);
+  });
+
+  it('a public list not loaded is not read', async () => {
+    const { a, b } = setup();
+    await a.round();
+    await b.round();
+    await b.round();
+    expect(b.status.get(LIST)).toBe('unloaded');
+    expect((await b.records.load(LIST))!.cursors).toEqual({});
+  });
+
   it('one that could not be noted is looked for again in the next round, with nothing new', async () => {
     // Was a bug: looked for only in a round that read something new, so a request whose job
     // could not be stored waited for the list's next change, for a quiet list maybe never.

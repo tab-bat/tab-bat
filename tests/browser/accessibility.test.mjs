@@ -5,7 +5,8 @@
 // does; a scroll event that comes late does not close the context menu; in the side panel
 // the context menu and its lists of choices stay inside the window; the help searches
 // itself on Ctrl+F; small windows keep the setup's buttons in view; the settings page "What
-// is new" has a heading per version and its links are reached by keys.
+// is new" has a heading per version and its links are reached by keys; no settings page
+// scrolls sideways at 320 px.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -418,6 +419,52 @@ test('small windows: nothing to scroll sideways, the setup keeps Next in view', 
   }
   assert.deepEqual(s.errors, []);
 });
+
+// The settings at 320 px (a narrow window, large text): no page scrolls sideways, and on "Data
+// and devices" the state of each place in "Where your backups are" wraps below its name.
+// German and English.
+test(
+  'settings at 320 px: no page scrolls sideways, the backup overview wraps',
+  { timeout: 120000 },
+  async () => {
+    // A backup in the browser, so that the overview has a state with a time and a count.
+    await s.send({ type: 'backup-now' });
+    try {
+      for (const language of ['en', 'de']) {
+        await s.setStorage({ language });
+        const options = await s.browser.newPage();
+        options.on('pageerror', (error) => s.errors.push(`options: ${error.message}`));
+        await options.setViewport({ width: 320, height: 700 });
+        for (const page of ['settings', 'data', 'advanced', 'shortcuts', 'news']) {
+          await options.goto(`${s.base}/options.html#${page}`);
+          await options.waitForSelector('header .setup');
+          if (page === 'data') {
+            await options.waitForFunction(
+              () => document.querySelectorAll('.overview li .state').length > 0,
+            );
+          }
+          const seen = await options.evaluate(() => {
+            const width = document.documentElement.clientWidth;
+            const outside = [...document.querySelectorAll('header *, .overview li *')]
+              .map((element) => element.getBoundingClientRect())
+              .filter((box) => box.width > 0 && box.right > width + 0.5);
+            return {
+              sideways: document.documentElement.scrollWidth - width,
+              outside: outside.length,
+            };
+          });
+          const at = `${language}, ${page} at 320 px`;
+          assert.equal(seen.sideways, 0, `${at}: no scrolling sideways`);
+          assert.equal(seen.outside, 0, `${at}: the header and the backup overview are inside`);
+        }
+        await options.close();
+      }
+    } finally {
+      await s.setStorage({ language: 'en' });
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);
 
 // After "Make private" in Settings → Lists the new key is what comes next: in view, with the
 // focus (the button that asked is gone), and its warning wraps instead of being cut off on one

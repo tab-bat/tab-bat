@@ -458,6 +458,47 @@ export async function graceOver(session, nodeId, timeout = 15000) {
 }
 
 /**
+ * Waits until the background has handled the tab `tabId` was created, and everything its
+ * event queued (the read of its window among it): the event is in the log, and a request
+ * sent after that is answered after it (the views' requests and the browser's events go
+ * through one queue). The sign before checking that a read did not bring back what it
+ * should not.
+ */
+export async function tabEventDone(session, tabId) {
+  await waitFor(async () =>
+    (await session.diagnostics()).some(
+      (entry) => entry.kind === 'tab-created' && entry.data?.tab === tabId,
+    ),
+  );
+  await session.diagnostics();
+}
+
+/**
+ * The moment after a next tab opened in which tabs closed count as closed together and open
+ * only one (`NEXT_TOGETHER_MS`), read from the source so that the tests follow when it changes.
+ */
+const NEXT_TOGETHER_MS = (() => {
+  const source = readFileSync(
+    join(ROOT, 'src/lib/background/browser-actions/next-plan.ts'),
+    'utf8',
+  );
+  const found = /export const NEXT_TOGETHER_MS = (\d+);/.exec(source);
+  if (!found) throw new Error('NEXT_TOGETHER_MS not found in next-plan.ts');
+  return Number(found[1]);
+})();
+
+/**
+ * Waits until the moment after the last next tab opened (`next-tab` in the log) is over in
+ * which tabs closed count as closed together (`NEXT_TOGETHER_MS`, with room): a close after
+ * it is one of its own.
+ */
+export async function pastTogether(session) {
+  const last = (await session.diagnostics()).filter((entry) => entry.kind === 'next-tab').at(-1);
+  if (!last) throw new Error('pastTogether: no next tab opened');
+  await sleep(Math.max(0, last.t + NEXT_TOGETHER_MS + 400 - Date.now()));
+}
+
+/**
  * `count` sync rounds on each device, one after the other, each of which must end. The
  * positive sign before checking that nothing arrived meanwhile: without it, such a check
  * would also hold when no round ran at all.
@@ -536,13 +577,14 @@ export async function launch({
     await session.fixWorker();
     if (asStarted) return session;
     // No tree window of its own at the start: a view keeps the worker awake. On a new
-    // profile the start after installing has read the setting before (it opens the tree
-    // window then): that window goes again.
+    // profile the start after installing opens the tree window (autostart is on until set):
+    // it is waited for and closed before autostart goes off, so that it cannot come later
+    // (a question from a private window would go into it).
     const fresh = await session.inWorker(() =>
       chrome.storage.local.get('autostart').then((v) => !('autostart' in v)),
     );
+    if (fresh) await session.closeTreeWindow({ coming: true });
     await session.inWorker(() => chrome.storage.local.set({ autostart: false }));
-    if (fresh) await session.closeTreeWindow();
   } catch (error) {
     await session.close();
     throw error;
@@ -565,8 +607,8 @@ export async function addExtension(session, extension, { incognito = true } = {}
   const fresh = await other.inWorker(() =>
     chrome.storage.local.get('autostart').then((v) => !('autostart' in v)),
   );
+  if (fresh) await other.closeTreeWindow({ coming: true });
   await other.inWorker(() => chrome.storage.local.set({ autostart: false }));
-  if (fresh) await other.closeTreeWindow();
   return other;
 }
 
@@ -802,12 +844,16 @@ export class Session {
     }
   }
 
-  /** Closes the tree window the background opened, once it is there (waits a moment for it). */
-  async closeTreeWindow() {
+  /**
+   * Closes the tree window the background opened, once it is there. `coming`: it is sure to
+   * open (the start of a new profile, autostart still on), however long the start takes
+   * under load; otherwise it is waited for a moment only.
+   */
+  async closeTreeWindow({ coming = false } = {}) {
     const tree = `${this.base}/tree.html`;
     const open = await waitFor(
       async () => this.extensionPages().some((t) => t.url().startsWith(tree)),
-      { timeout: 5000, every: 50, soft: true },
+      { timeout: coming ? 60000 : 5000, every: 50, soft: !coming },
     );
     if (!open) return;
     for (const target of this.extensionPages()) {
@@ -1080,6 +1126,54 @@ export function backupOf(windows) {
   return { format: 'tab-bat-backup', version: 2, createdAt: Date.now(), nodes };
 }
 
+/**
+ * The numbers the tree's head should show for these nodes (as the view has them, private
+ * windows included): the windows of the tree without the archive and their tabs, and of them
+ * the open ones, as "open/all" for windows and tabs.
+ */
+export function headNumbers(nodes) {
+  const root = nodes.find((n) => n.type === 'root');
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const counts = { openWindows: 0, openTabs: 0, windows: 0, tabs: 0 };
+  for (const id of root?.children ?? []) {
+    const window = byId.get(id);
+    if (window?.type !== 'window' || window.archivedAt !== undefined) continue;
+    const tabs = descendants(nodes, id).filter((n) => n.type === 'tab');
+    counts.windows++;
+    counts.tabs += tabs.length;
+    if (window.chromeWindowId === null) continue;
+    counts.openWindows++;
+    counts.openTabs += tabs.filter((tab) => tab.chromeTabId !== null).length;
+  }
+  return counts;
+}
+
+/** The sentence a screen reader reads for the head's numbers, as the tests expect it. */
+export function headSentence(c, language) {
+  const n = (v) => v.toLocaleString(language);
+  return language === 'de'
+    ? `${n(c.openWindows)} von ${n(c.windows)} ${c.windows === 1 ? 'Fenster' : 'Fenstern'} offen, ` +
+        `${n(c.openTabs)} von ${n(c.tabs)} ${c.tabs === 1 ? 'Tab' : 'Tabs'} offen`
+    : `${n(c.openWindows)} of ${n(c.windows)} ${c.windows === 1 ? 'window' : 'windows'} open, ` +
+        `${n(c.openTabs)} of ${n(c.tabs)} ${c.tabs === 1 ? 'tab' : 'tabs'} open`;
+}
+
+/**
+ * What the tree's head shows in a page: the short numbers as shown ("4/25", "23/4,233"), the
+ * bold ones, what a screen reader reads and the tooltip.
+ */
+export function headSeen(page) {
+  return page.$eval('.toolbar .overview', (head) => ({
+    shown: [...head.querySelectorAll('.shown .part')].map((part) =>
+      part.textContent.replace(/\s/g, ''),
+    ),
+    bold: [...head.querySelectorAll('.shown .open')].map((e) => e.textContent),
+    hidden: head.querySelector('.shown').getAttribute('aria-hidden'),
+    label: head.querySelector('.sr-only').textContent,
+    title: head.title,
+  }));
+}
+
 /** The children of a node in the tree, in order. */
 export function childrenOf(nodes, id) {
   const byId = new Map(nodes.map((n) => [n.id, n]));
@@ -1180,15 +1274,47 @@ export function differences(nodes, windows, { extensionBase } = {}) {
 }
 
 /**
+ * What a view is told when it connects, up to the active tab, which the background sends
+ * after everything else it says at the start (the trees shown read only among it): read
+ * from a port of its own, not from messages that may never have come.
+ */
+export async function viewGreeting(s) {
+  const page = await s.control();
+  return page.evaluate(
+    () =>
+      new Promise((resolve, reject) => {
+        const got = [];
+        const port = chrome.runtime.connect({ name: 'tree-view' });
+        const timer = setTimeout(() => {
+          port.disconnect();
+          reject(new Error(`no 'active-tab' after: ${got.map((m) => m.type).join(', ')}`));
+        }, 10000);
+        port.onMessage.addListener((m) => {
+          got.push(m);
+          if (m.type !== 'active-tab') return;
+          clearTimeout(timer);
+          port.disconnect();
+          resolve(got);
+        });
+      }),
+  );
+}
+
+/**
  * Waits until the stored tree matches the browser, and still does a moment later (late
- * events); returns the differences left.
+ * events); returns the differences left. Never empty without a comparison made: when the tree
+ * or the windows could not be read, the last error is the answer.
  */
 export async function settled(session, timeout = 10000) {
-  let problems = [];
+  let problems = ['not compared: no try in time'];
   const check = async () => {
-    problems = differences(await session.nodes(), await session.windows(), {
-      extensionBase: session.base,
-    });
+    try {
+      problems = differences(await session.nodes(), await session.windows(), {
+        extensionBase: session.base,
+      });
+    } catch (error) {
+      problems = [`not compared: ${String(error).slice(0, 300)}`];
+    }
     return problems.length === 0;
   };
   const end = Date.now() + timeout;

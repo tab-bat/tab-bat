@@ -56,6 +56,7 @@
     client.sendBatch(
       t.dialogs.clearArchive,
       windowIds.map((nodeId) => ({ type: 'delete', nodeId })),
+      { step: 'deleted' },
     );
   }
 

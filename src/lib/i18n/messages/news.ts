@@ -23,6 +23,33 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
+      '1.5': news(
+        {
+          title: 'Sort windows the other way round',
+          text: '“Sort windows ›” now also sorts by name from Z to A, by tab count with the fewest first and by last used with the oldest first.',
+          help: 'lists',
+        },
+        {
+          title: 'Move a tab to a target',
+          text: 'Right-click a page and choose “Tab-Bat › Move this tab to ›” to move its tab to a window or tab group. In the tree, “Move ›” of tabs and tab groups lists the same targets.',
+          help: 'controls',
+        },
+        {
+          title: 'A reading mark, tab by tab',
+          text: 'A window worked tab by tab shows “Opens next” at the tab that opens next, also on your other devices. “Open this tab next” in the context menu of a saved tab chooses it yourself.',
+          help: 'tab-by-tab',
+        },
+        {
+          title: 'Name and color for this profile',
+          text: 'With more than one browser profile, switch on “Show a name and color for this profile” under Settings → The Tab-Bat window → This profile in each, and give each profile a name and a color. It is off by default. The name shows in the title of the Tab-Bat window, the color in a strip at the top of the Tab-Bat window and the side panel, and the first letter on the toolbar icon.',
+          help: 'controls',
+        },
+        {
+          title: 'Open tabs at the top',
+          text: 'The numbers at the top of Tab-Bat show how many of all windows and tabs are open, for example “4/25” beside the window icon and “23/4,233” beside the tab icon. Point at them to read it in words.',
+          help: 'states',
+        },
+      ),
       '1.4': news(
         {
           title: 'One by one, with pinned tabs',
@@ -226,6 +253,33 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
+      '1.5': news(
+        {
+          title: 'Fenster andersherum sortieren',
+          text: '„Fenster sortieren ›“ sortiert jetzt auch andersherum: nach Name von Z bis A, nach Anzahl der Tabs mit den wenigsten zuerst und nach letzter Nutzung mit den ältesten zuerst.',
+          help: 'lists',
+        },
+        {
+          title: 'Einen Tab zu einem Ziel verschieben',
+          text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat › Diesen Tab verschieben nach ›“, um ihren Tab in ein Fenster oder eine Tabgruppe zu verschieben. Im Baum zeigt „Verschieben ›“ bei Tabs und Tabgruppen dieselben Ziele.',
+          help: 'controls',
+        },
+        {
+          title: 'Eine Lesemarke, Tab für Tab',
+          text: 'Ein Fenster, das du Tab für Tab abarbeitest, zeigt „Geht als Nächstes auf“ an dem Tab, der als Nächstes aufgeht, auch auf deinen anderen Geräten. Mit „Diesen Tab als nächsten öffnen“ im Kontextmenü eines gespeicherten Tabs wählst du ihn selbst.',
+          help: 'tab-by-tab',
+        },
+        {
+          title: 'Name und Farbe für dieses Profil',
+          text: 'Mit mehreren Browser-Profilen schaltest du in jedem unter Einstellungen → Das Tab-Bat-Fenster → Dieses Profil „Name und Farbe für dieses Profil zeigen“ ein und gibst dem Profil einen Namen und eine Farbe. Anfangs ist es aus. Der Name steht im Titel des Tab-Bat-Fensters, die Farbe in einem Streifen oben im Tab-Bat-Fenster und in der Seitenleiste und der erste Buchstabe am Symbol in der Symbolleiste.',
+          help: 'controls',
+        },
+        {
+          title: 'Offene Tabs oben',
+          text: 'Die Zahlen oben in Tab-Bat zeigen, wie viele Fenster und Tabs von allen offen sind, zum Beispiel „4/25“ neben dem Fenster-Symbol und „23/4.233“ neben dem Tab-Symbol. Zeig auf sie, um es in Worten zu lesen.',
+          help: 'states',
+        },
+      ),
       '1.4': news(
         {
           title: 'Einzeln, mit angehefteten Tabs',

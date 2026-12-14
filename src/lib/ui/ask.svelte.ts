@@ -16,6 +16,8 @@ export interface Question {
   label?: string;
   /** A milder way out, a second button between cancel and the action. */
   alternative?: string;
+  /** What is asked about, named above the text (a link from the browser's menu). */
+  subject?: string;
 }
 
 interface Pending extends Question {

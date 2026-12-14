@@ -50,7 +50,7 @@ describe('the button "Show the active tab in the tree"', () => {
     expect(sent).toEqual([{ type: 'reveal-active' }]);
     await tick();
     expect(button.getAttribute('aria-label')).toBe(FOLLOWING);
-    expect(button.classList.contains('following')).toBe(true);
+    expect(button.classList.contains('on')).toBe(true);
     expect(status.textContent).toBe('The tree follows the active tab');
 
     await fireEvent.click(button, { shiftKey: true });
@@ -58,7 +58,7 @@ describe('the button "Show the active tab in the tree"', () => {
     expect(sent).toHaveLength(1);
     await tick();
     expect(button.getAttribute('aria-label')).toBe('Show active tab');
-    expect(button.classList.contains('following')).toBe(false);
+    expect(button.classList.contains('on')).toBe(false);
     expect(status.textContent).toBe('The tree no longer follows the active tab');
   });
 

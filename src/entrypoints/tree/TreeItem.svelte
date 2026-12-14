@@ -29,6 +29,7 @@
   import { intlLocale, t } from '@/lib/i18n';
   import Icon from './Icon.svelte';
   import NextOpeningMark from './NextOpeningMark.svelte';
+  import ReadingMark from './ReadingMark.svelte';
   import { isFirefox, isMac } from '@/lib/platform';
   import { showsContainerMark } from '@/lib/tree/container';
   import type { TreeClient } from './tree-client.svelte';
@@ -71,6 +72,12 @@
    */
   const watched = untrack(() => client.rows.watch(id));
   onDestroy(watched.stop);
+  /*
+   * Whether the row is still there: a lazy icon can finish loading after the virtual list
+   * dropped its row, and what the row derived is gone then.
+   */
+  let alive = true;
+  onDestroy(() => (alive = false));
   const marks = watched.marks;
   /** The titles of the tabs beside it in Chrome's split view. */
   const splitWith = $derived(
@@ -163,6 +170,7 @@
   );
 
   function onSiteIconLoad(event: Event, src: string) {
+    if (!alive) return;
     void faviconTone(event.currentTarget as HTMLImageElement).then((tone) =>
       siteTones.set(src, tone),
     );
@@ -193,11 +201,16 @@
    * the dashed frame until it is decided. One from the archive keeps its ghost.
    */
   const closingAs = $derived(client.closingOutcome(flat.row.windowId ?? id));
+  const closingTitle = $derived(client.closingTitle(flat.row.windowId ?? id));
   const closingGhost = $derived(closingAs !== undefined && client.isClosingGhost(id));
   /** Tab by tab: a window that opens again with its next tab in a moment (`opensNextShown`). */
   const opensNext = $derived(node?.type === 'window' && client.opensNext(id));
   /** Tab by tab: the tab such a window opens again with (`nextTabShown`). */
   const opensAsNext = $derived(node?.type === 'tab' && client.opensAsNext(id));
+  /** Tab by tab: the saved tab that opens next, by the reading mark (`showsOpensNext`). */
+  const readingNext = $derived(
+    node?.type === 'tab' && !opensAsNext && client.readingNext(id, flat.row.windowId),
+  );
   /** A row inside an open window has the window's tint. */
   const inOpenWindow = $derived.by(() => {
     const windowId = flat.row.windowId;
@@ -318,13 +331,14 @@
   const siteTones = new SvelteMap<string, IconTone | undefined>();
 
   function onFaviconLoad(event: Event) {
-    void faviconTone(event.currentTarget as HTMLImageElement).then(
-      (tone) => (faviconToneOf = tone),
-    );
+    if (!alive) return;
+    void faviconTone(event.currentTarget as HTMLImageElement).then((tone) => {
+      if (alive) faviconToneOf = tone;
+    });
     if (faviconStep !== 0 || faviconCandidates.length < 2) return;
     const image = event.currentTarget as HTMLImageElement;
     void isGenericFavicon(image).then((generic) => {
-      if (generic && faviconStep === 0) faviconStep = 1;
+      if (alive && generic && faviconStep === 0) faviconStep = 1;
     });
   }
 
@@ -791,7 +805,7 @@
                 class="ghost-mark closing-mark"
                 role="img"
                 aria-label={t.treeItem.closing[closingAs]}
-                title={t.treeItem.closingTitle[closingAs]}
+                title={t.treeItem.closingTitle[closingTitle ?? closingAs]}
               >
                 {#if closingGhost}<Icon name="ghost" />{/if}
                 <span class="ghost-word">{t.treeItem.closing[closingAs]}</span>
@@ -896,6 +910,9 @@
             {#if opensAsNext}
               <!-- Tab by tab: the tab its window opens again with in a moment. -->
               <NextOpeningMark text={t.treeItem.nextTabSoon} title={t.treeItem.nextTabSoonTitle} />
+            {:else if readingNext}
+              <!-- Tab by tab: the saved tab that opens next. -->
+              <ReadingMark text={t.treeItem.opensNext} title={t.treeItem.opensNextTitle} />
             {/if}
             {#if open && node.discarded}
               <!-- Unloaded: in the browser's tab strip, its page loads when it comes to the front. -->

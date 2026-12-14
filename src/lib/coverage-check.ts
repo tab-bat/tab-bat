@@ -255,6 +255,33 @@ export function parseBaseline(value: unknown): Baseline {
   return baseline;
 }
 
+/**
+ * The part of the baseline a run of only some tests can judge: the entries of the changed
+ * files, under their name or the name they were renamed from (`--only-changed` of
+ * `scripts/check-coverage.mjs`). The numbers of a file no change touched come from the
+ * tests that happened to run and say nothing about it.
+ */
+export function baselineOfChanges(
+  baseline: Baseline,
+  changes: ReadonlyMap<string, ChangedFile>,
+): Baseline {
+  const kept: Baseline = {};
+  for (const [path, change] of changes) {
+    for (const name of [path, change.renamedFrom]) {
+      const entry = lookup(baseline, name);
+      if (name !== undefined && entry !== undefined) {
+        Object.defineProperty(kept, name, {
+          value: entry,
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        });
+      }
+    }
+  }
+  return kept;
+}
+
 /** Whether a file meets the mark for new and changed files. */
 export const meetsMark = (file: { lines: number; branches: number }) =>
   file.lines >= MARK.lines && file.branches >= MARK.branches;
@@ -338,6 +365,30 @@ export function coverageProblems(
       problems.push(`${path}: ${format(file)}, fell below the baseline (${format(before)})`);
   }
   return problems;
+}
+
+/**
+ * The files of the baseline whose numbers rose: the baseline is behind, and
+ * `--update-baseline` would raise it. With `slack`, only a rise by more than that many
+ * points counts: a smaller one may be the difference between systems (`BASELINE_SLACK`),
+ * which a baseline written on another system cannot take away. Sorted by path.
+ */
+export function risenFiles(
+  coverage: ReadonlyMap<string, FileCoverage>,
+  baseline: Baseline,
+  slack = 0,
+): string[] {
+  return Object.keys(baseline)
+    .filter((path) => {
+      const file = coverage.get(path);
+      const before = lookup(baseline, path);
+      return (
+        file !== undefined &&
+        before !== undefined &&
+        (file.lines > before.lines + slack || file.branches > before.branches + slack)
+      );
+    })
+    .sort();
 }
 
 /**

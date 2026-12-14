@@ -9,6 +9,8 @@ export interface WindowExtra {
   tabId?: number;
   incognito?: boolean;
   url?: string | string[];
+  /** Firefox: the container of the tab it is created with. */
+  cookieStoreId?: string;
 }
 
 /** The browser calls `createWindowAt` needs. */
@@ -26,12 +28,15 @@ export interface WindowIo<W extends { id?: number }> {
  * go in the one call that creates it: set apart, with screens scaled differently, they
  * stretched windows across screens. If the browser rejects the place (it can when screens
  * changed and could not be checked), the window opens where the browser likes instead of not
- * at all. A place on Tab-Bat's screen that was maximized there is maximized afterwards.
+ * at all; with `elsewhere` false the refusal goes to the caller instead (a refused address,
+ * not the place). A place on Tab-Bat's screen that was maximized there is maximized
+ * afterwards.
  */
 export async function createWindowAt<W extends { id?: number }>(
   bounds: WindowBounds | undefined,
   extra: WindowExtra,
   io: WindowIo<W>,
+  { elsewhere = true }: { elsewhere?: boolean } = {},
 ): Promise<W | undefined> {
   let maximized = false;
   if (!bounds) {
@@ -41,14 +46,20 @@ export async function createWindowAt<W extends { id?: number }>(
     }
   }
   let created: W | undefined;
+  let refused = !bounds;
   if (bounds) {
     try {
       created = await io.create({ focused: true, ...extra, ...bounds });
     } catch (error) {
+      // `elsewhere` false: the caller tries otherwise (a refused address, not the place).
+      if (!elsewhere) throw error;
       io.refused(bounds, error);
+      refused = true;
     }
   }
-  created ??= await io.create({ focused: true, ...extra });
+  // Only after a refusal: a window the browser made without handing it back (a private one
+  // Tab-Bat may not see) is there already, and another would be one too many.
+  if (refused) created = await io.create({ focused: true, ...extra });
   if (maximized && created?.id !== undefined) {
     // ignore: the window is gone: nothing to maximize.
     await io.maximize(created.id).catch(() => undefined);

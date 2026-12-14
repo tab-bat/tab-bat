@@ -13,6 +13,9 @@ const INTERNAL_CODES: Record<string, string> = {
   // folder): should one fire, "unexpected" with the code is what a bug report needs.
   'not-a-list-id': 'event-log.ts',
   'not-a-path': 'store.ts',
+  // Drawing the profile's letter into an icon: only logged; the plain icon stays.
+  'no-canvas': 'profile-icon.ts',
+  'icon-too-slow': 'profile-icon.ts',
 };
 
 describe('errors as the user reads them', () => {

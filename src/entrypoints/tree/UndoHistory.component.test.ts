@@ -70,7 +70,7 @@ describe('the undo history', () => {
     expect(
       screen.getByRole('group', { name: 'Steps to redo' }).querySelector('.redo'),
     ).toBeTruthy();
-    expect(items()[1]!.title).toBe('Undo 2 steps, up to: Move');
+    expect(items()[1]!.title).toBe('Undo 2 steps, up to this one\nMove');
     // How many are kept.
     expect(menu.getAttribute('aria-describedby')).toBe('undo-history-kept');
     expect(document.getElementById('undo-history-kept')?.textContent).toContain('30 steps');

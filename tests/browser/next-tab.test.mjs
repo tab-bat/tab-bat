@@ -11,7 +11,9 @@ import {
   launch,
   pageServer,
   removeTempDirs,
+  pastTogether,
   sleep,
+  tabEventDone,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -468,8 +470,14 @@ test('one by one, tab by tab: a tab closed beside a pinned tab does not come bac
 
   await s.run(async (id) => chrome.tabs.remove(id), (await node(a)).chromeTabId);
   assert.ok(await waitFor(async () => (await node(b))?.chromeTabId != null), 'B opened');
-  await sleep(1000);
+  // The step is over (the closed tab's entry has gone from the list), and the read of the
+  // window that B's opening brings is done: A did not come back with it.
+  assert.ok(await waitFor(async () => (await node(a)) === undefined), 'the step is over');
+  await tabEventDone(s, (await node(b)).chromeTabId);
   assert.deepEqual(await withUrl('ghost-a'), [], 'A is not back');
+  // Past the moment after a next tab opened in which closed tabs count as closed together
+  // and open only one (600 ms): B's close is one of its own.
+  await pastTogether(s);
 
   await s.run(async (id) => chrome.tabs.remove(id), (await node(b)).chromeTabId);
   assert.ok(await waitFor(async () => (await node(c))?.chromeTabId != null), 'C opened');

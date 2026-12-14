@@ -7,14 +7,15 @@
   import { menuKeys } from '@/lib/ui/menu-keys';
   import { t } from '@/lib/i18n';
   import { hiddenBySections } from '@/lib/tree/sections';
-  import { tabsOf } from '@/lib/tree/labels';
+  import { overviewCounts } from '@/lib/tree/overview';
   import { revealTarget } from '@/lib/tree/quick-list';
-  import { isArchivedWindow, ROOT_ID, type WindowNode } from '@/lib/tree/types';
+  import { isArchivedWindow, ROOT_ID } from '@/lib/tree/types';
   import AskDialog from '@/lib/ui/AskDialog.svelte';
   import Archive from './Archive.svelte';
   import Cleanup from './Cleanup.svelte';
   import ConfirmOpen from './ConfirmOpen.svelte';
   import ConfirmAcross from './ConfirmAcross.svelte';
+  import LinkQuestion from './LinkQuestion.svelte';
   import Setup from './Setup.svelte';
   import ContextMenu from './ContextMenu.svelte';
   import Icon from './Icon.svelte';
@@ -27,6 +28,8 @@
   import ShowActiveButton from './ShowActiveButton.svelte';
   import StateFilterButton from './StateFilterButton.svelte';
   import SyncBadge from './SyncBadge.svelte';
+  import ProfileStrip from './ProfileStrip.svelte';
+  import TreeOverview from './TreeOverview.svelte';
   import UndoHistory from './UndoHistory.svelte';
   import VirtualTree from './VirtualTree.svelte';
   import { handleTreeKey, listHeadAt, ownsPaste, routeKey } from './keyboard';
@@ -138,7 +141,7 @@
     releaseScroll();
     // Which keys the tree takes, and which belong to what has them (see `routeKey`).
     const route = routeKey(event, event.target as Element | null, {
-      quickListOpen: client.quickListOpen,
+      quickListOpen: client.quickListOpen || client.movePicking !== undefined,
       dialogOpen: dialogOpen(),
       contextMenuOpen: client.contextMenu !== undefined,
       moving: client.moveIds.length > 0,
@@ -180,8 +183,9 @@
   function onSearchKeydown(event: KeyboardEvent) {
     // A key of the input method: the word is still being composed.
     if (composing(event)) return;
-    if (event.key === 'Enter' && client.searchText) {
-      // Enter and Shift+Enter go through the matches, as in the browser's own search.
+    if (event.key === 'Enter' && (client.searchText || client.filter)) {
+      // Enter and Shift+Enter go through the matches, as in the browser's own search; also
+      // through what a state filter leaves while the field is empty.
       event.preventDefault();
       client.setSearch(client.searchText, { now: true });
       client.goToHit(event.shiftKey ? -1 : 1, { keepFocus: true });
@@ -293,22 +297,8 @@
   );
 
   /** A short overview in the toolbar, where the window title already names Tab-Bat. */
-  const overview = $derived.by(() => {
-    let windows = 0;
-    let tabs = 0;
-    for (const id of allWindowIds) {
-      if (isArchived(id)) continue;
-      const node = client.nodes.get(id);
-      if (node?.type !== 'window') continue;
-      windows++;
-      tabs += tabsOf(client.nodes, id).length;
-    }
-    return { windows, tabs };
-  });
-  const openWindowCount = $derived(
-    windowIds.filter((id) => (client.nodes.get(id) as WindowNode | undefined)?.chromeWindowId)
-      .length,
-  );
+  const overview = $derived(overviewCounts(client.nodes, allWindowIds));
+  const openWindowCount = $derived(overview.openWindows);
 
   // A link in the settings asks for the help at a part: shown here, then forgotten.
   const showRequestedHelp = (request: Parameters<typeof freshRequest>[0]) => {
@@ -391,10 +381,10 @@
 />
 
 <div class="top" bind:clientHeight={topHeight}>
+  <!-- This profile's name and color, when shown (settings, "This profile"). -->
+  <ProfileStrip />
   <header class="toolbar">
-    <span class="overview" title={t.tree.overviewTitle(version)}>
-      {t.tree.overview(openWindowCount, overview.windows, overview.tabs)}
-    </span>
+    <TreeOverview counts={overview} {version} />
     <!-- The buttons stay together: the counter goes below them, not between them. -->
     <div class="actions">
       <button
@@ -669,8 +659,26 @@
 <ConfirmOpen {client} />
 <ConfirmAcross {client} />
 <AskDialog />
+<LinkQuestion {client} />
 
-{#if client.quickListOpen}
+{#if client.movePicking}
+  {@const moving = client.movePicking}
+  <!-- "Find a target …" of "Move ›": the quick list picks where the entries go. -->
+  <div class="quick-overlay">
+    <div class="pick-head">
+      <h2>{t.contextMenu.moveFindHeading(moving.length)}</h2>
+    </div>
+    <QuickList
+      {client}
+      currentWindowId={client.currentWindowId}
+      onClose={() => (client.movePicking = undefined)}
+      onReveal={() => undefined}
+      pickHint={t.contextMenu.moveFindHint}
+      leaveOut={client.ownWindowOf(moving)}
+      onPick={(entry) => client.pickMoveTarget(entry.id)}
+    />
+  </div>
+{:else if client.quickListOpen}
   <div class="quick-overlay">
     <QuickList
       {client}
@@ -719,19 +727,6 @@
     border-bottom: 1px solid var(--border);
   }
 
-  /*
-   * Its width as one line decides whether it stays beside the buttons; on a line of its own
-   * it wraps between its parts if it must, and nothing of it is cut.
-   */
-  .overview {
-    flex: 1 1 auto;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    color: var(--text-muted);
-    font-size: 0.85em;
-    line-height: 1.2;
-  }
-
   .actions {
     display: flex;
     flex-wrap: wrap;
@@ -767,6 +762,18 @@
 
   .quick-overlay > :global(.quick) {
     flex: 1;
+    min-height: 0;
+  }
+
+  .pick-head {
+    padding: var(--space-2, 0.5rem) 0.75rem;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-raised);
+  }
+
+  .pick-head h2 {
+    margin: 0;
+    font-size: 1rem;
   }
 
   /* Global within the search bar: some of its buttons are components of their own. */
@@ -791,10 +798,32 @@
     cursor: default;
   }
 
-  /* A switched-on button, such as the search mode or following the active tab, says so. */
+  /* A switched-on button, such as the search mode, says so. */
   .search :global(.tool[aria-pressed='true']) {
     border-color: var(--accent);
     color: var(--accent);
+  }
+
+  /* A state filter that is on, or following the active tab: the accent color, and a bar under
+     the icon so that color is not the only sign. */
+  .search :global(.tool.on) {
+    border-color: var(--accent);
+    box-shadow: inset 0 -2px 0 var(--accent);
+    color: var(--accent);
+  }
+
+  /* Forced colours drop the shadow and give every button the same system colours: a button
+     that is on takes the colours of a selection, also under the pointer. */
+  @media (forced-colors: active) {
+    .search :global(.tool.on),
+    .search :global(.tool.on:hover:not(:disabled)),
+    .search :global(.tool[aria-pressed='true']),
+    .search :global(.tool[aria-pressed='true']:hover:not(:disabled)) {
+      forced-color-adjust: none;
+      border-color: Highlight;
+      background: Highlight;
+      color: HighlightText;
+    }
   }
 
   .search :global(.tool + .tool),

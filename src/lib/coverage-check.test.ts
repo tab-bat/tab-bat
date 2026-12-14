@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  baselineOfChanges,
   changedLinesCovered,
   coverageProblems,
   fromIstanbul,
@@ -9,6 +10,7 @@ import {
   nextBaseline,
   parseBaseline,
   parseDiff,
+  risenFiles,
   type ChangedFile,
   type FileCoverage,
 } from './coverage-check';
@@ -403,5 +405,73 @@ describe('nextBaseline', () => {
     expect(Object.keys(next)).toEqual(['server/src/cli.ts', 'src/lib/z.ts']);
     // Without a look at the disk only what was measured is held.
     expect(Object.keys(nextBaseline(coverage, old))).toEqual(['src/lib/z.ts']);
+  });
+});
+
+describe('risenFiles', () => {
+  const coverage = new Map([
+    ['src/lib/b.ts', lines(8)],
+    ['src/lib/a.ts', lines(5, [1, 1])],
+    ['src/lib/same.ts', lines(5)],
+    ['src/lib/fell.ts', lines(4)],
+  ]);
+  const baseline = {
+    'src/lib/b.ts': { lines: 60, branches: 100 },
+    'src/lib/a.ts': { lines: 50, branches: 99.5 },
+    'src/lib/same.ts': { lines: 50, branches: 100 },
+    'src/lib/fell.ts': { lines: 50, branches: 100 },
+    'src/lib/unmeasured.ts': { lines: 10, branches: 10 },
+  };
+
+  it('names the files whose lines or branches rose above the baseline, sorted', () => {
+    expect(risenFiles(coverage, baseline)).toEqual(['src/lib/a.ts', 'src/lib/b.ts']);
+  });
+
+  it('with a slack, counts only a rise by more than that', () => {
+    expect(risenFiles(coverage, baseline, 1)).toEqual(['src/lib/b.ts']);
+    expect(risenFiles(coverage, baseline, 20)).toEqual([]);
+  });
+
+  it('names nothing without a baseline', () => {
+    expect(risenFiles(coverage, {})).toEqual([]);
+  });
+});
+
+describe('baselineOfChanges', () => {
+  const baseline = {
+    'src/lib/a.ts': { lines: 50, branches: 60 },
+    'src/lib/old.ts': { lines: 40, branches: 40 },
+    'src/lib/untouched.ts': { lines: 10, branches: 10 },
+  };
+
+  it('keeps the entries of the changed files, also under the name they were renamed from', () => {
+    const changes = new Map<string, ChangedFile>([
+      ['src/lib/a.ts', changed([1])],
+      ['src/lib/new.ts', { added: false, renamedFrom: 'src/lib/old.ts', lines: [] }],
+      ['src/lib/b.ts', changed([1], true)],
+    ]);
+    expect(baselineOfChanges(baseline, changes)).toEqual({
+      'src/lib/a.ts': { lines: 50, branches: 60 },
+      'src/lib/old.ts': { lines: 40, branches: 40 },
+    });
+  });
+
+  it('a partial run: an untouched file of the baseline neither fails nor counts as risen', () => {
+    // Only the tests of a.ts ran: untouched.ts was not measured, and a.ts rose.
+    const coverage = new Map([['src/lib/a.ts', lines(7)]]);
+    const changes = new Map([['src/lib/a.ts', changed([1])]]);
+    const part = baselineOfChanges(baseline, changes);
+    expect(coverageProblems(coverage, changes, part)).toEqual([]);
+    expect(risenFiles(coverage, part, 1)).toEqual(['src/lib/a.ts']);
+    expect(coverageProblems(coverage, changes, baseline)).toEqual([
+      expect.stringContaining('src/lib/old.ts'),
+      expect.stringContaining('src/lib/untouched.ts'),
+    ]);
+  });
+
+  it('takes a name like __proto__ as an entry of its own', () => {
+    const odd = parseBaseline(JSON.parse('{"__proto__": {"lines": 1, "branches": 2}}'));
+    const kept = baselineOfChanges(odd, new Map([['__proto__', changed([1])]]));
+    expect(Object.hasOwn(kept, '__proto__')).toBe(true);
   });
 });

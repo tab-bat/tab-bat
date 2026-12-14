@@ -420,6 +420,12 @@ const messages: Record<FromViewMessage['type'], Row> = {
   // The private windows cannot carry the mark: nothing changes.
   'set-open-at-start': (w) => send(w, { type: 'set-open-at-start', nodeIds: [w.window], on: true }),
   'open-random-tab': (w) => send(w, { type: 'open-random-tab', nodeId: w.window }),
+  'open-next': async (w) => {
+    // Tab by tab at random (so that the saved tab is not next anyway), then the reading mark
+    // on the saved tab: it stays in memory only.
+    await send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'random' });
+    await send(w, { type: 'open-next', nodeId: w.saved });
+  },
   split: (w) => send(w, { type: 'split', nodeIds: [w.one, w.two] }),
   unsplit: (w) => send(w, { type: 'unsplit', nodeId: w.one }),
   'set-muted': (w) => send(w, { type: 'set-muted', nodeId: w.one, muted: true }),
@@ -508,6 +514,10 @@ const messages: Record<FromViewMessage['type'], Row> = {
   'new-window': (w) => send(w, { type: 'new-window', nodeIds: [w.one] }),
   // Without `reopen`: the confirmed move (decision 0002) is the user's explicit wish.
   move: (w) => send(w, { type: 'move', nodeId: w.one, targetId: w.normalTab, position: 'after' }),
+  // Without `reopen`: out of the private windows only with the user's yes (decision 0002);
+  // nothing of it may reach the targets used last either.
+  'move-to-target': (w) =>
+    send(w, { type: 'move-to-target', nodeIds: [w.one], targetId: w.normalWindow }),
   'new-window-in-list': (w) => send(w, { type: 'new-window-in-list', listId: PRIVATE_LIST }),
   // Without `reopen` or `copy`: both are the user's explicit wish (decision 0002).
   'move-to-list': (w) => send(w, { type: 'move-to-list', nodeIds: [w.window], listId: MAIN_LIST }),
@@ -719,6 +729,21 @@ describe('every message from a view, on a private window', () => {
   });
 
   rowTests(messages);
+
+  it('undo steps that name private entries: shown in the history, stored nowhere', async () => {
+    const w = await privateWorld();
+    await send(w, { type: 'rename', nodeId: w.window, name: `Trip ${w.secret}` });
+    await send(w, {
+      type: 'batch',
+      label: 'Move',
+      step: 'moved',
+      messages: [{ type: 'move', nodeId: w.saved, targetId: w.one, position: 'before' }],
+    });
+    await w.t.settle();
+    const labels = w.t.commit.undoState().undo.map((step) => step.label);
+    expect(labels.some((label) => label.includes(w.secret))).toBe(true);
+    await expectNoSink(w.t, w.secret, { ids: w.ids });
+  });
 
   it('close and keep on a private group only closes its tabs: nothing of it is kept', async () => {
     const w = await privateWorld();

@@ -10,6 +10,8 @@ const NEW_TABS = [
   'edge://newtab/',
   'brave://newtab/',
   'vivaldi://newtab/',
+  'about:privatebrowsing',
+  'chrome://browser/content/blanktab.html',
 ];
 
 describe('isNewTabPage', () => {

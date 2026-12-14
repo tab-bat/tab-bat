@@ -6,6 +6,15 @@
 //   node scripts/check-coverage.mjs                       changes since the branch left main
 //   node scripts/check-coverage.mjs --base <ref>          changes since <ref>
 //   node scripts/check-coverage.mjs --update-baseline     write the baseline anew, then check
+//   node scripts/check-coverage.mjs --strict-baseline     also fail when the baseline is behind
+//   node scripts/check-coverage.mjs --only-changed        after a run of only some tests (the
+//                                                         targeted checks): judges the changed
+//                                                         files and their baseline entries only
+//
+// On a release or hotfix branch (CI and `npm run check:release` pass --strict-baseline) a
+// baseline whose numbers rose by more than BASELINE_SLACK fails the check, so that it does
+// not fall behind until the release; a smaller rise may be the difference between Windows
+// and Linux, which a baseline written on the other system cannot take away.
 //
 // The baseline never falls: --update-baseline takes risen numbers, drops files that reached
 // the mark and adds files below it, but keeps the old number where one fell. A file of the
@@ -13,12 +22,15 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import {
+  BASELINE_SLACK,
+  baselineOfChanges,
   coverageProblems,
   fromIstanbul,
   fromLcov,
   nextBaseline,
   parseBaseline,
   parseDiff,
+  risenFiles,
 } from '../src/lib/coverage-check.ts';
 
 const BASELINE = 'coverage-baseline.json';
@@ -36,11 +48,16 @@ function argument(name) {
 const root = git('rev-parse', '--show-toplevel');
 process.chdir(root);
 
-if (!existsSync(CLIENT_REPORT)) {
+const onlyChanged = process.argv.includes('--only-changed');
+// After a run of only some tests without coverage (no changed file had any to measure), no
+// report: a changed file in scope is then reported below as not measured.
+if (!existsSync(CLIENT_REPORT) && !onlyChanged) {
   console.error(`${CLIENT_REPORT} is missing: run npm run coverage first.`);
   process.exit(1);
 }
-const coverage = fromIstanbul(JSON.parse(readFileSync(CLIENT_REPORT, 'utf8')), root);
+const coverage = existsSync(CLIENT_REPORT)
+  ? fromIstanbul(JSON.parse(readFileSync(CLIENT_REPORT, 'utf8')), root)
+  : new Map();
 // Without the server's report its files have no numbers: those of the baseline are then
 // reported below as not measured, and --update-baseline keeps their entries.
 if (existsSync(SERVER_REPORT)) {
@@ -53,6 +70,11 @@ if (existsSync(SERVER_REPORT)) {
 const oldBaseline = existsSync(BASELINE)
   ? parseBaseline(JSON.parse(readFileSync(BASELINE, 'utf8')))
   : {};
+if (onlyChanged && process.argv.includes('--update-baseline')) {
+  // A run of only some tests has numbers for some files: the baseline would lose the others.
+  console.error('--update-baseline needs the full run (npm run coverage), not --only-changed.');
+  process.exit(1);
+}
 let baseline = oldBaseline;
 if (process.argv.includes('--update-baseline')) {
   baseline = nextBaseline(coverage, oldBaseline, existsSync);
@@ -69,12 +91,17 @@ if (base) {
   changes = parseDiff(git('diff', '--unified=0', '--no-color', '--no-ext-diff', from));
 }
 
+// After a run of only some tests, the numbers of the files no change touched say nothing.
+if (onlyChanged) baseline = baselineOfChanges(baseline, changes);
 const problems = coverageProblems(coverage, changes, baseline, existsSync);
-const risen = Object.keys(baseline).filter((path) => {
-  const file = coverage.get(path);
-  const before = baseline[path];
-  return file && (file.lines > before.lines || file.branches > before.branches);
-});
+const risen = risenFiles(coverage, baseline);
+if (process.argv.includes('--strict-baseline')) {
+  for (const path of risenFiles(coverage, baseline, BASELINE_SLACK)) {
+    problems.push(
+      `${path}: coverage rose above ${BASELINE} by more than ${BASELINE_SLACK} point(s); run with --update-baseline and commit it`,
+    );
+  }
+}
 if (risen.length > 0 && problems.length === 0) {
   console.log(
     `Coverage rose in ${risen.length} file(s) below the mark: run with --update-baseline and commit ${BASELINE}.`,

@@ -188,7 +188,8 @@ export function treeStartDeps(
       const window = await bg.read.window(windowId);
       if (window) state.sync.syncWindow(window);
     },
-    open: (id) => actions.restore(id),
+    // Nobody asked for a next tab: one by one with none left opens without saying so.
+    open: (id) => actions.restore(id, { atStart: true }),
     forgetWindow: (id) => state.sync.forgetWindow(id),
     log,
   };
@@ -270,6 +271,8 @@ async function openMarkedWindows(
       if (node?.type === 'window' && node.chromeWindowId !== null) opened(node.chromeWindowId);
     });
   }
+  // Through with the marked windows: what stays closed now was not opened.
+  if (chosen.length > 0) deps.log('start-marked-done', { windowCount: chosen.length });
 }
 
 /**

@@ -246,6 +246,9 @@ describe('what the website scope skips reads nothing of the website', () => {
       // The statistics sort code by its folder: names, not reads; they are no check.
       'src/lib/stats.ts',
       'src/lib/stats.test.ts',
+      // Runs the website's own checks among the release checks on the maintainer's machine;
+      // no CI job runs it.
+      'scripts/check-release.mjs',
     ]);
     // Lines that only name a file of the website, as data of a test: what it may read is
     // checked line by line, not left out as a whole.

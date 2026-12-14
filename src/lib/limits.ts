@@ -145,6 +145,9 @@ export const MAX_JOIN_NAME_LENGTH = 200;
 /** The longest name of the device a synced setting came from; longer ones are cut when read. */
 export const MAX_DEVICE_NAME_LENGTH = 200;
 
+/** The longest name of this profile (the window's title, the strip); longer ones are cut. */
+export const MAX_PROFILE_NAME_LENGTH = 40;
+
 /** How long one request to a storage location or the server may take. */
 export const REQUEST_TIMEOUT_MS = 30_000;
 

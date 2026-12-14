@@ -7,14 +7,15 @@ import { addTexts, locale, t } from '@/lib/i18n';
 import { followLanguageSetting, loadLanguageSetting } from '@/lib/language';
 
 // The quick list as the popup of the toolbar button; with `?link=`, Tab-Bat's small window for
-// a link from the browser's menu ("Add link to"), with `&page=1` for a page ("Add this page to").
+// a link from the browser's menu ("Add link to"), with `&page=1` for a page ("Add this page to"),
+// with `&move=1` for a tab to move ("Move this tab to").
 followThemeSetting();
 await loadLanguageSetting();
 followLanguageSetting({ reload: true });
 document.documentElement.lang = locale();
 const search = new URLSearchParams(location.search);
 const token = search.get('link');
-const menu = search.get('page') === '1' ? 'page' : 'link';
+const menu = search.get('page') === '1' ? 'page' : search.get('move') === '1' ? 'move' : 'link';
 document.title = token === null ? t.quickList.title : addTexts(menu).windowTitle;
 
 const target = document.getElementById('app');

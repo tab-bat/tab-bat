@@ -24,6 +24,19 @@ vi.mock('@/lib/platform', async (original) => ({
   },
 }));
 
+/** How often an icon's tone was asked for: only for rows that are still there. */
+const toneAsked = vi.hoisted(() => ({ count: 0 }));
+vi.mock('@/lib/favicon', async (original) => {
+  const real = await original<typeof import('@/lib/favicon')>();
+  return {
+    ...real,
+    faviconTone: (image: HTMLImageElement) => {
+      toneAsked.count++;
+      return real.faviconTone(image);
+    },
+  };
+});
+
 /** A view of a window with a tab and a note; what it sent to the background. */
 function view() {
   const tree = new TestTree();
@@ -534,6 +547,68 @@ describe('what a row shows of the view', () => {
     expect(document.querySelector('.selected, .menu-target, .dragging, .drop-before')).toBeNull();
   });
 
+  it('an icon that finishes loading after its row went away changes nothing', async () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('a', 'w', {
+      chromeTabId: 10,
+      title: 'Example',
+      url: 'https://example.com/',
+      favIconUrl: 'https://example.com/favicon.ico',
+    });
+    const { client, receive } = connectedView(tree.nodes);
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { unmount } = draw(client, 'w');
+    await tick();
+    const image = document.querySelector<HTMLImageElement>('.row[data-id="a"] img.favicon');
+    expect(image).not.toBeNull();
+    unmount();
+    // The tab changed meanwhile: what the row derived from it is out of date.
+    tree.tab('b', 'w', { chromeTabId: 11, title: 'Other' });
+    receive({
+      type: 'snapshot',
+      nodes: [...tree.nodes.values()].map((node) =>
+        node.id === 'a' ? { ...node, url: 'https://example.org/' } : node,
+      ),
+    });
+    await tick();
+    // The lazy image loads after the virtual list dropped its row (scrolled away, folded).
+    image!.dispatchEvent(new Event('load'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(warned.mock.calls.map((call) => String(call[0]))).toEqual([]);
+  });
+
+  it('a site icon that finishes loading after its row went away changes nothing', async () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, collapsed: true });
+    for (const [id, site] of [
+      ['a', 'example.com'],
+      ['b', 'example.org'],
+    ] as const) {
+      tree.tab(id, 'w', {
+        chromeTabId: id === 'a' ? 10 : 11,
+        title: site,
+        url: `https://${site}/`,
+        favIconUrl: `https://${site}/favicon.ico`,
+      });
+    }
+    const { client } = connectedView(tree.nodes);
+    client.windowLabel = 'favicons';
+    const { unmount } = draw(client, 'w');
+    await tick();
+    const icons = [
+      ...document.querySelectorAll<HTMLImageElement>('.row[data-id="w"] img.site-icon'),
+    ];
+    expect(icons.length).toBeGreaterThan(0);
+    icons[0]!.dispatchEvent(new Event('load'));
+    const asked = toneAsked.count;
+    expect(asked).toBeGreaterThan(0);
+    unmount();
+    icons[1 % icons.length]!.dispatchEvent(new Event('load'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(toneAsked.count).toBe(asked);
+  });
+
   it('a row that goes away is no longer told', async () => {
     const { client } = view();
     const { unmount } = draw(client, 'w');
@@ -654,5 +729,37 @@ describe('the twisty under a filter', () => {
     expect(head().getAttribute('aria-disabled')).toBeNull();
     await fireEvent.click(head());
     expect(folds(sent)).toEqual([{ type: 'set-collapsed', nodeId: 's', collapsed: false }]);
+  });
+});
+
+describe('the reading mark of a window worked tab by tab', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('"Opens next" at the saved tab that opens next, with its name for screen readers', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('a', 'w', { chromeTabId: 10, title: 'Reading', readingMark: true });
+    tree.tab('b', 'w', { title: 'Next one' });
+    tree.tab('c', 'w', { title: 'Later' });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w');
+    const marks = screen.getAllByRole('img', { name: 'Tab by tab: opens next' });
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest('li')?.textContent).toContain('Next one');
+    expect(marks[0]!.getAttribute('title')).toBe('Tab by tab: opens next');
+    expect(marks[0]!.textContent).toContain('Opens next');
+  });
+
+  it('at random only on a marked saved tab; none while tab by tab is off', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'random' });
+    tree.tab('a', 'w', { chromeTabId: 10, readingMark: true });
+    tree.tab('b', 'w');
+    tree.window('v');
+    tree.tab('c', 'v', { readingMark: true });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w', 'v');
+    expect(screen.queryAllByRole('img', { name: 'Tab by tab: opens next' })).toHaveLength(0);
   });
 });

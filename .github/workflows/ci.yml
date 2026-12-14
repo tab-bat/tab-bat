@@ -141,10 +141,11 @@ jobs:
           # On a release or hotfix branch every push checks the whole version: from where the
           # branch left origin/main (the script's default is a local main, which CI does not
           # have), not from the push's "before", so that a file below the mark does not turn
-          # green with the next push.
+          # green with the next push; and a baseline whose numbers rose fails, so that it does
+          # not fall behind until the release.
           case "$BRANCH" in
             release/* | hotfix/*)
-              node scripts/check-coverage.mjs --base origin/main
+              node scripts/check-coverage.mjs --base origin/main --strict-baseline
               exit
               ;;
           esac

@@ -1,9 +1,11 @@
+import type { OverviewCounts } from '@/lib/tree/overview';
 import { defineMessages } from '../define';
 
 /** The tree view: toolbar, search, notices and the undo labels of the tree's own actions. */
 export default defineMessages({
   en: {
-    undoTitle: (label: string) => `Undo: ${label} (Ctrl+Z)`,
+    // The step's label on a line of its own: it has a colon of its own ("Moved: “Work”").
+    undoTitle: (label: string) => `Undo (Ctrl+Z)\n${label}`,
     nothingToUndo: 'Nothing to undo',
     undo: 'Undo',
     syncOk: (time: string) => `Last synced ${time}. Click: storage location settings`,
@@ -11,9 +13,10 @@ export default defineMessages({
     syncOkNever: 'Sync set up, not synced yet. Click: storage location settings',
     syncError: (lines: readonly string[]) =>
       ['Sync problem.', ...lines, 'Click: storage location settings'].join('\n'),
-    redoTitle: (label: string) => `Redo: ${label} (Ctrl+Y)`,
+    redoTitle: (label: string) => `Redo (Ctrl+Y)\n${label}`,
     nothingToRedo: 'Nothing to redo',
     redo: 'Redo',
+    profileLabel: 'Profile: ',
     history: 'Undo history',
     historyTitle: 'Undo history: take back several steps at once',
     historyNow: 'Now',
@@ -21,9 +24,9 @@ export default defineMessages({
     historyUndo: 'Steps to undo',
     historyRedo: 'Steps to redo',
     historyUndoTo: (label: string, count: number) =>
-      count === 1 ? `Undo: ${label}` : `Undo ${count} steps, up to: ${label}`,
+      count === 1 ? `Undo this step\n${label}` : `Undo ${count} steps, up to this one\n${label}`,
     historyRedoTo: (label: string, count: number) =>
-      count === 1 ? `Redo: ${label}` : `Redo ${count} steps, up to: ${label}`,
+      count === 1 ? `Redo this step\n${label}` : `Redo ${count} steps, up to this one\n${label}`,
     historyKept: (max: number) =>
       `Tab-Bat keeps the last ${max} steps to undo and to redo, until the browser closes.`,
     showActiveTitle:
@@ -132,11 +135,13 @@ export default defineMessages({
     searchMode: 'Show matches in the whole tree',
     modeFilterTitle: 'Showing only the matches. Click to show them in the whole tree instead',
     modeContextTitle: 'Showing the matches in the whole tree. Click to show only the matches',
-    overview: (open: number, windows: number, tabs: number) =>
-      // No-break spaces: in a narrow panel the line wraps only between the parts.
-      `${open}\u00a0open · ${windows === 1 ? '1\u00a0window' : `${windows}\u00a0windows`} · ${tabs === 1 ? '1\u00a0tab' : `${tabs}\u00a0tabs`}`,
-    overviewTitle: (version: string) =>
-      `Open windows, all windows and tabs in the tree (without the archive). Tab-Bat ${version}`,
+    // The head's numbers: "4/25" beside a window icon, "23/4,233" beside a tab icon.
+    overviewCount: (count: number) => count.toLocaleString('en'),
+    /** What a screen reader reads for the head, and the first line of its tooltip. */
+    overviewLabel: (c: OverviewCounts) =>
+      `${c.openWindows.toLocaleString('en')} of ${c.windows.toLocaleString('en')} ${c.windows === 1 ? 'window' : 'windows'} open, ` +
+      `${c.openTabs.toLocaleString('en')} of ${c.tabs.toLocaleString('en')} ${c.tabs === 1 ? 'tab' : 'tabs'} open`,
+    overviewTitle: (label: string, version: string) => `${label}\nTab-Bat ${version}`,
     previousOpenWindow: 'Previous open window (Alt+Page Up)',
     nextOpenWindow: 'Next open window (Alt+Page Down)',
     collapseMenu: 'Collapse or expand all',
@@ -156,7 +161,7 @@ export default defineMessages({
       'Diagnostic log saved. It contains no page titles or addresses, only identifiers.',
   },
   de: {
-    undoTitle: (label: string) => `Rückgängig: ${label} (Strg+Z)`,
+    undoTitle: (label: string) => `Rückgängig (Strg+Z)\n${label}`,
     nothingToUndo: 'Nichts rückgängig zu machen',
     undo: 'Rückgängig',
     syncOk: (time: string) => `Zuletzt abgeglichen ${time}. Klick: Speicherort-Einstellungen`,
@@ -165,9 +170,10 @@ export default defineMessages({
       'Abgleich eingerichtet, noch nicht durchgelaufen. Klick: Speicherort-Einstellungen',
     syncError: (lines: readonly string[]) =>
       ['Problem beim Abgleich.', ...lines, 'Klick: Speicherort-Einstellungen'].join('\n'),
-    redoTitle: (label: string) => `Wiederholen: ${label} (Strg+Y)`,
+    redoTitle: (label: string) => `Wiederholen (Strg+Y)\n${label}`,
     nothingToRedo: 'Nichts zu wiederholen',
     redo: 'Wiederholen',
+    profileLabel: 'Profil: ',
     history: 'Verlauf der Schritte',
     historyTitle: 'Verlauf der Schritte: mehrere auf einmal zurücknehmen',
     historyNow: 'Jetzt',
@@ -175,9 +181,13 @@ export default defineMessages({
     historyUndo: 'Schritte zum Rückgängigmachen',
     historyRedo: 'Schritte zum Wiederholen',
     historyUndoTo: (label: string, count: number) =>
-      count === 1 ? `Rückgängig: ${label}` : `${count} Schritte rückgängig, bis: ${label}`,
+      count === 1
+        ? `Diesen Schritt rückgängig machen\n${label}`
+        : `${count} Schritte rückgängig machen, bis zu diesem\n${label}`,
     historyRedoTo: (label: string, count: number) =>
-      count === 1 ? `Wiederholen: ${label}` : `${count} Schritte wiederholen, bis: ${label}`,
+      count === 1
+        ? `Diesen Schritt wiederholen\n${label}`
+        : `${count} Schritte wiederholen, bis zu diesem\n${label}`,
     historyKept: (max: number) =>
       `Tab-Bat behält die letzten ${max} Schritte zum Rückgängigmachen und zum Wiederholen, bis der Browser schließt.`,
     showActiveTitle: 'Aktiven Tab im Baum zeigen · Umschalt+Klick: ihm ab jetzt folgen (an/aus)',
@@ -289,10 +299,11 @@ export default defineMessages({
     searchMode: 'Treffer im ganzen Baum zeigen',
     modeFilterTitle: 'Zeigt nur die Treffer. Klicken, um sie im ganzen Baum zu zeigen',
     modeContextTitle: 'Zeigt die Treffer im ganzen Baum. Klicken, um nur die Treffer zu zeigen',
-    overview: (open: number, windows: number, tabs: number) =>
-      `${open}\u00a0offen · ${windows}\u00a0Fenster · ${tabs === 1 ? '1\u00a0Tab' : `${tabs}\u00a0Tabs`}`,
-    overviewTitle: (version: string) =>
-      `Offene Fenster, alle Fenster und Tabs im Baum (ohne Archiv). Tab-Bat ${version}`,
+    overviewCount: (count: number) => count.toLocaleString('de'),
+    overviewLabel: (c: OverviewCounts) =>
+      `${c.openWindows.toLocaleString('de')} von ${c.windows.toLocaleString('de')} ${c.windows === 1 ? 'Fenster' : 'Fenstern'} offen, ` +
+      `${c.openTabs.toLocaleString('de')} von ${c.tabs.toLocaleString('de')} ${c.tabs === 1 ? 'Tab' : 'Tabs'} offen`,
+    overviewTitle: (label: string, version: string) => `${label}\nTab-Bat ${version}`,
     previousOpenWindow: 'Voriges offenes Fenster (Alt+Bild↑)',
     nextOpenWindow: 'Nächstes offenes Fenster (Alt+Bild↓)',
     collapseMenu: 'Alles auf- oder zuklappen',

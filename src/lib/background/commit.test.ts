@@ -7,9 +7,17 @@ import { TreeStore } from '../storage/db';
 import { listOf } from '../tree/lists';
 import { TreeSync, type BrowserWindow } from '../tree/sync';
 import { Tree } from '../tree/tree';
-import { PRIVATE_LIST, ROOT_ID, type TabNode, type TreeNode, type ListId } from '../tree/types';
+import {
+  PRIVATE_LIST,
+  ROOT_ID,
+  type TabNode,
+  type TreeNode,
+  type ListId,
+  type WindowNode,
+} from '../tree/types';
 import { UNDO_STEPS_KEPT } from '../undo-history';
-import { BACKUP_RETRY_MS, Commit, SAVE_RETRY_MS, treeFromStore } from './commit';
+import { BACKUP_RETRY_MS, Commit, QUEUE_STUCK_MS, SAVE_RETRY_MS, treeFromStore } from './commit';
+import type { Timer } from './time-limit';
 import { listId } from '../tree/test-tree';
 import { UNKNOWN } from '../unknown';
 
@@ -40,7 +48,10 @@ async function setup({
   timers,
   failSessions = 0,
   missing,
+  timer,
 }: {
+  /** The timer that watches for a task holding the queue too long. */
+  timer?: Timer;
   /** Private lists the backups are without (their keys not here). */
   missing?: () => ListId[];
   /** Writing the private list into the session's memory fails this many times. */
@@ -118,6 +129,7 @@ async function setup({
     onError: () => undefined,
     saveFailing: (reason) => marks.push(reason),
     ...(timers ? { retryLater: (run: () => void, ms: number) => timers.push({ run, ms }) } : {}),
+    ...(timer ? { timer } : {}),
   });
   const run = async (task: Parameters<Commit['enqueue']>[0]) => {
     commit.enqueue(task);
@@ -197,6 +209,62 @@ describe('Commit: every change in the database', () => {
     // Nothing changed: nothing to save, nothing to tell.
     await run(() => undefined);
     expect(saved).toHaveLength(1);
+  });
+});
+
+describe('Commit: the reading mark moves on in the step that took it away', () => {
+  /** A window worked tab by tab in order: tab 10 open with the mark, two saved tabs after it. */
+  async function reading() {
+    const t = await setup();
+    await t.run(() => {
+      t.sync.syncWindow(window(1, [10]));
+      const w = t.sync.tree.childrenOf(ROOT_ID)[0]!.id;
+      t.sync.tree.update<WindowNode>(w, { nextOnClose: 'order' });
+      t.sync.tree.update<TabNode>(t.sync.nodeOfTab(10)!.id, { readingMark: true });
+      for (const id of ['s1', 's2']) {
+        t.sync.tree.insert(
+          {
+            id,
+            type: 'tab',
+            chromeTabId: null,
+            url: `https://${id}`,
+            title: id,
+            pinned: false,
+            active: false,
+          },
+          w,
+        );
+      }
+    });
+    const marked = () =>
+      [...t.sync.tree.all()]
+        .filter((n) => n.type === 'tab' && n.readingMark === true)
+        .map((n) => n.id);
+    return { ...t, marked };
+  }
+
+  it('a step of this device: the mark jumps, saved with it', async () => {
+    const { sync, run, marked, stored } = await reading();
+    await run(() => {
+      sync.tabRemoved(10);
+      return { label: 'closed' };
+    });
+    expect(marked()).toEqual(['s1']);
+    expect((await stored()).get('s1')).toMatchObject({ readingMark: true });
+  });
+
+  it('a change from another device, an undo and a redo: no jump', async () => {
+    const { commit, sync, marked } = await reading();
+    await commit.inQueueSaved(() => sync.tabRemoved(10));
+    expect(marked()).toEqual([]);
+    for (const kind of ['undo', 'redo'] as const) {
+      const again = await reading();
+      await again.run(() => {
+        again.sync.tabRemoved(10);
+        return { label: 'step', kind };
+      });
+      expect(again.marked()).toEqual([]);
+    }
   });
 });
 
@@ -942,6 +1010,52 @@ describe('Commit: waiting for a step', () => {
     await expect(commit.inQueueAsync(() => Promise.reject(new Error('nope')))).rejects.toThrow(
       'nope',
     );
+  });
+});
+
+describe('Commit: a task that holds the queue too long', () => {
+  /** A timer run by hand: `fire` runs what still waits. */
+  function handTimer() {
+    const waiting: { run: () => void; ms: number; stopped: boolean }[] = [];
+    const timer: Timer = (run, ms) => {
+      const entry = { run, ms, stopped: false };
+      waiting.push(entry);
+      return () => {
+        entry.stopped = true;
+      };
+    };
+    const fire = () => {
+      for (const entry of waiting.splice(0)) if (!entry.stopped) entry.run();
+    };
+    return { timer, waiting, fire };
+  }
+
+  it('is logged with times only, and again when it ends; a quick one is not', async () => {
+    const { timer, waiting, fire } = handTimer();
+    const { commit, sync, clock, logged, run } = await setup({ timer });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+    });
+    expect(waiting).toEqual([expect.objectContaining({ ms: QUEUE_STUCK_MS, stopped: true })]);
+    waiting.length = 0;
+    let answer!: () => void;
+    commit.enqueue(() => new Promise<void>((resolve) => (answer = resolve)));
+    await vi.waitFor(() => expect(waiting).toHaveLength(1));
+    fire();
+    expect(logged).toContainEqual({ kind: 'queue-stuck', data: { ms: QUEUE_STUCK_MS } });
+    clock.now += 60_000;
+    answer();
+    await commit.settled();
+    expect(logged).toContainEqual({ kind: 'queue-moving', data: { ms: 60_000 } });
+    expect(logged.filter((e) => e.kind.startsWith('queue-'))).toHaveLength(2);
+  });
+
+  it('a step waited for until saved is watched too', async () => {
+    const { timer, waiting } = handTimer();
+    const { commit } = await setup({ timer });
+    await commit.inQueueSaved(() => undefined);
+    await commit.settled();
+    expect(waiting).toEqual([expect.objectContaining({ ms: QUEUE_STUCK_MS, stopped: true })]);
   });
 });
 

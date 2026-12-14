@@ -2,12 +2,12 @@
   /**
    * The state filter next to the search: a button with a small menu that shows only open,
    * only saved or only favorite entries, or all. The button's name says the filter that is
-   * on, its look marks it (accent color and a bar under the icon, so that color is not the
-   * only sign), and each change is said in a status. Esc in the search and its ✕ clear it
-   * together with the search (App).
+   * on, its look marks it (the toolbar's look for a button that is on, App), and each change
+   * is said in a status. Esc in the search and its ✕ clear it together with the search (App).
    */
   import { t } from '@/lib/i18n';
   import { STATE_FILTERS, type StateFilter } from '@/lib/tree/state-filter';
+  import { keepInView } from '@/lib/ui/keep-in-view';
   import { menuKeys } from '@/lib/ui/menu-keys';
   import Icon from './Icon.svelte';
   import type { TreeClient } from './tree-client.svelte';
@@ -42,6 +42,14 @@
     said = t.tree.stateFilterOn[now];
   });
 
+  /**
+   * Opened, the focus goes to the entry that is on, so that Enter keeps it; Enter twice on
+   * the button does not clear the filter.
+   */
+  function focusChecked(menu: HTMLElement): void {
+    queueMicrotask(() => menu.querySelector<HTMLElement>('[aria-checked="true"]')?.focus());
+  }
+
   function closeOutside(event: MouseEvent): void {
     if (open && !wrapper.contains(event.target as Node)) open = false;
   }
@@ -69,7 +77,9 @@
       class="state-items"
       role="menu"
       aria-label={t.tree.stateFilter}
-      use:menuKeys={{ onClose: () => (open = false) }}
+      use:keepInView={{ min: '11rem' }}
+      use:menuKeys={{ onClose: () => (open = false), focusFirst: false }}
+      use:focusChecked
     >
       {#each STATE_FILTERS as state (state)}
         <button
@@ -92,13 +102,6 @@
     flex: none;
   }
 
-  /* On: the accent color, and a bar under the icon so that color is not the only sign. */
-  :global(.search) .tool.on {
-    border-color: var(--accent);
-    box-shadow: inset 0 -2px 0 var(--accent);
-    color: var(--accent);
-  }
-
   .state-items {
     animation: tab-bat-appear var(--motion) ease-out;
     position: absolute;
@@ -107,7 +110,9 @@
     z-index: 3;
     display: flex;
     flex-direction: column;
-    min-width: 11rem;
+    /* keepInView narrows both to the page without its scrollbar. */
+    min-width: min(11rem, calc(100vw - 1rem));
+    max-width: calc(100vw - 1rem);
     padding: 0.25rem;
     border: 1px solid var(--border);
     border-radius: 6px;

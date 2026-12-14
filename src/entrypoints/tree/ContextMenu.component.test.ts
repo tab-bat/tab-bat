@@ -205,6 +205,9 @@ describe('the menu and the focus', () => {
     expect(
       screen.getByRole('group', { name: text.sortHeading }).contains(item(text.sortByName)),
     ).toBe(true);
+    // Each order in both directions, the two next to each other; ↓ goes on past the line.
+    await fireEvent.keyDown(menu, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(item(text.sortByNameReversed));
     await fireEvent.keyDown(menu, { key: 'ArrowDown' });
     expect(document.activeElement).toBe(item(text.sortByTabs));
     // Back, then ← does the same.
@@ -223,8 +226,8 @@ describe('the menu and the focus', () => {
     await fireEvent.keyDown(item(text.sortByName), { key: 'ArrowRight' });
     await tick();
     expect(sent).toEqual([]);
-    await fireEvent.click(item(text.sortByTabs));
-    expect(sent).toEqual([{ type: 'sort-windows', listId: MAIN_LIST, by: 'tabs' }]);
+    await fireEvent.click(item(text.sortByTabsReversed));
+    expect(sent).toEqual([{ type: 'sort-windows', listId: MAIN_LIST, by: 'tabs', reversed: true }]);
   });
 
   it('Esc in a list of choices goes back one level; from the entries it closes the menu', async () => {
@@ -276,5 +279,73 @@ describe('the menu and the focus', () => {
     } finally {
       search.remove();
     }
+  });
+});
+
+describe('"Move ›" of a tab: the targets of "Add link to"', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+  });
+
+  /** A tab in "Office"; "Read" open with the group "News"; "Later" saved. */
+  async function tabMenu() {
+    const tree = new TestTree();
+    tree.window('o', { chromeWindowId: 1, name: 'Office' });
+    tree.tab('a', 'o', { chromeTabId: 1 });
+    tree.window('r', { chromeWindowId: 2, name: 'Read' });
+    tree.group('g', 'r', { chromeGroupId: 5, title: 'News' });
+    tree.window('l', { name: 'Later', favoriteAt: 1 });
+    vi.spyOn(browser.extension, 'isAllowedIncognitoAccess').mockResolvedValue();
+    const view = connectedView(tree.nodes);
+    render(ContextMenu, { client: view.client });
+    view.client.contextMenu = { nodeId: 'a', x: 0, y: 0 };
+    await tick();
+    item(text.move).focus();
+    await fireEvent.click(item(text.move));
+    await tick();
+    return view;
+  }
+
+  it('lists nested by window; "‹ Back" and ← go one list back, the focus on what opened it', async () => {
+    const { sent } = await tabMenu();
+    const open = `${t.linkMenu.openWindows} ›`;
+    expect(labels()).toEqual([
+      text.moveByClick,
+      text.moveToStart,
+      text.moveToEnd,
+      '★ Later (0)',
+      open,
+      t.linkMenu.find,
+      text.back,
+    ]);
+    item(open).focus();
+    await fireEvent.click(item(open));
+    await tick();
+    expect(labels()).toEqual(['Read (0) ›', text.back]);
+    expect(document.activeElement).toBe(item('Read (0) ›'));
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    await tick();
+    expect(labels()).toEqual([t.linkMenu.wholeWindow, 'News (0)', text.back]);
+    expect(document.activeElement).toBe(item(t.linkMenu.wholeWindow));
+    await fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    await tick();
+    expect(document.activeElement).toBe(item('Read (0) ›'));
+    await fireEvent.click(item(text.back));
+    await tick();
+    expect(document.activeElement).toBe(item(open));
+    await fireEvent.click(item(open));
+    await tick();
+    await fireEvent.click(item('Read (0) ›'));
+    await tick();
+    await fireEvent.click(item('News (0)'));
+    expect(sent).toEqual([{ type: 'move-to-target', nodeIds: ['a'], targetId: 'g' }]);
+  });
+
+  it('"Find a target …" opens the quick list to pick one, the menu closes', async () => {
+    const { client } = await tabMenu();
+    await fireEvent.click(item(t.linkMenu.find));
+    expect(client.contextMenu).toBeUndefined();
+    expect(client.movePicking).toEqual(['a']);
   });
 });

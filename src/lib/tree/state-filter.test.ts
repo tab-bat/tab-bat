@@ -126,6 +126,28 @@ describe('filterByState', () => {
     }
   });
 
+  it('counts a note inside a window shown whole, as a tab', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('t', 'w', { chromeTabId: 10 });
+    tree.note('n', 'w', { text: 'Inside' });
+    const result = filterByState(tree.nodes, 'open');
+    expect(sorted(result?.counted)).toEqual(['n', 't']);
+    expect(sorted(result?.hits)).toEqual(['w']);
+  });
+
+  it('a favorite tab group is one hit: its favorite tabs are no hits of their own', () => {
+    const tree = new TestTree();
+    tree.window('w', { name: 'Plain' });
+    tree.group('g', 'w', { title: 'Team', favoriteAt: 1 });
+    tree.tab('fav', 'g', { favoriteAt: 2 });
+    tree.tab('plain', 'g');
+    const result = filterByState(tree.nodes, 'favorites');
+    expect(sorted(result?.hits)).toEqual(['g']);
+    expect(sorted(result?.visible)).toEqual(['fav', 'g', 'plain', 'w']);
+    expect(sorted(result?.counted)).toEqual(['fav', 'plain']);
+  });
+
   it('finds nothing in an empty tree', () => {
     const tree = new TestTree();
     expect(filterTree(tree.nodes, '', { state: 'open' })).toEqual({

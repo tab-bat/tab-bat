@@ -46,13 +46,17 @@ export default defineConfig({
       exclude: COVERAGE_EXCLUDE,
       reporter: ['text-summary', 'json'],
       // Floors per folder, a little under the numbers of today; raise them when those rise.
-      thresholds: {
-        'src/lib/{tree,lists,shared,storage,import}/**': { lines: 95, branches: 85 },
-        'src/lib/sync/**': { lines: 92, branches: 85 },
-        'src/lib/*.ts': { lines: 85, branches: 80 },
-        'src/lib/background/**': { lines: 60, branches: 50 },
-        'src/entrypoints/**/*.ts': { lines: 30, branches: 28 },
-      },
+      // Not for a run of only some tests (the targeted checks, TAB_BAT_SOME_TESTS): the
+      // folders' numbers then come from those tests alone.
+      thresholds: process.env.TAB_BAT_SOME_TESTS
+        ? {}
+        : {
+            'src/lib/{tree,lists,shared,storage,import}/**': { lines: 95, branches: 85 },
+            'src/lib/sync/**': { lines: 92, branches: 85 },
+            'src/lib/*.ts': { lines: 85, branches: 80 },
+            'src/lib/background/**': { lines: 60, branches: 50 },
+            'src/entrypoints/**/*.ts': { lines: 30, branches: 28 },
+          },
     },
   },
 });

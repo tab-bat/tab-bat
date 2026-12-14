@@ -54,7 +54,7 @@
 <button
   type="button"
   class="tool"
-  class:following={client.followActive}
+  class:on={client.followActive}
   title={t.tree.showActiveTitle}
   aria-label={client.followActive ? t.tree.showActiveFollowing : t.tree.showActive}
   aria-keyshortcuts="Shift+Enter Shift+Space"
@@ -65,13 +65,3 @@
 >
   <Icon name="locate" />
 </button>
-
-<style>
-  /* Following: the accent color, and a bar under the icon so that color is not the only sign
-     (more specific than the toolbar's own look for its buttons). */
-  :global(.search) .tool.following {
-    border-color: var(--accent);
-    box-shadow: inset 0 -2px 0 var(--accent);
-    color: var(--accent);
-  }
-</style>

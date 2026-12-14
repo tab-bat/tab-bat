@@ -79,11 +79,13 @@ describe('opening', () => {
     ]);
   });
 
-  it('opens only the saved ones among several', () => {
+  it('opens only the saved ones among several, as opened together (no step of reading)', () => {
     expect(openManyMessages(sample(), ['open', 'saved', 't1', 't2', 'n'])).toEqual([
-      { type: 'restore', nodeId: 'saved' },
-      { type: 'restore', nodeId: 't2' },
+      { type: 'restore', nodeId: 'saved', together: true },
+      { type: 'restore', nodeId: 't2', together: true },
     ]);
+    // One alone opens as with a click.
+    expect(openManyMessages(sample(), ['open', 't2'])).toEqual([{ type: 'restore', nodeId: 't2' }]);
   });
 
   it('does not count a window the browser is closing as open', () => {

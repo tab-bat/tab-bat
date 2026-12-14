@@ -1,16 +1,19 @@
 /**
- * "Tab-Bat: Add link to ›" in the browser's menu on links, and "Tab-Bat: Add this page to ›" on
- * pages, out of the tracker so that they can be tested:
- * the menus kept as the tree is, what a click on them does, and the links and pages that wait in
- * Tab-Bat's small window, to find a target for or to ask about first. Both menus have the same
- * targets, marks, questions and targets used last; a page is added as a copy, like a link, and
- * stays open where it is. Which targets and what becomes of a link or page is decided in
- * `tree/link-targets.ts`.
+ * "Tab-Bat: Add link to ›" in the browser's menu on links, "Tab-Bat: Add this page to ›" and
+ * "Tab-Bat: Move this tab to ›" on pages, out of the tracker so that they can be tested: the
+ * menus kept as the tree is, what a click on them does, and the links, pages and tabs that wait
+ * in Tab-Bat's small window, to find a target for or to ask about first. The three menus have
+ * the same targets, marks and targets used last; a page is added as a copy, like a link, and
+ * stays open where it is, while a moved tab goes as dropping it at the end of the target does
+ * (`moveTo`, which "Move ›" in the tree uses too). Which targets and what becomes of a link or
+ * page is decided in `tree/link-targets.ts`.
  *
  * Never silently from private into normal: a link on a page kept private (a private window, a
  * tab of a private list), or such a page itself, goes into a list it would leave only after the
- * user's yes in the small window (the menu cannot ask). The browser's menu offers no target of a
- * list kept private.
+ * user's yes (the menu cannot ask); a tab moves out of a private list, or between private and
+ * normal windows, only after the question a drop there asks. The question shows as a dialog in
+ * the open Tab-Bat window (`questionView`), else in the small window. The browser's menu offers
+ * no target of a list kept private.
  */
 import { addTexts, t } from '../i18n';
 import { errorForLog } from '../diagnostics';
@@ -18,16 +21,20 @@ import type { LinkWaiting, ToViewMessage } from '../messages';
 import { editValue, type StoredValue } from '../settings';
 import {
   MENU_ROOTS,
+  PAGE_MENUS_PARENT,
+  PAGE_MENUS_TITLE,
   marksForFront,
   linkContainer,
   linkLanding,
   linkMenu,
   linkTarget,
+  isAtTarget,
   menuLink,
   menuPage,
   parseMenuId,
   rememberTarget,
   targetLabel,
+  targetMoves,
   usedTargetsOf,
   type FrontWindow,
   type MenuEntry,
@@ -36,10 +43,13 @@ import {
   type MenuLink,
 } from '../tree/link-targets';
 import { listOf } from '../tree/lists';
-import { neverStored, privateListsLeft } from '../tree/private-list';
+import { moveCrossing, neverStored, privateListsLeft } from '../tree/private-list';
+import { windowOf } from '../tree/rules';
 import type { TreeSync } from '../tree/sync';
 import { PRIVATE_LIST, type ListId, type NodeId } from '../tree/types';
+import type { MoveActions, MoveAgreed } from './browser-actions/move';
 import type { OpeningActions } from './browser-actions/opening';
+import type { TabActions } from './browser-actions/tabs';
 import type { Undoable } from './commit';
 import type { Background } from './context';
 
@@ -74,7 +84,7 @@ export interface BrowserMenusApi {
   create(item: MenuItem, done: () => void): unknown;
   /** Chrome calls `done`; Firefox gives a promise. */
   remove(id: string, done?: () => void): unknown;
-  refresh?(): void;
+  refresh?(): unknown;
 }
 
 /**
@@ -110,7 +120,12 @@ export function linkMenusOf(
                 resolve();
               }),
           ),
-    ...(api.refresh ? { refresh: () => api.refresh?.() } : {}),
+    ...(api.refresh
+      ? {
+          // ignore: a menu that closed meanwhile; the next one is shown as built.
+          refresh: () => void Promise.resolve(api.refresh?.()).catch(() => undefined),
+        }
+      : {}),
   };
 }
 
@@ -120,16 +135,23 @@ export interface LinkMenuDeps {
   /** Firefox takes "&" as the mark of a menu key. */
   ampersands: boolean;
   /**
-   * Whether the menu on links and the one on pages are offered, and how many targets used last
-   * they show (the settings).
+   * Whether the menu on links, the one on pages and the one that moves a page's tab are
+   * offered, and how many targets used last they show (the settings).
    */
   on(): Promise<boolean>;
   pageOn(): Promise<boolean>;
+  moveOn(): Promise<boolean>;
   recentCount(): Promise<number>;
   /** The targets used last on this device (`usedTargetsOf` reads it). */
   used: StoredValue<unknown>;
-  /** Opens Tab-Bat's small window for a link or page waiting under this token. */
+  /** Opens Tab-Bat's small window for a link, page or tab waiting under this token. */
   openWindow(token: string, menu: MenuKind): Promise<void>;
+  /**
+   * Hands the question about what waits under this token to the open Tab-Bat window
+   * (`questionView`) and brings it to the front. Gives that view, which then asks and answers
+   * by the token; undefined when none is open, and the small window asks.
+   */
+  askInView?(token: string, menu: MenuKind): Promise<unknown>;
   /** Whether a window is private (Chrome: `incognito`); fails for one that is gone. */
   windowIncognito(windowId: number): Promise<boolean>;
   /** The browser's "no window" in `windows.onFocusChanged`. */
@@ -163,27 +185,76 @@ export interface LinkSourceTab {
   title?: string;
 }
 
-/** A link or page in the small window: from which menu and list, and the target to ask about. */
+/**
+ * A link, page or tab in the small window: from which menu and list, and the target to ask
+ * about. A tab to move is held by its entry (`nodeId`); `link` is only what the window shows.
+ */
 interface Waiting {
   menu: MenuKind;
   link: MenuLink;
   /** The list of the page it is on; undefined: a normal page Tab-Bat does not know. */
   source: ListId | undefined;
+  nodeId?: NodeId;
   targetId?: NodeId;
+}
+
+/** The answer of the small window: the yes to its question, as far as it was asked. */
+export interface LinkAnswer {
+  /** Out of a private list (a link, a page or a tab). */
+  leave: boolean;
+  /** A tab between private and normal windows: closed and opened again in the other kind. */
+  reopen?: boolean;
+  /** A tab moved: the user said yes to the question of the move (also into the private windows). */
+  confirmed?: boolean;
 }
 
 /** Links waiting at once at most; the oldest goes first (its window says it is gone). */
 const MAX_WAITING = 20;
 
+/** An open view of Tab-Bat, as far as `questionView` asks. */
+export interface OpenView<P> {
+  port: P;
+  /** Whether its page is the tree page outside a side panel. */
+  treePage: boolean;
+  /** The browser window of the tab its page is in; undefined for a side panel. */
+  windowId?: number;
+}
+
+/**
+ * The view that asks a question from the browser's menu instead of the small window: the
+ * Tab-Bat window's page (`treeWindowId`), which is brought to the front with the keyboard. A
+ * side panel does not: the browser keeps the keyboard in the page beside it, so a keyboard or
+ * screen-reader user would not notice the question; the small window takes the focus. Nor
+ * does the tree page in a tab of its own. Of several, the one that connected last. None: the
+ * small window asks.
+ */
+export function questionView<P>(
+  views: readonly OpenView<P>[],
+  treeWindowId: number | null,
+): P | undefined {
+  if (treeWindowId === null) return undefined;
+  return views.filter((v) => v.treePage && v.windowId === treeWindowId).at(-1)?.port;
+}
+
 export function createLinkMenu(
   bg: Pick<Background, 'state' | 'commit' | 'lists' | 'log' | 'notify'>,
-  actions: Pick<OpeningActions, 'openAddedTabs'>,
+  actions: Pick<OpeningActions, 'openAddedTabs'> &
+    Pick<MoveActions, 'moveEntry'> &
+    Pick<TabActions, 'naming'>,
   deps: LinkMenuDeps,
 ) {
   const { state, commit, log, notify } = bg;
   /** The tree, once the start loaded it. */
   const loaded = () => state.sync as TreeSync | undefined;
   const waiting = new Map<string, Waiting>();
+  /** The questions an open view asks instead of the small window: token → that view. */
+  const inView = new Map<string, unknown>();
+
+  /** Nothing waits under a token any more, in the small window or in a view. */
+  function drop(token: string): void {
+    waiting.delete(token);
+    inView.delete(token);
+  }
 
   /**
    * The list of the page the menu was used on, as the tree has it: a tab of a private list is
@@ -262,17 +333,19 @@ export function createLinkMenu(
     if (!menus) return false;
     // A build now covers a change waiting for its own.
     clearTimeout(timer);
-    /** The menu on links and the one on pages, each left out while switched off. */
-    let models: { link?: MenuEntry; page?: MenuEntry } = {};
+    /** The menus on links and on pages, each left out while switched off. */
+    let models: { link?: MenuEntry; page?: MenuEntry; move?: MenuEntry } = {};
     let marked = false;
     try {
-      const on = { link: await deps.on(), page: await deps.pageOn() };
+      const on = { link: await deps.on(), page: await deps.pageOn(), move: await deps.moveOn() };
       // Not loaded yet: the start builds them once it is.
-      if ((on.link || on.page) && !sync) return false;
+      if ((on.link || on.page || on.move) && !sync) return false;
       if (sync) {
         marked = marks(sync);
         const used = usedTargetsOf(await deps.used.getValue());
         const recentCount = await deps.recentCount();
+        // Both menus on pages under Tab-Bat's own entry: their short titles.
+        const short = on.page && on.move;
         const model = (menu: MenuKind) =>
           linkMenu(sync.tree.map, {
             keptPrivate: (id) => bg.lists.keptPrivate(id),
@@ -280,7 +353,7 @@ export function createLinkMenu(
             recentCount,
             fromPrivate: marked,
             texts: {
-              root: addTexts(menu).root,
+              root: short && menu !== 'link' ? addTexts(menu).windowTitle : addTexts(menu).root,
               openWindows: t.linkMenu.openWindows,
               wholeWindow: t.linkMenu.wholeWindow,
               find: t.linkMenu.find,
@@ -293,6 +366,7 @@ export function createLinkMenu(
         models = {
           ...(on.link ? { link: model('link') } : {}),
           ...(on.page ? { page: model('page') } : {}),
+          ...(on.move ? { move: model('move') } : {}),
         };
       }
     } catch (error) {
@@ -309,9 +383,26 @@ export function createLinkMenu(
     try {
       await menus.remove(MENU_ROOTS.link);
       await menus.remove(MENU_ROOTS.page);
+      await menus.remove(MENU_ROOTS.move);
+      await menus.remove(PAGE_MENUS_PARENT);
       if (models.link) await create(menus, models.link, ['link']);
-      if (models.page) await create(menus, models.page, ['page']);
+      if (models.page && models.move) {
+        await menus.create({
+          id: PAGE_MENUS_PARENT,
+          title: PAGE_MENUS_TITLE,
+          contexts: ['page'],
+          documentUrlPatterns: PAGE_MENU_PATTERNS,
+        });
+        await create(menus, models.page, ['page'], PAGE_MENUS_PARENT);
+        await create(menus, models.move, ['page'], PAGE_MENUS_PARENT);
+      } else {
+        if (models.page) await create(menus, models.page, ['page']);
+        if (models.move) await create(menus, models.move, ['page']);
+      }
       builtMarks = marked;
+      // Firefox: a menu shown meanwhile, also one that opened halfway through this build with
+      // only some of the entries, shows them all now; with none shown, nothing happens.
+      menus.refresh?.();
       return true;
     } catch (error) {
       // Built again at the next change, whatever is there now.
@@ -344,14 +435,13 @@ export function createLinkMenu(
   }
 
   /**
-   * Firefox: the menu is about to show on a link or a page of this tab. A page kept private marks every target (all of normal lists) with ⚠; the menu
-   * shows the change at once.
+   * Firefox: the menu is about to show on a link or a page of this tab. A page kept private
+   * marks every target (all of normal lists) with ⚠; the menu shows the change at once, as it
+   * shows every build that ends while it is open (`buildNow`).
    */
   function shown(tab: LinkSourceTab | undefined): void {
     shownMarks = keptPrivate(sourceOf(tab));
-    void build().then((rebuilt) => {
-      if (rebuilt) deps.menus?.refresh?.();
-    });
+    void build();
   }
 
   /**
@@ -388,6 +478,7 @@ export function createLinkMenu(
     const asked = parseMenuId(click.menuItemId);
     if (!asked) return;
     const { menu } = asked;
+    if (menu === 'move') return clickedMove(asked, tab);
     // Read right away, while the click's access to the tab is fresh; awaited in the queue.
     const label =
       menu === 'link' &&
@@ -422,21 +513,123 @@ export function createLinkMenu(
     });
   }
 
-  /** Keeps a link for the small window and opens that. */
+  /**
+   * A click on "Tab-Bat: Move this tab to ›": the tab the menu was used in moves to the target,
+   * by its entry in the tree, as dropping it at the target's end does. In the queue, on the
+   * tree as it is then. A move that the tree's drop would ask about (out of a private list,
+   * between private and normal windows, into the private windows) is asked about in the small
+   * window, always: the menu cannot ask.
+   */
+  function clickedMove(asked: NonNullable<ReturnType<typeof parseMenuId>>, tab?: LinkSourceTab) {
+    commit.enqueue(async () => {
+      const sync = loaded();
+      if (!sync) return;
+      const node = tab?.id === undefined ? undefined : sync.nodeOfTab(tab.id);
+      if (!node) return notify(t.linkMenu.move.notInTree);
+      // What the small window shows of it; the tab moves by its entry.
+      const link = { url: node.url, title: node.title || node.url };
+      const waiting: Waiting = {
+        menu: 'move',
+        link,
+        source: listOf(sync.tree.map, node.id),
+        nodeId: node.id,
+      };
+      if ('find' in asked) return wait(waiting);
+      const target = linkTarget(sync.tree.map, asked.targetId);
+      if (!target) {
+        changed();
+        return wait(waiting);
+      }
+      if (asksMove(node.id, target.id, { leave: false })) {
+        return wait({ ...waiting, targetId: target.id });
+      }
+      return moveTo([node.id], target.id, agreedFor(node.id, target.id), { say: true });
+    });
+  }
+
+  /**
+   * Whether moving an entry to a target needs a yes the answer does not give: the question a
+   * drop there asks (`moveCrossing`), whatever "do not ask again" says.
+   */
+  function asksMove(nodeId: NodeId, targetId: NodeId, answer: LinkAnswer): boolean {
+    const map = state.sync.tree.map;
+    const crossing = moveCrossing(bg.lists.lists, [listOf(map, nodeId)], listOf(map, targetId));
+    if (crossing.across && !answer.reopen) return true;
+    if (crossing.left.length > 0 && !answer.leave) return true;
+    return crossing.keptNowhere && !answer.confirmed;
+  }
+
+  /** What a move of an entry to a target needs said, now that it is agreed or needs nothing. */
+  function agreedFor(nodeId: NodeId, targetId: NodeId): MoveAgreed {
+    const map = state.sync.tree.map;
+    const crossing = moveCrossing(bg.lists.lists, [listOf(map, nodeId)], listOf(map, targetId));
+    return { reopen: crossing.across, leave: crossing.left.length > 0 };
+  }
+
+  /**
+   * Keeps a link, page or tab and opens the small window for it; a question about a target
+   * (`targetId`) goes to the open Tab-Bat window instead, if there is one (`askInView`).
+   */
   async function wait(entry: Waiting): Promise<void> {
     const token = crypto.randomUUID();
     waiting.set(token, entry);
     for (const old of waiting.keys()) {
       if (waiting.size <= MAX_WAITING) break;
-      waiting.delete(old);
+      drop(old);
     }
+    if (entry.targetId !== undefined && deps.askInView) {
+      try {
+        const view = await deps.askInView(token, entry.menu);
+        if (view !== undefined) {
+          inView.set(token, view);
+          return;
+        }
+      } catch (error) {
+        // The small window asks instead.
+        log('link-view-error', { message: errorForLog(error) });
+      }
+    }
+    await openSmallWindow(token, entry.menu);
+  }
+
+  async function openSmallWindow(token: string, menu: MenuKind): Promise<void> {
     try {
-      await deps.openWindow(token, entry.menu);
+      await deps.openWindow(token, menu);
     } catch (error) {
-      waiting.delete(token);
+      drop(token);
       log('link-window-error', { message: errorForLog(error) });
       notify(t.linkMenu.noWindow);
     }
+  }
+
+  /**
+   * A view asked about a target that is gone meanwhile: the link, page or tab waits on
+   * without it, and the small window opens to pick another, as it does after its own question.
+   */
+  function pickInSmallWindow(token: string, entry: Waiting): void {
+    inView.delete(token);
+    waiting.set(token, withoutTarget(entry));
+    notify(addTexts(entry.menu).targetGone);
+    void openSmallWindow(token, entry.menu);
+  }
+
+  /** What waits, without the target it was asked about. */
+  function withoutTarget(entry: Waiting): Waiting {
+    return {
+      menu: entry.menu,
+      link: entry.link,
+      source: entry.source,
+      ...(entry.nodeId !== undefined ? { nodeId: entry.nodeId } : {}),
+    };
+  }
+
+  /** Keeps a target among the targets used last, if its list is not kept private. */
+  function remember(targetId: NodeId): void {
+    if (bg.lists.keptPrivate(listOf(state.sync.tree.map, targetId))) return;
+    // Kept only once the link is in; a failure only leaves the menu's order as it was.
+    void editValue(deps.used, (now) => rememberTarget(usedTargetsOf(now), targetId))
+      .then(changed)
+      .catch((error: unknown) => log('link-used-error', { message: errorForLog(error) }));
   }
 
   /**
@@ -455,12 +648,7 @@ export function createLinkMenu(
     const label = named ? targetLabel(sync.tree.map, target, t.treeItem.unnamedGroup) : undefined;
     const opened =
       linkLanding(sync.tree.map, target) === 'open' ? await actions.openAddedTabs([id]) : [];
-    if (named) {
-      // Kept only once the link is in; a failure only leaves the menu's order as it was.
-      void editValue(deps.used, (now) => rememberTarget(usedTargetsOf(now), target.id))
-        .then(changed)
-        .catch((error: unknown) => log('link-used-error', { message: errorForLog(error) }));
-    }
+    if (named) remember(target.id);
     const text = addTexts(menu);
     notify(
       opened.length > 0
@@ -472,22 +660,92 @@ export function createLinkMenu(
           : text.saved(label),
       { transient: true },
     );
-    return { label: text.step, ...(opened.length > 0 ? { close: opened } : {}) };
+    return {
+      ...actions.naming([id], (name) => t.background.withEntries(text.step, name, 0), text.step),
+      ...(opened.length > 0 ? { close: opened } : {}),
+    };
+  }
+
+  /**
+   * Moves tabs and tab groups to the end of a target, as dropping them there does
+   * (`moveEntry` each, into the target): open ones into a closed window as "Open tabs moved
+   * into a closed window" says, saved first; what is below them comes along. "Move ›" in the
+   * tree and "Move this tab to" in the browser's menu. Out of a private list only with
+   * `leave`, between private and normal windows only with `reopen`, as for a drop. One step to
+   * undo if every part can be undone. A target the entries reached becomes one of the targets
+   * used last, unless its list is kept private; `say` names it in a notice (the browser's
+   * menu), again only if it is not kept private.
+   */
+  async function moveTo(
+    ids: readonly NodeId[],
+    targetId: NodeId,
+    agreed: MoveAgreed,
+    { say = false }: { say?: boolean } = {},
+  ): Promise<Undoable | void> {
+    const before = linkTarget(state.sync.tree.map, targetId);
+    if (!before) return notify(t.linkMenu.move.targetGone);
+    const moving = targetMoves(state.sync.tree.map, ids, before.id);
+    // Already in the target's window (the browser's menu lists that window too): put at its
+    // end, but said as no move.
+    const targetWindow = windowOf(state.sync.tree.map, before.id)?.id;
+    const within = moving.every((id) => windowOf(state.sync.tree.map, id)?.id === targetWindow);
+    // Named before the moves, by the same rule as a move in the tree.
+    const named = actions.naming(moving, t.background.moved, t.background.move);
+    const steps: (Undoable | void)[] = [];
+    for (const id of moving) steps.push(await actions.moveEntry(id, targetId, 'inside', agreed));
+    // After the moves: the tree as it is now.
+    const map = state.sync.tree.map;
+    const target = linkTarget(map, targetId);
+    if (!target || !moving.some((id) => isAtTarget(map, id, targetId))) return;
+    remember(targetId);
+    if (say && !within) {
+      const named = !bg.lists.keptPrivate(listOf(map, targetId));
+      const text = t.linkMenu.move;
+      notify(
+        named ? text.moved(targetLabel(map, target, t.treeItem.unnamedGroup)) : text.movedHere,
+        { transient: true },
+      );
+    }
+    // A part that cannot be undone keeps the move from being a step, as in a batch.
+    if (steps.length === 0 || steps.some((step) => !step)) return;
+    const done = steps.filter((step): step is Undoable => Boolean(step));
+    const close = done.flatMap((step) => step.close ?? []);
+    const reopen = done.flatMap((step) => step.reopen ?? []);
+    const moveBack = done.flatMap((step) => step.moveBack ?? []);
+    return {
+      ...named,
+      ...(close.length > 0 ? { close } : {}),
+      ...(reopen.length > 0 ? { reopen } : {}),
+      ...(moveBack.length > 0 ? { moveBack } : {}),
+    };
   }
 
   // --- The small window ------------------------------------------------------------------
 
-  /** What waits under a token, as the small window shows it. */
+  /**
+   * What waits under a token, as the small window or the Tab-Bat window's question shows it.
+   * Not a plain read: for a question the Tab-Bat window asks whose target is gone, it opens
+   * the small window to pick another and says so (`pickInSmallWindow`). Only for `link-ask`
+   * and the answers.
+   */
   function view(token: string): ToViewMessage {
     const entry = waiting.get(token);
     const sync = loaded();
     if (!entry || !sync) return { type: 'link', token };
+    // A tab to move whose entry is gone: nothing waits any more.
+    if (entry.nodeId !== undefined && !sync.tree.get(entry.nodeId)) {
+      drop(token);
+      return { type: 'link', token };
+    }
     const list = bg.lists.lists.find((l) => l.id === entry.source);
     const target =
       entry.targetId === undefined ? undefined : linkTarget(sync.tree.map, entry.targetId);
+    // A view asks only about a target; without it, the small window picks one.
+    if (inView.has(token) && !target) pickInSmallWindow(token, entry);
     const link: LinkWaiting = {
       url: entry.link.url,
       title: entry.link.title,
+      ...(entry.nodeId !== undefined ? { nodeId: entry.nodeId } : {}),
       ...(keptPrivate(entry.source)
         ? { fromPrivate: neverStored(entry.source) || !list ? {} : { list: list.name } }
         : {}),
@@ -504,14 +762,15 @@ export function createLinkMenu(
   }
 
   /**
-   * The small window picked a target, or confirmed one (`leave`). A link that would leave a
-   * private list without that yes is asked about instead: the background, not the window,
-   * decides that. In the queue, on the tree as it is then.
+   * The small window picked a target, or confirmed one (`answer`). A link that would leave a
+   * private list without that yes, or a tab whose move the tree's drop would ask about, is
+   * asked about instead: the background, not the window, decides that. In the queue, on the
+   * tree as it is then.
    */
   async function answer(
     token: string,
     targetId: NodeId,
-    leave: boolean,
+    given: LinkAnswer,
     port: { postMessage(message: ToViewMessage): void },
   ): Promise<Undoable | void> {
     const entry = waiting.get(token);
@@ -519,26 +778,61 @@ export function createLinkMenu(
     if (!entry || !sync) return port.postMessage({ type: 'link', token });
     const target = linkTarget(sync.tree.map, targetId);
     if (!target) {
-      notify(addTexts(entry.menu).targetGone);
-      waiting.set(token, { menu: entry.menu, link: entry.link, source: entry.source });
+      if (inView.has(token)) pickInSmallWindow(token, entry);
+      else {
+        notify(addTexts(entry.menu).targetGone);
+        waiting.set(token, withoutTarget(entry));
+      }
       return port.postMessage(view(token));
     }
-    if (!leave && leaves(entry.source, target.id)) {
+    if (entry.nodeId !== undefined) return answerMove(token, entry.nodeId, target, given, port);
+    if (!given.leave && leaves(entry.source, target.id)) {
       waiting.set(token, { ...entry, targetId: target.id });
       return port.postMessage(view(token));
     }
-    waiting.delete(token);
+    drop(token);
     const step = await add(entry.menu, entry.link, target);
     port.postMessage({ type: 'link', token, added: true });
     return step;
   }
 
-  /** The small window closed without a target: the link or page waits no longer. */
-  function cancel(token: string): void {
-    waiting.delete(token);
+  /** The small window's answer for a tab to move (see `answer`). */
+  async function answerMove(
+    token: string,
+    nodeId: NodeId,
+    target: LinkTarget,
+    given: LinkAnswer,
+    port: { postMessage(message: ToViewMessage): void },
+  ): Promise<Undoable | void> {
+    const entry = waiting.get(token)!;
+    if (!state.sync.tree.get(nodeId)) {
+      drop(token);
+      return port.postMessage({ type: 'link', token });
+    }
+    if (asksMove(nodeId, target.id, given)) {
+      waiting.set(token, { ...entry, targetId: target.id });
+      return port.postMessage(view(token));
+    }
+    drop(token);
+    const step = await moveTo([nodeId], target.id, agreedFor(nodeId, target.id), { say: true });
+    port.postMessage({ type: 'link', token, added: true });
+    return step;
   }
 
-  return { changed, build, shown, focused, clicked, view, answer, cancel };
+  /** The small window closed without a target, or the user said no: nothing waits any more. */
+  function cancel(token: string): void {
+    drop(token);
+  }
+
+  /**
+   * A view closed (or lost its connection): its questions count as answered with no, also
+   * those it had not shown yet. A yes it sent before is handled first (the queue).
+   */
+  function viewClosed(view: unknown): void {
+    for (const [token, asking] of inView) if (asking === view) drop(token);
+  }
+
+  return { changed, build, shown, focused, clicked, view, answer, cancel, viewClosed, moveTo };
 }
 
 export type LinkMenu = ReturnType<typeof createLinkMenu>;

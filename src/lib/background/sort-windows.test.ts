@@ -139,7 +139,13 @@ describe('sorting the windows of a list once', () => {
     // One step, named.
     const undo = t.commit.undoState().undo;
     expect(undo).toHaveLength(steps + 1);
-    expect(undo.at(-1)?.label).toBe('Sort windows');
+    expect(undo.at(-1)?.label).toBe('Windows sorted by name (A to Z)');
+    // Said to the view, for screen readers too: the rows moving say nothing to them.
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: 'Windows sorted by name (A to Z).',
+      transient: true,
+    });
     await t.fromView({ type: 'undo' });
     expect(t.state.sync.tree.root.children).toEqual(before);
   });
@@ -160,13 +166,51 @@ describe('sorting the windows of a list once', () => {
     ]);
   });
 
-  it('already in order: no step', async () => {
+  it('the other way round: Z to A, its own step and notice; only a real true turns it', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await fill(t, 3);
+    const before = topLevelIn(t.state.sync.tree.map, MAIN_LIST);
+    // Something that is not `true` sorts A to Z.
+    await t.fromView({
+      type: 'sort-windows',
+      listId: MAIN_LIST,
+      by: 'name',
+      reversed: 'yes' as unknown as boolean,
+    });
+    expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST)).toEqual([
+      'w0',
+      'w1',
+      'w2',
+      'n',
+      's',
+      'sa',
+      'sz',
+      'old',
+    ]);
+    const steps = t.commit.undoState().undo.length;
+    t.views.length = 0;
+    await t.fromView({ type: 'sort-windows', listId: MAIN_LIST, by: 'name', reversed: true });
+    // Z to A, the note still below its window: here the order the windows were made in.
+    expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST)).toEqual(before);
+    expect(t.commit.undoState().undo).toHaveLength(steps + 1);
+    expect(t.views.filter((message) => message.type === 'notice')).toEqual([
+      { type: 'notice', message: 'Windows sorted by name (Z to A).', transient: true },
+    ]);
+    await t.fromView({ type: 'undo' });
+    expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST).slice(0, 3)).toEqual(['w0', 'w1', 'w2']);
+  });
+
+  it('already in order: no step, and a notice says so', async () => {
     const t = await testBackground({ lists: LISTS });
     await fill(t, 1);
     await sortMain(t);
     const steps = t.commit.undoState().undo.length;
+    t.views.length = 0;
     await sortMain(t);
     expect(t.commit.undoState().undo).toHaveLength(steps);
+    expect(t.views.filter((message) => message.type === 'notice')).toEqual([
+      { type: 'notice', message: 'The windows are already in this order.', transient: true },
+    ]);
   });
 
   it('refuses what is not for it: the private windows, a section of another list, unknown orders', async () => {
@@ -202,6 +246,8 @@ describe('sorting the windows of a list once', () => {
       by: 'name',
     });
     expect(t.state.sync.tree.root.children).toEqual(before);
+    // Refused without a word: no notice claims an order.
+    expect(t.views.filter((message) => message.type === 'notice')).toEqual([]);
   });
 
   it('hundreds of windows in as many writes as a few', async () => {

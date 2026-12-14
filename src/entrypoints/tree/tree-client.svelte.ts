@@ -20,6 +20,8 @@ import {
 } from '@/lib/messages';
 import {
   clickModeSetting,
+  linkMenuRecentSetting,
+  linkTargetsUsedSetting,
   windowLabelSetting,
   partialWindowSetting,
   startWindowHintShownSetting,
@@ -69,14 +71,19 @@ import {
 import { revealTarget } from '@/lib/tree/quick-list';
 import { sectionMembers } from '@/lib/tree/sections';
 import { isGhost } from '@/lib/tree/ghost';
-import { closingOutcome, type ClosingOutcome } from '@/lib/tree/closing';
+import {
+  closingOutcome,
+  closingTitleOf,
+  type ClosingOutcome,
+  type ClosingTitle,
+} from '@/lib/tree/closing';
 import { listAt, listOf, topLevelOf, type ListInfo } from '@/lib/tree/lists';
 import {
   keptPrivate,
+  moveCrossing,
   neverStored,
   opensPrivately,
   privateCopyOf,
-  privateListsLeft,
   privateListsPasteLeaves,
   type PrivateCopy,
 } from '@/lib/tree/private-list';
@@ -92,6 +99,7 @@ import {
 } from '@/lib/settings';
 import { waitingNotice } from '@/lib/settings-waiting';
 import { leavesUpTo, NO_HISTORY, type UndoHistory } from '@/lib/undo-history';
+import type { NamedStep } from '@/lib/undo-label';
 import { openOptions } from '@/lib/options-link';
 import {
   closeOrDeleteMessages,
@@ -112,6 +120,8 @@ import {
   savedTabCount,
   worksThrough,
 } from '@/lib/tree/tree-actions';
+import { targetMoves } from '@/lib/tree/link-targets';
+import { showsOpensNext } from '@/lib/tree/reading-mark';
 import { visibleOrder } from '@/lib/tree/selection';
 import {
   PRIVATE_LIST,
@@ -142,7 +152,7 @@ const FOLLOW_ACTIVE_KEY = 'tab-bat:follow-active';
 const FOLLOW_RELEASE_MS = 1000;
 
 /** What the user agreed to for a move or copy, as the background wants it said. */
-interface MoveAnswer {
+export interface MoveAnswer {
   /** Between private and normal windows: open entries close and open again. */
   reopen: boolean;
   /** Out of a private list into another. */
@@ -166,7 +176,13 @@ export interface MoveQuestion {
   copy: boolean;
   /** Not a move or copy, but a paste, an undo or a redo that takes entries out. */
   verb?: LeaveVerb;
+  /** Asked whatever "do not ask again" says, and without that choice. */
+  always?: boolean;
+  /** What is asked about, named above the question (a tab from the browser's menu). */
+  subject?: string;
   run: () => void;
+  /** What a no does, besides nothing. */
+  cancel?: () => void;
 }
 
 /** What else than a move or copy can take entries out of a private list. */
@@ -297,6 +313,14 @@ export class TreeClient {
   partialWindow = $state<PartialWindowMode>(partialWindowSetting.fallback);
   /** How saved windows open by default: the menu offers the other way. */
   openLoad = $state<OpenLoadMode>(openLoadSetting.fallback);
+  /**
+   * The targets used last as stored (read through `usedTargetsOf`), and how many "Move ›"
+   * shows: those of the browser's menus, one history for both.
+   */
+  usedTargets = $state<unknown>([]);
+  recentTargets = $state<number>(linkMenuRecentSetting.fallback);
+  /** The entries "Find a target …" of "Move ›" picks a target for, in the quick list. */
+  movePicking = $state<NodeId[] | undefined>();
 
   // --- Search (the state and its rules are in `TreeSearch`) --------------------------------
 
@@ -536,8 +560,21 @@ export class TreeClient {
   confirmOpen = $state<{ count: number; request: ConfirmableMessage } | undefined>();
   /** A move or copy waiting for the user's yes; see `MoveQuestion`. */
   confirmAcross = $state<MoveQuestion | undefined>();
-  /** Tab-Bat's small window for a link from the browser's menu: what waits there, last said. */
+  /**
+   * A link, page or tab from the browser's menu: what waits under a token, as the background
+   * said last (Tab-Bat's small window, or the question this view asks for it).
+   */
   linkWaiting = $state<{ token: string; link?: LinkWaiting; added?: boolean } | undefined>();
+  /**
+   * The questions from the browser's menu this view asks instead of the small window, in the
+   * order they came (`LinkQuestion`); the first is asked. Each with the connection it came
+   * over: the background forgets them when that ends. In memory only.
+   */
+  linkQuestions = $state<{ token: string; menu: 'link' | 'page' | 'move'; connection: number }[]>(
+    [],
+  );
+  /** Counts the connections to the background: a new one means a new start there. */
+  connection = $state(0);
   /** Whether the question about moves between private and normal windows is switched off. */
   private acrossNoAsk = false;
   /** Whether the question about leaving a private list is switched off. */
@@ -570,36 +607,42 @@ export class TreeClient {
   /**
    * Runs a move or copy into the list `to`, or first asks, once for all its reasons: when it
    * goes between private and normal windows, into the private windows, or out of a private
-   * list. `run` gets whether the entries have to close and open again (`reopen`) and whether
-   * they leave a private list (`leave`), as the background wants both said.
+   * list (`moveCrossing`). `run` gets whether the entries have to close and open again
+   * (`reopen`) and whether they leave a private list (`leave`), as the background wants both
+   * said. With `always` it asks even where "do not ask again" was chosen, and offers no such
+   * choice ("Move this tab to" in the browser's menu, which cannot ask); `cancel` runs when
+   * the answer is no; `subject` names what is asked about.
    */
-  private acrossOrNot(
+  acrossOrNot(
     ids: NodeId[],
     to: ListId,
     run: (answer: MoveAnswer) => void,
-    { copy = false }: { copy?: boolean } = {},
+    {
+      copy = false,
+      always = false,
+      cancel,
+      subject,
+    }: { copy?: boolean; always?: boolean; cancel?: () => void; subject?: string } = {},
   ): void {
     const from = ids.map((id) => listOf(this.nodes, id));
-    const toPrivate = this.opensPrivately(to);
-    // A copy is a new saved entry: nothing closes or opens again.
-    const across = !copy && from.some((list) => this.opensPrivately(list) !== toPrivate);
+    const crossing = moveCrossing(this.lists, from, to, { copy });
+    const answer: MoveAnswer = { reopen: crossing.across, leave: crossing.left.length > 0 };
     // From a saved list that opens privately into the private windows: nothing to reopen,
     // but saved entries become ones kept nowhere. Asked all the same.
-    const keptNowhere =
-      !copy && !across && neverStored(to) && from.some((list) => !neverStored(list));
-    const left = privateListsLeft(this.lists, from, to);
-    const answer: MoveAnswer = { reopen: across, leave: left.length > 0 };
-    const askMove = (across || keptNowhere) && !this.acrossNoAsk;
-    const askLeave = answer.leave && !this.leaveNoAsk;
+    const askMove = (crossing.across || crossing.keptNowhere) && (always || !this.acrossNoAsk);
+    const askLeave = answer.leave && (always || !this.leaveNoAsk);
     if (!askMove && !askLeave) return run(answer);
     this.confirmAcross = {
-      toPrivate,
-      ephemeral: keptNowhere || (across && (neverStored(to) || from.some(neverStored))),
-      reload: across,
-      keptNowhere,
-      ...this.leaving(left),
+      toPrivate: crossing.toPrivate,
+      ephemeral: crossing.ephemeral,
+      reload: crossing.across,
+      keptNowhere: crossing.keptNowhere,
+      ...this.leaving(crossing.left),
       copy,
+      ...(always ? { always } : {}),
+      ...(subject !== undefined ? { subject } : {}),
       run: () => run(answer),
+      ...(cancel ? { cancel } : {}),
     };
   }
 
@@ -723,6 +766,11 @@ export class TreeClient {
     openLoadSetting.watch((mode) => (this.openLoad = mode));
     void searchModeSetting.getValue().then((mode) => (this.searchMode = mode));
     searchModeSetting.watch((mode) => (this.searchMode = mode));
+    // The targets used last of "Move ›", shared with the browser's menus (read only here).
+    void linkTargetsUsedSetting.getValue().then((value) => (this.usedTargets = value));
+    linkTargetsUsedSetting.watch((value) => (this.usedTargets = value));
+    void linkMenuRecentSetting.getValue().then((count) => (this.recentTargets = count));
+    linkMenuRecentSetting.watch((count) => (this.recentTargets = count));
     for (const [setting, option] of [
       [searchWordsSetting, 'words'],
       [searchPageTextSetting, 'pageText'],
@@ -732,10 +780,17 @@ export class TreeClient {
     }
   }
 
+  /** The view closed (`stop`): it connects no more and starts no timer. */
+  private stopped = false;
+  /** The wait before connecting again after the background dropped the connection. */
+  private reconnecting: ReturnType<typeof setTimeout> | undefined;
+
   connect(): void {
+    if (this.stopped) return;
     if (this.panelWindowId === undefined) this.findPanelWindow();
     const port = browser.runtime.connect({ name: TREE_VIEW_PORT });
     this.port = port;
+    this.connection++;
     this.announcePanel();
     port.onMessage.addListener((message: ToViewMessage) => this.receive(message));
     clearInterval(this.heartbeat);
@@ -750,15 +805,24 @@ export class TreeClient {
       this.followHeld = false;
       clearTimeout(this.followRelease);
       this.followRelease = undefined;
-      setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
+      clearTimeout(this.reconnecting);
+      if (!this.stopped) this.reconnecting = setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
     });
   }
 
   /**
-   * The view closes: nothing it started runs on (the ping, a notice closing, following the
-   * active tab, the wait for a row to be shown).
+   * The view closes: nothing it started runs on (the connection and its reconnecting, the
+   * ping, a notice closing, following the active tab, the wait for a row to be shown, the
+   * search waiting for the typing to pause).
    */
   stop(): void {
+    this.stopped = true;
+    const port = this.port;
+    this.port = undefined;
+    port?.disconnect();
+    this.search.stop();
+    clearTimeout(this.reconnecting);
+    this.reconnecting = undefined;
     clearInterval(this.heartbeat);
     this.heartbeat = undefined;
     clearTimeout(this.noticeTimer);
@@ -787,7 +851,7 @@ export class TreeClient {
     this.notice = message;
     this.noticeAction = action;
     this.noticeClose = onClose ? { message, run: onClose } : undefined;
-    if (transient) {
+    if (transient && !this.stopped) {
       this.noticeTimer = setTimeout(() => {
         if (this.notice === message) this.notice = undefined;
       }, NOTICE_SECONDS * 1000);
@@ -915,9 +979,18 @@ export class TreeClient {
     }
   }
 
-  sendBatch(label: string, messages: FromViewMessage[]): void {
-    if (messages.length === 1) this.send(messages[0]!);
-    else if (messages.length > 1) this.send({ type: 'batch', label, messages });
+  /**
+   * Sends messages as one step. `named`: the background names the entries in the step's
+   * label (see the `batch` message); one entry it is `about` makes even a single message a
+   * batch, as the message alone would be named after the entries it moves.
+   */
+  sendBatch(
+    label: string,
+    messages: FromViewMessage[],
+    named?: { step: NamedStep; about?: NodeId[] },
+  ): void {
+    if (messages.length === 1 && named?.about === undefined) this.send(messages[0]!);
+    else if (messages.length > 0) this.send({ type: 'batch', label, messages, ...named });
   }
 
   /** Deletes as one step, only once a backup for it is stored (clean-up). */
@@ -1092,13 +1165,15 @@ export class TreeClient {
    */
   openMany(ids: NodeId[], { unloaded }: { unloaded?: boolean } = {}): void {
     if (ids.length === 1 && unloaded === undefined) return this.open(ids[0]!);
-    this.sendBatch(t.tree.undoOpen, openManyMessages(this.nodes, ids, { unloaded }));
+    this.sendBatch(t.tree.undoOpen, openManyMessages(this.nodes, ids, { unloaded }), {
+      step: 'opened',
+    });
   }
 
   /** Closes the open ones among the nodes; they stay saved. */
   saveAndClose(ids: NodeId[]): void {
     const messages = saveAndCloseMessages(this.nodes, ids);
-    this.sendBatch(t.tree.undoClosed(messages.length), messages);
+    this.sendBatch(t.tree.undoClosed(messages.length), messages, { step: 'closed' });
   }
 
   /** Whether "close the other tabs and keep them" would close anything for these nodes. */
@@ -1115,7 +1190,13 @@ export class TreeClient {
   }
 
   delete(ids: NodeId[], { withChildren = false, skipNext = false } = {}): void {
-    this.sendBatch(t.tree.undoDeleted(ids.length), deleteMessages(ids, { withChildren, skipNext }));
+    this.sendBatch(
+      t.tree.undoDeleted(ids.length),
+      deleteMessages(ids, { withChildren, skipNext }),
+      {
+        step: 'deleted',
+      },
+    );
   }
 
   /** Whether an open tab is in a window that works through its tabs. */
@@ -1125,7 +1206,9 @@ export class TreeClient {
 
   /** The Delete key: open nodes are closed (and stay saved), saved ones are deleted. */
   closeOrDelete(ids: NodeId[]): void {
-    this.sendBatch(t.tree.undoClosedOrDeleted(ids.length), closeOrDeleteMessages(this.nodes, ids));
+    this.sendBatch(t.tree.undoClosedOrDeleted(ids.length), closeOrDeleteMessages(this.nodes, ids), {
+      step: 'closedOrDeleted',
+    });
   }
 
   /** Puts the tabs among the nodes into a new tab group and starts naming it. */
@@ -1192,10 +1275,13 @@ export class TreeClient {
    * The windows the browser just closed, during the moment before the tree decides what
    * becomes of them (`closingSince`), each with what closing will do (`closing.ts`).
    */
-  private readonly closingWindows: ReadonlyMap<NodeId, ClosingOutcome> = $derived.by(() => {
+  private readonly closingWindows: ReadonlyMap<
+    NodeId,
+    { outcome: ClosingOutcome; title: ClosingTitle }
+  > = $derived.by(() => {
     const nodes = this.nodes;
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- made anew on each change, not changed after
-    const closing = new Map<NodeId, ClosingOutcome>();
+    const closing = new Map<NodeId, { outcome: ClosingOutcome; title: ClosingTitle }>();
     for (const id of nodes.get(ROOT_ID)?.children ?? []) {
       const node = nodes.get(id);
       if (node?.type !== 'window' || node.closingSince === undefined) continue;
@@ -1203,14 +1289,21 @@ export class TreeClient {
       // A list without a size of its own uses the last size chosen: never none.
       const size = this.lists.find((list) => list.id === listId)?.archiveSize;
       const outcome = closingOutcome(nodes, id, size ?? -1, neverStored(listId));
-      if (outcome !== undefined) closing.set(id, outcome);
+      if (outcome !== undefined) {
+        closing.set(id, { outcome, title: closingTitleOf(outcome, size ?? -1) });
+      }
     }
     return closing;
   });
 
   /** What closing will do to a window the browser just closed, if it is one (`closingWindows`). */
   closingOutcome(windowId: NodeId): ClosingOutcome | undefined {
-    return this.closingWindows.get(windowId);
+    return this.closingWindows.get(windowId)?.outcome;
+  }
+
+  /** Which tooltip the closing mark of such a window shows (`closingTitleOf`). */
+  closingTitle(windowId: NodeId): ClosingTitle | undefined {
+    return this.closingWindows.get(windowId)?.title;
   }
 
   /** Whether a window shows that it opens again with its next tab in a moment (`opensNextShown`). */
@@ -1221,6 +1314,11 @@ export class TreeClient {
   /** Whether a tab shows that it is the one that opens in a moment (`nextTabShown`). */
   opensAsNext(tabId: NodeId): boolean {
     return nextTabShown(this.nodes, tabId, this.nextOpening);
+  }
+
+  /** Tab by tab: whether a saved tab shows "Opens next" (`showsOpensNext`). */
+  readingNext(tabId: NodeId, windowId: NodeId | undefined): boolean {
+    return showsOpensNext(this.nodes, tabId, windowId);
   }
 
   /** Whether a window the browser just closed came from the archive, unchanged since. */
@@ -1299,7 +1397,9 @@ export class TreeClient {
     const id = this.waitingActive;
     if (id === undefined || !this.nodes.has(id)) return;
     this.waitingActive = undefined;
-    if (this.followActive && this.activeTabId === id) this.revealActive({ remember: false });
+    if (this.followActive && this.activeTabId === id) {
+      this.revealActive({ remember: false, following: true });
+    }
   }
 
   /** Asks the background for the active tab right now and shows it. */
@@ -1310,7 +1410,8 @@ export class TreeClient {
   /**
    * Shows the active tab of the browser window used last: opens everything that hides it
    * (collapsed parents, a collapsed section, the archive, a search that does not find it),
-   * selects it and scrolls it into the middle of the list.
+   * selects it and scrolls it into the middle of the list. Following on its own leaves the
+   * search and the state filter as they are: a tab they hide is not shown.
    */
   revealActive({ remember = true, following = false } = {}): void {
     const id = this.activeTabId;
@@ -1324,7 +1425,7 @@ export class TreeClient {
       this.showNotice(t.tree.noActiveTab, { transient: true });
       return;
     }
-    this.reveal(id, { remember });
+    this.reveal(id, { remember, following });
   }
 
   /**
@@ -1425,6 +1526,7 @@ export class TreeClient {
     this.sendBatch(
       t.tree.undoFlatten,
       flattenMoves(this.nodes, id).map((move) => ({ type: 'move', ...move })),
+      { step: 'flattened', about: [id] },
     );
   }
 
@@ -1495,6 +1597,9 @@ export class TreeClient {
    * Shows an entry: opens everything that hides it (collapsed parents, a collapsed section,
    * the archive, a search that does not find it), selects it and scrolls it into the middle
    * of the list. Without `select`, it only scrolls there: the selection and the focus stay.
+   * With `following` (following the active tab on its own, not asked for at that moment),
+   * the search and the state filter stay as the user set them: an entry they hide is not
+   * shown.
    */
   reveal(
     id: NodeId,
@@ -1502,8 +1607,13 @@ export class TreeClient {
       keepFocus = false,
       remember = true,
       select = true,
-    }: { keepFocus?: boolean; remember?: boolean; select?: boolean } = {},
+      following = false,
+    }: { keepFocus?: boolean; remember?: boolean; select?: boolean; following?: boolean } = {},
   ): void {
+    // Following: only what the search or filter hides stays unshown; a search in the whole
+    // list draws every row, so its non-matches are followed (without clearing it).
+    if (following && this.searchHides(id)) return;
+    const hidden = !following && this.filter !== undefined && !this.filter.visible.has(id);
     const plan = revealPlan(this.nodes, id, {
       archiveOpen: this.archiveOpen,
       hiddenLists: this.hiddenLists,
@@ -1511,7 +1621,7 @@ export class TreeClient {
     // Gone meanwhile (for example deleted on another device): nothing to show.
     if (!plan) return;
     if (remember) this.rememberSpot();
-    if (this.filter && !this.filter.visible.has(id)) this.clearSearch();
+    if (hidden) this.clearSearch();
     for (const nodeId of plan.unfold) {
       this.send({ type: 'set-collapsed', nodeId, collapsed: false });
     }
@@ -1547,6 +1657,7 @@ export class TreeClient {
       this.sendBatch(
         t.tree.undoMergeWindows,
         mergeMessages(this.nodes, [parts.target, ...sources], { leave }),
+        { step: 'merged', about: [parts.target] },
       ),
     );
   }
@@ -1566,8 +1677,52 @@ export class TreeClient {
       this.sendBatch(
         t.tree.undoMove,
         moveMessages(ordered, targetId, position, { alone, ...answer }),
+        { step: 'moved' },
       ),
     );
+  }
+
+  /**
+   * Moves entries to the end of a target of "Move ›" (a window or a tab group), as dropping
+   * them there does, with the same question; one step. The background keeps the target among
+   * the targets used last.
+   */
+  moveToTarget(ids: NodeId[], targetId: NodeId): void {
+    const moving = targetMoves(this.nodes, ids, targetId);
+    if (moving.length === 0) return;
+    this.acrossOrNot(moving, listAt(this.nodes, targetId), ({ reopen, leave }) =>
+      this.send({
+        type: 'move-to-target',
+        nodeIds: moving,
+        targetId,
+        ...(reopen ? { reopen } : {}),
+        ...(leave ? { leave } : {}),
+      }),
+    );
+  }
+
+  /** The window all the entries are in, as a set: not a target of theirs. */
+  ownWindowOf(ids: readonly NodeId[]): ReadonlySet<NodeId> | undefined {
+    const [first, ...rest] = ids.map((id) => windowOf(this.nodes, id)?.id);
+    if (first === undefined || rest.some((id) => id !== first)) return undefined;
+    return new SvelteSet([first]);
+  }
+
+  /** "Find a target …" of "Move ›": the quick list's search picks the target. */
+  findMoveTarget(ids: NodeId[]): void {
+    this.contextMenu = undefined;
+    this.quickListOpen = false;
+    this.movePicking = [...ids];
+  }
+
+  /**
+   * The target picked in the quick list of "Find a target …": the entries it was opened for go
+   * there (`moveToTarget`), and the quick list closes. Read before it is cleared.
+   */
+  pickMoveTarget(targetId: NodeId): void {
+    const ids = this.movePicking;
+    this.movePicking = undefined;
+    if (ids) this.moveToTarget(ids, targetId);
   }
 
   /** Copies nodes next to or into a target as saved entries (Ctrl+drag). */
@@ -1579,6 +1734,7 @@ export class TreeClient {
         this.sendBatch(
           t.tree.undoCopy,
           copyMessages(this.nodes, ids, targetId, position, { leave }),
+          { step: 'copied' },
         ),
       { copy: true },
     );
@@ -1748,6 +1904,7 @@ export class TreeClient {
         this.reveal(revealTarget(this.nodes, message.nodeId));
         break;
       case 'quick-list':
+        this.movePicking = undefined;
         this.quickListOpen = message.toggle ? !this.quickListOpen : true;
         break;
       case 'private-closed': {
@@ -1779,8 +1936,14 @@ export class TreeClient {
         window.close();
         break;
       case 'link':
-        // Only the small window of a link gets this.
+        // The small window of a link, or the view asking its question.
         this.linkWaiting = { token: message.token, link: message.link, added: message.added };
+        break;
+      case 'link-question':
+        this.linkQuestions = [
+          ...this.linkQuestions,
+          { token: message.token, menu: message.menu, connection: this.connection },
+        ];
         break;
       case 'remotes':
         this.remotes = message.remotes;
@@ -1794,7 +1957,7 @@ export class TreeClient {
         // Following the active tab: the next tab is where it will be in a moment. Brought into
         // view only, not selected and no jump to come back from; following selects it then.
         if (this.followActive && shown !== undefined) {
-          this.reveal(shown, { select: false, remember: false });
+          this.reveal(shown, { select: false, remember: false, following: true });
         }
         // Following waited for a window opening again; it does not wait any more. The
         // background says so as soon as it opened the window, before the browser reports its

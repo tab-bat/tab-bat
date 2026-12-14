@@ -3,15 +3,24 @@
  * message's type to its handler. A handler that returns an `Undoable` makes a step that undo
  * can take back. Requests that would open many tabs at once are asked about first.
  */
-import { type Undoable } from './commit';
+import { notice, type Undoable } from './commit';
 import { stepCount, UNDO_STEPS_KEPT } from '../undo-history';
+import {
+  isNamedStep,
+  labelListsOf,
+  namedLabel,
+  type NamedStep,
+  type NamedText,
+} from '../undo-label';
 import { nextTab } from '../tree/next-tab';
+import { markOnSwitchOn, openNextChanges } from '../tree/reading-mark';
 import { droppedTabsToOpen } from '../tree/dropped-links';
 import { cleanItems } from '../tree/markdown';
 import { browser, type Browser } from 'wxt/browser';
 import { isConfirmable, type FromViewMessage, type ToViewMessage } from '../messages';
 import { intlLocale, t } from '../i18n';
 import { type DiagnosticsFile } from '../diagnostics';
+import { isNodeId } from '../guards';
 import { holdsJust } from '../tree/cleanup';
 import { tabsToUnload } from '../tree/discard';
 import { windowOf } from '../tree/rules';
@@ -19,6 +28,7 @@ import { listAt, listOf } from '../tree/lists';
 import { looseIntoList, movesIntoList, neverStored } from '../tree/private-list';
 import {
   isListId,
+  MAIN_LIST,
   type ListId,
   type NodeId,
   ROOT_ID,
@@ -27,14 +37,17 @@ import {
   type WindowNode,
 } from '../tree/types';
 import { canOpenAtStart } from '../tree/start-windows';
-import { isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
+import { canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
 import { nextOnCloseKnownSetting } from '../settings';
 import { ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
-import type { AcrossUndo } from './browser-actions/move';
+import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
 import type { createPrivateWindowsController } from './private-windows-controller';
 import type { LinkMenu } from './link-menu';
+
+/** A batch's label naming its entries, and their lists (`naming`). */
+type BatchNames = Pick<Undoable, 'label' | 'labelLists'>;
 
 type ViewHandler<M extends FromViewMessage> = (
   message: M,
@@ -52,14 +65,7 @@ export interface ViewMessageDeps {
   /** The diagnostic log with the tree as it is now. */
   diagnosticsFile: () => DiagnosticsFile;
   /** "Add link to" in the browser's menu, and its small window. */
-  links: Pick<LinkMenu, 'view' | 'answer' | 'cancel'>;
-}
-
-/** What undo closes and opens again after moves between private and normal windows. */
-function acrossUndo(parts: readonly AcrossUndo[]): Pick<Undoable, 'close' | 'reopen'> {
-  const close = parts.flatMap((part) => part.close);
-  const reopen = parts.flatMap((part) => part.reopen);
-  return { ...(close.length > 0 ? { close } : {}), ...(reopen.length > 0 ? { reopen } : {}) };
+  links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo'>;
 }
 
 /** The private lists a view says the user agreed to leave: only ids, anything else is none. */
@@ -79,15 +85,14 @@ export function createViewMessages(
     groupTabs,
     applyGroups,
     updateBrowserGroup,
-    crossesPrivate,
     leavesPrivate,
     allowUserMove,
     moveAcross,
     intoNewWindow,
     splitTabs,
-    move,
+    moveEntry,
     takeBack,
-    titleOf,
+    naming,
     activate,
     openTabIdsOf,
     openNextFirst,
@@ -98,6 +103,7 @@ export function createViewMessages(
     openAllTabs,
     restore,
     createWindowAt,
+    windowInTime,
     clearAllStep,
     copyFromRemote,
     openFromRemote,
@@ -107,9 +113,35 @@ export function createViewMessages(
   const { closePrivate, adoptPrivate, privateWindowsNow, openPrivate, privateTabsOf } =
     privateWindows;
   const privately = (id: ListId) => bg.lists.privately(id);
+  /** Whether a list is one of this device's lists (the private windows among them). */
+  const listKnown = (id: ListId) =>
+    id === MAIN_LIST || neverStored(id) || bg.lists.lists.some((list) => list.id === id);
   const backup = (options?: { pinned?: boolean }) => commit.backup(options);
   const showTreeWindow = () => bg.showTreeWindow();
   const readWindow = (windowId: number) => bg.read.window(windowId);
+  /** A step named after its menu entry (`label`), with the entries it changed. */
+  const withEntries =
+    (label: string): NamedText =>
+    (name, more) =>
+      t.background.withEntries(label, name, more);
+  /** A step on entries named after its menu entry, `label` without any. */
+  const entriesStep = (ids: readonly NodeId[], label: string) =>
+    naming(ids, withEntries(label), label);
+
+  /** The texts of the steps on a selection a view asks to name (`batch`). */
+  function namedStepText(step: NamedStep): NamedText {
+    const texts: Record<NamedStep, NamedText> = {
+      moved: t.background.moved,
+      copied: t.background.copiedNamed,
+      deleted: t.background.deletedNamed,
+      closed: t.background.closedNamed,
+      closedOrDeleted: t.background.closedOrDeletedNamed,
+      opened: t.background.opened,
+      merged: t.background.mergedInto,
+      flattened: t.background.flattened,
+    };
+    return texts[step];
+  }
 
   /** How many tabs a request from a view would open at once. */
   function tabsOpenedBy(message: FromViewMessage): number {
@@ -146,7 +178,7 @@ export function createViewMessages(
     'panel-window': () => undefined,
     activate: async (message) => activate(message.nodeId),
     'save-close': async (message) => {
-      const title = titleOf(message.nodeId);
+      const named = naming([message.nodeId], t.background.closedNamed, t.background.closeStep);
       // A group in the private windows only closes (see saveAndClose): it is never kept.
       if (
         state.sync.tree.get(message.nodeId)?.type === 'group' &&
@@ -154,10 +186,10 @@ export function createViewMessages(
       ) {
         const tabIds = state.sync.saveGroup(message.nodeId);
         if (tabIds.length > 0) await ignoreGone(browser.tabs.remove(tabIds));
-        return { label: t.background.closed(title), reopen: [message.nodeId] };
+        return { ...named, reopen: [message.nodeId] };
       }
       await saveAndClose(message.nodeId);
-      return { label: t.background.closed(title), reopen: [message.nodeId] };
+      return { ...named, reopen: [message.nodeId] };
     },
     'save-close-others': async (message) => saveCloseOthers(message.nodeIds),
     'save-close-all': async () => ({
@@ -165,24 +197,33 @@ export function createViewMessages(
       reopen: await saveAndCloseAll(),
     }),
     'save-close-quit': async () => saveCloseQuit(),
-    restore: async (message) => restore(message.nodeId, { unloaded: message.unloaded }),
+    restore: async (message) =>
+      restore(message.nodeId, { unloaded: message.unloaded, together: message.together }),
     'open-all-tabs': async (message) => openAllTabs(message.nodeId, { unloaded: message.unloaded }),
     delete: async (message, port) => {
       const just = message.onlyIfJust;
       if (just && !holdsJust(state.sync.tree.map, message.nodeId, just)) {
         // Something came into the window since the clean-up looked: only its tabs go.
-        let label: string | undefined;
+        let named: Pick<Undoable, 'label' | 'labelLists'> | undefined;
         const reopen: string[] = [];
         for (const nodeId of just) {
           const part = await handlers.delete({ type: 'delete', nodeId }, port);
           if (!part) continue;
-          label ??= part.label;
+          named ??= {
+            label: part.label,
+            ...(part.labelLists ? { labelLists: part.labelLists } : {}),
+          };
           reopen.push(...(part.reopen ?? []));
         }
-        return label === undefined ? undefined : { label, reopen };
+        return named === undefined ? undefined : { ...named, reopen };
       }
-      const title = titleOf(message.nodeId);
       const withChildren = message.withChildren ?? false;
+      // Named before it is gone.
+      const named = naming(
+        [message.nodeId],
+        withChildren ? t.background.deletedWithChildren : t.background.deletedNamed,
+        t.background.deleteStep,
+      );
       // Deleted from the tree first, so that the close events find nothing to change.
       const windowNodeId = windowOf(state.sync.tree.map, message.nodeId)?.id;
       // Before it is gone: the next tab opens first, so that its window stays.
@@ -195,16 +236,16 @@ export function createViewMessages(
       if (result.tabIds.length > 0) await ignoreGone(browser.tabs.remove(result.tabIds));
       // A dissolved group lets go of its tabs in the browser, too.
       if (windowNodeId !== undefined) await applyGroups(windowNodeId);
-      return {
-        label: t.background.deleted(title, withChildren),
-        reopen: result.reopen,
-      };
+      return { ...named, reopen: result.reopen };
     },
     rename: async (message) => {
       const type = state.sync.tree.get(message.nodeId)?.type;
       state.sync.rename(message.nodeId, message.name);
       await updateBrowserGroup(message.nodeId);
-      return { label: type === 'note' ? t.background.editNote : t.background.rename };
+      // By its new name: the one the tree shows now.
+      return type === 'note'
+        ? naming([message.nodeId], t.background.noteEdited, t.background.editNote)
+        : naming([message.nodeId], t.background.renamed, t.background.rename);
     },
     insert: async (message) => {
       const { id, type, text } = message.node;
@@ -214,6 +255,10 @@ export function createViewMessages(
         message.index,
       );
       if (!inserted) return;
+      // A new note is named by its text; an empty one, and a separator, are not.
+      if (type === 'note' && text?.trim()) {
+        return naming([id], t.background.noteInserted, t.background.insertNote);
+      }
       return {
         label: type === 'note' ? t.background.insertNote : t.background.insertSeparator,
       };
@@ -221,7 +266,7 @@ export function createViewMessages(
     'set-color': async (message) => {
       state.sync.setColor(message.nodeId, message.color);
       await updateBrowserGroup(message.nodeId);
-      return { label: t.background.changeColor };
+      return entriesStep([message.nodeId], t.background.changeColor);
     },
     'set-collapsed': async (message) => {
       state.sync.setCollapsed(message.nodeId, message.collapsed);
@@ -230,7 +275,7 @@ export function createViewMessages(
     },
     'keep-tabs': async (message) => {
       if (state.sync.keepTabs(message.nodeIds, Date.now()) === 0) return;
-      return { label: t.background.keepTabs };
+      return entriesStep(message.nodeIds, t.background.keepTabs);
     },
     'collapse-all': async (message) => {
       const changed = state.sync.collapseAll(message.scope, message.collapsed);
@@ -238,7 +283,7 @@ export function createViewMessages(
       for (const id of changed) await updateBrowserGroup(id);
       return { label: message.collapsed ? t.background.collapseAll : t.background.expandAll };
     },
-    'sort-windows': (message) => {
+    'sort-windows': (message, port) => {
       // Not the private windows (no list id), as "Move all windows to ›" is not offered
       // there.
       if (!isListId(message.listId) || !isSortWindowsBy(message.by)) return;
@@ -249,15 +294,25 @@ export function createViewMessages(
         return;
       }
       // Decided and done in this one step, on the tree as it is now: one save, one undo step.
-      const next = sortedTopLevel(
-        state.sync.tree.map,
-        sectionId === undefined ? { listId: message.listId } : { sectionId },
-        message.by,
-        intlLocale(),
-      );
-      if (!next) return;
+      const scope = sectionId === undefined ? { listId: message.listId } : { sectionId };
+      // Nothing to put in order (the menu offers it only when there is): without a word.
+      if (!canSortWindows(state.sync.tree.map, scope)) return;
+      // Only a real `true` turns the order around.
+      const reversed = message.reversed === true;
+      const next = sortedTopLevel(state.sync.tree.map, scope, message.by, intlLocale(), reversed);
+      // Said to the view that asked, also when nothing moves: the rows moving are no sign for
+      // a screen reader, and an order that is already right would look like an entry that
+      // does nothing.
+      const say = (text: string) => port.postMessage(notice(text, { transient: true }));
+      if (!next) {
+        say(t.background.windowsAlreadySorted);
+        return;
+      }
       state.sync.tree.reorderChildren(ROOT_ID, next);
-      return { label: t.background.sortWindows };
+      say((reversed ? t.background.windowsSortedReversed : t.background.windowsSorted)[message.by]);
+      return {
+        label: (reversed ? t.background.sortedByReversed : t.background.sortedBy)[message.by],
+      };
     },
     'link-open-windows': async () => {
       const saved = state.sync.tree
@@ -288,10 +343,22 @@ export function createViewMessages(
       // In a list that opens privately, a private window.
       const incognito = privately(listAt(state.sync.tree.map, message.afterId));
       // ignore: refused: a private window says so below; else nothing opens.
-      const created = await createWindowAt(undefined, incognito ? { incognito } : {}).catch(
-        () => undefined,
-      );
-      if (incognito && created === undefined) return notify(t.background.privateNotAllowed);
+      // Taking long is said as such, not as private windows not allowed.
+      let slow = false;
+      const late = {
+        gaveUp: () => {
+          slow = true;
+          notify(t.background.newWindowSlow);
+        },
+        answered: () => undefined,
+      };
+      const created = await createWindowAt(undefined, incognito ? { incognito } : {}, {
+        late,
+        // ignore: refused: a private window says so below; else nothing opens.
+      }).catch(() => undefined);
+      if (incognito && created === undefined && !slow) {
+        return notify(t.background.privateNotAllowed);
+      }
       if (created?.id === undefined) return;
       const window = await readWindow(created.id);
       if (!window) return;
@@ -309,12 +376,8 @@ export function createViewMessages(
       // On a list's head: at the end of that list (a list no longer here goes where new
       // windows go, as anything of a list that is not in the tree).
       const endOf = isListId(message.listId) ? message.listId : undefined;
-      const added = state.sync.paste(
-        cleanItems(message.items),
-        message.rowId,
-        message.position,
-        endOf,
-      );
+      const items = cleanItems(message.items);
+      const added = state.sync.paste(items, message.rowId, message.position, endOf);
       if (added === 0) return;
       // Links dropped on a window open in the browser open there.
       const opened = message.open
@@ -334,13 +397,33 @@ export function createViewMessages(
       if (skipped > 0) {
         notify(`${t.background.itemsPasted(added)} ${t.dialogs.importSkippedLines(skipped)}`);
       } else notify(t.background.itemsPasted(added), { transient: true });
-      return { label: t.background.paste, ...(opened.length > 0 ? { close: opened } : {}) };
+      // Named by the entries pasted on the top, not a window made around them; with the
+      // lists of everything that came in.
+      const names = items.map((item) => item.text || item.url || '');
+      return {
+        label: namedLabel(t.background.pasted, t.background.paste, names),
+        ...labelListsOf(
+          [...state.sync.tree.map.keys()]
+            .filter((id) => !before.has(id))
+            .map((id) => listOf(state.sync.tree.map, id)),
+        ),
+        ...(opened.length > 0 ? { close: opened } : {}),
+      };
     },
     'link-ask': (message, port) => {
       port.postMessage(links.view(message.token));
     },
     'link-add': async (message, port) =>
-      links.answer(message.token, message.targetId, message.leave === true, port),
+      links.answer(
+        message.token,
+        message.targetId,
+        {
+          leave: message.leave === true,
+          reopen: message.reopen === true,
+          confirmed: message.confirmed === true,
+        },
+        port,
+      ),
     'link-cancel': (message) => {
       links.cancel(message.token);
     },
@@ -368,7 +451,11 @@ export function createViewMessages(
       const done = state.sync.updateSavedWindow(message.nodeId, message.window.tabs);
       if (!done) return;
       log('private-update', { node: message.nodeId, tabCount: message.window.tabs.length });
-      return { label: t.background.privateUpdated(titleOf(message.nodeId)) };
+      return naming(
+        [message.nodeId],
+        t.background.privateUpdated,
+        t.background.privateUpdatedPlain,
+      );
     },
     'sync-now': async () => {
       void state.syncEngine?.now();
@@ -376,16 +463,21 @@ export function createViewMessages(
     },
     'remote-copy': async (message) => copyFromRemote(message.machineId, message.nodeIds),
     'remote-open': async (message) =>
-      openFromRemote(message.machineId, message.tabs, message.asWindow),
+      openFromRemote(message.machineId, message.tabs, message.asWindow, message.front),
     'set-next-on-close': async (message) => {
       const node = state.sync.tree.get(message.nodeId);
       if (node?.type !== 'window') return;
+      const switchedOn = !node.nextOnClose && message.mode !== null;
       state.sync.tree.update<WindowNode>(message.nodeId, {
         nextOnClose: message.mode ?? undefined,
       });
+      // On again in an open window: the reading mark anew, on the tab in front.
+      if (switchedOn) {
+        state.sync.setReadingMarks(markOnSwitchOn(state.sync.tree.map, message.nodeId));
+      }
       // Known now: the hint when locking is not needed any more.
       if (message.mode) void nextOnCloseKnownSetting.setValue(true);
-      return { label: t.background.nextOnCloseStep };
+      return entriesStep([message.nodeId], t.background.nextOnCloseStep);
     },
     'set-open-at-start': async (message) => {
       // What may carry the mark is decided on the tree as it is now.
@@ -396,7 +488,10 @@ export function createViewMessages(
         });
       }
       if (ids.length === 0) return;
-      return { label: message.on ? t.contextMenu.openAtStart : t.contextMenu.notOpenAtStart };
+      return entriesStep(
+        ids,
+        message.on ? t.contextMenu.openAtStart : t.contextMenu.notOpenAtStart,
+      );
     },
     split: async (message) => splitTabs(message.nodeIds),
     unsplit: async (message) => {
@@ -453,30 +548,47 @@ export function createViewMessages(
         return;
       }
       state.sync.tree.update<TabNode>(message.nodeId, { pinned: message.pinned });
-      return { label: message.pinned ? t.contextMenu.pin : t.contextMenu.unpin };
+      return entriesStep(
+        [message.nodeId],
+        message.pinned ? t.contextMenu.pin : t.contextMenu.unpin,
+      );
     },
     'open-random-tab': async (message) => {
-      const next = nextTab(state.sync.tree.map, message.nodeId, 'random');
+      // Chance only: the reading mark does not count here.
+      const next = nextTab(state.sync.tree.map, message.nodeId, 'random', { ignoreMark: true });
       if (next === undefined) return notify(t.background.nextTabNone, { transient: true });
       await restore(next.id);
       return;
     },
+    'open-next': (message) => {
+      // Decided on the tree as it is now: not offered (any more) changes nothing.
+      const changes = openNextChanges(state.sync.tree.map, message.nodeId);
+      if (changes.length === 0) return;
+      state.sync.setReadingMarks(changes);
+      // Not of a private window: nothing of it reaches the log.
+      if (!neverStored(listOf(state.sync.tree.map, message.nodeId))) {
+        log('reading-mark', { node: message.nodeId });
+      }
+      return entriesStep([message.nodeId], t.contextMenu.openNext);
+    },
     'set-locked': async (message) => {
       if (state.sync.setLocked(message.nodeIds, message.locked) === 0) return;
-      return { label: message.locked ? t.background.lock : t.background.unlock };
+      return entriesStep(message.nodeIds, message.locked ? t.background.lock : t.background.unlock);
     },
     'keep-from-archive': async (message) => {
       if (state.sync.keepFromArchive(message.nodeIds) === 0) return;
-      return { label: t.background.keepFromArchive };
+      return entriesStep(message.nodeIds, t.background.keepFromArchive);
     },
     'set-favorite': async (message) => {
       if (state.sync.setFavorite(message.nodeIds, message.favorite) === 0) return;
-      return {
-        label: message.favorite ? t.background.markFavorite : t.background.unmarkFavorite,
-      };
+      return entriesStep(
+        message.nodeIds,
+        message.favorite ? t.background.markFavorite : t.background.unmarkFavorite,
+      );
     },
     'show-in-tree': async (message) => {
-      await showTreeWindow();
+      // Not waited for forever (see `windowInTime`); the reveal waits for the window itself.
+      await windowInTime(showTreeWindow());
       if (message.nodeId !== undefined) toTreeWindow({ type: 'reveal', nodeId: message.nodeId });
       return;
     },
@@ -519,19 +631,17 @@ export function createViewMessages(
         leave: agreedLists(message.leave),
         steps: stepCount(message.steps, UNDO_STEPS_KEPT),
       }),
-    move: async (message) => {
-      const to = listAt(state.sync.tree.map, message.targetId);
-      if (!message.leave && leavesPrivate([message.nodeId], to)) return;
-      if (crossesPrivate([message.nodeId], to)) {
-        if (!message.reopen) return;
-        const across = await moveAcross(message.nodeId, () =>
-          move(message.nodeId, message.targetId, message.position, message.alone),
-        );
-        return { label: t.background.move, ...acrossUndo([across]) };
-      }
-      allowUserMove([message.nodeId], to);
-      return move(message.nodeId, message.targetId, message.position, message.alone);
-    },
+    move: async (message) =>
+      moveEntry(message.nodeId, message.targetId, message.position, {
+        alone: message.alone,
+        reopen: message.reopen,
+        leave: message.leave,
+      }),
+    'move-to-target': async (message) =>
+      links.moveTo(message.nodeIds, message.targetId, {
+        reopen: message.reopen === true,
+        leave: message.leave === true,
+      }),
     'new-window-in-list': async (message) => {
       // A private window goes into the private list by itself.
       if (neverStored(message.listId)) {
@@ -557,6 +667,10 @@ export function createViewMessages(
     },
     'move-to-list': async (message) => {
       if (!message.leave && leavesPrivate(message.nodeIds, message.listId)) return;
+      // Named before: the entries as they are in the list they come from.
+      const named = message.copy
+        ? naming(message.nodeIds, t.background.copiedNamed, t.background.copied)
+        : naming(message.nodeIds, t.background.moved, t.background.move);
       if (message.copy) {
         // Copies as saved entries at the end of that list; also out of the private
         // windows into a normal list.
@@ -575,7 +689,12 @@ export function createViewMessages(
         const ids = loose.map((entry) => entry.id);
         if (ids.length > 0 && state.sync.copyIntoNewWindow(ids, message.listId)) copied++;
         if (copied === 0) return;
-        return { label: t.background.copied };
+        return named;
+      }
+      // A list gone while the question was open: nothing moves, before anything closes.
+      if (!listKnown(message.listId)) {
+        notify(t.background.moveTargetGone);
+        return;
       }
       // Only what changes between private and normal windows closes and opens again; the
       // rest moves as it is, open windows stay open, and what is in that list already stays.
@@ -600,20 +719,42 @@ export function createViewMessages(
       }
       if (loose.length > 0) across.push(await intoNewWindow(loose, message.listId));
       // Nothing moved: no step either, `Commit.flush` adds none without changes.
-      return { label: t.background.move, ...acrossUndo(across) };
+      return { ...named, ...acrossUndo(across) };
     },
     copy: async (message) => {
       const to = listAt(state.sync.tree.map, message.targetId);
       if (!message.leave && leavesPrivate([message.nodeId], to)) return;
+      const named = naming([message.nodeId], t.background.copiedNamed, t.background.copied);
       if (!state.sync.copy(message.nodeId, message.targetId, message.position)) return;
-      return { label: t.background.copied };
+      return named;
     },
-    batch: async (message, port) =>
-      message.backupFirst
-        ? commit.afterPinnedBackup(() => batch(message.label, message.messages, port))
-        : batch(message.label, message.messages, port),
+    batch: async (message, port) => {
+      const run = () => batch(message.label, message.messages, port, named(message));
+      return message.backupFirst ? commit.afterPinnedBackup(run) : run();
+    },
     'new-window': async (message) => newWindow(message.nodeIds),
   };
+
+  /**
+   * The label of a batch a view asks to name (`step`), on the tree as it is before it runs:
+   * the entries it is `about`, else those its parts act on. Without a step the view's label.
+   */
+  function named(message: Extract<FromViewMessage, { type: 'batch' }>): BatchNames | undefined {
+    if (!isNamedStep(message.step)) return undefined;
+    // A delete of several with their child tabs says so, as the delete of one does.
+    const withChildren =
+      message.step === 'deleted' &&
+      message.messages.length > 0 &&
+      message.messages.every((part) => part.type === 'delete' && part.withChildren === true);
+    const about = Array.isArray(message.about) ? message.about.filter(isNodeId) : undefined;
+    const ids =
+      about ??
+      message.messages.flatMap((part) =>
+        'nodeId' in part && isNodeId(part.nodeId) ? [part.nodeId] : [],
+      );
+    const text = withChildren ? t.background.deletedWithChildren : namedStepText(message.step);
+    return naming(ids, text, message.label);
+  }
 
   async function handleViewMessage(
     message: FromViewMessage,
@@ -631,6 +772,7 @@ export function createViewMessages(
     label: string,
     messages: FromViewMessage[],
     port: Browser.runtime.Port,
+    names?: BatchNames,
   ): Promise<Undoable | void> {
     // Undo and redo are steps of their own (several of them save each one as it goes), never
     // part of another.
@@ -644,10 +786,12 @@ export function createViewMessages(
     const blocking = steps.some((step, i) => !step && parts[i]?.type !== 'delete');
     if (blocking || steps.every((step) => !step)) return;
     const done = steps.filter((step): step is Undoable => Boolean(step));
+    const moveBack = done.flatMap((step) => step.moveBack ?? []);
     return {
-      label,
+      ...(names ?? { label }),
       reopen: done.flatMap((step) => step.reopen ?? []),
       close: done.flatMap((step) => step.close ?? []),
+      ...(moveBack.length > 0 ? { moveBack } : {}),
     };
   }
 

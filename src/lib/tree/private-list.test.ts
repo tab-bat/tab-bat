@@ -7,6 +7,7 @@ import {
   keptPrivateIds,
   listPrivacy,
   looseIntoList,
+  moveCrossing,
   movesIntoList,
   neverStored,
   opensPrivately,
@@ -285,6 +286,67 @@ describe('privateListsLeft: the private lists a move or copy leaves', () => {
     expect(privateListsLeft(lists, [B], B)).toEqual([]);
     expect(privateListsLeft(lists, [A, MAIN_LIST], B)).toEqual([]);
     expect(privateListsLeft(lists, [B, C], PRIVATE_LIST)).toEqual([]);
+  });
+});
+
+describe('moveCrossing: what a move or copy crosses, as its question asks it', () => {
+  const A = listId('a');
+  const B = listId('b');
+  const C = listId('c');
+  const lists: ListInfo[] = [
+    { id: A, name: 'A' },
+    { id: B, name: 'B', private: true },
+    { id: C, name: 'C', private: true, openPrivately: true },
+  ];
+
+  it('between normal lists nothing', () => {
+    expect(moveCrossing(lists, [A, MAIN_LIST], A)).toEqual({
+      toPrivate: false,
+      across: false,
+      keptNowhere: false,
+      ephemeral: false,
+      left: [],
+    });
+  });
+
+  it('out of the private windows into a normal list: across, kept nowhere before, left', () => {
+    expect(moveCrossing(lists, [PRIVATE_LIST], A)).toEqual({
+      toPrivate: false,
+      across: true,
+      keptNowhere: false,
+      ephemeral: true,
+      left: [PRIVATE_LIST],
+    });
+  });
+
+  it('into a list that opens privately: across, stored; out of a private one: left only', () => {
+    expect(moveCrossing(lists, [A], C)).toMatchObject({
+      toPrivate: true,
+      across: true,
+      ephemeral: false,
+      left: [],
+    });
+    expect(moveCrossing(lists, [B], A)).toMatchObject({ across: false, left: [B] });
+  });
+
+  it('from a list that opens privately into the private windows: kept nowhere, no reload', () => {
+    expect(moveCrossing(lists, [C], PRIVATE_LIST)).toEqual({
+      toPrivate: true,
+      across: false,
+      keptNowhere: true,
+      ephemeral: true,
+      left: [],
+    });
+  });
+
+  it('a copy reopens nothing and keeps nothing nowhere, but leaves all the same', () => {
+    expect(moveCrossing(lists, [PRIVATE_LIST], A, { copy: true })).toEqual({
+      toPrivate: false,
+      across: false,
+      keptNowhere: false,
+      ephemeral: false,
+      left: [PRIVATE_LIST],
+    });
   });
 });
 

@@ -14,6 +14,7 @@ import type { Commit } from './commit';
 import type { ListsController } from './lists-controller';
 import type { WindowLink } from './log-context';
 import type { RemoteTree, SyncEngine } from './sync-engine';
+import type { Timer } from './time-limit';
 
 export interface BackgroundState {
   /** The tree with its sync, and its database: there once the start loaded them. */
@@ -107,6 +108,8 @@ export interface Background {
   allRemotes(): RemoteTree[];
   /** Which browser window each open window node is linked to, for the log. */
   windowLinks(): WindowLink[];
+  /** The timer for time limits on browser calls (`time-limit.ts`); without it, the real one. */
+  timer?: Timer;
 }
 
 /**

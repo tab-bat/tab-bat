@@ -23,6 +23,7 @@
 // one, so that a request in a click and its outcome are tested, not the prompt itself.
 import { Browser, computeExecutablePath } from '@puppeteer/browsers';
 import puppeteer from 'puppeteer-core';
+import { after } from 'node:test';
 import { execFileSync } from 'node:child_process';
 import {
   appendFileSync,
@@ -114,6 +115,10 @@ export const firefoxStartRetries = () => retries;
 
 function countRetry(error) {
   retries++;
+  // In the test report as well (the junit file CI keeps, as a comment after the file's
+  // tests), where a rise shows; said at the end of the file's run.
+  const said = `firefox-start-retry: ${String(error.message).slice(0, 200)}`;
+  after((t) => t.diagnostic(said));
   try {
     mkdirSync(join(ROOT, '.stats'), { recursive: true });
     const line = `${new Date().toISOString()} ${process.argv[1] ?? ''}: ${String(error.message).slice(0, 200)}
@@ -128,8 +133,9 @@ function countRetry(error) {
  * Runs `launch` (the start of Firefox, not the install of the extension), and once more when
  * it fails, as it does now and then under load (`session.new timed out`): with the profile
  * as it was before the first try, at the same path, so that a later start finds it there.
- * The second try is said in the output and counted (`firefoxStartRetries`, and one line each
- * in `.stats/firefox-start-retries.log`, a local file only: CI keeps just .stats/browser-tests.xml), so
+ * The second try is said in the output and counted (`firefoxStartRetries`, a line each in the
+ * test report `.stats/browser-tests.xml`, which CI keeps, and in the local file
+ * `.stats/firefox-start-retries.log`), so
  * that a Firefox that fails every other start does not stay unseen. A Firefox
  * of the first try that still runs on the profile is stopped first (only one started with
  * this test profile: its path is in the command line).

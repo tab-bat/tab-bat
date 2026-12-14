@@ -115,7 +115,8 @@ describe("bringing the browser's groups in line with the tree", () => {
     fakeStrip({ 1: [1, 2, 3] });
     const apply = vi.spyOn(t.state.sync, 'groupPlan').mockReturnValue(plan({}));
     expect(await t.actions.groupTabs(['c'], 'new')).toEqual({
-      label: texts.background.groupTogether,
+      label: texts.background.grouped('c', 0),
+      labelLists: expect.any(Array) as unknown,
     });
     expect(apply).toHaveBeenCalledWith('w', expect.any(Map));
     expect(t.state.sync.tree.get('new')?.type).toBe('group');

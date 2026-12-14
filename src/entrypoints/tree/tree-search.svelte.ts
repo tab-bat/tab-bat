@@ -149,6 +149,12 @@ export class TreeSearch {
     else this.timer = setTimeout(() => apply(text), searchDelay(text));
   }
 
+  /** The view closes: a search still waiting for the typing to pause runs no more. */
+  stop(): void {
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
   /** Takes the query; the page texts are loaded when a search starts. */
   setQuery(text: string): void {
     this.query = text;

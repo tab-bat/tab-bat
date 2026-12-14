@@ -18,6 +18,7 @@ import type { SortWindowsBy } from './tree/sort-windows';
 import type { NextOpening } from './tree/next-tab';
 import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
 import type { UndoHistory } from './undo-history';
+import type { NamedStep } from './undo-label';
 
 /** Name of the port that tree views open to the background script. */
 export const TREE_VIEW_PORT = 'tree-view';
@@ -74,14 +75,24 @@ export type ToViewMessage =
   /**
    * A link from the browser's menu waiting in Tab-Bat's small window (`token`): to pick a
    * target for, or with `ask` to confirm one first. Without `link`, nothing waits (any more);
-   * `added`: it went in, the window closes.
+   * `added`: it went in, the window closes. The answer to `link-ask` and `link-add`, to the
+   * view that sent it (the small window, or a view asking a `link-question`).
    */
-  | { type: 'link'; token: string; link?: LinkWaiting; added?: boolean };
+  | { type: 'link'; token: string; link?: LinkWaiting; added?: boolean }
+  /**
+   * The question about a link, page or tab from the browser's menu (`menu`), asked in this
+   * open view instead of the small window: the view asks for it with `link-ask` and answers
+   * with `link-add` or `link-cancel`, as the small window does. Only the token: what it is
+   * about comes with `link`, in memory only.
+   */
+  | { type: 'link-question'; token: string; menu: 'link' | 'page' | 'move' };
 
-/** A link from the browser's menu as Tab-Bat's small window shows it. */
+/** A link, page or tab from the browser's menu as Tab-Bat's small window shows it. */
 export interface LinkWaiting {
   url: string;
   title: string;
+  /** "Move this tab to": the tab's entry, which moves. */
+  nodeId?: NodeId;
   /** From a page kept private: a private window, or the private list of this name. */
   fromPrivate?: { list?: string };
   /** The target to confirm before the link leaves the private page's list. */
@@ -117,7 +128,14 @@ export type FromViewMessage =
    * Opens a saved tab or window again. `unloaded`: a window's tabs but its active one, or the
    * tab itself, open without loading where they can; such a tab does not come to the front.
    */
-  | { type: 'restore'; nodeId: NodeId; confirmed?: boolean; unloaded?: boolean }
+  | {
+      type: 'restore';
+      nodeId: NodeId;
+      confirmed?: boolean;
+      unloaded?: boolean;
+      /** One of several entries opened at once: no step of reading tab by tab. */
+      together?: boolean;
+    }
   /**
    * Removes a tab or window from the tree, and closes it in the browser if it is open.
    * A tab's nested tabs move up into its place unless `withChildren` is set.
@@ -182,8 +200,11 @@ export type FromViewMessage =
   | {
       type: 'remote-open';
       machineId: string;
-      tabs: { url: string; title: string }[];
+      /** `pinned`: pinned once the new window opened (a one-by-one window's start tabs). */
+      tabs: { url: string; title: string; pinned?: boolean }[];
       asWindow: boolean;
+      /** As a new window: the tab (its place in `tabs`) to bring to the front. */
+      front?: number;
     }
   /** Locks windows, or unlocks them. */
   | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }
@@ -194,6 +215,8 @@ export type FromViewMessage =
   /** Marks windows and sections to open at a browser start, or takes the mark away. */
   | { type: 'set-open-at-start'; nodeIds: NodeId[]; on: boolean }
   | { type: 'open-random-tab'; nodeId: NodeId }
+  /** Tab by tab: "Open this tab next", the reading mark on a saved tab (`reading-mark.ts`). */
+  | { type: 'open-next'; nodeId: NodeId }
   /** Two tabs side by side in Chrome's split view, or no longer. */
   | { type: 'split'; nodeIds: [NodeId, NodeId] }
   | { type: 'unsplit'; nodeId: NodeId }
@@ -220,9 +243,15 @@ export type FromViewMessage =
   | { type: 'collapse-all'; scope: CollapseScope; collapsed: boolean }
   /**
    * Sorts the windows of a list (each section on its own), or with `sectionId` of one
-   * section, once: one undo step, one save.
+   * section, once: one undo step, one save. `reversed` sorts the other way round.
    */
-  | { type: 'sort-windows'; listId: ListId; sectionId?: NodeId; by: SortWindowsBy }
+  | {
+      type: 'sort-windows';
+      listId: ListId;
+      sectionId?: NodeId;
+      by: SortWindowsBy;
+      reversed?: boolean;
+    }
   /** Adds the windows of an import file (already read and filtered) as saved windows. */
   /** With `replace`, everything in the tree goes first (after a backup). */
   | {
@@ -260,14 +289,24 @@ export type FromViewMessage =
       /** Lines of OneTab's list left out, to say so with what was pasted. */
       skipped?: number;
     }
-  /** What waits in Tab-Bat's small window under a token: answered with `link`. */
+  /** What waits in Tab-Bat's small window (or a view's question) under a token: answered with `link`. */
   | { type: 'link-ask'; token: string }
   /**
-   * Adds the link waiting under a token to a target. From a page kept private into a normal
-   * list only with `leave`, the user's yes; without it the background asks (`link` with `ask`).
+   * Adds the link waiting under a token to a target, or moves the tab waiting there ("Move
+   * this tab to"). From a page kept private into a normal list only with `leave`, the user's
+   * yes, and a tab between private and normal windows only with `reopen`; a tab whose move
+   * asks anything else (into the private windows) only with `confirmed`. Without them the
+   * background asks (`link` with `ask`).
    */
-  | { type: 'link-add'; token: string; targetId: NodeId; leave?: boolean }
-  /** The small window closed without adding: the link waits no longer. */
+  | {
+      type: 'link-add';
+      token: string;
+      targetId: NodeId;
+      leave?: boolean;
+      reopen?: boolean;
+      confirmed?: boolean;
+    }
+  /** The small window closed without adding, or the answer was no: the link waits no longer. */
   | { type: 'link-cancel'; token: string }
   /** Saves an automatic backup right now. */
   | { type: 'backup-now' }
@@ -287,12 +326,16 @@ export type FromViewMessage =
   /**
    * Runs several messages as one step, for actions on a selection. It can be undone as a
    * whole if every part can be. `backupFirst`: runs only once a pinned backup is stored
-   * (clean-up), and not at all if that fails.
+   * (clean-up), and not at all if that fails. `step`: the background names the entries in
+   * the label (`undo-label.ts`), those it is `about` or else those its parts act on; `label`
+   * is the label without any name.
    */
   | {
       type: 'batch';
       label: string;
       messages: FromViewMessage[];
+      step?: NamedStep;
+      about?: NodeId[];
       confirmed?: boolean;
       backupFirst?: boolean;
     }
@@ -309,6 +352,20 @@ export type FromViewMessage =
       targetId: NodeId;
       position: DropPosition;
       alone?: boolean;
+      /** Between private and normal windows: closed and opened again in the other kind. */
+      reopen?: boolean;
+      /** Out of a private list into another: the user agreed (see privateListsLeft). */
+      leave?: boolean;
+    }
+  /**
+   * Moves tabs and tab groups to the end of a target of "Move ›" (a window or a group in one,
+   * see `targetMoves`), as dropping them there does, as one step; the target becomes one of
+   * the targets used last.
+   */
+  | {
+      type: 'move-to-target';
+      nodeIds: NodeId[];
+      targetId: NodeId;
       /** Between private and normal windows: closed and opened again in the other kind. */
       reopen?: boolean;
       /** Out of a private list into another: the user agreed (see privateListsLeft). */
@@ -353,6 +410,10 @@ export type SettingsSyncMessage =
   | { type: 'lists-status'; listId: ListId; status: ListStatus }
   /** The note on lists that arrived later was seen (closed): it goes for these lists. */
   | { type: 'lists-arrived-seen'; listIds: ListId[] }
+  /** The lists whose entries are kept on this device while not active here (ids only). */
+  | { type: 'lists-kept-here' }
+  /** What a copy taken along when leaving a list would hold: entries, nothing, or damaged. */
+  | { type: 'lists-leave-copy'; listId: ListId }
   /** When each list was changed last, and by which device. */
   | { type: 'list-activity' }
   /** A private list goes from this device only; the others keep it. */

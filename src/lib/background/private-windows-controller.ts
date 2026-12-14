@@ -10,7 +10,7 @@ import { createBackup } from '../backup';
 import { t } from '../i18n';
 import { privateWindowsAsBackup, type PrivateWindow } from '../private-windows';
 import { listOf } from '../tree/lists';
-import { openingTabs, opensWith } from '../tree/open-window';
+import { openingTabs, opensWith, type WindowOpening } from '../tree/open-window';
 import { neverStored } from '../tree/private-list';
 import { ROOT_ID, type ListId, type NodeId, type TabNode } from '../tree/types';
 import type { Undoable } from './commit';
@@ -237,9 +237,13 @@ export function createPrivateWindowsController(
 
   /**
    * The tabs that opening entries privately opens: of a window or group all, else the tab; of
-   * a window set to one by one only those that opening it opens (`opensWith`).
+   * a window set to one by one only those that opening it opens (`opensWith`). `decided`: what
+   * opening each window does, decided already: a window at random draws its tab once.
    */
-  function privateTabsOf(nodeIds: readonly NodeId[]): TabNode[] {
+  function privateTabsOf(
+    nodeIds: readonly NodeId[],
+    decided: ReadonlyMap<NodeId, WindowOpening | undefined> = new Map(),
+  ): TabNode[] {
     const seen = new Set<NodeId>();
     const tabs: TabNode[] = [];
     const map = state.sync.tree.map;
@@ -250,7 +254,11 @@ export function createPrivateWindowsController(
         node.type === 'tab'
           ? [node]
           : node.type === 'window' && node.locked
-            ? openingTabs(opensWith(map, nodeId, { asClosed: true }))
+            ? openingTabs(
+                decided.has(nodeId)
+                  ? decided.get(nodeId)
+                  : opensWith(map, nodeId, { asClosed: true }),
+              )
                 .map((id) => map.get(id))
                 .filter((n): n is TabNode => n?.type === 'tab')
             : node.type === 'window' || node.type === 'group'
@@ -281,11 +289,17 @@ export function createPrivateWindowsController(
     if (refused !== undefined) return refuseLocked(refused.id);
     const through = openings.some(({ opening }) => opening?.kind === 'tabs' && opening.through);
     if (through) notify(t.background.nextTabDone, { transient: true });
-    const tabs = privateTabsOf(nodeIds);
+    const tabs = privateTabsOf(nodeIds, new Map(openings.map(({ id, opening }) => [id, opening])));
     if (tabs.length === 0) return through ? undefined : notify(t.background.privateNothing);
+    // A one-by-one window opens as it does here: its pinned tabs pinned, its next tab in front.
+    const oneByOne = openings.flatMap(({ opening }) => (opening?.kind === 'tabs' ? [opening] : []));
+    const pinned = new Set(oneByOne.flatMap((opening) => opening.pinned));
+    const next = oneByOne.find((opening) => opening.next)?.next?.id;
     const activeIndex = Math.max(
       0,
-      tabs.findIndex((tab) => tab.active),
+      next !== undefined
+        ? tabs.findIndex((tab) => tab.id === next)
+        : tabs.findIndex((tab) => tab.active),
     );
     log('open-private', { nodeCount: nodeIds.length, tabCount: tabs.length });
     let created: Browser.windows.Window | undefined;
@@ -303,6 +317,12 @@ export function createPrivateWindowsController(
     if (single?.type === 'window') {
       privateSources.set(created.id, single.id);
       keepPrivateSources();
+    }
+    for (const [index, tab] of tabs.entries()) {
+      const id = created.tabs?.[index]?.id;
+      if (pinned.has(tab.id) && id !== undefined) {
+        await ignoreGone(browser.tabs.update(id, { pinned: true }));
+      }
     }
     const activeTab = created.tabs?.[activeIndex];
     if (activeIndex > 0 && activeTab?.id !== undefined) {

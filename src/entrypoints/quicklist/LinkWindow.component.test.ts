@@ -10,12 +10,13 @@ import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
 import { TestTree } from '@/lib/tree/test-tree';
+import { PRIVATE_LIST } from '@/lib/tree/types';
 import LinkWindow from './LinkWindow.svelte';
 
 const TOKEN = 'link-test-token';
 
 /** The small window behind a fake background that sent a tree with one window. */
-async function linkWindow(menu: 'link' | 'page' = 'link') {
+async function linkWindow(menu: 'link' | 'page' | 'move' = 'link') {
   const listeners: ((message: ToViewMessage) => void)[] = [];
   const sent: FromViewMessage[] = [];
   const port = {
@@ -33,6 +34,8 @@ async function linkWindow(menu: 'link' | 'page' = 'link') {
   };
   const tree = new TestTree();
   tree.window('w', { name: 'Office' });
+  tree.window('p', { name: 'Private', chromeWindowId: 7, listId: PRIVATE_LIST });
+  tree.tab('pt', 'p', { chromeTabId: 71 });
   tell({ type: 'snapshot', nodes: [...tree.nodes.values()] });
   await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: TOKEN }));
   return { sent, tell };
@@ -95,5 +98,55 @@ describe('the small window for "Add this page to"', () => {
     await fireEvent.click(add);
     await tick();
     expect(sent).toContainEqual({ type: 'link-add', token: TOKEN, targetId: 'w', leave: true });
+  });
+});
+
+describe('the small window for "Move this tab to"', () => {
+  const ask = {
+    type: 'link' as const,
+    token: TOKEN,
+    link: {
+      url: 'https://example.com/71',
+      title: 'A tab',
+      nodeId: 'pt',
+      fromPrivate: {},
+      ask: { targetId: 'w', label: 'Office' },
+    },
+  };
+
+  it('asks what dropping the tab there asks, always, without "do not ask again"', async () => {
+    const { sent, tell } = await linkWindow('move');
+    tell(ask);
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBe(null));
+    expect(document.querySelector('h1')?.textContent).toBe('Where should the tab go?');
+    const dialog = document.querySelector('dialog[open]')!;
+    expect(dialog.querySelector('h2')?.textContent).toBe('Move out of private windows?');
+    expect(dialog.querySelector('input[type="checkbox"]')).toBe(null);
+    await vi.waitFor(() =>
+      expect((document.activeElement as HTMLElement | null)?.textContent?.trim()).toBe('Cancel'),
+    );
+    await fireEvent.click(dialog.querySelector<HTMLButtonElement>('.btn-primary')!);
+    await tick();
+    expect(sent).toContainEqual({
+      type: 'link-add',
+      token: TOKEN,
+      targetId: 'w',
+      confirmed: true,
+      reopen: true,
+      leave: true,
+    });
+  });
+
+  it('"Cancel" moves nothing and closes the window', async () => {
+    const { sent, tell } = await linkWindow('move');
+    tell(ask);
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBe(null));
+    await vi.waitFor(() =>
+      expect((document.activeElement as HTMLElement | null)?.textContent?.trim()).toBe('Cancel'),
+    );
+    await fireEvent.click(document.activeElement as HTMLElement);
+    await tick();
+    expect(sent.filter((m) => m.type === 'link-add')).toEqual([]);
+    expect(sent).toContainEqual({ type: 'link-cancel', token: TOKEN });
   });
 });

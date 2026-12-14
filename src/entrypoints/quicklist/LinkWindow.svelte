@@ -2,18 +2,22 @@
   import { onDestroy } from 'svelte';
   import { addTexts, t } from '@/lib/i18n';
   import AskDialog from '@/lib/ui/AskDialog.svelte';
-  import { confirmAction } from '@/lib/ui/ask.svelte';
+  import { windowOf } from '@/lib/tree/rules';
+  import ConfirmAcross from '../tree/ConfirmAcross.svelte';
+  import { askAboutLink } from '../tree/link-ask';
   import QuickList from '../tree/QuickList.svelte';
   import { TreeClient } from '../tree/tree-client.svelte';
 
   /**
-   * Tab-Bat's small window for a link or page from the browser's menus ("Tab-Bat: Add link to ›",
-   * "Tab-Bat: Add this page to ›", by `menu`): "Find a target …" picks one in the quick list,
-   * and a link or page from a private page asks before it goes into a normal list. It waits in
-   * the background under `token`; the background decides whether to ask, and adds it. `menu`
-   * changes only the words.
+   * Tab-Bat's small window for a link, page or tab from the browser's menus ("Tab-Bat: Add link
+   * to ›", "Tab-Bat: Add this page to ›", "Tab-Bat: Move this tab to ›", by `menu`): "Find a
+   * target …" picks one in the quick list, and a link or page from a private page asks before
+   * it goes into a normal list. A tab to move asks what dropping it at the target asks (the
+   * tree's question, `ConfirmAcross`, here always asked; `askAboutLink`). It waits in the
+   * background under `token`; the background decides whether to ask, and adds or moves it.
+   * With the Tab-Bat window open, that window asks instead (`LinkQuestion`).
    */
-  let { token, menu = 'link' }: { token: string; menu?: 'link' | 'page' } = $props();
+  let { token, menu = 'link' }: { token: string; menu?: 'link' | 'page' | 'move' } = $props();
   const texts = $derived(addTexts(menu));
 
   const client = new TreeClient();
@@ -49,24 +53,19 @@
     if (waiting?.added) close(false);
   });
 
+  /** The window of a tab to move: not offered as its target. */
+  const ownWindow = $derived.by(() => {
+    const id = link?.nodeId === undefined ? undefined : windowOf(client.nodes, link.nodeId)?.id;
+    return id === undefined ? undefined : new Set([id]);
+  });
+
   /** The question before a link leaves a private page's list, asked once per target. */
   let askedTarget: string | undefined;
   $effect(() => {
     const ask = link?.ask;
-    if (!ask || ask.targetId === askedTarget) return;
+    if (!link || !ask || ask.targetId === askedTarget) return;
     askedTarget = ask.targetId;
-    const from = link?.fromPrivate;
-    void confirmAction({
-      title: from?.list ? texts.askPrivateList(from.list) : texts.askPrivateWindow,
-      text: texts.askText(ask.label),
-      action: texts.add,
-      // The focus on "Cancel": a key still held or typed for the page a moment before must
-      // not answer it, as for the tree's question out of a private list.
-      danger: true,
-    }).then((yes) => {
-      if (yes) client.send({ type: 'link-add', token, targetId: ask.targetId, leave: true });
-      else close(true);
-    });
+    askAboutLink(client, token, menu, { ...link, ask }, () => close(true));
   });
 </script>
 
@@ -90,6 +89,7 @@
         onClose={() => close(true)}
         onReveal={() => undefined}
         pickHint={texts.pickHint}
+        leaveOut={ownWindow}
         onPick={(entry) => client.send({ type: 'link-add', token, targetId: entry.id })}
       />
     {/if}
@@ -97,6 +97,7 @@
 </div>
 
 <AskDialog />
+<ConfirmAcross {client} />
 
 <style>
   :global(body) {

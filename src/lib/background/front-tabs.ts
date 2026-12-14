@@ -23,6 +23,23 @@ function parseKept(value: unknown): Map<number, number> {
   return kept;
 }
 
+/**
+ * What the start asked the browser: the tab in front of each window, into memory (`inFront`),
+ * private windows too, as a new tab there goes below the tab in front; their windows are
+ * noted as private first (`tabSeen`). Only the kept copy leaves them out (`keep`).
+ */
+export function frontsAtStart(
+  tabs: readonly { id?: number; windowId: number; incognito: boolean }[],
+  inFront: Map<number, number>,
+  tabSeen: (tab: { windowId: number; incognito: boolean }) => void,
+): void {
+  for (const tab of tabs) {
+    if (tab.id === undefined) continue;
+    tabSeen(tab);
+    inFront.set(tab.windowId, tab.id);
+  }
+}
+
 export function createFrontTabs(session: SessionStore | undefined) {
   /** As kept before the background slept; the events since waking come first. */
   let before = new Map<number, number>();

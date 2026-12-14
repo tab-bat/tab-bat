@@ -104,16 +104,28 @@ test('a saved link takes the label the page gives it', { timeout: 120000 }, asyn
       { id: tab.id, incognito: false },
     );
   const saved = async (url) => (await s.nodes()).filter((n) => n.type === 'tab' && n.url === url);
+  /** The reads of a link's label in the page, as the log has them (counts only). */
+  const reads = async () =>
+    (await s.diagnostics()).filter((entry) => entry.kind === 'link-label').map((e) => e.data);
+  /** Waits for the read the click made: done, with or without a label. */
+  const readDone = async (before, taken) => {
+    const read = await waitFor(async () => (await reads())[before]);
+    assert.equal(read.taken, taken, `the read: ${JSON.stringify(read)}`);
+  };
 
+  let before = (await reads()).length;
   await click(video);
+  await readDone(before, true);
   assert.ok(await waitFor(async () => (await saved(video)).length === 1), 'saved');
-  // The tree matches the browser and has been still for a moment: a label that came late
-  // would have changed the title by now.
+  // The label is read, the tree matches the browser and has been still for a moment: a
+  // label taken in late would have changed the title by now.
   assert.deepEqual(await settled(s), []);
   assert.equal((await saved(video))[0].title, 'Episode 1: the start');
 
-  // No label anywhere: the address stays the title.
+  // No label anywhere: the read finds none, and the address stays the title.
+  before = (await reads()).length;
   await click(bare);
+  await readDone(before, false);
   assert.ok(await waitFor(async () => (await saved(bare)).length === 1), 'saved');
   assert.deepEqual(await settled(s), []);
   assert.equal((await saved(bare))[0].title, bare);
