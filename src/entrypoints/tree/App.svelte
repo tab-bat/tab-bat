@@ -675,10 +675,7 @@
       onReveal={() => undefined}
       pickHint={t.contextMenu.moveFindHint}
       leaveOut={client.ownWindowOf(moving)}
-      onPick={(entry) => {
-        client.movePicking = undefined;
-        client.moveToTarget(moving, entry.id);
-      }}
+      onPick={(entry) => client.pickMoveTarget(entry.id)}
     />
   </div>
 {:else if client.quickListOpen}

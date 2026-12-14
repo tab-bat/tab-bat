@@ -285,6 +285,63 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     );
   });
 
+  await t.test(
+    '"Move ›" → "Find a target …" in the tree: the window picked gets the tab',
+    async () => {
+      await s.setStorage({ language: 'en' });
+      const pickId = await s.run(
+        (url) => chrome.windows.create({ url, focused: false }).then((w) => w.id),
+        pages.url('picked-page'),
+      );
+      const [tabId] = await tabsOf(pickId);
+      const node = await waitFor(async () => {
+        const now = await nodeOfTab(tabId);
+        return now?.title === 'picked-page' ? now : undefined;
+      });
+      const tree = await s.browser.newPage();
+      tree.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
+      await tree.goto(`${s.base}/tree.html`);
+      const row = await tree.waitForSelector(`.row[data-id="${node.id}"] .main`);
+      await row.click({ button: 'right' });
+      /** Clicks the menu's entry with this label, once it shows. */
+      const choose = async (label) => {
+        await tree.waitForFunction(
+          (wanted) =>
+            [...document.querySelectorAll('.context-menu .label')].some(
+              (entry) => entry.textContent.trim() === wanted,
+            ),
+          {},
+          label,
+        );
+        await tree.evaluate((wanted) => {
+          [...document.querySelectorAll('.context-menu [role="menuitem"]')]
+            .find((entry) => entry.querySelector('.label')?.textContent.trim() === wanted)
+            ?.click();
+        }, label);
+      };
+      await choose('Move ›');
+      await choose('Find a target …');
+      const field = await tree.waitForSelector('.quick-overlay input');
+      await field.type('Office');
+      await tree.waitForFunction(() =>
+        [...document.querySelectorAll('.quick-overlay [role="option"]')].some((option) =>
+          option.textContent.includes('Office'),
+        ),
+      );
+      await tree.keyboard.press('Enter');
+      await tree.waitForSelector('.quick-overlay', { hidden: true });
+      assert.ok(await waitFor(async () => (await tabsOf(officeId)).includes(tabId)), 'moved');
+      assert.ok(
+        await waitFor(
+          async () => (await s.nodes()).find((n) => n.id === node.id)?.parentId === office.id,
+        ),
+        'in Office in the tree too',
+      );
+      assert.match((await undoSteps()).undo.at(-1) ?? '', /^Moved.*picked-page/);
+      await tree.close();
+    },
+  );
+
   await t.test('from a private window only after the yes, as a normal tab', async () => {
     const privateId = await s.run(
       (url) => chrome.windows.create({ url, incognito: true, focused: false }).then((w) => w.id),
