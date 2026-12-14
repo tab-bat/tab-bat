@@ -33,18 +33,19 @@ Tab-Bat shows all your browser windows and their tabs as one tree, in a window o
 
 WHAT IT DOES
 
-• The tree: windows and tabs, tabs nested below the tab they came from, notes, separators and sections, and the browser's tab groups.
-• Close and keep: the windows you close are kept. Named and favorite ones stay for good as saved windows, the others go to the archive for a while. A click opens them again, as a whole or tab by tab.
+• The tree: windows and tabs, tabs nested below the tab they came from, notes, separators and sections, and the browser's tab groups. The numbers at the top show how many of all windows and tabs are open, such as "4/25".
+• Close and keep: the windows you close are kept. Named and favorite ones stay for good as saved windows, the others go to the archive for a while. A click opens them again, as a whole or tab by tab. A window you work through tab by tab shows "Opens next" at the tab that opens next, also on your other devices, and "Open this tab next" chooses it yourself.
 • Memory and start: unload tabs you do not need now, and open a big saved window without loading its tabs. Windows and sections marked with "Open at start" open when the browser starts.
 • Lists: windows belong to lists, for example "Work" and "Home". Each device chooses which lists it loads. "Sort windows ›" puts a list's or section's windows in order once, by name, tab count or last used. Lists new to a device arrive as not loaded until you choose to load them.
 • Private windows show in the tree while they are open. Tab-Bat never stores them unless you keep one in a list, add a link or page from one after Tab-Bat asks, or let a private list open its windows privately. A private list has a key of its own. (Allow Tab-Bat to run in private windows to see them.)
 • Search in the tree, and from the address bar with the keyword "tb". If you switch it on, the search also covers the text of the pages you load. This is off by default, and the text stays on your device. "Filter by state" next to the search shows only open entries, only saved ones or only favorites.
 • Built for large trees: hundreds of windows and thousands of tabs stay smooth.
 • Favorites and a quick list (Alt+Shift+F), keyboard shortcuts for almost everything, undo and redo.
-• Add link to, add this page to: right-click a link in a page to put it into a window or tab group. If that window is open, the link opens there in the background; otherwise it is saved for later. A right-click on the page itself adds a copy of the page the same way, and the page stays open.
+• Right-click menus: "Tab-Bat: Add link to ›" on a link puts it into a window or tab group. If that window is open, the link opens there in the background; otherwise it is saved for later. On the page itself, "Tab-Bat › Add this page to ›" adds a copy of the page the same way, and the page stays open. "Tab-Bat › Move this tab to ›" moves the tab itself, with the tabs below it in the tree. "Move ›" in the tree offers the same targets. Each menu can be switched off in the settings.
 • The tree in Firefox's sidebar, "New tab below" in the menu of the tab strip, and saved tabs that open in their container again if you switch it on.
 • Sync without an account: a storage location you choose keeps your lists outside the browser and syncs them between your devices. This works between Firefox and Chrome too. In Firefox it can be a WebDAV server or a Tab-Bat server you run yourself (a local folder works only in Chrome). By default everything is encrypted on your device, with a key only your devices have.
 • Safety net: automatic backups, and a backup into the download folder if you want one. Export and import, also of bookmark files and of the export files of the extension named at the end.
+• More than one browser profile: give each a name and a color (off by default). The name shows in the title of the Tab-Bat window, the color in a strip at the top, and the first letter on the toolbar icon.
 • Interface in English and German; light, dark and high-contrast themes.
 
 PRIVACY
@@ -113,7 +114,7 @@ Without a storage location, everything stays in the browser. With one, your list
 
 Tab-Bat has no account, no server of the developer, no analytics, no tracking, no advertising and no remote code. It does not sell or share data with anyone.
 
-Stored in the browser: your lists with their windows and tabs (addresses, titles, notes), automatic backups, settings (with the login and key of a storage location you set up), the text of pages only if you switch on the search in page text (never from private windows), and a diagnostic log without titles or addresses. Private windows are kept in memory only, unless you keep one in a list or set a private list to open its windows privately (that list stores them, sealed with its own key). A single link or page from a private window goes into a list (sealed with that list's key if it is private) if you add it with "Tab-Bat: Add link to" or "Tab-Bat: Add this page to" and say yes when Tab-Bat asks. Only its address and title go along.
+Stored in the browser: your lists with their windows and tabs (addresses, titles, notes), automatic backups, settings (with the login and key of a storage location you set up), the text of pages only if you switch on the search in page text (never from private windows), and a diagnostic log without titles or addresses. Private windows are kept in memory only, unless you keep one in a list or set a private list to open its windows privately (that list stores them, sealed with its own key). A single link or page from a private window goes into a list (sealed with that list's key if it is private) if you add it with "Tab-Bat: Add link to" or "Tab-Bat › Add this page to" and say yes when Tab-Bat asks. Only its address and title go along. In the same way, a tab you move out of a private window into a normal one after Tab-Bat asks (also with "Tab-Bat › Move this tab to") goes into that list as a normal tab with the same address, without its history.
 
 Data leaves the browser only when you set it up. A WebDAV or Tab-Bat server you connect gets your lists, device notes, daily backups and, if you choose, your settings. They are encrypted on the device with a key only your devices have, unless you chose no encryption. Files you save (exports, backups into the download folder, the diagnostic log) go where you save them. Like the browser itself, the tree may load a tab's icon from the tab's website.
 
@@ -127,15 +128,16 @@ The full policy, with what a storage location can still see despite the encrypti
 Pasted into "Release notes" when the version is uploaded (AMO keeps them per version and per language; this one goes into the listing's default language, English). Written for each version from its news in `src/lib/i18n/messages/news.ts` and its changelog section, and replaced by the next version's; a patch version gets one line on what it fixes.
 
 ```text
-New in 1.4:
-• Sort windows once: right-click a list's head or a section heading and choose "Sort windows ›" to put its windows in order by name, tab count or last used. Undo takes it back.
-• Filter by state: the button next to the search shows only open entries, only saved ones or only favorites, also together with a search.
-• "Tab-Bat: Add this page to ›" in the menu on a page adds a copy of the page to a window or tab group, as "Add link to" does for links. The page stays open.
-• A window set to "Open tabs one by one only" now opens with its pinned tabs and, if it works tab by tab, with its next tab, also with "Open at start". Before, it did not open at all.
-• Lists new to a device, also when you set up a new device, arrive there as "Not loaded" and show nothing in the tree. Under Settings → Lists you choose which ones to load. When lists arrive later, a notice says how many.
-• A saved window that had only some of its tabs open when it closed is recognized when the browser brings those tabs back.
-• Context menu with the keys: Enter or → on "Move ›" and the like puts the focus on its first choice, and "‹ Back", ← or Esc go back.
-• Plus fixes for private lists, sync and backups.
+New in 1.5:
+• "Tab-Bat › Move this tab to ›" in the menu on a page moves its tab to a window or tab group, with the targets of "Add link to". The tabs below it in the tree come along, and undo brings it back. From a private window Tab-Bat asks first.
+• "Move ›" in the context menu of tabs and tab groups lists the same targets: the ones used last, the favorites and "Find a target …".
+• A reading mark, tab by tab: a window worked tab by tab shows "Opens next" at the tab that opens next, also on your other devices. "Open this tab next" in the context menu of a saved tab chooses it yourself.
+• Name and color for this profile, for more than one browser profile (Settings → The Tab-Bat window → This profile, off by default): the name in the title of the Tab-Bat window, the color in a strip at the top, the first letter on the toolbar icon.
+• The numbers at the top show how many of all windows and tabs are open, for example "4/25" beside the window icon.
+• "Sort windows ›" also sorts the other way round: Z to A, fewest tabs first, oldest first.
+• Undo takes back moving open tabs into another window, and the undo history names the entries of each step.
+• A window of only new tabs no longer goes to the archive when you close it.
+• Plus fixes, among them in Firefox: closing a saved window while it is still opening no longer stops Tab-Bat, and a page opened for a saved tab keeps its address and title while it loads.
 ```
 
 ## Notes for reviewers
@@ -150,7 +152,7 @@ WHAT IT DOES
 Shows the windows and tabs as a tree in an extension page (tree.html) and keeps closed windows. Opens at browser start, with Alt+Shift+Q, and from the toolbar button (its quick list offers the Tab-Bat window or the sidebar).
 
 PERMISSIONS
-tabs, tabGroups: show the windows and tabs, open and close them on request. storage, unlimitedStorage: settings, lists and their backups. alarms: a sync round every few minutes (idle without a storage location). menus: "New tab below" in the tab strip menu, "Tab-Bat: Add link to" on links and "Tab-Bat: Add this page to" on pages (only the clicked link, or that tab's address and title, is read, when an entry is picked).
+tabs, tabGroups: show the windows and tabs, open and close them on request. storage, unlimitedStorage: settings, lists and their backups. alarms: a sync round every few minutes (idle without a storage location). menus: "New tab below" in the tab strip menu, "Tab-Bat: Add link to" on links, "Tab-Bat › Add this page to" and "Tab-Bat › Move this tab to" on pages (only the clicked link, or that tab's address and title, is read, when an entry is picked; the move moves that tab).
 Optional, asked for in the click that needs them and given back when switched off: <all_urls> with scripting for "Also search the text of pages" (off by default; keeps a short part of each loaded page locally, never from private windows); the server name of a WebDAV or Tab-Bat server the user connects or takes over from a setup code, with its scheme, on any port (Firefox lets no request through with access limited to one port), together with browsingActivity; downloads for the backup into the download folder; cookies only to pass a tab's cookieStoreId when "Open saved tabs in their Firefox container" is on (no cookies are read).
 incognito: spanning, so private windows can be shown while open and kept out of everything stored.
 

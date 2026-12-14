@@ -27,18 +27,19 @@ Tab-Bat shows all your browser windows and their tabs as one tree, in a window o
 
 WHAT IT DOES
 
-• The tree: windows and tabs, tabs nested below the tab they came from, notes, separators and sections, and the browser's tab groups.
-• Close and keep: the windows you close are kept. Named and favorite ones stay for good as saved windows, the others go to the archive for a while. A click opens them again, as a whole or tab by tab.
+• The tree: windows and tabs, tabs nested below the tab they came from, notes, separators and sections, and the browser's tab groups. The numbers at the top show how many of all windows and tabs are open, such as "4/25".
+• Close and keep: the windows you close are kept. Named and favorite ones stay for good as saved windows, the others go to the archive for a while. A click opens them again, as a whole or tab by tab. A window you work through tab by tab shows "Opens next" at the tab that opens next, also on your other devices, and "Open this tab next" chooses it yourself.
 • Memory and start: unload tabs you do not need now, and open a big saved window without loading its tabs. Windows and sections marked with "Open at start" open when the browser starts.
 • Lists: windows belong to lists, for example "Work" and "Home". Each device chooses which lists it loads. "Sort windows ›" puts a list's or section's windows in order once, by name, tab count or last used. Lists new to a device arrive as not loaded until you choose to load them.
 • Private windows show in the tree while they are open. Tab-Bat never stores them unless you keep one in a list, add a link or page from one after Tab-Bat asks, or let a private list open its windows privately. A private list has a key of its own. (Allow Tab-Bat in Incognito to see them.)
 • Search in the tree, and from the address bar with the keyword "tb". If you switch it on, the search also covers the text of the pages you load. This is off by default, and the text stays on your device. "Filter by state" next to the search shows only open entries, only saved ones or only favorites.
 • Built for large trees: hundreds of windows and thousands of tabs stay smooth.
 • Favorites and a quick list (Alt+Shift+F), keyboard shortcuts for almost everything, undo and redo.
-• Add link to, add this page to: right-click a link in a page to put it into a window or tab group. If that window is open, the link opens there in the background; otherwise it is saved for later. A right-click on the page itself adds a copy of the page the same way, and the page stays open.
+• Right-click menus: "Tab-Bat: Add link to ›" on a link puts it into a window or tab group. If that window is open, the link opens there in the background; otherwise it is saved for later. On the page itself, "Tab-Bat › Add this page to ›" adds a copy of the page the same way, and the page stays open. "Tab-Bat › Move this tab to ›" moves the tab itself, with the tabs below it in the tree. "Move ›" in the tree offers the same targets. Each menu can be switched off in the settings.
 • The tree in the browser's side panel (Alt+Shift+S opens and closes it), and docking: the Tab-Bat window at the edge of the screen, browser windows next to it.
 • Sync without an account: a storage location you choose keeps your lists outside the browser and syncs them between your devices. This works between Chrome and Firefox too. It can be a folder that your cloud's program syncs (OneDrive, Dropbox, Google Drive, Nextcloud, Syncthing …), a WebDAV server, or a Tab-Bat server you run yourself. By default everything is encrypted on your device, with a key only your devices have.
 • Safety net: automatic backups, and a backup into the download folder if you want one. Export and import, also of bookmark files and of the export files of the extension named at the end.
+• More than one browser profile: give each a name and a color (off by default). The name shows in the title of the Tab-Bat window, the color in a strip at the top, and the first letter on the toolbar icon.
 • Interface in English and German; light, dark and high-contrast themes.
 
 PRIVACY
@@ -140,7 +141,7 @@ Shows Tab-Bat in the browser's side panel when the user opens it (keyboard short
 #### `contextMenus`
 
 ```text
-Adds two entries to the browser's right-click menu. "Tab-Bat: Add link to" on links puts the link into one of the user's windows or tab groups in Tab-Bat. Only the link the user right-clicked is read, when they pick an entry. "Tab-Bat: Add this page to" on a page does the same with that page; its address and title come from its tab, and the page stays open. Each entry can be switched off in the settings.
+Adds three entries to the browser's right-click menu. "Tab-Bat: Add link to" on links puts the link into one of the user's windows or tab groups in Tab-Bat. Only the link the user right-clicked is read, when they pick an entry. On a page, "Tab-Bat › Add this page to" does the same with that page; its address and title come from its tab, and the page stays open. "Tab-Bat › Move this tab to" on a page moves that tab, with the tabs below it in Tab-Bat's tree, to the window or tab group the user picks. Used in a private window, each entry asks first. Each entry can be switched off in the settings.
 ```
 
 #### `downloads`
@@ -180,7 +181,7 @@ No, I am not using remote code. All code is in the package; nothing is fetched o
 What Tab-Bat handles, for the checkboxes "What user data do you plan to collect from users now or in the future?". Nothing reaches the developer; data leaves the browser only to a storage location the user sets up, encrypted by default. Tick:
 
 - **Web history:** yes. The addresses and titles of the user's tabs are the content of the tree; with a WebDAV or Tab-Bat server as storage location they are sent there, end-to-end encrypted unless the user chose no encryption.
-- **Website content:** yes, if the form counts data that stays on the device: with "Also search the text of pages" switched on (off by default), a short part of each page's text is stored locally for the search. It never leaves the device. And, for "Tab-Bat: Add link to", the label of the link the user picked, stored as the saved entry's title (covered under Web history: it syncs like every title). "Tab-Bat: Add this page to" stores only the tab's address and title, like any tab (Web history).
+- **Website content:** yes, if the form counts data that stays on the device: with "Also search the text of pages" switched on (off by default), a short part of each page's text is stored locally for the search. It never leaves the device. And, for "Tab-Bat: Add link to", the label of the link the user picked, stored as the saved entry's title (covered under Web history: it syncs like every title). "Tab-Bat › Add this page to" and "Tab-Bat › Move this tab to" store only the tab's address and title, like any tab (Web history).
 - **Authentication information:** yes: the WebDAV password or the Tab-Bat server token the user enters is stored in the browser and sent only to that server, as its login.
 - Personally identifiable information, health, financial and payment information, personal communications, location, user activity: no.
 

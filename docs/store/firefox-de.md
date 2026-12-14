@@ -27,18 +27,19 @@ Tab-Bat zeigt alle deine Browserfenster und ihre Tabs als einen Baum, in einem e
 
 WAS ES KANN
 
-• Der Baum: Fenster und Tabs, Tabs unter dem Tab, aus dem sie kamen, Notizen, Trenner und Abschnitte, und die Tabgruppen des Browsers.
-• Schließen und behalten: Geschlossene Fenster werden aufgehoben. Benannte und favorisierte bleiben dauerhaft als gespeicherte Fenster, die anderen eine Zeit lang im Archiv. Ein Klick öffnet sie wieder, als Ganzes oder Tab für Tab.
+• Der Baum: Fenster und Tabs, Tabs unter dem Tab, aus dem sie kamen, Notizen, Trenner und Abschnitte, und die Tabgruppen des Browsers. Die Zahlen oben zeigen, wie viele von allen Fenstern und Tabs offen sind, etwa „4/25“.
+• Schließen und behalten: Geschlossene Fenster werden aufgehoben. Benannte und favorisierte bleiben dauerhaft als gespeicherte Fenster, die anderen eine Zeit lang im Archiv. Ein Klick öffnet sie wieder, als Ganzes oder Tab für Tab. Ein Fenster, das du Tab für Tab abarbeitest, zeigt „Geht als Nächstes auf“ an dem Tab, der als Nächstes aufgeht, auch auf deinen anderen Geräten, und mit „Diesen Tab als nächsten öffnen“ wählst du ihn selbst.
 • Arbeitsspeicher und Start: Entlade Tabs, die du gerade nicht brauchst, und öffne ein großes gespeichertes Fenster, ohne seine Tabs zu laden. Fenster und Abschnitte mit „Beim Start öffnen“ gehen auf, wenn der Browser startet.
 • Listen: Fenster gehören zu Listen, zum Beispiel „Arbeit“ und „Zuhause“. Jedes Gerät wählt, welche Listen es lädt. „Fenster sortieren ›“ ordnet die Fenster einer Liste oder eines Abschnitts einmal, nach Name, Anzahl der Tabs oder letzter Nutzung. Listen, die neu auf ein Gerät kommen, bleiben dort „Nicht geladen“, bis du sie lädst.
 • Private Fenster stehen im Baum, solange sie offen sind. Gespeichert werden sie nie, außer du übernimmst eines in eine Liste, fügst nach einer Rückfrage von Tab-Bat einen Link oder eine Seite daraus hinzu oder lässt eine private Liste ihre Fenster privat öffnen. Eine private Liste hat einen eigenen Schlüssel. (Damit Tab-Bat private Fenster sieht, erlaube ihm, in privaten Fenstern zu laufen.)
 • Suche im Baum, und aus der Adressleiste mit dem Stichwort „tb“. Wenn du es einschaltest, sucht Tab-Bat auch im Text der Seiten, die du lädst. Das ist standardmäßig aus, und der Text bleibt auf deinem Gerät. „Nach Zustand filtern“ neben der Suche zeigt nur offene, nur gespeicherte Einträge oder nur Favoriten.
 • Auch für große Bäume: Hunderte Fenster und Tausende Tabs bleiben flüssig.
 • Favoriten und eine Schnellwahl (Alt+Umschalt+F), Tastenkürzel für fast alles, Rückgängig und Wiederholen.
-• Link oder Seite hinzufügen: Ein Rechtsklick auf einen Link in einer Seite bringt ihn in ein Fenster oder eine Tabgruppe. Ist das Fenster offen, geht der Link dort im Hintergrund auf, sonst wird er für später gespeichert. Ein Rechtsklick in die Seite selbst fügt auf dieselbe Weise eine Kopie der Seite hinzu, und die Seite bleibt offen.
+• Rechtsklick-Menüs: „Tab-Bat: Link hinzufügen zu ›“ auf einem Link bringt ihn in ein Fenster oder eine Tabgruppe. Ist das Fenster offen, geht der Link dort im Hintergrund auf, sonst wird er für später gespeichert. In der Seite selbst fügt „Tab-Bat › Diese Seite hinzufügen zu ›“ auf dieselbe Weise eine Kopie der Seite hinzu, und die Seite bleibt offen. „Tab-Bat › Diesen Tab verschieben nach ›“ verschiebt den Tab selbst, mit den Tabs unter ihm im Baum. „Verschieben ›“ im Baum bietet dieselben Ziele. Jedes Menü lässt sich in den Einstellungen ausschalten.
 • Der Baum in der Seitenleiste von Firefox, „Neuer Tab darunter“ im Menü der Tableiste, und auf Wunsch öffnen gespeicherte Tabs wieder in ihrer Tab-Umgebung.
 • Abgleich ohne Konto: Ein Speicherort, den du wählst, hält deine Listen außerhalb des Browsers und gleicht sie zwischen deinen Geräten ab. Das geht auch zwischen Firefox und Chrome. In Firefox ist das ein WebDAV-Server oder ein Tab-Bat-Server, den du selbst betreibst (ein lokaler Ordner geht nur in Chrome). Standardmäßig wird alles auf deinem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben.
 • Sicherheitsnetz: automatische Backups und auf Wunsch ein Backup in den Download-Ordner. Export und Import, auch von Lesezeichen-Dateien und den Exportdateien der am Ende genannten Erweiterung.
+• Mehrere Browser-Profile: Gib jedem einen Namen und eine Farbe (anfangs aus). Der Name steht im Titel des Tab-Bat-Fensters, die Farbe in einem Streifen oben und der erste Buchstabe am Symbol in der Symbolleiste.
 • Oberfläche auf Deutsch und Englisch; helle, dunkle und kontrastreiche Farben.
 
 DATENSCHUTZ
@@ -76,15 +77,16 @@ AMO keeps one set of screenshots for all languages; only their captions are per 
 The German release notes of the version, added after the upload (see [README](README.md)); same source and rules as in [firefox-en.md](firefox-en.md#version-notes).
 
 ```text
-Neu in 1.4:
-• Fenster einmal sortieren: Klicke mit rechts auf den Kopf einer Liste oder eine Abschnittsüberschrift und wähle „Fenster sortieren ›“. Das ordnet ihre Fenster nach Name, Anzahl der Tabs oder letzter Nutzung, und Rückgängig nimmt es zurück.
-• Nach Zustand filtern: Der Knopf neben der Suche zeigt nur offene Einträge, nur gespeicherte oder nur Favoriten, auch zusammen mit einer Suche.
-• „Tab-Bat: Diese Seite hinzufügen zu ›“ im Menü einer Seite fügt eine Kopie der Seite einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht. Die Seite bleibt offen.
-• Ein Fenster auf „Nur einzeln öffnen“ geht jetzt mit seinen angehefteten Tabs auf und, wenn es Tab für Tab abgearbeitet wird, mit seinem nächsten Tab, auch mit „Beim Start öffnen“. Bisher ging es gar nicht auf.
-• Neue Listen kommen auf einem Gerät als „Nicht geladen“ an, auch wenn du es neu einrichtest, und zeigen dort nichts im Baum. Unter Einstellungen → Listen wählst du, welche du lädst. Kommen später Listen an, sagt ein Hinweis, wie viele.
-• Ein gespeichertes Fenster, von dem beim Schließen nur einige Tabs offen waren, wird wiedererkannt, wenn der Browser diese Tabs zurückbringt.
-• Kontextmenü mit der Tastatur: Enter oder → auf „Verschieben ›“ und Ähnlichem setzt den Fokus auf die erste Wahl, „‹ Zurück“, ← oder Esc führen zurück.
-• Dazu Fehlerbehebungen bei privaten Listen, beim Abgleich und bei Backups.
+Neu in 1.5:
+• „Tab-Bat › Diesen Tab verschieben nach ›“ im Menü einer Seite verschiebt ihren Tab in ein Fenster oder eine Tabgruppe, mit den Zielen von „Link hinzufügen zu“. Die Tabs unter ihm im Baum kommen mit, und Rückgängig holt ihn zurück. Aus einem privaten Fenster fragt Tab-Bat vorher nach.
+• „Verschieben ›“ im Kontextmenü von Tabs und Tabgruppen zeigt dieselben Ziele: die zuletzt benutzten, die Favoriten und „Ziel suchen …“.
+• Eine Lesemarke, Tab für Tab: Ein Fenster, das du Tab für Tab abarbeitest, zeigt „Geht als Nächstes auf“ an dem Tab, der als Nächstes aufgeht, auch auf deinen anderen Geräten. Mit „Diesen Tab als nächsten öffnen“ im Kontextmenü eines gespeicherten Tabs wählst du ihn selbst.
+• Name und Farbe für dieses Profil, für mehrere Browser-Profile (Einstellungen → Das Tab-Bat-Fenster → Dieses Profil, anfangs aus): der Name im Titel des Tab-Bat-Fensters, die Farbe in einem Streifen oben, der erste Buchstabe am Symbol in der Symbolleiste.
+• Die Zahlen oben zeigen, wie viele von allen Fenstern und Tabs offen sind, zum Beispiel „4/25“ neben dem Fenster-Symbol.
+• „Fenster sortieren ›“ sortiert auch andersherum: von Z bis A, die wenigsten Tabs zuerst, die ältesten zuerst.
+• Rückgängig nimmt das Verschieben offener Tabs in ein anderes Fenster zurück, und der Verlauf nennt die Einträge jedes Schritts.
+• Ein Fenster nur mit neuen Tabs kommt beim Schließen nicht mehr ins Archiv.
+• Dazu Fehlerbehebungen, unter anderem in Firefox: Ein gespeichertes Fenster zu schließen, während es noch aufgeht, hält Tab-Bat nicht mehr an, und eine Seite für einen gespeicherten Tab behält beim Laden Adresse und Titel.
 ```
 
 ## Privacy policy
@@ -96,7 +98,7 @@ Ohne Speicherort bleibt alles im Browser. Mit einem gehen deine Listen nur an de
 
 Tab-Bat hat kein Konto, keinen Server des Entwicklers, keine Analyse, kein Tracking, keine Werbung und keinen nachgeladenen Code. Es verkauft keine Daten und gibt sie an niemanden weiter.
 
-Im Browser gespeichert: deine Listen mit ihren Fenstern und Tabs (Adressen, Titel, Notizen), automatische Backups, Einstellungen (mit Zugang und Schlüssel eines Speicherorts, den du einrichtest), der Text von Seiten nur, wenn du die Suche im Text der Seiten einschaltest (nie aus privaten Fenstern), und ein Diagnose-Protokoll ohne Titel und Adressen. Private Fenster bleiben nur im Arbeitsspeicher, außer du übernimmst eines in eine Liste oder lässt eine private Liste ihre Fenster privat öffnen (diese Liste speichert sie, versiegelt mit ihrem eigenen Schlüssel). Ein einzelner Link oder eine Seite aus einem privaten Fenster kommt in eine Liste (mit deren Schlüssel versiegelt, wenn sie privat ist), wenn du „Tab-Bat: Link hinzufügen zu“ oder „Tab-Bat: Diese Seite hinzufügen zu“ benutzt und auf die Nachfrage von Tab-Bat Ja sagst. Nur Adresse und Titel kommen mit.
+Im Browser gespeichert: deine Listen mit ihren Fenstern und Tabs (Adressen, Titel, Notizen), automatische Backups, Einstellungen (mit Zugang und Schlüssel eines Speicherorts, den du einrichtest), der Text von Seiten nur, wenn du die Suche im Text der Seiten einschaltest (nie aus privaten Fenstern), und ein Diagnose-Protokoll ohne Titel und Adressen. Private Fenster bleiben nur im Arbeitsspeicher, außer du übernimmst eines in eine Liste oder lässt eine private Liste ihre Fenster privat öffnen (diese Liste speichert sie, versiegelt mit ihrem eigenen Schlüssel). Ein einzelner Link oder eine Seite aus einem privaten Fenster kommt in eine Liste (mit deren Schlüssel versiegelt, wenn sie privat ist), wenn du „Tab-Bat: Link hinzufügen zu“ oder „Tab-Bat › Diese Seite hinzufügen zu“ benutzt und auf die Nachfrage von Tab-Bat Ja sagst. Nur Adresse und Titel kommen mit. Ebenso kommt ein Tab, den du nach einer Nachfrage aus einem privaten Fenster in ein normales verschiebst (auch mit „Tab-Bat › Diesen Tab verschieben nach“), als normaler Tab mit derselben Adresse in diese Liste, ohne seinen Verlauf.
 
 Den Browser verlässt nur, was du einrichtest. An einen WebDAV- oder Tab-Bat-Server, den du verbindest, gehen deine Listen, Angaben zu den Geräten, tägliche Backups und, wenn du es wählst, deine Einstellungen. Sie sind auf dem Gerät verschlüsselt, mit einem Schlüssel, den nur deine Geräte haben, außer du hast unter „Verschlüsselung“ „Keine“ gewählt. Dateien, die du speicherst (Exporte, Backups in den Download-Ordner, das Diagnose-Protokoll), liegen dort, wo du sie speicherst. Wie der Browser selbst kann der Baum das Symbol eines Tabs von dessen Website laden.
 
