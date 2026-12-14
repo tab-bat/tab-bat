@@ -2216,8 +2216,8 @@
     "id": "reading-mark-moved-across-no-reading",
     "what": "tab by tab: a tab moved between private and normal windows opens again without taking the reading mark",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "          await restore(tab.id, { together: true });\n",
-    "mutation": "          await restore(tab.id);\n",
+    "pattern": "      // Put back, not read: the reading mark stays where it is.\n      await restore(tab.id, { together: true });\n",
+    "mutation": "      // Put back, not read: the reading mark stays where it is.\n      await restore(tab.id);\n",
     "tests": ["src/lib/background/browser-actions/move.test.ts"]
   },
   {
