@@ -265,6 +265,60 @@ describe('switching tab by tab on again', () => {
     expect(markOnSwitchOn(tree.map, 'w')).toEqual([]);
     expect(markOnSwitchOn(tree.map, 'a')).toEqual([]);
   });
+
+  it('a pinned tab in front leaves the mark on the saved tab that carries it', () => {
+    const tree = setup();
+    apply(tree, markOnly(tree.map, 'w', 'c'));
+    tree.update<TabNode>('a', { active: false });
+    tree.insert(tab('p', { chromeTabId: 9, pinned: true, active: true }), 'w', 0);
+    expect(markOnSwitchOn(tree.map, 'w')).toEqual([]);
+  });
+});
+
+describe('the marked tab deleted while its successor opens first', () => {
+  for (const mode of ['order', 'random'] as const) {
+    it(`${mode}: the tab opened in the same step takes the mark, as after a close in the browser`, () => {
+      const tree = setup(mode);
+      settle(tree, (t) => {
+        t.update<TabNode>('b', { chromeTabId: 2 });
+        t.remove('a');
+      });
+      expect(marks(tree)).toEqual(['b']);
+    });
+  }
+
+  it('a pinned tab open beside it does not count: the opened tab takes the mark', () => {
+    const tree = setup();
+    tree.insert(tab('p', { chromeTabId: 9, pinned: true }), 'w', 0);
+    tree.takeChanges();
+    settle(tree, (t) => {
+      t.update<TabNode>('b', { chromeTabId: 2 });
+      t.remove('a');
+    });
+    expect(marks(tree)).toEqual(['b']);
+  });
+
+  it('a mark on a saved tab is no tab being read: it jumps on, past the tab that opened', () => {
+    const tree = setup();
+    apply(tree, markOnly(tree.map, 'w', 'c'));
+    tree.takeChanges();
+    settle(tree, (t) => {
+      t.remove('c');
+      t.update<TabNode>('a', { chromeTabId: null });
+      t.update<TabNode>('b', { chromeTabId: 2 });
+    });
+    expect(marks(tree)).toEqual(['d']);
+  });
+
+  it('a step that opened more than one saved tab: in order the following saved tab', () => {
+    const tree = setup();
+    settle(tree, (t) => {
+      t.update<TabNode>('b', { chromeTabId: 2 });
+      t.update<TabNode>('d', { chromeTabId: 4 });
+      t.remove('a');
+    });
+    expect(marks(tree)).toEqual(['c']);
+  });
 });
 
 describe('the mark gone without a successor', () => {

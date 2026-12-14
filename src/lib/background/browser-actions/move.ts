@@ -215,6 +215,9 @@ export function createMoveActions(
     // `moveAcross`, the mark does not depend on what is open.
     if (crossing.length > 0) commit.allowCrossing('confirmed-move');
     const across = crossing.flatMap((entry) => openTabsOf(entry.id));
+    // Closed before `newWindowInList` below, which could refuse: the caller checked the list
+    // first (`listKnown`), and it refuses only entries that are not inside a window, which
+    // `looseIntoList` never gives. A new refusal there must be checked before this close.
     if (across.length > 0) {
       log('move-across', { tabCount: across.length });
       for (const tab of across) state.sync.saveTab(tab.id);

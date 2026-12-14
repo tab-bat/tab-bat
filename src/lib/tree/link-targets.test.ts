@@ -487,6 +487,14 @@ describe('targetSections', () => {
   const names = (items: { target: LinkTarget; groups: { id: NodeId }[] }[]) =>
     items.map(({ target, groups }) => [target.id, ...groups.map((group) => group.id)].join('+'));
 
+  it('a locked window that is a favorite is offered once, among the favorites', () => {
+    const nodes = sample();
+    nodes.set('q', { ...nodes.get('q')!, favoriteAt: 5 } as TreeNode);
+    const all = targetSections(nodes, { offered: () => true, used: [], recentCount: 0 });
+    expect(names(all.favorites)).toEqual(['l', 'q', 'fg']);
+    expect(names(all.locked)).toEqual([]);
+  });
+
   it('the sections of the menus, with only what is offered, a group only in an offered window', () => {
     const nodes = sample();
     const all = targetSections(nodes, {

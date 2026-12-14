@@ -29,6 +29,7 @@ import {
   pastTogether,
   readable,
   removeTempDirs,
+  sleep,
   slowProxy,
   tabEventDone,
   waitFor,
@@ -486,13 +487,14 @@ test(
     );
 
     await t.test(
-      'a saved window closed right after it opens keeps its pages, not blank ones',
+      'a saved window closed before its slow pages come keeps its pages, not blank ones',
       async () => {
         // Unnamed: closed, it goes to the archive, and as a window of blank pages only it
         // would go altogether. The pages answer late, so the tabs are still about:blank (as
-        // Firefox reports a tab it just made) when the window closes.
+        // Firefox reports a tab it just made) when the window closes, longer than any fixed
+        // wait, and the window is read again meanwhile.
         const slow = await slowProxy(pages.base);
-        slow.state.delay = 20000;
+        slow.state.delay = 60000;
         try {
           const urls = [1, 2, 3].map((i) => `${slow.url}/quick${i}${plain}`);
           await s.send({
@@ -529,16 +531,46 @@ test(
             urls,
             'the entries keep their addresses meanwhile',
           );
+          // Past the 15 s after which a wait by time alone ended: the focus goes to another
+          // window (Firefox reads the window left) and a new tab opens in it (read again).
+          await sleep(17000);
+          await s.run(async (id) => {
+            const all = await chrome.windows.getAll({ windowTypes: ['normal'] });
+            const other = all.find((w) => w.id !== id && !w.incognito);
+            if (other) await chrome.windows.update(other.id, { focused: true });
+          }, opened.chromeWindowId);
+          const extra = await s.run(
+            (id) => chrome.tabs.create({ windowId: id, active: false }).then((t) => t.id),
+            opened.chromeWindowId,
+          );
+          await tabEventDone(s, extra);
+          const still = (await s.windows()).find((window) => window.id === opened.chromeWindowId);
+          assert.deepEqual(
+            still.tabs.slice(0, 3).map((tab) => tab.url),
+            urls.map(() => 'about:blank'),
+            'Firefox still says about:blank after the wait',
+          );
+          const entries = () =>
+            descendants(nodes, w.id)
+              .filter(
+                (n) =>
+                  n.type === 'tab' && n.url !== 'about:blank' && !n.url.startsWith('about:newtab'),
+              )
+              .map((n) => n.url);
+          let nodes = await s.nodes();
+          assert.deepEqual(entries(), urls, 'the entries keep their addresses after the wait');
           await s.run((id) => chrome.windows.remove(id), opened.chromeWindowId);
           assert.ok(await graceOver(s, w.id), 'closing was decided');
-          const nodes = await s.nodes();
+          nodes = await s.nodes();
           const after = nodes.find((n) => n.id === w.id);
           assert.ok(after && after.chromeWindowId === null, 'kept as a closed window');
+          assert.deepEqual(entries(), urls);
           assert.deepEqual(
             descendants(nodes, w.id)
-              .filter((n) => n.type === 'tab')
-              .map((n) => n.url),
-            urls,
+              .filter((n) => n.type === 'tab' && urls.includes(n.url))
+              .map((n) => n.title),
+            ['Q0', 'Q1', 'Q2'],
+            'with their titles',
           );
         } finally {
           await slow.close();

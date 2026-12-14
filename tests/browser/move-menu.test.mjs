@@ -159,7 +159,11 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
       pages.url('alone'),
     );
     const [alone] = await tabsOf(aloneId);
-    const node = await waitFor(() => nodeOfTab(alone));
+    // With its title: the step is named after it, as the tree has it when the move runs.
+    const node = await waitFor(async () => {
+      const now = await nodeOfTab(alone);
+      return now?.title === 'alone' ? now : undefined;
+    });
     const windowId = node.parentId;
     await click(`tb-move:open:t:${office.id}`, await browserTab(alone));
     assert.ok(await waitFor(async () => (await tabsOf(officeId)).includes(alone)), 'moved');

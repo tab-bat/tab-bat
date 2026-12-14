@@ -358,6 +358,11 @@ export function tabLook(
   return { url, title, favIconUrl: tab.favIconUrl ?? node.favIconUrl };
 }
 
+/** Whether the browser reports a tab without an address of its own yet (Firefox, loading). */
+function reportsNoAddress(url: string): boolean {
+  return url === '' || url === 'about:blank';
+}
+
 /**
  * How an entry Tab-Bat opened a tab for looks while that tab has no address of its own yet
  * (`awaiting`): Firefox reports a tab it just created as `about:blank` (or empty) until its
@@ -371,7 +376,7 @@ export function lookWhileOpening(
   tab: Pick<BrowserTab, 'url' | 'title' | 'favIconUrl' | 'discarded'>,
   awaiting: boolean,
 ): { url: string; title: string; favIconUrl?: string } {
-  if (awaiting && (tab.url === '' || tab.url === 'about:blank')) {
+  if (awaiting && reportsNoAddress(tab.url)) {
     return { url: node.url, title: node.title, favIconUrl: node.favIconUrl };
   }
   return tabLook(node, tab);
@@ -408,13 +413,15 @@ export class TreeSync {
    */
   private readonly openingTabs = new Map<NodeId, number>();
   /**
-   * Saved entries linked to a tab Tab-Bat opened for them, with the time (see
-   * `lookWhileOpening`). For `FRESH_MS` a blank report of the tab keeps the entry's address,
-   * title and icon, also after the tab showed its page once: Firefox hands each event the tab
-   * as it was when it fired, and one queued before the page came may be handled after a read
-   * that saw it. In memory only, like the links.
+   * Saved entries linked to a tab Tab-Bat opened for them (see `lookWhileOpening`), with the
+   * time the tab first showed an address of its own, or `null` while it has shown none. Until
+   * then a blank report of the tab keeps the entry's address, title and icon, however long
+   * the page takes: ended by time alone, a slow page would be saved as a blank one. From
+   * then on for `FRESH_MS` more: Firefox hands each event the tab as it was when it fired,
+   * and one queued before the page came may be handled after a read that saw it. In memory
+   * only, like the links; a woken background starts the wait again (`reconcile`).
    */
-  private readonly awaitingAddress = new Map<NodeId, number>();
+  private readonly awaitingAddress = new Map<NodeId, number | null>();
   /**
    * Browser tabs whose entry let go of them recently, with that entry and the time, oldest
    * first: an entry let go because its tab looked gone may still get the tab that replaced
@@ -699,6 +706,11 @@ export class TreeSync {
     this.tabNodes.clear();
     this.windowNodes.clear();
     this.groupNodes.clear();
+    // An entry taken away (an undo) waits no more; one back with the same id starts anew.
+    for (const nodeId of [...this.awaitingAddress.keys()]) {
+      const node = this.tree.get(nodeId);
+      if (node?.type !== 'tab' || node.chromeTabId === null) this.awaitingAddress.delete(nodeId);
+    }
     for (const node of this.tree.all()) {
       if (node.type === 'tab' && node.chromeTabId !== null) {
         this.tabNodes.set(node.chromeTabId, node.id);
@@ -778,10 +790,12 @@ export class TreeSync {
         // The background slept, and with it the entries awaiting their tab's address: a tab
         // still blank for a saved page has not shown it yet (a blank page gone to on purpose
         // would be the entry's address already).
-        if (!isBlankPage(node.url) && (browserTab.url === '' || browserTab.url === 'about:blank')) {
-          this.awaitingAddress.set(nodeId, this.now());
+        if (!isBlankPage(node.url) && reportsNoAddress(browserTab.url)) {
+          this.awaitingAddress.set(nodeId, null);
         }
-      } else if (!browserTab || !showsEntry(node.url, browserTab)) this.unlinkTab(nodeId);
+      } else if (!browserTab || !this.showsOrAwaits(nodeId, node.url, browserTab)) {
+        this.unlinkTab(nodeId);
+      }
     }
 
     for (const [windowId, nodeId] of [...this.windowNodes]) {
@@ -2705,7 +2719,7 @@ export class TreeSync {
     { reading = false }: { reading?: boolean } = {},
   ): void {
     const node = this.tree.require(nodeId) as TabNode;
-    if (!isBlankPage(node.url)) this.awaitingAddress.set(nodeId, this.now());
+    if (!isBlankPage(node.url)) this.awaitingAddress.set(nodeId, null);
     this.linkTab(nodeId, tab);
     // Tab by tab: a tab opened on its own (`reading`), alone in its window, is the tab being
     // read now. Not a whole window opening, nor what Tab-Bat puts back (undo).
@@ -3015,8 +3029,7 @@ export class TreeSync {
   }
 
   private updateTabProps(nodeId: NodeId, tab: BrowserTab): void {
-    // Its page shown does not end the wait: a blank report handled after it is an old one.
-    const awaiting = this.isFresh(this.awaitingAddress, nodeId);
+    const awaiting = this.awaitsAddress(nodeId, tab);
     this.tree.update<TabNode>(nodeId, {
       ...lookWhileOpening(this.tree.require(nodeId) as TabNode, tab, awaiting),
       pinned: tab.pinned,
@@ -3031,6 +3044,32 @@ export class TreeSync {
       discarded: tab.discarded || undefined,
     });
     this.pairWithSplitPartner(nodeId);
+  }
+
+  /**
+   * Whether a linked tab is still the entry's: it shows the entry's page, or it is still
+   * blank while the entry waits for its address (a tab Tab-Bat opened for it).
+   */
+  private showsOrAwaits(nodeId: NodeId, nodeUrl: string, tab: BrowserTab): boolean {
+    if (showsEntry(nodeUrl, tab)) return true;
+    return this.awaitingAddress.has(nodeId) && reportsNoAddress(tab.url);
+  }
+
+  /**
+   * Whether an entry still waits for its tab's address (see `awaitingAddress`). The first
+   * address of its own the tab shows starts the timed rest of the wait; its page shown does
+   * not end it at once, since a blank report handled after it is an old one.
+   */
+  private awaitsAddress(nodeId: NodeId, tab: BrowserTab): boolean {
+    if (!this.awaitingAddress.has(nodeId)) return false;
+    const shownAt = this.awaitingAddress.get(nodeId);
+    if (shownAt === null) {
+      if (!reportsNoAddress(tab.url)) this.awaitingAddress.set(nodeId, this.now());
+      return true;
+    }
+    if (shownAt !== undefined && this.now() - shownAt <= TreeSync.FRESH_MS) return true;
+    this.awaitingAddress.delete(nodeId);
+    return false;
   }
 
   /** A tab in a split view stands next to its partner, not below it. */
