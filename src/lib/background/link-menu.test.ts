@@ -69,6 +69,8 @@ interface Faults {
   view?: boolean;
   /** Handing the question to the view fails. */
   viewFails?: boolean;
+  /** Each entry the browser is given waits for this first (a build that takes its time). */
+  createGate?: Promise<void>;
 }
 
 /** The open view that asks in these tests, as `askInView` gives it. */
@@ -140,6 +142,7 @@ function setup(start: Faults = {}) {
         ? undefined
         : {
             create: async (item) => {
+              if (faults.createGate) await faults.createGate;
               if (faults.createFails) throw new Error('menu refused');
               items.set(item.id, item);
             },
@@ -498,6 +501,24 @@ describe("the browser's menus for the link menu", () => {
   }
   const item = (id: string): MenuItem => ({ id, title: id, contexts: ['link'] });
 
+  it('Firefox: a refresh the browser refuses is no unhandled error', async () => {
+    const refused = vi.fn(() => Promise.reject(new Error('menu closed')));
+    const menus = linkMenusOf(
+      { create: (_item, done) => done(), remove: async () => {}, refresh: refused },
+      { firefox: true, lastError: () => undefined },
+    );
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      menus.refresh?.();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(refused).toHaveBeenCalledTimes(1);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
   it('a create the browser refuses fails; a remove of what is not there does not', async () => {
     const menus = chromeMenus();
     await menus.create(item('tb-link'));
@@ -565,11 +586,44 @@ describe('the link menu when something fails', () => {
   it('Firefox: the menu shown changed is refreshed; unchanged it is not', async () => {
     const s = setup();
     await s.links.build();
+    s.refreshed.mockClear();
     s.links.shown({ id: 10, incognito: false });
     await s.settle();
     expect(s.refreshed).not.toHaveBeenCalled();
     s.links.shown({ id: 10, incognito: true });
     await s.settle();
+    expect(s.refreshed).toHaveBeenCalledTimes(1);
+  });
+
+  it('Firefox: a menu shown while a build is under way is refreshed once that build ends', async () => {
+    const s = setup();
+    await s.links.build();
+    s.refreshed.mockClear();
+    let letGo = () => {};
+    s.faults.createGate = new Promise<void>((resolve) => (letGo = resolve));
+    s.state.sync.tree.insert(
+      {
+        id: 'new',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://new.example/',
+        title: 'new',
+        pinned: false,
+        active: false,
+      },
+      'o',
+    );
+    // The build for the change has removed the menu and created its first entry when the
+    // menu opens: the browser shows only that much.
+    const building = s.links.build();
+    await s.settle();
+    s.links.shown({ id: 10, incognito: false });
+    await s.settle();
+    expect(s.refreshed).not.toHaveBeenCalled();
+    letGo();
+    expect(await building).toBe(true);
+    await s.settle();
+    expect([...s.items.values()].map((item) => item.title)).toContain('Office (2)');
     expect(s.refreshed).toHaveBeenCalledTimes(1);
   });
 

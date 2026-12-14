@@ -394,6 +394,11 @@ export class TreeSync {
    * saved ones (see `syncWindow` and `tabUpdated`).
    */
   private readonly freshWindows = new Map<NodeId, number>();
+  /**
+   * Tab-Bat's own windows besides the Tab-Bat window (its small window of the browser's
+   * menus), by browser id: never windows of the tree (`ownWindow`).
+   */
+  private readonly ownWindows = new Set<number>();
   private readonly freshTabs = new Map<NodeId, number>();
   /**
    * Saved tabs Tab-Bat is opening itself, with the time (`expectTab`). Only these may take
@@ -403,10 +408,13 @@ export class TreeSync {
    */
   private readonly openingTabs = new Map<NodeId, number>();
   /**
-   * Saved entries linked to a tab Tab-Bat opened for them that has shown no address of its
-   * own yet (see `lookWhileOpening`). In memory only, like the links.
+   * Saved entries linked to a tab Tab-Bat opened for them, with the time (see
+   * `lookWhileOpening`). For `FRESH_MS` a blank report of the tab keeps the entry's address,
+   * title and icon, also after the tab showed its page once: Firefox hands each event the tab
+   * as it was when it fired, and one queued before the page came may be handled after a read
+   * that saw it. In memory only, like the links.
    */
-  private readonly awaitingAddress = new Set<NodeId>();
+  private readonly awaitingAddress = new Map<NodeId, number>();
   /**
    * Browser tabs whose entry let go of them recently, with that entry and the time, oldest
    * first: an entry let go because its tab looked gone may still get the tab that replaced
@@ -728,7 +736,11 @@ export class TreeSync {
     // What is open at this point was open before; it is not being opened by someone else.
     this.reconciling = true;
     try {
-      this.reconcileInner(windows, newSession, waking);
+      this.reconcileInner(
+        windows.filter((w) => !this.ownWindows.has(w.id)),
+        newSession,
+        waking,
+      );
       this.settleGhosts();
     } finally {
       this.reconciling = false;
@@ -767,7 +779,7 @@ export class TreeSync {
         // still blank for a saved page has not shown it yet (a blank page gone to on purpose
         // would be the entry's address already).
         if (!isBlankPage(node.url) && (browserTab.url === '' || browserTab.url === 'about:blank')) {
-          this.awaitingAddress.add(nodeId);
+          this.awaitingAddress.set(nodeId, this.now());
         }
       } else if (!browserTab || !showsEntry(node.url, browserTab)) this.unlinkTab(nodeId);
     }
@@ -1503,7 +1515,7 @@ export class TreeSync {
    * came from other windows or groups and restores the tab order.
    */
   syncWindow(read: BrowserWindow): void {
-    if (this.closingByUs.has(read.id)) return;
+    if (this.closingByUs.has(read.id) || this.ownWindows.has(read.id)) return;
     const browserWindow = this.withoutClosedTabs(read);
     let windowNodeId = this.windowNodes.get(browserWindow.id);
     if (windowNodeId === undefined) {
@@ -1917,6 +1929,7 @@ export class TreeSync {
    */
   windowRemoved(windowId: number): void {
     this.closingByUs.delete(windowId);
+    this.ownWindows.delete(windowId);
     const nodeId = this.windowNodes.get(windowId);
     if (nodeId === undefined) return;
     this.tree.update<WindowNode>(nodeId, { closingSince: this.now() });
@@ -1932,6 +1945,18 @@ export class TreeSync {
       return undefined;
     this.removeNode(nodeId);
     return nodeId;
+  }
+
+  /**
+   * Tab-Bat opened this window for itself (its small window of the browser's menus): it is
+   * no window of the tree, not now, not after a later read or a reconcile, until it closes.
+   * Firefox shows its page as a blank tab first, which may already have made it one: that
+   * goes (`forgetWindow`), so its blank tab reaches neither storage nor sync for good, and
+   * its close is no step to undo.
+   */
+  ownWindow(windowId: number): void {
+    this.ownWindows.add(windowId);
+    this.forgetWindow(windowId);
   }
 
   /**
@@ -2680,7 +2705,7 @@ export class TreeSync {
     { reading = false }: { reading?: boolean } = {},
   ): void {
     const node = this.tree.require(nodeId) as TabNode;
-    if (!isBlankPage(node.url)) this.awaitingAddress.add(nodeId);
+    if (!isBlankPage(node.url)) this.awaitingAddress.set(nodeId, this.now());
     this.linkTab(nodeId, tab);
     // Tab by tab: a tab opened on its own (`reading`), alone in its window, is the tab being
     // read now. Not a whole window opening, nor what Tab-Bat puts back (undo).
@@ -2990,10 +3015,8 @@ export class TreeSync {
   }
 
   private updateTabProps(nodeId: NodeId, tab: BrowserTab): void {
-    const awaiting = this.awaitingAddress.has(nodeId);
-    if (awaiting && tab.url !== '' && tab.url !== 'about:blank') {
-      this.awaitingAddress.delete(nodeId);
-    }
+    // Its page shown does not end the wait: a blank report handled after it is an old one.
+    const awaiting = this.isFresh(this.awaitingAddress, nodeId);
     this.tree.update<TabNode>(nodeId, {
       ...lookWhileOpening(this.tree.require(nodeId) as TabNode, tab, awaiting),
       pinned: tab.pinned,

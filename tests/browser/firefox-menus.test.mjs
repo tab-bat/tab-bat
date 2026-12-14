@@ -50,7 +50,9 @@ async function namedWindow(name, urls, { incognito = false } = {}) {
     const nodes = incognito ? await s.viewNodes() : await s.nodes();
     const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === windowId);
     const tabs = nodes.filter((n) => n.type === 'tab' && n.parentId === window?.id);
-    return tabs.length === urls.length ? window : undefined;
+    // Each page with its title loaded: the menu on a page takes the tab's title as it is.
+    const loaded = tabs.every((n) => n.title === new URL(n.url).pathname.slice(1));
+    return tabs.length === urls.length && loaded ? window : undefined;
   });
   assert.ok(node, `${name} is in the tree with its tabs`);
   await s.send({ type: 'rename', nodeId: node.id, name });
@@ -541,7 +543,8 @@ test('Firefox: the question in the open Tab-Bat window', { timeout: 180000, skip
     assert.equal(await smallWindows(), before, 'no small window');
     await tree.click('dialog[open] button[type="submit"]');
     assert.ok(await waitFor(async () => (await withUrl(privateUrl)).length === 1), 'added');
-    assert.equal((await withUrl(privateUrl))[0].parentId, target.id, 'in View target');
+    // Read again: the entry keeps its address while its tab starts (no blank one in between).
+    assert.equal((await withUrl(privateUrl))[0]?.parentId, target.id, 'in View target');
   });
 
   await t.test('a view closed while it asks: no, its yes later adds nothing', async () => {
