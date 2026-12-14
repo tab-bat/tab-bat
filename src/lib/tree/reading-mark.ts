@@ -112,9 +112,13 @@ function windowBy(get: (id: NodeId) => TreeNode | undefined, id: NodeId): NodeId
  * gone), that left its window (moved to another window or list), that is pinned now, or whose
  * mark this step cleared. `previous`: the nodes the step changed, as they were before it
  * (null: made by it); `nodes`: the tree now. A tab that left or is pinned loses its mark; then,
- * when no other tab of the window carries one now, in order the mark jumps to the first tab
- * after the lost one's place that was saved before the step and still is, in the window and
- * unpinned (from the top at the end); at random it is gone, so that the next stays chance.
+ * when no other tab of the window carries one now: when the lost tab was open and the window's
+ * only open unpinned tab now is one the step opened (its successor, opened first so that the
+ * window stays), that one is being read and takes the mark, as when the tab is closed in the
+ * browser (`successorOf`); otherwise in
+ * order the mark jumps to the first tab after the lost one's place that was saved before the
+ * step and still is, in the window and unpinned (from the top at the end); at random it is
+ * gone, so that the next stays chance.
  * A window that does not work tab by tab keeps nothing moving. Worked out on the state before,
  * so that the tabs that went in the same step are not chosen.
  */
@@ -141,8 +145,14 @@ export function settleMarks(
   let before: Map<NodeId, TreeNode> | undefined;
   for (const [windowId, ids] of lost) {
     const window = nodes.get(windowId);
-    if (window?.type !== 'window' || window.nextOnClose !== 'order') continue;
+    if (window?.type !== 'window' || !window.nextOnClose) continue;
     if (markedTab(tabsInOrder(nodes, windowId))) continue;
+    const successor = successorOf(previous, nodes, windowId, ids);
+    if (successor !== undefined) {
+      changes.push({ id: successor, readingMark: true });
+      continue;
+    }
+    if (window.nextOnClose !== 'order') continue;
     before ??= beforeStep(previous, nodes);
     const tabs = tabsInOrder(before, windowId);
     const index = tabs.findIndex((tab) => ids.includes(tab.id));
@@ -160,6 +170,30 @@ export function settleMarks(
     if (target) changes.push({ id: target.id, readingMark: true });
   }
   return changes;
+}
+
+/**
+ * The tab that took over from a marked tab being read: the step took away the mark of an open
+ * tab (`lost`), and the window's only open unpinned tab now is one the step opened (saved
+ * before it), as the window's last open tab closing opens the next.
+ */
+function successorOf(
+  previous: ReadonlyMap<NodeId, TreeNode | null>,
+  nodes: Nodes,
+  windowId: NodeId,
+  lost: readonly NodeId[],
+): NodeId | undefined {
+  const wasRead = lost.some((id) => {
+    const was = previous.get(id);
+    return was?.type === 'tab' && was.chromeTabId !== null;
+  });
+  if (!wasRead) return undefined;
+  const open = tabsInOrder(nodes, windowId).filter(
+    (tab) => tab.chromeTabId !== null && !tab.pinned,
+  );
+  if (open.length !== 1) return undefined;
+  const was = previous.get(open[0]!.id);
+  return was?.type === 'tab' && was.chromeTabId === null ? open[0]!.id : undefined;
 }
 
 /** The tree as it was before a step: `nodes` with the step's `previous` put back. */

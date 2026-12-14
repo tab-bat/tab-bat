@@ -92,6 +92,23 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
     expect(restored(t)).toEqual(['b']);
   });
 
+  it('the tab being read deleted: the tab that opens takes the mark, as after a close in the browser', async () => {
+    const t = await withTree((tree) => {
+      tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+      tree.tab('a', 'w', { chromeTabId: 1, readingMark: true });
+      tree.tab('b', 'w');
+      tree.tab('c', 'w');
+    });
+    opensTabs();
+    await t.actions.openNextFirst(['a']);
+    t.state.sync.deleteNode('a');
+    t.state.sync.settleReadingMarks();
+    const sync = t.state.sync;
+    expect(sync.tree.require('b')).toMatchObject({ readingMark: true });
+    expect(sync.tree.require('b')).not.toMatchObject({ chromeTabId: null });
+    expect(sync.tree.require('c')).not.toHaveProperty('readingMark', true);
+  });
+
   it('none while the window keeps another tab open', async () => {
     const t = await withTree((tree) => {
       working(tree);
