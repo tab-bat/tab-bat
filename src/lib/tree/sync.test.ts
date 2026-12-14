@@ -3474,6 +3474,21 @@ describe("Tab-Bat's small window, a blank tab first (Firefox)", () => {
     expect(sync.finishPendingClosings(0)).toEqual([]);
   });
 
+  it('a read of all windows while it is still blank links it to no window of the tree', () => {
+    for (const options of [{ waking: true }, { newSession: true }, {}]) {
+      const { sync } = made();
+      // A window of a new tab only, open when the browser ended: a restored window that
+      // still shows a blank tab may pair with it.
+      sync.syncWindow({ id: 3, tabs: [tab(30, 3, { url: 'about:blank' })] });
+      sync.ownWindow(5);
+      sync.reconcile([{ id: 1, tabs: [tab(10, 1)] }, blank], options);
+      expect(sync.nodeOfTab(50)).toBeUndefined();
+      expect(
+        sync.tree.childrenOf(ROOT_ID).some((n) => (n as WindowNode).chromeWindowId === 5),
+      ).toBe(false);
+    }
+  });
+
   it('known before any read: never in the tree', () => {
     const { sync } = made();
     sync.ownWindow(5);

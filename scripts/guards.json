@@ -2339,5 +2339,21 @@
       "src/lib/tree/reading-mark.test.ts",
       "src/lib/background/browser-actions/closing.test.ts"
     ]
+  },
+  {
+    "id": "reading-mark-switch-on-not-pinned",
+    "what": "tab by tab switched on again with a pinned tab in front leaves the reading mark on the saved tab that carries it",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "    (tab) => tab.active && tab.chromeTabId !== null && !tab.pinned,\n",
+    "mutation": "    (tab) => tab.active && tab.chromeTabId !== null,\n",
+    "tests": ["src/lib/tree/reading-mark.test.ts"]
+  },
+  {
+    "id": "small-window-not-in-tree-reconcile",
+    "what": "Tab-Bat's small window is left out of a read of all windows (a wake, a browser start): it is linked to no window of the tree",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        windows.filter((w) => !this.ownWindows.has(w.id)),\n",
+    "mutation": "        windows,\n",
+    "tests": ["src/lib/tree/sync.test.ts"]
   }
 ]

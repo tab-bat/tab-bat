@@ -265,6 +265,14 @@ describe('switching tab by tab on again', () => {
     expect(markOnSwitchOn(tree.map, 'w')).toEqual([]);
     expect(markOnSwitchOn(tree.map, 'a')).toEqual([]);
   });
+
+  it('a pinned tab in front leaves the mark on the saved tab that carries it', () => {
+    const tree = setup();
+    apply(tree, markOnly(tree.map, 'w', 'c'));
+    tree.update<TabNode>('a', { active: false });
+    tree.insert(tab('p', { chromeTabId: 9, pinned: true, active: true }), 'w', 0);
+    expect(markOnSwitchOn(tree.map, 'w')).toEqual([]);
+  });
 });
 
 describe('the marked tab deleted while its successor opens first', () => {
