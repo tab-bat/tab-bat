@@ -41,7 +41,7 @@ export default defineMessages({
         },
         {
           title: 'Name and color for this profile',
-          text: 'With more than one browser profile, give each a name and a color under Settings → The Tab-Bat window → This profile. The name shows in the title of the Tab-Bat window, the color in a strip at its top, and the first letter on the toolbar icon.',
+          text: 'With more than one browser profile, switch on “Show a name and color for this profile” under Settings → The Tab-Bat window → This profile in each, and give each profile a name and a color. It is off by default. The name shows in the title of the Tab-Bat window, the color in a strip at the top of the Tab-Bat window and the side panel, and the first letter on the toolbar icon.',
           help: 'controls',
         },
         {
@@ -271,7 +271,7 @@ export default defineMessages({
         },
         {
           title: 'Name und Farbe für dieses Profil',
-          text: 'Mit mehreren Browser-Profilen gibst du jedem unter Einstellungen → Das Tab-Bat-Fenster → Dieses Profil einen Namen und eine Farbe. Der Name steht im Titel des Tab-Bat-Fensters, die Farbe in einem Streifen oben darin und der erste Buchstabe am Symbol in der Symbolleiste.',
+          text: 'Mit mehreren Browser-Profilen schaltest du in jedem unter Einstellungen → Das Tab-Bat-Fenster → Dieses Profil „Name und Farbe für dieses Profil zeigen“ ein und gibst dem Profil einen Namen und eine Farbe. Anfangs ist es aus. Der Name steht im Titel des Tab-Bat-Fensters, die Farbe in einem Streifen oben im Tab-Bat-Fenster und in der Seitenleiste und der erste Buchstabe am Symbol in der Symbolleiste.',
           help: 'controls',
         },
         {

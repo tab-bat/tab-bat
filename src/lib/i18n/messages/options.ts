@@ -768,7 +768,7 @@ export default defineMessages({
     followActiveTabHint: 'Switch it on on every device that should take part.',
     resetSettings: 'Reset settings',
     resetIntro:
-      'Resets the chosen parts of the settings to how Tab-Bat starts. The lists, the storage locations (access and key), the window positions and this profile’s name and color stay.',
+      'Resets the chosen parts of the settings to how Tab-Bat starts. The lists, the storage locations (access and key), the window positions and this profile’s name, color and whether they show stay.',
     resetAll: 'Choose all',
     resetChosen: 'Reset chosen …',
     resetConfirm: (sections: string) => `Reset to the defaults: ${sections}?`,
@@ -1649,7 +1649,7 @@ export default defineMessages({
     followActiveTabHint: 'Schalte es auf jedem Gerät ein, das mitmachen soll.',
     resetSettings: 'Einstellungen zurücksetzen',
     resetIntro:
-      'Setzt die gewählten Bereiche auf den Stand zurück, mit dem Tab-Bat startet. Die Listen, die Speicherorte (Zugang und Schlüssel), die Fensterpositionen sowie Name und Farbe dieses Profils bleiben.',
+      'Setzt die gewählten Bereiche auf den Stand zurück, mit dem Tab-Bat startet. Die Listen, die Speicherorte (Zugang und Schlüssel), die Fensterpositionen sowie Name und Farbe dieses Profils und ob sie sich zeigen bleiben.',
     resetAll: 'Alle wählen',
     resetChosen: 'Ausgewählte zurücksetzen …',
     resetConfirm: (sections: string) => `Auf die Standardwerte zurücksetzen: ${sections}?`,
