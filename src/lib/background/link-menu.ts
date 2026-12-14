@@ -395,6 +395,9 @@ export function createLinkMenu(
         if (models.move) await create(menus, models.move, ['page']);
       }
       builtMarks = marked;
+      // Firefox: a menu shown meanwhile, also one that opened halfway through this build with
+      // only some of the entries, shows them all now; with none shown, nothing happens.
+      menus.refresh?.();
       return true;
     } catch (error) {
       // Built again at the next change, whatever is there now.
@@ -427,14 +430,13 @@ export function createLinkMenu(
   }
 
   /**
-   * Firefox: the menu is about to show on a link or a page of this tab. A page kept private marks every target (all of normal lists) with ⚠; the menu
-   * shows the change at once.
+   * Firefox: the menu is about to show on a link or a page of this tab. A page kept private
+   * marks every target (all of normal lists) with ⚠; the menu shows the change at once, as it
+   * shows every build that ends while it is open (`buildNow`).
    */
   function shown(tab: LinkSourceTab | undefined): void {
     shownMarks = keptPrivate(sourceOf(tab));
-    void build().then((rebuilt) => {
-      if (rebuilt) deps.menus?.refresh?.();
-    });
+    void build();
   }
 
   /**

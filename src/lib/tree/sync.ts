@@ -1880,7 +1880,21 @@ export class TreeSync {
    * when it goes to another page.
    */
   tabUntracked(tabId: number): void {
+    const nodeId = this.tabNodes.get(tabId);
+    const windowNodeId = nodeId === undefined ? undefined : this.windowOf(nodeId);
     this.dropTab(tabId);
+    // Tab-Bat's own window (the small window of the browser's menus): Firefox shows its page
+    // as a blank tab first, which made it a window of the tree. A window just made that is
+    // empty now is no window of the tree, so that closing it is no step to undo.
+    if (windowNodeId === undefined || !this.isFresh(this.freshWindows, windowNodeId)) return;
+    const window = this.tree.get(windowNodeId);
+    if (
+      window?.type === 'window' &&
+      window.chromeWindowId !== null &&
+      window.children.length === 0
+    ) {
+      this.forgetWindow(window.chromeWindowId);
+    }
   }
 
   /** The entry of a tab that is gone from the tree: kept as saved where it is kept, else removed. */

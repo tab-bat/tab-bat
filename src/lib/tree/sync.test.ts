@@ -3304,6 +3304,54 @@ describe('a tab the browser replaces with a new id (Chrome unloading it)', () =>
   }
 });
 
+describe("Tab-Bat's small window, a blank tab first (Firefox)", () => {
+  function made() {
+    const clock = { now: 0 };
+    const sync = new TreeSync(Tree.empty(), {
+      newId: () => `n${++idCounter}`,
+      now: () => clock.now,
+    });
+    sync.syncWindow({ id: 1, tabs: [tab(10, 1)] });
+    clock.now = 60_000;
+    // The small window, as Firefox reports it before its page loads.
+    sync.syncWindow({ id: 5, tabs: [tab(50, 5, { url: 'about:blank' })] });
+    return { sync, clock };
+  }
+
+  it('is no window of the tree once its page shows, and closing it is nothing to finish', () => {
+    const { sync, clock } = made();
+    expect(shape(sync)).toEqual([
+      [1, [10]],
+      [5, [50]],
+    ]);
+    sync.tabUntracked(50);
+    expect(shape(sync)).toEqual([[1, [10]]]);
+    sync.windowRemoved(5);
+    clock.now += 10_000;
+    expect(sync.finishPendingClosings(0)).toEqual([]);
+    // Its later reads, without the page, make no window either.
+    sync.syncWindow({ id: 5, tabs: [] });
+    expect(shape(sync)).toEqual([[1, [10]]]);
+  });
+
+  it('a window of the user whose only tab shows the tree view later stays', () => {
+    const { sync, clock } = made();
+    clock.now += 20_000;
+    sync.tabUntracked(50);
+    expect([...sync.tree.all()].filter((n) => n.type === 'window')).toHaveLength(2);
+  });
+
+  it('a new window with another tab left stays', () => {
+    const { sync } = made();
+    sync.syncWindow({ id: 5, tabs: [tab(50, 5, { url: 'about:blank' }), tab(51, 5)] });
+    sync.tabUntracked(50);
+    expect(shape(sync)).toEqual([
+      [1, [10]],
+      [5, [51]],
+    ]);
+  });
+});
+
 describe('a read of the window that still lists a tab just closed (Firefox)', () => {
   /** Window 1: pinned tab 10, tab 11; tab 11 closes, tab 12 opens in its place. */
   function opened() {

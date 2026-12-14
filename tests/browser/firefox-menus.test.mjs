@@ -50,7 +50,10 @@ async function namedWindow(name, urls, { incognito = false } = {}) {
     const nodes = incognito ? await s.viewNodes() : await s.nodes();
     const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === windowId);
     const tabs = nodes.filter((n) => n.type === 'tab' && n.parentId === window?.id);
-    return tabs.length === urls.length ? window : undefined;
+    // Each page with its own title: a page added from the menu before that would take
+    // Firefox's stand-in, its address.
+    const loaded = tabs.every((n) => n.title === new URL(n.url).pathname.slice(1));
+    return tabs.length === urls.length && loaded ? window : undefined;
   });
   assert.ok(node, `${name} is in the tree with its tabs`);
   await s.send({ type: 'rename', nodeId: node.id, name });
@@ -540,8 +543,14 @@ test('Firefox: the question in the open Tab-Bat window', { timeout: 180000, skip
     );
     assert.equal(await smallWindows(), before, 'no small window');
     await tree.click('dialog[open] button[type="submit"]');
-    assert.ok(await waitFor(async () => (await withUrl(privateUrl)).length === 1), 'added');
-    assert.equal((await withUrl(privateUrl))[0].parentId, target.id, 'in View target');
+    // One read for both: while its tab starts, Firefox may show the entry with a blank
+    // address for a moment.
+    const added = await waitFor(async () => {
+      const found = await withUrl(privateUrl);
+      return found.length === 1 ? found[0] : undefined;
+    });
+    assert.ok(added, 'added');
+    assert.equal(added.parentId, target.id, 'in View target');
   });
 
   await t.test('a view closed while it asks: no, its yes later adds nothing', async () => {

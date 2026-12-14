@@ -683,9 +683,11 @@ test(
             id,
           );
         assert.ok(await waitFor(() => has(`tb-link:open:t:${window.id}`)), 'entry of the window');
-        assert.equal(await has('tb-link:find'), true);
+        // Each waited for: the menu may be built again between two of them (removed, then
+        // created anew), as after any change of the tree.
+        assert.ok(await waitFor(() => has('tb-link:find')), 'and "Find a target …"');
         assert.ok(await waitFor(() => has(`tb-page:open:t:${window.id}`)), 'on pages too');
-        assert.equal(await has('tb-page:find'), true);
+        assert.ok(await waitFor(() => has('tb-page:find')), 'with "Find a target …"');
         assert.ok(await waitFor(() => has(`tb-move:open:t:${window.id}`)), 'and to move the tab');
       },
     );
