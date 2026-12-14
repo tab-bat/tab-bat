@@ -4,8 +4,9 @@
 // title names the profile (also for screen readers), a strip in the color shows the name at the
 // top, and the toolbar icon and the page's icon carry the letter in the color. Off again: as
 // before, the name and color kept. The page draws the toolbar icon and stores it, the worker
-// only sets it. The toolbar icon has no getter, so the worker's `action.setIcon` is watched; what the Tab-Bat window reports for its tab (title, icon) is read
-// with `tabs.get`. Whether Windows' taskbar takes that icon needs a look at a real screen.
+// only sets it. The toolbar icon has no getter, so the worker's `action.setIcon` is watched;
+// what the Tab-Bat window reports for its tab (title, icon) is read with `tabs.get`. Whether
+// Windows' taskbar takes that icon needs a look at a real screen.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extensionCopy, launch, removeTempDirs, sleep, tempDir, waitFor } from './lib.mjs';

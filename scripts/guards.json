@@ -2280,5 +2280,13 @@
     "pattern": "if (!sameMark({ letter, fill, on }, mark)) return undefined;",
     "mutation": "",
     "tests": ["src/lib/icon-mark.test.ts", "src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "pages-measure-no-text",
+    "what": "no Tab-Bat page measures or draws text on a canvas (it can freeze at a browser start); the letter is an SVG image decoded asynchronously",
+    "file": "src/lib/profile-icon.ts",
+    "pattern": "await image.decode();",
+    "mutation": "await image.decode();\n      new OffscreenCanvas(1, 1).getContext('2d')?.measureText('W');",
+    "tests": ["src/lib/background/toolbar-icon.test.ts"]
   }
 ]

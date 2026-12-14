@@ -24,6 +24,19 @@ vi.mock('@/lib/platform', async (original) => ({
   },
 }));
 
+/** How often an icon's tone was asked for: only for rows that are still there. */
+const toneAsked = vi.hoisted(() => ({ count: 0 }));
+vi.mock('@/lib/favicon', async (original) => {
+  const real = await original<typeof import('@/lib/favicon')>();
+  return {
+    ...real,
+    faviconTone: (image: HTMLImageElement) => {
+      toneAsked.count++;
+      return real.faviconTone(image);
+    },
+  };
+});
+
 /** A view of a window with a tab and a note; what it sent to the background. */
 function view() {
   const tree = new TestTree();
@@ -563,6 +576,37 @@ describe('what a row shows of the view', () => {
     image!.dispatchEvent(new Event('load'));
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(warned.mock.calls.map((call) => String(call[0]))).toEqual([]);
+  });
+
+  it('a site icon that finishes loading after its row went away changes nothing', async () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, collapsed: true });
+    for (const [id, site] of [
+      ['a', 'example.com'],
+      ['b', 'example.org'],
+    ] as const) {
+      tree.tab(id, 'w', {
+        chromeTabId: id === 'a' ? 10 : 11,
+        title: site,
+        url: `https://${site}/`,
+        favIconUrl: `https://${site}/favicon.ico`,
+      });
+    }
+    const { client } = connectedView(tree.nodes);
+    client.windowLabel = 'favicons';
+    const { unmount } = draw(client, 'w');
+    await tick();
+    const icons = [
+      ...document.querySelectorAll<HTMLImageElement>('.row[data-id="w"] img.site-icon'),
+    ];
+    expect(icons.length).toBeGreaterThan(0);
+    icons[0]!.dispatchEvent(new Event('load'));
+    const asked = toneAsked.count;
+    expect(asked).toBeGreaterThan(0);
+    unmount();
+    icons[1 % icons.length]!.dispatchEvent(new Event('load'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(toneAsked.count).toBe(asked);
   });
 
   it('a row that goes away is no longer told', async () => {

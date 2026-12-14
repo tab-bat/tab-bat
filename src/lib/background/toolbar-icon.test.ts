@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { iconToStore, markOf, storedIconItem, type StoredIcon } from '../icon-mark';
 import { shownProfile, type ShownProfile } from '../profile';
 import { profileSetting } from '../settings';
@@ -233,8 +233,22 @@ describe('the service worker draws no text', () => {
     for (const [file, source] of modules) {
       const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
       expect(code, file).not.toMatch(/OffscreenCanvas|measureText|fillText|getContext\(/);
+      // A module loaded later is not followed here: none at all (prettier writes `import(`).
+      expect(code, file).not.toMatch(/\bimport\(/);
     }
     expect([...modules.keys()]).not.toContain('src/lib/profile-icon.ts');
+  });
+
+  it('no code of Tab-Bat measures or draws text on a canvas, the pages neither', () => {
+    // It can hang the thread at a browser start; the mark's letter is an SVG image instead.
+    const files = readdirSync('src', { recursive: true, encoding: 'utf8' })
+      .map((file) => `src/${file.replaceAll('\\', '/')}`)
+      .filter((file) => /\.(ts|svelte)$/.test(file) && !/\.test\.ts$/.test(file));
+    expect(files).toContain('src/lib/profile-icon.ts');
+    for (const file of files) {
+      const code = readFileSync(file, 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      expect(code, file).not.toMatch(/\.(measureText|fillText|strokeText)\b/);
+    }
   });
 
   it('the start never waits for the icon: it follows in a task after the start', () => {

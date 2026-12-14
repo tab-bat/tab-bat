@@ -3,8 +3,9 @@
 // the service worker at every start, and there `measureText` sometimes never returned at a
 // browser start: the start never finished, the Tab-Bat window did not open, and Chrome later
 // reported the extension as crashed (about 1 start in 3). Now a page draws the icon and stores
-// it; the worker only sets it, after its start. Each start here must finish (the Tab-Bat window
-// opens), the worker must answer, and the stored icon must be set.
+// it; the worker only sets it, after its start, and no page measures text either (the letter
+// is an SVG image). Each start here must finish (the Tab-Bat window opens), the worker and the
+// Tab-Bat window must answer, and the stored icon must be set.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extensionCopy, launch, removeTempDirs, sleep, tempDir, waitFor } from './lib.mjs';
@@ -70,6 +71,28 @@ test(
           ),
         );
         assert.ok(await answers(s), 'the worker still answers');
+        // The Tab-Bat window answers too: it draws its page icon with the letter, and the
+        // toolbar icon when none fits, so it must not freeze either.
+        const tree = `${s.base}/tree.html`;
+        const target = s.extensionPages().find((page) => page.url().startsWith(tree));
+        assert.ok(target, 'the Tab-Bat window is open');
+        const page = await target.page();
+        const shown = await Promise.race([
+          page.evaluate(() => ({
+            title: document.title,
+            icon: document.querySelector('link[rel="icon"]')?.getAttribute('href') ?? '',
+          })),
+          sleep(10000).then(() => undefined),
+        ]);
+        assert.ok(shown, 'the Tab-Bat window answers');
+        assert.match(shown.title, /^Tab-Bat · Work · /);
+        await waitFor(async () =>
+          (
+            await page.evaluate(() =>
+              document.querySelector('link[rel="icon"]')?.getAttribute('href'),
+            )
+          )?.startsWith('data:image/png;base64,'),
+        );
         assert.ok(
           !(await s.diagnostics()).some((entry) => entry.kind === 'toolbar-icon-error'),
           'no failed write of the icon',

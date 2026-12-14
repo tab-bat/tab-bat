@@ -9,33 +9,18 @@ import {
   MARK_RING,
   markedIcons,
   markShape,
+  markSvg,
   offscreenIcons,
   pixelsOf,
   type IconContext,
 } from './profile-icon';
 
-/** A 2D context that notes each call with the fill style in effect. */
-function recording({ wide = 1, tall = 1 } = {}) {
+/** A 2D context that notes each call. */
+function recording() {
   const calls: string[] = [];
-  /** A letter's box as a font of this size draws it: 0.7 of it above the line, 0.1 below. */
-  const px = () => Number(/(\d+)px/.exec(context.font)?.[1] ?? 0);
   const context: IconContext<string> = {
-    fillStyle: '',
-    font: '',
-    textAlign: '',
-    textBaseline: '',
     clearRect: (...args) => calls.push(`clear ${args.join(',')}`),
     drawImage: (image, ...args) => calls.push(`image ${image} ${args.join(',')}`),
-    beginPath: () => calls.push('path'),
-    roundRect: (...args) => calls.push(`rect ${args.join(',')}`),
-    fill: () => calls.push(`fill ${String(context.fillStyle)}`),
-    measureText: () => ({
-      width: px() * 0.8 * wide,
-      actualBoundingBoxAscent: px() * 0.7 * tall,
-      actualBoundingBoxDescent: px() * 0.1 * tall,
-    }),
-    fillText: (text, ...args) =>
-      calls.push(`text ${text} ${args.join(',')} ${String(context.fillStyle)} ${context.font}`),
   };
   return { context, calls };
 }
@@ -49,46 +34,59 @@ describe('markShape', () => {
   });
 });
 
-describe('drawMarkedIcon', () => {
-  it('draws the icon, the white ring, the colored square and the letter', () => {
-    const { context, calls } = recording();
-    drawMarkedIcon(context, 'base', 32, markOf(work));
-    expect(calls).toEqual([
-      'clear 0,0,32,32',
-      'image base 0,0,32,32',
-      'path',
-      'rect 0,0,20,20,5',
-      `fill ${MARK_RING}`,
-      'path',
-      'rect 2,2,16,16,3',
-      `fill ${work.color.icon.fill}`,
-      `text W 10,15,16 ${work.color.icon.on} bold 16px system-ui, sans-serif`,
-    ]);
-    expect(context.textAlign).toBe('center');
-    expect(context.textBaseline).toBe('alphabetic');
-  });
-
-  it('draws a letter taller than the square smaller, inside the ring', () => {
-    const { context, calls } = recording({ tall: 2 });
-    drawMarkedIcon(context, 'base', 32, markOf(work));
-    // 16 px would cover 25.6 px; 15 of the 16 inside the ring are left: 9 px.
-    expect(calls.at(-1)).toBe(
-      `text W 10,15,16 ${work.color.icon.on} bold 9px system-ui, sans-serif`,
+describe('markSvg', () => {
+  it('draws the white ring, the colored square and the letter, centered by the browser', () => {
+    const svg = markSvg(32, markOf(work));
+    expect(svg).toContain('width="32" height="32" viewBox="0 0 32 32"');
+    expect(svg).toContain(`<rect x="0" y="0" width="20" height="20" rx="5" fill="${MARK_RING}"/>`);
+    expect(svg).toContain(
+      `<rect x="2" y="2" width="16" height="16" rx="3" fill="${work.color.icon.fill}"/>`,
     );
+    expect(svg).toContain('text-anchor="middle" dominant-baseline="central"');
+    expect(svg).toContain(`font-size="16" fill="${work.color.icon.on}">W</text>`);
   });
 
-  it('draws a letter wider than the square smaller', () => {
-    const { context, calls } = recording({ wide: 2 });
-    drawMarkedIcon(context, 'base', 16, markOf(work));
-    expect(calls.at(-1)).toContain('bold 5px');
+  it('draws a wide letter smaller, inside the ring', () => {
+    expect(markSvg(32, { ...markOf(work), letter: '漢' })).toContain('font-size="11"');
+    expect(markSvg(32, { ...markOf(work), letter: '👍🏽' })).toContain('font-size="11"');
+    expect(markSvg(16, { ...markOf(work), letter: 'Ä' })).toContain('font-size="8"');
+  });
+
+  it('a letter or color that is markup stays text', () => {
+    const svg = markSvg(16, { letter: '<', fill: '"red', on: "x'&" });
+    expect(svg).toContain('>&#60;</text>');
+    expect(svg).toContain('fill="&#34;red"');
+    expect(svg).toContain('fill="x&#39;&#38;"');
+    // Every tag is one of the mark's own.
+    expect(svg.match(/<\/?[a-z]+/g)).toEqual([
+      '<svg',
+      '<rect',
+      '<rect',
+      '<text',
+      '</text',
+      '</svg',
+    ]);
+  });
+});
+
+describe('drawMarkedIcon', () => {
+  it('copies the icon and the mark over it, nothing else', () => {
+    const { context, calls } = recording();
+    drawMarkedIcon(context, 'base', 'mark', 32);
+    expect(calls).toEqual(['clear 0,0,32,32', 'image base 0,0,32,32', 'image mark 0,0,32,32']);
   });
 });
 
 describe('markedIcons', () => {
   it('draws each size on its own canvas and gives what each holds', async () => {
     const drawn: number[] = [];
+    const marks: string[] = [];
     const icons = await markedIcons([16, 32], markOf(work), {
       base: (size) => Promise.resolve(`icon-${size}`),
+      mark: (svg, size) => {
+        marks.push(svg);
+        return Promise.resolve(`mark-${size}`);
+      },
       canvas: (size) => {
         const { context, calls } = recording();
         return {
@@ -102,12 +100,29 @@ describe('markedIcons', () => {
     });
     expect(icons).toEqual({ 16: 'image icon-16 0,0,16,16', 32: 'image icon-32 0,0,32,32' });
     expect(drawn.sort()).toEqual([16, 32]);
+    expect(marks).toEqual([markSvg(16, markOf(work)), markSvg(32, markOf(work))]);
+  });
+
+  it('fails when the mark is not drawn in time: the plain icon stays', async () => {
+    await expect(
+      markedIcons(
+        [16],
+        markOf(work),
+        {
+          base: () => Promise.resolve('x'),
+          mark: () => new Promise(() => undefined),
+          canvas: () => ({ context: recording().context, result: () => 'x' }),
+        },
+        10,
+      ),
+    ).rejects.toThrow('icon-too-slow');
   });
 
   it('fails when the icon cannot be loaded', async () => {
     await expect(
       markedIcons([16], markOf(work), {
         base: () => Promise.reject(new Error('gone')),
+        mark: () => Promise.resolve('mark'),
         canvas: () => ({ context: recording().context, result: () => 'x' }),
       }),
     ).rejects.toThrow('gone');
@@ -152,6 +167,28 @@ describe('on an OffscreenCanvas', () => {
     expect(await canvas.result()).toBe('data 0,0,16,16');
   });
 
+  it('loads the mark as an SVG image, decoded and made a bitmap without blocking', async () => {
+    const made: unknown[] = [];
+    class FakeImage {
+      src = '';
+      constructor(
+        public width: number,
+        public height: number,
+      ) {}
+      decode = () => Promise.resolve();
+    }
+    vi.stubGlobal('Image', FakeImage);
+    vi.stubGlobal('createImageBitmap', (image: FakeImage, options: unknown) => {
+      made.push([image.width, image.src.slice(0, 33), options]);
+      return Promise.resolve('bitmap');
+    });
+    const deps = offscreenIcons((path) => path, pixelsOf);
+    expect(await deps.mark('<svg/>', 16)).toBe('bitmap');
+    expect(made).toEqual([
+      [16, 'data:image/svg+xml;charset=utf-8,', { resizeWidth: 16, resizeHeight: 16 }],
+    ]);
+  });
+
   it('says so when the canvas has no 2D context', () => {
     stubCanvas(null);
     const deps = offscreenIcons((path) => path, pixelsOf);
@@ -180,8 +217,8 @@ describe('the drawing version', () => {
       .digest('hex')
       .slice(0, 16);
     expect({ version: ICON_DRAWING_VERSION, fingerprint }).toEqual({
-      version: 1,
-      fingerprint: 'ba9a6327a919590f',
+      version: 2,
+      fingerprint: '4a39ddf7f4509db3',
     });
   });
 });

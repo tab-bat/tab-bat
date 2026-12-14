@@ -1,10 +1,12 @@
 /**
  * Tab-Bat's icon with this profile's letter in its color in the top left corner: for the
  * toolbar icon (drawn here, stored for the background: `icon-mark.ts`) and the Tab-Bat page's
- * own icon. The corner stays clear of the badge, which browsers draw at the bottom. The
- * drawing goes through the few calls of a canvas it needs, so that it runs on a canvas in a
- * page and a fake in tests. Pages only: never in the service worker, where measuring text
- * could hang at a browser start.
+ * own icon. The corner stays clear of the badge, which browsers draw at the bottom.
+ *
+ * No text is measured or drawn on a canvas: `measureText` hung at a browser start (in the
+ * service worker; a page could freeze the same way). The mark with its letter is an SVG image
+ * that the browser loads and decodes on its own (`decode`, `createImageBitmap`, both waited
+ * for, with a time limit); the canvas only copies images. Pages only, never the worker.
  */
 import { iconPath, type IconMark, type IconSize } from './icon-mark';
 
@@ -24,63 +26,51 @@ export function markShape(iconSize: number): { size: number; ring: number; font:
   };
 }
 
-/** The calls of a canvas's 2D context the drawing uses. */
+/**
+ * Whether a letter is likely wider than a Latin capital (an emoji, a CJK character): drawn
+ * smaller then, so that it stays inside the ring. Judged by its code point, as nothing is
+ * measured.
+ */
+const wideLetter = (letter: string): boolean =>
+  [...letter].length > 1 || (letter.codePointAt(0) ?? 0) >= 0x2e80;
+
+const xmlText = (text: string): string =>
+  text.replace(/[&<>"']/g, (char) => `&#${char.codePointAt(0)};`);
+
+/**
+ * The mark at an icon size as an SVG of the icon's size: the white ring, the colored square
+ * and the letter, centered by the browser (`text-anchor`, `dominant-baseline`).
+ */
+export function markSvg(iconSize: number, mark: IconMark): string {
+  const { size, ring, font } = markShape(iconSize);
+  const radius = Math.round(size / 4);
+  const inner = size - 2 * ring;
+  const px = wideLetter(mark.letter) ? Math.floor(inner * 0.7) : font;
+  return [
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 ${iconSize} ${iconSize}">`,
+    `<rect x="0" y="0" width="${size}" height="${size}" rx="${radius}" fill="${xmlText(MARK_RING)}"/>`,
+    `<rect x="${ring}" y="${ring}" width="${inner}" height="${inner}" rx="${Math.max(0, radius - ring)}" fill="${xmlText(mark.fill)}"/>`,
+    `<text x="${size / 2}" y="${size / 2}" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif" font-weight="bold" font-size="${px}" fill="${xmlText(mark.on)}">${xmlText(mark.letter)}</text>`,
+    '</svg>',
+  ].join('');
+}
+
+/** The calls of a canvas's 2D context the drawing uses: it copies images, nothing else. */
 export interface IconContext<Image> {
   clearRect(x: number, y: number, width: number, height: number): void;
   drawImage(image: Image, x: number, y: number, width: number, height: number): void;
-  beginPath(): void;
-  roundRect(x: number, y: number, width: number, height: number, radius: number): void;
-  fill(): void;
-  fillText(text: string, x: number, y: number, maxWidth?: number): void;
-  measureText(text: string): {
-    width: number;
-    actualBoundingBoxAscent: number;
-    actualBoundingBoxDescent: number;
-  };
-  fillStyle: unknown;
-  font: string;
-  textAlign: string;
-  textBaseline: string;
 }
 
-/** Draws the icon of a size with the mark in its top left corner. */
+/** Draws the icon of a size with the mark (an image of the same size) over it. */
 export function drawMarkedIcon<Image>(
   context: IconContext<Image>,
   base: Image,
+  mark: Image,
   iconSize: number,
-  mark: IconMark,
 ): void {
-  const { size, ring, font } = markShape(iconSize);
-  const radius = Math.round(size / 4);
   context.clearRect(0, 0, iconSize, iconSize);
   context.drawImage(base, 0, 0, iconSize, iconSize);
-  context.fillStyle = MARK_RING;
-  context.beginPath();
-  context.roundRect(0, 0, size, size, radius);
-  context.fill();
-  context.fillStyle = mark.fill;
-  context.beginPath();
-  context.roundRect(ring, ring, size - 2 * ring, size - 2 * ring, Math.max(0, radius - ring));
-  context.fill();
-  context.fillStyle = mark.on;
-  context.textAlign = 'center';
-  context.textBaseline = 'alphabetic';
-  const inner = size - 2 * ring;
-  const fontOf = (px: number) => `bold ${px}px system-ui, sans-serif`;
-  context.font = fontOf(font);
-  // A letter taller or wider than the square (an emoji, "İ", "W") is drawn smaller, so that
-  // it stays inside the ring, and is centered by what it really covers.
-  let box = context.measureText(mark.letter);
-  const height = box.actualBoundingBoxAscent + box.actualBoundingBoxDescent;
-  const scale = Math.min(1, (inner - 1) / Math.max(height, 1), inner / Math.max(box.width, 1));
-  if (scale < 1) {
-    context.font = fontOf(Math.max(1, Math.floor(font * scale)));
-    box = context.measureText(mark.letter);
-  }
-  const baseline = Math.round(
-    size / 2 + (box.actualBoundingBoxAscent - box.actualBoundingBoxDescent) / 2,
-  );
-  context.fillText(mark.letter, size / 2, baseline, inner);
+  context.drawImage(mark, 0, 0, iconSize, iconSize);
 }
 
 /** A canvas of one size: its context, and what it holds when drawn (image data, an address). */
@@ -92,29 +82,46 @@ export interface IconCanvas<Image, Out> {
 export interface MarkedIconDeps<Image, Out> {
   /** Tab-Bat's own icon of a size, loaded. */
   base(size: IconSize): Promise<Image>;
+  /** The mark of a size (`markSvg`), loaded as an image by the browser. */
+  mark(svg: string, size: IconSize): Promise<Image>;
   canvas(size: IconSize): IconCanvas<Image, Out>;
 }
+
+/** How long drawing may take; then it counts as failed and the plain icon stays. */
+export const ICON_DRAW_MS = 5000;
 
 /** The icon with the mark at each size, by size. Fails as its first failing step does. */
 export async function markedIcons<Image, Out, Size extends IconSize>(
   sizes: readonly Size[],
   mark: IconMark,
   deps: MarkedIconDeps<Image, Out>,
+  limitMs = ICON_DRAW_MS,
 ): Promise<Record<Size, Out>> {
-  const drawn = await Promise.all(
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => reject(new Error('icon-too-slow')), limitMs);
+  });
+  const drawing = Promise.all(
     sizes.map(async (size) => {
-      const base = await deps.base(size);
+      const [base, marked] = await Promise.all([
+        deps.base(size),
+        deps.mark(markSvg(size, mark), size),
+      ]);
       const canvas = deps.canvas(size);
-      drawMarkedIcon(canvas.context, base, size, mark);
+      drawMarkedIcon(canvas.context, base, marked, size);
       return [size, await canvas.result()] as const;
     }),
   );
-  return Object.fromEntries(drawn) as Record<Size, Out>;
+  try {
+    return Object.fromEntries(await Promise.race([drawing, late])) as Record<Size, Out>;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /**
- * Drawing on an `OffscreenCanvas` in a page, with Tab-Bat's
- * icon loaded from the extension (`url`, `runtime.getURL`); `result` takes what was drawn.
+ * Drawing on an `OffscreenCanvas` in a page, with Tab-Bat's icon loaded from the extension
+ * (`url`, `runtime.getURL`) and the mark as an SVG image; `result` takes what was drawn.
  */
 export function offscreenIcons<Out>(
   url: (path: `/icon/${IconSize}.png`) => string,
@@ -124,6 +131,12 @@ export function offscreenIcons<Out>(
     base: async (size) => {
       const response = await fetch(url(iconPath(size)));
       return createImageBitmap(await response.blob());
+    },
+    mark: async (svg, size) => {
+      const image = new Image(size, size);
+      image.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+      await image.decode();
+      return createImageBitmap(image, { resizeWidth: size, resizeHeight: size });
     },
     canvas: (size) => {
       const canvas = new OffscreenCanvas(size, size);
