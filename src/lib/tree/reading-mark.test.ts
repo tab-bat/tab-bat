@@ -267,6 +267,29 @@ describe('switching tab by tab on again', () => {
   });
 });
 
+describe('the marked tab deleted while its successor opens first', () => {
+  for (const mode of ['order', 'random'] as const) {
+    it(`${mode}: the tab opened in the same step takes the mark, as after a close in the browser`, () => {
+      const tree = setup(mode);
+      settle(tree, (t) => {
+        t.update<TabNode>('b', { chromeTabId: 2 });
+        t.remove('a');
+      });
+      expect(marks(tree)).toEqual(['b']);
+    });
+  }
+
+  it('a step that opened more than one saved tab: in order the following saved tab', () => {
+    const tree = setup();
+    settle(tree, (t) => {
+      t.update<TabNode>('b', { chromeTabId: 2 });
+      t.update<TabNode>('d', { chromeTabId: 4 });
+      t.remove('a');
+    });
+    expect(marks(tree)).toEqual(['c']);
+  });
+});
+
 describe('the mark gone without a successor', () => {
   it('deleted: in order it jumps to the following saved tab, in the same step', () => {
     const tree = setup();

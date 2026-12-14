@@ -2328,5 +2328,16 @@
     "pattern": "await image.decode();",
     "mutation": "await image.decode();\n      new OffscreenCanvas(1, 1).getContext('2d')?.measureText('W');",
     "tests": ["src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "reading-mark-successor-takes-it",
+    "what": "tab by tab: the tab being read deleted in Tab-Bat, the tab opened in its place takes the reading mark, as after a close in the browser",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "    if (successor !== undefined) {\n",
+    "mutation": "    if (false) {\n",
+    "tests": [
+      "src/lib/tree/reading-mark.test.ts",
+      "src/lib/background/browser-actions/closing.test.ts"
+    ]
   }
 ]
