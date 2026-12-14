@@ -36,6 +36,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - "Sort windows ›" also sorts the other way round: "By name (Z to A)", "By tab count (fewest first)" and "By last used (oldest first)". Windows without a name, and windows never in front on this device, come last in both directions.
 - The undo history names the entries of each step, after what the step did: "Moved: “Work” and 3 more", "Renamed: “Holidays”", "Deleted: …", "Pasted: …", and the entries of a mark or setting such as "Mark as favorite: “Recipes”". "Sort windows" says the order. A long name is cut with "…" in a narrow history, so what the step did stays in view; the tooltip shows all of it. A step that names an entry of a private window or private list is kept in memory only, as steps that change such entries already were.
 - Settings at 320 px: "Where your backups are" and the "Setup …" button at the top wrap instead of making the page scroll sideways.
+- A tab you move from a private window into a closed window of a normal list, after you agreed, follows "Open tabs moved into a closed window" as other moves do: the window opens with the tab, or with all its tabs, or keeps it saved. Before, the tab always stayed saved there, and the same went for a move from a normal window into a closed window of a list that opens privately.
 
 ## 1.4.0 – 2026-12-11
 

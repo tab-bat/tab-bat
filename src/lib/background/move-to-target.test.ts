@@ -370,6 +370,47 @@ describe('"Move ›" with private windows and lists', () => {
     expect(t.linkTargetsUsed()).toEqual([b.window]);
   });
 
+  it('out of a private window into a closed window: as "Open tabs moved into a closed window" says', async () => {
+    const moved = async (mode: 'open-moved' | 'open-all' | 'close') => {
+      const t = await testBackground({ lists: LISTS });
+      const p = await openWindow(t, 7, { incognito: true });
+      await savedWindow(t, 's');
+      const fake = fakeChrome(t);
+      t.state.moveIntoSaved = mode;
+      await t.fromView({
+        type: 'move',
+        nodeId: p.tabs[0]!,
+        targetId: 's',
+        position: 'inside',
+        reopen: true,
+        leave: true,
+      });
+      expect(childIds(t, 's')).toEqual(['s-1', p.tabs[0]]);
+      // Saved before it closed in the private window.
+      expect(fake.removed).toEqual([{ id: 71, savedFirst: true }]);
+      return { t, p };
+    };
+    const one = await moved('open-moved');
+    expect(tree(one.t).get('s')).toMatchObject({ chromeWindowId: 50 });
+    expect(tabIdOf(one.t, one.p.tabs[0]!)).not.toBe(null);
+    expect(tabIdOf(one.t, 's-1')).toBe(null);
+    // Undo closes that window again and opens the tab in a private window.
+    await one.t.fromView({ type: 'undo' });
+    expect(tree(one.t).get('s')).toMatchObject({ chromeWindowId: null });
+    expect(windowOf(tree(one.t).map, one.p.tabs[0]!)?.id).toBe(one.p.window);
+    expect(tabIdOf(one.t, one.p.tabs[0]!)).not.toBe(null);
+
+    const all = await moved('open-all');
+    expect(tree(all.t).get('s')).toMatchObject({ chromeWindowId: 50 });
+    expect(tabIdOf(all.t, all.p.tabs[0]!)).not.toBe(null);
+    expect(tabIdOf(all.t, 's-1')).not.toBe(null);
+
+    const closed = await moved('close');
+    expect(tree(closed.t).get('s')).toMatchObject({ chromeWindowId: null });
+    expect(tabIdOf(closed.t, closed.p.tabs[0]!)).toBe(null);
+    expect(closed.t.browserModel.windows.size).toBe(1);
+  });
+
   it('into a private list: only that, never kept among the targets used last', async () => {
     const t = await testBackground({ lists: LISTS });
     const a = await openWindow(t, 1);

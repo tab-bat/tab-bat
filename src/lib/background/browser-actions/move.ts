@@ -129,9 +129,12 @@ export function createMoveActions(
   /**
    * Moves an entry between private and normal windows, after the user agreed: the
    * browser cannot move tabs there, so what is open closes (saved), the entry moves, and it
-   * opens again in the other kind of window. Gives what undo needs for it (see `takeBack`):
-   * what is open now in the other kind of window, to close (saved) before the entry goes
-   * back, and what was open before, to open again in its old kind of window afterwards.
+   * opens again in the other kind of window: into an open window there, into a closed one as
+   * "Open tabs moved into a closed window" says (as `move` does between normal windows). The
+   * caller makes sure first that the move can happen: what closes here is not put back.
+   * Gives what undo needs for it (see `takeBack`): what is open now in the other kind of
+   * window, to close (saved) before the entry goes back, and what was open before, to open
+   * again in its old kind of window afterwards.
    */
   async function moveAcross(nodeId: NodeId, doMove: () => unknown): Promise<AcrossUndo> {
     const node = state.sync.tree.get(nodeId);
@@ -152,16 +155,6 @@ export function createMoveActions(
       await ignoreGone(browser.tabs.remove(openTabs.map((tab) => tab.tabId)));
     }
     await doMove();
-    if (windowId !== null) {
-      await restore(nodeId, { asItWas });
-    } else {
-      // Tabs moved into an open window open there again; into a saved one they stay saved.
-      for (const tab of openTabs) {
-        // Put back, not read: the reading mark stays where it is.
-        if (state.sync.restorePlan(tab.id)?.kind === 'tab')
-          await restore(tab.id, { together: true });
-      }
-    }
     // What did not open again (refused, gone) stays saved where it went: nothing to close.
     // `saveAndClose` would skip it anyway; filtered here so that the undo does not rely on that.
     const isOpen = (id: NodeId) => {
@@ -171,8 +164,29 @@ export function createMoveActions(
         (now?.type === 'tab' && now.chromeTabId !== null)
       );
     };
-    const opened = windowId !== null ? [nodeId] : openTabs.map((tab) => tab.id);
-    return { close: opened.filter(isOpen), reopen: opened };
+    if (windowId !== null) {
+      await restore(nodeId, { asItWas });
+      return { close: [nodeId].filter(isOpen), reopen: [nodeId] };
+    }
+    const into = windowOf(state.sync.tree.map, nodeId);
+    const intoClosed = into !== undefined && into.chromeWindowId === null;
+    // Into a closed window: it opens with them, or with all its tabs, or they stay saved there.
+    const opensClosed = state.moveIntoSaved !== 'close';
+    for (const tab of openTabs) {
+      const plan = state.sync.restorePlan(tab.id)?.kind;
+      if (plan === undefined || (plan === 'window' && !opensClosed)) continue;
+      // Put back, not read: the reading mark stays where it is.
+      await restore(tab.id, { together: true });
+      // The closed window refused to open: the others stay saved in it.
+      if (plan === 'window' && intoClosed && !isOpen(into.id)) break;
+    }
+    const reopen = openTabs.map((tab) => tab.id);
+    if (intoClosed && isOpen(into.id)) {
+      if (state.moveIntoSaved === 'open-all') await openAllTabs(into.id);
+      // Undo closes the window again, as after a move between normal windows.
+      return { close: [into.id], reopen };
+    }
+    return { close: reopen.filter(isOpen), reopen };
   }
 
   /**

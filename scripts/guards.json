@@ -388,20 +388,23 @@
     "tests": ["src/lib/background/browser-actions/move.test.ts"]
   },
   {
+    "id": "move-across-saved-stays-saved",
+    "what": "tabs moved across into a closed window stay saved there with \"Close them, the window stays closed\"",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "if (plan === undefined || (plan === 'window' && !opensClosed)) continue;",
+    "mutation": "if (plan === undefined) continue;",
+    "tests": [
+      "src/lib/background/browser-actions/move.test.ts",
+      "src/lib/background/move-to-target.test.ts"
+    ]
+  },
+  {
     "id": "move-pick-reads-first",
     "what": "the target picked in \"Find a target …\" gets the entries the quick list was opened for",
     "file": "src/entrypoints/tree/tree-client.svelte.ts",
     "pattern": "const ids = this.movePicking;\n    this.movePicking = undefined;",
     "mutation": "this.movePicking = undefined;\n    const ids = this.movePicking;",
     "tests": ["src/entrypoints/tree/move-find-target.component.test.ts"]
-  },
-  {
-    "id": "move-across-saved-stays-saved",
-    "what": "tabs moved across into a saved window stay saved",
-    "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "if (state.sync.restorePlan(tab.id)?.kind === 'tab')\n          await restore(tab.id, { together: true });",
-    "mutation": "await restore(tab.id, { together: true });",
-    "tests": ["src/lib/background/browser-actions/move.test.ts"]
   },
   {
     "id": "undo-session-lists-after",
