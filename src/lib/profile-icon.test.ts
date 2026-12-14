@@ -1,15 +1,16 @@
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ICON_DRAWING_VERSION, iconPath, markOf } from './icon-mark';
 import { shownProfile } from './profile';
 import {
   dataUrlOf,
   drawMarkedIcon,
-  iconPath,
-  imageDataOf,
   MARK_RING,
   markedIcons,
-  markOf,
   markShape,
   offscreenIcons,
+  pixelsOf,
   type IconContext,
 } from './profile-icon';
 
@@ -131,14 +132,17 @@ describe('on an OffscreenCanvas', () => {
 
   it('loads the icon from the extension and draws on a canvas of the size', async () => {
     const { context, calls } = recording();
-    stubCanvas({ ...context, getImageData: (...args: number[]) => `data ${args.join(',')}` });
+    stubCanvas({
+      ...context,
+      getImageData: (...args: number[]) => ({ data: `data ${args.join(',')}` }),
+    });
     const fetched: string[] = [];
     vi.stubGlobal('fetch', (url: string) => {
       fetched.push(url);
       return Promise.resolve(new Response('png'));
     });
     vi.stubGlobal('createImageBitmap', () => Promise.resolve('bitmap'));
-    const deps = offscreenIcons((path) => `ext:${path}`, imageDataOf as never);
+    const deps = offscreenIcons((path) => `ext:${path}`, pixelsOf as never);
     const base = await deps.base(16);
     expect(base).toBe('bitmap');
     expect(fetched).toEqual([`ext:${iconPath(16)}`]);
@@ -150,7 +154,7 @@ describe('on an OffscreenCanvas', () => {
 
   it('says so when the canvas has no 2D context', () => {
     stubCanvas(null);
-    const deps = offscreenIcons((path) => path, imageDataOf);
+    const deps = offscreenIcons((path) => path, pixelsOf);
     expect(() => deps.canvas(16)).toThrow('no-canvas');
   });
 
@@ -158,5 +162,26 @@ describe('on an OffscreenCanvas', () => {
     stubCanvas(null);
     const canvas = new OffscreenCanvas(32, 32);
     expect(await dataUrlOf(canvas)).toBe(`data:image/png;base64,${btoa('\u0001\u0002ú')}`);
+  });
+});
+
+describe('the drawing version', () => {
+  it('is raised with every change to how the mark is drawn', () => {
+    // A stored toolbar icon is drawn again only for another version (`icon-mark.ts`). When
+    // this fails after a change to the drawing: raise ICON_DRAWING_VERSION, then take the
+    // new fingerprint here.
+    const source = readFileSync('src/lib/profile-icon.ts', 'utf8');
+    const from = source.indexOf('export const MARK_RING');
+    const to = source.indexOf('/** A canvas of one size');
+    expect(from).toBeGreaterThan(0);
+    expect(to).toBeGreaterThan(from);
+    const fingerprint = createHash('sha256')
+      .update(source.slice(from, to).replace(/\s+/g, ' '))
+      .digest('hex')
+      .slice(0, 16);
+    expect({ version: ICON_DRAWING_VERSION, fingerprint }).toEqual({
+      version: 1,
+      fingerprint: 'ba9a6327a919590f',
+    });
   });
 });

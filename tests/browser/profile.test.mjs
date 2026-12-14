@@ -3,8 +3,8 @@
 // the toolbar icon is never written, the Tab-Bat page keeps its title, icon and top. On: the
 // title names the profile (also for screen readers), a strip in the color shows the name at the
 // top, and the toolbar icon and the page's icon carry the letter in the color. Off again: as
-// before, the name and color kept. The toolbar icon has no getter, so the worker's
-// `action.setIcon` is watched; what the Tab-Bat window reports for its tab (title, icon) is read
+// before, the name and color kept. The page draws the toolbar icon and stores it, the worker
+// only sets it. The toolbar icon has no getter, so the worker's `action.setIcon` is watched; what the Tab-Bat window reports for its tab (title, icon) is read
 // with `tabs.get`. Whether Windows' taskbar takes that icon needs a look at a real screen.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -162,7 +162,9 @@ test(
       await waitFor(async () => (await page()).strip === null);
       await waitFor(async () => (await page()).title === before.title);
       assert.equal((await page()).icon, '/icon/32.png');
-      await waitFor(async () => (await iconWrites())[2]?.done !== undefined);
+      // A longer name with the same letter and color wrote nothing new: the plain icon next.
+      await waitFor(async () => (await iconWrites())[1]?.done !== undefined);
+      assert.equal((await iconWrites()).length, 2);
       assert.deepEqual((await iconWrites()).at(-1), {
         path: { 16: '/icon/16.png', 32: '/icon/32.png' },
         done: true,

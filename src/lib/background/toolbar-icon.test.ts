@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { readFileSync } from 'node:fs';
+import { iconToStore, markOf, storedIconItem, type StoredIcon } from '../icon-mark';
 import { shownProfile, type ShownProfile } from '../profile';
 import { profileSetting } from '../settings';
 import {
   createToolbarIcon,
-  followProfileIcon,
+  followToolbarIcon,
   iconMarkedItem,
   type ToolbarIconDeps,
 } from './toolbar-icon';
@@ -23,7 +25,7 @@ function fakes({ marked = false as boolean | 'unreadable' } = {}) {
     return Promise.resolve();
   };
   const deps: ToolbarIconDeps = {
-    setMarked: (profile) => write(`${profile.letter} ${profile.color.id}`),
+    setMarked: (icon) => write(`${icon.mark.letter} ${NAMES[icon.mark.fill] ?? icon.mark.fill}`),
     setPlain: () => write('plain'),
     marked: {
       read: () =>
@@ -41,8 +43,23 @@ function fakes({ marked = false as boolean | 'unreadable' } = {}) {
   return { state, icon: createToolbarIcon(deps) };
 }
 
-const work = shownProfile({ show: true, name: 'Work', color: 'red' }) as ShownProfile;
-const home = shownProfile({ show: true, name: 'Home', color: 'green' }) as ShownProfile;
+const workProfile = shownProfile({ show: true, name: 'Work', color: 'red' }) as ShownProfile;
+const homeProfile = shownProfile({ show: true, name: 'Home', color: 'green' }) as ShownProfile;
+const blueProfile = shownProfile({ show: true, name: 'Work', color: 'blue' }) as ShownProfile;
+/** The colors by their icon fill, to name them in what was written. */
+const NAMES: Record<string, string> = {
+  [workProfile.color.icon.fill]: 'red',
+  [homeProfile.color.icon.fill]: 'green',
+  [blueProfile.color.icon.fill]: 'blue',
+};
+/** The icon a page drew for a profile (its pixels do not matter here). */
+const drawnFor = (profile: ShownProfile): StoredIcon =>
+  iconToStore(markOf(profile), {
+    16: new Uint8Array(16 * 16 * 4),
+    32: new Uint8Array(32 * 32 * 4),
+  });
+const work = drawnFor(workProfile);
+const home = drawnFor(homeProfile);
 
 describe('the toolbar icon', () => {
   it('writes nothing while the profile was never shown: off changes nothing', async () => {
@@ -54,7 +71,7 @@ describe('the toolbar icon', () => {
   it('marks the icon when shown, and puts the plain one back when no longer shown', async () => {
     const { state, icon } = fakes();
     await icon.changed(work);
-    await icon.changed(shownProfile({ show: true, name: 'Work', color: 'red' }));
+    await icon.changed(drawnFor(workProfile));
     await icon.changed(home);
     await icon.changed(undefined);
     expect(state.written).toEqual([
@@ -103,34 +120,130 @@ describe('the toolbar icon', () => {
   });
 });
 
-describe('followProfileIcon', () => {
+describe('followToolbarIcon', () => {
   beforeEach(() => fakeBrowser.reset());
+  const follow = (icon: ReturnType<typeof fakes>['icon']) =>
+    followToolbarIcon(icon, () => undefined);
 
-  it('follows the stored setting, as checked', async () => {
+  it('sets the icon a page stored for the profile as shown, as checked', async () => {
     const { state, icon } = fakes();
     await profileSetting.setValue({ show: true, name: 'Work', color: 'red' });
-    followProfileIcon(icon);
+    await storedIconItem.setValue(work);
+    follow(icon);
     const icons = () => state.written.filter((w) => !w.startsWith('flag'));
     await expect.poll(icons).toEqual(['W red']);
     // Switched off: the plain icon; the name stays stored.
     await profileSetting.setValue({ show: false, name: 'Work', color: 'red' });
     await expect.poll(icons).toEqual(['W red', 'plain']);
-    // A damaged color falls back to the first one.
+    // A damaged color falls back to the first one: plain until a page drew that one.
     await profileSetting.setValue({ show: true, name: 'Work', color: 42 });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(icons()).toEqual(['W red', 'plain']);
+    await storedIconItem.setValue(drawnFor(blueProfile));
     await expect.poll(icons).toEqual(['W red', 'plain', 'W blue']);
   });
 
-  it('drops a first read that ends after a change was seen', async () => {
+  it('no icon drawn yet for the profile: plain until a page stores one', async () => {
     const { state, icon } = fakes();
+    await profileSetting.setValue({ show: true, name: 'Home', color: 'green' });
+    await storedIconItem.setValue(work);
+    follow(icon);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(state.written).toEqual([]);
+    await storedIconItem.setValue(home);
+    await expect.poll(() => state.written).toEqual(['flag true', 'H green']);
+  });
+
+  it('drops a read that ends after a change was seen', async () => {
+    const { state, icon } = fakes();
+    await storedIconItem.setValue(home);
     await profileSetting.setValue({ show: true, name: 'Work', color: 'red' });
-    followProfileIcon(icon);
+    follow(icon);
     // Changed before the first read has answered.
     await profileSetting.setValue({ show: true, name: 'Home', color: 'green' });
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(state.written.filter((w) => !w.startsWith('flag'))).toEqual(['H green']);
   });
 
+  it('a setting it cannot read is logged, the icon stays', async () => {
+    const { state, icon } = fakes();
+    const logged: string[] = [];
+    const read = storedIconItem.getValue;
+    storedIconItem.getValue = () => Promise.reject(new Error('gone'));
+    try {
+      followToolbarIcon(icon, (kind) => void logged.push(kind));
+      await expect.poll(() => logged).toEqual(['toolbar-icon-error']);
+      expect(state.written).toEqual([]);
+    } finally {
+      storedIconItem.getValue = read;
+    }
+  });
+
   it('keeps its flag in the session only', () => {
     expect(iconMarkedItem.key).toBe('session:profileIconMarked');
+  });
+});
+
+/** The modules the service worker runs: the background entry and all it imports, of ours. */
+function workerModules(): Map<string, string> {
+  const seen = new Map<string, string>();
+  const resolveFrom = (from: string, spec: string): string | undefined => {
+    let base: string;
+    if (spec.startsWith('@/')) base = `src/${spec.slice(2)}`;
+    else if (spec.startsWith('.')) {
+      const parts = from.split('/').slice(0, -1);
+      for (const part of spec.split('/')) {
+        if (part === '..') parts.pop();
+        else if (part !== '.') parts.push(part);
+      }
+      base = parts.join('/');
+    } else return undefined;
+    for (const file of [`${base}.ts`, `${base}/index.ts`, base]) {
+      try {
+        readFileSync(file);
+        return file;
+      } catch {
+        // ignore: not this form of the path.
+      }
+    }
+    return undefined;
+  };
+  const visit = (file: string) => {
+    if (seen.has(file)) return;
+    const source = readFileSync(file, 'utf8');
+    seen.set(file, source);
+    for (const [, spec] of source.matchAll(/^\s*(?:import|export)\b[^'"]*?from\s+'([^']+)'/gm)) {
+      const found = resolveFrom(file, spec!);
+      if (found) visit(found);
+    }
+    for (const [, spec] of source.matchAll(/^\s*import\s+'([^']+)'/gm)) {
+      const found = resolveFrom(file, spec!);
+      if (found) visit(found);
+    }
+  };
+  visit('src/entrypoints/background.ts');
+  return seen;
+}
+
+describe('the service worker draws no text', () => {
+  it('no module it runs touches a canvas or measures text', () => {
+    const modules = workerModules();
+    expect(modules.has('src/lib/background/tracker.ts')).toBe(true);
+    expect(modules.has('src/lib/background/toolbar-icon.ts')).toBe(true);
+    for (const [file, source] of modules) {
+      const code = source.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      expect(code, file).not.toMatch(/OffscreenCanvas|measureText|fillText|getContext\(/);
+    }
+    expect([...modules.keys()]).not.toContain('src/lib/profile-icon.ts');
+  });
+
+  it('the start never waits for the icon: it follows in a task after the start', () => {
+    const source = readFileSync('src/lib/background/tracker.ts', 'utf8');
+    const start = source.indexOf('store = await TreeStore.open();');
+    const follow = source.indexOf('enqueue(() => followToolbarIcon(toolbarIcon, log));');
+    expect(start).toBeGreaterThan(0);
+    expect(follow).toBeGreaterThan(start);
+    expect(source.match(/followToolbarIcon\(/g)).toHaveLength(1);
+    expect(source).not.toMatch(/await[^;]*(toolbarIcon|followToolbarIcon)\b/);
   });
 });

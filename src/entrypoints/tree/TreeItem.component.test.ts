@@ -534,6 +534,37 @@ describe('what a row shows of the view', () => {
     expect(document.querySelector('.selected, .menu-target, .dragging, .drop-before')).toBeNull();
   });
 
+  it('an icon that finishes loading after its row went away changes nothing', async () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1 });
+    tree.tab('a', 'w', {
+      chromeTabId: 10,
+      title: 'Example',
+      url: 'https://example.com/',
+      favIconUrl: 'https://example.com/favicon.ico',
+    });
+    const { client, receive } = connectedView(tree.nodes);
+    const warned = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const { unmount } = draw(client, 'w');
+    await tick();
+    const image = document.querySelector<HTMLImageElement>('.row[data-id="a"] img.favicon');
+    expect(image).not.toBeNull();
+    unmount();
+    // The tab changed meanwhile: what the row derived from it is out of date.
+    tree.tab('b', 'w', { chromeTabId: 11, title: 'Other' });
+    receive({
+      type: 'snapshot',
+      nodes: [...tree.nodes.values()].map((node) =>
+        node.id === 'a' ? { ...node, url: 'https://example.org/' } : node,
+      ),
+    });
+    await tick();
+    // The lazy image loads after the virtual list dropped its row (scrolled away, folded).
+    image!.dispatchEvent(new Event('load'));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(warned.mock.calls.map((call) => String(call[0]))).toEqual([]);
+  });
+
   it('a row that goes away is no longer told', async () => {
     const { client } = view();
     const { unmount } = draw(client, 'w');

@@ -1,32 +1,12 @@
 /**
  * Tab-Bat's icon with this profile's letter in its color in the top left corner: for the
- * toolbar icon (`action.setIcon` with drawn image data) and the Tab-Bat page's own icon. The
- * corner stays clear of the badge, which browsers draw at the bottom. The drawing goes
- * through the few calls of a canvas it needs, so that it runs on a canvas in a page, an
- * `OffscreenCanvas` in the service worker and a fake in tests.
+ * toolbar icon (drawn here, stored for the background: `icon-mark.ts`) and the Tab-Bat page's
+ * own icon. The corner stays clear of the badge, which browsers draw at the bottom. The
+ * drawing goes through the few calls of a canvas it needs, so that it runs on a canvas in a
+ * page and a fake in tests. Pages only: never in the service worker, where measuring text
+ * could hang at a browser start.
  */
-import type { ShownProfile } from './profile';
-
-/** The sizes of the toolbar icon (1x and 2x screens); the page icon uses the larger one. */
-export const ICON_SIZES = [16, 32] as const;
-export type IconSize = (typeof ICON_SIZES)[number];
-export const PAGE_ICON_SIZE: IconSize = 32;
-
-/** The address of Tab-Bat's own icon of a size, as the manifest and the pages have it. */
-export const iconPath = (size: IconSize): `/icon/${IconSize}.png` => `/icon/${size}.png`;
-
-/** What goes into the corner: the letter and the icon colors of the profile. */
-export interface IconMark {
-  letter: string;
-  fill: string;
-  on: string;
-}
-
-export const markOf = (profile: ShownProfile): IconMark => ({
-  letter: profile.letter,
-  fill: profile.color.icon.fill,
-  on: profile.color.icon.on,
-});
+import { iconPath, type IconMark, type IconSize } from './icon-mark';
 
 /**
  * A white ring around the mark: it sets the mark off from the blue icon beneath it. On a
@@ -116,11 +96,11 @@ export interface MarkedIconDeps<Image, Out> {
 }
 
 /** The icon with the mark at each size, by size. Fails as its first failing step does. */
-export async function markedIcons<Image, Out>(
-  sizes: readonly IconSize[],
+export async function markedIcons<Image, Out, Size extends IconSize>(
+  sizes: readonly Size[],
   mark: IconMark,
   deps: MarkedIconDeps<Image, Out>,
-): Promise<Record<number, Out>> {
+): Promise<Record<Size, Out>> {
   const drawn = await Promise.all(
     sizes.map(async (size) => {
       const base = await deps.base(size);
@@ -129,11 +109,11 @@ export async function markedIcons<Image, Out>(
       return [size, await canvas.result()] as const;
     }),
   );
-  return Object.fromEntries(drawn);
+  return Object.fromEntries(drawn) as Record<Size, Out>;
 }
 
 /**
- * Drawing on an `OffscreenCanvas` (in the service worker and in pages alike), with Tab-Bat's
+ * Drawing on an `OffscreenCanvas` in a page, with Tab-Bat's
  * icon loaded from the extension (`url`, `runtime.getURL`); `result` takes what was drawn.
  */
 export function offscreenIcons<Out>(
@@ -154,11 +134,12 @@ export function offscreenIcons<Out>(
   };
 }
 
-/** What the toolbar icon takes: the image data of the whole canvas. */
-export const imageDataOf = (
+/** What the toolbar icon takes: the pixels (RGBA) of the whole canvas. */
+export const pixelsOf = (
   canvas: OffscreenCanvas,
   context: OffscreenCanvasRenderingContext2D,
-): Promise<ImageData> => Promise.resolve(context.getImageData(0, 0, canvas.width, canvas.height));
+): Promise<Uint8ClampedArray> =>
+  Promise.resolve(context.getImageData(0, 0, canvas.width, canvas.height).data);
 
 /** What a page's icon link takes: the drawing as a PNG in a `data:` address. */
 export async function dataUrlOf(canvas: OffscreenCanvas): Promise<string> {

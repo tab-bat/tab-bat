@@ -1,8 +1,17 @@
 /**
  * This profile's name and color in the Tab-Bat page (the Tab-Bat window and the side
  * panel): followed from the setting, and put into the page's title and icon. The strip at
- * the top is `ProfileStrip.svelte`, which follows the same setting.
+ * the top is `ProfileStrip.svelte`, which follows the same setting. The pages (the Tab-Bat
+ * page and the settings) also draw the toolbar icon for the background.
  */
+import {
+  iconToStore,
+  markOf,
+  storedIconFor,
+  type IconMark,
+  type IconSize,
+  type StoredIcon,
+} from './icon-mark';
 import { profileOf, sameLook, shownProfile, type ShownProfile } from './profile';
 import { profileSetting } from './settings';
 
@@ -71,5 +80,36 @@ export function followPageProfile(deps: PageProfileDeps): () => void {
         if (mine === drawing) deps.setIcon(deps.plainIcon);
       },
     );
+  });
+}
+
+export interface ToolbarIconDrawingDeps {
+  /** The stored toolbar icon (`storedIconItem`); may fail. */
+  read(): Promise<unknown>;
+  /** The pixels of the icon with the mark at each size; may fail. */
+  draw(mark: IconMark): Promise<Record<IconSize, Uint8ClampedArray>>;
+  /** Stores the icon for the background; may fail. */
+  write(icon: StoredIcon): Promise<void>;
+}
+
+/**
+ * Draws the toolbar icon for the profile as shown and stores it, for the background to set
+ * (it draws nothing itself: `icon-mark.ts`); not again while a fitting one is stored. A
+ * drawing for an older look is not stored. One that cannot be drawn or stored leaves the
+ * plain icon until the next page or change draws it; the title still names the profile.
+ */
+export function followToolbarIconDrawing(deps: ToolbarIconDrawingDeps): () => void {
+  let drawing = 0;
+  return followProfile((profile) => {
+    const mine = ++drawing;
+    if (!profile) return;
+    const mark = markOf(profile);
+    const draw = async () => {
+      if (storedIconFor(await deps.read(), mark)) return;
+      const drawn = await deps.draw(mark);
+      if (mine === drawing) await deps.write(iconToStore(mark, drawn));
+    };
+    // ignore: the toolbar icon stays plain until the next page or change draws it.
+    void draw().catch(() => undefined);
   });
 }
