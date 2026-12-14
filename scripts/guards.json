@@ -2363,5 +2363,21 @@
     "pattern": "    return this.awaitingAddress.has(nodeId) && reportsNoAddress(tab.url);\n",
     "mutation": "    return !this.awaitingAddress.has(nodeId) && reportsNoAddress(tab.url);\n",
     "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "reading-mark-successor-not-pinned",
+    "what": "tab by tab: a pinned tab open beside it does not keep the tab opened for a deleted tab being read from taking the reading mark",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "    (tab) => tab.chromeTabId !== null && !tab.pinned,\n",
+    "mutation": "    (tab) => tab.chromeTabId !== null,\n",
+    "tests": ["src/lib/tree/reading-mark.test.ts"]
+  },
+  {
+    "id": "reading-mark-successor-was-read",
+    "what": "tab by tab: only a mark on a tab being read (open) passes to the tab the same step opened; a mark on a saved tab jumps on",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "  if (!wasRead) return undefined;\n",
+    "mutation": "  if (wasRead === undefined) return undefined;\n",
+    "tests": ["src/lib/tree/reading-mark.test.ts"]
   }
 ]
