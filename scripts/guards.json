@@ -1855,7 +1855,7 @@
     "id": "opened-tab-awaits-address",
     "what": "an entry Tab-Bat opens a tab for waits for that tab to show an address of its own",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "    if (!isBlankPage(node.url)) this.awaitingAddress.add(nodeId);\n",
+    "pattern": "    if (!isBlankPage(node.url)) this.awaitingAddress.set(nodeId, this.now());\n",
     "mutation": "",
     "tests": ["src/lib/tree/sync.test.ts"]
   },
@@ -1863,9 +1863,25 @@
     "id": "opened-tab-awaits-after-waking",
     "what": "after the background slept, a tab still blank for a saved page waits for its address again",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "          this.awaitingAddress.add(nodeId);\n",
+    "pattern": "          this.awaitingAddress.set(nodeId, this.now());\n",
     "mutation": "",
     "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-stale-blank-ignored",
+    "what": "a blank report of a tab Tab-Bat just opened, handled after the tab showed its page, keeps the entry's address",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    const awaiting = this.isFresh(this.awaitingAddress, nodeId);\n",
+    "mutation": "    const awaiting = this.isFresh(this.awaitingAddress, nodeId);\n    if (awaiting && tab.url !== '' && tab.url !== 'about:blank') this.awaitingAddress.delete(nodeId);\n",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "small-window-not-in-tree",
+    "what": "Tab-Bat's small window never becomes a window of the tree (stored, synced, a step to undo)",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (this.closingByUs.has(read.id) || this.ownWindows.has(read.id)) return;\n",
+    "mutation": "    if (this.closingByUs.has(read.id)) return;\n",
+    "tests": ["src/lib/tree/sync.test.ts", "src/lib/background/browser-events.test.ts"]
   },
   {
     "id": "opened-tab-forgotten-when-removed",

@@ -320,6 +320,14 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     },
   });
   const enqueue = commit.enqueue.bind(commit);
+  /**
+   * A window Tab-Bat opened for itself (the small window): Firefox shows its page as a blank
+   * tab first, which would make it a window of the tree, stored and synced, and its close a
+   * step to undo (`TreeSync.ownWindow`).
+   */
+  const ownWindow = (window: { id?: number } | undefined) => {
+    if (window?.id !== undefined) state.sync.ownWindow(window.id);
+  };
 
   /** The private list as the session's memory keeps it; throws if it cannot be read. */
   async function readPrivateSession(): Promise<TreeNode[] | undefined> {
@@ -492,7 +500,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // a page that refuses scripts or takes too long leaves the address as the title.
     ...(isFirefox ? {} : { linkLabel: readLinkLabel }),
     noWindow: browser.windows.WINDOW_ID_NONE,
-    // Tab-Bat's small window, to find a target or to ask first; its page is no tab of the tree.
+    // Tab-Bat's small window, to find a target or to ask first; it is no window of the tree.
     openWindow: async (token, menu) => {
       const page = menu === 'page' ? '&page=1' : menu === 'move' ? '&move=1' : '';
       // Opened in a queue task: not waited for forever (see `windowInTime`). Taking long, it
@@ -507,8 +515,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
           height: 560,
           focused: true,
         }),
+        // Come late after all: no window of the tree either.
+        (late) => enqueue(() => ownWindow(late)),
       );
-      if (!made.done) notify(t.background.newWindowSlow);
+      if (made.done) ownWindow(made.value);
+      else notify(t.background.newWindowSlow);
     },
     // The question in the open Tab-Bat window instead (`questionView`).
     askInView: async (token, menu) => {

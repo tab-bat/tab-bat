@@ -554,6 +554,50 @@ describe('a window the user closed', () => {
   });
 });
 
+describe("Tab-Bat's small window (Firefox: a blank tab first)", () => {
+  // Opened in a queue task (the browser's menu); the browser's events about it come meanwhile,
+  // the answer of `windows.create` before they are handled (`early`) or after (late).
+  for (const early of [true, false]) {
+    it(`is no window of the tree, and its close no step to undo (${early ? 'id known first' : 'id late'})`, async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+      const run = async (ms: number) => {
+        for (let passed = 0; passed < ms; passed += 100) {
+          await vi.advanceTimersByTimeAsync(100);
+          for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+        }
+      };
+      try {
+        const t = await testBackground();
+        await openWindow(t, 1, { 10: 'https://example.com/a' });
+        await run(500);
+        const before = t.commit.latest('undo');
+        const page = browser.runtime.getURL('/quicklist.html?link=token');
+        t.commit.enqueue(() => {
+          t.browserModel.open(5, false);
+          t.events.windowCreated({ id: 5, incognito: false });
+          t.events.tabCreated(t.browserModel.addTab(5, 50, 'about:blank'));
+          if (early) t.state.sync.ownWindow(5);
+        });
+        await run(200);
+        if (!early) t.commit.enqueue(() => t.state.sync.ownWindow(5));
+        t.browserModel.windows.get(5)!.tabs.find((tab) => tab.id === 50)!.url = page;
+        t.events.tabUpdated(50, { url: page }, t.browserModel.tab(50)!);
+        await run(200);
+        expect(windowNode(t, 5)).toBeUndefined();
+        t.browserModel.windows.delete(5);
+        t.events.tabRemoved(50, { windowId: 5, isWindowClosing: true });
+        t.events.windowRemoved(5);
+        await run(10000);
+        expect(windowNode(t, 5)).toBeUndefined();
+        expect(t.commit.latest('undo')).toBe(before);
+        expect(t.logged.some((entry) => entry.kind === 'windows-closed')).toBe(false);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  }
+});
+
 describe('the reading mark of a window worked through tab by tab', () => {
   /** The tabs of a window that carry the reading mark. */
   const marked = (t: Background, windowId: NodeId) =>

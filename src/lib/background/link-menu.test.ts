@@ -501,6 +501,24 @@ describe("the browser's menus for the link menu", () => {
   }
   const item = (id: string): MenuItem => ({ id, title: id, contexts: ['link'] });
 
+  it('Firefox: a refresh the browser refuses is no unhandled error', async () => {
+    const refused = vi.fn(() => Promise.reject(new Error('menu closed')));
+    const menus = linkMenusOf(
+      { create: (_item, done) => done(), remove: async () => {}, refresh: refused },
+      { firefox: true, lastError: () => undefined },
+    );
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      menus.refresh?.();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(refused).toHaveBeenCalledTimes(1);
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+  });
+
   it('a create the browser refuses fails; a remove of what is not there does not', async () => {
     const menus = chromeMenus();
     await menus.create(item('tb-link'));

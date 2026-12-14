@@ -84,7 +84,7 @@ export interface BrowserMenusApi {
   create(item: MenuItem, done: () => void): unknown;
   /** Chrome calls `done`; Firefox gives a promise. */
   remove(id: string, done?: () => void): unknown;
-  refresh?(): void;
+  refresh?(): unknown;
 }
 
 /**
@@ -120,7 +120,12 @@ export function linkMenusOf(
                 resolve();
               }),
           ),
-    ...(api.refresh ? { refresh: () => api.refresh?.() } : {}),
+    ...(api.refresh
+      ? {
+          // ignore: a menu that closed meanwhile; the next one is shown as built.
+          refresh: () => void Promise.resolve(api.refresh?.()).catch(() => undefined),
+        }
+      : {}),
   };
 }
 
