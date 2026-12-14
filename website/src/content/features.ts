@@ -80,6 +80,7 @@ export const features: Record<Language, FeaturesText> = {
           'Notes say why something is open. Separators start sections that group windows, with a name, a color and a favorite mark',
           'The browser’s tab groups show inside their window. Renaming, colors and moving tabs in or out work both ways',
           'Every window and tab is open, saved (closed in the browser, kept in the tree) or in the archive',
+          'The numbers at the top show open and all windows and tabs, for example “4/25” windows and “23/4,233” tabs. They leave out the archive, read-only lists and other devices’ trees',
           'Every change is saved at once',
         ],
         pictures: {
@@ -344,6 +345,7 @@ export const features: Record<Language, FeaturesText> = {
           'Its own window opens when the browser starts (on by default) and with Alt+Shift+Q, and remembers its position',
           'The side panel (in Firefox the sidebar) shows the whole tree beside any window, with Alt+Shift+S (which also closes it) or from the quick list',
           'Docking: the Tab-Bat window at the edge of the screen, browser windows next to it (Chrome only)',
+          'With more than one browser profile, give each a name and a color (off by default). The name shows in the title of the Tab-Bat window, a strip in the color at the top of the Tab-Bat window and the side panel, and the first letter on the toolbar icon',
           'Built for large trees: hundreds of windows and thousands of tabs stay smooth',
           'Light, dark and high-contrast colors, more color schemes, and colors of your own',
           'In English and German. It follows the browser, or you choose',
@@ -452,6 +454,7 @@ export const features: Record<Language, FeaturesText> = {
           'Notizen sagen, warum etwas offen ist. Trenner beginnen Abschnitte, die Fenster zusammenfassen, mit Name, Farbe und Favoritenmarke',
           'Die Tabgruppen des Browsers stehen in ihrem Fenster. Umbenennen, Farben und Tabs hinein- oder herausziehen wirken in beide Richtungen',
           'Jedes Fenster und jeder Tab ist offen, gespeichert (im Browser geschlossen, im Baum behalten) oder im Archiv',
+          'Die Zahlen oben zeigen offene und alle Fenster und Tabs, etwa „4/25“ Fenster und „23/4.233“ Tabs. Archiv, lesende Listen und die Bäume anderer Geräte zählen nicht mit',
           'Jede Änderung wird sofort gespeichert',
         ],
         pictures: {
@@ -717,6 +720,7 @@ export const features: Record<Language, FeaturesText> = {
           'Das eigene Fenster öffnet sich beim Browserstart (standardmäßig an) und mit Alt+Umschalt+Q und merkt sich seine Position',
           'Die Seitenleiste zeigt den ganzen Baum neben jedem Fenster, mit Alt+Umschalt+S (das sie auch wieder schließt) oder aus der Schnellwahl',
           'Andocken: das Tab-Bat-Fenster am Bildschirmrand, die Browserfenster daneben (nur Chrome)',
+          'Mit mehreren Browser-Profilen bekommt jedes einen Namen und eine Farbe (standardmäßig aus). Der Name steht im Titel des Tab-Bat-Fensters, ein Streifen in der Farbe oben im Tab-Bat-Fenster und in der Seitenleiste, und der erste Buchstabe am Symbol in der Symbolleiste',
           'Auch für große Bäume: Hunderte Fenster und Tausende Tabs bleiben flüssig',
           'Helle, dunkle und kontrastreiche Farben, weitere Farbschemata und eigene Farben',
           'Auf Deutsch und Englisch. Die Sprache folgt dem Browser, oder du wählst sie',

@@ -1060,7 +1060,7 @@ describe('Chrome unpins a pinned tab just before it closes it', () => {
     expect(pinnedOf(t, id)).toBe(false);
   });
 
-  it('one by one: a pinned tab closed beside only pinned tabs brings no next tab', async () => {
+  it('tab by tab: a pinned tab closed beside only pinned tabs brings no next tab', async () => {
     const t = await testBackground();
     const { createdTabs, createdWindows } = fakeChrome(t);
     await openWindow(t, 2, { 20: 'https://example.com/other' });
