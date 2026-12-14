@@ -117,15 +117,8 @@ import { createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { createToolbarBadge, followBadgeSettings } from './toolbar-badge';
 import { openTabCount } from '../toolbar-badge';
-import { createToolbarIcon, followProfileIcon, iconMarkedItem } from './toolbar-icon';
-import {
-  ICON_SIZES,
-  iconPath,
-  imageDataOf,
-  markedIcons,
-  markOf,
-  offscreenIcons,
-} from '../profile-icon';
+import { createToolbarIcon, followToolbarIcon, iconMarkedItem } from './toolbar-icon';
+import { decodePixels, ICON_SIZES, iconPath } from '../icon-mark';
 import { matchSession } from './session-start';
 import {
   atBrowserStart,
@@ -269,16 +262,18 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   });
   followBadgeSettings(toolbarBadge);
 
-  /** The toolbar icon with this profile's letter in its color, when that is shown. */
+  /**
+   * The toolbar icon with this profile's letter in its color, when that is shown: as a page
+   * drew it. Nothing is drawn here (no canvas, no text measured): that could hang the worker
+   * at a browser start. Followed only after the start's work (below).
+   */
   const toolbarIcon = createToolbarIcon({
-    setMarked: async (profile) => {
-      const imageData = await markedIcons(
-        ICON_SIZES,
-        markOf(profile),
-        offscreenIcons((path) => browser.runtime.getURL(path), imageDataOf),
-      );
-      await browser.action.setIcon({ imageData });
-    },
+    setMarked: (icon) =>
+      browser.action.setIcon({
+        imageData: Object.fromEntries(
+          ICON_SIZES.map((size) => [size, new ImageData(decodePixels(icon.pixels[size]), size)]),
+        ),
+      }),
     setPlain: () =>
       browser.action.setIcon({
         path: Object.fromEntries(ICON_SIZES.map((size) => [size, iconPath(size)])),
@@ -286,7 +281,6 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     marked: { read: () => iconMarkedItem.getValue(), write: (on) => iconMarkedItem.setValue(on) },
     log,
   });
-  followProfileIcon(toolbarIcon);
 
   /** A failed save, marked where it outlasts the background, and on the toolbar button. */
   const saveMarker = saveMark({
@@ -883,6 +877,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       throw error;
     }
   });
+  // The toolbar icon follows the profile once the start's work is done (or failed): a task
+  // that only starts following, so the start never waits for the icon.
+  enqueue(() => followToolbarIcon(toolbarIcon, log));
 
   /** The start once the tree is in use: matched with the browser, then the lists and the sync. */
   async function startWith(store: TreeStore, sync: TreeSync): Promise<void> {

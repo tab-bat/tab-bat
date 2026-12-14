@@ -2245,7 +2245,7 @@
     "id": "toolbar-icon-off-unchanged",
     "what": "with the profile never shown in this browser session, the toolbar icon is never written",
     "file": "src/lib/background/toolbar-icon.ts",
-    "pattern": "shown = (await deps.marked.read()) ? 'unknown' : { profile: undefined };",
+    "pattern": "shown = (await deps.marked.read()) ? 'unknown' : { icon: undefined };",
     "mutation": "shown = 'unknown';",
     "tests": ["src/lib/background/toolbar-icon.test.ts"]
   },
@@ -2253,8 +2253,40 @@
     "id": "toolbar-icon-marked-after-restart",
     "what": "a background started after the letter was set writes the plain icon when the profile is no longer shown",
     "file": "src/lib/background/toolbar-icon.ts",
-    "pattern": "shown = (await deps.marked.read()) ? 'unknown' : { profile: undefined };",
-    "mutation": "shown = { profile: undefined };",
+    "pattern": "shown = (await deps.marked.read()) ? 'unknown' : { icon: undefined };",
+    "mutation": "shown = { icon: undefined };",
+    "tests": ["src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "worker-draws-no-text",
+    "what": "the service worker never draws or measures text (it could hang at a browser start); it only sets the icon a page drew",
+    "file": "src/lib/background/tracker.ts",
+    "pattern": "import { decodePixels, ICON_SIZES, iconPath } from '../icon-mark';",
+    "mutation": "import { decodePixels, ICON_SIZES, iconPath } from '../icon-mark';\nimport '../profile-icon';",
+    "tests": ["src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "toolbar-icon-after-start",
+    "what": "the toolbar icon follows the profile only in a task after the start, so the start never waits for it",
+    "file": "src/lib/background/tracker.ts",
+    "pattern": "enqueue(() => followToolbarIcon(toolbarIcon, log));",
+    "mutation": "",
+    "tests": ["src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "stored-icon-same-mark",
+    "what": "the background sets a stored toolbar icon only when it was drawn for the profile's current letter and color",
+    "file": "src/lib/icon-mark.ts",
+    "pattern": "if (!sameMark({ letter, fill, on }, mark)) return undefined;",
+    "mutation": "",
+    "tests": ["src/lib/icon-mark.test.ts", "src/lib/background/toolbar-icon.test.ts"]
+  },
+  {
+    "id": "pages-measure-no-text",
+    "what": "no Tab-Bat page measures or draws text on a canvas (it can freeze at a browser start); the letter is an SVG image decoded asynchronously",
+    "file": "src/lib/profile-icon.ts",
+    "pattern": "await image.decode();",
+    "mutation": "await image.decode();\n      new OffscreenCanvas(1, 1).getContext('2d')?.measureText('W');",
     "tests": ["src/lib/background/toolbar-icon.test.ts"]
   }
 ]

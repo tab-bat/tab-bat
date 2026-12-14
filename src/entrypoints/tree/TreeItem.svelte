@@ -72,6 +72,12 @@
    */
   const watched = untrack(() => client.rows.watch(id));
   onDestroy(watched.stop);
+  /*
+   * Whether the row is still there: a lazy icon can finish loading after the virtual list
+   * dropped its row, and what the row derived is gone then.
+   */
+  let alive = true;
+  onDestroy(() => (alive = false));
   const marks = watched.marks;
   /** The titles of the tabs beside it in Chrome's split view. */
   const splitWith = $derived(
@@ -164,6 +170,7 @@
   );
 
   function onSiteIconLoad(event: Event, src: string) {
+    if (!alive) return;
     void faviconTone(event.currentTarget as HTMLImageElement).then((tone) =>
       siteTones.set(src, tone),
     );
@@ -324,13 +331,14 @@
   const siteTones = new SvelteMap<string, IconTone | undefined>();
 
   function onFaviconLoad(event: Event) {
-    void faviconTone(event.currentTarget as HTMLImageElement).then(
-      (tone) => (faviconToneOf = tone),
-    );
+    if (!alive) return;
+    void faviconTone(event.currentTarget as HTMLImageElement).then((tone) => {
+      if (alive) faviconToneOf = tone;
+    });
     if (faviconStep !== 0 || faviconCandidates.length < 2) return;
     const image = event.currentTarget as HTMLImageElement;
     void isGenericFavicon(image).then((generic) => {
-      if (generic && faviconStep === 0) faviconStep = 1;
+      if (alive && generic && faviconStep === 0) faviconStep = 1;
     });
   }
 

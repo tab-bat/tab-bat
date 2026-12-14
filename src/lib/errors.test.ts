@@ -15,6 +15,7 @@ const INTERNAL_CODES: Record<string, string> = {
   'not-a-path': 'store.ts',
   // Drawing the profile's letter into an icon: only logged; the plain icon stays.
   'no-canvas': 'profile-icon.ts',
+  'icon-too-slow': 'profile-icon.ts',
 };
 
 describe('errors as the user reads them', () => {
