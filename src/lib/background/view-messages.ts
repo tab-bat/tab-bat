@@ -28,6 +28,7 @@ import { listAt, listOf } from '../tree/lists';
 import { looseIntoList, movesIntoList, neverStored } from '../tree/private-list';
 import {
   isListId,
+  MAIN_LIST,
   type ListId,
   type NodeId,
   ROOT_ID,
@@ -112,6 +113,9 @@ export function createViewMessages(
   const { closePrivate, adoptPrivate, privateWindowsNow, openPrivate, privateTabsOf } =
     privateWindows;
   const privately = (id: ListId) => bg.lists.privately(id);
+  /** Whether a list is one of this device's lists (the private windows among them). */
+  const listKnown = (id: ListId) =>
+    id === MAIN_LIST || neverStored(id) || bg.lists.lists.some((list) => list.id === id);
   const backup = (options?: { pinned?: boolean }) => commit.backup(options);
   const showTreeWindow = () => bg.showTreeWindow();
   const readWindow = (windowId: number) => bg.read.window(windowId);
@@ -686,6 +690,11 @@ export function createViewMessages(
         if (ids.length > 0 && state.sync.copyIntoNewWindow(ids, message.listId)) copied++;
         if (copied === 0) return;
         return named;
+      }
+      // A list gone while the question was open: nothing moves, before anything closes.
+      if (!listKnown(message.listId)) {
+        notify(t.background.moveTargetGone);
+        return;
       }
       // Only what changes between private and normal windows closes and opens again; the
       // rest moves as it is, open windows stay open, and what is in that list already stays.

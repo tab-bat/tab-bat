@@ -399,6 +399,22 @@
     ]
   },
   {
+    "id": "move-entry-target-first",
+    "what": "a move to a target gone or refused closes nothing (decided before a move between private and normal windows closes)",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "if (!canMove(state.sync.tree.map, nodeId, targetId, position, { alone })) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-to-list-known-list",
+    "what": "a move onto a list gone meanwhile closes nothing",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "if (!listKnown(message.listId)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
     "id": "move-pick-reads-first",
     "what": "the target picked in \"Find a target …\" gets the entries the quick list was opened for",
     "file": "src/entrypoints/tree/tree-client.svelte.ts",

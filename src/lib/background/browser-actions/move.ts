@@ -10,7 +10,7 @@ import { placeForOpening, workAreas } from '../../screen';
 import { listAt, listOf } from '../../tree/lists';
 import { openBefore } from '../../tree/open-window';
 import { neverStored, privateListsLeft, type MoveIntoList } from '../../tree/private-list';
-import { windowOf } from '../../tree/rules';
+import { canMove, windowOf } from '../../tree/rules';
 import type { DropPosition, MoveResult } from '../../tree/sync';
 import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
 import { fitAfterAction } from '../attach';
@@ -488,6 +488,13 @@ export function createMoveActions(
     position: DropPosition,
     { alone, reopen = false, leave = false }: MoveAgreed = {},
   ): Promise<Undoable | void> {
+    // Decided before anything closes (`moveAcross` closes first): a target gone while the
+    // question was open, or a place the entry may not go, moves nothing, and is said.
+    if (!state.sync.tree.get(nodeId)) return;
+    if (!canMove(state.sync.tree.map, nodeId, targetId, position, { alone })) {
+      notify(t.background.moveTargetGone);
+      return;
+    }
     const to = listAt(state.sync.tree.map, targetId);
     if (!leave && leavesPrivate([nodeId], to)) return;
     if (crossesPrivate([nodeId], to)) {

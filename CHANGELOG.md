@@ -37,6 +37,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - The undo history names the entries of each step, after what the step did: "Moved: “Work” and 3 more", "Renamed: “Holidays”", "Deleted: …", "Pasted: …", and the entries of a mark or setting such as "Mark as favorite: “Recipes”". "Sort windows" says the order. A long name is cut with "…" in a narrow history, so what the step did stays in view; the tooltip shows all of it. A step that names an entry of a private window or private list is kept in memory only, as steps that change such entries already were.
 - Settings at 320 px: "Where your backups are" and the "Setup …" button at the top wrap instead of making the page scroll sideways.
 - A tab you move from a private window into a closed window of a normal list, after you agreed, follows "Open tabs moved into a closed window" as other moves do: the window opens with the tab, or with all its tabs, or keeps it saved. Before, the tab always stayed saved there, and the same went for a move from a normal window into a closed window of a list that opens privately.
+- A move out of a private window whose target is gone by the time you answer (deleted here or on another device), or that cannot go there any more, now changes nothing and says so: the tab or window stays open where it was. Before, the tab closed anyway, and if it was the last one in its private window, it was gone.
 
 ## 1.4.0 – 2026-12-11
 

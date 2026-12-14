@@ -411,6 +411,76 @@ describe('"Move ›" with private windows and lists', () => {
     expect(closed.t.browserModel.windows.size).toBe(1);
   });
 
+  it('out of a private window to a target gone or refused: nothing closes, and it is said', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const p = await openWindow(t, 7, { incognito: true, tabs: 1 });
+    await savedWindow(t, 's');
+    const fake = fakeChrome(t);
+    const agreed = { reopen: true, leave: true } as const;
+    // The target went away while the question was open (here, another view, or a device).
+    t.commit.enqueue(() => void tree(t).remove('s'));
+    await t.settle();
+    await t.fromView({
+      type: 'move',
+      nodeId: p.tabs[0]!,
+      targetId: 's',
+      position: 'inside',
+      ...agreed,
+    });
+    // A tab before a window of the top level: a place it may not go.
+    await savedWindow(t, 'r');
+    await t.fromView({
+      type: 'move',
+      nodeId: p.tabs[0]!,
+      targetId: 'r',
+      position: 'before',
+      ...agreed,
+    });
+    expect(fake.removed).toEqual([]);
+    expect(childIds(t, p.window)).toEqual(p.tabs);
+    expect(tabIdOf(t, p.tabs[0]!)).toBe(71);
+    const gone = (t: Background) =>
+      notices(t).filter((notice) => notice === texts.background.moveTargetGone);
+    expect(gone(t)).toHaveLength(2);
+
+    // The whole private window: it stays open as it is.
+    const remove = vi.mocked(browser.windows.remove);
+    await t.fromView({
+      type: 'move',
+      nodeId: p.window,
+      targetId: 'gone',
+      position: 'inside',
+      ...agreed,
+    });
+    await t.fromView({
+      type: 'move',
+      nodeId: p.window,
+      targetId: 'r-1',
+      position: 'inside',
+      ...agreed,
+    });
+    expect(remove).not.toHaveBeenCalled();
+    expect(tree(t).get(p.window)).toMatchObject({ chromeWindowId: 7 });
+    expect(tabIdOf(t, p.tabs[0]!)).toBe(71);
+  });
+
+  it('out of a private window onto a list gone meanwhile: nothing closes, and it is said', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const p = await openWindow(t, 7, { incognito: true, tabs: 1 });
+    const fake = fakeChrome(t);
+    await t.fromView({
+      type: 'move-to-list',
+      nodeIds: [p.window],
+      listId: listId('gone'),
+      reopen: true,
+      leave: true,
+    });
+    expect(vi.mocked(browser.windows.remove)).not.toHaveBeenCalled();
+    expect(fake.removed).toEqual([]);
+    expect(tree(t).get(p.window)).toMatchObject({ chromeWindowId: 7, listId: PRIVATE_LIST });
+    expect(notices(t).filter((n) => n === texts.background.moveTargetGone)).toHaveLength(1);
+  });
+
   it('into a private list: only that, never kept among the targets used last', async () => {
     const t = await testBackground({ lists: LISTS });
     const a = await openWindow(t, 1);
