@@ -2355,5 +2355,13 @@
     "pattern": "        windows.filter((w) => !this.ownWindows.has(w.id)),\n",
     "mutation": "        windows,\n",
     "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-wait-keeps-link",
+    "what": "a read of all windows (after an undo, an import) keeps an entry linked to its tab while the tab is still blank for it: no unnamed window of blank tabs in place of the saved one",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    return this.awaitingAddress.has(nodeId) && reportsNoAddress(tab.url);\n",
+    "mutation": "    return !this.awaitingAddress.has(nodeId) && reportsNoAddress(tab.url);\n",
+    "tests": ["src/lib/tree/sync.test.ts"]
   }
 ]

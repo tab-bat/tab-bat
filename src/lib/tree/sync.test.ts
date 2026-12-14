@@ -552,6 +552,37 @@ describe('TreeSync', () => {
     expect(looks()).toEqual(before);
   });
 
+  it('a read of all windows (after an undo, an import) keeps a tab still blank for its entry', () => {
+    const clock = { now: 0 };
+    const sync = new TreeSync(Tree.empty(), {
+      newId: () => `n${++idCounter}`,
+      now: () => clock.now,
+    });
+    sync.reconcile([win(1, [10, 11])]);
+    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
+    sync.rename(windowNode.id, 'Kept');
+    sync.saveWindow(windowNode.id);
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    const [first, second] = sync.tree.childrenOf(windowNode.id) as TabNode[];
+    sync.linkWindow(windowNode.id, 2);
+    const blank = (id: number) => tab(id, 2, { url: 'about:blank', title: 'New Tab' });
+    sync.linkOpened(first!.id, blank(20));
+    sync.linkOpened(second!.id, blank(21));
+    clock.now += 60_000;
+    sync.reconcile([{ id: 2, tabs: [blank(20), blank(21)] }]);
+    // Still the named window with its entries, linked: no unnamed window of blank tabs.
+    expect(sync.tree.childrenOf(ROOT_ID).map((n) => n.id)).toEqual([windowNode.id]);
+    expect(sync.tree.require(windowNode.id)).toMatchObject({ chromeWindowId: 2, name: 'Kept' });
+    expect(sync.tree.childrenOf(windowNode.id).map((n) => (n as TabNode).chromeTabId)).toEqual([
+      20, 21,
+    ]);
+    expect(sync.tree.childrenOf(windowNode.id).map((n) => (n as TabNode).url)).toEqual([
+      'https://example.com/10',
+      'https://example.com/11',
+    ]);
+  });
+
   it('the timed rest of the wait starts when the tab first shows an address of its own', () => {
     const clock = { now: 0 };
     const sync = new TreeSync(Tree.empty(), {

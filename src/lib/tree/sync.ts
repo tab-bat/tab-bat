@@ -706,6 +706,11 @@ export class TreeSync {
     this.tabNodes.clear();
     this.windowNodes.clear();
     this.groupNodes.clear();
+    // An entry taken away (an undo) waits no more; one back with the same id starts anew.
+    for (const nodeId of [...this.awaitingAddress.keys()]) {
+      const node = this.tree.get(nodeId);
+      if (node?.type !== 'tab' || node.chromeTabId === null) this.awaitingAddress.delete(nodeId);
+    }
     for (const node of this.tree.all()) {
       if (node.type === 'tab' && node.chromeTabId !== null) {
         this.tabNodes.set(node.chromeTabId, node.id);
@@ -788,7 +793,9 @@ export class TreeSync {
         if (!isBlankPage(node.url) && reportsNoAddress(browserTab.url)) {
           this.awaitingAddress.set(nodeId, null);
         }
-      } else if (!browserTab || !showsEntry(node.url, browserTab)) this.unlinkTab(nodeId);
+      } else if (!browserTab || !this.showsOrAwaits(nodeId, node.url, browserTab)) {
+        this.unlinkTab(nodeId);
+      }
     }
 
     for (const [windowId, nodeId] of [...this.windowNodes]) {
@@ -3037,6 +3044,15 @@ export class TreeSync {
       discarded: tab.discarded || undefined,
     });
     this.pairWithSplitPartner(nodeId);
+  }
+
+  /**
+   * Whether a linked tab is still the entry's: it shows the entry's page, or it is still
+   * blank while the entry waits for its address (a tab Tab-Bat opened for it).
+   */
+  private showsOrAwaits(nodeId: NodeId, nodeUrl: string, tab: BrowserTab): boolean {
+    if (showsEntry(nodeUrl, tab)) return true;
+    return this.awaitingAddress.has(nodeId) && reportsNoAddress(tab.url);
   }
 
   /**
