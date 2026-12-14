@@ -159,7 +159,7 @@ export default defineMessages({
     omniboxWindow: 'window',
     movingRefused: 'The browser refused to move the tabs (for example pinned tabs).',
     moveTargetGone:
-      'Nothing was moved. The place it was to go is no longer there, or it cannot go there now.',
+      'Nothing was moved. The target is no longer there, or the entry cannot go there now.',
     undone: (label: string) => `${label} (undone)`,
     redone: (label: string) => `${label} (redone)`,
     undoneSteps: (count: number) => `Undone: ${count} steps`,
