@@ -389,11 +389,38 @@
   },
   {
     "id": "move-across-saved-stays-saved",
-    "what": "tabs moved across into a saved window stay saved",
+    "what": "tabs moved across into a closed window stay saved there with \"Close them, the window stays closed\"",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "if (state.sync.restorePlan(tab.id)?.kind === 'tab')\n          await restore(tab.id, { together: true });",
-    "mutation": "await restore(tab.id, { together: true });",
-    "tests": ["src/lib/background/browser-actions/move.test.ts"]
+    "pattern": "if (plan === undefined || (plan === 'window' && !opensClosed)) continue;",
+    "mutation": "if (plan === undefined) continue;",
+    "tests": [
+      "src/lib/background/browser-actions/move.test.ts",
+      "src/lib/background/move-to-target.test.ts"
+    ]
+  },
+  {
+    "id": "move-entry-target-first",
+    "what": "a move to a target gone or refused closes nothing (decided before a move between private and normal windows closes)",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "if (!canMove(state.sync.tree.map, nodeId, targetId, position, { alone })) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-to-list-known-list",
+    "what": "a move onto a list gone meanwhile closes nothing",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "if (!listKnown(message.listId)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-pick-reads-first",
+    "what": "the target picked in \"Find a target …\" gets the entries the quick list was opened for",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "const ids = this.movePicking;\n    this.movePicking = undefined;",
+    "mutation": "this.movePicking = undefined;\n    const ids = this.movePicking;",
+    "tests": ["src/entrypoints/tree/move-find-target.component.test.ts"]
   },
   {
     "id": "undo-session-lists-after",
@@ -2213,8 +2240,8 @@
     "id": "reading-mark-moved-across-no-reading",
     "what": "tab by tab: a tab moved between private and normal windows opens again without taking the reading mark",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "          await restore(tab.id, { together: true });\n",
-    "mutation": "          await restore(tab.id);\n",
+    "pattern": "      // Put back, not read: the reading mark stays where it is.\n      await restore(tab.id, { together: true });\n",
+    "mutation": "      // Put back, not read: the reading mark stays where it is.\n      await restore(tab.id);\n",
     "tests": ["src/lib/background/browser-actions/move.test.ts"]
   },
   {

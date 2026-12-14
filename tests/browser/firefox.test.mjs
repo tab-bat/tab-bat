@@ -974,6 +974,65 @@ test(
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
 
+    await t.test('"Move ›" → "Find a target …": the window picked gets the tab', async () => {
+      await s.setStorage({ language: 'en' });
+      const openWith = (url) =>
+        s.run((u) => chrome.windows.create({ url: u, focused: false }).then((w) => w.id), url);
+      const targetWindowId = await openWith(pages.url('ff-move-target'));
+      const pickedWindowId = await openWith(pages.url('ff-move-picked'));
+      const target = await waitFor(async () =>
+        (await s.nodes()).find((n) => n.type === 'window' && n.chromeWindowId === targetWindowId),
+      );
+      await s.send({ type: 'rename', nodeId: target.id, name: 'Picked target' });
+      const tab = await waitFor(async () =>
+        (await s.nodes()).find(
+          (n) => n.type === 'tab' && n.title === 'ff-move-picked' && n.chromeTabId !== null,
+        ),
+      );
+      const tree = await s.extensionPage('tree.html');
+      const row = await tree.waitForSelector(`.tree .row[data-id="${tab.id}"] .main`, {
+        timeout: 30000,
+      });
+      await row.evaluate((r) => r.scrollIntoView({ block: 'center' }));
+      // The row focused, then the keys only: Shift+F10, ↓ and Enter, as a person would.
+      await row.evaluate((r) => r.focus());
+      await tree.keyboard.down('Shift');
+      await tree.keyboard.press('F10');
+      await tree.keyboard.up('Shift');
+      await chooseByKeys(tree, {
+        entry: 'Move ›',
+        first: 'With a click (instead of dragging)',
+        choice: 'Find a target …',
+      });
+      const field = await tree.waitForSelector('.quick-overlay input', { timeout: 10000 });
+      await field.type('Picked target');
+      await tree.waitForFunction(() =>
+        [...document.querySelectorAll('.quick-overlay [role="option"]')].some((option) =>
+          option.textContent.includes('Picked target'),
+        ),
+      );
+      await tree.keyboard.press('Enter');
+      assert.ok(
+        await waitFor(
+          async () => (await s.nodes()).find((n) => n.id === tab.id)?.parentId === target.id,
+        ),
+        'in the window picked, in the tree',
+      );
+      assert.ok(
+        await waitFor(async () =>
+          (await s.run((id) => chrome.tabs.query({ windowId: id }), targetWindowId)).some(
+            (x) => x.id === tab.chromeTabId,
+          ),
+        ),
+        'and in the browser',
+      );
+      await tree.close();
+      for (const id of [targetWindowId, pickedWindowId]) {
+        await s.run((windowId) => chrome.windows.remove(windowId).catch(() => undefined), id);
+      }
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+    });
+
     await t.test(
       'the head shows open/all, its tooltip the sentence a screen reader reads',
       async () => {

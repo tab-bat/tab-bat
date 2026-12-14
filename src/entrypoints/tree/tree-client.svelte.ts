@@ -1715,6 +1715,16 @@ export class TreeClient {
     this.movePicking = [...ids];
   }
 
+  /**
+   * The target picked in the quick list of "Find a target …": the entries it was opened for go
+   * there (`moveToTarget`), and the quick list closes. Read before it is cleared.
+   */
+  pickMoveTarget(targetId: NodeId): void {
+    const ids = this.movePicking;
+    this.movePicking = undefined;
+    if (ids) this.moveToTarget(ids, targetId);
+  }
+
   /** Copies nodes next to or into a target as saved entries (Ctrl+drag). */
   copyMany(ids: NodeId[], targetId: NodeId, position: DropPosition): void {
     this.acrossOrNot(

@@ -287,8 +287,9 @@ describe('moving between private and normal windows', () => {
       'a',
       'below',
     ]);
-    // Into a saved window: they stay saved there, and the window stays closed.
+    // Into a saved window with "Close them, the window stays closed": they stay saved there.
     const s = await withTree(sample);
+    s.state.moveIntoSaved = 'close';
     vi.spyOn(browser.tabs, 'remove').mockResolvedValue();
     fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
     const create = makesWindows(9);
