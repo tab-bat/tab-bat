@@ -406,6 +406,67 @@ test(
     );
 
     await t.test(
+      'one by one: a tab marked "Open with the window" opens with it at its place and stays saved',
+      async () => {
+        const page = (id) => pages.url(`with${id}${plain}`);
+        await s.send({
+          type: 'import',
+          target: 'keep',
+          data: backupOf([
+            {
+              id: 'with',
+              name: `With ${plain}`,
+              locked: true,
+              nextOnClose: 'order',
+              tabs: ['a', 'm', 'b', 'c'].map((id) => ({ id: `w${id}`, url: page(id) })),
+            },
+          ]),
+        });
+        const entry = async (id) =>
+          (await s.nodes()).find((n) => n.type === 'tab' && n.url === page(id));
+        const m = await waitFor(() => entry('m'));
+        const windowId = m.parentId;
+        await s.send({ type: 'set-start-tab', nodeIds: [m.id], on: true });
+        assert.ok(await waitFor(async () => (await entry('m'))?.startTab === true), 'marked');
+        /** The window's tabs in Firefox from left to right, the one in front with a star. */
+        const strip = async () => {
+          const node = (await s.nodes()).find((n) => n.id === windowId);
+          if (node?.chromeWindowId == null) return '';
+          const tabs = await s
+            .run(
+              async (id) =>
+                (await browser.tabs.query({ windowId: id })).map((tab) => [tab.url, tab.active]),
+              node.chromeWindowId,
+            )
+            .catch(() => []);
+          const name = (url) => ['a', 'm', 'b', 'c'].find((id) => page(id) === url) ?? '?';
+          return tabs.map(([url, active]) => `${name(url)}${active ? '*' : ''}`).join(' ');
+        };
+        const shows = (wanted) =>
+          waitFor(async () => (await strip()) === wanted, { timeout: 20000, soft: true });
+        const close = async (id) =>
+          s.run((tabId) => browser.tabs.remove(tabId), (await entry(id)).chromeTabId);
+
+        await s.send({ type: 'restore', nodeId: windowId });
+        assert.ok(await shows('a* m'), `a in front, m at its place: ${await strip()}`);
+        await close('a');
+        assert.ok(await shows('m b*'), `b opens beside m: ${await strip()}`);
+        assert.ok(await waitFor(async () => (await entry('a')) === undefined), 'a is done');
+        await close('m');
+        assert.ok(await shows('b*'), `m closed alone: ${await strip()}`);
+        const kept = await waitFor(async () => {
+          const tab = await entry('m');
+          return tab?.chromeTabId === null ? tab : undefined;
+        });
+        assert.equal(kept?.startTab, true, 'm stays saved with its mark');
+        assert.equal((await entry('b')).readingMark, true, 'b is being read');
+        // Gone again: the tests below find their rows in the part of the tree drawn.
+        await s.send({ type: 'delete', nodeId: windowId });
+        await waitFor(async () => (await entry('b')) === undefined);
+      },
+    );
+
+    await t.test(
       'a saved window opens with the tab in front, none created and closed; a refused one as before',
       async () => {
         // From now on, the tabs Firefox creates and the ones it closes (listened to once).

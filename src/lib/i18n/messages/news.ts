@@ -26,7 +26,11 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
-      '1.6': nothing,
+      '1.6': news({
+        title: 'Open a tab with its window',
+        text: 'In a window that opens its tabs one by one or tab by tab, right-click a tab and choose “Open with the window”. It then opens with the window like a pinned tab, at its own place, and stays saved when you close it.',
+        help: 'lists',
+      }),
       '1.5': news(
         {
           title: 'Sort windows the other way round',
@@ -257,7 +261,11 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
-      '1.6': nothing,
+      '1.6': news({
+        title: 'Einen Tab mit dem Fenster öffnen',
+        text: 'Wähle in einem Fenster, dessen Tabs sich nur einzeln oder Tab für Tab öffnen, per Rechtsklick auf einen Tab „Mit dem Fenster öffnen“. Er geht dann wie ein angehefteter Tab mit dem Fenster auf, an seinem eigenen Platz, und bleibt gespeichert, wenn du ihn schließt.',
+        help: 'lists',
+      }),
       '1.5': news(
         {
           title: 'Fenster andersherum sortieren',

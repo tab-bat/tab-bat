@@ -1120,6 +1120,7 @@ export function backupOf(windows) {
         pinned: Boolean(t.pinned),
         active: Boolean(t.active),
         ...(t.container ? { container: t.container } : {}),
+        ...(t.startTab ? { startTab: true } : {}),
       });
     }
   }

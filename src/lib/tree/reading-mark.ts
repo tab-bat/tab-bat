@@ -10,8 +10,8 @@
  *   (`markOnOpening`): the window opening, the next tab, a saved tab opened by hand.
  * - "Open this tab next" sets it on a saved tab (`canOpenNext`, `markOnly`).
  * - When the marked tab leaves the window without a successor opening (deleted, closed and
- *   gone, moved to another window or list, made a start tab), it jumps in order to the following saved
- *   tab, at random it goes (`settleMarks`). A moved tab carries no mark.
+ *   gone, moved to another window or list, made a start tab), it jumps in order to the
+ *   following saved tab, at random it goes (`settleMarks`). A moved tab carries no mark.
  * - Switching tab by tab on again in an open window sets it on the tab in front
  *   (`markOnSwitchOn`).
  */
@@ -118,14 +118,12 @@ const windowNode = (node: TreeNode | undefined): WindowNode | undefined =>
 /**
  * After a step, for each mark it took away: a marked tab that is gone (deleted, or closed and
  * gone), that left its window (moved to another window or list), that is a
- * start tab now (pinned, or marked so), or whose
- * mark this step cleared. `previous`: the nodes the step changed, as they were before it
- * (null: made by it); `nodes`: the tree now. A tab that left or is a
- * start tab loses its mark; then,
- * when no other tab of the window carries one now: when the lost tab was open and the window's
- * only open tab now, start tabs aside, is one the step opened (its successor, opened first so that the
- * window stays), that one is being read and takes the mark, as when the tab is closed in the
- * browser (`successorOf`); otherwise in
+ * start tab now (pinned, or marked so), or whose mark this step cleared. `previous`: the nodes
+ * the step changed, as they were before it (null: made by it); `nodes`: the tree now. A tab
+ * that left or is a start tab loses its mark; then, when no other tab of the window carries one
+ * now: when the lost tab was open and the window's only open tab now, start tabs aside, is one
+ * the step opened (its successor, opened first so that the window stays), that one is being read
+ * and takes the mark, as when the tab is closed in the browser (`successorOf`); otherwise in
  * order the mark jumps to the first tab after the lost one's place that was saved before the
  * step and still is, in the window and no start tab (from the top at the end); at random it is
  * gone, so that the next stays chance.
