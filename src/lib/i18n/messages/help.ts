@@ -362,7 +362,7 @@ export default defineMessages({
     labsDragText:
       'The experiments for dragging in the tree are numbered, so that you can name a combination by its numbers, for example “1.2, 2b, 3”. With all of them off, dragging works as before. Moving with Ctrl+X stays as it is.',
     labsDragItems: [
-      '1: while you drag, the rows around the pointer show faintly where entries can go (one, two or three rows on each side; with 1.4 the outer ones only as lines). 1.5 instead tints the window or entry the entries would land in. 1.6 shows a faint copy of them where they would land, and the rows below make room; the line of the chosen spot is left out then.',
+      '1: while you drag, the rows around the pointer show faintly where entries can go (one, two or three rows on each side; with 1.4 the outer ones only as lines). 1.6 instead shows a faint copy of them where they would land, and the rows below make room; the line of the chosen spot is left out then. 1.7 shows an empty slot there instead of the copy: tinted in the accent color, with a bar at its level and the name in the accent color.',
       '2a: before, into and after a row get a third each instead of a quarter, half and quarter.',
       '2b: “after” a row and “before” the next one at the same level are one spot, marked once in the gap.',
       '2c: the spot changes only about 4 pixels past a border.',
@@ -372,6 +372,9 @@ export default defineMessages({
       '5: near the top or bottom edge of the tree, the list scrolls at an even pace.',
       '6: below the last entry inside an expanded one, the pointer further left puts the entries one or more levels up. The mark starts at that level, with its dot at the icons of that level.',
       '7: spots that take nothing are grayed out while you drag, such as the archive’s heading and read-only lists.',
+      '8: the window or entry the entries would land in is shown once the pointer stayed on it for a moment, so that it does not flicker on the way: 8.1 tinted softly, 8.2 with a bar at its indent along its rows (a bar jumping left or right means another block), 8.3 both, with a lighter tint.',
+      '9: the picture at the pointer is a small chip with the icon and title, or for several entries their number, instead of the whole row.',
+      '10: the dragged rows and everything inside them leave the list while you drag, so that their gap closes; they come back if you cancel. Not while copying with Ctrl.',
     ],
 
     shortcutsHeading: 'Keyboard shortcuts',
@@ -726,7 +729,7 @@ export default defineMessages({
     labsDragText:
       'Die Experimente fürs Ziehen im Baum sind nummeriert, damit du eine Kombination mit ihren Nummern nennen kannst, zum Beispiel „1.2, 2b, 3“. Sind alle aus, funktioniert das Ziehen wie bisher. Verschieben mit Strg+X bleibt, wie es ist.',
     labsDragItems: [
-      '1: Beim Ziehen zeigen die Zeilen rund um den Zeiger blass, wohin Einträge können (eine, zwei oder drei Zeilen auf jeder Seite, bei 1.4 die äußeren nur als Linien). 1.5 färbt stattdessen das Fenster oder den Eintrag leicht ein, in dem die Einträge landen würden. 1.6 zeigt eine blasse Kopie von ihnen dort, wo sie landen würden, und die Zeilen darunter rücken zur Seite; die Linie der gewählten Stelle fällt dann weg.',
+      '1: Beim Ziehen zeigen die Zeilen rund um den Zeiger blass, wohin Einträge können (eine, zwei oder drei Zeilen auf jeder Seite, bei 1.4 die äußeren nur als Linien). 1.6 zeigt stattdessen eine blasse Kopie von ihnen dort, wo sie landen würden, und die Zeilen darunter rücken zur Seite; die Linie der gewählten Stelle fällt dann weg. 1.7 zeigt dort statt der Kopie einen leeren Platz: in der Akzentfarbe getönt, mit einem Balken auf seiner Ebene und dem Namen in der Akzentfarbe.',
       '2a: Davor, hinein und danach bekommen je ein Drittel der Zeile statt Viertel, Hälfte und Viertel.',
       '2b: „Nach“ einer Zeile und „vor“ der nächsten auf derselben Ebene sind eine Stelle, einmal in der Lücke markiert.',
       '2c: Die Stelle wechselt erst etwa 4 Pixel hinter einer Grenze.',
@@ -736,6 +739,9 @@ export default defineMessages({
       '5: Nahe am oberen oder unteren Rand des Baums scrollt die Liste gleichmäßig.',
       '6: Unter dem letzten Eintrag in einem aufgeklappten Eintrag setzt der Zeiger weiter links die Einträge eine oder mehrere Ebenen höher. Die Markierung beginnt auf dieser Ebene, mit ihrem Punkt an den Symbolen dieser Ebene.',
       '7: Beim Ziehen sind Stellen ausgegraut, die nichts aufnehmen, etwa die Überschrift des Archivs und lesende Listen.',
+      '8: Das Fenster oder der Eintrag, in dem die Einträge landen würden, erscheint, wenn der Zeiger einen Moment darauf blieb, damit unterwegs nichts flackert: 8.1 weich eingefärbt, 8.2 mit einem Balken an seiner Einrückung entlang seiner Zeilen (springt der Balken nach links oder rechts, ist es ein anderer Block), 8.3 beides, mit leichterer Färbung.',
+      '9: Am Zeiger hängt ein kleines Schild mit Symbol und Titel, bei mehreren Einträgen ihre Anzahl, statt der ganzen Zeile.',
+      '10: Beim Ziehen verschwinden die gezogenen Zeilen samt allem darin aus der Liste, ihre Lücke schließt sich; brichst du ab, kommen sie zurück. Nicht beim Kopieren mit Strg.',
     ],
 
     shortcutsHeading: 'Tastenkürzel',

@@ -12,7 +12,9 @@
   /**
    * The preview at the landing spot (an experiment in Labs): a faint copy of the first
    * dragged entry, with "+N" for more, as a row of its own where the entries would land, at
-   * their level; the rows below make room. It is a row of the view only, no entry of the
+   * their level; the rows below make room. As a placeholder (1.7) it is drawn as an empty
+   * slot instead, clearly no entry: tinted in the accent color, with a bar at the landing
+   * indent and the name in the accent color, without the icon. It is a row of the view only, no entry of the
    * tree: nothing of it is stored, sent or logged, and screen readers skip it (the label of
    * experiment 3 says the place).
    *
@@ -42,6 +44,8 @@
   } = $props();
 
   const first = $derived(client.dragIds[0]);
+  /** Drawn as a slot (1.7), not as a faint copy (1.6). */
+  const slot = $derived(client.drag.labs.dropPlaces === 'placeholder');
   const node = $derived(first === undefined ? undefined : client.nodes.get(first));
   const more = $derived(Math.max(0, client.dragIds.length - 1));
   const name = $derived.by(() => {
@@ -140,8 +144,10 @@
     <span class="guide" class:end={lines.end} style:left="{0.9 + (level - 2) * 1.05}rem"></span>
     <span class="connector" style:left="{0.9 + (level - 2) * 1.05}rem"></span>
   {/if}
-  <div class="ghost-row">
-    {#if node?.type === 'window' || node?.type === 'note'}
+  <div class="ghost-row" class:slot>
+    {#if slot}
+      <!-- A slot: no icon, so that it does not read as one more entry. -->
+    {:else if node?.type === 'window' || node?.type === 'note'}
       <span class="kind">
         <Icon
           name={node.type === 'note' ? 'note' : node.name !== undefined ? 'window-named' : 'window'}
@@ -218,6 +224,22 @@
   .name,
   .more {
     opacity: 0.6;
+  }
+
+  /* As a slot (1.7): a tinted place with a bar at the landing indent, the name in the accent. */
+  .ghost-row.slot {
+    padding-left: 0.5rem;
+    border: none;
+    border-left: 3px solid var(--drop);
+    border-radius: 2px 4px 4px 2px;
+    background: var(--drop-slot);
+    color: var(--drop-slot-text);
+    font-style: italic;
+  }
+
+  .slot .name,
+  .slot .more {
+    opacity: 1;
   }
 
   .kind {

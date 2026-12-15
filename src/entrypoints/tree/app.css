@@ -19,6 +19,11 @@
   --drop-faint: color-mix(in srgb, var(--accent) 70%, var(--bg));
   /* The block the dragged entries would land in, lightly tinted (Labs). */
   --drop-block: color-mix(in srgb, var(--accent) 10%, transparent);
+  /* The same, lighter, beside the bar at the block's indent (Labs). */
+  --drop-block-light: color-mix(in srgb, var(--accent) 5%, transparent);
+  /* The slot where the dragged entries would land (Labs), and its text. */
+  --drop-slot: color-mix(in srgb, var(--accent) 14%, transparent);
+  --drop-slot-text: color-mix(in srgb, var(--accent) 70%, var(--text));
   --focus-ring: var(--accent);
   /* Selected rows and the keyboard focus. */
   --selected-bg: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -263,4 +268,42 @@ body {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/*
+ * The compact drag image (Labs): a chip made for the start of a drag, out of view, which
+ * the browser draws at the pointer (see drag-chip.ts).
+ */
+.drag-chip {
+  position: fixed;
+  top: -1000px;
+  left: 0;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  max-width: 240px;
+  box-sizing: border-box;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid var(--drop);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.drag-chip-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
+}
+
+.drag-chip-text {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
 }

@@ -259,13 +259,18 @@ export function takesDrop(
 
 /**
  * What is shown around the pointer while dragging: how many rows show their places
- * faintly, and how; or instead the block the entries would land in, tinted (`block`), or a
- * faint copy of the dragged entry where it would land (`preview`).
+ * faintly, and how; or instead a row where the dragged entries would land, a faint copy of
+ * the first one (`preview`) or an empty slot in the accent color (`placeholder`).
  */
-export type PlacesShown = 'off' | 'one' | 'two' | 'three' | 'threeLines' | 'block' | 'preview';
+export type PlacesShown =
+  'off' | 'one' | 'two' | 'three' | 'threeLines' | 'preview' | 'placeholder';
+
+/** The choices that show a row where the entries would land. */
+export const previewShown = (shown: PlacesShown): boolean =>
+  shown === 'preview' || shown === 'placeholder';
 
 /** The choices that show the places of rows faintly. */
-type FaintShown = Exclude<PlacesShown, 'off' | 'block' | 'preview'>;
+type FaintShown = Exclude<PlacesShown, 'off' | 'preview' | 'placeholder'>;
 
 /**
  * How faint the places of each row are by its distance from the row under the pointer
@@ -290,16 +295,16 @@ export function faintTier(
   shown: PlacesShown,
   distance: number,
 ): { opacity: number; frames: boolean } | undefined {
-  if (shown === 'off' || shown === 'block' || shown === 'preview') return undefined;
+  if (shown === 'off' || shown === 'preview' || shown === 'placeholder') return undefined;
   const opacity = FADES[shown][Math.abs(distance)];
   if (opacity === undefined) return undefined;
   return { opacity, frames: shown !== 'threeLines' || Math.abs(distance) <= 1 };
 }
 
 /**
- * The block the entries would land in, tinted while dragging: for "into" the entry itself
- * (with everything inside it), else the window or entry that holds the place. Undefined on
- * the top level, where the whole list holds it.
+ * The block the entries would land in, shown while dragging (experiment 8): for "into" the
+ * entry itself (with everything inside it), else the window or entry that holds the place.
+ * Undefined on the top level, where the whole list holds it.
  */
 export function targetBlock(nodes: Nodes, target: DropTarget | undefined): NodeId | undefined {
   if (!target || !nodes.has(target.id)) return undefined;
@@ -307,6 +312,32 @@ export function targetBlock(nodes: Nodes, target: DropTarget | undefined): NodeI
   const parentId = nodes.get(target.id)!.parentId;
   const parent = parentId === null ? undefined : nodes.get(parentId);
   return parent && parent.type !== 'root' ? parent.id : undefined;
+}
+
+/** How long the pointer stays on a new target block before it is shown (experiment 8). */
+export const BLOCK_SETTLE_MS = 150;
+
+/**
+ * What the small image at the pointer says while dragging (experiment 9): the one entry by
+ * its name, or how many: tabs, windows, or entries of mixed kinds.
+ */
+export type ChipWords =
+  { kind: 'one'; id: NodeId } | { kind: 'tabs' | 'windows' | 'entries'; count: number };
+
+export function chipWords(nodes: Nodes, dragged: readonly NodeId[]): ChipWords | undefined {
+  const present = dragged.filter((id) => nodes.has(id));
+  if (present.length === 0) return undefined;
+  if (present.length === 1) return { kind: 'one', id: present[0]! };
+  const types = new Set(present.map((id) => nodes.get(id)!.type));
+  const kind =
+    types.size > 1
+      ? 'entries'
+      : types.has('tab')
+        ? 'tabs'
+        : types.has('window')
+          ? 'windows'
+          : 'entries';
+  return { kind, count: present.length };
 }
 
 /** What the label at the pointer says: into, before or after an entry, or last in one. */

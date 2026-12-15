@@ -6,7 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
-- Settings → Advanced → Labs has ten numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
+- Settings → Advanced → Labs has numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
 
 ## 1.5.0 – 2026-12-14
 

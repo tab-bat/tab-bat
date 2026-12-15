@@ -892,10 +892,13 @@ export default defineMessages({
       dropScroll: '5 – Even scrolling at the edge',
       dropLevel: '6 – Level at the end of a block',
       dropGreyed: '7 – Gray out where nothing can be dropped',
+      dropBlock: '8 – Target block',
+      dropChip: '9 – Compact drag image',
+      dropFold: '10 – Dragged rows fold away',
     } satisfies Record<LabId, string>,
     labsHints: {
       dropPlaces:
-        'While you drag, the rows around the pointer show faintly where entries can go: a line above and below, a frame for “into”. The chosen spot keeps its color. 1.5 tints the window or entry the entries would land in instead. 1.6 shows a faint copy of them where they would land, and the rows below make room.',
+        'While you drag, the rows around the pointer show faintly where entries can go: a line above and below, a frame for “into”. The chosen spot keeps its color. 1.6 shows a faint copy of them where they would land instead, and the rows below make room. 1.7 shows an empty slot in the accent color there.',
       dropZones:
         'Where entries can go into a row, it is split into a quarter for before, half for into and a quarter for after, or into thirds.',
       dropGap:
@@ -913,6 +916,12 @@ export default defineMessages({
         'Below the last entry inside an expanded one, moving the pointer to the left puts the entries one or more levels up. The mark starts at that level.',
       dropGreyed:
         'While you drag, spots that take nothing are grayed out, such as the archive’s heading and read-only lists.',
+      dropBlock:
+        'Shows the window or entry the entries would land in. It changes only once the pointer stays on a new one for a moment, so that it does not flicker while you move on. 8.1 tints it softly, 8.2 draws a bar at its indent along its rows, 8.3 both with a lighter tint.',
+      dropChip:
+        'The picture at the pointer is a small chip with the icon and title, or the number for several entries, instead of the whole row.',
+      dropFold:
+        'While you drag, the dragged rows and everything inside them leave the list, so that their gap closes. They come back if you cancel. Not while copying with Ctrl.',
     } satisfies Record<LabId, string>,
     labsOptions: {
       dropPlaces: {
@@ -921,8 +930,8 @@ export default defineMessages({
         two: '1.2 Two neighbors on each side',
         three: '1.3 Three neighbors on each side, fading',
         threeLines: '1.4 Three on each side, the outer ones only lines',
-        block: '1.5 Highlight the target block',
         preview: '1.6 Preview at the landing spot',
+        placeholder: '1.7 Preview as a placeholder',
       },
       dropZones: { quarters: '2a.0 Quarter, half, quarter', thirds: '2a.1 Thirds' },
       dropWidth: { two: '2d.0 2 pixels', three: '2d.1 3 pixels' },
@@ -931,6 +940,12 @@ export default defineMessages({
         short: '4.1 After 0.5 seconds',
         medium: '4.2 After 0.7 seconds',
         long: '4.3 After 1 second',
+      },
+      dropBlock: {
+        off: '8.0 Off',
+        tint: '8.1 Tint, delayed and soft',
+        bar: '8.2 Bar at the indent',
+        barTint: '8.3 Bar and light tint',
       },
     } satisfies LabOptionTexts,
   },
@@ -1822,10 +1837,13 @@ export default defineMessages({
       dropScroll: '5 – Gleichmäßiges Scrollen am Rand',
       dropLevel: '6 – Ebene am Ende eines Blocks',
       dropGreyed: '7 – Ausgegraut, wo nichts abgelegt werden kann',
+      dropBlock: '8 – Zielblock',
+      dropChip: '9 – Kompaktes Ziehbild',
+      dropFold: '10 – Gezogene Zeilen klappen weg',
     },
     labsHints: {
       dropPlaces:
-        'Beim Ziehen zeigen die Zeilen rund um den Zeiger blass, wohin Einträge können: eine Linie darüber und darunter, einen Rahmen für „hinein“. Die gewählte Stelle behält ihre Farbe. 1.5 färbt stattdessen das Fenster oder den Eintrag leicht ein, in dem die Einträge landen würden. 1.6 zeigt eine blasse Kopie von ihnen dort, wo sie landen würden, und die Zeilen darunter rücken zur Seite.',
+        'Beim Ziehen zeigen die Zeilen rund um den Zeiger blass, wohin Einträge können: eine Linie darüber und darunter, einen Rahmen für „hinein“. Die gewählte Stelle behält ihre Farbe. 1.6 zeigt stattdessen eine blasse Kopie von ihnen dort, wo sie landen würden, und die Zeilen darunter rücken zur Seite. 1.7 zeigt dort einen leeren Platz in der Akzentfarbe.',
       dropZones:
         'Wo Einträge in eine Zeile hinein können, ist sie in ein Viertel für davor, die Hälfte für hinein und ein Viertel für danach geteilt, oder in Drittel.',
       dropGap:
@@ -1843,6 +1861,12 @@ export default defineMessages({
         'Unter dem letzten Eintrag in einem aufgeklappten Eintrag setzt der Zeiger weiter links die Einträge eine oder mehrere Ebenen höher. Die Markierung beginnt auf dieser Ebene.',
       dropGreyed:
         'Beim Ziehen sind Stellen ausgegraut, die nichts aufnehmen, etwa die Überschrift des Archivs und lesende Listen.',
+      dropBlock:
+        'Zeigt das Fenster oder den Eintrag, in dem die Einträge landen würden. Er wechselt erst, wenn der Zeiger einen Moment auf einem neuen bleibt, damit beim Weiterziehen nichts flackert. 8.1 färbt ihn weich ein, 8.2 zeichnet einen Balken an seiner Einrückung entlang seiner Zeilen, 8.3 beides mit leichterer Färbung.',
+      dropChip:
+        'Am Zeiger hängt ein kleines Schild mit Symbol und Titel, bei mehreren Einträgen ihre Anzahl, statt der ganzen Zeile.',
+      dropFold:
+        'Beim Ziehen verschwinden die gezogenen Zeilen samt allem darin aus der Liste, ihre Lücke schließt sich. Brichst du ab, kommen sie zurück. Nicht beim Kopieren mit Strg.',
     },
     labsOptions: {
       dropPlaces: {
@@ -1851,8 +1875,8 @@ export default defineMessages({
         two: '1.2 Zwei Nachbarzeilen auf jeder Seite',
         three: '1.3 Drei Nachbarzeilen auf jeder Seite, verblassend',
         threeLines: '1.4 Drei auf jeder Seite, die äußeren nur als Linien',
-        block: '1.5 Zielblock hervorheben',
         preview: '1.6 Vorschau an der Zielstelle',
+        placeholder: '1.7 Vorschau als Platzhalter',
       },
       dropZones: { quarters: '2a.0 Viertel, Hälfte, Viertel', thirds: '2a.1 Drittel' },
       dropWidth: { two: '2d.0 2 Pixel', three: '2d.1 3 Pixel' },
@@ -1861,6 +1885,12 @@ export default defineMessages({
         short: '4.1 Nach 0,5 Sekunden',
         medium: '4.2 Nach 0,7 Sekunden',
         long: '4.3 Nach 1 Sekunde',
+      },
+      dropBlock: {
+        off: '8.0 Aus',
+        tint: '8.1 Einfärben, verzögert und weich',
+        bar: '8.2 Balken an der Einrückung',
+        barTint: '8.3 Balken und leichte Färbung',
       },
     },
   },

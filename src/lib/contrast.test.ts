@@ -67,6 +67,10 @@ function themeColors(id: string) {
     faint: mix(accent, FAINT, bg),
     block: mix(accent, BLOCK, bg),
     blockInOpen: mix(accent, BLOCK, mix(accent, 0.04, bg)),
+    blockLight: mix(accent, BLOCK_LIGHT, mix(accent, 0.04, bg)),
+    slot: mix(accent, SLOT, bg),
+    slotInOpen: mix(accent, SLOT, mix(accent, 0.04, bg)),
+    slotText: mix(accent, SLOT_TEXT, text),
     color: (name: string) => get(`--color-${name}`),
     onColor: on,
   };
@@ -83,6 +87,15 @@ const FAINT =
 /** How much of the accent the tint of the block the entries land in has (`--drop-block`). */
 const BLOCK =
   Number(/--drop-block: color-mix\(in srgb, var\(--accent\) (\d+)%/.exec(css)![1]) / 100;
+
+/** The lighter tint beside the bar at the block's indent (`--drop-block-light`). */
+const BLOCK_LIGHT =
+  Number(/--drop-block-light: color-mix\(in srgb, var\(--accent\) (\d+)%/.exec(css)![1]) / 100;
+
+/** The slot where the dragged entries would land (`--drop-slot`), and its text. */
+const SLOT = Number(/--drop-slot: color-mix\(in srgb, var\(--accent\) (\d+)%/.exec(css)![1]) / 100;
+const SLOT_TEXT =
+  Number(/--drop-slot-text: color-mix\(in srgb, var\(--accent\) (\d+)%/.exec(css)![1]) / 100;
 
 /** How much of the text colour the muted text has (app.css `--text-muted`). */
 const MUTED = Number(/--text-muted: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100;
@@ -129,6 +142,15 @@ describe('contrast in every theme', () => {
         ['saved on block in open', c.saved, c.blockInOpen, 4.5],
         ['muted on block in open', c.muted, c.blockInOpen, 4.5],
         ['drop mark on block', c.accent, c.blockInOpen, 3],
+        // The lighter tint beside the bar, and the bar itself (experiment 8).
+        ['text on light block', c.text, c.blockLight, 4.5],
+        ['saved on light block', c.saved, c.blockLight, 4.5],
+        ['muted on light block', c.muted, c.blockLight, 4.5],
+        ['bar on block', c.accent, c.blockLight, 3],
+        // The slot where the entries would land (1.7): its name in the accent, its bar.
+        ['slot text on slot', c.slotText, c.slot, 4.5],
+        ['slot text on slot in open', c.slotText, c.slotInOpen, 4.5],
+        ['slot bar on slot', c.accent, c.slotInOpen, 3],
         ['favorite on bg', c.favorite, c.bg, 3],
         ['favorite on selected', c.favorite, c.selected, 3],
         ...COLORS.map(

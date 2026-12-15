@@ -93,9 +93,9 @@ test(
   { timeout: 60000 },
   async () => {
     // Choices stored by an older version (both experiments of 0.48) and an option this version
-    // does not have change nothing: they show and count as their defaults.
+    // does not have (1.5, dropped again) change nothing: they show and count as their defaults.
     await s.setStorage({
-      labs: { virtualTree: false, skipOffscreen: true, dropPlaces: 'seven', dropGap: true },
+      labs: { virtualTree: false, skipOffscreen: true, dropPlaces: 'block', dropGap: true },
     });
     const page = await s.browser.newPage();
     page.on('pageerror', (error) => s.errors.push(`options: ${error.message}`));
@@ -123,8 +123,23 @@ test(
     assert.match(choice.label, /1 – Drop spots around the pointer/);
     assert.deepEqual(
       choice.options.map((text) => text.split(' ')[0]),
-      ['1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.6'],
+      ['1.0', '1.1', '1.2', '1.3', '1.4', '1.6', '1.7'],
     );
+    // The target block: a choice of its own, numbered 8.
+    const block = await page.$eval('#labs select[data-lab="dropBlock"]', (select) => ({
+      label: select.closest('label').textContent,
+      options: [...select.options].map((option) => option.textContent.trim()),
+    }));
+    assert.match(block.label, /8 – Target block/);
+    assert.deepEqual(block.options, [
+      '8.0 Off',
+      '8.1 Tint, delayed and soft',
+      '8.2 Bar at the indent',
+      '8.3 Bar and light tint',
+    ]);
+    for (const id of ['dropChip', 'dropFold']) {
+      assert.ok(await page.$(`#labs input[data-lab="${id}"]`), `${id} is a switch`);
+    }
     // A switch, with its stored choice.
     assert.ok(await page.$eval('#labs input[data-lab="dropGap"]', (box) => box.checked));
     // Choosing stores the option, only that.
