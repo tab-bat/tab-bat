@@ -471,7 +471,9 @@
       const ids = client.dragIds;
       const icon =
         ids.length === 1
-          ? (rowElement?.querySelector('img.favicon, .window-icon svg, .note-icon svg') ?? null)
+          ? (rowElement?.querySelector(
+              'img.favicon, .favicon.placeholder, .window-icon svg, .note-icon svg',
+            ) ?? null)
           : null;
       setDragChip(event.dataTransfer, chipText(client.nodes, ids, client.windowLabel), icon);
     }

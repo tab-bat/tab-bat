@@ -904,7 +904,18 @@ test(
             window.chips = [];
             const own = DataTransfer.prototype.setDragImage;
             DataTransfer.prototype.setDragImage = function (element, x, y) {
-              window.chips.push({ inPage: element.isConnected, text: element.textContent.trim() });
+              const icon = element.querySelector('.drag-chip-icon');
+              window.chips.push({
+                inPage: element.isConnected,
+                text: element.textContent.trim(),
+                // Only pixels already drawn count: the browser takes the picture at once.
+                iconDrawn:
+                  icon instanceof HTMLCanvasElement &&
+                  icon
+                    .getContext('2d')
+                    .getImageData(0, 0, icon.width, icon.height)
+                    .data.some((value, i) => i % 4 === 3 && value > 0),
+              });
               return own.call(this, element, x, y);
             };
           });
@@ -925,10 +936,23 @@ test(
           const top = (id) =>
             tree.$eval(`.row[data-id="${id}"]`, (row) => row.getBoundingClientRect().top);
           const aTop = await top(a);
-          // The chip: in the page while the browser takes its picture, gone right after.
+          // The chip: in the page while the browser takes its picture, gone right after; with
+          // the row's icon on the first drag already. The tabs here have no icon of their own
+          // (Firefox has no favicon store), so the row gets a loaded one for this.
+          await tree.$eval(`.row[data-id="${a}"] .favicon`, async (square) => {
+            const icon = document.createElement('img');
+            icon.className = 'favicon';
+            icon.src =
+              'data:image/svg+xml,' +
+              encodeURIComponent(
+                '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>',
+              );
+            await icon.decode();
+            square.before(icon);
+          });
           await tree.evaluate((id) => window.__drag.start(id), a);
           const chips = await tree.evaluate(() => window.chips);
-          assert.deepEqual(chips, [{ inPage: true, text: titleOf(a) }]);
+          assert.deepEqual(chips, [{ inPage: true, text: titleOf(a), iconDrawn: true }]);
           assert.ok(
             await waitFor(async () => (await tree.$('[data-drag-chip]')) === null),
             'the chip is taken out again',

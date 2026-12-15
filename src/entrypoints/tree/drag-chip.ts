@@ -45,9 +45,45 @@ export function chipText(
   }
 }
 
+/** The size of the chip's icon, in CSS pixels. */
+const ICON_SIZE = 16;
+
 /**
- * Sets the chip as the drag image: with a copy of the row's icon (for one entry) and the
- * words. The chip stays in the page until the browser took its picture.
+ * The chip's icon for the row's icon. A tab's picture is drawn onto a canvas from the row's
+ * own, already shown <img>: the browser takes the drag image at once, and a fresh copy of the
+ * <img> is not decoded by then on the first drag (the chip came without its icon). An icon
+ * that is not there (not loaded, failed) becomes the grey square the row shows instead. The
+ * icons of windows and notes are drawn in the page (SVG) and are copied as they are.
+ */
+function chipIcon(icon: Element): Element {
+  if (icon instanceof HTMLImageElement) {
+    if (icon.complete && icon.naturalWidth > 0) {
+      const scale = Math.max(1, Math.ceil(window.devicePixelRatio || 1));
+      const canvas = document.createElement('canvas');
+      canvas.width = ICON_SIZE * scale;
+      canvas.height = ICON_SIZE * scale;
+      try {
+        canvas.getContext('2d')?.drawImage(icon, 0, 0, canvas.width, canvas.height);
+        return canvas;
+      } catch {
+        // ignore: not drawable after all, the grey square below stands in.
+      }
+    }
+    return placeholderIcon();
+  }
+  if (icon.classList.contains('placeholder')) return placeholderIcon();
+  return icon.cloneNode(true) as Element;
+}
+
+function placeholderIcon(): Element {
+  const square = document.createElement('span');
+  square.className = 'drag-chip-placeholder';
+  return square;
+}
+
+/**
+ * Sets the chip as the drag image: with the row's icon (for one entry) and the words. The
+ * chip stays in the page until the browser took its picture.
  */
 export function setDragChip(data: DataTransfer, text: string, icon: Element | null): void {
   const chip = document.createElement('div');
@@ -55,8 +91,7 @@ export function setDragChip(data: DataTransfer, text: string, icon: Element | nu
   chip.dataset.dragChip = '';
   chip.setAttribute('aria-hidden', 'true');
   if (icon) {
-    const copy = icon.cloneNode(true) as Element;
-    copy.removeAttribute('loading');
+    const copy = chipIcon(icon);
     copy.classList.add('drag-chip-icon');
     chip.append(copy);
   }
