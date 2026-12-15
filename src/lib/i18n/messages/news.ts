@@ -1,8 +1,11 @@
-import type { MilestoneNews, NewsEntry } from '../../news';
+import { NOTHING_TO_SHOW, type MilestoneNews, type NewsEntry } from '../../news';
 import { defineMessages } from '../define';
 
 /** A milestone's news, typed so that every language has the same shape. */
 const news = (...entries: NewsEntry[]): MilestoneNews => entries;
+
+/** A milestone with nothing users notice (yet). */
+const nothing: MilestoneNews = NOTHING_TO_SHOW;
 
 /**
  * What is new, once after a bigger update (decision 0020): the line at the top of the tree
@@ -23,6 +26,7 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
+      '1.6': nothing,
       '1.5': news(
         {
           title: 'Sort windows the other way round',
@@ -253,6 +257,7 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
+      '1.6': nothing,
       '1.5': news(
         {
           title: 'Fenster andersherum sortieren',
