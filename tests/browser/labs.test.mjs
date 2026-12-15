@@ -123,7 +123,7 @@ test(
     assert.match(choice.label, /1 – Drop spots around the pointer/);
     assert.deepEqual(
       choice.options.map((text) => text.split(' ')[0]),
-      ['1.0', '1.1', '1.2', '1.3', '1.4'],
+      ['1.0', '1.1', '1.2', '1.3', '1.4', '1.5', '1.6'],
     );
     // A switch, with its stored choice.
     assert.ok(await page.$eval('#labs input[data-lab="dropGap"]', (box) => box.checked));
