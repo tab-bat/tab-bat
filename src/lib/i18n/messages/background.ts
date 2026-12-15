@@ -60,7 +60,7 @@ export default defineMessages({
     unlock: 'Open as a whole again',
     keepFromArchive: 'Keep in the list',
     lockedWindow: (title: string) =>
-      `“${title}” opens one by one only, not as a whole. Pin tabs to open them with the window, or open its tabs one by one or select several.`,
+      `“${title}” opens one by one only, not as a whole. To let a tab open with the window, right-click it and choose “Open with the window”, or pin it. You can also open its tabs one by one or select several.`,
     markFavorite: 'Mark as favorite',
     unmarkFavorite: 'Remove favorite',
     insertNote: 'Insert note',
@@ -357,7 +357,7 @@ export default defineMessages({
     unlock: 'Wieder als Ganzes öffnen',
     keepFromArchive: 'In der Liste behalten',
     lockedWindow: (title: string) =>
-      `„${title}“ öffnet sich nur einzeln, nicht als Ganzes. Hefte Tabs an, damit sie mit dem Fenster aufgehen, oder öffne die Tabs einzeln oder wähle mehrere aus.`,
+      `„${title}“ öffnet sich nur einzeln, nicht als Ganzes. Soll ein Tab mit dem Fenster aufgehen, wähle in seinem Kontextmenü „Mit dem Fenster öffnen“ oder hefte ihn an. Du kannst die Tabs auch einzeln öffnen oder mehrere auswählen.`,
     markFavorite: 'Als Favorit markieren',
     unmarkFavorite: 'Favorit entfernen',
     insertNote: 'Notiz einfügen',

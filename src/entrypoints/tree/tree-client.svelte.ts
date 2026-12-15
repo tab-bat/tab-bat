@@ -122,6 +122,7 @@ import {
 } from '@/lib/tree/tree-actions';
 import { targetMoves } from '@/lib/tree/link-targets';
 import { showsOpensNext } from '@/lib/tree/reading-mark';
+import { opensWithWindow } from '@/lib/tree/start-tabs';
 import { visibleOrder } from '@/lib/tree/selection';
 import {
   PRIVATE_LIST,
@@ -1332,6 +1333,14 @@ export class TreeClient {
     return showsOpensNext(this.nodes, tabId, windowId);
   }
 
+  /** Whether a tab's row shows that it opens with its window: marked so, where that counts. */
+  opensWithWindow(tabId: NodeId, windowId: NodeId | undefined): boolean {
+    const tab = this.nodes.get(tabId);
+    if (tab?.type !== 'tab' || !tab.startTab || windowId === undefined) return false;
+    const window = this.nodes.get(windowId);
+    return window?.type === 'window' && opensWithWindow(tab, window);
+  }
+
   /** Whether a window the browser just closed came from the archive, unchanged since. */
   isClosingGhost(windowId: NodeId): boolean {
     if (!this.closingWindows.has(windowId)) return false;
@@ -1352,11 +1361,11 @@ export class TreeClient {
     if (!change) return false;
     this.send(change.message);
     // A locked window is often one to work through tab by tab: offered once. Otherwise it is
-    // said that its pinned tabs open with it.
+    // said which of its tabs open with it.
     const single = change.suggestNext;
     const locking = change.message.type === 'set-locked' && change.message.locked;
     if (locking && (single === undefined || this.nextOnCloseKnown)) {
-      this.showNotice(t.tree.lockPinned, { transient: true });
+      this.showNotice(t.tree.lockStartTabs, { transient: true });
     } else if (single !== undefined && !this.nextOnCloseKnown) {
       this.showNotice(t.tree.lockSuggestNext, {
         transient: true,

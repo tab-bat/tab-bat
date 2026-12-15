@@ -47,7 +47,7 @@ export default defineMessages({
             ? `${how}: open its ${tabs[start]}`
             : opens === 'through'
               ? `${how}: nothing opens, you have been through all its tabs`
-              : `${how}: nothing opens. Pin tabs to open them with the window.`;
+              : `${how}: nothing opens. Mark tabs “Open with the window” or pin them to open them with it.`;
     },
     markFavorite: 'Mark as favorite',
     unmarkFavorite: 'Remove from favorites',
@@ -113,7 +113,7 @@ export default defineMessages({
             ? `${how}: mit seinen ${tabs[start]} öffnen`
             : opens === 'through'
               ? `${how}: Nichts geht auf, alle Tabs sind durch`
-              : `${how}: Nichts geht auf. Hefte Tabs an, damit sie mit dem Fenster aufgehen.`;
+              : `${how}: Nichts geht auf. Damit Tabs mit dem Fenster aufgehen, wähle in ihrem Kontextmenü „Mit dem Fenster öffnen“ oder hefte sie an.`;
     },
     markFavorite: 'Als Favorit markieren',
     unmarkFavorite: 'Aus den Favoriten nehmen',

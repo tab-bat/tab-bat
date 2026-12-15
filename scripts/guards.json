@@ -780,7 +780,7 @@
     "id": "cleanup-skips-marked-tabs",
     "what": "the clean-up never suggests a tab with a note or a favorite mark",
     "file": "src/lib/tree/cleanup.ts",
-    "pattern": " && !isKeptEntry(node)",
+    "pattern": " && !isKeptIn(node, window)",
     "mutation": "",
     "tests": ["src/lib/tree/cleanup.test.ts"]
   },
@@ -1413,9 +1413,9 @@
   },
   {
     "id": "next-pinned-leave-no-next",
-    "what": "pinned tabs going while other pinned tabs stay bring no next tab",
+    "what": "start tabs (pinned or marked) going while other start tabs stay bring no next tab",
     "file": "src/lib/background/browser-actions/next-plan.ts",
-    "pattern": "if (stays && pinnedOnly) return undefined;",
+    "pattern": "if (stays && startOnly) return undefined;",
     "mutation": "",
     "tests": ["src/lib/background/browser-actions/next-plan.test.ts"]
   },
@@ -1781,10 +1781,10 @@
   },
   {
     "id": "one-by-one-refused",
-    "what": "a one-by-one window without pinned tabs that does not work tab by tab opens nothing",
+    "what": "a one-by-one window without start tabs that does not work tab by tab opens nothing",
     "file": "src/lib/tree/open-window.ts",
-    "pattern": "return pinned.length > 0 ? { kind: 'tabs', pinned, through: false } : { kind: 'refused' };",
-    "mutation": "return { kind: 'tabs', pinned, through: false };",
+    "pattern": "return tabs.length > 0 ? { kind: 'tabs', tabs, pinned, through: false } : { kind: 'refused' };",
+    "mutation": "return { kind: 'tabs', tabs, pinned, through: false };",
     "tests": ["src/lib/tree/open-window.test.ts"]
   },
   {
@@ -2002,7 +2002,7 @@
     "id": "new-tabs-only-tabs-only",
     "what": "a window with a tab group or a kept tab is not taken for one of new tab pages only",
     "file": "src/lib/tree/closing.ts",
-    "pattern": "(n) => n.type === 'tab' && !isKeptEntry(n) && ",
+    "pattern": "(n) => n.type === 'tab' && !isKeptIn(n, window) && ",
     "mutation": "(n) => ",
     "tests": ["src/lib/tree/closing.test.ts"]
   },
@@ -2216,8 +2216,8 @@
     "id": "reading-mark-stays-when-window-ends",
     "what": "tab by tab: the tab being read stays saved in its window with its mark when the window closes",
     "file": "src/lib/tree/closing.ts",
-    "pattern": " && n.readingMark === true && !n.pinned;\n",
-    "mutation": " && false;\n",
+    "pattern": "  return n.readingMark === true && !isStartTab(n, window);\n",
+    "mutation": "  return false;\n",
     "tests": ["src/lib/tree/closing.test.ts"]
   },
   {
@@ -2371,7 +2371,7 @@
     "id": "reading-mark-switch-on-not-pinned",
     "what": "tab by tab switched on again with a pinned tab in front leaves the reading mark on the saved tab that carries it",
     "file": "src/lib/tree/reading-mark.ts",
-    "pattern": "    (tab) => tab.active && tab.chromeTabId !== null && !tab.pinned,\n",
+    "pattern": "    (tab) => tab.active && tab.chromeTabId !== null && !isStartTab(tab, window),\n",
     "mutation": "    (tab) => tab.active && tab.chromeTabId !== null,\n",
     "tests": ["src/lib/tree/reading-mark.test.ts"]
   },
@@ -2395,7 +2395,7 @@
     "id": "reading-mark-successor-not-pinned",
     "what": "tab by tab: a pinned tab open beside it does not keep the tab opened for a deleted tab being read from taking the reading mark",
     "file": "src/lib/tree/reading-mark.ts",
-    "pattern": "    (tab) => tab.chromeTabId !== null && !tab.pinned,\n",
+    "pattern": "    (tab) => tab.chromeTabId !== null && !isStartTab(tab, window),\n",
     "mutation": "    (tab) => tab.chromeTabId !== null,\n",
     "tests": ["src/lib/tree/reading-mark.test.ts"]
   },
@@ -2526,5 +2526,69 @@
     "pattern": "      const index = pinnedIndex !== -1 ? pinnedIndex : unused.findIndex(fits);",
     "mutation": "      const index = unused.findIndex(fits);",
     "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "start-tab-only-one-by-one",
+    "what": "\"Open with the window\" does nothing in a window with neither mode, also when the tab closes",
+    "file": "src/lib/tree/start-tabs.ts",
+    "pattern": "  return tab.startTab === true && opensOneByOne(window);\n",
+    "mutation": "  return tab.startTab === true;\n",
+    "tests": ["src/lib/tree/start-tabs.test.ts", "src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "start-tab-stays-saved",
+    "what": "a tab marked \"Open with the window\" stays saved when it or its window closes",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": " || (node.type === 'tab' && opensWithWindow(node, window));\n",
+    "mutation": ";\n",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "start-tab-never-next",
+    "what": "a tab marked \"Open with the window\" is never the next or a random tab",
+    "file": "src/lib/tree/next-tab.ts",
+    "pattern": "!isStartTab(tab, window) && !exclude",
+    "mutation": "!tab.pinned && !exclude",
+    "tests": ["src/lib/tree/reading-mark.test.ts"]
+  },
+  {
+    "id": "start-tab-mark-where-it-counts",
+    "what": "\"Open with the window\" is set only on tabs of a window whose tabs open one by one",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "        return canOpenWithWindow(state.sync.tree.map, id);\n",
+    "mutation": "        return true;\n",
+    "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "kept-last-tab-not-deleted",
+    "what": "tab by tab: the window's last open tab, kept by a note, a favorite mark or \"Open with the window\", is not deleted when the window opens again",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "      if (isKeptIn(tab, windowOf(state.sync.tree.map, closedId))) return;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "sync-field-of-newer-version-not-cleared",
+    "what": "after an update, a field the older version did not know is not sent as cleared",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "  const updated = completeKnown(record.known);\n",
+    "mutation": "  const updated = false;\n",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "sync-field-of-newer-version-taken-in",
+    "what": "after an update, a field another device set before it is taken in also when nothing new came",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "pulled || record.fresh || updated",
+    "mutation": "pulled || record.fresh",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "sync-field-of-newer-version-no-change",
+    "what": "after an update, a list does not count as changed here for a field the older version did not know",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "  completeKnown(known);\n",
+    "mutation": "",
+    "tests": ["src/lib/lists/replica.test.ts"]
   }
 ]

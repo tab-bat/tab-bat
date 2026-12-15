@@ -29,26 +29,26 @@ describe('setting a window to one by one in the view', () => {
     expect(client.toggleLocked(['a'])).toBe(true);
     expect(sent).toEqual([{ type: 'set-locked', nodeIds: ['a'], locked: true }]);
     expect(client.notice).toBe(t.tree.lockSuggestNext);
-    expect(t.tree.lockSuggestNext).toContain(t.tree.lockPinned.split('. ')[1]!);
+    expect(t.tree.lockSuggestNext).toContain(t.tree.lockStartTabs.split('. ')[1]!);
   });
 
   it('once tab by tab is known, or for a window that works tab by tab: says it alone', async () => {
     const { client } = view();
     client.toggleLocked(['b']);
-    expect(client.notice).toBe(t.tree.lockPinned);
+    expect(client.notice).toBe(t.tree.lockStartTabs);
     client.notice = undefined;
     await nextOnCloseKnownSetting.setValue(true);
     client.watchSettings();
     await vi.waitFor(() => {
       client.toggleLocked(['a']);
-      expect(client.notice).toBe(t.tree.lockPinned);
+      expect(client.notice).toBe(t.tree.lockStartTabs);
     });
   });
 
   it('several at once: says it; taking the mark off says nothing', () => {
     const { client, sent } = view();
     client.toggleLocked(['a', 'b']);
-    expect(client.notice).toBe(t.tree.lockPinned);
+    expect(client.notice).toBe(t.tree.lockStartTabs);
     client.notice = undefined;
     client.toggleLocked(['c']);
     expect(sent.at(-1)).toEqual({ type: 'set-locked', nodeIds: ['c'], locked: false });

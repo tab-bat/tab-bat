@@ -7,7 +7,8 @@
  * The one place that decides it. What means the browser's own pin (its place at the left, an
  * unpin before a close, unloading, groups, matching what Firefox brings back) asks `pinned`.
  */
-import type { TabNode, WindowNode } from './types';
+import { windowOf } from './rules';
+import type { NodeId, TabNode, TreeNode, WindowNode } from './types';
 
 /** The modes of a window that decide whether the mark counts. */
 type Modes = Pick<WindowNode, 'locked' | 'nextOnClose'>;
@@ -34,4 +35,16 @@ export function isStartTab(
   window: Modes | undefined,
 ): boolean {
   return tab.pinned || opensWithWindow(tab, window);
+}
+
+/**
+ * Whether "Open with the window" is offered on a tab: where the mark counts, not in the archive
+ * (which is only shown). A pinned tab opens with its window anyway; it is offered there only to
+ * take the mark off.
+ */
+export function canOpenWithWindow(nodes: ReadonlyMap<NodeId, TreeNode>, tabId: NodeId): boolean {
+  const tab = nodes.get(tabId);
+  if (tab?.type !== 'tab' || (tab.pinned && !tab.startTab)) return false;
+  const window = windowOf(nodes, tabId);
+  return opensOneByOne(window) && window?.archivedAt === undefined;
 }
