@@ -4,6 +4,7 @@ import {
   DiagnosticLog,
   cleanOldEntries,
   describeMessage,
+  describeStartWindows,
   errorForLog,
   type DiagnosticEntry,
   type DiagnosticsFile,
@@ -956,9 +957,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     log('start', {
       newSession,
-      windows: windows
-        .filter((w) => !w.incognito)
-        .map((w) => ({ window: w.id, tabs: w.tabs.map((t) => t.id) })),
+      // Tab-Bat's own window is not among `windows`; its number tells it apart from the others.
+      treeWindow: await getTreeWindowId(),
+      windows: describeStartWindows(windows),
       links: windowLinks(),
     });
     // The data kept before an upgrade of the database: into the backups, now that the lists

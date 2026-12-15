@@ -100,6 +100,8 @@ export interface BrowserWindow {
   groups?: BrowserGroup[];
   /** A private (incognito) window. */
   incognito?: boolean;
+  /** A popup window (the browser's type `popup`); leave out for a normal one. */
+  popup?: boolean;
 }
 
 export type RestorePlan =

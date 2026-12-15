@@ -92,4 +92,18 @@ describe('the browser as the tree sees it', () => {
     expect(converted?.tabs).toHaveLength(1);
     expect(converted?.groups?.map((g) => g.id)).toEqual([3]);
   });
+
+  it('a popup window says so, a normal one does not', () => {
+    const window = (type: string) =>
+      ({
+        id: 1,
+        focused: true,
+        alwaysOnTop: false,
+        incognito: false,
+        type,
+        tabs: [],
+      }) as unknown as Browser.windows.Window;
+    expect(toBrowserWindow(window('popup'))?.popup).toBe(true);
+    expect(toBrowserWindow(window('normal'))).not.toHaveProperty('popup');
+  });
 });
