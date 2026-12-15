@@ -127,6 +127,8 @@ describe('a window brought back with only its pinned tabs', () => {
       expect((node(t, 'a') as TabNode).chromeTabId).not.toBeNull();
       expect(removed).toEqual([71]);
       expect(t.state.sync.nodeOfTab(71)).toBeUndefined();
+      // Its close is no step of the user's: nothing to undo.
+      expect(t.commit.latest('undo')).toBeUndefined();
       // Opened as the start's windows open: no reading mark set, b still saved.
       expect((node(t, 'a') as TabNode).readingMark).toBeUndefined();
       expect((node(t, 'b') as TabNode).chromeTabId).toBeNull();
@@ -160,20 +162,43 @@ describe('a window brought back with only its pinned tabs', () => {
     expect(t.state.sync.nodeOfTab(71)?.parentId).toBe('w');
   });
 
-  it('the new tab no longer a blank page by then: it stays', async () => {
-    const t = await testBackground();
-    const { created, removed } = fakeBrowser(t);
-    await savedWindow(t, { nextOnClose: 'order' });
-    // The user typed an address into it before the next tab opened.
+  /** The new tab as the browser reports it after the next tab opened, changed by the user. */
+  const changedNewTab = (t: Background, change: Partial<Browser.tabs.Tab>) =>
     vi.spyOn(browser.tabs, 'get').mockImplementation(((id: number) => {
       const tab = t.browserModel.tab(id);
       if (!tab) return Promise.reject(new Error('No tab'));
-      return Promise.resolve(id === 71 ? { ...tab, url: 'https://typed.example/' } : tab);
+      return Promise.resolve(id === 71 ? { ...tab, ...change } : tab);
     }) as never);
+
+  for (const [what, change] of [
+    ['showing a page (an address typed in)', { url: 'https://typed.example/' }],
+    ['moved to another window', { windowId: 8 }],
+    ['pinned', { pinned: true }],
+  ] as const) {
+    it(`the new tab ${what} by then: it stays`, async () => {
+      const t = await testBackground();
+      const { created, removed } = fakeBrowser(t);
+      await savedWindow(t, { nextOnClose: 'order' });
+      changedNewTab(t, change);
+
+      await browserStart(t);
+
+      expect(created.map((c) => c.url)).toEqual(['https://example.com/a']);
+      expect(removed).toEqual([]);
+      expect(t.state.sync.nodeOfTab(71)).toBeDefined();
+    });
+  }
+
+  it('the next tab not opened: the new tab stays', async () => {
+    const t = await testBackground();
+    const { removed } = fakeBrowser(t);
+    vi.spyOn(browser.tabs, 'create').mockRejectedValue(new Error('refused'));
+    await savedWindow(t, { nextOnClose: 'order' });
 
     await browserStart(t);
 
-    expect(created.map((c) => c.url)).toEqual(['https://example.com/a']);
+    expect((node(t, 'a') as TabNode).chromeTabId).toBeNull();
     expect(removed).toEqual([]);
+    expect(t.state.sync.nodeOfTab(71)).toBeDefined();
   });
 });

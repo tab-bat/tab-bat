@@ -139,12 +139,16 @@ export function createClosingActions(
       for (const tabId of blankTabIds) {
         // ignore: the tab is gone: nothing to close.
         const tab = await browser.tabs.get(tabId).catch(() => undefined);
-        const url = tab?.url || tab?.pendingUrl || '';
-        if (!tab || tab.windowId !== window.chromeWindowId || tab.pinned || !isBlankPage(url)) {
-          continue;
-        }
-        // It goes from the list as it closes, without a next tab of its own.
-        state.quietTabs.add(tabId);
+        if (!tab) continue;
+        // Moved to another window, pinned, or showing a page by now: the user's. The window
+        // as it is after the wait.
+        const now = state.sync.tree.get(windowNodeId);
+        if (now?.type !== 'window' || tab.windowId !== now.chromeWindowId) continue;
+        if (tab.pinned) continue;
+        if (!isBlankPage(tab.url || tab.pendingUrl || '')) continue;
+        // Its entry goes first: the close makes no undo step the user did not cause, and
+        // brings no next tab of its own.
+        if (!state.sync.forgetBlankTab(windowNodeId, tabId)) continue;
         await ignoreGone(browser.tabs.remove(tabId));
       }
     }

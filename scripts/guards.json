@@ -2456,27 +2456,75 @@
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
-    "id": "pinned-start-not-private-list",
-    "what": "at a start, a saved window of a private list never takes a window by its pinned tabs",
-    "file": "src/lib/tree/sync.ts",
-    "pattern": "          !used.nodes.has(n.id) &&\n          !this.isPrivateNode(n.id),\n",
-    "mutation": "          !used.nodes.has(n.id),\n",
-    "tests": ["src/lib/tree/sync.test.ts"]
-  },
-  {
-    "id": "pinned-next-closes-blank-only",
-    "what": "the new tab beside the pinned tabs closes for the next tab only while it is still a blank page in that window",
-    "file": "src/lib/background/browser-actions/closing.ts",
-    "pattern": "if (!tab || tab.windowId !== window.chromeWindowId || tab.pinned || !isBlankPage(url)) {",
-    "mutation": "if (!tab) {",
-    "tests": ["src/lib/background/pinned-start.test.ts"]
-  },
-  {
     "id": "reading-mark-at-start-no-reading",
     "what": "tab by tab: the next tab opened in place of the new tab at the browser start does not move the reading mark",
     "file": "src/lib/background/browser-actions/opening.ts",
     "pattern": "    const reading =\n      !asItWas && !together && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';\n",
     "mutation": "    const reading =\n      !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
     "tests": ["src/lib/background/pinned-start.test.ts"]
+  },
+  {
+    "id": "pinned-next-blank-same-window",
+    "what": "the new tab beside the pinned tabs closes for the next tab only while it is in that window",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "if (now?.type !== 'window' || tab.windowId !== now.chromeWindowId) continue;",
+    "mutation": "if (now?.type !== 'window') continue;",
+    "tests": ["src/lib/background/pinned-start.test.ts"]
+  },
+  {
+    "id": "pinned-next-blank-not-pinned",
+    "what": "the new tab beside the pinned tabs does not close for the next tab once it is pinned",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "        if (tab.pinned) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/pinned-start.test.ts"]
+  },
+  {
+    "id": "pinned-next-blank-still-blank",
+    "what": "the new tab beside the pinned tabs closes for the next tab only while it still shows a blank page",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "        if (!isBlankPage(tab.url || tab.pendingUrl || '')) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/pinned-start.test.ts"]
+  },
+  {
+    "id": "pinned-next-blank-after-next-opened",
+    "what": "the new tab beside the pinned tabs closes only once the next tab is open",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "      if (opened?.type !== 'tab' || opened.chromeTabId === null) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/pinned-start.test.ts"]
+  },
+  {
+    "id": "pinned-next-blank-no-undo-step",
+    "what": "closing the new tab for the next tab makes no undo step",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "        if (!state.sync.forgetBlankTab(windowNodeId, tabId)) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/pinned-start.test.ts"]
+  },
+  {
+    "id": "pinned-not-private-list",
+    "what": "a window of a list kept private never takes or gives a window by its pinned tabs",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "          keep(n.id) &&\n          !this.privacy.keptPrivate(listOf(this.tree.map, n.id)),\n",
+    "mutation": "          keep(n.id),\n",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "pinned-late-all-rivals",
+    "what": "the late adoption by pinned tabs weighs every closed window, not only the marked ones",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      this.savedForPinned(() => true),\n    ).filter((pair) => asked.has(pair.saved));",
+    "mutation": "      this.savedForPinned((id) => asked.has(id)),\n    ).filter((pair) => asked.has(pair.saved));",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "take-over-pinned-entry-first",
+    "what": "a pinned tab taken over goes to a pinned entry with its address before an unpinned one",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      const index = pinnedIndex !== -1 ? pinnedIndex : unused.findIndex(fits);",
+    "mutation": "      const index = unused.findIndex(fits);",
+    "tests": ["src/lib/tree/sync.test.ts"]
   }
 ]

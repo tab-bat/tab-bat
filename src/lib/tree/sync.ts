@@ -21,6 +21,7 @@ import {
   tabsOnTheWay,
   unclearWindows,
   type LastOpenRule,
+  type PinnedMatchWindow,
 } from './window-match';
 import {
   canBeFavorite,
@@ -933,19 +934,9 @@ export class TreeSync {
     windows: BrowserWindow[],
     used: { windows: Set<number>; nodes: Set<NodeId> },
   ): void {
-    const saved = this.tree
-      .childrenOf(ROOT_ID)
-      .filter(
-        (n): n is WindowNode =>
-          n.type === 'window' &&
-          n.chromeWindowId === null &&
-          !used.nodes.has(n.id) &&
-          !this.isPrivateNode(n.id),
-      )
-      .map((n) => ({ key: n.id, tabs: this.tabsOf(n.id) }));
     const pairs = pairByPinned(
       windows.map((w) => ({ key: w, tabs: w.tabs })),
-      saved,
+      this.savedForPinned((id) => !used.nodes.has(id)),
     );
     for (const { open: browserWindow, saved: windowNodeId } of pairs) {
       used.windows.add(browserWindow.id);
@@ -971,24 +962,44 @@ export class TreeSync {
   }
 
   /**
+   * The saved windows `pairByPinned` weighs: every closed window on the top level that `keep`
+   * lets through, except those of a list kept private (`keptPrivate`: the private windows and
+   * every private list, whether it opens privately or not). The open side is never of one
+   * either: entries never cross into or out of a private list by this rule.
+   */
+  private savedForPinned(keep: (id: NodeId) => boolean): PinnedMatchWindow<NodeId>[] {
+    return this.tree
+      .childrenOf(ROOT_ID)
+      .filter(
+        (n): n is WindowNode =>
+          n.type === 'window' &&
+          n.chromeWindowId === null &&
+          keep(n.id) &&
+          !this.privacy.keptPrivate(listOf(this.tree.map, n.id)),
+      )
+      .map((n) => ({ key: n.id, tabs: this.tabsOf(n.id) }));
+  }
+
+  /**
    * The start's late adoption by pinned tabs: the given saved windows take over plain open
    * windows that show only their pinned tabs (`pairByPinned`), as the start's pass does,
-   * silently. Never a private window or one of a private list. Returns how many were linked.
+   * silently. Weighed against every closed window, not only the given ones: a window that is
+   * not given but fits as well leaves the pair in doubt. Never a private window or a window
+   * of a list kept private, on either side. Returns how many were linked.
    */
   adoptByPinned(candidateIds: NodeId[]): number {
     const open = [...this.windowNodes.values()]
-      .filter((nodeId) => this.isPlainOpenWindow(nodeId) && !this.isPrivateNode(nodeId))
-      .map((nodeId) => ({ key: nodeId, tabs: this.tabsOf(nodeId) }));
-    const saved = candidateIds
-      .map((id) => this.tree.get(id))
       .filter(
-        (n): n is WindowNode =>
-          n?.type === 'window' && n.chromeWindowId === null && !this.isPrivateNode(n.id),
+        (nodeId) =>
+          this.isPlainOpenWindow(nodeId) &&
+          !this.privacy.keptPrivate(listOf(this.tree.map, nodeId)),
       )
-      .map((n) => ({ key: n.id, tabs: this.tabsOf(n.id) }));
-    const pairs = pairByPinned(open, saved, {
-      mayPair: (openId, savedId) => this.mayJoin(openId, savedId),
-    });
+      .map((nodeId) => ({ key: nodeId, tabs: this.tabsOf(nodeId) }));
+    const asked = new Set(candidateIds);
+    const pairs = pairByPinned(
+      open,
+      this.savedForPinned(() => true),
+    ).filter((pair) => asked.has(pair.saved));
     for (const { open: openId, saved: savedId } of pairs) {
       const blankTabIds = this.tabsOf(openId).flatMap((n) =>
         !n.pinned && n.chromeTabId !== null && isBlankPage(n.url) ? [n.chromeTabId] : [],
@@ -998,6 +1009,20 @@ export class TreeSync {
       this.takenByPinned.push({ windowNodeId: savedId, blankTabIds });
     }
     return pairs.length;
+  }
+
+  /**
+   * Takes the entry of an open tab that still shows a blank page out of the tree, before
+   * Tab-Bat closes the tab itself: its close then makes no undo step and brings no next tab.
+   * Only a tab of `windowNodeId` without entries below it. Returns whether it went.
+   */
+  forgetBlankTab(windowNodeId: NodeId, tabId: number): boolean {
+    const nodeId = this.tabNodes.get(tabId);
+    const node = nodeId === undefined ? undefined : this.tree.get(nodeId);
+    if (node?.type !== 'tab' || node.pinned || !isBlankPage(node.url)) return false;
+    if (node.children.length > 0 || this.windowOf(node.id) !== windowNodeId) return false;
+    this.removeNode(node.id);
+    return true;
   }
 
   /** All tabs of a window, nested ones too, as they are in the tree now. */
@@ -1086,9 +1111,11 @@ export class TreeSync {
     for (const tab of this.tree.descendantsOf(openId)) {
       if (tab.type !== 'tab' || tab.chromeTabId === null) continue;
       // Not a twin whose note is another one: both notes stay, each with its entry.
-      const index = unused.findIndex(
-        (n) => n.url === tab.url && (!n.note || !tab.note || n.note === tab.note),
-      );
+      const fits = (n: TabNode) =>
+        n.url === tab.url && (!n.note || !tab.note || n.note === tab.note);
+      // A pinned tab takes a pinned entry with its address first, wherever it stands.
+      const pinnedIndex = tab.pinned ? unused.findIndex((n) => n.pinned && fits(n)) : -1;
+      const index = pinnedIndex !== -1 ? pinnedIndex : unused.findIndex(fits);
       if (index === -1) continue;
       const target = unused.splice(index, 1)[0]!;
       // What the user put on the open tab and the saved one lacks goes along.
