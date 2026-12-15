@@ -2200,8 +2200,8 @@
     "id": "reading-mark-put-back-no-reading",
     "what": "tab by tab: tabs Tab-Bat puts back (undo of a close) do not take the reading mark",
     "file": "src/lib/background/browser-actions/opening.ts",
-    "pattern": "    const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
-    "mutation": "    const reading = !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "pattern": "    const reading =\n      !asItWas && !together && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "mutation": "    const reading =\n      !together && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';\n",
     "tests": ["src/lib/background/browser-events.test.ts"]
   },
   {
@@ -2224,16 +2224,16 @@
     "id": "reading-mark-whole-window-no-reading",
     "what": "tab by tab: opening a whole window does not move the reading mark",
     "file": "src/lib/background/browser-actions/opening.ts",
-    "pattern": "    const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
-    "mutation": "    const reading = !asItWas && !together;\n",
+    "pattern": "    const reading =\n      !asItWas && !together && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "mutation": "    const reading =\n      !asItWas && !together && !atStart;\n",
     "tests": ["src/lib/background/browser-events.test.ts"]
   },
   {
     "id": "reading-mark-together-no-reading",
     "what": "tab by tab: tabs opened together (the tabs open last) do not move the reading mark",
     "file": "src/lib/background/browser-actions/opening.ts",
-    "pattern": "    const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
-    "mutation": "    const reading = !asItWas && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "pattern": "    const reading =\n      !asItWas && !together && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "mutation": "    const reading =\n      !asItWas && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';\n",
     "tests": ["src/lib/background/browser-events.test.ts"]
   },
   {
@@ -2422,5 +2422,61 @@
     "pattern": "  if (browserStarted || window === undefined || !isRememberedTreeWindow(remembered)) return false;\n",
     "mutation": "  if (window === undefined || !isRememberedTreeWindow(remembered)) return false;\n",
     "tests": ["src/lib/tree-window.test.ts"]
+  },
+  {
+    "id": "pinned-pair-unique",
+    "what": "a window of only pinned tabs is linked only when exactly one saved window and one open window fit",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "return fits.filter((f) => byOpen.get(f.open) === 1 && bySaved.get(f.saved) === 1);",
+    "mutation": "return fits;",
+    "tests": ["src/lib/tree/window-match.test.ts", "src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "pinned-pair-only-pinned",
+    "what": "a window with a telling tab that is not pinned is not linked by its pinned tabs",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "if (tellingTabs.length === 0 || tellingTabs.some((t) => !t.pinned)) return undefined;",
+    "mutation": "if (tellingTabs.length === 0) return undefined;",
+    "tests": ["src/lib/tree/window-match.test.ts", "src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "pinned-pair-open-at-close",
+    "what": "a saved window is linked by its pinned tabs only when all of them were open when it closed",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "if (pinned.length === 0 || pinned.some((t) => t.openAtClose !== true)) return undefined;",
+    "mutation": "if (pinned.length === 0) return undefined;",
+    "tests": ["src/lib/tree/window-match.test.ts", "src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "pinned-start-not-private-window",
+    "what": "at a start, a private window never takes a saved window by its pinned tabs",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "windows.filter((w) => !w.incognito && !used.windows.has(w.id)),",
+    "mutation": "windows.filter((w) => !used.windows.has(w.id)),",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "pinned-start-not-private-list",
+    "what": "at a start, a saved window of a private list never takes a window by its pinned tabs",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "          !used.nodes.has(n.id) &&\n          !this.isPrivateNode(n.id),\n",
+    "mutation": "          !used.nodes.has(n.id),\n",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "pinned-next-closes-blank-only",
+    "what": "the new tab beside the pinned tabs closes for the next tab only while it is still a blank page in that window",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "if (!tab || tab.windowId !== window.chromeWindowId || tab.pinned || !isBlankPage(url)) {",
+    "mutation": "if (!tab) {",
+    "tests": ["src/lib/background/pinned-start.test.ts"]
+  },
+  {
+    "id": "reading-mark-at-start-no-reading",
+    "what": "tab by tab: the next tab opened in place of the new tab at the browser start does not move the reading mark",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "    const reading =\n      !asItWas && !together && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "mutation": "    const reading =\n      !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';\n",
+    "tests": ["src/lib/background/pinned-start.test.ts"]
   }
 ]

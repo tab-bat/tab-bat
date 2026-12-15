@@ -15,7 +15,13 @@ import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-lis
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
 import { carriesMark, markOnOpening, settleMarks, type MarkChange } from './reading-mark';
-import { pairWindows, tabsOnTheWay, unclearWindows, type LastOpenRule } from './window-match';
+import {
+  pairByPinned,
+  pairWindows,
+  tabsOnTheWay,
+  unclearWindows,
+  type LastOpenRule,
+} from './window-match';
 import {
   canBeFavorite,
   isArchivedWindow,
@@ -100,6 +106,13 @@ export interface BrowserWindow {
   groups?: BrowserGroup[];
   /** A private (incognito) window. */
   incognito?: boolean;
+}
+
+/** A saved window that took over a browser window of only its pinned tabs (`pairByPinned`). */
+export interface PinnedTakeOver {
+  windowNodeId: NodeId;
+  /** The browser tabs of blank pages beside the pinned ones when it was taken over. */
+  blankTabIds: number[];
 }
 
 export type RestorePlan =
@@ -443,6 +456,12 @@ export class TreeSync {
   private readonly closedTabs = new Map<number, { at: number }>();
   /** Saved windows that took over an open window since the last `takeAdopted`. */
   private adopted: NodeId[] = [];
+  /**
+   * Saved windows that took over a browser window showing only their pinned tabs
+   * (`pairByPinned`) since the last `takeTakenByPinned`, with the browser tabs of blank pages
+   * that window showed then: for a window worked tab by tab, its next tab opens in their place.
+   */
+  private takenByPinned: PinnedTakeOver[] = [];
   /**
    * Browser windows Tab-Bat is closing itself (saved or deleted). Until the browser reports
    * them gone, a late event for one of them must not bring it back as a new window, which
@@ -891,7 +910,97 @@ export class TreeSync {
       { lastOpenRule: 'two' },
     );
 
+    // Firefox brings back the pinned tabs of the last window that closed, beside a new tab,
+    // also without the last session: one page in common, which the passes above do not take.
+    // Exactly the pinned tabs of one saved window, all open when it closed, and nothing else
+    // telling, are taken as that window (`pairByPinned`). Never private, as above.
+    this.takeOverByPinned(
+      windows.filter((w) => !w.incognito && !used.windows.has(w.id)),
+      used,
+    );
+
     for (const browserWindow of windows) this.syncWindow(browserWindow);
+  }
+
+  /**
+   * The start's pass by pinned tabs (see `pairByPinned`): links each saved window to the
+   * restored window that shows only its pinned tabs, its pinned entries to those tabs. The
+   * blank pages beside them become entries of the window with `syncWindow`.
+   */
+  private takeOverByPinned(
+    windows: BrowserWindow[],
+    used: { windows: Set<number>; nodes: Set<NodeId> },
+  ): void {
+    const saved = this.tree
+      .childrenOf(ROOT_ID)
+      .filter(
+        (n): n is WindowNode =>
+          n.type === 'window' &&
+          n.chromeWindowId === null &&
+          !used.nodes.has(n.id) &&
+          !this.isPrivateNode(n.id),
+      )
+      .map((n) => ({ key: n.id, tabs: this.tabsOf(n.id) }));
+    const pairs = pairByPinned(
+      windows.map((w) => ({ key: w, tabs: w.tabs })),
+      saved,
+    );
+    for (const { open: browserWindow, saved: windowNodeId } of pairs) {
+      used.windows.add(browserWindow.id);
+      used.nodes.add(windowNodeId);
+      this.linkWindow(windowNodeId, browserWindow.id);
+      const pinned = this.tabsOf(windowNodeId).filter(
+        (n) => n.pinned && n.openAtClose === true && n.chromeTabId === null,
+      );
+      for (const tab of browserWindow.tabs) {
+        if (!tab.pinned || isBlankPage(tab.url)) continue;
+        const index = pinned.findIndex((n) => n.url === tab.url);
+        if (index === -1) continue;
+        this.linkTab(pinned[index]!.id, tab);
+        pinned.splice(index, 1);
+      }
+      this.takenByPinned.push({
+        windowNodeId,
+        blankTabIds: browserWindow.tabs
+          .filter((t) => !t.pinned && isBlankPage(t.url))
+          .map((t) => t.id),
+      });
+    }
+  }
+
+  /**
+   * The start's late adoption by pinned tabs: the given saved windows take over plain open
+   * windows that show only their pinned tabs (`pairByPinned`), as the start's pass does,
+   * silently. Never a private window or one of a private list. Returns how many were linked.
+   */
+  adoptByPinned(candidateIds: NodeId[]): number {
+    const open = [...this.windowNodes.values()]
+      .filter((nodeId) => this.isPlainOpenWindow(nodeId) && !this.isPrivateNode(nodeId))
+      .map((nodeId) => ({ key: nodeId, tabs: this.tabsOf(nodeId) }));
+    const saved = candidateIds
+      .map((id) => this.tree.get(id))
+      .filter(
+        (n): n is WindowNode =>
+          n?.type === 'window' && n.chromeWindowId === null && !this.isPrivateNode(n.id),
+      )
+      .map((n) => ({ key: n.id, tabs: this.tabsOf(n.id) }));
+    const pairs = pairByPinned(open, saved, {
+      mayPair: (openId, savedId) => this.mayJoin(openId, savedId),
+    });
+    for (const { open: openId, saved: savedId } of pairs) {
+      const blankTabIds = this.tabsOf(openId).flatMap((n) =>
+        !n.pinned && n.chromeTabId !== null && isBlankPage(n.url) ? [n.chromeTabId] : [],
+      );
+      this.takeOverWindow(openId, savedId);
+      this.adopted.push(savedId);
+      this.takenByPinned.push({ windowNodeId: savedId, blankTabIds });
+    }
+    return pairs.length;
+  }
+
+  /** All tabs of a window, nested ones too, as they are in the tree now. */
+  private tabsOf(windowNodeId: NodeId): TabNode[] {
+    return this.tree.descendantsOf(windowNodeId).filter((n): n is TabNode => n.type === 'tab');
   }
 
   /**
@@ -1375,6 +1484,13 @@ export class TreeSync {
     const adopted = this.adopted;
     this.adopted = [];
     return adopted;
+  }
+
+  /** Saved windows that took over a window of only their pinned tabs since the last call. */
+  takeTakenByPinned(): PinnedTakeOver[] {
+    const taken = this.takenByPinned;
+    this.takenByPinned = [];
+    return taken;
   }
 
   /** How long new windows and tabs are matched to saved ones. */

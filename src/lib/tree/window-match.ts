@@ -208,6 +208,72 @@ export function unclearWindows<O, S>(
   return left.filter((o) => unclear.has(o.key)).map((o) => o.key);
 }
 
+/** A window for `pairByPinned`: its tabs, whether each is pinned and, saved, was open at close. */
+export interface PinnedMatchWindow<K> {
+  key: K;
+  tabs: readonly { url: string; pinned: boolean; openAtClose?: boolean }[];
+}
+
+/**
+ * The pairs of an open window that shows only pinned pages (and blank ones) and the saved
+ * window those pinned pages belong to: Firefox brings back the pinned tabs of the last window
+ * that closed, beside a new tab, also when it does not restore the session. One page in
+ * common proves nothing (`LAST_OPEN_MIN`), so this is a narrow exception: the open window's
+ * telling tabs are all pinned, and their addresses are exactly the pinned tabs of one saved
+ * window, all of which were open when it closed. A second open or saved window that would fit
+ * as well: no pair for either.
+ */
+export function pairByPinned<O, S>(
+  open: readonly PinnedMatchWindow<O>[],
+  saved: readonly PinnedMatchWindow<S>[],
+  { mayPair = () => true }: Pick<MatchOptions<O, S>, 'mayPair'> = {},
+): { open: O; saved: S }[] {
+  const shown = open.flatMap((o) => {
+    const pages = onlyPinned(o.tabs);
+    return pages ? [{ key: o.key, pages }] : [];
+  });
+  const kept = saved.flatMap((s) => {
+    const pages = pinnedOpenAtClose(s.tabs);
+    return pages ? [{ key: s.key, pages }] : [];
+  });
+  const fits: { open: O; saved: S }[] = [];
+  for (const o of shown) {
+    for (const s of kept) {
+      if (sameAddresses(o.pages, s.pages) && mayPair(o.key, s.key)) {
+        fits.push({ open: o.key, saved: s.key });
+      }
+    }
+  }
+  const count = <K>(keys: K[]) => {
+    const counts = new Map<K, number>();
+    for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
+    return counts;
+  };
+  const byOpen = count(fits.map((f) => f.open));
+  const bySaved = count(fits.map((f) => f.saved));
+  return fits.filter((f) => byOpen.get(f.open) === 1 && bySaved.get(f.saved) === 1);
+}
+
+/**
+ * The addresses of an open window's telling tabs when all of them are pinned (the rest only
+ * blank pages); undefined when one is not, or none tells anything.
+ */
+function onlyPinned(tabs: PinnedMatchWindow<unknown>['tabs']): string[] | undefined {
+  const tellingTabs = tabs.filter((t) => !isBlankPage(t.url));
+  if (tellingTabs.length === 0 || tellingTabs.some((t) => !t.pinned)) return undefined;
+  return tellingTabs.map((t) => t.url);
+}
+
+/**
+ * The addresses of a saved window's pinned telling tabs when all of them were open when it
+ * closed; undefined when one was not, or it has none.
+ */
+function pinnedOpenAtClose(tabs: PinnedMatchWindow<unknown>['tabs']): string[] | undefined {
+  const pinned = tabs.filter((t) => t.pinned && !isBlankPage(t.url));
+  if (pinned.length === 0 || pinned.some((t) => t.openAtClose !== true)) return undefined;
+  return pinned.map((t) => t.url);
+}
+
 /** A tab of a saved window that just took over an open window, for `tabsOnTheWay`. */
 export interface TakenOverTab<K> {
   key: K;

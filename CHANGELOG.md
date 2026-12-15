@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- When Firefox brings back a window with only its pinned tabs at its start, beside a new tab, Tab-Bat now takes it as the saved window those pinned tabs belong to, instead of adding a second window. This needs exactly one saved window with those pinned tabs, and they were open when it closed. A window worked tab by tab opens its next tab there, and the new tab closes if it is still empty.
 - After an update of Tab-Bat, no empty window is left behind where the Tab-Bat window was. The Tab-Bat window comes back if it was open before, also with "Open Tab-Bat when the browser starts" off; in Chrome it is the same window.
 - Settings → Advanced → Labs has numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
 
