@@ -10,6 +10,7 @@
     type FlatRow,
     type RowGroup,
   } from '@/lib/tree/virtual-rows';
+  import { faintPlaces, rowPlaces, takesDrop } from '@/lib/tree/drop-place';
   import ListHead from './ListHead.svelte';
   import TreeItem from './TreeItem.svelte';
   import { addVirtualRows, type TreeClient } from './tree-client.svelte';
@@ -91,6 +92,60 @@
     return end > index ? end : undefined;
   });
 
+  /** The entry shown at a place in the list (not a list's head), if any. */
+  const entryAt = (index: number): NodeId | undefined => {
+    const row = rows[index];
+    return row && row.kind !== 'list-head' ? row.id : undefined;
+  };
+
+  /*
+   * The experiments for dragging (Labs): each reads what it needs only while it is on and
+   * entries are dragged, so that with all of them off a drag draws as before.
+   */
+  const labs = $derived(client.drag.labs);
+  /** Where the row under the pointer is, for the faint places around it. */
+  const hoverIndex = $derived.by(() => {
+    if (labs.dropPlaces === 'off' || !client.dragging) return undefined;
+    const id = client.drag.hoverId;
+    return id === undefined ? undefined : indexOf.get(id);
+  });
+  /** The faint places of a row near the pointer. */
+  function faintAt(index: number, id: NodeId) {
+    if (hoverIndex === undefined || dragged.has(index)) return undefined;
+    if (Math.abs(index - hoverIndex) > 3) return undefined;
+    return faintPlaces(
+      labs.dropPlaces,
+      index - hoverIndex,
+      rowPlaces(client.nodes, client.dragIds, id, { alone: client.dragAlone }),
+    );
+  }
+  /** Whether a row is grayed out: nothing dragged may land there. */
+  function greyedAt(index: number, id: NodeId): boolean {
+    if (!labs.dropGreyed || !client.dragging || dragged.has(index)) return false;
+    return !takesDrop(client.nodes, client.dragIds, id, { alone: client.dragAlone });
+  }
+  /**
+   * At the end of a block with the level picked by the pointer: how many levels further left
+   * the mark starts, and where the ring for the other level goes (relative to the row).
+   */
+  const endMark = $derived.by(() => {
+    if (!labs.dropLevel || !client.dragging) return undefined;
+    const target = client.dropTarget;
+    if (target?.position !== 'after') return undefined;
+    const index = indexOf.get(target.id);
+    if (index === undefined) return undefined;
+    const at = dropEndIndex ?? index;
+    const end = rows[at];
+    const own = rows[index];
+    if (!end || end.kind === 'list-head' || !own || own.kind === 'list-head') return undefined;
+    const next = rows[at + 1];
+    const floor = next && next.kind !== 'list-head' ? next.level : 1;
+    if (floor > end.level) return undefined;
+    const shift = own.level - end.level;
+    const other = shift < 0 ? 0 : end.level - 1 >= floor ? -1 : undefined;
+    return { at, shift, ring: other };
+  });
+
   /** The windows under each list's head, for its count. */
   const countOf = (listId: ListId) => groups.find((group) => group.listId === listId)?.ids.length;
 
@@ -141,6 +196,12 @@
           dropAfter: dropEndIndex === item.index,
           dimmed: dragged.has(item.index),
           measure: view.measure(entry),
+          above: entryAt(item.index - 1),
+          below: entryAt(item.index + 1),
+          faint: faintAt(item.index, entry.id),
+          greyed: greyedAt(item.index, entry.id),
+          endShift: endMark?.at === item.index ? endMark.shift : undefined,
+          ring: endMark?.at === item.index ? endMark.ring : undefined,
         }}
       />
     {/if}

@@ -157,6 +157,19 @@ export default defineMessages({
       `Copied with structure (${count === 1 ? '1 entry' : `${count} entries`}). When you paste them into Tab-Bat, they come back with their windows, child tabs and notes. Whoever has the copied text sees the addresses.`,
     codeDamaged: 'This copied text cannot be read: it is incomplete or from a newer Tab-Bat.',
     dropNoLinks: 'Only web addresses (http, https) and files can be dropped here.',
+    // The label at the pointer while dragging (an experiment in Labs).
+    dropWhere: {
+      into: (name: string) => `Into ›${name}‹`,
+      before: (name: string) => `Before ›${name}‹`,
+      after: (name: string) => `After ›${name}‹`,
+      last: (name: string) => `Below ›${name}‹, last`,
+    },
+    dropIntoList: (name: string) => `To the end of ›${name}‹`,
+    dropRefused: {
+      here: 'Not here',
+      archive: 'Not into the archive',
+      readOnly: 'Not into a read-only list',
+    },
     diagnosticsSaved:
       'Diagnostic log saved. It contains no page titles or addresses, only identifiers.',
   },
@@ -318,6 +331,18 @@ export default defineMessages({
     codeCopied: (count: number) =>
       `Mit Struktur kopiert (${count === 1 ? '1 Eintrag' : `${count} Einträge`}). Fügst du sie in Tab-Bat ein, kommen sie mit Fenstern, Unter-Tabs und Notizen zurück. Wer den kopierten Text hat, sieht die Adressen.`,
     dropNoLinks: 'Hier lassen sich nur Webadressen (http, https) und Dateien ablegen.',
+    dropWhere: {
+      into: (name: string) => `In ›${name}‹`,
+      before: (name: string) => `Vor ›${name}‹`,
+      after: (name: string) => `Nach ›${name}‹`,
+      last: (name: string) => `Unter ›${name}‹, als Letztes`,
+    },
+    dropIntoList: (name: string) => `Ans Ende von ›${name}‹`,
+    dropRefused: {
+      here: 'Nicht hier',
+      archive: 'Nicht ins Archiv',
+      readOnly: 'Nicht in eine lesende Liste',
+    },
     codeDamaged:
       'Dieser kopierte Text lässt sich nicht lesen: Er ist unvollständig oder von einem neueren Tab-Bat.',
     diagnosticsSaved:

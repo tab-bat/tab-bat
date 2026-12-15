@@ -584,9 +584,22 @@ The help lists the news of every milestone at any time: "Show what is new" at th
 
 ### Labs
 
-Settings → Advanced → Labs ("Reset settings" and "Start over" stay together at the end of the page) has experiments, each switched on or off on this device only; they may change or go away in a later version, and they do not travel with the settings. "Reset settings" can set them back. While there is no experiment, the section, its part of the help and its part of "Reset settings" are not shown.
+Settings → Advanced → Labs ("Reset settings" and "Start over" stay together at the end of the page) has experiments, each switched on or off, or set to one of a few options, on this device only; they may change or go away in a later version, and they do not travel with the settings. "Reset settings" can set them back. While there is no experiment, the section, its part of the help and its part of "Reset settings" are not shown.
 
-At the moment there is none. "Virtual tree" proved itself and is now how the tree is always drawn (see "The tree window" and "Side panel"); "Skip drawing windows out of view" had no effect beside it and was dropped. Choices stored for them are ignored.
+The experiments for dragging in the tree are numbered, in the settings and the help alike, so that you can say which one you mean. All are off at first, which is dragging as described under "Drag and drop"; any combination can be switched on. Dragging rows with Ctrl+X and Ctrl+V is not changed by them.
+
+- 1 – Drop spots around the pointer: besides the spot under the pointer, the spots on the rows around it are shown faintly, so that you see where the next small move would land. 1.0 Off, 1.1 one neighbor on each side, 1.2 two, 1.3 three, fading with the distance, 1.4 three, the outer ones only as lines. Rows where nothing may land show none.
+- 2a – Size of the spots in a row: 2a.0 a quarter above, half "into", a quarter below (as before); 2a.1 a third each, so "into" is a little smaller.
+- 2b – One spot in the gap between two rows: "below the upper row" and "above the lower row" are one spot with one mark, centered in the gap, reached from both rows.
+- 2c – No flicker at a border: the spot found stays until the pointer is about 4 pixels past the border, also at the border between two rows.
+- 2d – Width of the drop mark: 2d.0 2 pixels (as before), 2d.1 3 pixels, the line and the frame "into" alike.
+- 3 – Label at the pointer: a small label near the pointer says where the drop goes: "Into ›…‹", "Before ›…‹", "After ›…‹", "Below ›…‹, last" at the end of a block, "To the end of ›…‹" over a list's heading. Screen readers hear it too. Long names are cut with "…". With 7 on, it says why nothing may land where the pointer is ("Not into the archive", "Not into a read-only list", "Not here"). Names of private windows show on the screen like the tree itself shows them, and are not stored or logged.
+- 4 – Collapsed entries open while the pointer rests on them: 4.0 Off, 4.1 after 0.5 seconds, 4.2 after 0.7, 4.3 after 1 second. The entry stays open after the drag, as if opened by hand.
+- 5 – Even scrolling at the edge: near the top or bottom edge of the tree it scrolls at a steady pace, faster the closer the pointer, in Chrome and Firefox alike, instead of the browser's own scrolling.
+- 6 – Level at the end of a block: below the last entry of a block (for example the last tab below another tab), the pointer's position from left to right decides the level: further left lands one level or more up, further right below the last entry. The mark is indented to that level, with a ring at the left.
+- 7 – Gray out where nothing can be dropped: while dragging, the archive's heading and the lists of other devices (read-only) are grayed out, as are rows where the dragged entries cannot go.
+
+"Virtual tree" proved itself and is now how the tree is always drawn (see "The tree window" and "Side panel"); "Skip drawing windows out of view" had no effect beside it and was dropped. Choices stored for them are ignored.
 
 ### Developer menu (for contributors)
 
@@ -598,7 +611,7 @@ A hidden page of the settings for testing Tab-Bat; the help does not mention it.
 - Backups: the automatic backup now, and the backup before an update (named after this version and pinned) without an update.
 - Look inside: windows, tabs and entries per list (the private windows left out), the records and approximate size of each part of the database, the number of entries in the diagnostic log, and the diagnostic log saved as the help saves it.
 - Big trees: after asking, a new list "Test: many tabs" with 50 windows and 500 tabs, 450 windows and 6,300 tabs, or 1,000 windows and 20,000 tabs, all saved, with addresses of example.com, to try the tree with real sizes; "Remove the test list" deletes it as any list is deleted (after a backup). The test list syncs like any list.
-- Labs: the experiments' switches, or that there are none right now.
+- Labs: the experiments' switches and choices, or that there are none right now.
 
 Hidden is not protection: the menu shows nothing the settings do not already show (no keys, nothing from private windows), and what changes data asks first and works on the test list.
 

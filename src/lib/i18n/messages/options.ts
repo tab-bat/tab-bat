@@ -1,6 +1,6 @@
 import type { ChangeWarning } from '../../portable-settings';
 import { defineMessages } from '../define';
-import type { LabId } from '../../labs';
+import type { LabId, LabOptionTexts } from '../../labs';
 
 const plural = (count: number, one: string, many: string) =>
   count === 1 ? `1 ${one}` : `${count} ${many}`;
@@ -879,9 +879,58 @@ export default defineMessages({
     labsIntro:
       'Experiments, each switched on or off on this device only. They may change or go away in a later version.',
     labsOnAtFirst: 'On at first.',
-    // Per experiment: its name and a line on what it changes (none at the moment).
-    labsNames: {} as Record<LabId, string>,
-    labsHints: {} as Record<LabId, string>,
+    // Per experiment: its name and a line on what it changes; per choice, its options. The
+    // experiments for dragging are numbered, so that a variant can be named by its numbers.
+    labsNames: {
+      dropPlaces: '1 – Drop spots around the pointer',
+      dropZones: '2a – Size of the spots in a row',
+      dropGap: '2b – One spot in the gap between two rows',
+      dropSteady: '2c – No flicker at a border',
+      dropWidth: '2d – Width of the drop mark',
+      dropLabel: '3 – Label at the pointer',
+      dropOpen: '4 – Collapsed entries open while the pointer rests on them',
+      dropScroll: '5 – Even scrolling at the edge',
+      dropLevel: '6 – Level at the end of a block',
+      dropGreyed: '7 – Gray out where nothing can be dropped',
+    } satisfies Record<LabId, string>,
+    labsHints: {
+      dropPlaces:
+        'While you drag, the rows around the pointer show faintly where entries can go: a line above and below, a frame for “into”. The chosen spot keeps its color.',
+      dropZones:
+        'Where entries can go into a row, it is split into a quarter for before, half for into and a quarter for after, or into thirds.',
+      dropGap:
+        '“After” a row and “before” the next one at the same level are one spot. It is marked once, in the gap, and both rows reach it.',
+      dropSteady:
+        'The spot changes only about 4 pixels past a border, so that the mark does not jump back and forth.',
+      dropWidth: 'How thick the line or frame of the chosen spot is.',
+      dropLabel:
+        'A label next to the pointer says where the entries land, for example “Into ›Reading list‹”. Screen readers hear the same.',
+      dropOpen:
+        'A collapsed window or entry opens when the pointer rests on it while you drag. It stays open afterwards.',
+      dropScroll:
+        'Near the top or bottom edge of the tree, the list scrolls at an even pace while you drag.',
+      dropLevel:
+        'Below the last entry inside an expanded one, moving the pointer to the left puts the entries one or more levels up. The mark starts at that level.',
+      dropGreyed:
+        'While you drag, spots that take nothing are grayed out, such as the archive’s heading and read-only lists.',
+    } satisfies Record<LabId, string>,
+    labsOptions: {
+      dropPlaces: {
+        off: '1.0 Off',
+        one: '1.1 One neighbor on each side',
+        two: '1.2 Two neighbors on each side',
+        three: '1.3 Three neighbors on each side, fading',
+        threeLines: '1.4 Three on each side, the outer ones only lines',
+      },
+      dropZones: { quarters: '2a.0 Quarter, half, quarter', thirds: '2a.1 Thirds' },
+      dropWidth: { two: '2d.0 2 pixels', three: '2d.1 3 pixels' },
+      dropOpen: {
+        off: '4.0 Off',
+        short: '4.1 After 0.5 seconds',
+        medium: '4.2 After 0.7 seconds',
+        long: '4.3 After 1 second',
+      },
+    } satisfies LabOptionTexts,
   },
   de: {
     title: 'Tab-Bat – Einstellungen',
@@ -1760,7 +1809,55 @@ export default defineMessages({
     labsIntro:
       'Experimente, jedes nur auf diesem Gerät ein- oder ausgeschaltet. Sie können sich in einer späteren Version ändern oder wegfallen.',
     labsOnAtFirst: 'Anfangs an.',
-    labsNames: {},
-    labsHints: {},
+    labsNames: {
+      dropPlaces: '1 – Ablagestellen rund um den Zeiger',
+      dropZones: '2a – Größe der Stellen in einer Zeile',
+      dropGap: '2b – Eine Stelle in der Lücke zwischen zwei Zeilen',
+      dropSteady: '2c – Kein Flackern an einer Grenze',
+      dropWidth: '2d – Breite der Markierung',
+      dropLabel: '3 – Beschriftung am Zeiger',
+      dropOpen: '4 – Zugeklappte Einträge öffnen sich, wenn der Zeiger darauf ruht',
+      dropScroll: '5 – Gleichmäßiges Scrollen am Rand',
+      dropLevel: '6 – Ebene am Ende eines Blocks',
+      dropGreyed: '7 – Ausgegraut, wo nichts abgelegt werden kann',
+    },
+    labsHints: {
+      dropPlaces:
+        'Beim Ziehen zeigen die Zeilen rund um den Zeiger blass, wohin Einträge können: eine Linie darüber und darunter, einen Rahmen für „hinein“. Die gewählte Stelle behält ihre Farbe.',
+      dropZones:
+        'Wo Einträge in eine Zeile hinein können, ist sie in ein Viertel für davor, die Hälfte für hinein und ein Viertel für danach geteilt, oder in Drittel.',
+      dropGap:
+        '„Nach“ einer Zeile und „vor“ der nächsten auf derselben Ebene sind eine Stelle. Sie ist einmal markiert, in der Lücke, und beide Zeilen erreichen sie.',
+      dropSteady:
+        'Die Stelle wechselt erst etwa 4 Pixel hinter einer Grenze, damit die Markierung nicht hin und her springt.',
+      dropWidth: 'Wie dick die Linie oder der Rahmen der gewählten Stelle ist.',
+      dropLabel:
+        'Neben dem Zeiger steht, wo die Einträge landen, zum Beispiel „In ›Leseliste‹“. Screenreader lesen dasselbe vor.',
+      dropOpen:
+        'Ein zugeklapptes Fenster oder ein zugeklappter Eintrag öffnet sich, wenn der Zeiger beim Ziehen darauf ruht. Danach bleibt er offen.',
+      dropScroll:
+        'Nahe am oberen oder unteren Rand des Baums scrollt die Liste beim Ziehen gleichmäßig.',
+      dropLevel:
+        'Unter dem letzten Eintrag in einem aufgeklappten Eintrag setzt der Zeiger weiter links die Einträge eine oder mehrere Ebenen höher. Die Markierung beginnt auf dieser Ebene.',
+      dropGreyed:
+        'Beim Ziehen sind Stellen ausgegraut, die nichts aufnehmen, etwa die Überschrift des Archivs und lesende Listen.',
+    },
+    labsOptions: {
+      dropPlaces: {
+        off: '1.0 Aus',
+        one: '1.1 Eine Nachbarzeile auf jeder Seite',
+        two: '1.2 Zwei Nachbarzeilen auf jeder Seite',
+        three: '1.3 Drei Nachbarzeilen auf jeder Seite, verblassend',
+        threeLines: '1.4 Drei auf jeder Seite, die äußeren nur als Linien',
+      },
+      dropZones: { quarters: '2a.0 Viertel, Hälfte, Viertel', thirds: '2a.1 Drittel' },
+      dropWidth: { two: '2d.0 2 Pixel', three: '2d.1 3 Pixel' },
+      dropOpen: {
+        off: '4.0 Aus',
+        short: '4.1 Nach 0,5 Sekunden',
+        medium: '4.2 Nach 0,7 Sekunden',
+        long: '4.3 Nach 1 Sekunde',
+      },
+    },
   },
 });

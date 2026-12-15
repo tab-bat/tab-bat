@@ -134,6 +134,7 @@ import {
 import { TreeSearch, nextHit } from './tree-search.svelte';
 import { splitPartners, TreeSelection } from './tree-selection.svelte';
 import { followMarks, oneKey, RowIndex } from './row-marks.svelte';
+import { DragAids } from './drag-aids.svelte';
 
 const RECONNECT_DELAY_MS = 500;
 
@@ -551,6 +552,15 @@ export class TreeClient {
   get moveIds(): NodeId[] {
     return this.picked.moveIds;
   }
+  /**
+   * Whether entries of the tree are being dragged with the mouse (not moved with Ctrl+X,
+   * which marks them as dragged too): only then the experiments for dragging apply.
+   */
+  get dragging(): boolean {
+    return this.picked.dragIds.length > 0 && this.picked.moveIds.length === 0;
+  }
+  /** The experiments for dragging (Labs), and what a drag needs to show them. */
+  readonly drag = new DragAids();
   /** The open context menu, if any. */
   /** The context menu: for a row, or for a list's head (`listId`). */
   contextMenu = $state<{ nodeId: NodeId; listId?: ListId; x: number; y: number } | undefined>();
@@ -744,6 +754,7 @@ export class TreeClient {
   /** Loads the settings and follows changes made on the settings page. */
   watchSettings(): void {
     this.watchLists();
+    this.drag.watch();
     void settingsWaiting
       .getValue()
       .then((value) => this.noticeWaiting(value))

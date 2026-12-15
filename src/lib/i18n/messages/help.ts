@@ -359,6 +359,20 @@ export default defineMessages({
     labsHeading: 'Labs',
     labsText:
       'Settings → Advanced → Labs has experiments: new ways of doing something, switched on or off on this device only. Each says what it changes, and one that starts switched on says so. An experiment may change or go away in a later version, and one that proves itself becomes a normal part of Tab-Bat. If something behaves oddly while one is on, switch it off and say so in a bug report.',
+    labsDragText:
+      'The experiments for dragging in the tree are numbered, so that you can name a combination by its numbers, for example “1.2, 2b, 3”. With all of them off, dragging works as before. Moving with Ctrl+X stays as it is.',
+    labsDragItems: [
+      '1: while you drag, the rows around the pointer show faintly where entries can go (one, two or three rows on each side; with 1.4 the outer ones only as lines).',
+      '2a: before, into and after a row get a third each instead of a quarter, half and quarter.',
+      '2b: “after” a row and “before” the next one at the same level are one spot, marked once in the gap.',
+      '2c: the spot changes only about 4 pixels past a border.',
+      '2d: the mark of the chosen spot is 3 pixels instead of 2.',
+      '3: a label next to the pointer says where the entries land, and screen readers hear it. Over a grayed-out spot (7) it says that nothing can go there.',
+      '4: a collapsed window or entry opens when the pointer rests on it for the chosen time, and stays open.',
+      '5: near the top or bottom edge of the tree, the list scrolls at an even pace.',
+      '6: below the last entry inside an expanded one, the pointer further left puts the entries one or more levels up. The mark starts at that level.',
+      '7: spots that take nothing are grayed out while you drag, such as the archive’s heading and read-only lists.',
+    ],
 
     shortcutsHeading: 'Keyboard shortcuts',
     settings: 'Settings …',
@@ -709,6 +723,20 @@ export default defineMessages({
     labsHeading: 'Labor',
     labsText:
       'Unter Einstellungen → Erweitert → Labor gibt es Experimente: neue Wege, etwas zu tun, nur auf diesem Gerät ein- oder ausgeschaltet. Jedes sagt, was es ändert, und eines, das anfangs an ist, sagt das dazu. Ein Experiment kann sich in einer späteren Version ändern oder wegfallen, und eines, das sich bewährt, wird ein normaler Teil von Tab-Bat. Verhält sich etwas seltsam, während eines an ist, schalte es aus und schreib es in einen Fehlerbericht.',
+    labsDragText:
+      'Die Experimente fürs Ziehen im Baum sind nummeriert, damit du eine Kombination mit ihren Nummern nennen kannst, zum Beispiel „1.2, 2b, 3“. Sind alle aus, funktioniert das Ziehen wie bisher. Verschieben mit Strg+X bleibt, wie es ist.',
+    labsDragItems: [
+      '1: Beim Ziehen zeigen die Zeilen rund um den Zeiger blass, wohin Einträge können (eine, zwei oder drei Zeilen auf jeder Seite, bei 1.4 die äußeren nur als Linien).',
+      '2a: Davor, hinein und danach bekommen je ein Drittel der Zeile statt Viertel, Hälfte und Viertel.',
+      '2b: „Nach“ einer Zeile und „vor“ der nächsten auf derselben Ebene sind eine Stelle, einmal in der Lücke markiert.',
+      '2c: Die Stelle wechselt erst etwa 4 Pixel hinter einer Grenze.',
+      '2d: Die Markierung der gewählten Stelle ist 3 statt 2 Pixel breit.',
+      '3: Neben dem Zeiger steht, wo die Einträge landen, und Screenreader lesen es vor. Über einer ausgegrauten Stelle (7) steht dort, dass nichts hinein kann.',
+      '4: Ein zugeklapptes Fenster oder ein zugeklappter Eintrag öffnet sich, wenn der Zeiger die gewählte Zeit darauf ruht, und bleibt offen.',
+      '5: Nahe am oberen oder unteren Rand des Baums scrollt die Liste gleichmäßig.',
+      '6: Unter dem letzten Eintrag in einem aufgeklappten Eintrag setzt der Zeiger weiter links die Einträge eine oder mehrere Ebenen höher. Die Markierung beginnt auf dieser Ebene.',
+      '7: Beim Ziehen sind Stellen ausgegraut, die nichts aufnehmen, etwa die Überschrift des Archivs und lesende Listen.',
+    ],
 
     shortcutsHeading: 'Tastenkürzel',
     settings: 'Einstellungen …',

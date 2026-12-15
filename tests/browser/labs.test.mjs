@@ -1,8 +1,9 @@
 /* global chrome -- code run in the extension pages */
-// Labs (experiments in the settings) and the tree view, which graduated from it: without an
-// experiment, "Advanced" shows no Labs and "Reset settings" offers none, and the page still
-// ends with "Reset settings" and "Start over"; the tree keeps only the rows near the view in
-// the page (it is a virtual list), while the keyboard, the search and the sticky head go on
+// Labs (experiments in the settings) and the tree view, which graduated from it: "Advanced"
+// shows Labs with its switches and choices (an option this version does not have shows as the
+// default), "Reset settings" offers Labs as a part of its own and puts every experiment back,
+// and the page still ends with "Reset settings" and "Start over"; the tree keeps only the
+// rows near the view in the page (it is a virtual list), while the keyboard, the search and the sticky head go on
 // working. Also: selecting the overview text in the toolbar does not scroll the list away
 // (Chrome scrolls while a text selection is near the edge), the scrollbar still drags, and a
 // double-click opens the entry under its first press when the list moved before the second.
@@ -87,31 +88,70 @@ const steady = (page) =>
 const frame = (page) =>
   page.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
 
-test('without an experiment, no Labs on "Advanced"', { timeout: 60000 }, async () => {
-  // Choices stored by an older version (both experiments of 0.48) change nothing.
-  await s.setStorage({ labs: { virtualTree: false, skipOffscreen: true } });
-  const page = await s.browser.newPage();
-  page.on('pageerror', (error) => s.errors.push(`options: ${error.message}`));
-  // A link to the reset opens "Advanced" with that section opened.
-  await page.goto(`${s.base}/options.html#reset-settings`);
-  await page.waitForSelector('[data-page="advanced"] #reset-settings .body');
-  const sections = await page.$$eval('main section[id]', (all) =>
-    all.filter((one) => !one.classList.contains('sub')).map((one) => one.id),
-  );
-  assert.ok(!sections.includes('labs'), `no Labs section (${sections})`);
-  assert.deepEqual(
-    sections.slice(-2),
-    ['reset-settings', 'start-over'],
-    '"Advanced" ends with "Reset settings", then "Start over"',
-  );
-  const parts = await page.$$eval('#reset-settings .body label', (labels) =>
-    labels.map((one) => one.textContent.trim()),
-  );
-  assert.ok(parts.length > 0 && !parts.includes('Labs'), `no Labs to reset (${parts})`);
-  assert.deepEqual(s.errors, []);
-  await page.close();
-  await s.setStorage({ labs: {} });
-});
+test(
+  'Labs on "Advanced": switches and choices, reset with the settings',
+  { timeout: 60000 },
+  async () => {
+    // Choices stored by an older version (both experiments of 0.48) and an option this version
+    // does not have change nothing: they show and count as their defaults.
+    await s.setStorage({
+      labs: { virtualTree: false, skipOffscreen: true, dropPlaces: 'seven', dropGap: true },
+    });
+    const page = await s.browser.newPage();
+    page.on('pageerror', (error) => s.errors.push(`options: ${error.message}`));
+    // A link to the reset opens "Advanced" with that section opened.
+    await page.goto(`${s.base}/options.html#reset-settings`);
+    await page.waitForSelector('[data-page="advanced"] #reset-settings .body');
+    const sections = await page.$$eval('main section[id]', (all) =>
+      all.filter((one) => !one.classList.contains('sub')).map((one) => one.id),
+    );
+    assert.ok(sections.includes('labs'), `a Labs section (${sections})`);
+    assert.deepEqual(
+      sections.slice(-2),
+      ['reset-settings', 'start-over'],
+      '"Advanced" ends with "Reset settings", then "Start over"',
+    );
+    await page.goto(`${s.base}/options.html#labs`);
+    await page.waitForSelector('#labs [data-lab="dropPlaces"]');
+    // A choice: a select with its name as its label, its options numbered.
+    const choice = await page.$eval('#labs select[data-lab="dropPlaces"]', (select) => ({
+      value: select.value,
+      label: select.closest('label').textContent,
+      options: [...select.options].map((option) => option.textContent.trim()),
+    }));
+    assert.equal(choice.value, 'off', 'an unknown option shows as the default');
+    assert.match(choice.label, /1 – Drop spots around the pointer/);
+    assert.deepEqual(
+      choice.options.map((text) => text.split(' ')[0]),
+      ['1.0', '1.1', '1.2', '1.3', '1.4'],
+    );
+    // A switch, with its stored choice.
+    assert.ok(await page.$eval('#labs input[data-lab="dropGap"]', (box) => box.checked));
+    // Choosing stores the option, only that.
+    await page.select('#labs select[data-lab="dropPlaces"]', 'two');
+    await until(async () => (await s.storage('labs')).labs.dropPlaces === 'two');
+    // "Reset settings" offers Labs as a part of its own, and puts every experiment back.
+    await page.goto(`${s.base}/options.html#reset-settings`);
+    await page.waitForSelector('[data-page="advanced"] #reset-settings .body');
+    const parts = await page.$$eval('#reset-settings .body label', (labels) =>
+      labels.map((one) => one.textContent.trim()),
+    );
+    assert.ok(parts.includes('Labs'), `Labs to reset (${parts})`);
+    await page.evaluate(() => {
+      const labs = [...document.querySelectorAll('#reset-settings .body label')].find(
+        (one) => one.textContent.trim() === 'Labs',
+      );
+      labs.querySelector('input').click();
+    });
+    await page.click('#reset-settings .btn-danger');
+    await page.waitForSelector('dialog[open] button[type="submit"]');
+    await page.click('dialog[open] button[type="submit"]');
+    await until(async () => Object.keys((await s.storage('labs')).labs ?? {}).length === 0);
+    assert.deepEqual(s.errors, []);
+    await page.close();
+    await s.setStorage({ labs: {} });
+  },
+);
 
 test('the tree keeps only the rows near the view', { timeout: 120000 }, async () => {
   const nodes = await s.nodes();

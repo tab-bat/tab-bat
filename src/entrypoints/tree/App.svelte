@@ -18,6 +18,7 @@
   import LinkQuestion from './LinkQuestion.svelte';
   import Setup from './Setup.svelte';
   import ContextMenu from './ContextMenu.svelte';
+  import DropLabel from './DropLabel.svelte';
   import Icon from './Icon.svelte';
   import Help from './Help.svelte';
   import Menu from './Menu.svelte';
@@ -86,6 +87,14 @@
   /** The height of the toolbar and search, under which the window head sticks. */
   let topHeight = $state(0);
   let main: HTMLElement;
+  // The experiments for dragging (Labs): the pointer for the label, the scrolling at the edge
+  // of the list below the toolbar.
+  $effect(() =>
+    client.drag.follow(window, {
+      dragging: () => client.dragging,
+      edges: () => ({ top: topHeight, bottom: window.innerHeight }),
+    }),
+  );
 
   /**
    * While a notice floats at the bottom, what it covers is a covered part like the top
@@ -603,12 +612,18 @@
 <main
   bind:this={main}
   class:shift-held={shiftHeld}
+  class:drop-lines={client.drag.labs.dropGap || client.drag.labs.dropLevel}
+  class:drop-gap={client.drag.labs.dropGap}
+  class:drop-level={client.drag.labs.dropLevel}
+  class:drop-greyed={client.drag.labs.dropGreyed && client.dragging}
+  style:--drop-width={client.drag.labs.dropWidth === 'three' ? '3px' : undefined}
   onpointerdown={onMainPointerDown}
   onpointermove={onMainPointerMove}
   onpointerup={onMainPointerUp}
   onpointercancel={onMainPointerUp}
 >
-  {#if !client.loaded}
+  <!-- Also until the experiments in Labs are read, so that the tree is drawn once. -->
+  {#if !client.loaded || !client.drag.ready}
     <p class="hint">{t.tree.connecting}</p>
   {:else}
     {#if client.filter && client.filter.tabCount === 0}
@@ -656,6 +671,7 @@
 {/if}
 
 <ContextMenu {client} />
+<DropLabel {client} />
 <ConfirmOpen {client} />
 <ConfirmAcross {client} />
 <AskDialog />

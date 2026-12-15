@@ -1,38 +1,80 @@
 <script lang="ts">
   import SettingMark from '../marks/SettingMark.svelte';
+  import { own } from '@/lib/guards';
   import { t } from '@/lib/i18n';
-  import { LAB_IDS, labsOf, startsOn, withLab, type LabId } from '@/lib/labs';
+  import {
+    LAB_IDS,
+    labOptions,
+    labsOf,
+    startsOn,
+    withLab,
+    type ChoiceLabId,
+    type LabId,
+  } from '@/lib/labs';
   import { editValue, labsSetting } from '@/lib/settings';
   import { save } from './save.svelte';
 
-  // Labs: experiments, each on or off on this device.
+  // Labs: experiments on this device, each a switch or a choice among options.
   let labs = $state(labsOf(undefined));
   void labsSetting.getValue().then((value) => (labs = labsOf(value)));
   labsSetting.watch((value) => (labs = labsOf(value)));
 
-  function setLab(id: LabId, on: boolean) {
-    labs = { ...labs, [id]: on };
-    void save(editValue(labsSetting, (now) => withLab(now, id, on)));
+  function setLab(id: LabId, value: boolean | string) {
+    // The stored choice is checked again in `withLab`: a value that does not fit is dropped.
+    labs = labsOf(withLab(labs, id, value));
+    void save(editValue(labsSetting, (now) => withLab(now, id, value)));
   }
+
+  /** The texts of a choice's options. */
+  const optionText = (id: LabId, option: string) =>
+    own(t.options.labsOptions[id as ChoiceLabId] as Record<string, string>, option) ?? option;
 </script>
 
 <p class="intro">{t.options.labsIntro}</p>
 {#each LAB_IDS as id (id)}
-  <label>
-    <input
-      type="checkbox"
-      checked={labs[id]}
-      onchange={(event) => setLab(id, event.currentTarget.checked)}
-    />
-    <span>{t.options.labsNames[id]}<SettingMark keys={['labs']} /></span>
-    <span class="hint">
-      {t.options.labsHints[id]}{startsOn(id) ? ` ${t.options.labsOnAtFirst}` : ''}
-    </span>
-  </label>
+  {@const options = labOptions(id)}
+  {#if options.length > 0}
+    <label class="field choice">
+      <span>{t.options.labsNames[id]}<SettingMark keys={['labs']} /></span>
+      <select
+        value={labs[id]}
+        data-lab={id}
+        onchange={(event) => setLab(id, event.currentTarget.value)}
+      >
+        {#each options as option (option)}
+          <option value={option}>{optionText(id, option)}</option>
+        {/each}
+      </select>
+      <span class="hint">
+        {t.options.labsHints[id]}{startsOn(id) ? ` ${t.options.labsOnAtFirst}` : ''}
+      </span>
+    </label>
+  {:else}
+    <label>
+      <input
+        type="checkbox"
+        data-lab={id}
+        checked={labs[id] === true}
+        onchange={(event) => setLab(id, event.currentTarget.checked)}
+      />
+      <span>{t.options.labsNames[id]}<SettingMark keys={['labs']} /></span>
+      <span class="hint">
+        {t.options.labsHints[id]}{startsOn(id) ? ` ${t.options.labsOnAtFirst}` : ''}
+      </span>
+    </label>
+  {/if}
 {/each}
 
 <style>
   .intro {
     margin: 0 0 0.6rem;
+  }
+
+  /* A choice: its name above, the options below it, then the line on what it changes. */
+  .choice {
+    display: grid;
+    gap: 0.2rem;
+    justify-items: start;
+    margin-bottom: 0.5rem;
   }
 </style>

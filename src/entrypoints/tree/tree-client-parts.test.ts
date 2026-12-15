@@ -101,6 +101,18 @@ describe('the selection on the client', () => {
     expect(client.tabStopId).toBe('b');
   });
 
+  it('a drag with the mouse counts as dragging, a move with Ctrl+X does not', () => {
+    const { client } = connectedView();
+    expect(client.dragging).toBe(false);
+    client.dragIds = ['a'];
+    expect(client.dragging).toBe(true);
+    client.dragIds = [];
+    client.startMoving(['c']);
+    expect(client.dragIds).toEqual(['c']);
+    expect(client.dragging).toBe(false);
+    client.cancelMoving();
+  });
+
   it('a deleted node leaves the selection', () => {
     const { client, receive } = connectedView();
     client.select('d');

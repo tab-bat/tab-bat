@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Settings → Advanced → Labs has ten numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
+
 ## 1.5.0 – 2026-12-14
 
 - A window worked tab by tab has a reading mark. The saved tab that opens next shows "Opens next" in the tree (in a narrow side panel only its icon), and the mark moves on with each tab you finish. "Open this tab next" in the context menu of a saved tab chooses it yourself, as one undo step. When the window ends while you are reading a tab ("Close and keep", or the browser closing), that tab opens next time, also on your other devices.
