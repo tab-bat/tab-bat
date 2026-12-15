@@ -1,16 +1,20 @@
-import { noteStartEvent } from '@/lib/background/browser-start';
+import { browserStarted, noteStartEvent } from '@/lib/background/browser-start';
 import { startAttach } from '@/lib/background/attach';
 import { startSettingsSync } from '@/lib/background/settings-sync';
 import { startTracker } from '@/lib/background/tracker';
 import { followLanguageSetting, loadLanguageSetting } from '@/lib/language';
-import { reopenAfterLocalUpdate, watchLocalBuild } from '@/lib/local-build';
+import { watchLocalBuild } from '@/lib/local-build';
 import { rememberUpdate } from '@/lib/news';
 import { autostartSetting, newsPendingSetting, setupPendingSetting } from '@/lib/settings';
 import {
   closeRestoredTreeWindows,
   handleBoundsChanged,
   handleWindowRemoved,
+  reuseLeftoverTreeWindow,
   showTreeWindow,
+  startTreeWindow,
+  takeReopenMark,
+  treeWindowAskedFor,
 } from '@/lib/tree-window';
 
 /** Set once the service worker has handled the start of this browser session. */
@@ -48,26 +52,32 @@ export default defineBackground(() => {
     void showTreeWindow();
   });
 
-  // Opens the tree window when the browser starts, and after installing or updating (an
-  // update closes the extension's pages). Without autostart, a tree window the browser
-  // brought back with the last session is closed again. Session storage is empty in all
-  // these cases. This autostart does not wait for runtime.onStartup: Chrome does not send it
+  // The tree window when the browser starts, and after installing, updating or reloading:
+  // session storage is empty in all these cases. Chrome keeps the tree window on an update
+  // with a new tab page in it, which is taken back; the tree window open before an update
+  // comes back; otherwise "Open at start" decides, and without it a tree window the browser
+  // brought back with the last session is closed again (`startTreeWindow`). One decision, so
+  // that nothing opens twice. It does not wait for runtime.onStartup: Chrome does not send it
   // to extensions loaded with --load-extension, like the test browser's. Opening and closing
   // windows at a browser start (above) does need it, or an install.
   void (async () => {
     if (await browserStartHandled.getValue()) return;
     await browserStartHandled.setValue(true);
-    if (await autostartSetting.getValue()) await showTreeWindow();
-    else await closeRestoredTreeWindows();
+    await startTreeWindow({
+      takeReopenMark,
+      reuseLeftover: () => reuseLeftoverTreeWindow(browserStarted),
+      autostart: () => autostartSetting.getValue(),
+      show: showTreeWindow,
+      closeRestored: () => closeRestoredTreeWindows(),
+      browserStarted,
+      askedFor: treeWindowAskedFor,
+    });
   })();
 
   // The local build for the everyday browser updates itself (npm run install:chrome or
-  // install:firefox-dev), with the same backup before it as a store update, and brings the tree
-  // window back afterwards.
-  if (import.meta.env.MODE === 'everyday') {
-    void reopenAfterLocalUpdate();
-    watchLocalBuild(tracker.beforeUpdate);
-  }
+  // install:firefox-dev), with the same backup before it as a store update; the tree window
+  // comes back afterwards as after a store update.
+  if (import.meta.env.MODE === 'everyday') watchLocalBuild(tracker.beforeUpdate);
 
   browser.windows.onRemoved.addListener((windowId) => {
     void handleWindowRemoved(windowId);

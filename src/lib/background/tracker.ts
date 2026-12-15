@@ -73,6 +73,7 @@ import {
   COMMANDS,
   getTreeWindowId,
   isTreePageUrl,
+  markTreeWindowForUpdate,
   QUICK_LIST_COMMAND,
   QUICK_LIST_PAGE,
   showTreeWindow,
@@ -833,6 +834,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       await diagnosticsLoaded;
       await diagnosticsItem.setValue(diagnostics.all());
     },
+    markTreeWindow: markTreeWindowForUpdate,
   });
   browser.runtime.onUpdateAvailable.addListener((details) => void update(details.version));
 

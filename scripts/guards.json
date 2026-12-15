@@ -2406,5 +2406,21 @@
     "pattern": "  if (!wasRead) return undefined;\n",
     "mutation": "  if (wasRead === undefined) return undefined;\n",
     "tests": ["src/lib/tree/reading-mark.test.ts"]
+  },
+  {
+    "id": "leftover-tree-window-never-private",
+    "what": "after an update, a private window is never taken for the tree window left behind",
+    "file": "src/lib/tree-window.ts",
+    "pattern": "  if (window.incognito) return false;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree-window.test.ts"]
+  },
+  {
+    "id": "leftover-tree-window-not-at-browser-start",
+    "what": "at a browser start, a window with the remembered ids is not taken for the tree window left behind",
+    "file": "src/lib/tree-window.ts",
+    "pattern": "  if (browserStarted || window === undefined || !isRememberedTreeWindow(remembered)) return false;\n",
+    "mutation": "  if (window === undefined || !isRememberedTreeWindow(remembered)) return false;\n",
+    "tests": ["src/lib/tree-window.test.ts"]
   }
 ]
