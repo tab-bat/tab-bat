@@ -110,6 +110,7 @@ export function describeNode(node: TreeNode, page?: number): Record<string, unkn
         ...base,
         chromeTabId: node.chromeTabId,
         ...(node.pinned ? { pinned: true } : {}),
+        ...(node.startTab ? { startTab: true } : {}),
         ...(page !== undefined ? { page } : {}),
       };
     case 'group':

@@ -3,9 +3,10 @@
  * tree shows it during the grace period (`closingSince`), before `TreeSync.finishClosing`
  * decides. The same rules as there, pure, over a node lookup.
  */
-import { isFavoriteGroup, isKeptEntry } from './archive';
+import { isFavoriteGroup, isKeptIn } from './archive';
 import { ghostClosing } from './ghost';
 import { isBlankPage } from './new-tab';
+import { isStartTab } from './start-tabs';
 import { staysWhenClosed } from './start-windows';
 import {
   isKeptWindow,
@@ -71,7 +72,7 @@ export function closingOutcome(
   if (staysWhenClosed(nodes, window) || descendants.some(isFavoriteGroup)) return 'keep';
   // A window of open tabs only goes to the archive whole, unless one of them is the tab being
   // read tab by tab: that one stays saved with its mark, as below.
-  if (!descendants.some((n) => !isOpen(n) || isKeptEntry(n) || readHere(window, n))) {
+  if (!descendants.some((n) => !isOpen(n) || isKeptIn(n, window) || readHere(window, n))) {
     if (archiveSize === 0 || window.children.length === 0) return 'remove';
     return onlyNewTabs(window, descendants) ? 'remove' : 'archive';
   }
@@ -82,20 +83,21 @@ export function closingOutcome(
 
 /**
  * The tabs that leave a closed window that keeps its saved entries: its open tabs that are not
- * kept themselves. Their children that are kept stay in the window. In a window worked
+ * kept themselves (`isKeptIn`: a tab marked "Open with the window" stays). Their children that are kept stay in the window. In a window worked
  * through tab by tab the tab being read (its reading mark) stays too, with its mark: the
  * window ended while it was open, so it opens next time.
  */
 export function goingTabs(descendants: readonly TreeNode[], window?: WindowNode): TabNode[] {
   return descendants.filter(
     (n): n is TabNode =>
-      n.type === 'tab' && n.chromeTabId !== null && !isKeptEntry(n) && !readHere(window, n),
+      n.type === 'tab' && n.chromeTabId !== null && !isKeptIn(n, window) && !readHere(window, n),
   );
 }
 
 /** Whether a tab is the one being read in a window worked through tab by tab (its mark). */
 function readHere(window: WindowNode | undefined, n: TreeNode): boolean {
-  return Boolean(window?.nextOnClose) && n.type === 'tab' && n.readingMark === true && !n.pinned;
+  if (!window?.nextOnClose || n.type !== 'tab') return false;
+  return n.readingMark === true && !isStartTab(n, window);
 }
 
 /**
@@ -115,5 +117,5 @@ export function blankOnly(tabs: readonly TabNode[]): boolean {
 export function onlyNewTabs(window: WindowNode, descendants: readonly TreeNode[]): boolean {
   if (isKeptWindow(window) || window.nextOnClose !== undefined) return false;
   if (descendants.length === 0) return false;
-  return descendants.every((n) => n.type === 'tab' && !isKeptEntry(n) && isBlankPage(n.url));
+  return descendants.every((n) => n.type === 'tab' && !isKeptIn(n, window) && isBlankPage(n.url));
 }

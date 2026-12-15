@@ -209,6 +209,60 @@ describe('pinned tabs stay where they are', () => {
   });
 });
 
+describe('tabs marked "Open with the window" stay where they are, as pinned ones', () => {
+  /** a and c open, b marked and open between them; d saved. */
+  function marked(window: Partial<WindowNode> = { nextOnClose: 'order' }) {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, ...window });
+    tree.tab('a', 'w', { chromeTabId: 1 });
+    tree.tab('b', 'w', { chromeTabId: 2, startTab: true });
+    tree.tab('d', 'w');
+    return tree;
+  }
+
+  it('the last tab being read closed or deleted: the next opens, the window stays', () => {
+    expect(nextAfterClosing(marked().nodes, 'a', new Map(), NOW)).toMatchObject({
+      next: 'd',
+      stays: true,
+    });
+    expect(nextBeforeDeleting(marked().nodes, ['a'], new Map(), NOW)?.next).toBe('d');
+  });
+
+  it('a marked one closed beside another start tab or the tab being read brings nothing', () => {
+    expect(nextAfterClosing(marked().nodes, 'b', new Map(), NOW)).toBeUndefined();
+    const start = marked();
+    start.nodes.delete('a');
+    start.tab('p', 'w', { chromeTabId: 3, pinned: true });
+    expect(nextAfterClosing(start.nodes, 'b', new Map(), NOW)).toBeUndefined();
+  });
+
+  it('the last of all takes the window along, and is not its own next tab', () => {
+    const tree = marked();
+    tree.nodes.delete('a');
+    const plan = nextAfterClosing(tree.nodes, 'b', new Map(), NOW);
+    expect(plan).toMatchObject({ next: 'd' });
+    expect(plan).not.toHaveProperty('stays');
+    tree.nodes.delete('d');
+    expect(nextAfterClosing(tree.nodes, 'b', new Map(), NOW)).toEqual({
+      windowId: 'w',
+      next: undefined,
+    });
+  });
+
+  it('one never comes to the front in place of the closed tab', () => {
+    const tree = marked();
+    tree.tab('c', 'w', { chromeTabId: 4 });
+    tree.tab('e', 'w', { chromeTabId: 5 });
+    expect(frontAfterClosing(tree.nodes, 'a')).toBe('c');
+    tree.nodes.delete('e');
+    expect(frontAfterClosing(tree.nodes, 'a')).toBeUndefined();
+  });
+
+  it('nothing of this in a window that is not worked tab by tab', () => {
+    expect(nextAfterClosing(marked({}).nodes, 'a', new Map(), NOW)).toBeUndefined();
+  });
+});
+
 describe('the tab in front closed beside several open ones', () => {
   /** a, b, c open (p pinned before them), d saved. */
   function several(window: Partial<WindowNode> = {}) {

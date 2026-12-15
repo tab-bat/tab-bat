@@ -4,18 +4,21 @@
  * Pure: each function gives the changes, the background applies them in the step that made
  * them, so that one undo takes them back together.
  *
- * - It moves to a saved tab Tab-Bat opens while no other unpinned tab of its window is open
+ * - A start tab of the window (`isStartTab`: pinned, or marked "Open with the window") never
+ *   carries it, and does not count as an open tab.
+ * - It moves to a saved tab Tab-Bat opens while no other such tab of its window is open
  *   (`markOnOpening`): the window opening, the next tab, a saved tab opened by hand.
  * - "Open this tab next" sets it on a saved tab (`canOpenNext`, `markOnly`).
  * - When the marked tab leaves the window without a successor opening (deleted, closed and
- *   gone, moved to another window or list, pinned), it jumps in order to the following saved
+ *   gone, moved to another window or list, made a start tab), it jumps in order to the following saved
  *   tab, at random it goes (`settleMarks`). A moved tab carries no mark.
  * - Switching tab by tab on again in an open window sets it on the tab in front
  *   (`markOnSwitchOn`).
  */
 import { markedTab, nextShown, tabsInOrder } from './next-tab';
 import { windowOf } from './rules';
-import type { NodeId, TabNode, TreeNode } from './types';
+import { isStartTab } from './start-tabs';
+import type { NodeId, TabNode, TreeNode, WindowNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -46,30 +49,31 @@ export function markOnly(nodes: Nodes, windowId: NodeId, tabId: NodeId): MarkCha
 
 /**
  * Tab-Bat opens the saved tab `tabId`: in a window that works tab by tab, while no other
- * unpinned tab of it is open, it becomes the tab being read and takes the mark. A tab that
- * opens beside another open one, and a pinned one, leave the mark where it is.
+ * tab of it is open but start tabs, it becomes the tab being read and takes the mark. A tab
+ * that opens beside another open one, and a start tab, leave the mark where it is.
  */
 export function markOnOpening(nodes: Nodes, tabId: NodeId): MarkChange[] {
   const tab = nodes.get(tabId);
-  if (tab?.type !== 'tab' || tab.pinned) return [];
+  if (tab?.type !== 'tab') return [];
   const window = windowOf(nodes, tabId);
-  if (!window?.nextOnClose) return [];
+  if (!window?.nextOnClose || isStartTab(tab, window)) return [];
   const othersOpen = tabsInOrder(nodes, window.id).some(
-    (other) => other.id !== tabId && other.chromeTabId !== null && !other.pinned,
+    (other) => other.id !== tabId && other.chromeTabId !== null && !isStartTab(other, window),
   );
   return othersOpen ? [] : markOnly(nodes, window.id, tabId);
 }
 
 /**
- * Whether "Open this tab next" is offered on a tab: a saved, unpinned tab of a window that
- * works tab by tab, which is not the one that opens next anyway (`nextShown`).
+ * Whether "Open this tab next" is offered on a tab: a saved tab of a window that works tab by
+ * tab, no start tab of it, which is not the one that opens next anyway (`nextShown`).
  */
 export function canOpenNext(nodes: Nodes, tabId: NodeId): boolean {
   const tab = nodes.get(tabId);
-  if (tab?.type !== 'tab' || tab.chromeTabId !== null || tab.pinned) return false;
+  if (tab?.type !== 'tab' || tab.chromeTabId !== null) return false;
   const window = windowOf(nodes, tabId);
   // Not in the archive: it is only shown there.
   if (!window?.nextOnClose || window.archivedAt !== undefined) return false;
+  if (isStartTab(tab, window)) return false;
   return nextShown(nodes, window.id) !== tabId;
 }
 
@@ -81,7 +85,7 @@ export function openNextChanges(nodes: Nodes, tabId: NodeId): MarkChange[] {
 
 /**
  * Tab by tab switched on again (from off) while the window is open: the mark goes anew to the
- * tab in front, if that is an open unpinned tab. Switching between order and random, and
+ * tab in front, if that is an open tab and no start tab. Switching between order and random, and
  * switching on a closed window, keep it where it is.
  */
 export function markOnSwitchOn(nodes: Nodes, windowId: NodeId): MarkChange[] {
@@ -90,7 +94,7 @@ export function markOnSwitchOn(nodes: Nodes, windowId: NodeId): MarkChange[] {
     return [];
   }
   const front = tabsInOrder(nodes, windowId).find(
-    (tab) => tab.active && tab.chromeTabId !== null && !tab.pinned,
+    (tab) => tab.active && tab.chromeTabId !== null && !isStartTab(tab, window),
   );
   return front ? markOnly(nodes, windowId, front.id) : [];
 }
@@ -107,17 +111,23 @@ function windowBy(get: (id: NodeId) => TreeNode | undefined, id: NodeId): NodeId
   return undefined;
 }
 
+/** A node if it is a window. */
+const windowNode = (node: TreeNode | undefined): WindowNode | undefined =>
+  node?.type === 'window' ? node : undefined;
+
 /**
  * After a step, for each mark it took away: a marked tab that is gone (deleted, or closed and
- * gone), that left its window (moved to another window or list), that is pinned now, or whose
+ * gone), that left its window (moved to another window or list), that is a
+ * start tab now (pinned, or marked so), or whose
  * mark this step cleared. `previous`: the nodes the step changed, as they were before it
- * (null: made by it); `nodes`: the tree now. A tab that left or is pinned loses its mark; then,
+ * (null: made by it); `nodes`: the tree now. A tab that left or is a
+ * start tab loses its mark; then,
  * when no other tab of the window carries one now: when the lost tab was open and the window's
- * only open unpinned tab now is one the step opened (its successor, opened first so that the
+ * only open tab now, start tabs aside, is one the step opened (its successor, opened first so that the
  * window stays), that one is being read and takes the mark, as when the tab is closed in the
  * browser (`successorOf`); otherwise in
  * order the mark jumps to the first tab after the lost one's place that was saved before the
- * step and still is, in the window and unpinned (from the top at the end); at random it is
+ * step and still is, in the window and no start tab (from the top at the end); at random it is
  * gone, so that the next stays chance.
  * A window that does not work tab by tab keeps nothing moving. Worked out on the state before,
  * so that the tabs that went in the same step are not chosen.
@@ -132,11 +142,13 @@ export function settleMarks(
   /** Per window, the tabs whose mark this step took away. */
   const lost = new Map<NodeId, NodeId[]>();
   for (const [id, was] of previous) {
-    if (!carriesMark(was) || was.pinned) continue;
+    if (!carriesMark(was)) continue;
     const windowBefore = windowBy(get, id);
-    if (windowBefore === undefined) continue;
+    if (windowBefore === undefined || isStartTab(was, windowNode(get(windowBefore)))) continue;
     const now = nodes.get(id);
-    const stays = now?.type === 'tab' && !now.pinned && windowOf(nodes, id)?.id === windowBefore;
+    const windowNow = windowOf(nodes, id);
+    const stays =
+      now?.type === 'tab' && !isStartTab(now, windowNow) && windowNow?.id === windowBefore;
     if (stays && now.readingMark === true) continue;
     if (carriesMark(now)) changes.push({ id, readingMark: undefined });
     lost.set(windowBefore, [...(lost.get(windowBefore) ?? []), id]);
@@ -146,7 +158,7 @@ export function settleMarks(
   for (const [windowId, ids] of lost) {
     const window = nodes.get(windowId);
     if (window?.type !== 'window' || !window.nextOnClose) continue;
-    if (markedTab(tabsInOrder(nodes, windowId))) continue;
+    if (markedTab(tabsInOrder(nodes, windowId), window)) continue;
     const successor = successorOf(previous, nodes, windowId, ids);
     if (successor !== undefined) {
       changes.push({ id: successor, readingMark: true });
@@ -155,14 +167,15 @@ export function settleMarks(
     if (window.nextOnClose !== 'order') continue;
     before ??= beforeStep(previous, nodes);
     const tabs = tabsInOrder(before, windowId);
+    const windowThen = windowNode(before.get(windowId));
     const index = tabs.findIndex((tab) => ids.includes(tab.id));
     const savedNow = (tab: TabNode) => {
-      if (tab.chromeTabId !== null || tab.pinned) return false;
+      if (tab.chromeTabId !== null || isStartTab(tab, windowThen)) return false;
       const now = nodes.get(tab.id);
       return (
         now?.type === 'tab' &&
         now.chromeTabId === null &&
-        !now.pinned &&
+        !isStartTab(now, window) &&
         windowOf(nodes, tab.id)?.id === windowId
       );
     };
@@ -174,8 +187,8 @@ export function settleMarks(
 
 /**
  * The tab that took over from a marked tab being read: the step took away the mark of an open
- * tab (`lost`), and the window's only open unpinned tab now is one the step opened (saved
- * before it), as the window's last open tab closing opens the next.
+ * tab (`lost`), and the window's only open tab now, start tabs aside, is one the step opened
+ * (saved before it), as the window's last open tab closing opens the next.
  */
 function successorOf(
   previous: ReadonlyMap<NodeId, TreeNode | null>,
@@ -188,8 +201,9 @@ function successorOf(
     return was?.type === 'tab' && was.chromeTabId !== null;
   });
   if (!wasRead) return undefined;
+  const window = windowNode(nodes.get(windowId));
   const open = tabsInOrder(nodes, windowId).filter(
-    (tab) => tab.chromeTabId !== null && !tab.pinned,
+    (tab) => tab.chromeTabId !== null && !isStartTab(tab, window),
   );
   if (open.length !== 1) return undefined;
   const was = previous.get(open[0]!.id);
@@ -211,16 +225,17 @@ function beforeStep(
 
 /**
  * Whether the row of a tab shows "Opens next" (`nextShown`): asked per row, so the cheap
- * checks come first, and only a saved, unpinned tab of a window worked tab by tab walks its
+ * checks come first, and only a saved tab, no start tab, of a window worked tab by tab walks its
  * window. `windowId`: the window of the row, as the view knows it.
  */
 export function showsOpensNext(nodes: Nodes, tabId: NodeId, windowId: NodeId | undefined): boolean {
   if (windowId === undefined) return false;
   const tab = nodes.get(tabId);
-  if (tab?.type !== 'tab' || tab.chromeTabId !== null || tab.pinned) return false;
+  if (tab?.type !== 'tab' || tab.chromeTabId !== null) return false;
   const window = nodes.get(windowId);
   if (window?.type !== 'window' || !window.nextOnClose || window.archivedAt !== undefined) {
     return false;
   }
+  if (isStartTab(tab, window)) return false;
   return nextShown(nodes, windowId) === tabId;
 }

@@ -739,7 +739,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
           key: k.enter,
           run: () => send({ type: 'activate', nodeId }),
         });
-      } else if (opens && (opens.opens === 'next' || opens.opens === 'random' || opens.pinned)) {
+      } else if (opens && (opens.opens === 'next' || opens.opens === 'random' || opens.start)) {
         show.push({
           label:
             opens.opens === 'next'

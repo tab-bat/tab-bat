@@ -82,6 +82,7 @@ export const FIELDS: Record<TreeNode['type'], Record<string, Check>> = {
     note: isText,
     favoriteAt: isTime,
     readingMark: isBoolean,
+    startTab: isBoolean,
     container: isContainerId,
   },
   note: { text: isText },

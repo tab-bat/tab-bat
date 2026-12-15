@@ -55,7 +55,7 @@ export function staysWhenClosed(nodes: Nodes, window: WindowNode): boolean {
  * The windows marked "Open at start", in the order of the tree: each window marked so, and
  * each window of a section marked so (up to the next section heading of its list, as
  * sections go), open or saved. Left out: windows in the archive or of the private windows,
- * and windows without a tab to open: of a window set to one by one only, without a pinned
+ * and windows without a tab to open: of a window set to one by one only, without a start
  * tab or a next tab (`opensWith`), as it opens with those only.
  */
 export function markedAtStart(nodes: Nodes): WindowNode[] {
@@ -107,7 +107,7 @@ export function linkedToEmptyWindow(nodes: Nodes, windows: readonly WindowAtStar
 }
 
 /**
- * Whether opening the window at start opens any tab: one set to one by one only its pinned
+ * Whether opening the window at start opens any tab: one set to one by one only its start
  * tabs and next tab (as if closed, also when the browser brought it back), else any tab.
  */
 function opensAtStart(nodes: Nodes, window: WindowNode): boolean {

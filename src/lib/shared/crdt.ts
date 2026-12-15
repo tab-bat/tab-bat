@@ -415,6 +415,7 @@ export const SHARED_FIELDS: Record<TreeNode['type'], readonly string[]> = {
     'favoriteAt',
     'keptAt',
     'readingMark',
+    'startTab',
   ],
   group: ['type', 'title', 'color', 'favoriteAt'],
   note: ['type', 'text'],
@@ -471,6 +472,29 @@ export function siblingIndex(): (siblings: readonly NodeId[], id: NodeId) => num
     }
     return places.get(id) ?? -1;
   };
+}
+
+/**
+ * What was last agreed, as this version projects it: what an older version stored lacks the
+ * fields it did not know. Such a field counts as not set, not as unknown: compared as it is,
+ * every entry would look changed here after the update, and the empty field would go out as
+ * newer than the one another device set. Returns whether any was missing; `known` gets new
+ * projections for those, the stored ones stay as they are.
+ */
+export function completeKnown(known: Map<NodeId, Projection>): boolean {
+  let missing = false;
+  for (const [id, { fields, place }] of known) {
+    const type = own(fields, 'type');
+    if (typeof type !== 'string' || !knownType(type)) continue;
+    const keys = SHARED_FIELDS[type as TreeNode['type']];
+    if (keys.every((key) => Object.hasOwn(fields, key))) continue;
+    missing = true;
+    // In the order `sharedFields` gives them, as the two are compared as text.
+    const complete: Record<string, unknown> = {};
+    for (const key of keys) setOwn(complete, key, own(fields, key) ?? null);
+    known.set(id, { fields: complete, place });
+  }
+  return missing;
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);

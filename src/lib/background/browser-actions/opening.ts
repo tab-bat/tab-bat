@@ -99,9 +99,9 @@ export function createOpeningActions(
   }
 
   /**
-   * A window set to one by one only that has nothing to open with it (no pinned tabs, not tab
+   * A window set to one by one only that has nothing to open with it (no start tabs, not tab
    * by tab), or whose saved tabs are asked to open all at once: it shows in the tree instead,
-   * with a note that its tabs open one by one and that pinned tabs open with the window.
+   * with a note that its tabs open one by one and how to let a tab open with the window.
    */
   async function refuseLocked(nodeId: string): Promise<void> {
     log('locked', { node: nodeId });
@@ -408,7 +408,7 @@ export function createOpeningActions(
   }
 
   /**
-   * Opens a saved window set to one by one only, as `opensWith` says: with its pinned tabs
+   * Opens a saved window set to one by one only, as `opensWith` says: with its start tabs
    * and, if it works tab by tab, its next tab, which comes to the front. Without either it is
    * refused; with no next tab left, that is said, unless the browser start opens it.
    */
@@ -420,9 +420,11 @@ export function createOpeningActions(
     const opening = opensWith(state.sync.tree.map, windowId);
     if (opening?.kind === 'refused') return refuseLocked(windowId);
     if (opening?.kind !== 'tabs') return;
+    const marked = opening.tabs.length - opening.pinned.length - (opening.next ? 1 : 0);
     log('one-by-one-open', {
       node: windowId,
       pinned: opening.pinned.length,
+      ...(marked > 0 ? { marked } : {}),
       ...(opening.next ? { source: opening.next.source } : {}),
       ...(opening.through ? { through: true } : {}),
     });

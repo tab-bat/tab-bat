@@ -543,6 +543,7 @@ const FIELD_KINDS: Record<string, Record<string, readonly FieldKind[]>> = {
     keptAt: ['time'],
     openAtClose: ['flag'],
     readingMark: ['flag'],
+    startTab: ['flag'],
     note: ['text'],
     favoriteAt: ['time'],
     container: [],

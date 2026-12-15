@@ -2,8 +2,9 @@
  * Working through a window tab by tab: which saved tab opens next after one was
  * closed, in the order of the list or at random. Pure; the background opens it.
  */
-import type { NodeId, TabNode, TreeNode } from './types';
+import type { NodeId, TabNode, TreeNode, WindowNode } from './types';
 import { windowOf } from './rules';
+import { isStartTab } from './start-tabs';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -36,19 +37,22 @@ export interface NextChoice {
 
 /**
  * The reading mark of a window that counts: the first tab in the window's order that carries
- * it and is not pinned. Two marks come from two devices setting one at once; the next move
+ * it and is no start tab (`isStartTab`). Two marks come from two devices setting one at once; the next move
  * clears the others (`markOnly` in `reading-mark.ts`).
  */
-export function markedTab(tabs: readonly TabNode[]): TabNode | undefined {
-  return tabs.find((tab) => tab.readingMark === true && !tab.pinned);
+export function markedTab(
+  tabs: readonly TabNode[],
+  window: WindowNode | undefined,
+): TabNode | undefined {
+  return tabs.find((tab) => tab.readingMark === true && !isStartTab(tab, window));
 }
 
 /**
  * The one place that decides which saved tab a window that works tab by tab opens next, for
  * every way it opens one: after its last open tab closed or was deleted (`after`: that tab,
  * `exclude`: the tabs that just went, still saved when they were kept), and when the window
- * itself opens (no `after`). Only saved tabs that are not pinned count: pinned tabs are the
- * window's start tabs, which open with it, never as its next tab.
+ * itself opens (no `after`). Only saved tabs that are no start tabs count (`isStartTab`: pinned,
+ * or marked "Open with the window"): those open with the window, never as its next tab.
  *
  * The reading mark (`markedTab`) comes first: on a saved tab, that tab opens next, in both
  * modes. In order, the place of the mark counts instead of `after`: the first such tab after
@@ -71,10 +75,12 @@ export function nextTab(
     ignoreMark?: boolean;
   } = {},
 ): NextChoice | undefined {
+  const node = nodes.get(windowId);
+  const window = node?.type === 'window' ? node : undefined;
   const tabs = tabsInOrder(nodes, windowId);
   const candidate = (tab: TabNode) =>
-    tab.chromeTabId === null && !tab.pinned && !exclude.has(tab.id);
-  const mark = ignoreMark ? undefined : markedTab(tabs);
+    tab.chromeTabId === null && !isStartTab(tab, window) && !exclude.has(tab.id);
+  const mark = ignoreMark ? undefined : markedTab(tabs, window);
   if (mark && candidate(mark)) return { id: mark.id, source: 'mark', wrapped: false };
   if (mode === 'random') {
     const candidates = tabs.filter(candidate);
@@ -100,7 +106,7 @@ export function nextShown(nodes: Nodes, windowId: NodeId): NodeId | undefined {
   const window = nodes.get(windowId);
   if (window?.type !== 'window' || !window.nextOnClose) return undefined;
   if (window.nextOnClose === 'order') return nextTab(nodes, windowId, 'order')?.id;
-  const mark = markedTab(tabsInOrder(nodes, windowId));
+  const mark = markedTab(tabsInOrder(nodes, windowId), window);
   return mark && mark.chromeTabId === null ? mark.id : undefined;
 }
 

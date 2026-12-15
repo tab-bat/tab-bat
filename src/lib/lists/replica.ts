@@ -11,6 +11,7 @@ import { applyShared, type Applied } from '../shared/apply';
 import {
   applyEvents,
   Clock,
+  completeKnown,
   diffEvents,
   materialize,
   project,
@@ -526,6 +527,10 @@ export function exchange(
 ): Exchanged {
   let applied: Applied | undefined;
   let foreign = 0;
+  // Agreed by an older version: what it did not know may be in the state by now, from a device
+  // with this version, and is taken into the tree below.
+  const updated = completeKnown(record.known);
+  if (updated) changedInPlace(record);
   if (loadedNow && record.known.size > 0 && topLevelIn(tree.map, record.listId).length === 0) {
     record.known = new Map();
     record.pending = [];
@@ -556,7 +561,7 @@ export function exchange(
   // a change made here, newer than one from elsewhere, is not lost to it. Not for a record
   // that never met the tree (it knows nothing yet): there the tree is not a change made here.
   const events = record.known.size > 0 ? ownChanges() : [];
-  if (pulled || record.fresh) {
+  if (pulled || record.fresh || updated) {
     const shared: Map<NodeId, SharedNode> = materialize(record.state);
     // Only this list's entries: what the tree has in another list stays there.
     foreign = withoutForeign(shared, tree, record.listId);
@@ -623,6 +628,7 @@ export function parkedChangedHere(record: ListRecord, parked: Tree): boolean {
 function differsFromKnown(record: ListRecord, tree: Tree): boolean {
   const view = listView(tree, record.listId);
   const known = new Map(record.known);
+  completeKnown(known);
   // Waiting to be closed: taken as agreed, as `exchange` does.
   for (const id of record.pending) {
     const node = view.get(id);
