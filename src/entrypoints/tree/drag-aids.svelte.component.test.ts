@@ -166,5 +166,29 @@ describe('the experiments for dragging in the view', () => {
     aids.reset();
     win.runFrames();
     expect(win.scrolled.length).toBe(count);
+    // A reset and a new drag within one frame: one loop, not two.
+    win.fire('dragover', 495);
+    aids.reset();
+    win.fire('dragover', 495);
+    win.runFrames();
+    expect(win.scrolled.length).toBe(count + 1);
+    expect(win.frames).toHaveLength(1);
+  });
+
+  it('keeps the pointer of the last dragover, for the check before opening on rest', () => {
+    const aids = new DragAids();
+    const win = fakeWindow();
+    aids.follow(win.target, { dragging: () => true, edges });
+    win.fire('dragover', 120, 30);
+    expect(aids.pointer()).toEqual({ x: 30, y: 120 });
+  });
+
+  it('is active only with an experiment on', () => {
+    const aids = new DragAids();
+    expect(aids.active).toBe(false);
+    aids.labs = { ...aids.labs, dropPlaces: 'one' };
+    expect(aids.active).toBe(true);
+    aids.labs = { ...aids.labs, dropPlaces: 'off', dropGreyed: true };
+    expect(aids.active).toBe(true);
   });
 });

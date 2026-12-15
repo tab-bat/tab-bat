@@ -64,6 +64,20 @@ function wholeSection(nodes: Nodes, dragged: readonly NodeId[], alone: boolean):
   return first?.type === 'separator' && first.parentId === ROOT_ID && !alone;
 }
 
+/**
+ * Whether an entry is dragged or inside a dragged one: its row is dimmed and moves along, so
+ * no place is next to it (only the first dragged entry is checked by `canMove`).
+ */
+export function inDragged(nodes: Nodes, dragged: readonly NodeId[], id: NodeId): boolean {
+  if (dragged.includes(id)) return true;
+  let node = nodes.get(id);
+  for (let steps = 0; node && node.parentId !== null && steps <= nodes.size; steps++) {
+    if (dragged.includes(node.parentId)) return true;
+    node = nodes.get(node.parentId);
+  }
+  return false;
+}
+
 /** Whether `upper` is the sibling right before `lower`. */
 function siblingBefore(nodes: Nodes, upper: NodeId, lower: NodeId): boolean {
   const a = nodes.get(upper);
@@ -106,7 +120,10 @@ export function levelAtEnd(
   let best: { id: NodeId; depth: number } | undefined;
   let node = nodes.get(endId);
   for (let depth = own; node && depth >= floor && node.parentId !== null; depth--) {
-    if (canMove(nodes, draggedId, node.id, 'after', { alone })) {
+    if (
+      !inDragged(nodes, dragged, node.id) &&
+      canMove(nodes, draggedId, node.id, 'after', { alone })
+    ) {
       // The nearest level to the one asked for; of two as near, the deeper one.
       if (!best || Math.abs(depth - want) < Math.abs(best.depth - want)) {
         best = { id: node.id, depth };
@@ -140,6 +157,7 @@ function placeNow(
   }
   const draggedId = dragged[0]!;
   return siblingBefore(nodes, at.above, at.rowId) &&
+    !inDragged(nodes, dragged, at.above) &&
     canMove(nodes, draggedId, at.above, 'after', { alone })
     ? { id: at.above, position: 'after' }
     : base;

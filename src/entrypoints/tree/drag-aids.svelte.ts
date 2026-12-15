@@ -9,7 +9,7 @@
  * Nothing here is stored or logged: the row under the pointer is only an id, and the label's
  * text (which may name a private entry) is made where it is shown.
  */
-import { labsOf, type Labs } from '@/lib/labs';
+import { LAB_IDS, labsOf, type Labs } from '@/lib/labs';
 import { labsSetting } from '@/lib/settings';
 import {
   edgeScrollStep,
@@ -28,6 +28,9 @@ export type Refusal = 'here' | 'archive' | 'readOnly';
  * page): a pointer held still gets one only every few hundred milliseconds.
  */
 const QUIET_MS = 1000;
+
+/** Every experiment as without Labs. */
+const DEFAULTS = labsOf(undefined);
 
 export class DragAids {
   /** Each experiment's value; every one off until the choices are read. */
@@ -58,9 +61,20 @@ export class DragAids {
         },
   );
 
+  /**
+   * Whether any experiment for dragging is on. Only then a drag that leaves the rows for a
+   * spot that takes nothing clears the mark and the label (as before, without them, the mark
+   * stays on another row only for a whole section).
+   */
+  readonly active: boolean = $derived(LAB_IDS.some((id) => this.labs[id] !== DEFAULTS[id]));
+
   #restTimer: ReturnType<typeof setTimeout> | undefined;
-  #scrolling = false;
+  /** The running loop of the scrolling at the edge: a new loop or a reset ends the old one. */
+  #scrolling: object | undefined;
   #lastOver = 0;
+  /** The pointer at the last "dragover", not reactive (see `pointer`). */
+  #x = 0;
+  #y = 0;
 
   /** Reads the choices and follows changes made on the settings page. */
   watch(): void {
@@ -75,7 +89,9 @@ export class DragAids {
 
   /**
    * The pointer is over a row during a drag. `open` is given for a collapsed entry with
-   * something inside: it opens after the chosen rest, unless the pointer moved on before.
+   * something inside: it opens after the chosen rest, unless the pointer moved on before;
+   * `open` checks itself that the row is still under the pointer (the list may have
+   * scrolled away below a pointer held still).
    */
   hover(id: NodeId, open?: () => void): void {
     if (this.hoverId === id) return;
@@ -91,6 +107,11 @@ export class DragAids {
         if (this.hoverId === id) open();
       }, wait);
     }
+  }
+
+  /** The pointer at the last "dragover" in the page, in the view's pixels. */
+  pointer(): { x: number; y: number } {
+    return { x: this.#x, y: this.#y };
   }
 
   /** The pointer left a row (not for another one yet). */
@@ -120,7 +141,7 @@ export class DragAids {
     this.point = undefined;
     this.refusal = undefined;
     this.overList = undefined;
-    this.#scrolling = false;
+    this.#scrolling = undefined;
   }
 
   /**
@@ -141,11 +162,12 @@ export class DragAids {
           this.point = { x: event.clientX, y: event.clientY };
         }
       }
-      if (this.labs.dropScroll && !this.#scrolling) {
+      if (this.labs.dropScroll && this.#scrolling === undefined) {
         const { top, bottom } = edges();
         if (edgeScrollStep(event.clientY, top, bottom) !== 0) this.#scroll(target, edges, dragging);
       }
-      // The latest pointer place for the scrolling, also without the label.
+      // The latest pointer place for the scrolling and the rest, also without the label.
+      this.#x = event.clientX;
       this.#y = event.clientY;
     };
     const onEnd = () => this.reset();
@@ -160,20 +182,19 @@ export class DragAids {
     };
   }
 
-  #y = 0;
-
   #scroll(
     target: Window,
     edges: () => { top: number; bottom: number },
     dragging: () => boolean,
   ): void {
-    this.#scrolling = true;
+    const loop = {};
+    this.#scrolling = loop;
     const frame = () => {
-      if (!this.#scrolling) return;
+      if (this.#scrolling !== loop) return;
       const { top, bottom } = edges();
       const step = edgeScrollStep(this.#y, top, bottom);
       if (step === 0 || !dragging() || performance.now() - this.#lastOver > QUIET_MS) {
-        this.#scrolling = false;
+        this.#scrolling = undefined;
         return;
       }
       target.scrollBy(0, step);

@@ -301,8 +301,80 @@ test('the level at the end of a block, by the pointer', { timeout: 60000 }, asyn
   await tree.close();
 });
 
+test(
+  'the level at the end of a block: over the indent, two levels up',
+  { timeout: 60000 },
+  async () => {
+    // "Release notes" as the last entry of a block three deep: inside "Pollen count", which is
+    // inside "Weather forecast".
+    await s.send({ type: 'move', nodeId: ID.rel, targetId: ID.pol, position: 'inside' });
+    await until(async () => (await parentAndPlace(ID.rel)).parent === ID.pol);
+    const tree = await openTree({ dropLevel: true, dropLabel: true });
+    await until(async () => Boolean(await tree.$(`.row[data-id="${ID.rel}"]`)));
+    await tree.evaluate((id) => window.__drag.start(id), ID.get);
+    const row = await tree.$eval(`.row[data-id="${ID.rel}"]`, (element) => {
+      const rect = element.getBoundingClientRect();
+      return { left: rect.left, y: rect.bottom - 2 };
+    });
+    // Just right of the row's left edge: one level up, after "Pollen count" (its parent's last).
+    await tree.evaluate(({ left, y }) => window.__drag.overPoint(left + 3, y), row);
+    assert.equal(await label(tree), 'Below ›Weather forecast‹, last');
+    // Over the indent left of the row (the pointer is no longer over the row): two levels up.
+    const over = await tree.evaluate(({ left, y }) => {
+      const element = document.elementFromPoint(left - 6, y);
+      window.__drag.overPoint(left - 6, y);
+      return element.closest('.row') === null;
+    }, row);
+    assert.ok(over, 'the pointer is beside the row, over its indent');
+    assert.equal(await label(tree), 'After ›Weather forecast‹');
+    await tree.evaluate(({ left, y }) => window.__drag.dropPoint(left - 6, y), row);
+    await until(async () => {
+      const { parent, siblings } = await parentAndPlace(ID.get);
+      return parent === ID.research && siblings.indexOf(ID.get) === siblings.indexOf(ID.wea) + 1;
+    });
+    // Back as before: "Release notes" before "Weather forecast", "Getting started" before it.
+    await putBack(ID.rel, ID.wea);
+    await putBack(ID.get, ID.rel);
+    assert.deepEqual(s.errors, []);
+    await tree.close();
+  },
+);
+
+test(
+  'leaving the rows for a spot that takes nothing clears the mark and the label',
+  { timeout: 60000 },
+  async () => {
+    const tree = await openTree({ dropGap: true, dropLabel: true, dropPlaces: 'one' });
+    await tree.evaluate((id) => window.__drag.start(id), ID.rel);
+    // The top of "Sourdough bread": the gap below "Lentil curry", marked on that row.
+    await tree.evaluate((id) => window.__drag.over(id, 0.1), ID.sour);
+    assert.equal(await label(tree), 'After ›Lentil curry‹');
+    assert.ok(await tree.$('.faint-frame, .faint-line'), 'faint spots around the pointer');
+    // Out to the left, over the indent of the row (no row there).
+    const spot = await tree.$eval(`.row[data-id="${ID.sour}"]`, (element) => {
+      const rect = element.getBoundingClientRect();
+      return { x: rect.left - 6, y: rect.top + 2 };
+    });
+    await tree.evaluate((id, { x, y }) => window.__drag.leaveTo(id, x, y), ID.sour, spot);
+    await until(async () => (await label(tree)) === undefined);
+    assert.equal(await tree.$(`.row[data-id="${ID.len}"].drop-after`), null, 'no mark left');
+    assert.equal(await tree.$('.faint-frame, .faint-line'), null, 'no faint spots left');
+    await tree.evaluate(() => window.__drag.end());
+    assert.deepEqual(s.errors, []);
+    await tree.close();
+  },
+);
+
 test('a collapsed window opens while the pointer rests on it', { timeout: 60000 }, async () => {
   const tree = await openTree({ dropOpen: 'short' });
+  // Dragged itself, it stays collapsed however long the pointer rests on it.
+  await tree.evaluate((id) => window.__drag.start(id), ID.reading);
+  for (let i = 0; i < 8; i++) {
+    await tree.evaluate((id) => window.__drag.over(id, 0.5), ID.reading);
+    await sleep(150);
+  }
+  assert.ok((await s.nodes()).find((n) => n.id === ID.reading).collapsed, 'still collapsed');
+  await tree.evaluate(() => window.__drag.end());
   await tree.evaluate((id) => window.__drag.start(id), ID.get);
   for (let i = 0; i < 12; i++) {
     await tree.evaluate((id) => window.__drag.over(id, 0.5), ID.reading);

@@ -1433,7 +1433,7 @@ export async function syntheticDrag(page) {
       if (!row) throw new Error(`no row ${id}`);
       return row;
     };
-    const fire = (element, type, x, y) =>
+    const fire = (element, type, x, y, relatedTarget = null) =>
       element.dispatchEvent(
         new DragEvent(type, {
           bubbles: true,
@@ -1441,9 +1441,15 @@ export async function syntheticDrag(page) {
           composed: true,
           clientX: x,
           clientY: y,
+          relatedTarget,
           dataTransfer: data,
         }),
       );
+    const elementAt = (x, y) => {
+      const element = document.elementFromPoint(x, y);
+      if (!element) throw new Error(`nothing at ${x}, ${y}`);
+      return element;
+    };
     const at = (row, ratio, dx) => {
       const rect = row.getBoundingClientRect();
       return [rect.left + dx, rect.top + rect.height * ratio];
@@ -1460,10 +1466,20 @@ export async function syntheticDrag(page) {
       },
       /** Over whatever is at a point of the view. */
       overPoint(x, y) {
-        const element = document.elementFromPoint(x, y);
-        if (!element) throw new Error(`nothing at ${x}, ${y}`);
+        const element = elementAt(x, y);
         fire(element, 'dragover', x, y);
         return element.tagName;
+      },
+      /** The pointer leaves a row for whatever is at a point (as the browser says it). */
+      leaveTo(id, x, y) {
+        fire(rowOf(id), 'dragleave', x, y, elementAt(x, y));
+      },
+      /** A drop on whatever is at a point of the view. */
+      dropPoint(x, y) {
+        const element = elementAt(x, y);
+        fire(element, 'dragover', x, y);
+        fire(element, 'drop', x, y);
+        if (source?.isConnected) fire(source, 'dragend', 0, 0);
       },
       overElement(selector) {
         const element = document.querySelector(selector);

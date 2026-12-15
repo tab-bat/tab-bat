@@ -395,6 +395,28 @@
       client.send({ type: 'set-collapsed', nodeId: id, collapsed: !node.collapsed });
   }
 
+  /** The row, for the spot left of it (the indent) and the check before it opens on rest. */
+  let rowElement = $state<HTMLElement | undefined>();
+
+  /**
+   * Opens this collapsed entry after the pointer rested on it while dragging (an experiment
+   * in Labs): only when it is not dragged itself, and only if the row is still under the
+   * pointer when the wait is over (the list may have scrolled at the edge meanwhile).
+   */
+  function openOnRest(): (() => void) | undefined {
+    if (!node || !folds || !opensOnRest(node, shownOpen) || marks.dragged || flat.dimmed) {
+      return undefined;
+    }
+    return () => {
+      const row = rowElement;
+      if (!row?.isConnected || !client.dragging || marks.dragged || flat.dimmed) return;
+      const { x, y } = client.drag.pointer();
+      const rect = row.getBoundingClientRect();
+      if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return;
+      client.send({ type: 'set-collapsed', nodeId: id, collapsed: false });
+    };
+  }
+
   /** One level of indent in pixels (1.05rem), measured once. */
   let indent: number | undefined;
   function indentPx(): number {
@@ -465,12 +487,7 @@
     const alone = !copying && (client.dragAlone || aloneKey(event));
     if (client.dragging) {
       // A collapsed entry opens after the pointer rests on it (when that experiment is on).
-      client.drag.hover(
-        id,
-        node && folds && opensOnRest(node, shownOpen)
-          ? () => client.send({ type: 'set-collapsed', nodeId: id, collapsed: false })
-          : undefined,
-      );
+      client.drag.hover(id, openOnRest());
     }
     const aimed = aim(event, alone);
     if (client.dragging) client.drag.refuse(aimed ? undefined : 'here');
@@ -485,12 +502,15 @@
    * Sets the drop mark for the pointer over this row; for dragging and for moving without
    * dragging. Returns whether the entries may land there.
    */
-  function aim(event: MouseEvent, alone: boolean): boolean {
+  function aim(
+    event: MouseEvent,
+    alone: boolean,
+    rect = (event.currentTarget as HTMLElement).getBoundingClientRect(),
+  ): boolean {
     const draggedId = client.dragIds[0];
     if (!node) return false;
     if (draggedId === undefined || client.dragIds.includes(id)) return false;
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const ratio = (event.clientY - rect.top) / rect.height;
+    const ratio = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
     // The experiments for finding a place apply to a drag, not to moving with Ctrl+X.
     const rules = client.dragging ? client.drag.rules : NO_AIDS;
     const target =
@@ -563,11 +583,55 @@
     if (client.dropTarget) client.finishMoving('mark');
   }
 
+  /**
+   * Whether the item itself (with the indent left of the row) takes a drag: with the level
+   * at the end of a block (an experiment in Labs), the pointer may move left over the indent
+   * to go a level or more up.
+   */
+  const levelByIndent = () => client.dragging && client.drag.rules.byLevel;
+
   function onDragLeave(event: DragEvent) {
-    const related = event.relatedTarget as Node | null;
-    if (related && (event.currentTarget as HTMLElement).contains(related)) return;
-    if (client.dropTarget?.id === id) client.dropTarget = undefined;
+    const related = event.relatedTarget as Element | null;
+    const unit = levelByIndent()
+      ? (event.currentTarget as HTMLElement).closest('li')
+      : (event.currentTarget as HTMLElement);
+    if (related && unit?.contains(related)) return;
+    // With an experiment on, the mark and the label go when the pointer leaves the rows for a
+    // spot that takes nothing; between two rows the next row sets its own (keeping 2c's hold).
+    const next = related?.closest(levelByIndent() ? 'li.flat' : '.row');
+    const away = client.dragging && client.drag.active && !next;
+    if (client.dropTarget?.id === id || away) client.dropTarget = undefined;
+    if (away) client.drag.refuse(undefined);
     client.drag.leave(id);
+  }
+
+  /** Whether a drag event comes from the row (it has handlers of its own) or its item. */
+  const fromRow = (event: DragEvent) => (event.target as Element | null)?.closest('.row') != null;
+
+  /**
+   * The pointer over the indent left of the row (or the gap above it): with the level at the
+   * end of a block on, as over the row at its nearest edge, the horizontal place from the
+   * row's left edge (negative over the indent).
+   */
+  function onItemDragOver(event: DragEvent) {
+    if (fromRow(event) || !levelByIndent() || !rowElement) return;
+    const copying = copyKey(event);
+    const alone = !copying && (client.dragAlone || aloneKey(event));
+    const aimed = aim(event, alone, rowElement.getBoundingClientRect());
+    client.drag.refuse(aimed ? undefined : 'here');
+    if (!aimed) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = copying ? 'copy' : 'move';
+  }
+
+  function onItemDragLeave(event: DragEvent) {
+    if (fromRow(event) || !levelByIndent()) return;
+    onDragLeave(event);
+  }
+
+  function onItemDrop(event: DragEvent) {
+    if (fromRow(event) || !levelByIndent()) return;
+    onDrop(event);
   }
 
   function onDrop(event: DragEvent) {
@@ -656,6 +720,9 @@
     class:ghost={ghost || closingAs !== undefined}
     style:--indent="{(level - 1) * 1.05}rem"
     {@attach flat.measure}
+    ondragover={onItemDragOver}
+    ondragleave={onItemDragLeave}
+    ondrop={onItemDrop}
   >
     {#if level > 1}
       <!-- The tree lines of the levels above, and the row's own with its connector. -->
@@ -707,6 +774,7 @@
       oncontextmenu={openContextMenu}
       data-id={id}
       role="none"
+      bind:this={rowElement}
     >
       {#if collapsible}
         <button

@@ -18,6 +18,7 @@ import {
   shortened,
   STEADY_PX,
   takesDrop,
+  inDragged,
   type DropAids,
   type PointerOverRow,
 } from './drop-place';
@@ -159,6 +160,8 @@ describe('dropPlace', () => {
 
   describe('the level at the end of a block', () => {
     const level = aids({ byLevel: true });
+    // The pointer reaches left to the list's edge: a row of level 3 starts two indents and
+    // the list's padding (about half an indent) in from there, so dx goes down to about -2.5.
 
     it('below the last child, the pointer further left goes a level up', () => {
       const nodes = sample();
@@ -172,12 +175,12 @@ describe('dropPlace', () => {
         position: 'after',
       });
       // Further left than c's level is not offered: c follows on b's level.
-      expect(dropPlace(nodes, ['d'], over('b2', 0.9, -5), level)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('b2', 0.9, -2.4), level)).toEqual({
         id: 'b',
         position: 'after',
       });
       // Without the help: after b2.
-      expect(dropPlace(nodes, ['d'], over('b2', 0.9, -5), NO_AIDS)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('b2', 0.9, -2.4), NO_AIDS)).toEqual({
         id: 'b2',
         position: 'after',
       });
@@ -186,11 +189,11 @@ describe('dropPlace', () => {
     it('at the end of a window, a tab cannot go to the top level; a note can', () => {
       const nodes = sample();
       // c is w1's last tab; w2 follows on the top level.
-      expect(dropPlace(nodes, ['d'], over('c', 0.9, -5), level)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('c', 0.9, -1.4), level)).toEqual({
         id: 'c',
         position: 'after',
       });
-      expect(dropPlace(nodes, ['n'], over('c', 0.9, -5), level)).toEqual({
+      expect(dropPlace(nodes, ['n'], over('c', 0.9, -1.4), level)).toEqual({
         id: 'w1',
         position: 'after',
       });
@@ -198,12 +201,12 @@ describe('dropPlace', () => {
 
     it('in the middle of a block and below an expanded entry it changes nothing', () => {
       const nodes = sample();
-      expect(dropPlace(nodes, ['d'], over('a', 0.9, -5), level)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('a', 0.9, -1.4), level)).toEqual({
         id: 'a',
         position: 'after',
       });
       // After b: below its whole block, its children follow; the level is not asked.
-      expect(dropPlace(nodes, ['d'], over('b', 0.9, -5), level)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('b', 0.9, -1.4), level)).toEqual({
         id: 'b',
         position: 'after',
       });
@@ -237,7 +240,7 @@ describe('dropPlace', () => {
       expect(levelAtEnd(nodes, [], 'b2', 'c', 0)).toBeUndefined();
       expect(levelAtEnd(nodes, ['d'], 'gone', 'c', 0)).toBeUndefined();
       // Nothing below in the view: up to the top level.
-      expect(levelAtEnd(nodes, ['n'], 'b2', undefined, -9)).toEqual({
+      expect(levelAtEnd(nodes, ['n'], 'b2', undefined, -2.4)).toEqual({
         id: 'w1',
         position: 'after',
       });
@@ -245,6 +248,31 @@ describe('dropPlace', () => {
       expect(levelAtEnd(nodes, ['w3'], 'c', 'w2', 3)).toEqual({ id: 'w1', position: 'after' });
       // A tab after a tab only: none for a window as the last entry.
       expect(levelAtEnd(nodes, ['w3'], 'b2', 'c', 3)).toBeUndefined();
+    });
+
+    it('never next to a dragged entry other than the first, nor inside one', () => {
+      const nodes = sample();
+      // d and b2 dragged: below b2 only b's level is left.
+      expect(levelAtEnd(nodes, ['d', 'b2'], 'b2', 'c', 3)).toEqual({ id: 'b', position: 'after' });
+      // d and b dragged: b2 moves with b, nothing ends there for them.
+      expect(levelAtEnd(nodes, ['d', 'b'], 'b2', 'c', 3)).toBeUndefined();
+      // a and c dragged in a window: the top of b is before b, not after a (which would put
+      // c's place between them in the wrong order).
+      const gap = aids({ gap: true });
+      expect(dropPlace(nodes, ['a', 'c'], over('b', 0.1), gap)).toEqual({
+        id: 'b',
+        position: 'before',
+      });
+      expect(dropPlace(nodes, ['d', 'a'], over('b', 0.1), gap)).toEqual({
+        id: 'b',
+        position: 'before',
+      });
+      // With the level too: the gap below b2 for d and b2 offers b's level only.
+      const both = aids({ byLevel: true, gap: true });
+      expect(dropPlace(nodes, ['d', 'b2'], over('c', 0.1, 4), both)).toEqual({
+        id: 'b',
+        position: 'after',
+      });
     });
 
     it('levelsUp: none right of the icon, one more per indent to the left', () => {
@@ -255,6 +283,15 @@ describe('dropPlace', () => {
       expect(levelsUp(-0.5)).toBe(2);
       expect(levelsUp(-1)).toBe(2);
     });
+  });
+
+  it('inDragged: dragged entries and what is inside them', () => {
+    const nodes = sample();
+    expect(inDragged(nodes, ['d', 'b'], 'b')).toBe(true);
+    expect(inDragged(nodes, ['d', 'b'], 'b2')).toBe(true);
+    expect(inDragged(nodes, ['d', 'b'], 'c')).toBe(false);
+    expect(inDragged(nodes, ['d', 'b'], 'w1')).toBe(false);
+    expect(inDragged(nodes, [], 'gone')).toBe(false);
   });
 
   describe('holding the place near a border', () => {
