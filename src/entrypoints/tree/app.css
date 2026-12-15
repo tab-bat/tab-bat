@@ -302,6 +302,11 @@ body {
   color: var(--text-muted);
 }
 
+.drag-chip-placeholder {
+  border-radius: 3px;
+  background: var(--border);
+}
+
 .drag-chip-text {
   overflow: hidden;
   min-width: 0;

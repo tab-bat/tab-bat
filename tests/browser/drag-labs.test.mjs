@@ -989,6 +989,15 @@ test(
             inPage: element.isConnected,
             text: element.textContent.trim(),
             icon: element.querySelector('.drag-chip-icon')?.tagName ?? null,
+            // Whether the icon has its picture right now: the browser takes it at once. A fresh
+            // copy of the row's <img> can be loaded ("complete") and still not be decoded for
+            // painting, so on the first drag the chip came without it: only pixels already
+            // drawn count.
+            iconDrawn: ((icon) => {
+              if (!(icon instanceof HTMLCanvasElement) || icon.width === 0) return false;
+              const { data } = icon.getContext('2d').getImageData(0, 0, icon.width, icon.height);
+              return data.some((value, i) => i % 4 === 3 && value > 0);
+            })(element.querySelector('.drag-chip-icon')),
             width: element.getBoundingClientRect().width,
           });
           return own.call(this, element, x, y);
@@ -1005,11 +1014,19 @@ test(
 
     tree = await openTree({ dropChip: true });
     await watchChips(tree);
+    // The row shows its icon; the first drag of the tab already has it on the chip.
+    await until(() =>
+      tree.$eval(
+        `.row[data-id="${ID.rel}"] img.favicon`,
+        (img) => img.complete && img.naturalWidth > 0,
+      ),
+    );
     await tree.evaluate((id) => window.__drag.start(id), ID.rel);
     const [one] = await chips(tree);
     assert.equal(one.text, 'Release notes');
     assert.ok(one.inPage, 'in the page when the browser takes its picture (Firefox needs it)');
     assert.ok(one.icon, 'with the row’s icon');
+    assert.ok(one.iconDrawn, 'the icon is drawn on the first drag already');
     assert.ok(one.width > 40 && one.width <= 240, `small (${one.width} px)`);
     await until(async () => (await tree.$('[data-drag-chip]')) === null);
     await tree.evaluate(() => window.__drag.end());
