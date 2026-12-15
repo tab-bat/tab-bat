@@ -28,6 +28,7 @@ export function toBrowserWindow(
     state: window.state as BrowserWindow['state'],
     bounds,
     ...(window.incognito ? { incognito: true } : {}),
+    ...(window.type === 'popup' ? { popup: true } : {}),
     groups: groups
       ?.filter((g) => g.windowId === window.id)
       .map(({ id, title, color, collapsed }) => ({ id, title, color, collapsed })),

@@ -110,6 +110,11 @@ export interface Background {
   windowLinks(): WindowLink[];
   /** The timer for time limits on browser calls (`time-limit.ts`); without it, the real one. */
   timer?: Timer;
+  /**
+   * Writes the diagnostic log at once instead of a moment later, for steps after which the
+   * browser may quit before the log's timer runs.
+   */
+  flushLog?: () => Promise<void>;
 }
 
 /**

@@ -4,6 +4,7 @@ import {
   DiagnosticLog,
   cleanOldEntries,
   describeMessage,
+  describeStartWindows,
   errorForLog,
   type DiagnosticEntry,
   type DiagnosticsFile,
@@ -238,6 +239,13 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       }, DIAGNOSTICS_SAVE_DELAY_MS);
     },
   );
+
+  /** Writes the diagnostic log at once, without waiting for its timer. */
+  async function flushLog(): Promise<void> {
+    clearTimeout(diagnosticsTimer);
+    await diagnosticsLoaded;
+    await diagnosticsItem.setValue(diagnostics.all());
+  }
 
   /** Which browser window each open window node is linked to, for the log. */
   const windowLinks = () => windowLinksOf(state.sync.tree);
@@ -475,6 +483,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     showTreeWindow,
     allRemotes,
     windowLinks,
+    flushLog,
   };
   const actions = createBrowserActions(bg);
   const privateWindows = createPrivateWindowsController(bg, actions);
@@ -829,11 +838,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     backup: backupBeforeUpdate(commit),
     reload: () => browser.runtime.reload(),
     log,
-    flushLog: async () => {
-      clearTimeout(diagnosticsTimer);
-      await diagnosticsLoaded;
-      await diagnosticsItem.setValue(diagnostics.all());
-    },
+    flushLog,
     markTreeWindow: markTreeWindowForUpdate,
   });
   browser.runtime.onUpdateAvailable.addListener((details) => void update(details.version));
@@ -959,9 +964,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     log('start', {
       newSession,
-      windows: windows
-        .filter((w) => !w.incognito)
-        .map((w) => ({ window: w.id, tabs: w.tabs.map((t) => t.id) })),
+      // Tab-Bat's own window is not among `windows`; its number tells it apart from the others.
+      treeWindow: await getTreeWindowId(),
+      windows: describeStartWindows(windows),
       links: windowLinks(),
     });
     // The data kept before an upgrade of the database: into the backups, now that the lists

@@ -1,5 +1,6 @@
 import { setOwn } from './guards';
 import type { Tree } from './tree/tree';
+import type { BrowserWindow } from './tree/sync';
 import type { NodeId, TreeNode } from './tree/types';
 
 /** How many entries the diagnostic log keeps; older ones drop out. */
@@ -96,6 +97,8 @@ export function describeNode(node: TreeNode, page?: number): Record<string, unkn
         named: node.name !== undefined,
         ...(node.favoriteAt !== undefined ? { favorite: true } : {}),
         ...(node.locked ? { locked: true } : {}),
+        ...(node.nextOnClose ? { nextOnClose: node.nextOnClose } : {}),
+        ...(node.openAtStart ? { openAtStart: true } : {}),
         ...(node.state ? { state: node.state } : {}),
         ...(node.bounds ? { bounds: node.bounds } : {}),
         ...(node.maximizedBounds ? { maximizedBounds: node.maximizedBounds } : {}),
@@ -103,7 +106,12 @@ export function describeNode(node: TreeNode, page?: number): Record<string, unkn
         ...(node.closingSince !== undefined ? { closingSince: node.closingSince } : {}),
       };
     case 'tab':
-      return { ...base, chromeTabId: node.chromeTabId, ...(page !== undefined ? { page } : {}) };
+      return {
+        ...base,
+        chromeTabId: node.chromeTabId,
+        ...(node.pinned ? { pinned: true } : {}),
+        ...(page !== undefined ? { page } : {}),
+      };
     case 'group':
       return { ...base, chromeGroupId: node.chromeGroupId, color: node.color };
     case 'separator':
@@ -111,6 +119,27 @@ export function describeNode(node: TreeNode, page?: number): Record<string, unkn
     default:
       return base;
   }
+}
+
+/**
+ * The browser's windows as the `start` entry shows them: number, type (`normal` or `popup`),
+ * tabs and the pinned ones among them (`pinnedTabs`, only when there are any). Private windows
+ * are left out whole, so none of their tabs is named.
+ */
+export function describeStartWindows(
+  windows: readonly BrowserWindow[],
+): { window: number; type: string; tabs: number[]; pinnedTabs?: number[] }[] {
+  return windows
+    .filter((w) => !w.incognito)
+    .map((w) => {
+      const pinned = w.tabs.filter((tab) => tab.pinned).map((tab) => tab.id);
+      return {
+        window: w.id,
+        type: w.popup ? 'popup' : 'normal',
+        tabs: w.tabs.map((tab) => tab.id),
+        ...(pinned.length > 0 ? { pinnedTabs: pinned } : {}),
+      };
+    });
 }
 
 /** Stands for an id that the log must not show. */
