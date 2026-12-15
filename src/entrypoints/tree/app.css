@@ -15,6 +15,8 @@
   --text-muted: color-mix(in srgb, var(--text) 80%, var(--bg));
   --window-badge: color-mix(in srgb, var(--accent) 14%, var(--bg));
   --drop: var(--accent);
+  /* The drop places shown faintly around the pointer while dragging (Labs). */
+  --drop-faint: color-mix(in srgb, var(--accent) 70%, var(--bg));
   --focus-ring: var(--accent);
   /* Selected rows and the keyboard focus. */
   --selected-bg: color-mix(in srgb, var(--accent) 18%, transparent);

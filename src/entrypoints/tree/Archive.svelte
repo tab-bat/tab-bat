@@ -76,7 +76,13 @@
 {#if !searching || windowIds.length > 0}
   <section class="archive" style:--archive-top="{top}px">
     <!-- Ctrl+A here selects the archive first (see keyboard.ts). -->
-    <div class="header" data-archive-head>
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="header"
+      data-archive-head
+      ondragover={() => client.dragging && client.drag.refuse('archive')}
+      ondragleave={() => client.dragging && client.drag.refuse(undefined)}
+    >
       <button
         type="button"
         class="toggle"
@@ -121,6 +127,12 @@
 {/if}
 
 <style>
+  /* Nothing dragged may land on the heading: grayed out while dragging (Labs). */
+  :global(main.drop-greyed) .header {
+    opacity: 0.38;
+    filter: grayscale(1);
+  }
+
   .footer {
     display: flex;
     justify-content: flex-end;

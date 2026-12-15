@@ -527,7 +527,13 @@
 {#if client.remotes.length > 0}
   <!-- Arrow keys between the rows inside; every row is a button of its own. -->
   <!-- svelte-ignore a11y_no_static_element_interactions -->
-  <section class="remotes saved" class:double={client.clickMode === 'double'} onkeydown={onKeydown}>
+  <section
+    class="remotes saved"
+    class:double={client.clickMode === 'double'}
+    onkeydown={onKeydown}
+    ondragover={() => client.dragging && client.drag.refuse('readOnly')}
+    ondragleave={() => client.dragging && client.drag.refuse(undefined)}
+  >
     <!-- Only the rows near the view are in the page. -->
     <ul
       class="flat-rows"
@@ -565,6 +571,12 @@
 {/if}
 
 <style>
+  /* Nothing dragged may land here: grayed out while dragging (an experiment in Labs). */
+  :global(main.drop-greyed) .remotes {
+    opacity: 0.38;
+    filter: grayscale(1);
+  }
+
   .remotes {
     margin: 0.5rem 0.5rem 1rem;
     border-top: 1px dashed var(--border);

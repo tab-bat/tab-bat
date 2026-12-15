@@ -21,6 +21,7 @@
     type IconTone,
   } from '@/lib/favicon';
   import { dropTargetFor, linkDropTarget } from '@/lib/tree/drop-target';
+  import { dropPlace, NO_AIDS, opensOnRest } from '@/lib/tree/drop-place';
   import { droppedLinks, LINK_TYPES } from '@/lib/tree/dropped-links';
   import { isOpen, ROOT_ID, type NodeId } from '@/lib/tree/types';
   import { listOf } from '@/lib/tree/lists';
@@ -35,6 +36,7 @@
   import type { TreeClient } from './tree-client.svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { EntryRow } from '@/lib/tree/virtual-rows';
+  import type { FaintPlaces } from '@/lib/tree/drop-place';
 
   let {
     client,
@@ -62,6 +64,19 @@
       /** Inside an entry being dragged: dimmed with it. */
       dimmed?: boolean;
       measure: Attachment<HTMLElement>;
+      /** The entries shown directly above and below (for the experiments for dragging). */
+      above?: NodeId;
+      below?: NodeId;
+      /** Its drop places shown faintly while dragging (an experiment in Labs). */
+      faint?: FaintPlaces;
+      /** Nothing dragged may land here: grayed out (an experiment in Labs). */
+      greyed?: boolean;
+      /**
+       * The mark of a drop after the end of a block starts this many levels further left
+       * (the level picked by the pointer), with a ring where the other level would start.
+       */
+      endShift?: number;
+      ring?: number;
     };
   } = $props();
 
@@ -380,6 +395,13 @@
       client.send({ type: 'set-collapsed', nodeId: id, collapsed: !node.collapsed });
   }
 
+  /** One level of indent in pixels (1.05rem), measured once. */
+  let indent: number | undefined;
+  function indentPx(): number {
+    indent ??= 1.05 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+    return indent;
+  }
+
   // The view's drop target is read only by the row it is at.
   const dropPosition = $derived(marks.dropTarget ? client.dropTarget?.position : undefined);
 
@@ -422,6 +444,7 @@
   function onDragEnd() {
     client.dragIds = [];
     client.dropTarget = undefined;
+    client.drag.reset();
   }
 
   /**
@@ -440,7 +463,18 @@
     // With Shift, a section heading moves without its windows; with Ctrl, a copy.
     const copying = copyKey(event);
     const alone = !copying && (client.dragAlone || aloneKey(event));
-    if (!aim(event, alone)) return;
+    if (client.dragging) {
+      // A collapsed entry opens after the pointer rests on it (when that experiment is on).
+      client.drag.hover(
+        id,
+        node && folds && opensOnRest(node, shownOpen)
+          ? () => client.send({ type: 'set-collapsed', nodeId: id, collapsed: false })
+          : undefined,
+      );
+    }
+    const aimed = aim(event, alone);
+    if (client.dragging) client.drag.refuse(aimed ? undefined : 'here');
+    if (!aimed) return;
     event.preventDefault();
     if (event.dataTransfer) {
       event.dataTransfer.dropEffect = copying ? 'copy' : 'move';
@@ -457,7 +491,26 @@
     if (draggedId === undefined || client.dragIds.includes(id)) return false;
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
     const ratio = (event.clientY - rect.top) / rect.height;
-    const target = dropTargetFor(client.nodes, client.dragIds, id, ratio, { alone });
+    // The experiments for finding a place apply to a drag, not to moving with Ctrl+X.
+    const rules = client.dragging ? client.drag.rules : NO_AIDS;
+    const target =
+      rules === NO_AIDS
+        ? dropTargetFor(client.nodes, client.dragIds, id, ratio, { alone })
+        : dropPlace(
+            client.nodes,
+            client.dragIds,
+            {
+              rowId: id,
+              ratio,
+              height: rect.height,
+              dx: (event.clientX - rect.left) / indentPx(),
+              indent: indentPx(),
+              above: flat.above,
+              below: flat.below,
+            },
+            rules,
+            { alone, previous: client.dropTarget },
+          );
     if (!target) {
       // A whole section's mark may sit on another row: it goes in any case.
       const dragged = client.nodes.get(draggedId);
@@ -514,6 +567,7 @@
     const related = event.relatedTarget as Node | null;
     if (related && (event.currentTarget as HTMLElement).contains(related)) return;
     if (client.dropTarget?.id === id) client.dropTarget = undefined;
+    client.drag.leave(id);
   }
 
   function onDrop(event: DragEvent) {
@@ -630,6 +684,8 @@
       class:drop-before={dropPosition === 'before'}
       class:drop-after={(dropPosition === 'after' && !dropAfterBlock) || flat.dropAfter}
       class:drop-inside={dropPosition === 'inside'}
+      class:greyed={flat.greyed}
+      style:--end-shift={flat.endShift ? `${flat.endShift * 1.05}rem` : undefined}
       style:--section-color={(node.type === 'separator' || node.type === 'group') && node.color
         ? `var(--color-${node.color})`
         : undefined}
@@ -983,6 +1039,25 @@
           {/if}
         </div>
       {/if}
+      {#if flat.faint}
+        <!-- Where the dragged entries could go, faintly (an experiment in Labs). -->
+        {#if flat.faint.frame}
+          <span class="faint-frame" style:opacity={flat.faint.opacity}></span>
+        {/if}
+        {#if flat.faint.lineAbove}
+          <span class="faint-line top" style:opacity={flat.faint.opacity}></span>
+        {/if}
+        {#if flat.faint.lineBelow}
+          <span class="faint-line bottom" style:opacity={flat.faint.opacity}></span>
+        {/if}
+      {/if}
+      {#if dropPosition === 'before' || (dropPosition === 'after' && !dropAfterBlock) || flat.dropAfter}
+        <!-- The mark as a line of its own, shown only where an experiment asks for it. -->
+        <span class="drop-line" class:top={dropPosition === 'before'}></span>
+      {/if}
+      {#if flat.ring !== undefined}
+        <span class="drop-ring" style:--ring-shift="{flat.ring * 1.05}rem"></span>
+      {/if}
       {#if splitFrame === 'top'}
         <!-- On the line between the two rows of a split view, at the left, away from the
              buttons; dragging it (like either row) moves both tabs. -->
@@ -1166,17 +1241,127 @@
     opacity: 0.5;
   }
 
+  /* The drop mark; 2 px unless an experiment in Labs makes it wider (`--drop-width`). */
   .row.drop-before {
-    box-shadow: inset 0 2px 0 var(--drop);
+    box-shadow: inset 0 var(--drop-width, 2px) 0 var(--drop);
   }
 
   .row.drop-after {
-    box-shadow: inset 0 -2px 0 var(--drop);
+    box-shadow: inset 0 calc(-1 * var(--drop-width, 2px)) 0 var(--drop);
   }
 
   .row.drop-inside {
-    outline: 2px solid var(--drop);
-    outline-offset: -2px;
+    outline: var(--drop-width, 2px) solid var(--drop);
+    outline-offset: calc(-1 * var(--drop-width, 2px));
+  }
+
+  /*
+   * Experiments in Labs for dragging (the classes on the tree's `main`, see App.svelte).
+   * With the gap as one place (`drop-gap`) or the level at the end of a block
+   * (`drop-level`), the line of before and after is an element of its own with a dot at its
+   * start: centred on the border between the rows with the gap, indented to the level
+   * picked at the end of a block.
+   */
+  .drop-line,
+  .drop-ring {
+    display: none;
+  }
+
+  :global(main.drop-lines) .row.drop-before,
+  :global(main.drop-lines) .row.drop-after {
+    box-shadow: none;
+  }
+
+  :global(main.drop-lines) .drop-line {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    left: calc(1.4rem + var(--end-shift, 0rem));
+    z-index: 2;
+    display: block;
+    height: var(--drop-width, 2px);
+    border-radius: 2px;
+    background: var(--drop);
+    pointer-events: none;
+  }
+
+  :global(main.drop-lines) .drop-line.top {
+    top: 0;
+    bottom: auto;
+  }
+
+  :global(main.drop-gap) .drop-line {
+    bottom: calc(var(--drop-width, 2px) / -2);
+  }
+
+  :global(main.drop-gap) .drop-line.top {
+    top: calc(var(--drop-width, 2px) / -2);
+  }
+
+  :global(main.drop-lines) .drop-line::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: -3px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--drop);
+    transform: translateY(-50%);
+  }
+
+  /* Where the other level's mark would start at the end of a block. */
+  :global(main.drop-level) .drop-ring {
+    position: absolute;
+    bottom: 0;
+    left: calc(1.4rem + var(--ring-shift, 0rem) - 4px);
+    z-index: 2;
+    display: block;
+    width: 9px;
+    height: 9px;
+    box-sizing: border-box;
+    border: 2px solid var(--drop-faint);
+    border-radius: 50%;
+    background: var(--bg);
+    transform: translateY(50%);
+    pointer-events: none;
+  }
+
+  /* The places a row offers, faintly, around the pointer: dashed, in a pale accent. */
+  .faint-frame,
+  .faint-line {
+    position: absolute;
+    left: 1.15rem;
+    right: 0.25rem;
+    z-index: 1;
+    pointer-events: none;
+  }
+
+  .faint-frame {
+    top: 4px;
+    bottom: 4px;
+    border: 1.5px dashed var(--drop-faint);
+    border-radius: 5px;
+  }
+
+  .faint-line {
+    left: 1.4rem;
+    height: 0;
+    border-top: 1.5px dashed var(--drop-faint);
+  }
+
+  .faint-line.top {
+    top: -0.75px;
+  }
+
+  .faint-line.bottom {
+    bottom: -0.75px;
+  }
+
+  /* Nothing dragged may land here (an experiment in Labs). */
+  .row.greyed {
+    opacity: 0.38;
+    filter: grayscale(1);
   }
 
   /*

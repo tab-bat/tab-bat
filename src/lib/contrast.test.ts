@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { resolveTheme, THEME_PRESETS } from './themes';
+import { FAINTEST } from './tree/drop-place';
 
 /**
  * Contrast in every theme: the pairs the interface really shows, with the colours
@@ -63,6 +64,7 @@ function themeColors(id: string) {
     open: mix(accent, 0.04, bg),
     selectedInOpen: mix(accent, 0.18, mix(accent, 0.04, bg)),
     ghostLine: mix(text, GHOST_LINE, bg),
+    faint: mix(accent, FAINT, bg),
     color: (name: string) => get(`--color-${name}`),
     onColor: on,
   };
@@ -71,6 +73,10 @@ function themeColors(id: string) {
 /** How much of the text colour the frame of a window from the archive has (`--ghost-line`). */
 const GHOST_LINE =
   Number(/--ghost-line: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100;
+
+/** How much of the accent the faint drop places have (app.css `--drop-faint`). */
+const FAINT =
+  Number(/--drop-faint: color-mix\(in srgb, var\(--accent\) (\d+)%/.exec(css)![1]) / 100;
 
 /** How much of the text colour the muted text has (app.css `--text-muted`). */
 const MUTED = Number(/--text-muted: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100;
@@ -100,6 +106,16 @@ describe('contrast in every theme', () => {
         ['ghost line on open', c.ghostLine, c.open, 3],
         ['ghost line on selected', c.ghostLine, c.selectedInOpen, 3],
         ['ghost line on hover', c.ghostLine, mix(c.text, 0.09, c.open), 3],
+        // The drop mark while dragging, and the label at the pointer (Labs) with its gray
+        // "not allowed" variant.
+        ['drop mark on bg', c.accent, c.bg, 3],
+        ['drop mark on open', c.accent, c.open, 3],
+        ['drop mark on selected', c.accent, c.selected, 3],
+        ['refused label', c.bg, c.muted, 4.5],
+        // The faint drop places (Labs): decoration, the chosen mark carries the information;
+        // still visible, the farthest included.
+        ['faint place near', c.faint, c.bg, 2.5],
+        ['faint place farthest', mix(c.faint, FAINTEST, c.bg), c.bg, 1.3],
         ['favorite on bg', c.favorite, c.bg, 3],
         ['favorite on selected', c.favorite, c.selected, 3],
         ...COLORS.map(
