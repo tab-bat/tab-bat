@@ -36,10 +36,6 @@ describe('the local build updating itself', () => {
     buildFile = { version: '0.48.21', builtAt: 'second' };
     await vi.advanceTimersByTimeAsync(3000);
     expect(updates).toEqual(['0.48.21']);
-    // The tree window was not open: it does not come back by itself.
-    expect(await fakeBrowser.storage.local.get('reopenTreeWindowAfterUpdate')).toEqual({
-      reopenTreeWindowAfterUpdate: false,
-    });
   });
 
   it('no build file, or one that is not one: no local build, nothing happens', async () => {

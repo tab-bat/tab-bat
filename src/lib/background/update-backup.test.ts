@@ -37,6 +37,10 @@ function recorder(backup: BeforeUpdateDeps['backup']) {
       steps.push('log saved');
       return Promise.resolve();
     },
+    markTreeWindow: () => {
+      steps.push('tree window noted');
+      return Promise.resolve();
+    },
   };
   return { steps, logged, deps };
 }
@@ -45,7 +49,7 @@ describe('before an update', () => {
   it('makes the backup named after the coming version, saves the log, then reloads', async () => {
     const { steps, logged, deps } = recorder(() => Promise.resolve(someBackup()));
     await beforeUpdate(deps)('0.49.0');
-    expect(steps).toEqual(['backup 0.49.0', 'log saved', 'reload']);
+    expect(steps).toEqual(['backup 0.49.0', 'log saved', 'tree window noted', 'reload']);
     expect(logged).toEqual([{ kind: 'update-backup', data: { version: '0.49.0', stored: true } }]);
   });
 
@@ -59,7 +63,7 @@ describe('before an update', () => {
   it('a backup that fails still reloads, and the log says why', async () => {
     const { steps, logged, deps } = recorder(() => Promise.reject(new Error('disk full')));
     await beforeUpdate(deps)('0.49.0');
-    expect(steps).toEqual(['backup 0.49.0', 'log saved', 'reload']);
+    expect(steps).toEqual(['backup 0.49.0', 'log saved', 'tree window noted', 'reload']);
     expect(logged).toEqual([
       // The kind of error only: its text may name what is private (`errorForLog`).
       { kind: 'update-backup-error', data: { version: '0.49.0', message: 'Error' } },
@@ -88,12 +92,19 @@ describe('before an update', () => {
     ]);
   });
 
-  it('a log that cannot be saved, or hangs, does not hold the update up', async () => {
+  it('a log or a note of the tree window that cannot be saved, or hangs, does not hold the update up', async () => {
     vi.useFakeTimers();
     const failing = recorder(() => Promise.resolve(someBackup()));
     failing.deps.flushLog = () => Promise.reject(new Error('quota'));
+    failing.deps.markTreeWindow = () => Promise.reject(new Error('quota'));
     await beforeUpdate(failing.deps)('1.0.1');
     expect(failing.steps.at(-1)).toBe('reload');
+    const noting = recorder(() => Promise.resolve(someBackup()));
+    noting.deps.markTreeWindow = () => new Promise(() => undefined);
+    const noted = beforeUpdate({ ...noting.deps, limitMs: 50 })('1.0.1');
+    await vi.advanceTimersByTimeAsync(50);
+    await noted;
+    expect(noting.steps.at(-1)).toBe('reload');
     const hanging = recorder(() => Promise.resolve(someBackup()));
     hanging.deps.flushLog = () => new Promise(() => undefined);
     const done = beforeUpdate({ ...hanging.deps, limitMs: 50 })('1.0.1');
@@ -133,6 +144,7 @@ describe('before an update', () => {
       reload: () => reloads.push(1),
       log: t.log,
       flushLog: () => Promise.resolve(),
+      markTreeWindow: () => Promise.resolve(),
     })('0.49.0');
     expect(reloads).toEqual([1]);
     const update = (await t.store.listBackups()).find((info) => info.beforeUpdate === '0.49.0');

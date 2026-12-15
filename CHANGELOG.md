@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- After an update of Tab-Bat, no empty window is left behind where the Tab-Bat window was. The Tab-Bat window comes back if it was open before, also with "Open Tab-Bat when the browser starts" off; in Chrome it is the same window.
 - Settings → Advanced → Labs has ten numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
 
 ## 1.5.0 – 2026-12-14

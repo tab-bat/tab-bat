@@ -1008,6 +1008,7 @@ const paths: Record<string, Path> = {
       reload: () => undefined,
       log: k.t.log,
       flushLog: () => Promise.resolve(),
+      markTreeWindow: () => Promise.resolve(),
     });
     await update('9.9.9');
     expect((await k.t.store.listBackups()).map((b) => b.beforeUpdate)).toContain('9.9.9');

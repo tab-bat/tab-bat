@@ -27,6 +27,11 @@ export interface BeforeUpdateDeps {
   log: Log;
   /** Writes the diagnostic log now, so that what was noted outlasts the reload. */
   flushLog: () => Promise<void>;
+  /**
+   * Notes whether the tree window is open, so that it comes back after the reload, also with
+   * "Open at start" off (`markTreeWindowForUpdate`).
+   */
+  markTreeWindow: () => Promise<void>;
   /** Calls back after `ms` (a timer). */
   later?: (callback: () => void, ms: number) => void;
   limitMs?: number;
@@ -35,8 +40,9 @@ export interface BeforeUpdateDeps {
 /**
  * What runs when an update is waiting (the browser's `onUpdateAvailable`, or a new local
  * build): a pinned backup named after the coming version, then the reload that lets the
- * update in. Once, however often it is asked. A backup that fails, or takes longer than the
- * limit, still leads to the reload; the diagnostic log says what happened. The version
+ * update in, with a note whether the tree window was open. Once, however often it is asked. A
+ * backup that fails, or takes longer than the limit, still leads to the reload; the
+ * diagnostic log says what happened. The version
  * comes from outside: one `isVersion` does not take is named as unknown ('').
  */
 export function beforeUpdate(deps: BeforeUpdateDeps): (version: unknown) => Promise<void> {
@@ -56,8 +62,12 @@ export function beforeUpdate(deps: BeforeUpdateDeps): (version: unknown) => Prom
     else if (typeof outcome === 'object') {
       deps.log('update-backup-error', { version, message: errorForLog(outcome.error) });
     } else deps.log('update-backup', { version, stored: outcome === 'stored' });
-    // ignore: a log not written is only a log; the update must come all the same.
-    await Promise.race([deps.flushLog().catch(() => undefined), timedOut]);
+    // Just before the reload: the tree window may have closed during the backup.
+    // ignore: a log or note not written is only that; the update must come all the same.
+    const lastWrites = [deps.flushLog(), deps.markTreeWindow()].map((write) =>
+      write.catch(() => undefined),
+    );
+    await Promise.race([Promise.all(lastWrites), timedOut]);
     deps.reload();
   };
   return (version) => (running ??= run(isVersion(version) ? version : ''));
