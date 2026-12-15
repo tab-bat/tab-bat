@@ -946,6 +946,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // last session back before Tab-Bat could read its windows (browser-start.ts). Not matched:
     // what the browser restored is unknown.
     if (matched && newSession) {
+      // A window the start took over by its pinned tabs alone: worked tab by tab, its next
+      // tab in place of the browser's new tab, in a step after this one.
+      enqueue(() => actions.nextInPlaceOfBlankPages());
       setTimeout(() => {
         atBrowserStart(browserStartDeps()).catch((error: unknown) =>
           log('browser-start-error', { message: errorForLog(error) }),

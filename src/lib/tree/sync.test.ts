@@ -1469,6 +1469,207 @@ describe('TreeSync', () => {
       }
     });
 
+    describe('a window brought back with only its pinned tabs', () => {
+      const pinnedPage = 'https://example.com/10';
+      const NEW_TAB = 'about:newtab';
+      /** Firefox's start window: the pinned tab of the last window that closed, a new tab. */
+      const restored = (id: number, urls: string[] = [pinnedPage]) => ({
+        id,
+        tabs: [
+          ...urls.map((url, i) => tab(id * 10 + i, id, { url, pinned: true })),
+          tab(id * 10 + 9, id, { url: NEW_TAB, title: 'New Tab' }),
+        ],
+      });
+      /** A named window: pinned tab 10, tabs 11 and 12 saved; closed, so it stays saved. */
+      function closedWindow(sync: TreeSync, windowId = 1, base = 10): WindowNode {
+        sync.syncWindow({
+          id: windowId,
+          tabs: [
+            tab(base, windowId, { url: pinnedPage, pinned: true }),
+            tab(base + 1, windowId),
+            tab(base + 2, windowId),
+          ],
+        });
+        const node = windowNodeOf(sync, windowId);
+        sync.rename(node.id, `Reading ${windowId}`);
+        for (const id of [base + 1, base + 2]) sync.saveTab(sync.nodeOfTab(id)!.id);
+        sync.windowRemoved(windowId);
+        sync.finishPendingClosings();
+        return sync.tree.get(node.id) as WindowNode;
+      }
+
+      it('takes over the saved window whose pinned tabs it shows, the pinned entry the tab', () => {
+        const first = newSync();
+        const saved = closedWindow(first);
+        const pinnedEntry = first.tree.childrenOf(saved.id)[0]!.id;
+
+        const second = newSync(first.tree);
+        second.reconcile([restored(7)], { newSession: true });
+
+        expect((second.tree.get(saved.id) as WindowNode).chromeWindowId).toBe(7);
+        // The pinned entry took the tab and keeps its pin and place; the saved tabs stay
+        // saved, the new tab is an open tab of the window.
+        expect(second.tree.childrenOf(saved.id).map((n) => (n as TabNode).chromeTabId)).toEqual([
+          70,
+          null,
+          null,
+          79,
+        ]);
+        expect(second.tree.get(pinnedEntry)).toMatchObject({ chromeTabId: 70, pinned: true });
+        expect(second.tree.childrenOf(ROOT_ID)).toHaveLength(1);
+        expect(second.takeTakenByPinned()).toEqual([{ windowNodeId: saved.id, blankTabIds: [79] }]);
+        expect(second.takeTakenByPinned()).toEqual([]);
+      });
+
+      it('also a window that was open when the browser ended and comes back with its pinned tabs', () => {
+        const first = newSync();
+        first.reconcile([
+          { id: 1, tabs: [tab(10, 1, { url: pinnedPage, pinned: true }), tab(11, 1), tab(12, 1)] },
+        ]);
+        const node = windowNodeOf(first, 1);
+
+        const second = newSync(first.tree);
+        second.reconcile([restored(7)], { newSession: true });
+
+        expect((second.tree.get(node.id) as WindowNode).chromeWindowId).toBe(7);
+        expect(second.tree.childrenOf(ROOT_ID)).toHaveLength(1);
+      });
+
+      it('late, as the start adopts a window the browser brought back after its matching', () => {
+        const first = newSync();
+        const saved = closedWindow(first);
+        // Another closed window with a pinned tab of another page.
+        const other = closedWindow(first, 2, 20);
+        first.tree.update<TabNode>(first.tree.childrenOf(other.id)[0]!.id, {
+          url: 'https://example.com/other-start',
+        });
+        const pinnedEntry = first.tree.childrenOf(saved.id)[0]!.id;
+        const second = newSync(first.tree);
+        second.reconcile([], { newSession: true });
+        // It comes as a plain window of its own.
+        second.syncWindow(restored(7));
+        expect(windowNodeOf(second, 7).id).not.toBe(saved.id);
+
+        expect(second.adoptByPinned([saved.id])).toBe(1);
+
+        expect((second.tree.get(saved.id) as WindowNode).chromeWindowId).toBe(7);
+        expect(second.tree.get(pinnedEntry)).toMatchObject({ chromeTabId: 70, pinned: true });
+        expect((second.tree.get(other.id) as WindowNode).chromeWindowId).toBeNull();
+        expect(second.takeAdopted()).toEqual([saved.id]);
+        expect(second.takeTakenByPinned()).toEqual([{ windowNodeId: saved.id, blankTabIds: [79] }]);
+        expect(second.adoptByPinned([other.id])).toBe(0);
+      });
+
+      it('late: not when a window not asked for fits as well', () => {
+        const first = newSync();
+        const marked = closedWindow(first, 1, 10);
+        const unmarked = closedWindow(first, 2, 20);
+        const second = newSync(first.tree);
+        second.reconcile([], { newSession: true });
+        second.syncWindow(restored(7));
+
+        expect(second.adoptByPinned([marked.id])).toBe(0);
+
+        for (const saved of [marked, unmarked]) {
+          expect((second.tree.get(saved.id) as WindowNode).chromeWindowId).toBeNull();
+        }
+        expect(second.takeTakenByPinned()).toEqual([]);
+      });
+
+      it('late: the pinned entry takes the pinned tab, also behind an entry with its address', () => {
+        const sync = newSync();
+        sync.tree.insert(
+          { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, name: 'Reading' },
+          ROOT_ID,
+        );
+        const entry = (id: string, pinned: boolean) =>
+          sync.tree.insert(
+            {
+              id,
+              type: 'tab',
+              chromeTabId: null,
+              url: pinnedPage,
+              title: id,
+              pinned,
+              active: false,
+              ...(pinned ? { openAtClose: true } : {}),
+            },
+            'w',
+          );
+        entry('plain', false);
+        entry('pin', true);
+        // One more page: the window is not taken by half of its pages as it comes.
+        sync.tree.insert(
+          {
+            id: 'more',
+            type: 'tab',
+            chromeTabId: null,
+            url: 'https://example.com/more',
+            title: 'more',
+            pinned: false,
+            active: false,
+          },
+          'w',
+        );
+        sync.reconcile([], { newSession: true });
+        sync.syncWindow(restored(7));
+
+        expect(sync.adoptByPinned(['w'])).toBe(1);
+
+        expect(sync.tree.get('pin')).toMatchObject({ chromeTabId: 70, pinned: true });
+        expect(sync.tree.get('plain')).toMatchObject({ chromeTabId: null, pinned: false });
+      });
+
+      it('two saved windows with that pinned tab: nothing is linked', () => {
+        const first = newSync();
+        const one = closedWindow(first, 1, 10);
+        const two = closedWindow(first, 2, 20);
+
+        const second = newSync(first.tree);
+        second.reconcile([restored(7)], { newSession: true });
+
+        for (const saved of [one, two]) {
+          expect((second.tree.get(saved.id) as WindowNode).chromeWindowId).toBeNull();
+        }
+        expect(windowNodeOf(second, 7).id).not.toBe(one.id);
+        expect(second.takeTakenByPinned()).toEqual([]);
+      });
+
+      it('not with a telling tab that is not pinned', () => {
+        const first = newSync();
+        const saved = closedWindow(first);
+
+        const second = newSync(first.tree);
+        const withPage = restored(7);
+        withPage.tabs.push(tab(78, 7, { url: 'https://else.example' }));
+        second.reconcile([withPage], { newSession: true });
+
+        expect((second.tree.get(saved.id) as WindowNode).chromeWindowId).toBeNull();
+      });
+
+      it('not when its pinned tab was not open when it closed', () => {
+        const first = newSync();
+        const saved = closedWindow(first);
+        const pinnedEntry = first.tree.childrenOf(saved.id)[0]!.id;
+        first.tree.update<TabNode>(pinnedEntry, { openAtClose: undefined });
+
+        const second = newSync(first.tree);
+        second.reconcile([restored(7)], { newSession: true });
+
+        expect((second.tree.get(saved.id) as WindowNode).chromeWindowId).toBeNull();
+      });
+
+      it('not a private window', () => {
+        const first = newSync();
+        const saved = closedWindow(first);
+
+        const second = newSync(first.tree);
+        second.reconcile([{ ...restored(7), incognito: true }], { newSession: true });
+
+        expect((second.tree.get(saved.id) as WindowNode).chromeWindowId).toBeNull();
+      });
+    });
+
     it('prefers the window that was open over a saved one with the same tabs', () => {
       const first = newSync();
       first.reconcile([win(1, [10]), win(2, [20])]);
@@ -2894,6 +3095,96 @@ describe('a private list that opens privately', () => {
     );
     expect((sync.tree.get('saved') as WindowNode).chromeWindowId).toBeNull();
     expect(sync.tree.childrenOf('saved').map((n) => n.id)).toEqual(['s1', 's2']);
+  });
+
+  it('a normal window of only the pinned tab of a saved window of it takes nothing', () => {
+    const sync = new TreeSync(Tree.empty(), opts);
+    sync.tree.insert(
+      { id: 'saved', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('diary') },
+      ROOT_ID,
+    );
+    sync.tree.insert(
+      {
+        id: 'p',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://example.com/1',
+        title: '1',
+        pinned: true,
+        active: false,
+        openAtClose: true,
+      },
+      'saved',
+    );
+    sync.reconcile(
+      [
+        {
+          id: 7,
+          tabs: [
+            tab(70, 7, { url: 'https://example.com/1', pinned: true }),
+            tab(71, 7, { url: 'about:newtab' }),
+          ],
+        },
+      ],
+      { newSession: true },
+    );
+    expect((sync.tree.get('saved') as WindowNode).chromeWindowId).toBeNull();
+    expect(sync.adoptByPinned(['saved'])).toBe(0);
+    expect((sync.tree.get('saved') as WindowNode).chromeWindowId).toBeNull();
+  });
+});
+
+describe('a private list that does not open privately', () => {
+  it('its saved window takes no window by its pinned tabs, at the start or late', () => {
+    const sync = new TreeSync(Tree.empty(), {
+      newId: () => `r${++idCounter}`,
+      now: () => 0,
+      privacy: listPrivacy(() => [{ id: listId('notes'), name: 'Notes', private: true }]),
+    });
+    sync.tree.insert(
+      { id: 'saved', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('notes') },
+      ROOT_ID,
+    );
+    sync.tree.insert(
+      {
+        id: 'p',
+        type: 'tab',
+        chromeTabId: null,
+        url: 'https://example.com/1',
+        title: '1',
+        pinned: true,
+        active: false,
+        openAtClose: true,
+      },
+      'saved',
+    );
+    // More pages, so that only the rule by pinned tabs could take it.
+    for (const n of [2, 3]) {
+      sync.tree.insert(
+        {
+          id: `s${n}`,
+          type: 'tab',
+          chromeTabId: null,
+          url: `https://example.com/${n}`,
+          title: `${n}`,
+          pinned: false,
+          active: false,
+        },
+        'saved',
+      );
+    }
+    const restored = (id: number) => ({
+      id,
+      tabs: [
+        tab(id * 10, id, { url: 'https://example.com/1', pinned: true }),
+        tab(id * 10 + 1, id, { url: 'about:newtab' }),
+      ],
+    });
+    sync.reconcile([restored(7)], { newSession: true });
+    expect((sync.tree.get('saved') as WindowNode).chromeWindowId).toBeNull();
+    sync.syncWindow(restored(8));
+    expect(sync.adoptByPinned(['saved'])).toBe(0);
+    expect((sync.tree.get('saved') as WindowNode).chromeWindowId).toBeNull();
   });
 });
 

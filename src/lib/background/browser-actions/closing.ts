@@ -6,7 +6,9 @@ import { browser } from 'wxt/browser';
 import { t } from '../../i18n';
 import { namedLabel } from '../../undo-label';
 import { listOf } from '../../tree/lists';
+import { isBlankPage } from '../../tree/new-tab';
 import { nextOpenings } from '../../tree/next-tab';
+import { nextInPlaceOfBlank } from '../../tree/open-window';
 import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { neverStored } from '../../tree/private-list';
 import { ROOT_ID, type NodeId } from '../../tree/types';
@@ -114,6 +116,42 @@ export function createClosingActions(
     log('next-tab', { node: plan.windowId, mode: window.nextOnClose, ...wrappedFlag(plan) });
     await restore(plan.next);
     tellWrapped(plan);
+  }
+
+  /**
+   * Windows the browser brought back with only their pinned tabs, beside a new tab, that took
+   * their saved window over (`pairByPinned`): one worked tab by tab opens its next tab, as
+   * opening it from Tab-Bat would, and the new tab closes, only if it is still a blank page
+   * in that window by then. Opened as the start's windows open, so the reading mark stays.
+   */
+  async function nextInPlaceOfBlankPages(): Promise<void> {
+    for (const { windowNodeId, blankTabIds } of state.sync.takeTakenByPinned()) {
+      const next = nextInPlaceOfBlank(state.sync.tree.map, windowNodeId);
+      if (next === undefined) continue;
+      log('pinned-next', { node: windowNodeId });
+      nextOpenedAt.set(windowNodeId, Date.now());
+      await restore(next, { atStart: true });
+      const window = state.sync.tree.get(windowNodeId);
+      const opened = state.sync.tree.get(next);
+      // Not opened: the blank pages stay, so that the window keeps a tab besides its pinned.
+      if (window?.type !== 'window' || window.chromeWindowId === null) continue;
+      if (opened?.type !== 'tab' || opened.chromeTabId === null) continue;
+      for (const tabId of blankTabIds) {
+        // ignore: the tab is gone: nothing to close.
+        const tab = await browser.tabs.get(tabId).catch(() => undefined);
+        if (!tab) continue;
+        // Moved to another window, pinned, or showing a page by now: the user's. The window
+        // as it is after the wait.
+        const now = state.sync.tree.get(windowNodeId);
+        if (now?.type !== 'window' || tab.windowId !== now.chromeWindowId) continue;
+        if (tab.pinned) continue;
+        if (!isBlankPage(tab.url || tab.pendingUrl || '')) continue;
+        // Its entry goes first: the close makes no undo step the user did not cause, and
+        // brings no next tab of its own.
+        if (!state.sync.forgetBlankTab(windowNodeId, tabId)) continue;
+        await ignoreGone(browser.tabs.remove(tabId));
+      }
+    }
   }
 
   /** Tells the views which windows open again with their next tab in a moment. */
@@ -367,6 +405,7 @@ export function createClosingActions(
     frontFor,
     bringToFront,
     openNext,
+    nextInPlaceOfBlankPages,
     awaitReopen,
     reopenWithNext,
     saveAndClose,

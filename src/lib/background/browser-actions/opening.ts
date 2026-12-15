@@ -298,7 +298,8 @@ export function createOpeningActions(
    * Opens a saved entry. `asItWas`: Tab-Bat puts back a window it closed (undo, a move between
    * private and normal windows), and these tabs were open before: a one-by-one window opens
    * with them again, not as a click opens it. `atStart`: the browser start opens it, and
-   * nobody asked for a next tab: that none is left is not said. `together`: one of several
+   * nobody asked for a next tab: that none is left is not said, and a tab it opens leaves the
+   * reading mark where it is, as the start's windows do. `together`: one of several
    * entries opened at once.
    */
   async function restore(
@@ -315,7 +316,8 @@ export function createOpeningActions(
     // the start's windows), several entries opened at once (the tabs open last, tabs moved
     // between private and normal windows), or Tab-Bat putting back what was open before
     // (undo, a confirmed move) leaves the mark where it is.
-    const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';
+    const reading =
+      !asItWas && !together && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';
     return restoreEntry(nodeId, { unloaded, asItWas, atStart, reading });
   }
 

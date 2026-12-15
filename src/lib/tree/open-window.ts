@@ -9,6 +9,7 @@
  * (`nextTab`). An open window only comes to the front. Putting back a window Tab-Bat closed
  * is not opening it: that opens the tabs that were open (`opensAsItWas`).
  */
+import { isBlankPage } from './new-tab';
 import { nextTab, tabsInOrder, type NextChoice } from './next-tab';
 import type { NodeId, TabNode, TreeNode } from './types';
 
@@ -54,6 +55,28 @@ export function opensWith(
   return next
     ? { kind: 'tabs', pinned, next, through: false }
     : { kind: 'tabs', pinned, through: true };
+}
+
+/**
+ * The tab that opens in place of the blank pages of a window the browser brought back with
+ * only its pinned tabs (see `pairByPinned`): its next tab when it works tab by tab, as opening
+ * it from Tab-Bat would bring it beside its pinned tabs; none otherwise, and none once another
+ * tab of it is open (that one is being read). Undefined: nothing opens, the blank pages stay.
+ */
+export function nextInPlaceOfBlank(
+  nodes: Nodes,
+  windowId: NodeId,
+  random: () => number = Math.random,
+): NodeId | undefined {
+  const window = nodes.get(windowId);
+  if (window?.type !== 'window' || window.chromeWindowId === null || !window.nextOnClose) {
+    return undefined;
+  }
+  const reading = tabsInOrder(nodes, windowId).some(
+    (tab) => tab.chromeTabId !== null && !tab.pinned && !isBlankPage(tab.url),
+  );
+  if (reading) return undefined;
+  return nextTab(nodes, windowId, window.nextOnClose, { random })?.id;
 }
 
 /** The tabs a one-by-one window opens with (`opensWith`): its pinned tabs, then its next. */

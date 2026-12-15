@@ -1,12 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import type { WindowBounds } from '../screen';
 import {
+  pairByPinned,
   pairWindows,
   tabsOnTheWay,
   unclearWindows,
   type LastOpenRule,
   type MatchOptions,
   type MatchWindow,
+  type PinnedMatchWindow,
 } from './window-match';
 
 const page = (name: string) => (name.includes(':') ? name : `https://example.com/${name}`);
@@ -386,5 +388,87 @@ describe('tabsOnTheWay', () => {
   it('blank pages say nothing either way', () => {
     const blank = { key: 'n', url: 'chrome://newtab/', open: true, openAtClose: false };
     expect(tabsOnTheWay([...tabs('a+*', 'b+*', 'c'), blank])).toEqual([]);
+  });
+});
+
+describe('pairByPinned', () => {
+  /** A tab: `*name` pinned, `name!` open at close (saved windows), else plain. */
+  const t = (spec: string) => ({
+    url: page(spec.replace(/^\*/, '').replace(/!$/, '')),
+    pinned: spec.startsWith('*'),
+    openAtClose: spec.endsWith('!'),
+  });
+  const pw = (key: string, tabs: string[]): PinnedMatchWindow<string> => ({
+    key,
+    tabs: tabs.map(t),
+  });
+  const pairs = (
+    open: PinnedMatchWindow<string>[],
+    saved: PinnedMatchWindow<string>[],
+    options?: Pick<MatchOptions<string, string>, 'mayPair'>,
+  ) =>
+    pairByPinned(open, saved, options)
+      .map((p) => `${p.open}=${p.saved}`)
+      .sort();
+  const NEW_TAB = 'about:newtab';
+
+  it('a window of only the pinned tabs of one saved window, beside a new tab, is that window', () => {
+    const open = pw('o', ['*p', NEW_TAB]);
+    const saved = pw('s', ['*p!', 'a', 'b', 'c']);
+    expect(pairs([open], [saved])).toEqual(['o=s']);
+    // Its one page is not enough by the rule that pairs windows otherwise.
+    expect(
+      pairWindows(
+        [w('o', ['p', NEW_TAB])],
+        [{ ...w('s', ['p', 'a', 'b', 'c']), lastOpen: [page('p')] }],
+        {
+          lastOpenRule: 'two',
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  it('two saved windows with the same pinned tabs: neither', () => {
+    const open = pw('o', ['*p', NEW_TAB]);
+    expect(pairs([open], [pw('s', ['*p!', 'a']), pw('r', ['*p!', 'b'])])).toEqual([]);
+  });
+
+  it('two open windows of the same pinned tabs: neither', () => {
+    const saved = pw('s', ['*p!', 'a']);
+    expect(pairs([pw('o', ['*p', NEW_TAB]), pw('q', ['*p'])], [saved])).toEqual([]);
+  });
+
+  it('not with an unpinned telling tab in the open window', () => {
+    expect(pairs([pw('o', ['*p', 'x'])], [pw('s', ['*p!', 'a'])])).toEqual([]);
+    // Not even with a page of the saved window.
+    expect(pairs([pw('o', ['*p', 'a'])], [pw('s', ['*p!', 'a'])])).toEqual([]);
+    // Nor with the address of one of its pinned tabs, unpinned.
+    expect(pairs([pw('o', ['*p', 'q'])], [pw('s', ['*p!', '*q!', 'a'])])).toEqual([]);
+  });
+
+  it('not when a pinned tab of the saved window was not open when it closed', () => {
+    expect(pairs([pw('o', ['*p', NEW_TAB])], [pw('s', ['*p', 'a!'])])).toEqual([]);
+    expect(pairs([pw('o', ['*p', NEW_TAB])], [pw('s', ['*p!', '*q', 'a'])])).toEqual([]);
+  });
+
+  it('only the same pinned pages: not some of them, not more', () => {
+    const saved = pw('s', ['*p!', '*q!', 'a']);
+    expect(pairs([pw('o', ['*p', NEW_TAB])], [saved])).toEqual([]);
+    expect(pairs([pw('o', ['*p', '*q', '*r'])], [saved])).toEqual([]);
+    expect(pairs([pw('o', ['*q', '*p', NEW_TAB])], [saved])).toEqual(['o=s']);
+  });
+
+  it('not a window of blank pages only, nor a saved window without pinned tabs', () => {
+    expect(pairs([pw('o', [NEW_TAB])], [pw('s', ['a!'])])).toEqual([]);
+    expect(pairs([pw('o', ['*' + NEW_TAB])], [pw('s', ['*' + NEW_TAB + '!', 'a'])])).toEqual([]);
+  });
+
+  it('not where they may not pair (private windows, private lists)', () => {
+    const open = pw('o', ['*p', NEW_TAB]);
+    expect(pairs([open], [pw('s', ['*p!'])], { mayPair: () => false })).toEqual([]);
+    // One that may not pair is no rival either.
+    expect(
+      pairs([open], [pw('s', ['*p!']), pw('r', ['*p!'])], { mayPair: (_, s) => s === 's' }),
+    ).toEqual(['o=s']);
   });
 });

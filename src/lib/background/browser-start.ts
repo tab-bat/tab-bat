@@ -170,7 +170,7 @@ export type TreeStartDeps = Pick<
  */
 export function treeStartDeps(
   bg: Background,
-  actions: Pick<ReturnType<typeof createBrowserActions>, 'restore'>,
+  actions: Pick<ReturnType<typeof createBrowserActions>, 'restore' | 'nextInPlaceOfBlankPages'>,
 ): TreeStartDeps {
   const { state, commit, log } = bg;
   return {
@@ -178,10 +178,14 @@ export function treeStartDeps(
     nodes: () => state.sync.tree.map,
     adopt: (ids) => {
       // Silent, as the start's own matching: the windows came back as they were. By its
-      // rule, too: by the tabs open at close only with two pages in common at least.
-      if (state.sync.adoptOpenWindows(ids, new Set(), { lastOpenRule: 'two' }).linked > 0)
-        log('start-adopted', { nodes: ids });
+      // rules, too: by the tabs open at close only with two pages in common at least, and
+      // a window of only the pinned tabs of one of them (`pairByPinned`).
+      const linked = state.sync.adoptOpenWindows(ids, new Set(), { lastOpenRule: 'two' }).linked;
+      const byPinned = state.sync.adoptByPinned(ids);
+      if (linked + byPinned > 0) log('start-adopted', { nodes: ids });
       state.sync.takeAdopted();
+      // Its next tab in place of the new tab, in a step after this one.
+      if (byPinned > 0) commit.enqueue(() => actions.nextInPlaceOfBlankPages());
     },
     detach: async (windowId) => {
       state.sync.forgetWindow(windowId);

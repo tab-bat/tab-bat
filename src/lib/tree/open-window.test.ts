@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  nextInPlaceOfBlank,
   oneByOneOpens,
   openBefore,
   openingTabs,
@@ -201,5 +202,46 @@ describe('a one-by-one window put back as it was', () => {
     const { open, front } = openBefore([...tree.nodes.values(), null]);
     expect([...open]).toEqual(['a', 'b']);
     expect([...front]).toEqual(['a']);
+  });
+});
+
+describe('the tab in place of the new tab of a window brought back with its pinned tabs', () => {
+  /** The sample window open with its pinned tabs and a new tab. */
+  function restored(window: Partial<WindowNode>) {
+    const tree = sample({ chromeWindowId: 7, ...window });
+    update(tree, 'p1', { chromeTabId: 70 });
+    update(tree, 'p2', { chromeTabId: 71 });
+    tree.tab('new', 'w', { chromeTabId: 79, url: 'about:newtab' });
+    return tree;
+  }
+
+  it('tab by tab: its next tab', () => {
+    expect(nextInPlaceOfBlank(restored({ nextOnClose: 'order' }).nodes, 'w')).toBe('a');
+    expect(nextInPlaceOfBlank(restored({ nextOnClose: 'order', locked: true }).nodes, 'w')).toBe(
+      'a',
+    );
+    expect(nextInPlaceOfBlank(restored({ nextOnClose: 'random' }).nodes, 'w', () => 0)).toBe('a');
+  });
+
+  it('the reading mark first, as opening the window does', () => {
+    const tree = restored({ nextOnClose: 'order' });
+    update(tree, 'c', { readingMark: true });
+    expect(nextInPlaceOfBlank(tree.nodes, 'w')).toBe('c');
+  });
+
+  it('nothing for a window not worked tab by tab, one by one only included', () => {
+    expect(nextInPlaceOfBlank(restored({}).nodes, 'w')).toBeUndefined();
+    expect(nextInPlaceOfBlank(restored({ locked: true }).nodes, 'w')).toBeUndefined();
+  });
+
+  it('nothing once another tab of it is open, nor when it is closed or none is left', () => {
+    const reading = restored({ nextOnClose: 'order' });
+    update(reading, 'b', { chromeTabId: 80 });
+    expect(nextInPlaceOfBlank(reading.nodes, 'w')).toBeUndefined();
+    const closed = restored({ nextOnClose: 'order', chromeWindowId: null });
+    expect(nextInPlaceOfBlank(closed.nodes, 'w')).toBeUndefined();
+    const through = restored({ nextOnClose: 'order' });
+    for (const id of ['a', 'c', 'b', 'd']) remove(through, id);
+    expect(nextInPlaceOfBlank(through.nodes, 'w')).toBeUndefined();
   });
 });
