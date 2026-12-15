@@ -32,8 +32,14 @@ type Catalog = Record<string, Lab>;
  * dragging in the tree each try one way of making it easier; all off means dragging as before.
  */
 export const LABS = {
-  /** Faint drop places on the rows around the pointer while dragging. */
-  dropPlaces: { options: ['off', 'one', 'two', 'three', 'threeLines'], default: 'off' },
+  /**
+   * Faint drop places on the rows around the pointer while dragging, or the block the
+   * entries would land in tinted, or a faint copy of them where they would land.
+   */
+  dropPlaces: {
+    options: ['off', 'one', 'two', 'three', 'threeLines', 'block', 'preview'],
+    default: 'off',
+  },
   /** How a row is split into before, into and after. */
   dropZones: { options: ['quarters', 'thirds'], default: 'quarters' },
   /** "After A" and "before B" as one place in the gap between the rows. */

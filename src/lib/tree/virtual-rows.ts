@@ -12,6 +12,7 @@
  * while the scrollbar is dragged, the list keeps its height (`virtualItems`, `total`), since
  * any change of it then moved the thumb away from the pointer.
  */
+import type { DropTarget } from './drop-target';
 import type { ListId, NodeId, TreeNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
@@ -48,6 +49,24 @@ export interface EntryRow {
 }
 
 export type FlatRow = ListHeadRow | EntryRow;
+
+/**
+ * A faint copy of the dragged entries where they would land (an experiment in Labs): a row
+ * of the view only, no entry of the tree, gone when the drag ends.
+ */
+export interface GhostRow {
+  kind: 'ghost';
+  key: typeof GHOST_KEY;
+  /** The level the entries land on. */
+  level: number;
+  /** The window it lands in, for the tint of an open window. */
+  windowId: NodeId | undefined;
+}
+
+export const GHOST_KEY = 'drop-ghost';
+
+/** A row as the view draws it: the rows of the tree and, while dragging, the copy. */
+export type ViewRow = FlatRow | GhostRow;
 
 /** A part of the list: under a list's head (when several lists are shown), or all. */
 export interface RowGroup {
@@ -157,10 +176,11 @@ const WINDOW_END = 1.6;
  * Rows of one class are taken to be of one height until measured: the kind of row, and
  * whether the gap below a window's block goes under it.
  */
-const treeClass = (row: FlatRow): string =>
-  row.kind !== 'list-head' && row.windowEnd ? `${row.kind}:end` : row.kind;
+const treeClass = (row: ViewRow): string =>
+  row.kind !== 'list-head' && row.kind !== 'ghost' && row.windowEnd ? `${row.kind}:end` : row.kind;
 
-function treeGuess(row: FlatRow): number {
+function treeGuess(row: ViewRow): number {
+  if (row.kind === 'ghost') return FIRST_GUESS.child;
   return FIRST_GUESS[row.kind] + (row.kind !== 'list-head' && row.windowEnd ? WINDOW_END : 0);
 }
 
@@ -233,7 +253,7 @@ export class RowHeights<R extends { key: string }> {
 }
 
 /** The heights of the virtual tree's rows. */
-export const treeRowHeights = (): RowHeights<FlatRow> => new RowHeights(treeClass, treeGuess);
+export const treeRowHeights = (): RowHeights<ViewRow> => new RowHeights(treeClass, treeGuess);
 
 /** Where each row starts: `starts[i]` is the top of row i, `starts[rows.length]` the total. */
 export function rowStarts<R extends { key: string }>(
@@ -316,7 +336,7 @@ export function virtualItems(
 }
 
 /** The last row of an entry's block: the entry and the rows below it of a deeper level. */
-export function blockEnd(rows: readonly FlatRow[], index: number): number {
+export function blockEnd(rows: readonly ViewRow[], index: number): number {
   const row = rows[index];
   if (!row || row.kind === 'list-head') return index;
   let end = index;
@@ -332,7 +352,7 @@ export function blockEnd(rows: readonly FlatRow[], index: number): number {
  * The rows that move with the rows being dragged: each with its block (the rows below it of
  * a deeper level), so that a dragged entry dims with everything inside it.
  */
-export function draggedRows(rows: readonly FlatRow[], dragged: Iterable<number>): Set<number> {
+export function draggedRows(rows: readonly ViewRow[], dragged: Iterable<number>): Set<number> {
   const indices = new Set<number>();
   for (const index of dragged) {
     if (index < 0 || index >= rows.length || indices.has(index)) continue;
@@ -340,4 +360,36 @@ export function draggedRows(rows: readonly FlatRow[], dragged: Iterable<number>)
     for (let i = index; i <= end; i++) indices.add(i);
   }
   return indices;
+}
+
+/**
+ * Where the copy of the dragged entries goes for a drop place: before the row the place is
+ * before; below the whole block of the row the place is after; below the whole block of the
+ * row they go into, one level deeper (they land as its last entries). Undefined where the
+ * place's row is not in the list.
+ */
+export function ghostPlace(
+  rows: readonly FlatRow[],
+  indexOf: ReadonlyMap<string, number>,
+  target: DropTarget | undefined,
+): { at: number; row: GhostRow } | undefined {
+  const index = target === undefined ? undefined : indexOf.get(target.id);
+  const row = index === undefined ? undefined : rows[index];
+  if (!target || index === undefined || !row || row.kind === 'list-head') return undefined;
+  const inside = target.position === 'inside';
+  const level = inside ? row.level + 1 : row.level;
+  const windowId = inside ? (row.windowId ?? row.id) : level === 1 ? undefined : row.windowId;
+  return {
+    at: target.position === 'before' ? index : blockEnd(rows, index) + 1,
+    row: { kind: 'ghost', key: GHOST_KEY, level, windowId },
+  };
+}
+
+/** The rows with the copy put in at its place. */
+export function withGhost(
+  rows: readonly FlatRow[],
+  ghost: { at: number; row: GhostRow } | undefined,
+): readonly ViewRow[] {
+  if (!ghost) return rows;
+  return [...rows.slice(0, ghost.at), ghost.row, ...rows.slice(ghost.at)];
 }

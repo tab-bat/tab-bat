@@ -895,7 +895,7 @@ export default defineMessages({
     } satisfies Record<LabId, string>,
     labsHints: {
       dropPlaces:
-        'While you drag, the rows around the pointer show faintly where entries can go: a line above and below, a frame for “into”. The chosen spot keeps its color.',
+        'While you drag, the rows around the pointer show faintly where entries can go: a line above and below, a frame for “into”. The chosen spot keeps its color. 1.5 tints the window or entry the entries would land in instead. 1.6 shows a faint copy of them where they would land, and the rows below make room.',
       dropZones:
         'Where entries can go into a row, it is split into a quarter for before, half for into and a quarter for after, or into thirds.',
       dropGap:
@@ -921,6 +921,8 @@ export default defineMessages({
         two: '1.2 Two neighbors on each side',
         three: '1.3 Three neighbors on each side, fading',
         threeLines: '1.4 Three on each side, the outer ones only lines',
+        block: '1.5 Highlight the target block',
+        preview: '1.6 Preview at the landing spot',
       },
       dropZones: { quarters: '2a.0 Quarter, half, quarter', thirds: '2a.1 Thirds' },
       dropWidth: { two: '2d.0 2 pixels', three: '2d.1 3 pixels' },
@@ -1823,7 +1825,7 @@ export default defineMessages({
     },
     labsHints: {
       dropPlaces:
-        'Beim Ziehen zeigen die Zeilen rund um den Zeiger blass, wohin Einträge können: eine Linie darüber und darunter, einen Rahmen für „hinein“. Die gewählte Stelle behält ihre Farbe.',
+        'Beim Ziehen zeigen die Zeilen rund um den Zeiger blass, wohin Einträge können: eine Linie darüber und darunter, einen Rahmen für „hinein“. Die gewählte Stelle behält ihre Farbe. 1.5 färbt stattdessen das Fenster oder den Eintrag leicht ein, in dem die Einträge landen würden. 1.6 zeigt eine blasse Kopie von ihnen dort, wo sie landen würden, und die Zeilen darunter rücken zur Seite.',
       dropZones:
         'Wo Einträge in eine Zeile hinein können, ist sie in ein Viertel für davor, die Hälfte für hinein und ein Viertel für danach geteilt, oder in Drittel.',
       dropGap:
@@ -1849,6 +1851,8 @@ export default defineMessages({
         two: '1.2 Zwei Nachbarzeilen auf jeder Seite',
         three: '1.3 Drei Nachbarzeilen auf jeder Seite, verblassend',
         threeLines: '1.4 Drei auf jeder Seite, die äußeren nur als Linien',
+        block: '1.5 Zielblock hervorheben',
+        preview: '1.6 Vorschau an der Zielstelle',
       },
       dropZones: { quarters: '2a.0 Viertel, Hälfte, Viertel', thirds: '2a.1 Drittel' },
       dropWidth: { two: '2d.0 2 Pixel', three: '2d.1 3 Pixel' },

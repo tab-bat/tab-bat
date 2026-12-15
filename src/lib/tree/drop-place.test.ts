@@ -18,6 +18,7 @@ import {
   shortened,
   STEADY_PX,
   takesDrop,
+  targetBlock,
   inDragged,
   type DropAids,
   type PointerOverRow,
@@ -399,11 +400,37 @@ describe('faintTier', () => {
     expect(faintTier('three', 4)).toBeUndefined();
   });
 
+  it('the tinted block and the preview show no faint places', () => {
+    for (const shown of ['block', 'preview'] as const) {
+      expect(faintTier(shown, 0)).toBeUndefined();
+      expect(faintPlaces(shown, 0, { before: true, inside: true, after: true })).toBeUndefined();
+    }
+  });
+
   it('three with lines only: the outer rows show no frames', () => {
     expect(faintTier('threeLines', 0)?.frames).toBe(true);
     expect(faintTier('threeLines', -1)?.frames).toBe(true);
     expect(faintTier('threeLines', 2)?.frames).toBe(false);
     expect(faintTier('threeLines', -3)).toEqual({ opacity: FAINTEST, frames: false });
+  });
+});
+
+describe('targetBlock', () => {
+  const nodes = sample();
+  it('into an entry: that entry and its block', () => {
+    expect(targetBlock(nodes, { id: 'b', position: 'inside' })).toBe('b');
+    expect(targetBlock(nodes, { id: 'w2', position: 'inside' })).toBe('w2');
+  });
+  it('before or after an entry: the window or entry that holds it', () => {
+    expect(targetBlock(nodes, { id: 'a', position: 'before' })).toBe('w1');
+    expect(targetBlock(nodes, { id: 'b2', position: 'after' })).toBe('b');
+    expect(targetBlock(nodes, { id: 'c', position: 'after' })).toBe('w1');
+  });
+  it('none on the top level, for an unknown entry or without a place', () => {
+    expect(targetBlock(nodes, { id: 'w1', position: 'after' })).toBeUndefined();
+    expect(targetBlock(nodes, { id: 's', position: 'before' })).toBeUndefined();
+    expect(targetBlock(nodes, { id: 'gone', position: 'inside' })).toBeUndefined();
+    expect(targetBlock(nodes, undefined)).toBeUndefined();
   });
 });
 

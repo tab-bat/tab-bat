@@ -17,6 +17,8 @@
   --drop: var(--accent);
   /* The drop places shown faintly around the pointer while dragging (Labs). */
   --drop-faint: color-mix(in srgb, var(--accent) 70%, var(--bg));
+  /* The block the dragged entries would land in, lightly tinted (Labs). */
+  --drop-block: color-mix(in srgb, var(--accent) 10%, transparent);
   --focus-ring: var(--accent);
   /* Selected rows and the keyboard focus. */
   --selected-bg: color-mix(in srgb, var(--accent) 18%, transparent);
