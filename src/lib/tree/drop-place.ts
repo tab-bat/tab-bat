@@ -257,14 +257,21 @@ export function takesDrop(
   return places.before || places.inside || places.after;
 }
 
-/** How many rows around the pointer show their places faintly, and how. */
-export type PlacesShown = 'off' | 'one' | 'two' | 'three' | 'threeLines';
+/**
+ * What is shown around the pointer while dragging: how many rows show their places
+ * faintly, and how; or instead the block the entries would land in, tinted (`block`), or a
+ * faint copy of the dragged entry where it would land (`preview`).
+ */
+export type PlacesShown = 'off' | 'one' | 'two' | 'three' | 'threeLines' | 'block' | 'preview';
+
+/** The choices that show the places of rows faintly. */
+type FaintShown = Exclude<PlacesShown, 'off' | 'block' | 'preview'>;
 
 /**
  * How faint the places of each row are by its distance from the row under the pointer
  * (index 0); the farthest stay at about 1.4:1 against the background in both themes.
  */
-const FADES: Record<Exclude<PlacesShown, 'off'>, readonly number[]> = {
+const FADES: Record<FaintShown, readonly number[]> = {
   one: [1, 0.55],
   two: [1, 0.65, 0.4],
   three: [1, 0.75, 0.5, 0.35],
@@ -283,10 +290,23 @@ export function faintTier(
   shown: PlacesShown,
   distance: number,
 ): { opacity: number; frames: boolean } | undefined {
-  if (shown === 'off') return undefined;
+  if (shown === 'off' || shown === 'block' || shown === 'preview') return undefined;
   const opacity = FADES[shown][Math.abs(distance)];
   if (opacity === undefined) return undefined;
   return { opacity, frames: shown !== 'threeLines' || Math.abs(distance) <= 1 };
+}
+
+/**
+ * The block the entries would land in, tinted while dragging: for "into" the entry itself
+ * (with everything inside it), else the window or entry that holds the place. Undefined on
+ * the top level, where the whole list holds it.
+ */
+export function targetBlock(nodes: Nodes, target: DropTarget | undefined): NodeId | undefined {
+  if (!target || !nodes.has(target.id)) return undefined;
+  if (target.position === 'inside') return target.id;
+  const parentId = nodes.get(target.id)!.parentId;
+  const parent = parentId === null ? undefined : nodes.get(parentId);
+  return parent && parent.type !== 'root' ? parent.id : undefined;
 }
 
 /** What the label at the pointer says: into, before or after an entry, or last in one. */

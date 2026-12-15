@@ -72,11 +72,12 @@
       /** Nothing dragged may land here: grayed out (an experiment in Labs). */
       greyed?: boolean;
       /**
-       * The mark of a drop after the end of a block starts this many levels further left
-       * (the level picked by the pointer), with a ring where the other level would start.
+       * The mark of a drop after the end of a block starts this many levels further left: at
+       * the level the entries land on.
        */
       endShift?: number;
-      ring?: number;
+      /** Inside the block the dragged entries would land in: tinted (an experiment in Labs). */
+      tinted?: boolean;
     };
   } = $props();
 
@@ -417,6 +418,9 @@
     };
   }
 
+  /** How far right a row without a chevron starts, in levels (0.95rem, see `.no-toggle`). */
+  const NO_TOGGLE = 0.95 / 1.05;
+
   /** One level of indent in pixels (1.05rem), measured once. */
   let indent: number | undefined;
   function indentPx(): number {
@@ -523,7 +527,8 @@
               rowId: id,
               ratio,
               height: rect.height,
-              dx: (event.clientX - rect.left) / indentPx(),
+              // From where the row's chevron would be: a row without one starts at its icon.
+              dx: (event.clientX - rect.left) / indentPx() + (collapsible ? 0 : NO_TOGGLE),
               indent: indentPx(),
               above: flat.above,
               below: flat.below,
@@ -596,6 +601,12 @@
       ? (event.currentTarget as HTMLElement).closest('li')
       : (event.currentTarget as HTMLElement);
     if (related && unit?.contains(related)) return;
+    // Onto the copy of the dragged entries where they land (Labs): it holds the place, so
+    // that the rows making room for it do not move the place away from under the pointer.
+    if (related?.closest('[data-drop-ghost]')) {
+      client.drag.leave(id);
+      return;
+    }
     // With an experiment on, the mark and the label go when the pointer leaves the rows for a
     // spot that takes nothing; between two rows the next row sets its own (keeping 2c's hold).
     const next = related?.closest(levelByIndent() ? 'li.flat' : '.row');
@@ -718,7 +729,9 @@
     class:in-open-window={inOpenWindow}
     class:window-end={flat.row.windowEnd}
     class:ghost={ghost || closingAs !== undefined}
+    class:drop-block={flat.tinted}
     style:--indent="{(level - 1) * 1.05}rem"
+    style:--end-shift={flat.endShift ? `${flat.endShift * 1.05}rem` : undefined}
     {@attach flat.measure}
     ondragover={onItemDragOver}
     ondragleave={onItemDragLeave}
@@ -752,7 +765,6 @@
       class:drop-after={(dropPosition === 'after' && !dropAfterBlock) || flat.dropAfter}
       class:drop-inside={dropPosition === 'inside'}
       class:greyed={flat.greyed}
-      style:--end-shift={flat.endShift ? `${flat.endShift * 1.05}rem` : undefined}
       style:--section-color={(node.type === 'separator' || node.type === 'group') && node.color
         ? `var(--color-${node.color})`
         : undefined}
@@ -1119,13 +1131,6 @@
           <span class="faint-line bottom" style:opacity={flat.faint.opacity}></span>
         {/if}
       {/if}
-      {#if dropPosition === 'before' || (dropPosition === 'after' && !dropAfterBlock) || flat.dropAfter}
-        <!-- The mark as a line of its own, shown only where an experiment asks for it. -->
-        <span class="drop-line" class:top={dropPosition === 'before'}></span>
-      {/if}
-      {#if flat.ring !== undefined}
-        <span class="drop-ring" style:--ring-shift="{flat.ring * 1.05}rem"></span>
-      {/if}
       {#if splitFrame === 'top'}
         <!-- On the line between the two rows of a split view, at the left, away from the
              buttons; dragging it (like either row) moves both tabs. -->
@@ -1217,6 +1222,11 @@
         </button>
       </span>
     </div>
+    {#if dropPosition === 'before' || (dropPosition === 'after' && !dropAfterBlock) || flat.dropAfter}
+      <!-- The mark as a line of its own, shown only where an experiment asks for it: beside
+           the row, not in it, so that it is not dimmed with a dragged row. -->
+      <span class="drop-line" class:top={dropPosition === 'before'}></span>
+    {/if}
   </li>
 {/if}
 
@@ -1325,13 +1335,12 @@
 
   /*
    * Experiments in Labs for dragging (the classes on the tree's `main`, see App.svelte).
-   * With the gap as one place (`drop-gap`) or the level at the end of a block
-   * (`drop-level`), the line of before and after is an element of its own with a dot at its
-   * start: centred on the border between the rows with the gap, indented to the level
-   * picked at the end of a block.
+   * With the gap as one place or the level at the end of a block (`drop-lines`), the line of before and after is an element of its own with a dot at its
+   * start, centred on the border between the rows. It starts at the level the entries land
+   * on: the dot sits at the start of the icons of that level, on the end of their tree
+   * line's connector, so that it reads as "beside these", not "inside this one".
    */
-  .drop-line,
-  .drop-ring {
+  .drop-line {
     display: none;
   }
 
@@ -1342,9 +1351,10 @@
 
   :global(main.drop-lines) .drop-line {
     position: absolute;
-    right: 0;
-    bottom: 0;
-    left: calc(1.4rem + var(--end-shift, 0rem));
+    right: 0.5rem;
+    bottom: calc(var(--pad-bottom) - var(--drop-width, 2px) / 2);
+    /* The item's indent, then the icon after the chevron's room (see `.toggle`). */
+    left: calc(0.5rem + var(--indent) + 0.95rem - 2px + var(--end-shift, 0rem));
     z-index: 2;
     display: block;
     height: var(--drop-width, 2px);
@@ -1354,23 +1364,15 @@
   }
 
   :global(main.drop-lines) .drop-line.top {
-    top: 0;
+    top: calc(var(--pad-top) - var(--drop-width, 2px) / 2);
     bottom: auto;
-  }
-
-  :global(main.drop-gap) .drop-line {
-    bottom: calc(var(--drop-width, 2px) / -2);
-  }
-
-  :global(main.drop-gap) .drop-line.top {
-    top: calc(var(--drop-width, 2px) / -2);
   }
 
   :global(main.drop-lines) .drop-line::before {
     content: '';
     position: absolute;
     top: 50%;
-    left: -3px;
+    left: -4px;
     width: 8px;
     height: 8px;
     border-radius: 50%;
@@ -1378,20 +1380,30 @@
     transform: translateY(-50%);
   }
 
-  /* Where the other level's mark would start at the end of a block. */
-  :global(main.drop-level) .drop-ring {
+  /* With the preview at the landing spot, the copy shows the place: no line. */
+  :global(main.drop-preview) .row.drop-before,
+  :global(main.drop-preview) .row.drop-after {
+    box-shadow: none;
+  }
+
+  :global(main.drop-preview) .drop-line {
+    display: none;
+  }
+
+  /*
+   * The block the entries would land in, lightly tinted: behind the text, which keeps its
+   * contrast (`--drop-block`, see contrast.test.ts). Below the gap above a window's row.
+   */
+  li.flat.drop-block {
+    isolation: isolate;
+  }
+
+  li.flat.drop-block::after {
     position: absolute;
-    bottom: 0;
-    left: calc(1.4rem + var(--ring-shift, 0rem) - 4px);
-    z-index: 2;
-    display: block;
-    width: 9px;
-    height: 9px;
-    box-sizing: border-box;
-    border: 2px solid var(--drop-faint);
-    border-radius: 50%;
-    background: var(--bg);
-    transform: translateY(50%);
+    inset: var(--pad-top) 0 0;
+    z-index: -1;
+    background: var(--drop-block);
+    content: '';
     pointer-events: none;
   }
 
@@ -1439,22 +1451,24 @@
    * a row's measured height is all the room it takes.
    */
   li.flat {
+    --pad-top: 0rem;
+    --pad-bottom: 0rem;
     margin: 0 -0.5rem;
-    padding: 0 0.5rem 0 calc(0.5rem + var(--indent));
+    padding: var(--pad-top) 0.5rem var(--pad-bottom) calc(0.5rem + var(--indent));
   }
 
   li.flat.window-item,
   li.flat.top-item {
-    padding-top: 0.4rem;
+    --pad-top: 0.4rem;
   }
 
   li.flat.section-item {
-    padding-top: 0.8rem;
+    --pad-top: 0.8rem;
   }
 
   /* The gap below a window's block. */
   li.flat.window-end {
-    padding-bottom: 0.1rem;
+    --pad-bottom: 0.1rem;
   }
 
   li.flat.open-window {

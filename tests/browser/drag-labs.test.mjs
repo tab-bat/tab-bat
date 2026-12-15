@@ -137,6 +137,16 @@ async function putBack(id, beforeId) {
 
 const label = (tree) =>
   tree.evaluate(() => document.querySelector('[data-drop-label]')?.textContent.trim());
+/** Where the dot of the line mark beside a row is centred (its line's start), in the view. */
+const dotLeft = (tree, id) =>
+  tree.$eval(
+    `.row[data-id="${id}"]`,
+    (row) => row.parentElement.querySelector('.drop-line').getBoundingClientRect().left,
+  );
+/** Where the icons of a row's level start: its button, right of the chevron's room. */
+const iconLeft = (tree, id) =>
+  tree.$eval(`.row[data-id="${id}"] .main`, (main) => main.getBoundingClientRect().left);
+
 const announced = (tree) =>
   tree.evaluate(() => document.querySelector('[data-drop-announce]')?.textContent.trim());
 
@@ -147,7 +157,7 @@ test('all experiments off: a drag marks and lands as before', { timeout: 60000 }
   const after = await tree.$eval(`.row[data-id="${ID.len}"]`, (row) => ({
     after: row.classList.contains('drop-after'),
     shadow: getComputedStyle(row).boxShadow,
-    line: getComputedStyle(row.querySelector('.drop-line')).display,
+    line: getComputedStyle(row.parentElement.querySelector('.drop-line')).display,
   }));
   assert.ok(after.after, 'after "Lentil curry"');
   assert.match(after.shadow, /inset/, 'the mark is the 2 px line inside the row, as before');
@@ -192,7 +202,7 @@ test(
     // The top of "Sourdough bread" is the gap below "Lentil curry": one mark, in the gap.
     await tree.evaluate((id) => window.__drag.over(id, 0.1), ID.sour);
     const mark = await tree.$eval(`.row[data-id="${ID.len}"]`, (row) => {
-      const line = row.querySelector('.drop-line');
+      const line = row.parentElement.querySelector('.drop-line');
       const rect = line.getBoundingClientRect();
       const box = row.getBoundingClientRect();
       return {
@@ -275,23 +285,32 @@ test('the level at the end of a block, by the pointer', { timeout: 60000 }, asyn
   await tree.evaluate((id) => window.__drag.over(id, 0.9, 200), ID.pol);
   assert.equal(await label(tree), 'Below ›Weather forecast‹, last');
   const own = await tree.$eval(`.row[data-id="${ID.pol}"]`, (row) => ({
-    shift: row.style.getPropertyValue('--end-shift'),
-    ring: Boolean(row.querySelector('.drop-ring')),
+    shift: row.parentElement.style.getPropertyValue('--end-shift'),
+    marks: row.parentElement.querySelectorAll('.drop-line').length,
+    others: document.querySelectorAll('.drop-ring').length,
   }));
-  assert.deepEqual(own, { shift: '', ring: true }, 'the mark at its level, a ring one up');
-  // Left of its icon: one level up, after "Weather forecast"; the mark starts a level further left.
-  await tree.evaluate((id) => window.__drag.over(id, 0.9, 2), ID.pol);
+  assert.deepEqual(own, { shift: '', marks: 1, others: 0 }, 'one mark at its level, no ring');
+  assert.ok(
+    Math.abs((await dotLeft(tree, ID.pol)) - (await iconLeft(tree, ID.pol))) <= 4,
+    'the dot at the icons of its level',
+  );
+  // Left of its icon (the row has no chevron: it starts at its icon): one level up, after
+  // "Weather forecast"; the mark starts a level further left, at that level's icons.
+  await tree.evaluate((id) => window.__drag.over(id, 0.9, -8), ID.pol);
   assert.equal(await label(tree), 'After ›Weather forecast‹');
   const up = await tree.$eval(`.row[data-id="${ID.pol}"]`, (row) => ({
     after: row.classList.contains('drop-after'),
-    shift: row.style.getPropertyValue('--end-shift'),
-    lineLeft: row.querySelector('.drop-line').getBoundingClientRect().left,
-    rowLeft: row.getBoundingClientRect().left,
+    shift: row.parentElement.style.getPropertyValue('--end-shift'),
   }));
   assert.ok(up.after, 'the mark is below "Pollen count"');
   assert.equal(up.shift, '-1.05rem');
-  assert.ok(up.lineLeft < up.rowLeft + 10, `indented one level less (${up.lineLeft})`);
-  await tree.evaluate((id) => window.__drag.drop(id, 0.9, 2), ID.pol);
+  const dot = await dotLeft(tree, ID.pol);
+  const icon = await iconLeft(tree, ID.wea);
+  assert.ok(Math.abs(dot - icon) <= 4, `at the icons of "Weather forecast" (${dot}, ${icon})`);
+  // Right over its icon: its own level again, as the icon is where that level starts.
+  await tree.evaluate((id) => window.__drag.over(id, 0.9, 4), ID.pol);
+  assert.equal(await label(tree), 'Below ›Weather forecast‹, last');
+  await tree.evaluate((id) => window.__drag.drop(id, 0.9, -8), ID.pol);
   await until(async () => {
     const { parent, siblings } = await parentAndPlace(ID.get);
     return parent === ID.research && siblings.indexOf(ID.get) === siblings.indexOf(ID.wea) + 1;
@@ -316,24 +335,218 @@ test(
       const rect = element.getBoundingClientRect();
       return { left: rect.left, y: rect.bottom - 2 };
     });
-    // Just right of the row's left edge: one level up, after "Pollen count" (its parent's last).
+    // Over its icon (it has no chevron: the row starts at its icon): its own level, last in
+    // "Pollen count".
     await tree.evaluate(({ left, y }) => window.__drag.overPoint(left + 3, y), row);
+    assert.equal(await label(tree), 'Below ›Pollen count‹, last');
+    // Over the indent left of the row (the pointer is no longer over the row): one level up,
+    // after "Pollen count", the last in its parent; one indent further left, two levels up.
+    const beside = (dx) =>
+      tree.evaluate(
+        ({ left, y }, x) => {
+          const element = document.elementFromPoint(left + x, y);
+          window.__drag.overPoint(left + x, y);
+          return element.closest('.row') === null;
+        },
+        row,
+        dx,
+      );
+    assert.ok(await beside(-6), 'the pointer is beside the row, over its indent');
     assert.equal(await label(tree), 'Below ›Weather forecast‹, last');
-    // Over the indent left of the row (the pointer is no longer over the row): two levels up.
-    const over = await tree.evaluate(({ left, y }) => {
-      const element = document.elementFromPoint(left - 6, y);
-      window.__drag.overPoint(left - 6, y);
-      return element.closest('.row') === null;
-    }, row);
-    assert.ok(over, 'the pointer is beside the row, over its indent');
+    assert.ok(await beside(-23));
     assert.equal(await label(tree), 'After ›Weather forecast‹');
-    await tree.evaluate(({ left, y }) => window.__drag.dropPoint(left - 6, y), row);
+    await tree.evaluate(({ left, y }) => window.__drag.dropPoint(left - 23, y), row);
     await until(async () => {
       const { parent, siblings } = await parentAndPlace(ID.get);
       return parent === ID.research && siblings.indexOf(ID.get) === siblings.indexOf(ID.wea) + 1;
     });
     // Back as before: "Release notes" before "Weather forecast", "Getting started" before it.
     await putBack(ID.rel, ID.wea);
+    await putBack(ID.get, ID.rel);
+    assert.deepEqual(s.errors, []);
+    await tree.close();
+  },
+);
+
+test(
+  'the line of the gap starts at the icons of the level the entries land on',
+  { timeout: 60000 },
+  async () => {
+    const tree = await openTree({ dropGap: true, dropLabel: true });
+    const at = async (markId, levelId) => {
+      const dot = await dotLeft(tree, markId);
+      const icon = await iconLeft(tree, levelId);
+      assert.ok(Math.abs(dot - icon) <= 4, `${markId}: dot ${dot}, icons ${icon}`);
+    };
+    await tree.evaluate((id) => window.__drag.start(id), ID.rel);
+    // Level 3: between "Rain radar" and "Pollen count", below "Weather forecast".
+    await tree.evaluate((id) => window.__drag.over(id, 0.1), ID.pol);
+    assert.equal(await label(tree), 'After ›Rain radar‹');
+    await at(ID.rain, ID.pol);
+    // Level 2, below an expanded entry: above "Lentil curry", left of "Pollen count".
+    await tree.evaluate((id) => window.__drag.over(id, 0.1), ID.len);
+    assert.equal(await label(tree), 'Before ›Lentil curry‹');
+    await at(ID.len, ID.len);
+    const leaf = await iconLeft(tree, ID.pol);
+    assert.ok((await dotLeft(tree, ID.len)) < leaf - 10, 'a level left of the deeper rows');
+    await tree.evaluate(() => window.__drag.end());
+    // Level 1: a window between two windows.
+    await tree.evaluate((id) => window.__drag.start(id), ID.f1);
+    await tree.evaluate((id) => window.__drag.over(id, 0.1), ID.reading);
+    assert.equal(await label(tree), 'Before ›Reading list‹');
+    await at(ID.reading, ID.reading);
+    await tree.evaluate(() => window.__drag.end());
+    assert.deepEqual(s.errors, []);
+    await tree.close();
+  },
+);
+
+test('the block the entries would land in is tinted (1.5)', { timeout: 60000 }, async () => {
+  const tree = await openTree({ dropPlaces: 'block' });
+  const tinted = () =>
+    tree.$$eval('.tree li.drop-block', (items) =>
+      items.map((item) => ({
+        id: item.querySelector('.row')?.dataset.id,
+        tint: getComputedStyle(item, '::after').backgroundColor,
+      })),
+    );
+  await tree.evaluate((id) => window.__drag.start(id), ID.rel);
+  // Before "Sourdough bread": the window "Research" holds the place, all of its rows tinted.
+  await tree.evaluate((id) => window.__drag.over(id, 0.1), ID.sour);
+  const block = await tinted();
+  const ids = block.map((one) => one.id);
+  for (const name of ['research', 'get', 'rel', 'wea', 'rain', 'pol', 'len', 'sour', 'rust']) {
+    assert.ok(ids.includes(ID[name]), `${name} is tinted`);
+  }
+  assert.ok(!ids.includes(ID.reading), 'the next window is not');
+  assert.ok(
+    block.every((one) => one.tint !== 'rgba(0, 0, 0, 0)' && one.tint !== 'transparent'),
+    `a tint (${block[0]?.tint})`,
+  );
+  assert.equal((await tree.$$('.faint-frame, .faint-line')).length, 0, 'no faint places');
+  // Into "Pollen count": that entry alone.
+  await tree.evaluate((id) => window.__drag.over(id, 0.5), ID.pol);
+  assert.deepEqual(
+    (await tinted()).map((one) => one.id),
+    [ID.pol],
+  );
+  // Below "Pollen count", the last in "Weather forecast": that block.
+  await tree.evaluate((id) => window.__drag.over(id, 0.9), ID.pol);
+  assert.deepEqual(
+    (await tinted()).map((one) => one.id),
+    [ID.wea, ID.rain, ID.pol],
+  );
+  await tree.evaluate(() => window.__drag.end());
+  await until(async () => (await tree.$$('li.drop-block')).length === 0);
+  assert.deepEqual(s.errors, []);
+  await tree.close();
+});
+
+/** The copy of the dragged entries where they land (1.6): its place in the view, or none. */
+const ghostBox = (tree) =>
+  tree.evaluate(() => {
+    const ghost = document.querySelector('[data-drop-ghost]');
+    if (!ghost) return undefined;
+    const rect = ghost.getBoundingClientRect();
+    const icon = ghost.querySelector('.kind').getBoundingClientRect();
+    return {
+      top: rect.top,
+      bottom: rect.bottom,
+      icon: icon.left,
+      above: ghost.previousElementSibling?.querySelector('.row')?.dataset.id,
+      below: ghost.nextElementSibling?.querySelector('.row')?.dataset.id,
+      hidden: ghost.getAttribute('aria-hidden'),
+      text: ghost.textContent.trim(),
+    };
+  });
+
+test(
+  'the preview at the landing spot holds still while the pointer rests at its edges (1.6)',
+  { timeout: 60000 },
+  async () => {
+    const tree = await openTree({ dropPlaces: 'preview', dropLabel: true });
+    const count = (await s.nodes()).length;
+    await tree.evaluate((id) => window.__drag.start(id), ID.rel);
+    const before = await tree.$eval(`.row[data-id="${ID.sour}"]`, (row) => {
+      const rect = row.getBoundingClientRect();
+      return { top: rect.top, height: rect.height };
+    });
+    // The top of "Sourdough bread": the copy goes in before it, and it moves down a row.
+    await tree.evaluate((id) => window.__drag.over(id, 0.1), ID.sour);
+    await until(async () => (await ghostBox(tree)) !== undefined);
+    const ghost = await ghostBox(tree);
+    assert.equal(ghost.above, ID.len);
+    assert.equal(ghost.below, ID.sour);
+    assert.equal(ghost.hidden, 'true', 'screen readers skip it');
+    assert.equal(ghost.text, 'Release notes');
+    assert.ok(Math.abs(ghost.icon - (await iconLeft(tree, ID.sour))) <= 2, 'at the icons');
+    const moved = await tree.$eval(
+      `.row[data-id="${ID.sour}"]`,
+      (row) => row.getBoundingClientRect().top,
+    );
+    assert.ok(moved - before.top >= before.height - 2, 'the rows below make room');
+    assert.ok(await tree.$(`.row[data-id="${ID.rel}"].dragging`), 'the dragged row stays');
+    // The line mark is left out: the copy shows the place.
+    const shadow = await tree.$eval(
+      `.row[data-id="${ID.sour}"]`,
+      (row) => getComputedStyle(row).boxShadow,
+    );
+    assert.equal(shadow, 'none');
+    // The browser says the pointer left "Sourdough bread" for the copy: the place stays.
+    const middle = (ghost.top + ghost.bottom) / 2;
+    await tree.evaluate((id, y) => window.__drag.leaveTo(id, 100, y), ID.sour, middle);
+    assert.ok(await ghostBox(tree), 'still there after the leave');
+    // Resting at its top and bottom edge, a pixel inside and outside, for a while.
+    for (const y of [ghost.top + 1, ghost.top - 1, ghost.bottom - 1, ghost.bottom + 1]) {
+      for (let i = 0; i < 6; i++) {
+        await tree.evaluate((py) => window.__drag.overPoint(100, py), y + (i % 2) * 0.4);
+        await sleep(25);
+        const now = await ghostBox(tree);
+        assert.ok(now, `the copy stays at ${y}`);
+        assert.ok(Math.abs(now.top - ghost.top) < 0.5, `it does not move (${now.top})`);
+        assert.equal(now.below, ID.sour);
+      }
+    }
+    // Dropped on the copy: the tab lands where it was.
+    await tree.evaluate((y) => window.__drag.dropPoint(100, y), middle);
+    await until(async () => {
+      const { siblings } = await parentAndPlace(ID.rel);
+      return siblings.indexOf(ID.rel) === siblings.indexOf(ID.sour) - 1;
+    });
+    await until(async () => (await ghostBox(tree)) === undefined);
+    assert.equal((await s.nodes()).length, count, 'nothing of the copy is stored');
+    await putBack(ID.rel, ID.wea);
+    assert.deepEqual(s.errors, []);
+    await tree.close();
+  },
+);
+
+test(
+  'the preview at the landing spot with the level by the pointer (1.6 with 6)',
+  { timeout: 60000 },
+  async () => {
+    const tree = await openTree({ dropPlaces: 'preview', dropLevel: true, dropLabel: true });
+    await tree.evaluate((id) => window.__drag.start(id), ID.get);
+    // Below "Pollen count", the last in "Weather forecast": the copy at its level.
+    await tree.evaluate((id) => window.__drag.over(id, 0.9, 200), ID.pol);
+    assert.equal(await label(tree), 'Below ›Weather forecast‹, last');
+    await until(async () => (await ghostBox(tree)) !== undefined);
+    const deep = await ghostBox(tree);
+    assert.equal(deep.above, ID.pol);
+    assert.ok(Math.abs(deep.icon - (await iconLeft(tree, ID.pol))) <= 2, 'at the third level');
+    // Over the copy, left of the icons of "Weather forecast": one level up, same spot.
+    const x = (await iconLeft(tree, ID.wea)) - 4;
+    const y = (deep.top + deep.bottom) / 2;
+    await tree.evaluate((px, py) => window.__drag.overPoint(px, py), x, y);
+    assert.equal(await label(tree), 'After ›Weather forecast‹');
+    const up = await ghostBox(tree);
+    assert.ok(Math.abs(up.top - deep.top) < 0.5, 'the same spot');
+    assert.ok(Math.abs(up.icon - (await iconLeft(tree, ID.wea))) <= 2, 'at the second level');
+    await tree.evaluate((px, py) => window.__drag.dropPoint(px, py), x, y);
+    await until(async () => {
+      const { parent, siblings } = await parentAndPlace(ID.get);
+      return parent === ID.research && siblings.indexOf(ID.get) === siblings.indexOf(ID.wea) + 1;
+    });
     await putBack(ID.get, ID.rel);
     assert.deepEqual(s.errors, []);
     await tree.close();
@@ -470,6 +683,73 @@ test(
       await tree.mouse.up().catch(() => {});
     }
     await until(async () => (await tree.$('[data-drop-label]')) === null);
+    const { siblings } = await parentAndPlace(ID.rel);
+    assert.equal(siblings.indexOf(ID.rel), siblings.indexOf(ID.wea) - 1, 'nothing moved');
+    assert.deepEqual(s.errors, []);
+    await tree.close();
+  },
+);
+
+test(
+  'a real mouse drag with the preview: it holds still under a resting pointer (1.6)',
+  { timeout: 60000 },
+  async () => {
+    const tree = await openTree({ dropPlaces: 'preview', dropLabel: true });
+    await tree.evaluate(() => {
+      window.dragStarts = 0;
+      document.addEventListener('dragstart', () => window.dragStarts++, true);
+    });
+    const box = async (id) =>
+      tree.$eval(`.row[data-id="${id}"]`, (row) => {
+        const rect = row.getBoundingClientRect();
+        return { x: rect.left + 60, top: rect.top, height: rect.height };
+      });
+    const frame = () =>
+      tree.evaluate(() => new Promise((done) => requestAnimationFrame(() => setTimeout(done))));
+    await until(() => tree.evaluate(() => document.hasFocus()));
+    await frame();
+    const from = await box(ID.rel);
+    // Where "Sourdough bread" is before anything moves.
+    const to = await box(ID.sour);
+    await tree.mouse.move(from.x, from.top + from.height / 2);
+    await frame();
+    await tree.mouse.down();
+    for (let i = 1; i <= 10; i++) {
+      await tree.mouse.move(from.x, from.top + from.height / 2 + 4 * i);
+      await sleep(30);
+    }
+    await until(() => tree.evaluate(() => window.dragStarts > 0));
+    try {
+      // Down to where the top of "Sourdough bread" was: on the way the copy goes in at the
+      // row under the pointer, and the rows below it move down.
+      await tree.mouse.move(to.x, to.top + 2, { steps: 5 });
+      // The browser sends the pointer's place on its own beat: a few moves in place first.
+      for (let i = 0; i < 10; i++) {
+        await tree.mouse.move(to.x, to.top + 2 + (i % 2));
+        await sleep(50);
+      }
+      await until(async () => (await ghostBox(tree)) !== undefined);
+      const first = await ghostBox(tree);
+      const place = await label(tree);
+      // On the way it went in above the row the pointer crossed: the pointer rests at its
+      // lower edge (just inside, or on the top of the row below it).
+      const y = to.top + 2;
+      assert.ok(first.top <= y && first.bottom >= y - 4, `at the pointer (${first.top})`);
+      // The pointer rests there, with a hand's tremble: the copy and the place stay.
+      const seen = new Set();
+      for (let i = 0; i < 30; i++) {
+        await tree.mouse.move(to.x, to.top + 2 + (i % 2));
+        await sleep(40);
+        const now = await ghostBox(tree);
+        const words = await label(tree);
+        seen.add(now === undefined ? 'none' : `${Math.round(now.top)}:${now.below}:${words}`);
+      }
+      assert.deepEqual([...seen], [`${Math.round(first.top)}:${first.below}:${place}`]);
+    } finally {
+      await tree.keyboard.press('Escape').catch(() => {});
+      await tree.mouse.up().catch(() => {});
+    }
+    await until(async () => (await ghostBox(tree)) === undefined);
     const { siblings } = await parentAndPlace(ID.rel);
     assert.equal(siblings.indexOf(ID.rel), siblings.indexOf(ID.wea) - 1, 'nothing moved');
     assert.deepEqual(s.errors, []);
