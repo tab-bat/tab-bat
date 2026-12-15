@@ -65,6 +65,8 @@ function themeColors(id: string) {
     selectedInOpen: mix(accent, 0.18, mix(accent, 0.04, bg)),
     ghostLine: mix(text, GHOST_LINE, bg),
     faint: mix(accent, FAINT, bg),
+    block: mix(accent, BLOCK, bg),
+    blockInOpen: mix(accent, BLOCK, mix(accent, 0.04, bg)),
     color: (name: string) => get(`--color-${name}`),
     onColor: on,
   };
@@ -77,6 +79,10 @@ const GHOST_LINE =
 /** How much of the accent the faint drop places have (app.css `--drop-faint`). */
 const FAINT =
   Number(/--drop-faint: color-mix\(in srgb, var\(--accent\) (\d+)%/.exec(css)![1]) / 100;
+
+/** How much of the accent the tint of the block the entries land in has (`--drop-block`). */
+const BLOCK =
+  Number(/--drop-block: color-mix\(in srgb, var\(--accent\) (\d+)%/.exec(css)![1]) / 100;
 
 /** How much of the text colour the muted text has (app.css `--text-muted`). */
 const MUTED = Number(/--text-muted: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100;
@@ -116,6 +122,13 @@ describe('contrast in every theme', () => {
         // still visible, the farthest included.
         ['faint place near', c.faint, c.bg, 2.5],
         ['faint place farthest', mix(c.faint, FAINTEST, c.bg), c.bg, 1.3],
+        // The tinted block the entries would land in (Labs): its text stays readable.
+        ['text on block', c.text, c.block, 4.5],
+        ['saved on block', c.saved, c.block, 4.5],
+        ['muted on block', c.muted, c.block, 4.5],
+        ['saved on block in open', c.saved, c.blockInOpen, 4.5],
+        ['muted on block in open', c.muted, c.blockInOpen, 4.5],
+        ['drop mark on block', c.accent, c.blockInOpen, 3],
         ['favorite on bg', c.favorite, c.bg, 3],
         ['favorite on selected', c.favorite, c.selected, 3],
         ...COLORS.map(

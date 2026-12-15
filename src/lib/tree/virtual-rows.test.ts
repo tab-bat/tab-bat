@@ -6,6 +6,9 @@ import {
   draggedRows,
   FIRST_GUESS,
   flatRows,
+  GHOST_KEY,
+  ghostPlace,
+  withGhost,
   rowAt,
   RowHeights,
   rowsBetween,
@@ -309,5 +312,67 @@ describe('heights and what is drawn', () => {
     expect([...draggedRows(rows, [4, 3, -1, 99])].sort()).toEqual([3, 4, 5]);
     expect([...draggedRows(rows, [1])]).toEqual([1]);
     expect(draggedRows(rows, []).size).toBe(0);
+  });
+});
+
+describe('the copy of the dragged entries where they land', () => {
+  const tree = sample();
+  const rows = flatRows(tree.nodes, [{ ids: top(tree) }], all, open);
+  const indexOf = new Map(rows.map((row, index) => [row.key, index]));
+  const ids = (list: readonly { kind: string; key: string }[]) => list.map((row) => row.key);
+
+  it('goes before the row of a place before it, at its level', () => {
+    const ghost = ghostPlace(rows, indexOf, { id: 't2', position: 'before' });
+    expect(ghost).toEqual({
+      at: 4,
+      row: { kind: 'ghost', key: GHOST_KEY, level: 2, windowId: 'w1' },
+    });
+    expect(ids(withGhost(rows, ghost))).toEqual([
+      'w1',
+      't1',
+      't1a',
+      't1b',
+      GHOST_KEY,
+      't2',
+      's1',
+      'w2',
+      'n1',
+    ]);
+  });
+
+  it('goes below the whole block of the row of a place after it', () => {
+    expect(ghostPlace(rows, indexOf, { id: 't1', position: 'after' })).toMatchObject({
+      at: 4,
+      row: { level: 2 },
+    });
+    // After a window on the top level: in no window.
+    expect(ghostPlace(rows, indexOf, { id: 'w1', position: 'after' })).toMatchObject({
+      at: 5,
+      row: { level: 1, windowId: undefined },
+    });
+  });
+
+  it('goes last inside the entry it goes into, one level deeper', () => {
+    expect(ghostPlace(rows, indexOf, { id: 't1', position: 'inside' })).toMatchObject({
+      at: 4,
+      row: { level: 3, windowId: 'w1' },
+    });
+    // A collapsed window: right below its row, in it.
+    expect(ghostPlace(rows, indexOf, { id: 'w2', position: 'inside' })).toMatchObject({
+      at: 7,
+      row: { level: 2, windowId: 'w2' },
+    });
+  });
+
+  it('none without a place, or for a row not in the list', () => {
+    expect(ghostPlace(rows, indexOf, undefined)).toBeUndefined();
+    expect(ghostPlace(rows, indexOf, { id: 't3', position: 'before' })).toBeUndefined();
+    expect(withGhost(rows, undefined)).toBe(rows);
+  });
+
+  it('is taken as tall as a row inside a window until measured', () => {
+    const heights = treeRowHeights();
+    const ghost = ghostPlace(rows, indexOf, { id: 't2', position: 'before' })!.row;
+    expect(heights.of(ghost)).toBe(FIRST_GUESS.child);
   });
 });
