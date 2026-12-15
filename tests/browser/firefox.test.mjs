@@ -31,6 +31,7 @@ import {
   removeTempDirs,
   sleep,
   slowProxy,
+  syntheticDrag,
   tabEventDone,
   waitFor,
 } from './lib.mjs';
@@ -793,6 +794,90 @@ test(
       await tree.close();
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
+
+    await t.test(
+      'the experiments for dragging: the gap, the label, scrolling at the edge',
+      async () => {
+        await manyImported();
+        await s.setStorage({ language: 'en' });
+        await s.setStorage({ labs: { dropGap: true, dropLabel: true, dropScroll: true } });
+        const tree = await s.extensionPage('tree.html');
+        try {
+          assert.ok(
+            await waitFor(async () => (await tree.$$('.tree .row[data-id]')).length > 10),
+            'rows are drawn',
+          );
+          await syntheticDrag(tree);
+          // Three tabs one after the other in a window drawn near the top.
+          const [a, b, c] = await tree.evaluate(() => {
+            const rows = [...document.querySelectorAll('.tree .row[data-id]')];
+            const title = (row) => row.textContent.trim();
+            for (let i = 0; i + 3 < rows.length; i++) {
+              if (/^Firefox \d+-0/.test(title(rows[i]))) {
+                return [1, 2, 3].map((k) => rows[i + k].dataset.id);
+              }
+            }
+            return [];
+          });
+          assert.ok(a && b && c, 'three tabs in view');
+          const titleOf = async (id) => (await s.nodes()).find((node) => node.id === id).title;
+          const after = `After ›${await titleOf(b)}‹`;
+          // The top of the third is the gap below the second: one mark, and the label says so.
+          await tree.evaluate((id) => window.__drag.start(id), a);
+          await tree.evaluate((id) => window.__drag.over(id, 0.1), c);
+          const label = () =>
+            tree.evaluate(() => document.querySelector('[data-drop-label]')?.textContent.trim());
+          assert.ok(
+            await waitFor(async () => (await label()) === after),
+            'the label names the place',
+          );
+          const announced = await tree.evaluate(() =>
+            document.querySelector('[data-drop-announce]')?.textContent.trim(),
+          );
+          assert.equal(announced, after, 'screen readers hear the same');
+          assert.ok(await tree.$(`.row[data-id="${b}"].drop-after`), 'the mark below the second');
+          assert.equal(await tree.$(`.row[data-id="${c}"].drop-before`), null, 'one mark only');
+          await tree.evaluate((id) => window.__drag.drop(id, 0.1), c);
+          const order = async () => {
+            const nodes = await s.nodes();
+            const parentId = nodes.find((node) => node.id === a).parentId;
+            return nodes.find((node) => node.id === parentId).children;
+          };
+          assert.ok(
+            await waitFor(async () => {
+              const now = await order();
+              return now.indexOf(a) === now.indexOf(b) + 1 && now.indexOf(c) === now.indexOf(a) + 1;
+            }),
+            'the tab landed in the gap',
+          );
+          await s.send({ type: 'move', nodeId: a, targetId: b, position: 'before' });
+          assert.ok(
+            await waitFor(async () => {
+              const now = await order();
+              return now.indexOf(a) === now.indexOf(b) - 1;
+            }),
+            'and back',
+          );
+
+          // Held at the bottom edge, the list scrolls (the page's own events: Firefox does not
+          // scroll for them by itself).
+          await tree.evaluate(() => window.scrollTo(0, 0));
+          await tree.evaluate((id) => window.__drag.start(id), a);
+          const height = await tree.evaluate(() => window.innerHeight);
+          for (let i = 0; i < 10; i++) {
+            await tree.evaluate((y) => window.__drag.overPoint(100, y), height - 6);
+            await sleep(100);
+          }
+          const scrolled = await tree.evaluate(() => window.scrollY);
+          await tree.evaluate(() => window.__drag.end());
+          assert.ok(scrolled > 200, `the list scrolled (${scrolled} px)`);
+        } finally {
+          await tree.close();
+          await s.setStorage({ labs: {} });
+        }
+        assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+      },
+    );
 
     await t.test('a section sorted once by name from its heading, and undone', async () => {
       await manyImported();

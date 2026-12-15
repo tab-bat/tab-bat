@@ -1417,3 +1417,69 @@ export function filesContaining(dir, text) {
     return needles.some((n) => data.includes(n));
   });
 }
+
+/**
+ * Drags rows of the tree with drag events made in the page (`window.__drag` there): the same
+ * handlers run as for a mouse, in Chrome and in Firefox, and the browser itself does nothing
+ * on its own (no scrolling at the edge of its own). Places are given as a share of the row's
+ * height and pixels from its left edge.
+ */
+export async function syntheticDrag(page) {
+  await page.evaluate(() => {
+    let data;
+    let source;
+    const rowOf = (id) => {
+      const row = document.querySelector(`.row[data-id="${id}"]`);
+      if (!row) throw new Error(`no row ${id}`);
+      return row;
+    };
+    const fire = (element, type, x, y) =>
+      element.dispatchEvent(
+        new DragEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          clientX: x,
+          clientY: y,
+          dataTransfer: data,
+        }),
+      );
+    const at = (row, ratio, dx) => {
+      const rect = row.getBoundingClientRect();
+      return [rect.left + dx, rect.top + rect.height * ratio];
+    };
+    window.__drag = {
+      start(id) {
+        data = new DataTransfer();
+        source = rowOf(id);
+        fire(source, 'dragstart', ...at(source, 0.5, 60));
+      },
+      over(id, ratio, dx = 60) {
+        const row = rowOf(id);
+        fire(row, 'dragover', ...at(row, ratio, dx));
+      },
+      /** Over whatever is at a point of the view. */
+      overPoint(x, y) {
+        const element = document.elementFromPoint(x, y);
+        if (!element) throw new Error(`nothing at ${x}, ${y}`);
+        fire(element, 'dragover', x, y);
+        return element.tagName;
+      },
+      overElement(selector) {
+        const element = document.querySelector(selector);
+        const rect = element.getBoundingClientRect();
+        fire(element, 'dragover', rect.left + 20, rect.top + rect.height / 2);
+      },
+      drop(id, ratio, dx = 60) {
+        const row = rowOf(id);
+        // As the browser does: the place is taken at the drop's own point first.
+        fire(row, 'dragover', ...at(row, ratio, dx));
+        fire(row, 'drop', ...at(row, ratio, dx));
+        if (source?.isConnected) fire(source, 'dragend', 0, 0);
+      },
+      end() {
+        fire(source?.isConnected ? source : document.body, 'dragend', 0, 0);
+      },
+    };
+  });
+}

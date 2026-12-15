@@ -503,6 +503,10 @@
     <section data-part="labs" hidden={!partShown('labs')}>
       <h3 id="help-labs">{t.help.labsHeading}</h3>
       <p>{t.help.labsText}</p>
+      <p>{t.help.labsDragText}</p>
+      <ul>
+        {#each t.help.labsDragItems as item (item)}<li>{item}</li>{/each}
+      </ul>
     </section>
   {/if}
 
