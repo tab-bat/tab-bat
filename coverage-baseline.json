@@ -16,8 +16,8 @@
     "branches": 74.76
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 82.74,
-    "branches": 73.81
+    "lines": 83.42,
+    "branches": 74.36
   },
   "src/lib/background/browser-io.ts": {
     "lines": 75,
@@ -43,10 +43,6 @@
     "lines": 0,
     "branches": 0
   },
-  "src/lib/local-build.ts": {
-    "lines": 86.36,
-    "branches": 83.33
-  },
   "src/lib/theme.ts": {
     "lines": 0,
     "branches": 0
@@ -56,8 +52,8 @@
     "branches": 50
   },
   "src/lib/tree-window.ts": {
-    "lines": 85.45,
-    "branches": 65.71
+    "lines": 89.74,
+    "branches": 84.94
   },
   "src/lib/tree/markdown.ts": {
     "lines": 89.47,
