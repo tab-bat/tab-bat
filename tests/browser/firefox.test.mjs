@@ -879,6 +879,130 @@ test(
       },
     );
 
+    await t.test(
+      'the experiments for dragging: the slot, the target block, the chip, folding away',
+      async () => {
+        await manyImported();
+        await s.setStorage({ language: 'en' });
+        await s.setStorage({
+          labs: {
+            dropPlaces: 'placeholder',
+            dropBlock: 'barTint',
+            dropChip: true,
+            dropFold: true,
+            dropLabel: true,
+          },
+        });
+        const tree = await s.extensionPage('tree.html');
+        try {
+          assert.ok(
+            await waitFor(async () => (await tree.$$('.tree .row[data-id]')).length > 10),
+            'rows are drawn',
+          );
+          await syntheticDrag(tree);
+          await tree.evaluate(() => {
+            window.chips = [];
+            const own = DataTransfer.prototype.setDragImage;
+            DataTransfer.prototype.setDragImage = function (element, x, y) {
+              window.chips.push({ inPage: element.isConnected, text: element.textContent.trim() });
+              return own.call(this, element, x, y);
+            };
+          });
+          const [a, b, c] = await tree.evaluate(() => {
+            const rows = [...document.querySelectorAll('.tree .row[data-id]')];
+            const title = (row) => row.textContent.trim();
+            for (let i = 0; i + 3 < rows.length; i++) {
+              if (/^Firefox \d+-0/.test(title(rows[i]))) {
+                return [1, 2, 3].map((k) => rows[i + k].dataset.id);
+              }
+            }
+            return [];
+          });
+          assert.ok(a && b && c, 'three tabs in view');
+          const nodes = await s.nodes();
+          const titleOf = (id) => nodes.find((node) => node.id === id).title;
+          const windowId = nodes.find((node) => node.id === a).parentId;
+          const top = (id) =>
+            tree.$eval(`.row[data-id="${id}"]`, (row) => row.getBoundingClientRect().top);
+          const aTop = await top(a);
+          // The chip: in the page while the browser takes its picture, gone right after.
+          await tree.evaluate((id) => window.__drag.start(id), a);
+          const chips = await tree.evaluate(() => window.chips);
+          assert.deepEqual(chips, [{ inPage: true, text: titleOf(a) }]);
+          assert.ok(
+            await waitFor(async () => (await tree.$('[data-drag-chip]')) === null),
+            'the chip is taken out again',
+          );
+          // Folded away: the next tab moves up into its place, its row stays without height.
+          assert.ok(
+            await waitFor(async () => Math.abs((await top(b)) - aTop) < 1),
+            'the gap closes',
+          );
+          assert.equal(
+            await tree.$eval(
+              `.row[data-id="${a}"]`,
+              (row) => row.closest('li').getBoundingClientRect().height,
+            ),
+            0,
+          );
+          // The top of the third: a slot before it, no icon.
+          await tree.evaluate((id) => window.__drag.over(id, 0.1), c);
+          assert.ok(
+            await waitFor(async () => Boolean(await tree.$('[data-drop-ghost] .ghost-row.slot'))),
+            'a slot where the tab lands',
+          );
+          assert.equal(await tree.$('[data-drop-ghost] img, [data-drop-ghost] svg'), null);
+          // After a moment, the window it lands in shows its bar and light tint.
+          assert.ok(
+            await waitFor(async () =>
+              tree.evaluate(
+                (id) =>
+                  Boolean(
+                    document
+                      .querySelector(`.row[data-id="${id}"]`)
+                      ?.closest('li.in-block')
+                      ?.querySelector('.block-bar'),
+                  ) && document.querySelector('li.in-block .block-tint.light') !== null,
+                windowId,
+              ),
+            ),
+            'the target block',
+          );
+          await tree.evaluate((id) => window.__drag.drop(id, 0.1), c);
+          const order = async () => {
+            const now = await s.nodes();
+            return now.find((node) => node.id === windowId).children;
+          };
+          assert.ok(
+            await waitFor(async () => {
+              const now = await order();
+              return now.indexOf(a) === now.indexOf(b) + 1 && now.indexOf(c) === now.indexOf(a) + 1;
+            }),
+            'the tab landed in the slot',
+          );
+          assert.ok(
+            await waitFor(
+              async () =>
+                (await tree.$$('li.flat.folded, li.flat.in-block, [data-drop-ghost]')).length === 0,
+            ),
+            'nothing of the drag is left',
+          );
+          await s.send({ type: 'move', nodeId: a, targetId: b, position: 'before' });
+          assert.ok(
+            await waitFor(async () => {
+              const now = await order();
+              return now.indexOf(a) === now.indexOf(b) - 1;
+            }),
+            'and back',
+          );
+        } finally {
+          await tree.close();
+          await s.setStorage({ labs: {} });
+        }
+        assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+      },
+    );
+
     await t.test('a section sorted once by name from its heading, and undone', async () => {
       await manyImported();
       // The interface in English: the test reads the menu's labels.

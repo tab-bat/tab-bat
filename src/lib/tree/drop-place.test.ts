@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { dropTargetFor } from './drop-target';
 import {
+  chipWords,
   depthOf,
   dropPlace,
   dropWords,
@@ -14,6 +15,7 @@ import {
   NO_AIDS,
   opensOnRest,
   OPEN_ON_REST_MS,
+  previewShown,
   rowPlaces,
   shortened,
   STEADY_PX,
@@ -400,10 +402,17 @@ describe('faintTier', () => {
     expect(faintTier('three', 4)).toBeUndefined();
   });
 
-  it('the tinted block and the preview show no faint places', () => {
-    for (const shown of ['block', 'preview'] as const) {
+  it('the previews show no faint places', () => {
+    for (const shown of ['preview', 'placeholder'] as const) {
+      expect(previewShown(shown)).toBe(true);
       expect(faintTier(shown, 0)).toBeUndefined();
       expect(faintPlaces(shown, 0, { before: true, inside: true, after: true })).toBeUndefined();
+    }
+  });
+
+  it('only the two previews put a row in where the entries land', () => {
+    for (const shown of ['off', 'one', 'two', 'three', 'threeLines'] as const) {
+      expect(previewShown(shown)).toBe(false);
     }
   });
 
@@ -431,6 +440,22 @@ describe('targetBlock', () => {
     expect(targetBlock(nodes, { id: 's', position: 'before' })).toBeUndefined();
     expect(targetBlock(nodes, { id: 'gone', position: 'inside' })).toBeUndefined();
     expect(targetBlock(nodes, undefined)).toBeUndefined();
+  });
+});
+
+describe('the compact drag image', () => {
+  const nodes = sample();
+  it('names one entry, counts several by their kind', () => {
+    expect(chipWords(nodes, ['a'])).toEqual({ kind: 'one', id: 'a' });
+    expect(chipWords(nodes, ['a', 'b', 'd'])).toEqual({ kind: 'tabs', count: 3 });
+    expect(chipWords(nodes, ['w1', 'w2'])).toEqual({ kind: 'windows', count: 2 });
+    expect(chipWords(nodes, ['w1', 'a'])).toEqual({ kind: 'entries', count: 2 });
+    expect(chipWords(nodes, ['n', 's'])).toEqual({ kind: 'entries', count: 2 });
+  });
+  it('leaves out entries that are gone, and has nothing to say for none', () => {
+    expect(chipWords(nodes, ['gone', 'a'])).toEqual({ kind: 'one', id: 'a' });
+    expect(chipWords(nodes, [])).toBeUndefined();
+    expect(chipWords(nodes, ['gone'])).toBeUndefined();
   });
 });
 

@@ -165,6 +165,8 @@ export default defineMessages({
       last: (name: string) => `Below ›${name}‹, last`,
     },
     dropIntoList: (name: string) => `To the end of ›${name}‹`,
+    /** Several dragged entries of mixed kinds, on the compact drag image (Labs). */
+    dragEntries: (count: number) => (count === 1 ? '1 entry' : `${count} entries`),
     dropRefused: {
       here: 'Not here',
       archive: 'Not into the archive',
@@ -338,6 +340,7 @@ export default defineMessages({
       last: (name: string) => `Unter ›${name}‹, als Letztes`,
     },
     dropIntoList: (name: string) => `Ans Ende von ›${name}‹`,
+    dragEntries: (count: number) => (count === 1 ? '1 Eintrag' : `${count} Einträge`),
     dropRefused: {
       here: 'Nicht hier',
       archive: 'Nicht ins Archiv',

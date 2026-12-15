@@ -11,7 +11,9 @@
  */
 import { LAB_IDS, labsOf, type Labs } from '@/lib/labs';
 import { labsSetting } from '@/lib/settings';
+import { isMac } from '@/lib/platform';
 import {
+  BLOCK_SETTLE_MS,
   edgeScrollStep,
   NO_AIDS,
   OPEN_ON_REST_MS,
@@ -45,6 +47,15 @@ export class DragAids {
   refusal = $state<Refusal | undefined>();
   /** Over a list's head: the entries would go to the end of that list. */
   overList = $state<ListId | undefined>();
+  /**
+   * The block shown as the one the entries would land in (experiment 8): it follows the
+   * target only after the pointer stayed on a new one for a moment (`aimBlock`).
+   */
+  block = $state<NodeId | undefined>();
+  /** Whether the copy key is held: a copy leaves the dragged rows where they are. */
+  copying = $state(false);
+  /** Whether the dragged rows are folded away (experiment 10), from just after the start. */
+  folded = $state(false);
 
   /** The rules for finding a place, from the experiments. */
   readonly rules: DropAids = $derived(
@@ -69,6 +80,10 @@ export class DragAids {
   readonly active: boolean = $derived(LAB_IDS.some((id) => this.labs[id] !== DEFAULTS[id]));
 
   #restTimer: ReturnType<typeof setTimeout> | undefined;
+  #blockTimer: ReturnType<typeof setTimeout> | undefined;
+  /** The block the target is in now, waiting to be shown. */
+  #blockNext: NodeId | undefined;
+  #foldTimer: ReturnType<typeof setTimeout> | undefined;
   /** The running loop of the scrolling at the edge: a new loop or a reset ends the old one. */
   #scrolling: object | undefined;
   #lastOver = 0;
@@ -133,10 +148,49 @@ export class DragAids {
     if (listId !== undefined) this.refuse(undefined);
   }
 
+  /**
+   * The block the target is in now (or none). It is shown once the target stayed in it for
+   * a moment, so that a quick pass over other blocks changes nothing.
+   */
+  aimBlock(id: NodeId | undefined): void {
+    if (id === this.#blockNext && (this.#blockTimer !== undefined || id === this.block)) return;
+    this.#blockNext = id;
+    clearTimeout(this.#blockTimer);
+    this.#blockTimer = undefined;
+    if (id === this.block) return;
+    this.#blockTimer = setTimeout(() => {
+      this.#blockTimer = undefined;
+      this.block = this.#blockNext;
+    }, BLOCK_SETTLE_MS);
+  }
+
+  /**
+   * A drag started that folds the dragged rows away: they go just after the start (Firefox
+   * cancels a drag whose page changes during its start). `folded` then calls back, so that
+   * the place is found anew where the pointer is after the rows moved.
+   */
+  foldSoon(copying: boolean, folded: () => void): void {
+    this.copying = copying;
+    clearTimeout(this.#foldTimer);
+    this.#foldTimer = setTimeout(() => {
+      this.#foldTimer = undefined;
+      this.folded = true;
+      folded();
+    }, 0);
+  }
+
   /** The drag ended: nothing of it is left. */
   reset(): void {
     clearTimeout(this.#restTimer);
     this.#restTimer = undefined;
+    clearTimeout(this.#blockTimer);
+    this.#blockTimer = undefined;
+    this.#blockNext = undefined;
+    this.block = undefined;
+    clearTimeout(this.#foldTimer);
+    this.#foldTimer = undefined;
+    this.folded = false;
+    this.copying = false;
     this.hoverId = undefined;
     this.point = undefined;
     this.refusal = undefined;
@@ -156,6 +210,8 @@ export class DragAids {
     const onOver = (event: DragEvent) => {
       if (!dragging()) return;
       this.#lastOver = performance.now();
+      const copying = isMac ? event.altKey : event.ctrlKey;
+      if (this.copying !== copying) this.copying = copying;
       if (this.labs.dropLabel) {
         const point = this.point;
         if (point?.x !== event.clientX || point.y !== event.clientY) {

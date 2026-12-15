@@ -613,7 +613,8 @@
   bind:this={main}
   class:shift-held={shiftHeld}
   class:drop-lines={client.drag.labs.dropGap || client.drag.labs.dropLevel}
-  class:drop-preview={client.drag.labs.dropPlaces === 'preview'}
+  class:drop-preview={client.drag.labs.dropPlaces === 'preview' ||
+    client.drag.labs.dropPlaces === 'placeholder'}
   class:drop-greyed={client.drag.labs.dropGreyed && client.dragging}
   style:--drop-width={client.drag.labs.dropWidth === 'three' ? '3px' : undefined}
   onpointerdown={onMainPointerDown}

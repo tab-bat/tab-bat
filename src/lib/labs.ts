@@ -33,11 +33,11 @@ type Catalog = Record<string, Lab>;
  */
 export const LABS = {
   /**
-   * Faint drop places on the rows around the pointer while dragging, or the block the
-   * entries would land in tinted, or a faint copy of them where they would land.
+   * Faint drop places on the rows around the pointer while dragging, or a preview where the
+   * entries would land: a faint copy of them, or a slot in the accent color.
    */
   dropPlaces: {
-    options: ['off', 'one', 'two', 'three', 'threeLines', 'block', 'preview'],
+    options: ['off', 'one', 'two', 'three', 'threeLines', 'preview', 'placeholder'],
     default: 'off',
   },
   /** How a row is split into before, into and after. */
@@ -58,6 +58,15 @@ export const LABS = {
   dropLevel: { default: false },
   /** Places where nothing may be dropped are greyed out while dragging. */
   dropGreyed: { default: false },
+  /**
+   * The block the entries would land in, shown after a short rest on it: tinted, or a bar at
+   * its indent, or both.
+   */
+  dropBlock: { options: ['off', 'tint', 'bar', 'barTint'], default: 'off' },
+  /** A small chip as the image at the pointer instead of the browser's picture of the row. */
+  dropChip: { default: false },
+  /** The dragged rows fold away while dragging, so that their gap closes. */
+  dropFold: { default: false },
 } as const satisfies Catalog;
 
 export type LabId = keyof typeof LABS & string;

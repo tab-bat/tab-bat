@@ -30,6 +30,7 @@
   import { intlLocale, t } from '@/lib/i18n';
   import Icon from './Icon.svelte';
   import NextOpeningMark from './NextOpeningMark.svelte';
+  import { chipText, setDragChip } from './drag-chip';
   import ReadingMark from './ReadingMark.svelte';
   import { isFirefox, isMac } from '@/lib/platform';
   import { showsContainerMark } from '@/lib/tree/container';
@@ -76,8 +77,13 @@
        * the level the entries land on.
        */
       endShift?: number;
-      /** Inside the block the dragged entries would land in: tinted (an experiment in Labs). */
-      tinted?: boolean;
+      /**
+       * Inside the block the dragged entries would land in (an experiment in Labs): the
+       * block's level, for the bar at its indent, and whether this is its first or last row.
+       */
+      block?: { level: number; first: boolean; last: boolean };
+      /** Dragged and folded away while the drag lasts (an experiment in Labs). */
+      folded?: boolean;
     };
   } = $props();
 
@@ -451,6 +457,24 @@
     client.dragIds = client.targetsFor(id);
     // Shift held when the drag starts counts, too (see onDragOver).
     client.dragAlone = aloneKey(event);
+    const labs = client.drag.labs;
+    if (labs.dropFold) {
+      // The dragged rows fold away right after the start; the place is then found anew
+      // from where the pointer is, by the next "dragover" (so it does not jump).
+      client.drag.foldSoon(copyKey(event), () => {
+        client.dropTarget = undefined;
+        client.drag.hoverId = undefined;
+      });
+    }
+    if (event.dataTransfer && labs.dropChip) {
+      // A small chip at the pointer instead of the browser's picture of the row.
+      const ids = client.dragIds;
+      const icon =
+        ids.length === 1
+          ? (rowElement?.querySelector('img.favicon, .window-icon svg, .note-icon svg') ?? null)
+          : null;
+      setDragChip(event.dataTransfer, chipText(client.nodes, ids, client.windowLabel), icon);
+    }
     if (event.dataTransfer) {
       // Moving, or copying with Ctrl (⌥ on a Mac).
       event.dataTransfer.effectAllowed = 'copyMove';
@@ -589,15 +613,17 @@
   }
 
   /**
-   * Whether the item itself (with the indent left of the row) takes a drag: with the level
-   * at the end of a block (an experiment in Labs), the pointer may move left over the indent
-   * to go a level or more up.
+   * Whether the item itself (with the indent left of the row) takes a drag, as the row at
+   * the same height: while an experiment for dragging is on. With the level at the end of a
+   * block, the pointer moves left over the indent to go a level or more up; with the others
+   * the indent is no spot of its own that takes nothing (which cleared the mark there, so
+   * that the place changed with the pointer's horizontal place).
    */
-  const levelByIndent = () => client.dragging && client.drag.rules.byLevel;
+  const itemTakesDrag = () => client.dragging && client.drag.active;
 
   function onDragLeave(event: DragEvent) {
     const related = event.relatedTarget as Element | null;
-    const unit = levelByIndent()
+    const unit = itemTakesDrag()
       ? (event.currentTarget as HTMLElement).closest('li')
       : (event.currentTarget as HTMLElement);
     if (related && unit?.contains(related)) return;
@@ -609,7 +635,7 @@
     }
     // With an experiment on, the mark and the label go when the pointer leaves the rows for a
     // spot that takes nothing; between two rows the next row sets its own (keeping 2c's hold).
-    const next = related?.closest(levelByIndent() ? 'li.flat' : '.row');
+    const next = related?.closest(itemTakesDrag() ? 'li.flat' : '.row');
     const away = client.dragging && client.drag.active && !next;
     if (client.dropTarget?.id === id || away) client.dropTarget = undefined;
     if (away) client.drag.refuse(undefined);
@@ -620,12 +646,14 @@
   const fromRow = (event: DragEvent) => (event.target as Element | null)?.closest('.row') != null;
 
   /**
-   * The pointer over the indent left of the row (or the gap above it): with the level at the
-   * end of a block on, as over the row at its nearest edge, the horizontal place from the
-   * row's left edge (negative over the indent).
+   * The pointer over the indent left of the row (or the gap above it), while an experiment
+   * for dragging is on: as over the row at its nearest edge, the horizontal place from the
+   * row's left edge (negative over the indent, which only the level at the end of a block
+   * asks for).
    */
   function onItemDragOver(event: DragEvent) {
-    if (fromRow(event) || !levelByIndent() || !rowElement) return;
+    if (fromRow(event) || !itemTakesDrag() || !rowElement) return;
+    client.drag.hover(id, openOnRest());
     const copying = copyKey(event);
     const alone = !copying && (client.dragAlone || aloneKey(event));
     const aimed = aim(event, alone, rowElement.getBoundingClientRect());
@@ -636,12 +664,12 @@
   }
 
   function onItemDragLeave(event: DragEvent) {
-    if (fromRow(event) || !levelByIndent()) return;
+    if (fromRow(event) || !itemTakesDrag()) return;
     onDragLeave(event);
   }
 
   function onItemDrop(event: DragEvent) {
-    if (fromRow(event) || !levelByIndent()) return;
+    if (fromRow(event) || !itemTakesDrag()) return;
     onDrop(event);
   }
 
@@ -729,7 +757,8 @@
     class:in-open-window={inOpenWindow}
     class:window-end={flat.row.windowEnd}
     class:ghost={ghost || closingAs !== undefined}
-    class:drop-block={flat.tinted}
+    class:in-block={flat.block !== undefined}
+    class:folded={flat.folded}
     style:--indent="{(level - 1) * 1.05}rem"
     style:--end-shift={flat.endShift ? `${flat.endShift * 1.05}rem` : undefined}
     {@attach flat.measure}
@@ -1222,6 +1251,21 @@
         </button>
       </span>
     </div>
+    {#if flat.block}
+      <!-- The block the entries would land in (an experiment in Labs): behind the rows. -->
+      {@const shown = client.drag.labs.dropBlock}
+      {#if shown === 'tint' || shown === 'barTint'}
+        <span class="block-tint" class:light={shown === 'barTint'}></span>
+      {/if}
+      {#if shown === 'bar' || shown === 'barTint'}
+        <span
+          class="block-bar"
+          class:first={flat.block.first}
+          class:last={flat.block.last}
+          style:left="calc({(flat.block.level - 1) * 1.05}rem + 0.5rem - 5px)"
+        ></span>
+      {/if}
+    {/if}
     {#if dropPosition === 'before' || (dropPosition === 'after' && !dropAfterBlock) || flat.dropAfter}
       <!-- The mark as a line of its own, shown only where an experiment asks for it: beside
            the row, not in it, so that it is not dimmed with a dragged row. -->
@@ -1391,19 +1435,66 @@
   }
 
   /*
-   * The block the entries would land in, lightly tinted: behind the text, which keeps its
-   * contrast (`--drop-block`, see contrast.test.ts). Below the gap above a window's row.
+   * The block the entries would land in (experiment 8), shown softly: lightly tinted behind
+   * the text, which keeps its contrast (`--drop-block`, see contrast.test.ts), and/or a bar
+   * at the block's indent along its rows. Below the gap above a window's row.
    */
-  li.flat.drop-block {
+  li.flat.in-block {
     isolation: isolate;
   }
 
-  li.flat.drop-block::after {
+  .block-tint,
+  .block-bar {
     position: absolute;
+    pointer-events: none;
+    animation: block-in var(--motion) ease-out;
+  }
+
+  .block-tint {
     inset: var(--pad-top) 0 0;
     z-index: -1;
     background: var(--drop-block);
-    content: '';
+  }
+
+  .block-tint.light {
+    background: var(--drop-block-light);
+  }
+
+  .block-bar {
+    top: 0;
+    bottom: 0;
+    z-index: 2;
+    width: 3px;
+    background: var(--drop);
+  }
+
+  .block-bar.first {
+    top: calc(var(--pad-top) + 3px);
+    border-start-start-radius: 2px;
+    border-start-end-radius: 2px;
+  }
+
+  .block-bar.last {
+    bottom: 3px;
+    border-end-start-radius: 2px;
+    border-end-end-radius: 2px;
+  }
+
+  @keyframes block-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /*
+   * Dragged and folded away (experiment 10): no height, nothing to see or hit, but still in
+   * the page, as the browser ends the drag on this row.
+   */
+  li.flat.folded {
+    --pad-top: 0rem;
+    --pad-bottom: 0rem;
+    height: 0;
+    overflow: hidden;
     pointer-events: none;
   }
 
