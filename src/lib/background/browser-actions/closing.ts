@@ -13,6 +13,7 @@ import { ROOT_ID, type NodeId } from '../../tree/types';
 import { ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
 import { WINDOW_CLOSE_GRACE_MS, type Background } from '../context';
+import { inTime, realTimer } from '../time-limit';
 import {
   frontAfterClosing,
   nextAfterClosing,
@@ -24,6 +25,9 @@ import type { OpeningActions } from './opening';
 import type { TabActions } from './tabs';
 
 export type ClosingActions = ReturnType<typeof createClosingActions>;
+
+/** How long "Save all and quit" waits for the diagnostic log to be written, each time. */
+export const QUIT_LOG_FLUSH_MS = 1000;
 
 export function createClosingActions(
   bg: Background,
@@ -272,15 +276,33 @@ export function createClosingActions(
    * with no window left, the browser quits. The rest waits for the step to be saved.
    */
   async function saveCloseQuit(): Promise<Undoable> {
+    log('save-close-quit', {});
+    await flushLogInTime();
     const reopen = await saveAndCloseAll();
-    log('save-close-quit', { windowCount: reopen.length });
+    log('save-close-quit-closed', { windowCount: reopen.length });
     // Next in the queue: after this step's changes are written.
     commit.enqueue(async () => {
       // ignore: windows unknown: none closed, the browser stays open; the windows are saved.
       const left = await browser.windows.getAll().catch(() => []);
+      // The browser quits with the last window, before the log's timer would write it.
+      await flushLogInTime();
       await Promise.all(left.map((w) => ignoreGone(browser.windows.remove(w.id!))));
     });
     return { label: t.background.allWindowsClosed, reopen };
+  }
+
+  /**
+   * Writes the diagnostic log now, waiting no longer than `QUIT_LOG_FLUSH_MS`: a write that
+   * fails or hangs never holds up the quit.
+   */
+  async function flushLogInTime(): Promise<void> {
+    if (!bg.flushLog) return;
+    await inTime(bg.flushLog(), QUIT_LOG_FLUSH_MS, {
+      timer: bg.timer ?? realTimer,
+      late: () => undefined,
+    })
+      // ignore: the log not written: the quit goes on all the same.
+      .catch(() => undefined);
   }
 
   /**

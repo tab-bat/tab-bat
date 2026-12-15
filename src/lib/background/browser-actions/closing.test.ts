@@ -9,6 +9,8 @@ import { TestTree } from '../../tree/test-tree';
 import { Tree } from '../../tree/tree';
 import { PRIVATE_LIST } from '../../tree/types';
 import { WINDOW_CLOSE_GRACE_MS } from '../context';
+import type { Timer } from '../time-limit';
+import { QUIT_LOG_FLUSH_MS } from './closing';
 import { testBackground } from '../test-background';
 
 beforeEach(() => {
@@ -18,8 +20,11 @@ beforeEach(() => {
 
 afterEach(() => vi.useRealTimers());
 
-async function withTree(build: (tree: TestTree) => void) {
-  const t = await testBackground();
+async function withTree(
+  build: (tree: TestTree) => void,
+  options: Parameters<typeof testBackground>[0] = {},
+) {
+  const t = await testBackground(options);
   const tree = new TestTree();
   build(tree);
   t.state.sync = new TreeSync(Tree.fromNodes(tree.nodes.values()), t.lists.treeOptions());
@@ -505,6 +510,50 @@ describe('closing saved', () => {
     vi.spyOn(browser.windows, 'getAll').mockRejectedValue(new Error('unknown'));
     await t.commit.inQueueAsync(() => t.actions.saveCloseQuit());
     await t.settle();
+  });
+
+  it('quitting writes the log at once: before closing, and again before the last windows', async () => {
+    const order: string[] = [];
+    const flushLog = vi.fn(() => {
+      order.push('flush');
+      return Promise.resolve();
+    });
+    const t = await withTree(working, { flushLog });
+    vi.spyOn(browser.windows, 'remove').mockImplementation((id) => {
+      order.push(`close ${id}`);
+      return Promise.resolve();
+    });
+    vi.spyOn(browser.windows, 'getAll').mockResolvedValue([{ id: 9 }] as never);
+    await t.commit.inQueueAsync(() => t.actions.saveCloseQuit());
+    await t.settle();
+    expect(order).toEqual(['flush', 'close 1', 'flush', 'close 9']);
+    expect(t.logged.map((e) => e.kind)).toEqual(
+      expect.arrayContaining(['save-close-quit', 'save-close-quit-closed']),
+    );
+  });
+
+  it('a log that is never written holds up the quit only for a moment', async () => {
+    const timers: { run: () => void; ms: number }[] = [];
+    const timer: Timer = (run, ms) => {
+      timers.push({ run, ms });
+      return () => undefined;
+    };
+    const t = await withTree(working, {
+      timer,
+      flushLog: () => new Promise<void>(() => undefined),
+    });
+    const removeWindow = vi.spyOn(browser.windows, 'remove').mockResolvedValue();
+    vi.spyOn(browser.windows, 'getAll').mockResolvedValue([{ id: 9 }] as never);
+    const quit = t.commit.inQueueAsync(() => t.actions.saveCloseQuit());
+    await vi.waitFor(() => expect(timers).toHaveLength(1));
+    expect(timers[0]!.ms).toBe(QUIT_LOG_FLUSH_MS);
+    expect(removeWindow).not.toHaveBeenCalled();
+    timers[0]!.run();
+    await quit;
+    await vi.waitFor(() => expect(timers).toHaveLength(2));
+    timers[1]!.run();
+    await t.settle();
+    expect(removeWindow.mock.calls.map(([id]) => id).sort()).toEqual([1, 9]);
   });
 
   it('windows the user closed count as closed after the grace period', async () => {
