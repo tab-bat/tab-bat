@@ -448,11 +448,13 @@ const ghostBox = (tree) =>
     const ghost = document.querySelector('[data-drop-ghost]');
     if (!ghost) return undefined;
     const rect = ghost.getBoundingClientRect();
-    const icon = ghost.querySelector('.kind').getBoundingClientRect();
+    const kind = ghost.querySelector('.kind');
+    const icon = kind.getBoundingClientRect();
     return {
       top: rect.top,
       bottom: rect.bottom,
       icon: icon.left,
+      look: `${kind.tagName} ${kind.className.replace(/\s*svelte-\S+/g, '')} ${kind.getAttribute('src') ?? ''}`,
       above: ghost.previousElementSibling?.querySelector('.row')?.dataset.id,
       below: ghost.nextElementSibling?.querySelector('.row')?.dataset.id,
       hidden: ghost.getAttribute('aria-hidden'),
@@ -479,6 +481,21 @@ test(
     assert.equal(ghost.below, ID.sour);
     assert.equal(ghost.hidden, 'true', 'screen readers skip it');
     assert.equal(ghost.text, 'Release notes');
+    // The tab's own icon, as its row shows it: no window icon.
+    const look = await tree.$eval(`.row[data-id="${ID.rel}"] .favicon`, (icon) => [
+      icon.tagName,
+      icon.className.includes('placeholder'),
+      icon.getAttribute('src') ?? '',
+    ]);
+    const [tag, placeholder, src] = look;
+    assert.ok(ghost.look.startsWith(tag), `the row's kind of icon (${ghost.look}, ${look})`);
+    assert.equal(ghost.look.includes('placeholder'), placeholder);
+    assert.ok(ghost.look.endsWith(` ${src}`), `the same address (${ghost.look})`);
+    assert.equal(
+      await tree.$eval('[data-drop-ghost]', (item) => item.querySelector('svg') === null),
+      true,
+      'no window icon',
+    );
     assert.ok(Math.abs(ghost.icon - (await iconLeft(tree, ID.sour))) <= 2, 'at the icons');
     const moved = await tree.$eval(
       `.row[data-id="${ID.sour}"]`,

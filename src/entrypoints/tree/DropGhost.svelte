@@ -1,8 +1,10 @@
 <script lang="ts">
   import type { Attachment } from 'svelte/attachments';
+  import { loadableFavicon, storedFavicon } from '@/lib/favicon';
   import { t } from '@/lib/i18n';
   import { isMac } from '@/lib/platform';
   import { depthOf, entryName, levelAtEnd, shortened } from '@/lib/tree/drop-place';
+  import { listOf } from '@/lib/tree/lists';
   import { isOpen, type NodeId } from '@/lib/tree/types';
   import Icon from './Icon.svelte';
   import type { TreeClient } from './tree-client.svelte';
@@ -56,6 +58,25 @@
             ? t.treeItem.kindGroup
             : t.treeItem.kindTab;
   });
+  /**
+   * A tab's icon as its row shows it (see `faviconCandidates` in TreeItem): the browser's
+   * store first, then the page's own address where the tab's list allows it, else the gray
+   * stand-in of the row.
+   */
+  let faviconStep = $state(0);
+  $effect.pre(() => {
+    void first;
+    faviconStep = 0;
+  });
+  const faviconSrc = $derived.by(() => {
+    if (node?.type !== 'tab' || first === undefined) return undefined;
+    const fromSite = client.iconFromSite(listOf(client.nodes, first), node.chromeTabId !== null);
+    const store = storedFavicon(node.url);
+    const own = loadableFavicon(node.favIconUrl, !fromSite) ? node.favIconUrl : undefined;
+    const candidates = !store ? (own ? [own] : []) : own ? [store, own, store] : [store];
+    return candidates[faviconStep];
+  });
+
   /** Inside an open window: its tint, as the rows around it have. */
   const inOpenWindow = $derived.by(() => {
     if (windowId === undefined || level === 1) return false;
@@ -120,9 +141,17 @@
     <span class="connector" style:left="{0.9 + (level - 2) * 1.05}rem"></span>
   {/if}
   <div class="ghost-row">
-    <span class="kind">
-      <Icon name={node?.type === 'window' ? 'window' : node?.type === 'note' ? 'note' : 'tab'} />
-    </span>
+    {#if node?.type === 'window' || node?.type === 'note'}
+      <span class="kind">
+        <Icon
+          name={node.type === 'note' ? 'note' : node.name !== undefined ? 'window-named' : 'window'}
+        />
+      </span>
+    {:else if faviconSrc}
+      <img class="kind favicon" src={faviconSrc} alt="" onerror={() => faviconStep++} />
+    {:else}
+      <span class="kind favicon placeholder"></span>
+    {/if}
     <span class="name">{name}</span>
     {#if more > 0}<span class="more">+{more}</span>{/if}
   </div>
@@ -196,6 +225,16 @@
     flex: none;
     place-items: center;
     color: var(--text-muted);
+  }
+
+  .favicon {
+    width: 16px;
+    height: 16px;
+  }
+
+  .placeholder {
+    border-radius: 3px;
+    background: var(--border);
   }
 
   .name {
