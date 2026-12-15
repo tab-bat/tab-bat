@@ -10,6 +10,7 @@ import {
   backupBeforeUpdate,
   backupUpgradeCopies,
   beforeUpdate,
+  LAST_WRITES_MS,
   UPDATE_BACKUP_MS,
   upgradeCopiesOf,
   type BeforeUpdateDeps,
@@ -101,16 +102,36 @@ describe('before an update', () => {
     expect(failing.steps.at(-1)).toBe('reload');
     const noting = recorder(() => Promise.resolve(someBackup()));
     noting.deps.markTreeWindow = () => new Promise(() => undefined);
-    const noted = beforeUpdate({ ...noting.deps, limitMs: 50 })('1.0.1');
+    const noted = beforeUpdate({ ...noting.deps, limitMs: 50, lastWritesMs: 50 })('1.0.1');
     await vi.advanceTimersByTimeAsync(50);
     await noted;
     expect(noting.steps.at(-1)).toBe('reload');
     const hanging = recorder(() => Promise.resolve(someBackup()));
     hanging.deps.flushLog = () => new Promise(() => undefined);
-    const done = beforeUpdate({ ...hanging.deps, limitMs: 50 })('1.0.1');
+    const done = beforeUpdate({ ...hanging.deps, limitMs: 50, lastWritesMs: 50 })('1.0.1');
     await vi.advanceTimersByTimeAsync(50);
     await done;
     expect(hanging.steps.at(-1)).toBe('reload');
+  });
+
+  it('a backup past its limit still leaves the note of the tree window and the log their time', async () => {
+    vi.useFakeTimers();
+    const { steps, deps } = recorder(() => new Promise(() => undefined));
+    let noted = false;
+    deps.markTreeWindow = () =>
+      new Promise((resolve) =>
+        setTimeout(() => {
+          noted = true;
+          resolve();
+        }, LAST_WRITES_MS / 2),
+      );
+    const done = beforeUpdate(deps)('0.49.0');
+    await vi.advanceTimersByTimeAsync(UPDATE_BACKUP_MS);
+    expect(steps).not.toContain('reload');
+    await vi.advanceTimersByTimeAsync(LAST_WRITES_MS / 2);
+    await done;
+    expect(noted).toBe(true);
+    expect(steps).toEqual(['backup 0.49.0', 'log saved', 'reload']);
   });
 
   it('asked twice (two events, a build noticed twice): one backup, one reload', async () => {

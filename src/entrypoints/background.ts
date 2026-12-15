@@ -14,6 +14,7 @@ import {
   showTreeWindow,
   startTreeWindow,
   takeReopenMark,
+  treeWindowAskedFor,
 } from '@/lib/tree-window';
 
 /** Set once the service worker has handled the start of this browser session. */
@@ -68,6 +69,8 @@ export default defineBackground(() => {
       autostart: () => autostartSetting.getValue(),
       show: showTreeWindow,
       closeRestored: () => closeRestoredTreeWindows(),
+      browserStarted,
+      askedFor: treeWindowAskedFor,
     });
   })();
 

@@ -14,6 +14,13 @@ import type { ListsController } from './lists-controller';
  */
 export const UPDATE_BACKUP_MS = 30_000;
 
+/**
+ * How long the last writes before the reload (the diagnostic log, the note of the tree window)
+ * may take, counted after the backup step: a backup that used up its own time still leaves
+ * them theirs.
+ */
+export const LAST_WRITES_MS = 2000;
+
 type Log = (kind: string, data?: Record<string, unknown>) => void;
 
 export interface BeforeUpdateDeps {
@@ -35,6 +42,8 @@ export interface BeforeUpdateDeps {
   /** Calls back after `ms` (a timer). */
   later?: (callback: () => void, ms: number) => void;
   limitMs?: number;
+  /** The limit of the last writes (`LAST_WRITES_MS`). */
+  lastWritesMs?: number;
 }
 
 /**
@@ -67,7 +76,9 @@ export function beforeUpdate(deps: BeforeUpdateDeps): (version: unknown) => Prom
     const lastWrites = [deps.flushLog(), deps.markTreeWindow()].map((write) =>
       write.catch(() => undefined),
     );
-    await Promise.race([Promise.all(lastWrites), timedOut]);
+    const lastWritesMs = deps.lastWritesMs ?? LAST_WRITES_MS;
+    const writesTimedOut = new Promise<void>((resolve) => later(resolve, lastWritesMs));
+    await Promise.race([Promise.all(lastWrites), writesTimedOut]);
     deps.reload();
   };
   return (version) => (running ??= run(isVersion(version) ? version : ''));

@@ -88,6 +88,17 @@ export function getTreeWindowId(): Promise<number | null> {
  */
 let treeWindowSteps: Promise<unknown> = Promise.resolve();
 
+/**
+ * Whether the tree window was asked for in this run of the worker (by a click, a key, the
+ * start): the start then closes no restored tree window, also when the click came before the
+ * closing began.
+ */
+let askedForThisRun = false;
+
+export function treeWindowAskedFor(): boolean {
+  return askedForThisRun;
+}
+
 function oneAtATime<T>(step: () => Promise<T>): Promise<T> {
   const run = treeWindowSteps.then(step);
   // ignore: a step that failed tells its own caller; the next one runs all the same.
@@ -101,6 +112,7 @@ function oneAtATime<T>(step: () => Promise<T>): Promise<T> {
  */
 export function showTreeWindow(): Promise<number> {
   // Asked for now, so a window the browser restores is welcome after all.
+  askedForThisRun = true;
   stopClosingRestored?.();
   return oneAtATime(async () => {
     const existingId = await findTreeWindow();
@@ -177,22 +189,39 @@ export function isLeftoverTreeWindow(
  */
 export function reuseLeftoverTreeWindow(browserStarted: () => boolean): Promise<boolean> {
   return oneAtATime(async () => {
-    const remembered = await lastTreeWindow.getValue();
-    if (!isRememberedTreeWindow(remembered)) return false;
-    const window = await browser.windows
-      .get(remembered.windowId, { populate: true })
-      // ignore: gone: nothing left behind to take; the start goes on as without.
-      .catch(() => undefined);
-    if (!isLeftoverTreeWindow(window, remembered, browserStarted())) return false;
     try {
+      // A tree window opened meanwhile (a click right after the update) stays the only one.
+      const known = await treeWindowId.getValue();
+      if (known !== null && (await windowExists(known))) return false;
+      const remembered = await lastTreeWindow.getValue();
+      if (!isRememberedTreeWindow(remembered)) return false;
+      const window = await browser.windows
+        .get(remembered.windowId, { populate: true })
+        // ignore: gone: nothing left behind to take; the start goes on as without.
+        .catch(() => undefined);
+      if (browserStarted()) {
+        // Ids of the last browser session, which the browser hands out anew: forgotten.
+        await lastTreeWindow.setValue(null);
+        return false;
+      }
+      if (!isLeftoverTreeWindow(window, remembered, false)) return false;
       await browser.tabs.update(remembered.tabId, { url: browser.runtime.getURL(TREE_PAGE_PATH) });
+      await treeWindowId.setValue(remembered.windowId);
+      return true;
     } catch {
-      // ignore: the tab went meanwhile: the start opens the tree window as without one.
+      // ignore: not readable, or the tab went meanwhile: the start goes on as without one.
       return false;
     }
-    await treeWindowId.setValue(remembered.windowId);
-    return true;
   });
+}
+
+/** Whether a browser window is still there. */
+async function windowExists(windowId: number): Promise<boolean> {
+  return browser.windows.get(windowId).then(
+    (window) => window !== undefined,
+    // ignore: gone.
+    () => false,
+  );
 }
 
 /** Before an update or reload of the extension: notes whether the tree window is open. */
@@ -218,25 +247,36 @@ export interface TreeWindowStartDeps {
   show(): Promise<unknown>;
   /** `closeRestoredTreeWindows`. */
   closeRestored(): Promise<void>;
+  /** Whether this run began with a browser start (`browserStarted`), asked late. */
+  browserStarted(): boolean;
+  /** Whether the tree window was asked for in this run (`treeWindowAskedFor`). */
+  askedFor(): boolean;
 }
 
 /**
  * The one decision about the tree window when a worker's run begins with an empty session
  * (a browser start, an install, an update, a reload): the window an update left behind is
  * taken first; else the tree window opens if it was open before the update, or if "Open at
- * start" is on; else tree windows the browser restored are closed. One opener, so that
- * nothing opens twice, and the leftover is taken before the closing could close its tab. The
- * mark is cleared in every case: it holds for the next start only.
+ * start" is on; else tree windows the browser restored are closed, unless the tree window
+ * was asked for meanwhile. One opener, so that nothing opens twice, and the leftover is taken
+ * before the closing could close its tab. The taking back is queued first thing, so that a
+ * click meanwhile comes after it (or it sees the click's window). The mark is cleared in
+ * every case: it holds for the next start only, and not at a browser start (the browser
+ * closed between the mark and the reload).
  */
 export async function startTreeWindow(
   deps: TreeWindowStartDeps,
-): Promise<'reused' | 'opened' | 'closed'> {
-  const reopen = await deps.takeReopenMark();
-  if (await deps.reuseLeftover()) return 'reused';
-  if (reopen || (await deps.autostart())) {
+): Promise<'reused' | 'opened' | 'asked' | 'closed'> {
+  // ignore: not taken back: the start goes on as without a window left behind.
+  const reused = deps.reuseLeftover().catch(() => false);
+  // ignore: a mark not readable counts as none: the setting decides.
+  const reopen = await deps.takeReopenMark().catch(() => false);
+  if (await reused) return 'reused';
+  if ((reopen && !deps.browserStarted()) || (await deps.autostart())) {
     await deps.show();
     return 'opened';
   }
+  if (deps.askedFor()) return 'asked';
   await deps.closeRestored();
   return 'closed';
 }
@@ -252,7 +292,9 @@ let stopClosingRestored: (() => void) | undefined;
  * pages that show up shortly after are closed as well, unless `showTreeWindow` is called.
  */
 export async function closeRestoredTreeWindows(watchMs = RESTORE_WATCH_MS): Promise<void> {
+  let stopped = false;
   const closeIfTree = (tab: Browser.tabs.Tab) => {
+    if (stopped) return;
     if (tab.id !== undefined && isTreePageUrl(tab.url || tab.pendingUrl)) {
       // ignore: the tab is gone already.
       void browser.tabs.remove(tab.id).catch(() => undefined);
@@ -263,6 +305,7 @@ export async function closeRestoredTreeWindows(watchMs = RESTORE_WATCH_MS): Prom
   browser.tabs.onUpdated.addListener(onUpdated);
   const timer = setTimeout(() => stopClosingRestored?.(), watchMs);
   stopClosingRestored = () => {
+    stopped = true;
     clearTimeout(timer);
     browser.tabs.onCreated.removeListener(closeIfTree);
     browser.tabs.onUpdated.removeListener(onUpdated);

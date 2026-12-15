@@ -10,6 +10,7 @@ import {
   showTreeWindow,
   startTreeWindow,
   takeReopenMark,
+  treeWindowAskedFor,
   type TreeWindowStartDeps,
 } from './tree-window';
 
@@ -170,9 +171,16 @@ describe('the tree window an update left behind', () => {
     expect(await fakeBrowser.windows.getAll()).toHaveLength(windowsBefore);
   });
 
-  it('at a browser start, or with a page in it: left as it is', async () => {
+  it('at a browser start: left as it is, and the ids of the last session are forgotten', async () => {
     const { tabId } = await leftBehind();
     expect(await reuseLeftoverTreeWindow(() => true)).toBe(false);
+    expect((await fakeBrowser.tabs.get(tabId)).url).toBe('chrome://newtab/');
+    const { lastTreeWindow } = await fakeBrowser.storage.local.get('lastTreeWindow');
+    expect(lastTreeWindow ?? null).toBeNull();
+  });
+
+  it('with a page in it: left as it is', async () => {
+    const { tabId } = await leftBehind();
     await fakeBrowser.tabs.update(tabId, { url: 'https://example.com/' });
     expect(await reuseLeftoverTreeWindow(() => false)).toBe(false);
     expect((await fakeBrowser.tabs.get(tabId)).url).toBe('https://example.com/');
@@ -216,15 +224,28 @@ describe('the mark before an update', () => {
 });
 
 describe('the decision at the start', () => {
+  interface Answers {
+    reopen?: boolean;
+    leftover?: boolean | Error;
+    autostart?: boolean;
+    started?: boolean;
+    asked?: boolean;
+  }
   /** Deps that note each step; the answers as given. */
-  function deps(answers: { reopen?: boolean; leftover?: boolean; autostart?: boolean }) {
+  function deps(answers: Answers) {
     const steps: string[] = [];
     const d: TreeWindowStartDeps = {
       takeReopenMark: async () => (steps.push('mark taken'), answers.reopen ?? false),
-      reuseLeftover: async () => (steps.push('leftover'), answers.leftover ?? false),
+      reuseLeftover: async () => {
+        steps.push('leftover');
+        if (answers.leftover instanceof Error) throw answers.leftover;
+        return answers.leftover ?? false;
+      },
       autostart: async () => answers.autostart ?? false,
       show: async () => steps.push('show'),
       closeRestored: async () => void steps.push('close restored'),
+      browserStarted: () => answers.started ?? false,
+      askedFor: () => answers.asked ?? false,
     };
     return { d, steps };
   }
@@ -232,24 +253,85 @@ describe('the decision at the start', () => {
   it('a window left behind is taken first: nothing opens, nothing is closed', async () => {
     const { d, steps } = deps({ leftover: true, reopen: true, autostart: true });
     expect(await startTreeWindow(d)).toBe('reused');
-    expect(steps).toEqual(['mark taken', 'leftover']);
+    expect(steps).toEqual(['leftover', 'mark taken']);
+  });
+
+  it('the taking back is asked for before anything waits, so that a click comes after it', async () => {
+    const { d, steps } = deps({});
+    const done = startTreeWindow(d);
+    expect(steps[0]).toBe('leftover');
+    await done;
   });
 
   it('open before the update: it opens, also with "Open at start" off', async () => {
     const { d, steps } = deps({ reopen: true, autostart: false });
     expect(await startTreeWindow(d)).toBe('opened');
-    expect(steps).toEqual(['mark taken', 'leftover', 'show']);
+    expect(steps).toEqual(['leftover', 'mark taken', 'show']);
+  });
+
+  it('a mark from before a browser start (the browser closed before the reload): not opened', async () => {
+    const { d, steps } = deps({ reopen: true, autostart: false, started: true });
+    expect(await startTreeWindow(d)).toBe('closed');
+    expect(steps).toEqual(['leftover', 'mark taken', 'close restored']);
   });
 
   it('"Open at start" on: it opens', async () => {
     const { d, steps } = deps({ autostart: true });
     expect(await startTreeWindow(d)).toBe('opened');
-    expect(steps).toEqual(['mark taken', 'leftover', 'show']);
+    expect(steps).toEqual(['leftover', 'mark taken', 'show']);
   });
 
   it('neither: restored tree windows close, after looking for a window left behind', async () => {
     const { d, steps } = deps({});
     expect(await startTreeWindow(d)).toBe('closed');
-    expect(steps).toEqual(['mark taken', 'leftover', 'close restored']);
+    expect(steps).toEqual(['leftover', 'mark taken', 'close restored']);
+  });
+
+  it('asked for meanwhile (a click right at the start): nothing is closed', async () => {
+    const { d, steps } = deps({ asked: true });
+    expect(await startTreeWindow(d)).toBe('asked');
+    expect(steps).not.toContain('close restored');
+  });
+
+  it('taking back fails: the start goes on as without a window left behind', async () => {
+    const { d, steps } = deps({ leftover: new Error('refused'), reopen: true });
+    expect(await startTreeWindow(d)).toBe('opened');
+    expect(steps).toEqual(['leftover', 'mark taken', 'show']);
+  });
+});
+
+describe('a click right at the start', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+  });
+
+  it('counts as asked for: the start closes no tree window then', async () => {
+    await showTreeWindow();
+    expect(treeWindowAskedFor()).toBe(true);
+  });
+
+  it('a click after an update, before the window left behind is taken back: one tree window', async () => {
+    const window = (await fakeBrowser.windows.create({ type: 'popup' }))!;
+    const tab = (await fakeBrowser.tabs.create({ windowId: window.id, url: 'chrome://newtab/' }))!;
+    await fakeBrowser.storage.local.set({
+      lastTreeWindow: { windowId: window.id, tabId: tab.id },
+    });
+    const clicked = showTreeWindow();
+    expect(await reuseLeftoverTreeWindow(() => false)).toBe(false);
+    expect(await getTreeWindowId()).toBe(await clicked);
+    expect((await fakeBrowser.tabs.get(tab.id!)).url).toBe('chrome://newtab/');
+  });
+
+  it('restored tree pages are not closed once the tree window was asked for, also ones read before', async () => {
+    await fakeBrowser.tabs.create({ url: fakeBrowser.runtime.getURL('/tree.html') });
+    const closing = closeRestoredTreeWindows(1000);
+    // The click comes while the closing reads the tabs.
+    void showTreeWindow();
+    await closing;
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const trees = (await fakeBrowser.tabs.query({})).filter(
+      (t) => t.url === fakeBrowser.runtime.getURL('/tree.html'),
+    );
+    expect(trees).toHaveLength(1);
   });
 });
