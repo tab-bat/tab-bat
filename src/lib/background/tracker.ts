@@ -240,6 +240,13 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     },
   );
 
+  /** Writes the diagnostic log at once, without waiting for its timer. */
+  async function flushLog(): Promise<void> {
+    clearTimeout(diagnosticsTimer);
+    await diagnosticsLoaded;
+    await diagnosticsItem.setValue(diagnostics.all());
+  }
+
   /** Which browser window each open window node is linked to, for the log. */
   const windowLinks = () => windowLinksOf(state.sync.tree);
 
@@ -476,6 +483,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     showTreeWindow,
     allRemotes,
     windowLinks,
+    flushLog,
   };
   const actions = createBrowserActions(bg);
   const privateWindows = createPrivateWindowsController(bg, actions);
@@ -830,11 +838,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     backup: backupBeforeUpdate(commit),
     reload: () => browser.runtime.reload(),
     log,
-    flushLog: async () => {
-      clearTimeout(diagnosticsTimer);
-      await diagnosticsLoaded;
-      await diagnosticsItem.setValue(diagnostics.all());
-    },
+    flushLog,
     markTreeWindow: markTreeWindowForUpdate,
   });
   browser.runtime.onUpdateAvailable.addListener((details) => void update(details.version));

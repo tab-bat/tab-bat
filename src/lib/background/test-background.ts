@@ -233,8 +233,11 @@ export async function testBackground({
   hasBoundsEvent = true,
   unpinsBeforeClose = true,
   timer,
+  flushLog,
   showTreeWindow = () => Promise.resolve(),
 }: {
+  /** Writes the diagnostic log at once; none by default. */
+  flushLog?: () => Promise<void>;
   /** Brings up the tree window; at once by default. */
   showTreeWindow?: () => Promise<unknown>;
   /** The timer for time limits on browser calls; without it, the real one. */
@@ -379,6 +382,7 @@ export async function testBackground({
     allRemotes: () => listsCtl.passiveRemotes(),
     windowLinks: () => windowLinks(state.sync.tree),
     ...(timer ? { timer } : {}),
+    ...(flushLog ? { flushLog } : {}),
   };
   const actions = createBrowserActions(bg);
   const fromSession = kept ? Promise.resolve(kept.session) : stored;
