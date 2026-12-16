@@ -233,23 +233,26 @@ export function createBrowserEvents(
     });
   }
 
+  /** The tab in front goes to the room, if wished. */
+  function mirrorFront(windowId: number, tabId: number): void {
+    if (!state.mirrorActive) return;
+    const { sync } = state;
+    const windowNode = sync.tree
+      .childrenOf(ROOT_ID)
+      .find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+    const tab = sync.nodeOfTab(tabId);
+    if (windowNode?.type === 'window' && tab && windowNode.activeTab !== tab.id) {
+      sync.tree.update<WindowNode>(windowNode.id, { activeTab: tab.id });
+    }
+  }
+
   function tabActivated({ tabId, windowId }: { tabId: number; windowId: number }): void {
     state.inFront.set(windowId, tabId);
     fronts.activated(windowId);
     whenAllKnown(() => fronts.keep(state.inFront, isPrivate));
     enqueue(async () => {
-      const sync = state.sync;
-      sync.tabActivated(windowId, tabId);
-      // The tab in front goes to the room, if wished.
-      if (state.mirrorActive) {
-        const windowNode = sync.tree
-          .childrenOf(ROOT_ID)
-          .find((n) => n.type === 'window' && n.chromeWindowId === windowId);
-        const tab = sync.nodeOfTab(tabId);
-        if (windowNode?.type === 'window' && tab && windowNode.activeTab !== tab.id) {
-          sync.tree.update<WindowNode>(windowNode.id, { activeTab: tab.id });
-        }
-      }
+      state.sync.tabActivated(windowId, tabId);
+      mirrorFront(windowId, tabId);
       await actions.reportActiveTab();
     });
   }
@@ -303,7 +306,26 @@ export function createBrowserEvents(
     enqueue(() => actions.syncWindowById(group.windowId));
   };
 
+  /**
+   * A window held back is in the tree now (`TreeSync.holdsBack`): what its focus and its tab in
+   * front set elsewhere is made up for, and a saved window that came back is said, whichever
+   * event decided it.
+   */
+  function windowDecided(windowId: number): void {
+    if (state.focusedWindowId === windowId) bg.lists.noteFocusedList(windowId);
+    const tabId = state.inFront.get(windowId);
+    enqueue(async () => {
+      if (tabId !== undefined && state.inFront.get(windowId) === tabId) {
+        mirrorFront(windowId, tabId);
+      }
+      await actions.reportActiveTab();
+      return actions.adoptedStep();
+    });
+  }
+
   function windowCreated(window: { id?: number; incognito: boolean }): void {
+    // A window after "Save all and quit": the browser goes on.
+    void actions.didNotQuit();
     privateWindows.windowCreated(window);
   }
 
@@ -349,6 +371,7 @@ export function createBrowserEvents(
     boundsChanged,
     groupChanged,
     windowCreated,
+    windowDecided,
     windowRemoved,
   };
 }

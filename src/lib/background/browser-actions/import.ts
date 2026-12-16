@@ -104,6 +104,7 @@ export function createImportActions(
         // ignore: refused: nothing opens; the tree is not changed.
         .catch(() => undefined);
       if (made?.done === false) return notify(t.background.newWindowSlow);
+      if (made?.value?.id !== undefined) state.sync.openedByUs(made.value.id);
       await pinAndFront(made?.value, tabs, front);
       return;
     }

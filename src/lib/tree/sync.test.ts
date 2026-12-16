@@ -3,6 +3,7 @@ import {
   childrenUndone,
   fieldsUndone,
   showsEntry,
+  HOLD_SETTLE_MS,
   isAddressTitle,
   lookWhileOpening,
   tabLook,
@@ -3135,56 +3136,625 @@ describe('a private list that opens privately', () => {
 });
 
 describe('a private list that does not open privately', () => {
-  it('its saved window takes no window by its pinned tabs, at the start or late', () => {
-    const sync = new TreeSync(Tree.empty(), {
+  const url = (page: string) => `https://example.com/${page}`;
+  const restored = (id: number, pages: string[], extra: Partial<BrowserTab> = {}) => ({
+    id,
+    tabs: pages.map((page, i) => tab(id * 10 + i, id, { url: url(page), ...extra })),
+  });
+  /** A window with some pages known and some tabs unloaded without an address yet. */
+  const unloaded = (id: number, pages: string[], unknown: number) => ({
+    id,
+    tabs: [...pages, ...Array<undefined>(unknown).fill(undefined)].map((page, i) =>
+      page === undefined
+        ? tab(id * 100 + i, id, { url: '', title: '', discarded: true })
+        : tab(id * 100 + i, id, { url: url(page) }),
+    ),
+  });
+  const newTab = (id: number) => tab(id * 10 + 9, id, { url: 'about:newtab', title: 'New Tab' });
+  let clock = 0;
+  /** The windows held back, as the caller is told. */
+  let heldBack: number[] = [];
+  let decided: number[] = [];
+  const withNotes = () => {
+    clock = 0;
+    heldBack = [];
+    decided = [];
+    return new TreeSync(Tree.empty(), {
+      onHeldBack: (id) => heldBack.push(id),
+      onDecided: (id) => decided.push(id),
       newId: () => `r${++idCounter}`,
-      now: () => 0,
-      privacy: listPrivacy(() => [{ id: listId('notes'), name: 'Notes', private: true }]),
+      now: () => clock,
+      privacy: listPrivacy(() => [
+        { id: listId('notes'), name: 'Notes', private: true },
+        { id: listId('diary'), name: 'Diary', private: true, openPrivately: true },
+      ]),
     });
+  };
+  /** A closed window; the pages in `open` were open when it closed, `pinned` ones pinned. */
+  function saved(
+    sync: TreeSync,
+    id: string,
+    list: string,
+    pages: string[],
+    { open = pages, pinned = [] }: { open?: string[]; pinned?: string[] } = {},
+  ) {
     sync.tree.insert(
-      { id: 'saved', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('notes') },
+      { id, type: 'window', chromeWindowId: null, createdAt: 0, listId: listId(list) },
       ROOT_ID,
     );
-    sync.tree.insert(
-      {
-        id: 'p',
-        type: 'tab',
-        chromeTabId: null,
-        url: 'https://example.com/1',
-        title: '1',
-        pinned: true,
-        active: false,
-        openAtClose: true,
-      },
-      'saved',
-    );
-    // More pages, so that only the rule by pinned tabs could take it.
-    for (const n of [2, 3]) {
+    for (const page of pages) {
       sync.tree.insert(
         {
-          id: `s${n}`,
+          id: `${id}-${page}`,
           type: 'tab',
           chromeTabId: null,
-          url: `https://example.com/${n}`,
-          title: `${n}`,
-          pinned: false,
+          url: url(page),
+          title: page,
+          pinned: pinned.includes(page),
           active: false,
+          ...(open.includes(page) ? { openAtClose: true } : {}),
         },
-        'saved',
+        id,
       );
     }
-    const restored = (id: number) => ({
-      id,
-      tabs: [
-        tab(id * 10, id, { url: 'https://example.com/1', pinned: true }),
-        tab(id * 10 + 1, id, { url: 'about:newtab' }),
-      ],
+  }
+  const linked = (sync: TreeSync, id: string) =>
+    (sync.tree.get(id) as WindowNode | undefined)?.chromeWindowId ?? null;
+  const listOfWindow = (sync: TreeSync, id: number) =>
+    sync.tree.childrenOf(ROOT_ID).find((n) => (n as WindowNode).chromeWindowId === id)?.listId;
+  /** The pages of the windows of normal lists, saved and open. */
+  const inNormalLists = (sync: TreeSync) =>
+    sync.tree
+      .childrenOf(ROOT_ID)
+      .filter((n) => n.listId === 'main')
+      .flatMap((n) => sync.tree.descendantsOf(n.id).map((t) => (t as TabNode).title));
+
+  describe('at a start, its windows closed before ("Save all and quit")', () => {
+    const start = (sync: TreeSync, ...windows: BrowserWindow[]) =>
+      sync.reconcile(windows, { newSession: true, savedAtQuit: ['all', 'partly', 'one'] });
+
+    it('come back by the pages open when they closed, also one page; said, none in a normal list', () => {
+      const sync = withNotes();
+      saved(sync, 'all', 'notes', ['a', 'b', 'c']);
+      saved(sync, 'partly', 'notes', ['p', 'q', 'r', 's', 't', 'u'], { open: ['p', 'q'] });
+      saved(sync, 'one', 'notes', ['x', 'y', 'z'], { open: ['x'] });
+      const all = restored(7, ['a', 'b', 'c']);
+      start(
+        sync,
+        { ...all, tabs: [...all.tabs, newTab(7)] },
+        restored(8, ['p', 'q']),
+        restored(9, ['x']),
+      );
+      expect([linked(sync, 'all'), linked(sync, 'partly'), linked(sync, 'one')]).toEqual([7, 8, 9]);
+      expect(inNormalLists(sync)).toEqual([]);
+      expect(sync.takeAdoptedPrivately().sort()).toEqual(['all', 'one', 'partly']);
+      expect(heldBack).toEqual([]);
     });
-    sync.reconcile([restored(7)], { newSession: true });
-    expect((sync.tree.get('saved') as WindowNode).chromeWindowId).toBeNull();
-    sync.syncWindow(restored(8));
-    expect(sync.adoptByPinned(['saved'])).toBe(0);
-    expect((sync.tree.get('saved') as WindowNode).chromeWindowId).toBeNull();
+
+    it('not by one page when closed before, or archived', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['x', 'y'], { open: ['x'] });
+      start(sync, restored(9, ['x']));
+      expect([linked(sync, 'w'), listOfWindow(sync, 9)]).toEqual([null, 'main']);
+
+      const archived = withNotes();
+      saved(archived, 'one', 'notes', ['x', 'y'], { open: ['x'] });
+      archived.tree.update<WindowNode>('one', { archivedAt: 5 });
+      start(archived, restored(9, ['x']));
+      expect(linked(archived, 'one')).toBeNull();
+    });
+
+    it('take no window that only shares most of the pages', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b', 'c']);
+      start(sync, restored(7, ['a', 'b']), restored(8, ['a', 'b', 'c', 'd']));
+      expect(linked(sync, 'w')).toBeNull();
+      expect([listOfWindow(sync, 7), listOfWindow(sync, 8)]).toEqual(['main', 'main']);
+    });
+
+    it('go before a window of a normal list that fits only by half', () => {
+      const sync = withNotes();
+      saved(sync, 'normal', 'main', ['a', 'b']);
+      saved(sync, 'w', 'notes', ['a', 'b', 'c']);
+      start(sync, restored(7, ['a', 'b', 'c']));
+      expect([linked(sync, 'normal'), linked(sync, 'w')]).toEqual([null, 7]);
+    });
+
+    it('go after one of a normal list that fits as well; with both back, each has one', () => {
+      const one = withNotes();
+      saved(one, 'w', 'notes', ['a', 'b']);
+      saved(one, 'normal', 'main', ['a', 'b']);
+      start(one, restored(7, ['a', 'b']));
+      expect([linked(one, 'normal'), linked(one, 'w')]).toEqual([7, null]);
+
+      const both = withNotes();
+      saved(both, 'w', 'notes', ['a', 'b']);
+      saved(both, 'normal', 'main', ['a', 'b']);
+      start(both, restored(7, ['a', 'b']), restored(8, ['a', 'b']));
+      expect([linked(both, 'normal'), linked(both, 'w')].sort()).toEqual([7, 8]);
+    });
+
+    it('a tab restored without its address counts as the page that is missing', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b', 'c']);
+      start(sync, unloaded(7, ['a', 'b'], 1));
+      expect(linked(sync, 'w')).toBe(7);
+      expect((sync.tree.get('w-c') as TabNode).chromeTabId).toBe(702);
+    });
+
+    describe('tabs without an address yet that leave it open', () => {
+      const both = () => {
+        const sync = withNotes();
+        saved(sync, 'w', 'notes', ['a', 'b', 'c']);
+        saved(sync, 'normal', 'main', ['a', 'q', 'r']);
+        start(sync, unloaded(7, ['a'], 2));
+        expect([linked(sync, 'normal'), linked(sync, 'w')]).toEqual([null, null]);
+        // Not in the tree at all until then.
+        expect(listOfWindow(sync, 7)).toBeUndefined();
+        expect(heldBack).toEqual([7]);
+        return sync;
+      };
+      const withPages = (...pages: string[]) => {
+        const window = unloaded(7, ['a'], 2);
+        return {
+          ...window,
+          tabs: window.tabs.map((t, i) => (i === 0 ? t : { ...t, url: url(pages[i - 1]!) })),
+        };
+      };
+
+      it('the addresses decide: the window of the normal list, the private one untouched', () => {
+        const sync = both();
+        sync.syncWindow(withPages('q', 'r'));
+        expect([linked(sync, 'normal'), linked(sync, 'w')]).toEqual([7, null]);
+        expect(sync.tree.childrenOf('w').map((n) => (n as TabNode).title)).toEqual(['a', 'b', 'c']);
+      });
+
+      it('not linked by half with the normal one either, before its last address is there', () => {
+        const sync = withNotes();
+        saved(sync, 'w', 'notes', ['a', 'b', 'c']);
+        saved(sync, 'normal', 'main', ['a', 'b', 'q']);
+        start(sync, unloaded(7, ['a', 'b'], 1));
+        expect([linked(sync, 'normal'), linked(sync, 'w')]).toEqual([null, null]);
+        expect(heldBack).toEqual([7]);
+      });
+
+      it('or the one of the private list', () => {
+        const sync = both();
+        sync.syncWindow(withPages('b', 'c'));
+        expect([linked(sync, 'normal'), linked(sync, 'w')]).toEqual([null, 7]);
+      });
+
+      it('none comes for long: a new window in the main list, nothing linked', () => {
+        const sync = both();
+        clock = 5000;
+        sync.syncWindow(unloaded(7, ['a'], 2));
+        expect(heldBack).toEqual([7, 7]);
+        clock = 15_000;
+        sync.syncWindow(unloaded(7, ['a'], 2));
+        expect([linked(sync, 'normal'), linked(sync, 'w')]).toEqual([null, null]);
+        expect(listOfWindow(sync, 7)).toBe('main');
+      });
+    });
+
+    it('a private window is not taken', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      start(sync, { ...restored(7, ['a', 'b']), incognito: true });
+      expect(linked(sync, 'w')).toBeNull();
+    });
+
+    it('a window that was open when the browser ended is matched as before, by half', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b', 'c']);
+      sync.linkWindow('w', 1);
+      ['a', 'b', 'c'].forEach((page, i) =>
+        sync.linkTab(`w-${page}`, tab(10 + i, 1, { url: url(page) })),
+      );
+      start(sync, restored(7, ['a', 'b']));
+      expect(linked(sync, 'w')).toBe(7);
+    });
+  });
+
+  describe('brought back with only its pinned tab', () => {
+    const back = (id: number) => {
+      const window = restored(id, ['a'], { pinned: true });
+      return { ...window, tabs: [...window.tabs, newTab(id)] };
+    };
+
+    it('at the start: it takes the window; nothing lands in a normal list', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b', 'c'], { pinned: ['a'] });
+      sync.reconcile([back(7)], { newSession: true });
+      expect(linked(sync, 'w')).toBe(7);
+      expect(inNormalLists(sync)).toEqual([]);
+    });
+
+    it('late: the same, without moving an entry across the lists', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b', 'c'], { pinned: ['a'] });
+      sync.reconcile([], { newSession: true });
+      sync.syncWindow(back(7));
+      sync.decideHeldBack();
+      sync.tree.takeChanges();
+      expect(sync.adoptByPinned(['w'])).toBe(1);
+      expect(linked(sync, 'w')).toBe(7);
+      expect(inNormalLists(sync)).toEqual([]);
+      const { previous, lists } = sync.tree.pendingChanges();
+      const moved = [...previous.keys()].filter(
+        (id) => lists.has(id) && sync.tree.get(id) && listOf(sync.tree.map, id) !== lists.get(id),
+      );
+      expect(moved).toEqual([]);
+    });
+
+    it('not where a saved window of a normal list has the page, at the start or late', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b', 'c'], { pinned: ['a'] });
+      saved(sync, 'normal', 'main', ['a', 'x', 'y']);
+      sync.reconcile([back(7)], { newSession: true });
+      expect(linked(sync, 'w')).toBeNull();
+      sync.syncWindow(back(8));
+      sync.decideHeldBack();
+      expect(sync.adoptByPinned(['w'])).toBe(0);
+    });
+
+    it('late: not a window that was there at the start', () => {
+      const sync = withNotes();
+      sync.reconcile([back(7)], { newSession: true });
+      saved(sync, 'w', 'notes', ['a', 'b', 'c'], { pinned: ['a'] });
+      expect(sync.adoptByPinned(['w'])).toBe(0);
+    });
+
+    it('not one of a list that opens privately', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'diary', ['a', 'b', 'c'], { pinned: ['a'] });
+      sync.reconcile([back(7)], { newSession: true });
+      expect(linked(sync, 'w')).toBeNull();
+    });
+  });
+
+  describe('a window that comes late or is reopened from the history', () => {
+    /** Tab by tab, as the browser may report them. */
+    const fills = (sync: TreeSync, id: number, pages: string[]) =>
+      pages.forEach((_, i) => sync.syncWindow(restored(id, pages.slice(0, i + 1))));
+    /** The same, and read again once its tabs had time to come. */
+    const opens = (sync: TreeSync, id: number, pages: string[]) => {
+      fills(sync, id, pages);
+      clock += HOLD_SETTLE_MS;
+      if (heldBack.includes(id)) sync.syncWindow(restored(id, pages));
+    };
+
+    it('is taken once it shows exactly the pages, archived too; said, but no step', () => {
+      for (const archivedAt of [undefined, 5]) {
+        const sync = withNotes();
+        saved(sync, 'w', 'notes', ['a', 'b', 'c', 'd'], { open: ['a', 'b', 'c'] });
+        sync.tree.update<WindowNode>('w', { archivedAt });
+        opens(sync, 7, ['a', 'b', 'c']);
+        expect(linked(sync, 'w')).toBe(7);
+        expect((sync.tree.get('w') as WindowNode).archivedAt).toBeUndefined();
+        expect(inNormalLists(sync)).toEqual([]);
+        expect(sync.takeAdopted()).toEqual([]);
+        expect(sync.takeAdoptedPrivately()).toEqual(['w']);
+        expect(sync.takeAdoptedPrivately()).toEqual([]);
+      }
+    });
+
+    it('is taken also while its close is not finished, with its tab group and a new tab', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      sync.linkWindow('w', 1);
+      ['a', 'b'].forEach((page, i) =>
+        sync.linkTab(`w-${page}`, tab(10 + i, 1, { url: url(page) })),
+      );
+      sync.windowRemoved(1);
+      const window = restored(7, ['a', 'b']);
+      sync.syncWindow({
+        ...window,
+        tabs: [newTab(7), { ...window.tabs[0]!, groupId: 4 }, window.tabs[1]!],
+        groups: [{ id: 4, title: 'G', color: 'blue', collapsed: false }],
+      });
+      expect(linked(sync, 'w')).toBe(7);
+      expect(inNormalLists(sync)).toEqual([]);
+      const group = sync.tree.childrenOf('w').find((n) => n.type === 'group')!;
+      expect(sync.tree.childrenOf(group.id).map((n) => n.id)).toEqual(['w-a']);
+      expect(sync.tree.descendantsOf('w').filter((n) => n.type === 'tab')).toHaveLength(3);
+      // The close is over: it does not end the window that came back.
+      clock = 5000;
+      expect(sync.finishPendingClosings()).toEqual([]);
+      expect(linked(sync, 'w')).toBe(7);
+    });
+
+    it('not by one page, not by most of them, not where a normal list fits as well', () => {
+      const one = withNotes();
+      saved(one, 'w', 'notes', ['a']);
+      opens(one, 7, ['a']);
+      expect(linked(one, 'w')).toBeNull();
+
+      const most = withNotes();
+      saved(most, 'w', 'notes', ['a', 'b', 'c']);
+      opens(most, 7, ['a', 'b']);
+      expect(linked(most, 'w')).toBeNull();
+
+      const both = withNotes();
+      saved(both, 'w', 'notes', ['a', 'b']);
+      saved(both, 'normal', 'main', ['a', 'b']);
+      opens(both, 7, ['a', 'b']);
+      expect([linked(both, 'normal'), linked(both, 'w')]).toEqual([7, null]);
+    });
+
+    it('not a window that is no longer new, or that the user put a note in', () => {
+      const old = withNotes();
+      saved(old, 'w', 'notes', ['a', 'b']);
+      opens(old, 7, ['a']);
+      clock = 60_000;
+      old.syncWindow(restored(7, ['a', 'b']));
+      expect(linked(old, 'w')).toBeNull();
+
+      const noted = withNotes();
+      saved(noted, 'w', 'notes', ['a', 'b']);
+      opens(noted, 7, ['a']);
+      noted.tree.update<TabNode>(noted.nodeOfTab(70)!.id, { note: 'mine' });
+      noted.syncWindow(restored(7, ['a', 'b']));
+      expect(linked(noted, 'w')).toBeNull();
+    });
+
+    it('the late adoption of the start takes it by one page; not a window from before', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b'], { open: ['a'] });
+      sync.reconcile([], { newSession: true, savedAtQuit: ['w'] });
+      sync.syncWindow(restored(7, ['a']));
+      sync.decideHeldBack();
+      expect(linked(sync, 'w')).toBeNull();
+      expect(sync.adoptPrivate(['other'])).toBe(0);
+      expect(sync.adoptPrivate(['w'])).toBe(1);
+      expect(linked(sync, 'w')).toBe(7);
+      expect(sync.takeAdoptedPrivately()).toEqual(['w']);
+
+      const closedBefore = withNotes();
+      saved(closedBefore, 'w', 'notes', ['a', 'b'], { open: ['a'] });
+      closedBefore.syncWindow(restored(7, ['a']));
+      closedBefore.decideHeldBack();
+      expect(closedBefore.adoptPrivate(['w'])).toBe(0);
+
+      const before = withNotes();
+      before.reconcile([restored(7, ['a', 'b'])], { newSession: true });
+      saved(before, 'w', 'notes', ['a', 'b']);
+      expect(before.adoptPrivate(['w'])).toBe(0);
+    });
+  });
+
+  describe('a new window that may be one of a private list', () => {
+    const read = (sync: TreeSync, pages: string[]) => sync.syncWindow(restored(7, pages));
+
+    it('is not in the tree while its tabs come; its tabs alone show which window it is', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      saved(sync, 'normal', 'main', ['a', 'b', 'c', 'd', 'e']);
+      sync.tree.takeChanges();
+      for (const pages of [['a'], ['a', 'b']]) {
+        read(sync, pages);
+        expect(listOfWindow(sync, 7)).toBeUndefined();
+      }
+      expect(sync.tree.takeChanges().upserts).toEqual([]);
+      read(sync, ['a', 'b', 'c']);
+      read(sync, ['a', 'b', 'c', 'd', 'e']);
+      expect([linked(sync, 'normal'), linked(sync, 'w')]).toEqual([7, null]);
+    });
+
+    it('a normal window of some of its pages does not take it on the way', () => {
+      for (const normal of [['a'], ['a', 'x'], ['a', 'b', 'y']]) {
+        const sync = withNotes();
+        saved(sync, 'w', 'notes', ['a', 'b', 'c']);
+        saved(sync, 'normal', 'main', normal);
+        for (const pages of [['a'], ['a', 'b'], ['a', 'b', 'c']]) read(sync, pages);
+        expect([linked(sync, 'normal'), linked(sync, 'w')]).toEqual([null, 7]);
+      }
+    });
+
+    it('is decided once nothing came for a while, counted from the last tab', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      saved(sync, 'normal', 'main', ['a', 'b', 'c']);
+      read(sync, ['a']);
+      clock = HOLD_SETTLE_MS - 1;
+      read(sync, ['a', 'b']);
+      clock = 2 * HOLD_SETTLE_MS - 2;
+      read(sync, ['a', 'b']);
+      expect(listOfWindow(sync, 7)).toBeUndefined();
+      clock++;
+      read(sync, ['a', 'b']);
+      expect([linked(sync, 'normal'), linked(sync, 'w')]).toEqual([null, 7]);
+    });
+
+    it('a new tab in the tree already: what comes after it waits outside', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      const blank = tab(70, 7, { url: 'about:newtab', title: 'New Tab' });
+      sync.syncWindow({ id: 7, tabs: [blank] });
+      expect(listOfWindow(sync, 7)).toBe('main');
+      // Gone to the first page: told by the tab alone, read as a whole window.
+      expect(sync.tabUpdated({ ...blank, url: url('a') })).toBe(false);
+      read(sync, ['a']);
+      expect(inNormalLists(sync)).toEqual(['New Tab']);
+      read(sync, ['a', 'b']);
+      expect(linked(sync, 'w')).toBe(7);
+      expect(inNormalLists(sync)).toEqual([]);
+    });
+
+    it('once decided it is not held again, by the time limit neither', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b', 'c', 'd']);
+      for (clock = 0; clock < 15_000; clock += 900) {
+        sync.syncWindow({ id: 7, tabs: [tab(7000 + clock, 7, { url: url('a') })] });
+        expect(listOfWindow(sync, 7)).toBeUndefined();
+      }
+      clock = 15_000;
+      read(sync, ['a']);
+      expect([listOfWindow(sync, 7), decided]).toEqual(['main', [7]]);
+      const before = heldBack.length;
+      read(sync, ['a', 'b']);
+      expect(sync.tabUpdated(tab(71, 7, { url: url('c') }))).toBe(true);
+      expect(heldBack).toHaveLength(before);
+      expect(inNormalLists(sync)).toHaveLength(2);
+    });
+
+    it('one Tab-Bat opened is in the tree at once, and no window of a private list takes it', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      sync.openedByUs(7);
+      read(sync, ['a']);
+      expect(listOfWindow(sync, 7)).toBe('main');
+      read(sync, ['a', 'b']);
+      expect([linked(sync, 'w'), heldBack]).toEqual([null, []]);
+    });
+
+    it('its time in front stays with it, also when its saved window takes it over', () => {
+      for (const blankFirst of [false, true]) {
+        const sync = withNotes();
+        saved(sync, 'w', 'notes', ['a', 'b']);
+        if (blankFirst) sync.syncWindow({ id: 7, tabs: [tab(70, 7, { url: 'about:newtab' })] });
+        read(sync, ['a']);
+        clock = 500;
+        sync.windowFocused(7);
+        clock = 600;
+        read(sync, ['a', 'b']);
+        expect((sync.tree.get('w') as WindowNode).lastFocusedAt).toBe(500);
+        expect(decided).toEqual([7]);
+      }
+    });
+
+    it('what happens to its tabs meanwhile holds when it is decided', () => {
+      const held = () => {
+        const sync = withNotes();
+        saved(sync, 'w', 'notes', ['a', 'b', 'c', 'd']);
+        sync.syncWindow({ id: 1, tabs: [tab(10, 1)] });
+        read(sync, ['a', 'b', 'c']);
+        return sync;
+      };
+      const titles = (sync: TreeSync, id: number) => {
+        const node = sync.tree
+          .childrenOf(ROOT_ID)
+          .find((n) => (n as WindowNode).chromeWindowId === id)!;
+        return sync.tree.descendantsOf(node.id).map((n) => (n as TabNode).chromeTabId);
+      };
+      const closed = held();
+      closed.tabRemoved(71);
+      closed.decideHeldBack();
+      expect(titles(closed, 7)).toEqual([70, 72]);
+
+      const moved = held();
+      moved.syncWindow({ id: 1, tabs: [tab(10, 1), tab(71, 1, { url: url('b') })] });
+      moved.decideHeldBack();
+      expect([titles(moved, 1), titles(moved, 7)]).toEqual([
+        [10, 71],
+        [70, 72],
+      ]);
+
+      const replaced = held();
+      replaced.tabReplaced(tab(99, 7, { url: url('b') }), 71);
+      replaced.decideHeldBack();
+      expect(titles(replaced, 7)).toEqual([70, 99, 72]);
+
+      const nested = held();
+      nested.nestUnder(72, 70);
+      nested.decideHeldBack();
+      expect(nested.tree.get(nested.nodeOfTab(72)!.id)!.parentId).toBe(nested.nodeOfTab(70)!.id);
+
+      const emptied = held();
+      for (const id of [70, 71, 72]) emptied.tabRemoved(id);
+      expect(emptied.heldBackIds()).toEqual([]);
+    });
+
+    it('it goes into the list that was in front when it came', () => {
+      let front = 'main';
+      clock = 0;
+      const sync = new TreeSync(Tree.empty(), {
+        newId: () => `r${++idCounter}`,
+        now: () => clock,
+        listForNewWindow: () => listId(front),
+        privacy: listPrivacy(() => [{ id: listId('notes'), name: 'Notes', private: true }]),
+      });
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      read(sync, ['a']);
+      front = 'work';
+      clock = HOLD_SETTLE_MS;
+      read(sync, ['a']);
+      expect(listOfWindow(sync, 7)).toBe('main');
+    });
+
+    it('closed meanwhile: nothing is left of it', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      read(sync, ['a']);
+      sync.windowRemoved(7);
+      sync.decideHeldBack();
+      expect(sync.tree.childrenOf(ROOT_ID).map((n) => n.id)).toEqual(['w']);
+    });
+
+    it('not one with a tab the user moved there, a private one, or where no such window is closed', () => {
+      const sync = withNotes();
+      sync.syncWindow({ id: 1, tabs: [tab(70, 1, { url: url('a') }), tab(11, 1)] });
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      read(sync, ['a']);
+      expect(listOfWindow(sync, 7)).toBe('main');
+      sync.syncWindow({ ...restored(8, ['a']), incognito: true });
+      expect(listOfWindow(sync, 8)).toBe('private');
+
+      const without = withNotes();
+      saved(without, 'd', 'diary', ['a', 'b']);
+      saved(without, 'n', 'main', ['a', 'b']);
+      without.syncWindow(restored(7, ['a']));
+      expect(heldBack).toEqual([]);
+    });
+
+    it('that woke the background: matched a moment later by the same rule', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      sync.reconcile([restored(7, ['a', 'b'])], { waking: true });
+      expect(listOfWindow(sync, 7)).toBeUndefined();
+      expect(heldBack).toEqual([7]);
+      clock = HOLD_SETTLE_MS;
+      read(sync, ['a', 'b']);
+      expect(linked(sync, 'w')).toBe(7);
+      expect(inNormalLists(sync)).toEqual([]);
+    });
+
+    it('in a list that opens privately: not taken, though it shows exactly the pages', () => {
+      const sync = new TreeSync(Tree.empty(), {
+        newId: () => `r${++idCounter}`,
+        now: () => clock,
+        listForNewWindow: () => listId('diary'),
+        privacy: listPrivacy(() => [
+          { id: listId('notes'), name: 'Notes', private: true },
+          { id: listId('diary'), name: 'Diary', private: true, openPrivately: true },
+        ]),
+      });
+      clock = 0;
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      read(sync, ['a', 'b']);
+      expect([linked(sync, 'w'), listOfWindow(sync, 7)]).toEqual([null, 'diary']);
+    });
+  });
+
+  it('one whose opening was interrupted takes its window with all its tabs, none left behind', () => {
+    const sync = withNotes();
+    saved(sync, 'w', 'notes', ['a', 'b']);
+    sync.reconcile([restored(7, ['a', 'x'])], { waking: true });
+    expect(sync.resumeOpening('w', { windowId: 7, emptyTabId: null, newWindowIds: [7] })).toEqual({
+      windowId: 7,
+      emptyTabId: undefined,
+    });
+    expect(sync.tree.childrenOf(ROOT_ID).map((n) => n.id)).toEqual(['w']);
+    expect(listOfNode(sync, sync.nodeOfTab(71)!.id)).toBe('notes');
+  });
+
+  it('the menu links none of its windows with a window in a normal list', () => {
+    const sync = withNotes();
+    sync.syncWindow(restored(7, ['a', 'b']));
+    saved(sync, 'w', 'notes', ['a', 'b']);
+    expect(sync.adoptOpenWindows(['w'], new Set(), { lastOpenRule: 'half' })).toEqual({
+      linked: 0,
+      unclear: 0,
+    });
   });
 });
 

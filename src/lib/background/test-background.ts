@@ -365,6 +365,8 @@ export async function testBackground({
     // As in the tracker; `actions` are made below, from `bg`, and only called later.
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
   });
+  /** The windows "Save all and quit" saved. */
+  const savedAtQuit: NodeId[] = [];
   const bg: Background = {
     state,
     commit,
@@ -383,8 +385,17 @@ export async function testBackground({
     windowLinks: () => windowLinks(state.sync.tree),
     ...(timer ? { timer } : {}),
     ...(flushLog ? { flushLog } : {}),
+    dropPrivateTexts: () => pageReader.dropPrivate(),
+    keepSavedAtQuit: (ids) => {
+      savedAtQuit.splice(0, Infinity, ...ids);
+      return Promise.resolve();
+    },
   };
   const actions = createBrowserActions(bg);
+  const holding = {
+    onHeldBack: (windowId: number) => actions.lookAgainAt(windowId),
+    onDecided: (windowId: number) => events.windowDecided(windowId),
+  };
   const fromSession = kept ? Promise.resolve(kept.session) : stored;
   const sessionStore = {
     get: (key: string) =>
@@ -398,7 +409,7 @@ export async function testBackground({
   const pageReader = createPageTexts({
     on: () => true,
     nodes: () => state.sync.tree.all(),
-    tabNode: (tabId) => state.sync.nodeOfTab(tabId),
+    tabNode: (tabId) => state.sync.nodeOfSettledTab(tabId),
     isPrivate: (node) => inPrivateList(state.sync.tree.map, (id) => listsCtl.keptPrivate(id))(node),
     extract: (tabId) => {
       pageTexts.push({ tabId, url: browserModel.tab(tabId)?.url });
@@ -507,7 +518,7 @@ export async function testBackground({
       await store.loadNodes(),
       kept.session.privateList as TreeNode[] | undefined,
     );
-    state.sync = new TreeSync(tree, listsCtl.treeOptions());
+    state.sync = new TreeSync(tree, { ...listsCtl.treeOptions(), ...holding });
     commit.holdPrivate(privateNodes);
     commit.enqueue(async () => {
       commit.lastBackupAt = await store.latestBackupTime();
@@ -516,6 +527,7 @@ export async function testBackground({
         sync: state.sync,
         sessionSeen: { get: () => Promise.resolve(true), set: () => Promise.resolve() },
         allWindows: () => bg.read.allWindows(),
+        takeSavedAtQuit: () => Promise.resolve([]),
         log,
         backupFailed: () => undefined,
         matchFailed: () => undefined,
@@ -526,7 +538,7 @@ export async function testBackground({
     });
     await settle();
   } else {
-    state.sync = new TreeSync(Tree.empty(), listsCtl.treeOptions());
+    state.sync = new TreeSync(Tree.empty(), { ...listsCtl.treeOptions(), ...holding });
     // Not due at once when backups are not wanted with every change.
     if (backupIntervalMs > 0) commit.lastBackupAt = Date.now();
   }
@@ -580,6 +592,7 @@ export async function testBackground({
     log,
     pageTexts,
     downloads,
+    savedAtQuit,
     session,
     views,
     state,

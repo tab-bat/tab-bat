@@ -240,7 +240,7 @@ export function createLinkMenu(
   bg: Pick<Background, 'state' | 'commit' | 'lists' | 'log' | 'notify'>,
   actions: Pick<OpeningActions, 'openAddedTabs'> &
     Pick<MoveActions, 'moveEntry'> &
-    Pick<TabActions, 'naming'>,
+    Pick<TabActions, 'naming' | 'settleHeldBack'>,
   deps: LinkMenuDeps,
 ) {
   const { state, commit, log, notify } = bg;
@@ -494,6 +494,8 @@ export function createLinkMenu(
     commit.enqueue(async () => {
       const sync = loaded();
       if (!sync) return;
+      // The page's window may not be in the tree yet: whether it is private is asked below.
+      await actions.settleHeldBack();
       // A page: the tab's address and title, held in memory only, like a link, until added.
       const link =
         menu === 'page'
@@ -524,6 +526,7 @@ export function createLinkMenu(
     commit.enqueue(async () => {
       const sync = loaded();
       if (!sync) return;
+      await actions.settleHeldBack();
       const node = tab?.id === undefined ? undefined : sync.nodeOfTab(tab.id);
       if (!node) return notify(t.linkMenu.move.notInTree);
       // What the small window shows of it; the tab moves by its entry.

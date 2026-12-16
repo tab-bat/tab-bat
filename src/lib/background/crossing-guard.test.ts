@@ -18,6 +18,7 @@ import {
 import { generateKey } from '../sync/format';
 import { keyStore } from '../sync/keystore';
 import { listId } from '../tree/test-tree';
+import { t as texts } from '../i18n';
 import { testBackground } from './test-background';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
@@ -320,6 +321,51 @@ describe('the clean-up looks again when it runs', () => {
     // One step: undo brings all of it back.
     await t.fromView({ type: 'undo' });
     for (const id of ['v', 'v-tab', 'w-tab']) expect(t.state.sync.tree.get(id)).toBeDefined();
+  });
+});
+
+describe('a window of a private list that comes back as a new window', () => {
+  it('is its saved window again: nothing left in a normal list, said, but no step', async () => {
+    const t = await testBackground({ lists: LISTS });
+    t.commit.enqueue(() => {
+      const tree = t.state.sync.tree;
+      tree.insert(
+        { id: 'v', type: 'window', chromeWindowId: null, createdAt: 0, listId: VAULT },
+        ROOT_ID,
+      );
+      for (const n of [70, 71]) {
+        tree.insert(
+          {
+            id: `v${n}`,
+            type: 'tab',
+            chromeTabId: null,
+            url: `https://example.com/${n}`,
+            title: `${n}`,
+            pinned: false,
+            active: false,
+            openAtClose: true,
+          },
+          'v',
+        );
+      }
+    });
+    await t.settle();
+    // Its tabs come one by one, after a new tab: in a normal list until it is recognized.
+    t.browserModel.open(7, false);
+    t.events.windowCreated({ id: 7, incognito: false });
+    t.events.tabCreated(t.browserModel.addTab(7, 79, 'about:newtab'));
+    for (const id of [70, 71]) {
+      t.events.tabCreated(t.browserModel.addTab(7, id, `https://example.com/${id}`));
+    }
+    await t.settle();
+    expect(t.state.sync.tree.childrenOf(ROOT_ID).map((n) => n.id)).toEqual(['v']);
+    expect((t.state.sync.tree.get('v') as WindowNode).chromeWindowId).toBe(7);
+    expect(listNow(t, t.state.sync.nodeOfTab(79)!.id)).toBe(VAULT);
+    expect(refused(t)).toEqual([]);
+    expect(t.commit.undoState().undo).toEqual([]);
+    expect(JSON.stringify(t.views)).toContain(texts.background.windowAdopted('').slice(0, 8));
+    const stored = await t.store.loadNodes();
+    expect(stored.filter((n) => n.type === 'window').map((n) => n.id)).toEqual(['v']);
   });
 });
 
