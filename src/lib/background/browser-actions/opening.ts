@@ -8,8 +8,14 @@ import { errorForLog, errorKind } from '../../diagnostics';
 import { t } from '../../i18n';
 import { notOpenedReason, ownOrigin, placeholderUrl } from '../../placeholder';
 import { isFirefox } from '../../platform';
-import { openLoadSetting } from '../../settings';
-import { hasAddress, opensUnloaded } from '../../tree/discard';
+import { openLoadMarkedSetting, openLoadSetting } from '../../settings';
+import {
+  hasAddress,
+  opensUnloaded,
+  staysUnloaded,
+  windowLoads,
+  type WindowLoads,
+} from '../../tree/discard';
 import { placeForOpening, workAreas, type WindowBounds } from '../../screen';
 import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
@@ -44,8 +50,11 @@ interface OpeningWindow {
   windowId?: number;
   emptyTabId?: number | null;
   firstTabId?: number;
-  /** Whether its tabs open without loading (see `fillWindow`). */
-  unloaded?: boolean;
+  /**
+   * Which of its tabs load (see `fillWindow`), decided when it began to open: asked for by the
+   * user or by the settings, which may change before it goes on. Missing: all of them.
+   */
+  loads?: WindowLoads;
   /** The tab to bring to the front, if not the one that was in front when it closed. */
   front?: NodeId;
   /** A tab opened on its own, read tab by tab: it takes the reading mark (`restore`). */
@@ -88,14 +97,22 @@ export function createOpeningActions(
   const timer = bg.timer ?? realTimer;
   const privately = (id: ListId) => listsCtl.privately(id);
   /**
-   * Whether a window's tabs open without loading: as the request says, else as the settings
-   * say. Read before the tree, which may change while it waits.
+   * Which tabs of a window load as it opens: as the request says, else as the settings say
+   * (see `windowLoads`). Read before the tree, which may change while it waits.
    */
-  async function windowsUnloaded(unloaded: boolean | undefined): Promise<boolean> {
-    if (unloaded !== undefined) return unloaded;
-    // ignore: unknown: the tabs load, as they did before the setting.
-    const mode = await openLoadSetting.getValue().catch(() => openLoadSetting.fallback);
-    return mode === 'unloaded';
+  async function loadsOf(unloaded: boolean | undefined): Promise<WindowLoads> {
+    const [openLoad, loadMarked] = await Promise.all([
+      // ignore: unknown: the tabs load, as they did before the setting.
+      openLoadSetting.getValue().catch(() => openLoadSetting.fallback),
+      // ignore: unknown: the marked tabs load, the default.
+      openLoadMarkedSetting.getValue().catch(() => openLoadMarkedSetting.fallback),
+    ]);
+    return windowLoads(unloaded, { openLoad, loadMarked });
+  }
+
+  /** Whether a tab stays unloaded as its window opens, in the window it is in now. */
+  function unloadedIn(tab: TabNode, loads: WindowLoads, front = false): boolean {
+    return staysUnloaded(tab, windowOf(state.sync.tree.map, tab.id), loads, front);
   }
 
   /**
@@ -114,8 +131,15 @@ export function createOpeningActions(
   /**
    * Opens saved tabs that were just added to a window open in the browser, each at its place
    * in the tab strip and in its group, in the background. Returns the ids that opened.
+   * `withWindow`: they open as part of their window opening, so the settings say whether they
+   * load; else all load.
    */
-  async function openAddedTabs(ids: Iterable<NodeId>): Promise<NodeId[]> {
+  async function openAddedTabs(
+    ids: Iterable<NodeId>,
+    { withWindow = false }: { withWindow?: boolean } = {},
+  ): Promise<NodeId[]> {
+    const loads = withWindow ? await loadsOf(undefined) : 'all';
+    const later = unloadLater();
     const openWindow = (id: NodeId) => windowOf(state.sync.tree.map, id)?.chromeWindowId ?? null;
     const opened: NodeId[] = [];
     const staySaved: string[] = [];
@@ -124,13 +148,14 @@ export function createOpeningActions(
       if (node?.type !== 'tab' || node.chromeTabId !== null || openWindow(id) === null) continue;
       const plan = state.sync.restorePlan(id);
       if (plan?.kind !== 'tab') continue;
-      if (!(await openTab(plan.tab, plan.chromeWindowId, await tabIndexFor(plan), staySaved))) {
-        continue;
-      }
+      const index = await tabIndexFor(plan);
+      const how = { unloaded: unloadedIn(plan.tab, loads), later };
+      if (!(await openTab(plan.tab, plan.chromeWindowId, index, staySaved, how))) continue;
       opened.push(id);
       // Into its group.
       if (plan.groupNodeId !== undefined) await applyGroups(plan.windowNodeId);
     }
+    await later.finish();
     tellStaySaved(staySaved);
     return opened;
   }
@@ -143,7 +168,7 @@ export function createOpeningActions(
     nodeId: string,
     { unloaded }: { unloaded?: boolean } = {},
   ): Promise<Undoable | void> {
-    const unload = await windowsUnloaded(unloaded);
+    const loads = await loadsOf(unloaded);
     if (state.sync.blockedByLock(nodeId)) return refuseLocked(nodeId);
     const node = state.sync.tree.get(nodeId);
     if (node?.type !== 'window' || node.chromeWindowId === null) return;
@@ -157,7 +182,7 @@ export function createOpeningActions(
       if (plan?.kind !== 'tab') continue;
       const index = await tabIndexFor(plan);
       // None of them comes to the front: each may stay unloaded.
-      const how = { unloaded: unload && opensUnloaded(plan.tab, false), later };
+      const how = { unloaded: unloadedIn(plan.tab, loads), later };
       if (await openTab(plan.tab, plan.chromeWindowId, index, staySaved, how)) {
         opened.push(tab.id);
       }
@@ -243,7 +268,7 @@ export function createOpeningActions(
         .filter((n): n is TabNode => n?.type === 'tab' && n.chromeTabId === null);
       await fillWindow(kept.windowNodeId, resumed.windowId, tabs, resumed.emptyTabId, {
         atPlace: true,
-        unloaded: kept.unloaded === true,
+        loads: kept.loads,
         front: kept.front,
         reading: kept.reading === true,
       });
@@ -331,12 +356,12 @@ export function createOpeningActions(
     }: { unloaded?: boolean; asItWas?: OpenBefore; atStart: boolean; reading: boolean },
   ): Promise<void> {
     // Windows follow the setting; a tab alone comes to the front, so it loads unless asked not to.
-    const unloadWindow = await windowsUnloaded(unloaded);
+    const loads = await loadsOf(unloaded);
     const node = state.sync.tree.get(nodeId);
     if (node?.type === 'window' && node.locked && node.chromeWindowId === null) {
       const again = asItWas && opensAsItWas(state.sync.tree.map, node.id, asItWas);
-      if (again) return openAsItWas(node.id, again, unloadWindow);
-      return openOneByOne(node.id, unloadWindow, { atStart });
+      if (again) return openAsItWas(node.id, again, loads);
+      return openOneByOne(node.id, loads, { atStart });
     }
     const windowId = windowOf(state.sync.tree.map, nodeId)?.chromeWindowId ?? null;
     if (node?.type === 'group' && windowId !== null) {
@@ -378,7 +403,7 @@ export function createOpeningActions(
       return;
     }
 
-    return openWindowWith(plan, unloadWindow, undefined, reading);
+    return openWindowWith(plan, loads, undefined, reading);
   }
 
   /**
@@ -387,14 +412,14 @@ export function createOpeningActions(
    */
   async function openWindowWith(
     plan: Extract<RestorePlan, { kind: 'window' }>,
-    unloaded: boolean,
+    loads: WindowLoads,
     front?: NodeId,
     reading = false,
   ): Promise<void> {
     const opening: OpeningWindow = {
       windowNodeId: plan.windowNodeId,
       tabs: plan.tabs.map((tab) => tab.id),
-      ...(unloaded ? { unloaded: true } : {}),
+      ...(loads !== 'all' ? { loads } : {}),
       ...(front !== undefined ? { front } : {}),
       ...(reading ? { reading: true } : {}),
     };
@@ -414,7 +439,7 @@ export function createOpeningActions(
    */
   async function openOneByOne(
     windowId: NodeId,
-    unloaded: boolean,
+    loads: WindowLoads,
     { atStart }: { atStart: boolean },
   ): Promise<void> {
     const opening = opensWith(state.sync.tree.map, windowId);
@@ -433,24 +458,20 @@ export function createOpeningActions(
       .map((id) => state.sync.tree.get(id))
       .filter((n): n is TabNode => n?.type === 'tab' && n.chromeTabId === null);
     if (tabs.length === 0) return;
-    await openWindowWith(
-      { kind: 'window', windowNodeId: windowId, tabs },
-      unloaded,
-      opening.next?.id,
-    );
+    await openWindowWith({ kind: 'window', windowNodeId: windowId, tabs }, loads, opening.next?.id);
   }
 
   /** A one-by-one window put back with the tabs that were open before (`opensAsItWas`). */
   async function openAsItWas(
     windowId: NodeId,
     again: { tabs: NodeId[]; front?: NodeId },
-    unloaded: boolean,
+    loads: WindowLoads,
   ): Promise<void> {
     const tabs = again.tabs
       .map((id) => state.sync.tree.get(id))
       .filter((n): n is TabNode => n?.type === 'tab' && n.chromeTabId === null);
     log('one-by-one-again', { node: windowId, tabCount: tabs.length });
-    await openWindowWith({ kind: 'window', windowNodeId: windowId, tabs }, unloaded, again.front);
+    await openWindowWith({ kind: 'window', windowNodeId: windowId, tabs }, loads, again.front);
   }
 
   /** Opens a saved window with the planned tabs (see `restore`). */
@@ -552,7 +573,7 @@ export function createOpeningActions(
       plan.tabs,
       withFirst ? undefined : created.tabs?.[0]?.id,
       {
-        unloaded: opening.unloaded === true,
+        loads: opening.loads,
         front: opening.front,
         first,
         reading: opening.reading === true,
@@ -638,8 +659,8 @@ export function createOpeningActions(
 
   /**
    * Opens saved tabs in a window that is being opened, then takes away the browser's empty
-   * tab, if it came with one (once there are others), and brings the groups back. `unloaded`:
-   * the tabs but the active one open without loading where they can (see `opensUnloaded`).
+   * tab, if it came with one (once there are others), and brings the groups back. `loads`:
+   * which of the tabs load (see `windowLoads`); the others open unloaded where they can.
    * `first`: the tab the window was created with (see `createWithFirstTab`), linked already;
    * the tabs before it open to its left, the others after it.
    */
@@ -650,13 +671,13 @@ export function createOpeningActions(
     emptyTabId: number | undefined,
     {
       atPlace = false,
-      unloaded = false,
+      loads = 'all',
       front: frontId,
       first,
       reading = false,
     }: {
       atPlace?: boolean;
-      unloaded?: boolean;
+      loads?: WindowLoads;
       front?: NodeId;
       first?: { node: TabNode; tab: BrowserTab };
       reading?: boolean;
@@ -681,7 +702,7 @@ export function createOpeningActions(
       const index =
         plan?.kind === 'tab' ? await tabIndexFor(plan) : at < firstAt ? before : undefined;
       const how = {
-        unloaded: unloaded && opensUnloaded(tabNode, tabNode === front),
+        unloaded: unloadedIn(tabNode, loads, tabNode === front),
         later,
         reading,
       };

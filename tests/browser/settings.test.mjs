@@ -3,6 +3,8 @@
 // saved at once, also when a storage location asks to keep its own access in the same click.
 // The access is in the manifest of the test copy: headless Chrome cannot answer a question.
 // Also the toolbar icon's quick list, and its button that opens the side panel in the click.
+// The option for the tabs marked "Open with the window": by keys, with its reason while it cannot
+// be changed.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -155,3 +157,53 @@ test(
     await page.close();
   },
 );
+
+test('the option for tabs marked "Open with the window": reached by keys, with its reason', async () => {
+  const page = await s.browser.newPage();
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  await page.goto(`${s.base}/options.html#clicking`);
+  await page.waitForSelector('input[name="open-load"]');
+  /** The focused switch as a screen reader has it. */
+  const focused = async () => {
+    const handle = await page.evaluateHandle(() => document.activeElement);
+    const { role, name, description, disabled, checked } = await page.accessibility.snapshot({
+      root: handle,
+      interestingOnly: false,
+    });
+    return { role, name, description, disabled: Boolean(disabled), checked };
+  };
+  await page.focus('input[name="open-load"]:checked');
+  await page.keyboard.press('Tab');
+  let box = await focused();
+  assert.equal(box.role, 'checkbox');
+  assert.match(box.name, /^Also load tabs marked “Open with the window”/);
+  assert.equal(
+    box.description,
+    'You can change this once “Load only the active tab” is chosen. Until then, all tabs load.',
+  );
+  assert.ok(!box.name.includes(box.description), 'the reason is read once');
+  assert.deepEqual([box.disabled, box.checked], [true, true]);
+  await page.keyboard.press('Space');
+  await sleep(300);
+  assert.equal((await focused()).checked, true, 'it does not change');
+  assert.equal((await s.storage(['openLoadMarked'])).openLoadMarked, undefined);
+
+  // Back to the choice, the other one, and on to the switch: now it can be changed.
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('Tab');
+  await page.keyboard.up('Shift');
+  await page.keyboard.press('ArrowDown');
+  assert.ok(await waitFor(async () => (await s.storage(['openLoad'])).openLoad === 'unloaded'));
+  await page.keyboard.press('Tab');
+  box = await focused();
+  assert.deepEqual([box.disabled, box.description ?? ''], [false, '']);
+  await page.keyboard.press('Space');
+  assert.ok(
+    await waitFor(async () => (await s.storage(['openLoadMarked'])).openLoadMarked === false),
+    'switched off by the Space key',
+  );
+  await s.setStorage({ openLoad: 'load', openLoadMarked: true });
+  assert.deepEqual(errors, []);
+  await page.close();
+});
