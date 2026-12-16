@@ -231,18 +231,19 @@ export function handleTreeKey(
   };
 
   /**
-   * The nearest row before or after the focus with the same parent, outside the targets; for
-   * windows on the same side of the archive's border, which no key moves them over.
+   * The nearest row before or after the focus with the same parent, outside the targets. None in
+   * the archive, which is sorted by time, and none over its border.
    */
   const sibling = (ids: NodeId[], direction: -1 | 1) => {
     const first = client.nodes.get(ids[0]!);
+    if (isArchivedWindow(first)) return undefined;
     const parentId = first?.parentId;
     const from = order.indexOf(direction < 0 ? ids[0]! : ids.at(-1)!);
     for (let i = from + direction; i >= 0 && i < order.length; i += direction) {
       const id = order[i]!;
       const other = client.nodes.get(id);
       if (ids.includes(id) || other?.parentId !== parentId) continue;
-      return isArchivedWindow(other) === isArchivedWindow(first) ? id : undefined;
+      return isArchivedWindow(other) ? undefined : id;
     }
     return undefined;
   };

@@ -187,6 +187,24 @@ describe('handleTreeKey', () => {
     expect(stub.client.focusId).toBe('w1');
   });
 
+  it('Alt+arrows move windows in the list only, not over the border of the archive nor in it', () => {
+    const more = (tree: TestTree) => {
+      tree.window('new', { archivedAt: 2 });
+      tree.window('old', { archivedAt: 1 });
+    };
+    const alt = (focus: NodeId, key: string) => {
+      const stub = stubClient({ focus, more });
+      stub.client.order.push('new', 'old');
+      handle(stub, press(key, { altKey: true }));
+      return stub.calls;
+    };
+    expect(alt('w2', 'ArrowUp')).toEqual([['moveMany', ['w2'], 'w1', 'before']]);
+    expect(alt('w2', 'ArrowDown')).toEqual([]);
+    for (const id of ['new', 'old']) {
+      for (const key of ['ArrowUp', 'ArrowDown']) expect(alt(id, key)).toEqual([]);
+    }
+  });
+
   it('without a focus, the arrows start at the first or last row', () => {
     const down = stubClient();
     handle(down, press('ArrowDown'));
