@@ -950,9 +950,16 @@ describe('"Open with the window"', () => {
       { type: 'set-start-tab', nodeIds: ['a'], on: true },
       { type: 'set-start-tab', nodeIds: ['b'], on: false },
     ]);
-    // A pinned tab opens with it anyway: only to take the mark off.
-    expect(labels(client, 'p')).not.toContain(text.openWithWindow);
-    expect(labels(client, 'pm')).toContain(text.notOpenWithWindow);
+  });
+
+  it('on a pinned tab too, for when it is unpinned', () => {
+    const { client, sent } = windows();
+    run(client, 'p', text.openWithWindow);
+    run(client, 'pm', text.notOpenWithWindow);
+    expect(sent).toEqual([
+      { type: 'set-start-tab', nodeIds: ['p'], on: true },
+      { type: 'set-start-tab', nodeIds: ['pm'], on: false },
+    ]);
   });
 
   it('not in a window with neither mode, nor in the archive', () => {
@@ -973,7 +980,7 @@ describe('"Open with the window"', () => {
     run(several('a', 'b', 'p', 'x'), 'a', text.openWithWindow);
     run(several('b', 'pm'), 'b', text.notOpenWithWindow);
     expect(sent).toEqual([
-      { type: 'set-start-tab', nodeIds: ['a', 'b'], on: true },
+      { type: 'set-start-tab', nodeIds: ['a', 'b', 'p'], on: true },
       { type: 'set-start-tab', nodeIds: ['b', 'pm'], on: false },
     ]);
   });
