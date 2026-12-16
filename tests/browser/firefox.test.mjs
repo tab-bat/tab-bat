@@ -367,6 +367,62 @@ test(
           assert.ok(await waitFor(async () => (await of(d.id)) === '3'), 'd moved to place 3');
           assert.equal(await of(g.id), '2', 'g is where it was dropped');
           assert.ok((await of(e.id)).includes('Opens next'), 'e stays first');
+
+          // d below g: g dropped on the number of d changes only the queue, also while the
+          // dragged rows fold away; beside the number nothing happens.
+          await s.send({ type: 'move', nodeId: d.id, targetId: g.id, position: 'inside' });
+          assert.ok(await waitFor(async () => (await byUrl('d')).parentId === g.id));
+          const f = await byUrl('f');
+          await s.send({ type: 'move', nodeId: f.id, targetId: g.id, position: 'inside' });
+          assert.ok(await waitFor(async () => (await byUrl('f')).parentId === g.id));
+          const below = (await byUrl('g')).children;
+          const shows = (id) =>
+            tree.evaluate((row) => Boolean(document.querySelector(`.row[data-id="${row}"]`)), id);
+          for (const dropFold of [false, true]) {
+            await s.setStorage({ labs: { dropFold } });
+            // f has no place: it folds away, where that is on; read by the tree in a moment.
+            const start = async () => {
+              await tree.evaluate((id) => window.__drag.start(id), g.id);
+              await sleep(100);
+              return (await shows(f.id)) === !dropFold;
+            };
+            assert.ok(
+              await waitFor(async () => {
+                if (await start()) return true;
+                await tree.evaluate(() => window.__drag.end());
+                return false;
+              }),
+              `the rows while dragging (fold: ${dropFold})`,
+            );
+            const dropIn = (selector) =>
+              tree.evaluate(
+                (id, inside) => {
+                  const row = document.querySelector(`.row[data-id="${id}"]`);
+                  const rect = row.querySelector(inside).getBoundingClientRect();
+                  window.__drag.dropPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                },
+                d.id,
+                selector,
+              );
+            await dropIn('.title');
+            await sleep(300); // nothing is sent
+            assert.equal(await of(g.id), '2', 'beside the number nothing happens');
+            assert.ok(await start());
+            await dropIn('[data-queue-place]');
+            // Both wait already: g gets place 3, d moves up.
+            assert.ok(
+              await waitFor(async () => (await of(d.id)) === '2' && (await of(g.id)) === '3'),
+              `g is at the place d had (fold: ${dropFold})`,
+            );
+            assert.deepEqual((await byUrl('g')).children, below, 'the tree stays');
+            // Not by undo, whose notice would cover the rows at the bottom.
+            await s.send({ type: 'queue', nodeIds: [g.id], move: 2 });
+            assert.ok(await waitFor(async () => (await of(g.id)) === '2'), 'as before');
+          }
+          await s.setStorage({ labs: {} });
+          await s.send({ type: 'move', nodeId: d.id, targetId: e.id, position: 'before' });
+          await s.send({ type: 'move', nodeId: f.id, targetId: g.id, position: 'before' });
+          assert.ok(await waitFor(async () => (await byUrl('g')).children.length === 0));
           await s.send({ type: 'clear-queue', nodeId: windowId });
           assert.ok(
             await waitFor(async () => (await of(d.id))?.includes('Opens next')),

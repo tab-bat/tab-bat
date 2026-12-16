@@ -130,6 +130,7 @@
 <li
   class="drop-ghost"
   class:in-open-window={inOpenWindow}
+  class:empty={!client.dropLands}
   aria-hidden="true"
   data-drop-ghost
   style:--indent="{(level - 1) * 1.05}rem"
@@ -170,6 +171,12 @@
     margin: 0 -0.5rem;
     padding: 0 0.5rem 0 calc(0.5rem + var(--indent));
     list-style: none;
+  }
+
+  /* The pointer is where nothing lands, or over the queue: only its room with the tree lines
+     passing it, so that no row moves. */
+  .drop-ghost.empty > :is(.ghost-row, .connector, .guide.end) {
+    opacity: 0;
   }
 
   .drop-ghost.in-open-window {

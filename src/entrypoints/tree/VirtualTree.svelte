@@ -5,6 +5,7 @@
     blockEnd,
     draggedRows,
     flatRows,
+    foldedAway,
     foldRows,
     ghostPlace,
     lastShown,
@@ -67,7 +68,8 @@
   /**
    * While the dragged rows fold away (an experiment in Labs; not for a copy): each dragged
    * entry keeps a row without height, the rows inside it are left out, and the rows around
-   * them are drawn as if they were gone.
+   * them are drawn as if they were gone. Where tabs below a dragged one have a place in the
+   * queue that takes it, these stay with the rows they hang on.
    */
   const folding = $derived(
     client.drag.labs.dropFold && client.dragging && client.drag.folded && !client.drag.copying,
@@ -75,10 +77,11 @@
   const treeRows = $derived.by(() => {
     if (!folding) return allRows;
     const dragged = new Set(client.dragIds);
+    const away = foldedAway(allRows, dragged, (row) => client.queueDrop(row.id, row.windowId));
     const without = flatRows(
       client.nodes,
       groups,
-      (id) => !dragged.has(id) && shown(id),
+      (id) => !away.has(id) && shown(id),
       (node) => client.expandedNow(node),
     );
     return foldRows(allRows, without, dragged);
@@ -202,7 +205,7 @@
    * and shows its block only after the pointer stayed on a new one for a moment.
    */
   const blockNow = $derived(
-    labs.dropBlock !== 'off' && client.dragging
+    labs.dropBlock !== 'off' && client.dragging && client.dropLands
       ? targetBlock(client.nodes, client.dropTarget)
       : undefined,
   );
