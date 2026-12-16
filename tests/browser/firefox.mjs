@@ -37,7 +37,7 @@ import {
 import { join } from 'node:path';
 import { ROOT, Session, tempDir, waitFor } from './lib.mjs';
 
-export const GECKO_ID = 'tab-bat@tab-bat';
+const GECKO_ID = 'tab-bat@tab-bat';
 /** The extension's internal id in the test profile: any fixed UUID. */
 const UUID = '6ab0b0e1-7e57-4b0b-8a7b-000000000001';
 export const FIREFOX_BUILD = join(ROOT, '.output', 'firefox-mv3');

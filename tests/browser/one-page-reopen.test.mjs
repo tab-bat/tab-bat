@@ -19,7 +19,6 @@ import {
   firefoxExtensionCopy,
   firefoxProfile,
   firefoxSkip,
-  GECKO_ID,
   launchFirefox,
   requireFirefox,
 } from './firefox.mjs';
@@ -269,7 +268,7 @@ test(
             const { extension } = WebExtensionPolicy.getByID(id);
             await extension.terminateBackground();
             return extension.backgroundState;
-          }, GECKO_ID),
+          }, 'tab-bat@tab-bat'),
           'stopped',
         ),
     );
