@@ -269,8 +269,8 @@ describe('menuFor', () => {
     for (const id of ['saved', 'there-1']) {
       expect(labels(client(), id)).not.toContain(text.takeFromArchive);
     }
-    expect(labels(client(), 'saved')).toContain(text.moveToEnd);
-    expect(labels(client(), 'there')).not.toContain(text.moveToEnd);
+    expect(labels(client(), 'saved', 'move')).toContain(text.moveToEnd);
+    expect(labels(client(), 'there', 'move')).not.toContain(text.moveToEnd);
   });
 
   it('a partly open window offers opening all its tabs', () => {

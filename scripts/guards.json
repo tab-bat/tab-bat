@@ -690,6 +690,70 @@
     "tests": ["src/lib/background/move-to-archive.test.ts"]
   },
   {
+    "id": "archive-back-stays",
+    "what": "a window taken back from the archive stays in the list when it is closed, on every device",
+    "file": "src/lib/tree/start-windows.ts",
+    "pattern": "Boolean(window.keepInList) || ",
+    "mutation": "",
+    "tests": ["src/lib/tree/archive-back.test.ts"]
+  },
+  {
+    "id": "archive-back-shared",
+    "what": "that a window was taken back from the archive is shared: closed on another device it would go to the archive, which could delete it",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "    'keepInList',\n",
+    "mutation": "",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "archive-back-mark-ends",
+    "what": "in the archive again, a window taken back once counts and is deleted as any other",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "return { archivedAt: this.now(), keepInList: undefined };",
+    "mutation": "return { archivedAt: this.now() };",
+    "tests": ["src/lib/tree/archive-back.test.ts"]
+  },
+  {
+    "id": "archive-drag-out",
+    "what": "a window dragged out of the archive is in the list, not only at another place of the archive",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (result) this.takeFromArchive([nodeId]);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/archive-back.test.ts", "src/lib/background/move-to-archive.test.ts"]
+  },
+  {
+    "id": "archive-no-place-between",
+    "what": "nothing is put next to a window in the archive, where it would be out of sight in the list",
+    "file": "src/lib/tree/rules.ts",
+    "pattern": "  if (position !== 'inside' && isArchivedWindow(target)) return false;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/archive-back.test.ts", "src/lib/background/move-to-archive.test.ts"]
+  },
+  {
+    "id": "archive-drag-no-merge",
+    "what": "a window dragged onto a window in the archive is not merged into it, where it could be deleted",
+    "file": "src/lib/tree/drop-target.ts",
+    "pattern": "  if (closedToWindows(nodes, dragged, rowId)) return undefined;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/archive-back.test.ts"]
+  },
+  {
+    "id": "archive-drag-can-go",
+    "what": "the archive takes only the dragged windows that can go there, not private ones nor those of a list without an archive",
+    "file": "src/lib/tree/archive-drop.ts",
+    "pattern": "dragged.filter((id) => canArchive((n) => nodes.get(n), id, sizeOf))",
+    "mutation": "[...dragged]",
+    "tests": ["src/lib/tree/archive-back.test.ts"]
+  },
+  {
+    "id": "archive-keys-no-merge",
+    "what": "Enter in the archive with a window on the move merges it into no window there",
+    "file": "src/entrypoints/tree/tree-selection.svelte.ts",
+    "pattern": "  if (closedToWindows(nodes, moveIds, focus)) return undefined;\n",
+    "mutation": "",
+    "tests": ["src/entrypoints/tree/tree-selection.test.ts"]
+  },
+  {
     "id": "failed-load-not-loaded",
     "what": "a list whose loading failed counts as not loaded",
     "file": "src/lib/background/lists-controller.ts",
