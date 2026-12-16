@@ -1593,7 +1593,8 @@ describe('TreeSync', () => {
               title: id,
               pinned,
               active: false,
-              ...(pinned ? { openAtClose: true } : {}),
+              // Both were open: that alone does not choose the pinned one.
+              openAtClose: true,
             },
             'w',
           );
