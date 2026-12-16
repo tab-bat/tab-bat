@@ -775,7 +775,7 @@ export function createOpeningActions(
     extra: WindowExtra = {},
     { late, ...options }: { elsewhere?: boolean; late?: LateWindow } = {},
   ) {
-    return openingWindow(() =>
+    const created = await openingWindow(() =>
       createWindowWith<Browser.windows.Window>(
         bounds,
         extra,
@@ -806,6 +806,9 @@ export function createOpeningActions(
         options,
       ),
     );
+    // Not one that comes back: in the tree at once, whatever it shows.
+    if (created?.id !== undefined) state.sync.openedByUs(created.id);
+    return created;
   }
 
   /**

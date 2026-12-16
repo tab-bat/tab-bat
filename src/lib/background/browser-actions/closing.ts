@@ -33,13 +33,19 @@ export type ClosingActions = ReturnType<typeof createClosingActions>;
 /** How long "Save all and quit" waits for the diagnostic log to be written, each time. */
 export const QUIT_LOG_FLUSH_MS = 1000;
 
+/** How long after "Save all and quit" a window still open means that it did not quit. */
+export const QUIT_OVER_MS = 10_000;
+
 export function createClosingActions(
   bg: Background,
   {
     restore,
     openAddedTabs,
     naming,
-  }: Pick<OpeningActions, 'restore' | 'openAddedTabs'> & Pick<TabActions, 'naming'>,
+    settleHeldBack,
+    settledEntry,
+  }: Pick<OpeningActions, 'restore' | 'openAddedTabs'> &
+    Pick<TabActions, 'naming' | 'settleHeldBack' | 'settledEntry'>,
 ) {
   const { state, commit, log, notify } = bg;
   /** When a window last opened its next tab: tabs closed together open only one. */
@@ -277,7 +283,9 @@ export function createClosingActions(
    * each tab closed by `saveAndClose` like "Close and keep", as one step to undo. A kept tab
    * comes to the front first where the tab in front closes.
    */
-  async function saveCloseOthers(keepIds: readonly NodeId[]): Promise<Undoable | void> {
+  async function saveCloseOthers(entryIds: readonly NodeId[]): Promise<Undoable | void> {
+    const keepIds: NodeId[] = [];
+    for (const id of entryIds) keepIds.push(await settledEntry(id));
     const { close, front } = othersClosedKept(state.sync.tree.map, keepIds);
     if (close.length === 0) return;
     for (const id of front) {
@@ -312,6 +320,7 @@ export function createClosingActions(
       // ignore: no window: nothing is saved or closed.
       .catch(() => undefined);
     if (window?.id === undefined || window.incognito) return;
+    await settleHeldBack(window.id);
     const keep = (window.tabs ?? [])
       .filter((tab) => tab.highlighted || tab.active)
       .flatMap((tab) => {
@@ -328,6 +337,7 @@ export function createClosingActions(
       // ignore: no window: nothing is saved or closed.
       .catch(() => undefined);
     if (window?.id === undefined || window.incognito) return;
+    await settleHeldBack(window.id);
     const node =
       what === 'tab'
         ? state.sync.nodeOfTab(window.tabs?.find((tab) => tab.active)?.id ?? -1)
@@ -347,7 +357,12 @@ export function createClosingActions(
   async function saveCloseQuit(): Promise<Undoable> {
     log('save-close-quit', {});
     await flushLogInTime();
-    const reopen = await saveAndCloseAll();
+    const reopen = await saveAndCloseAll((ids) => {
+      savedAtQuit = true;
+      setTimeout(() => void forgetIfStillOpen(), QUIT_OVER_MS);
+      // ignore: not kept: the next start asks for two pages of each window.
+      return bg.keepSavedAtQuit(ids).catch(() => undefined);
+    });
     log('save-close-quit-closed', { windowCount: reopen.length });
     // Next in the queue: after this step's changes are written.
     commit.enqueue(async () => {
@@ -358,6 +373,27 @@ export function createClosingActions(
       await Promise.all(left.map((w) => ignoreGone(browser.windows.remove(w.id!))));
     });
     return { label: t.background.allWindowsClosed, reopen };
+  }
+
+  /** Which windows "Save all and quit" saved is kept for the next start. */
+  let savedAtQuit = false;
+
+  /**
+   * The browser did not quit after all (a page asked to stay, a new window opened): which
+   * windows were saved for it says nothing about the next start any more.
+   */
+  async function didNotQuit(): Promise<void> {
+    if (!savedAtQuit) return;
+    savedAtQuit = false;
+    // ignore: not cleared: the next start of the background takes them out, quit or not.
+    await bg.keepSavedAtQuit([]).catch(() => undefined);
+  }
+
+  /** Some time after "Save all and quit": a window still open means it did not quit. */
+  async function forgetIfStillOpen(): Promise<void> {
+    // ignore: windows unknown: counts as not quit, so two pages are asked of each window.
+    const open = await browser.windows.getAll().catch(() => undefined);
+    if (open?.length !== 0) await didNotQuit();
   }
 
   /**
@@ -376,9 +412,14 @@ export function createClosingActions(
 
   /**
    * Closes every open window, saved (the tree window stays open, so the browser keeps
-   * running). Returns the nodes of the windows that were closed.
+   * running). Returns the nodes of the windows that were closed. `saved` gets them before the
+   * browser closes the first.
    */
-  async function saveAndCloseAll(): Promise<string[]> {
+  async function saveAndCloseAll(
+    saved: (nodeIds: readonly string[]) => Promise<void> = () => Promise.resolve(),
+  ): Promise<string[]> {
+    // One that came a moment ago may not be in the tree yet: it would stay open, unsaved.
+    await settleHeldBack();
     const windowIds: number[] = [];
     const nodeIds: string[] = [];
     for (const node of state.sync.tree.childrenOf(ROOT_ID)) {
@@ -390,6 +431,7 @@ export function createClosingActions(
         state.sync.saveWindow(node.id);
       }
     }
+    await saved(nodeIds);
     await Promise.all(windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
     return nodeIds;
   }
@@ -444,6 +486,7 @@ export function createClosingActions(
     saveCloseOthers,
     saveCloseOthersCurrent,
     saveCloseQuit,
+    didNotQuit,
     saveAndCloseAll,
     finishClosingLater,
     clearAllStep,

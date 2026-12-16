@@ -591,6 +591,11 @@ const events: Record<keyof BrowserEvents, Row> = {
       [TAB_NEW, `https://${w.secret}.example/another`],
     ]);
   },
+  // Never for a private window (they are not held back): if it were, nothing leaves either.
+  windowDecided: async (w) => {
+    w.t.events.tabActivated({ tabId: TAB_TWO, windowId: PRIVATE_WINDOW });
+    w.t.events.windowDecided(PRIVATE_WINDOW);
+  },
   windowRemoved: async (w) => {
     // The setting that asks: the question goes to the tree window, nowhere else.
     w.t.state.privateClose = 'ask';

@@ -109,6 +109,7 @@ function setup(start: Faults = {}) {
   const opened: NodeId[][] = [];
   const actions = {
     moveEntry: vi.fn(async () => undefined),
+    settleHeldBack: () => Promise.resolve(),
     naming: (_ids: readonly NodeId[], _text: unknown, plain: string) => ({ label: plain }),
     openAddedTabs: vi.fn(async (ids: Iterable<NodeId>) => {
       const list = [...ids];

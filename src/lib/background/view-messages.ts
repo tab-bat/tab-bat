@@ -99,6 +99,7 @@ export function createViewMessages(
     openTabIdsOf,
     openNextFirst,
     saveAndClose,
+    settledEntry,
     saveCloseOthers,
     saveCloseQuit,
     saveAndCloseAll,
@@ -201,18 +202,20 @@ export function createViewMessages(
     'panel-window': () => undefined,
     activate: async (message) => activate(message.nodeId),
     'save-close': async (message) => {
-      const named = naming([message.nodeId], t.background.closedNamed, t.background.closeStep);
+      // Its window may be held back: the entry to close once it is decided.
+      const nodeId = await settledEntry(message.nodeId);
+      const named = naming([nodeId], t.background.closedNamed, t.background.closeStep);
       // A group in the private windows only closes (see saveAndClose): it is never kept.
       if (
-        state.sync.tree.get(message.nodeId)?.type === 'group' &&
-        !neverStored(listOf(state.sync.tree.map, message.nodeId))
+        state.sync.tree.get(nodeId)?.type === 'group' &&
+        !neverStored(listOf(state.sync.tree.map, nodeId))
       ) {
-        const tabIds = state.sync.saveGroup(message.nodeId);
+        const tabIds = state.sync.saveGroup(nodeId);
         if (tabIds.length > 0) await ignoreGone(browser.tabs.remove(tabIds));
-        return { ...named, reopen: [message.nodeId] };
+        return { ...named, reopen: [nodeId] };
       }
-      await saveAndClose(message.nodeId);
-      return { ...named, reopen: [message.nodeId] };
+      await saveAndClose(nodeId);
+      return { ...named, reopen: [nodeId] };
     },
     'save-close-others': async (message) => saveCloseOthers(message.nodeIds),
     'save-close-all': async () => ({
