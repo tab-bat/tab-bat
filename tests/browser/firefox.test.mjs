@@ -135,7 +135,9 @@ test(
       const nodeId = await waitFor(async () => {
         const nodes = await s.nodes();
         const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === first);
-        return window && nodes.some((n) => n.parentId === window.id) ? window.id : undefined;
+        // Its page is there: a window still on about:blank goes when it closes.
+        const loaded = window && nodes.some((n) => n.parentId === window.id && n.url === url);
+        return loaded ? window.id : undefined;
       });
       const archived = async () => {
         const node = (await s.nodes()).find((n) => n.id === nodeId);
