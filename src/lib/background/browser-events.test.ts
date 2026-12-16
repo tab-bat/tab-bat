@@ -917,6 +917,34 @@ describe('the reading mark of a window worked through tab by tab', () => {
     expect(waits(t, w)).toEqual(['g']);
   });
 
+  it('a tab Tab-Bat puts back (undo) is no new reading: a mark on a saved tab stays', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, { 10: 'https://example.com/e' });
+    await savedTabs(t, w, ['f', 'g']);
+    await t.fromView({ type: 'set-next-on-close', nodeId: w, mode: 'order' });
+    const e = t.state.sync.nodeOfTab(10)!.id;
+    // On the saved g while e is open, as a device on a version without the queue sets it.
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<TabNode>(e, { readingMark: undefined });
+      t.state.sync.tree.update<TabNode>('g', { readingMark: true });
+    });
+    await t.settle();
+    await t.fromView({ type: 'delete', nodeId: e });
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await t.settle();
+    // The window opened again with g, the next.
+    expect((t.state.sync.tree.get('g') as TabNode).chromeTabId).not.toBeNull();
+    await t.fromView({ type: 'undo' });
+    await t.settle();
+    // e open again on its own; g, saved again, keeps the mark.
+    expect((t.state.sync.tree.get(e) as TabNode).chromeTabId).not.toBeNull();
+    expect((t.state.sync.tree.get('g') as TabNode).chromeTabId).toBeNull();
+    expect(marked(t, w)).toEqual(['g']);
+  });
+
   /**
    * A window worked in order, not one by one: e (10, in front, marked) and b (11) open, f, g
    * and h saved; another window keeps the browser running.
