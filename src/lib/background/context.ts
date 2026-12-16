@@ -97,6 +97,8 @@ export interface Background {
   commit: Commit;
   lists: ListsController;
   read: WindowReader;
+  /** Ends getting titles and closes its tabs (`title-run.ts`), as all windows are about to close. */
+  endTitles(): Promise<void>;
   log(kind: string, data?: Record<string, unknown>): void;
   notify(message: string, options?: { transient?: boolean }): void;
   broadcast(message: ToViewMessage): void;

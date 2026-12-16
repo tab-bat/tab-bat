@@ -47,7 +47,7 @@ import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
 import type { createPrivateWindowsController } from './private-windows-controller';
 import type { LinkMenu } from './link-menu';
-import type { TitleRun } from './title-run';
+import { TITLES_ASK, type TitleRun } from './title-run';
 
 /** A batch's label naming its entries, and their lists (`naming`). */
 type BatchNames = Pick<Undoable, 'label' | 'labelLists'>;
@@ -70,7 +70,7 @@ export interface ViewMessageDeps {
   /** "Add link to" in the browser's menu, and its small window. */
   links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo'>;
   /** Getting titles of saved tabs from their pages. */
-  titles: Pick<TitleRun, 'start' | 'stop' | 'end'>;
+  titles: Pick<TitleRun, 'start' | 'stop' | 'stopForUndo' | 'count'>;
 }
 
 /** The private lists a view says the user agreed to leave: only ids, anything else is none. */
@@ -191,6 +191,13 @@ export function createViewMessages(
    */
   function askBeforeOpening(message: FromViewMessage, port: Browser.runtime.Port): boolean {
     if (!isConfirmable(message)) return false;
+    if (message.type === 'get-titles') {
+      const count = titles.count(message.nodeIds, { missing: message.missing === true });
+      if (message.confirmed || count < TITLES_ASK) return false;
+      log('confirm-titles', { count });
+      tellView(port, { type: 'confirm-open', count, request: message });
+      return true;
+    }
     if (state.openWarning === 0 || message.confirmed) return false;
     const count = tabsOpenedBy(message);
     if (count <= state.openWarning) return false;
@@ -252,14 +259,11 @@ export function createViewMessages(
       return { ...named, reopen: [nodeId] };
     },
     'save-close-others': async (message) => saveCloseOthers(message.nodeIds),
-    'save-close-all': async () => {
-      await titles.end();
-      return { label: t.background.allWindowsClosed, reopen: await saveAndCloseAll() };
-    },
-    'save-close-quit': async () => {
-      await titles.end();
-      return saveCloseQuit();
-    },
+    'save-close-all': async () => ({
+      label: t.background.allWindowsClosed,
+      reopen: await saveAndCloseAll(),
+    }),
+    'save-close-quit': async () => saveCloseQuit(),
     restore: async (message) =>
       restore(message.nodeId, { unloaded: message.unloaded, together: message.together }),
     'open-all-tabs': async (message) => openAllTabs(message.nodeId, { unloaded: message.unloaded }),
@@ -713,16 +717,20 @@ export function createViewMessages(
       if (!imported) return;
       return { label: t.background.addBackup };
     },
-    undo: async (message) =>
-      takeBack('undo', {
+    undo: async (message) => {
+      titles.stopForUndo();
+      return takeBack('undo', {
         leave: agreedLists(message.leave),
         steps: stepCount(message.steps, UNDO_STEPS_KEPT),
-      }),
-    redo: async (message) =>
-      takeBack('redo', {
+      });
+    },
+    redo: async (message) => {
+      titles.stopForUndo();
+      return takeBack('redo', {
         leave: agreedLists(message.leave),
         steps: stepCount(message.steps, UNDO_STEPS_KEPT),
-      }),
+      });
+    },
     move: async (message) =>
       moveEntry(message.nodeId, message.targetId, message.position, {
         alone: message.alone,

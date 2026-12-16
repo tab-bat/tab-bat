@@ -496,7 +496,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         set: (records) => titleTabsItem.setValue(records),
       },
       asUsual: {
-        created: (tab) => events.tabCreated(tab),
+        created: (tab, from) => events.tabCreated(tab, from),
         activated: (info) => events.tabActivated(info),
         read: (windowId) =>
           enqueue(async () => {
@@ -511,6 +511,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     commit,
     lists: listsCtl,
     read: titleTabs.reader(browserWindows),
+    endTitles: () => titles.end(),
     log,
     notify,
     broadcast,
@@ -1147,7 +1148,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   // --- The browser's events ---------------------------------------------------------------
 
-  browser.tabs.onCreated.addListener(events.tabCreated);
+  browser.tabs.onCreated.addListener((tab) => events.tabCreated(tab));
   browser.tabs.onUpdated.addListener(events.tabUpdated);
   browser.tabs.onRemoved.addListener(events.tabRemoved);
   browser.tabs.onMoved.addListener(events.tabMoved);

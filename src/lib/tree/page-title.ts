@@ -3,6 +3,7 @@
  * settled on a title of its own, and whether the page shown is still the one asked for. The
  * background opens the page for a moment (`title-run.ts`); everything decided about it is here.
  */
+import { BROWSER_WARNING_TITLES } from './browser-warning-titles';
 import { isWebUrl } from './openable';
 import { listOf } from './lists';
 import { isAddressTitle } from './sync';
@@ -15,7 +16,7 @@ type Nodes = ReadonlyMap<NodeId, TreeNode>;
  * into the user's download folder, and there is no page with a title.
  */
 const FILES =
-  /\.(?:7z|apk|appimage|bz2|deb|dmg|docx?|exe|gz|iso|jar|msi|msix|odt|ods|pkg|pptx?|rar|rpm|tar|tgz|torrent|xlsx?|xpi|xz|zip)$/i;
+  /\.(?:7z|apk|appimage|bin|bz2|cab|csv|deb|dmg|docx?|epub|exe|gz|img|iso|jar|mobi|msi|msix|odt|ods|pkg|pptx?|rar|rpm|rtf|tar|tgz|torrent|xlsx?|xpi|xz|zip|zst)$/i;
 
 /** Whether a page with a title can be behind an address: a web page, no file to download. */
 export function canGetTitle(url: string): boolean {
@@ -24,7 +25,123 @@ export function canGetTitle(url: string): boolean {
 
 /** Whether an entry has no title of a page: none at all, or one that only shows its address. */
 export function showsOnlyAddress(tab: Pick<TabNode, 'title' | 'url'>): boolean {
-  return tab.title.trim() === '' || isAddressTitle(tab.title, tab.url);
+  return tab.title.trim() === '' || isAddress(tab.title, tab.url);
+}
+
+/**
+ * `isAddressTitle`, also for a host with other letters than a to z: its address says
+ * `xn--mnchen-3ya.de`, the browser's title "münchen.de".
+ */
+function isAddress(title: string, url: string): boolean {
+  if (isAddressTitle(title, url)) return true;
+  const page = readAs(title);
+  return page !== undefined && isWebUrl(url) && samePage(page.href, url);
+}
+
+/** A title with letters beyond ASCII read as an address, as browsers show one; else undefined. */
+function readAs(title: string): URL | undefined {
+  if (!/[^\p{ASCII}]/u.test(title) || /\s/.test(title)) return undefined;
+  const url = title.includes('://') ? title : `http://${title}`;
+  return isWebUrl(url) ? new URL(url) : undefined;
+}
+
+/** Whether a title is just the name of the page's host, with or without its port. */
+function isHost(title: string, url: string): boolean {
+  if (!isWebUrl(url)) return false;
+  const { host, hostname } = new URL(url);
+  if (title === host || title === hostname) return true;
+  const read = readAs(title);
+  return read !== undefined && read.pathname === '/' && read.hostname === hostname;
+}
+
+/** A title as it is compared with the known ones: without case, dots at the end, double spaces. */
+const plain = (title: string) =>
+  title
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .replace(/[\s.…!]+$/, '')
+    .trim();
+
+/** What ends a known phrase at the start of a title: nothing more, or the site's name. */
+const END = String.raw`(?= ?$| ?[-–—|:·•(/])`;
+
+/**
+ * Titles of pages that only come before the one asked for: a check for bots (Cloudflare's in
+ * its languages), a page still loading. The real one may follow at the same address.
+ */
+const INTERIM = new RegExp(
+  String.raw`^(?:${[
+    'just a moment',
+    'one moment(?:,? please)?',
+    'please wait(?: a moment)?',
+    'loading(?: page)?',
+    'redirecting(?: to .+)?',
+    'you are being redirected',
+    'checking your browser.*',
+    'verifying you are human.*',
+    'ddos-guard',
+    'attention required',
+    'security check(?: required)?',
+    'robot check',
+    'are you (?:a robot|human)\\??',
+    'nur einen moment(?: bitte)?',
+    'einen moment(?: bitte)?',
+    'bitte warten',
+    'wird geladen',
+    'lädt',
+    'un instant',
+    'veuillez patienter',
+    'chargement(?: en cours)?',
+    'un momento',
+    'cargando',
+    'caricamento(?: in corso)?',
+    'um momento',
+    'carregando',
+    'een ogenblik geduld',
+    'cierpliwości',
+    'один момент',
+    'bir dakika lütfen',
+    'しばらくお待ちください',
+    '请稍候',
+    '請稍候',
+    '잠시만 기다리십시오',
+  ].join('|')})[.…! ]*(?:$|\|)`,
+  'u',
+);
+
+/** Titles a server gives a page that says it did not work, with or without its number. */
+const ERROR_PHRASE = [
+  'bad request',
+  'unauthori[sz]ed',
+  'authori[sz]ation required',
+  'forbidden',
+  'access denied',
+  '(?:the )?(?:page|site|file) (?:was )?not found',
+  'not found',
+  'too many requests',
+  '(?:internal )?server error',
+  'bad gateway',
+  'service (?:temporarily )?unavailable',
+  'gateway time-?out',
+  'web server is down',
+  'seite (?:wurde )?nicht gefunden',
+  'zugriff verweigert',
+].join('|');
+const ERROR = new RegExp(
+  String.raw`^(?:(?:(?:http|error|fehler):? )*[45]\d\d(?:${END}| (?:error\b|${ERROR_PHRASE}))|(?:${ERROR_PHRASE})${END})`,
+  'u',
+);
+
+/**
+ * A title known not to be the page's: `interim` (another may follow), or `error` (a server's
+ * or the browser's page about what went wrong). A wrong title is worse than none, so a page
+ * really called "Not found" gets none.
+ */
+export function knownNoTitle(title: string): 'interim' | 'error' | undefined {
+  if (BROWSER_WARNING_TITLES.has(title.trim())) return 'error';
+  const text = plain(title);
+  if (INTERIM.test(text)) return 'interim';
+  return ERROR.test(text) ? 'error' : undefined;
 }
 
 /**
@@ -104,17 +221,14 @@ export interface PageTab {
 }
 
 /**
- * Whether a title is the page's own: not empty, not its address, and not just the name of its
+ * Whether a title is the page's own: not empty, not its address, not just the name of its
  * host, which Chrome shows for a page that could not be loaded and Firefox while the site asks
- * for a login. The address asked for counts too: Firefox shows it before the tab has one.
+ * for a login, and none known to belong to another page (`knownNoTitle`). The address asked
+ * for counts too: Firefox shows it before the tab has one.
  */
 export function isOwnTitle(title: string, asked: string, shown: string): boolean {
-  if (title.trim() === '') return false;
-  for (const url of [asked, shown]) {
-    if (isAddressTitle(title, url)) return false;
-    if (isWebUrl(url) && [new URL(url).host, new URL(url).hostname].includes(title)) return false;
-  }
-  return true;
+  if (title.trim() === '' || knownNoTitle(title)) return false;
+  return [asked, shown].every((url) => !isAddress(title, url) && !isHost(title, url));
 }
 
 /** Firefox's own page about an error (no connection, a certificate it does not trust). */
@@ -122,13 +236,7 @@ const isErrorPage = (tab: PageTab) => tab.favIconUrl?.startsWith('chrome://globa
 
 /** Firefox brought the tab to the front to ask for a name and password (HTTP authentication). */
 export function asksForLogin(tab: PageTab): boolean {
-  const url = tab.url ?? '';
-  return (
-    tab.active === true &&
-    tab.status === 'loading' &&
-    isWebUrl(url) &&
-    [new URL(url).host, new URL(url).hostname].includes(tab.title ?? '')
-  );
+  return tab.active === true && tab.status === 'loading' && isHost(tab.title ?? '', tab.url ?? '');
 }
 
 /** A page gets this long to bring its title; then Tab-Bat gives up. */
@@ -137,6 +245,11 @@ export const TITLE_WAIT_MS = 15_000;
 export const TITLE_SETTLE_MS = 1000;
 /** The same while the page still loads: some never finish. */
 export const TITLE_SETTLE_LOADING_MS = 3000;
+/**
+ * The same for a tab that has a title of its page already: a good one is worth more than a new
+ * one, and an interim page that is not known by its title rarely stays as long.
+ */
+export const TITLE_SETTLE_AGAIN_MS = 5000;
 /** A loaded page without a title gets this long to bring one by a script. */
 export const NO_TITLE_MS = 5000;
 /** A tab that is done without having gone anywhere (a download, an empty answer). */
@@ -155,15 +268,17 @@ export type TitleResult =
   | { kind: 'none' };
 
 /**
- * One look at the tab that loads the page `asked`: what was seen, for the next look, and the
- * result once there is one. `waited`: how long the tab has been open.
+ * One look at the tab that loads the page of an entry (`entry`, as it was when its page
+ * opened): what was seen, for the next look, and the result once there is one. `waited`: how
+ * long the tab has been open.
  */
 export function lookAtPage(
-  asked: string,
+  entry: Pick<TabNode, 'title' | 'url'>,
   tab: PageTab,
   before: PageSeen | undefined,
   { now, waited }: { now: number; waited: number },
 ): { seen: PageSeen; result?: TitleResult } {
+  const asked = entry.url;
   const url = tab.url ?? '';
   const title = tab.title ?? '';
   const loaded = tab.status === 'complete';
@@ -178,19 +293,17 @@ export function lookAtPage(
     const gaveUp = loaded ? done(NO_PAGE_MS) : over;
     return gaveUp ? { seen, result: { kind: 'none' } } : { seen };
   }
+  const known = error ? 'error' : knownNoTitle(title);
   const own = !error && isOwnTitle(title, asked, url);
-  const wait = !own
-    ? loaded
-      ? error
-        ? TITLE_SETTLE_MS
-        : NO_TITLE_MS
-      : Infinity
-    : loaded
-      ? TITLE_SETTLE_MS
-      : TITLE_SETTLE_LOADING_MS;
+  // A good title gives way only to another that stays for long, never to one just passing.
+  const replaces = isOwnTitle(entry.title, asked, asked) && title !== entry.title;
+  let wait = loaded ? TITLE_SETTLE_MS : TITLE_SETTLE_LOADING_MS;
+  if (own && replaces) wait = TITLE_SETTLE_AGAIN_MS;
+  else if (known === 'interim') wait = Infinity;
+  else if (!own && known !== 'error') wait = loaded ? NO_TITLE_MS : Infinity;
   if (!done(wait)) return { seen };
   if (!error && !samePage(asked, url)) return { seen, result: { kind: 'elsewhere' } };
-  if (!own) return { seen, result: { kind: 'none' } };
+  if (!own || (replaces && still < wait)) return { seen, result: { kind: 'none' } };
   return {
     seen,
     result: {

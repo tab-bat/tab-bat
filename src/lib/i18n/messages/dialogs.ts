@@ -40,6 +40,10 @@ export default defineMessages({
     confirmOpenText:
       'That many tabs can keep the browser busy for a while. The limit for this question is in the settings.',
     confirmOpenButton: 'Open',
+    confirmTitlesTitle: (count: number) => `Get the titles of ${count} tabs?`,
+    confirmTitlesText:
+      'Tab-Bat opens each of these pages for a moment and closes it again, so the websites are visited. The pages are in the browser’s history afterwards, and they push your own tabs out of its list of recently closed tabs, which holds 25.',
+    confirmTitlesButton: 'Get titles',
     cleanupMenu: 'Clean up …',
     cleanupTitle: 'Clean up',
     cleanupOldTab: 'Old tabs',
@@ -284,6 +288,10 @@ export default defineMessages({
     confirmOpenText:
       'So viele Tabs können den Browser eine Weile auslasten. Ab wie vielen Tabs Tab-Bat fragt, steht in den Einstellungen.',
     confirmOpenButton: 'Öffnen',
+    confirmTitlesTitle: (count: number) => `Die Titel von ${count} Tabs holen?`,
+    confirmTitlesText:
+      'Tab-Bat öffnet jede dieser Seiten kurz und schließt sie wieder, die Websites werden also besucht. Danach stehen die Seiten in der Chronik des Browsers, und sie verdrängen deine eigenen Tabs aus seiner Liste der zuletzt geschlossenen Tabs, in die 25 passen.',
+    confirmTitlesButton: 'Titel holen',
     cleanupMenu: 'Aufräumen …',
     cleanupTitle: 'Aufräumen',
     cleanupOldTab: 'Alte Tabs',

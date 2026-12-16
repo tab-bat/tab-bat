@@ -893,6 +893,11 @@ export class Commit {
    * What `undo` would take back next and `redo` would do again, with the steps behind them:
    * labels, times and the private lists each would take entries out of.
    */
+  /** Whether the steps to undo hold the one with this key (`Undoable.joins`). */
+  holdsStep(key: string): boolean {
+    return this.undoSteps.some((step) => step.joins === key);
+  }
+
   undoState(): Extract<ToViewMessage, { type: 'undo-state' }> {
     const kept = this.keptPrivateNow();
     this.undoStatePrivateSeen = privateKey(kept);

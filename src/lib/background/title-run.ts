@@ -24,6 +24,11 @@ import type { TitleTabs } from './title-tabs';
 
 /** Pages loading at the same time, at most. */
 export const TITLES_AT_ONCE = 3;
+/**
+ * From this many pages on, Tab-Bat asks first: as many closed tabs as Chrome and Firefox keep
+ * in their list to open again, so such a run leaves none of the user's own in there.
+ */
+export const TITLES_ASK = 25;
 /** How often a page is looked at. */
 export const TITLE_LOOK_MS = 250;
 
@@ -46,7 +51,7 @@ export interface TitleProgress {
 
 export interface TitleRunDeps {
   actions: Pick<TabActions, 'naming'>;
-  tabs: Pick<TitleTabs, 'open' | 'close' | 'closeAll' | 'stateOf' | 'at'>;
+  tabs: Pick<TitleTabs, 'open' | 'close' | 'closeAll' | 'stateOf' | 'at' | 'wentWithWindow'>;
   treeWindowId: () => Promise<number | null>;
   /** Each run's own key for its step to undo. */
   newKey?: () => string;
@@ -57,11 +62,18 @@ export interface TitleRunDeps {
 interface Run {
   key: string;
   waiting: NodeId[];
+  /** Those whose window closed while they loaded: tried once more in another. */
+  again: Set<NodeId>;
+  /** Undo or redo ended it, which may have taken its titles back. */
+  forUndo: boolean;
+  /** The title written last, for the notice on a single tab. */
+  title: string;
   /** Waiting or loading: one of these asked for again is done once. */
   pending: Set<NodeId>;
   total: number;
   done: number;
   stopped: boolean;
+  over: boolean;
   noWindow: boolean;
   counts: TitleCounts;
   /** The entries whose titles changed, for the step's name. */
@@ -108,7 +120,7 @@ export function createTitleRun(
     if (found.length === 0) return;
     log('get-titles', { tabCount: found.length, missing });
     const going = run;
-    if (going && !going.stopped) {
+    if (going && !going.stopped && !going.over) {
       for (const id of found) {
         if (going.pending.has(id)) continue;
         going.pending.add(id);
@@ -121,10 +133,14 @@ export function createTitleRun(
     const next: Run = {
       key: newKey(),
       waiting: found,
+      again: new Set(),
+      forUndo: false,
+      title: '',
       pending: new Set(found),
       total: found.length,
       done: 0,
       stopped: false,
+      over: false,
       noWindow: false,
       counts: { titles: 0, elsewhere: 0, none: 0, left: 0 },
       written: [],
@@ -138,6 +154,21 @@ export function createTitleRun(
     if (run) run.stopped = true;
   }
 
+  /**
+   * Undo and redo end it: a title written after that would be a new step, named after titles
+   * just taken back, and take the steps to redo away.
+   */
+  function stopForUndo(): void {
+    if (!run) return;
+    run.stopped = true;
+    run.forUndo = true;
+  }
+
+  /** How many pages `start` would open. */
+  function count(ids: readonly NodeId[], { missing }: { missing: boolean }): number {
+    return targets(ids, missing).length;
+  }
+
   /** Stops, and closes the pages at once: all windows are about to close. */
   async function end(): Promise<void> {
     stop();
@@ -149,10 +180,15 @@ export function createTitleRun(
       while (!own.stopped && !own.noWindow) {
         const id = own.waiting.shift();
         if (id === undefined) return;
-        await one(own, id).catch((error: unknown) => {
+        const over = await one(own, id).catch((error: unknown) => {
           own.counts.none++;
           console.error('Tab-Bat: getting a title failed', error instanceof Error && error.name);
         });
+        if (over === 'again') {
+          own.again.add(id);
+          own.waiting.unshift(id);
+          continue;
+        }
         own.pending.delete(id);
         if (own.stopped || own.noWindow) return;
         own.done++;
@@ -163,19 +199,31 @@ export function createTitleRun(
     do {
       await Promise.all(Array.from({ length: TITLES_AT_ONCE }, worker));
     } while (own.waiting.length > 0 && !own.stopped && !own.noWindow);
+    // Tabs asked for from now on are a run of their own.
+    own.over = true;
+    // In the queue: after an undo that ended it.
+    commit.enqueue(() => finish(own));
+  }
+
+  function finish(own: Run): void {
     const last = run === own;
     if (last) run = undefined;
+    // Its step was taken back, and all its titles with it.
+    if (own.forUndo && !commit.holdsStep(own.key)) own.counts.titles -= own.written.length;
     log('titles-done', { ...own.counts, stopped: own.stopped, noWindow: own.noWindow });
     const { counts, total, stopped, noWindow } = own;
-    notify(t.background.titlesDone({ ...counts, total, stopped, noWindow }), {
+    notify(t.background.titlesDone({ ...counts, total, stopped, noWindow, title: own.title }), {
       // What did not work stays until it is closed.
       transient: !noWindow && counts.elsewhere + counts.none + counts.left === 0,
     });
     if (last) tell();
   }
 
-  /** One tab: its page opened, looked at until it has a title, and closed again. */
-  async function one(own: Run, id: NodeId): Promise<void> {
+  /**
+   * One tab: its page opened, looked at until it has a title, and closed again. `again`: its
+   * window closed meanwhile, which says nothing about the page.
+   */
+  async function one(own: Run, id: NodeId): Promise<'again' | void> {
     // As it is now: it may have been opened, moved into a private list or deleted since.
     const node = targets([id], false).length > 0 ? state.sync.tree.get(id) : undefined;
     if (node?.type !== 'tab') {
@@ -198,17 +246,20 @@ export function createTitleRun(
       own.counts.none++;
       return;
     }
-    let result: TitleResult | 'taken' | undefined;
+    let result: TitleResult | 'taken' | 'window-closed' | undefined;
     try {
-      result = await watch(own, tabId, before.url);
+      result = await watch(own, tabId, before);
     } finally {
       await tabs.close(tabId);
     }
     if (result === undefined) return;
-    if (result === 'taken') own.counts.left++;
+    if (result === 'window-closed') {
+      if (!own.again.has(id)) return 'again';
+      own.counts.none++;
+    } else if (result === 'taken') own.counts.left++;
     else if (result.kind === 'title') {
       if (await write(own, id, before, result)) own.counts.titles++;
-      else own.counts.left++;
+      else if (!own.forUndo) own.counts.left++;
     } else own.counts[result.kind]++;
   }
 
@@ -216,8 +267,8 @@ export function createTitleRun(
   async function watch(
     own: Run,
     tabId: number,
-    asked: string,
-  ): Promise<TitleResult | 'taken' | undefined> {
+    entry: { url: string; title: string },
+  ): Promise<TitleResult | 'taken' | 'window-closed' | undefined> {
     const opened = now();
     let seen: PageSeen | undefined;
     for (;;) {
@@ -226,9 +277,9 @@ export function createTitleRun(
       if (tabs.stateOf(tabId) === 'taken') return 'taken';
       const tab = await gone(browser.tabs.get(tabId));
       // Closed by the user, or by the browser, which made a download of it.
-      if (!tab) return { kind: 'none' };
+      if (!tab) return tabs.wentWithWindow(tabId) ? 'window-closed' : { kind: 'none' };
       tabs.at(tabId, tab.url ?? '');
-      const look = lookAtPage(asked, tab, seen, { now: now(), waited: now() - opened });
+      const look = lookAtPage(entry, tab, seen, { now: now(), waited: now() - opened });
       seen = look.seen;
       if (look.result) return look.result;
     }
@@ -263,7 +314,11 @@ export function createTitleRun(
           now.title === before.title &&
           now.parentId === before.parentId &&
           now.listId === before.listId;
-        if (!same) return resolve(false);
+        // Stopped for an undo that came before this task: it makes no new step.
+        if (!same || own.forUndo) return resolve(false);
+        own.title = title;
+        const icon = favIconUrl ?? (node as TabNode).favIconUrl;
+        if (title === now.title && icon === (node as TabNode).favIconUrl) return resolve(true);
         state.sync.tree.update<TabNode>(id, {
           title,
           ...(favIconUrl !== undefined ? { favIconUrl } : {}),
@@ -287,5 +342,5 @@ export function createTitleRun(
     return windowForTitles(windows ?? [], [state.focusedWindowId, last?.id], treeId);
   }
 
-  return { start, stop, end, progress };
+  return { start, stop, stopForUndo, end, progress, count };
 }

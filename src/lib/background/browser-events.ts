@@ -72,8 +72,14 @@ export function createBrowserEvents(
   /** The tab in front of each window, also as it was before the background slept. */
   const fronts = createFrontTabs(session);
 
-  function tabCreated(tab: Tab): void {
-    if (titleTabs.created(tab)) return;
+  function tabCreated(
+    tab: Tab,
+    // The browser says so before it brings the new tab to the front.
+    from = state.openingAtEnd || state.mirroring || state.openingSaved > 0
+      ? undefined
+      : (state.openingBelow ?? tab.openerTabId ?? state.inFront.get(tab.windowId)),
+  ): void {
+    if (titleTabs.created(tab, from)) return;
     // Private tabs: in the private list, never in the diagnostic log.
     if (tab.incognito) privateWindows.tabSeen(tab);
     else
@@ -83,11 +89,6 @@ export function createBrowserEvents(
         index: tab.index,
         openerTab: tab.openerTabId,
       });
-    // The browser says so before it brings the new tab to the front.
-    const from =
-      state.openingAtEnd || state.mirroring || state.openingSaved > 0
-        ? undefined
-        : (state.openingBelow ?? tab.openerTabId ?? state.inFront.get(tab.windowId));
     enqueue(async () => {
       // Known as one of these only now: the event woke the background.
       if (titleTabs.stateOf(tab.id ?? -1) === 'ours') return;

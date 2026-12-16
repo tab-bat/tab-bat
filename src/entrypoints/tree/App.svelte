@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { freshRequest, helpRequestSetting } from '@/lib/help-links';
   import { appVersion } from '@/lib/version';
   import { freshSearch, searchRequestSetting } from '@/lib/omnibox';
@@ -132,11 +132,26 @@
     };
   }
 
+  let stopButton = $state<HTMLButtonElement>();
+
   /** Stops getting titles; the keyboard goes on in the tree, as the button goes. */
   function stopTitles() {
     client.send({ type: 'stop-titles' });
+    focusTree();
+  }
+
+  function focusTree() {
     (main.querySelector<HTMLElement>('.tree [tabindex="0"]') ?? searchInput).focus();
   }
+
+  // The same when the titles are there and the button goes by itself, with the focus on it:
+  // before it is taken out, as the page would have the focus after that.
+  $effect.pre(() => {
+    if (client.titles) return;
+    untrack(() => {
+      if (stopButton && document.activeElement === stopButton) focusTree();
+    });
+  });
 
   function focusSearch() {
     searchInput.focus();
@@ -602,7 +617,7 @@
   {#if client.titles}
     <div class="notice titles">
       <span>{t.tree.gettingTitles(client.titles.done, client.titles.total)}</span>
-      <button type="button" class="notice-action" onclick={stopTitles}>
+      <button type="button" class="notice-action" bind:this={stopButton} onclick={stopTitles}>
         {t.tree.stopTitles}
       </button>
     </div>

@@ -388,7 +388,7 @@ export async function testBackground({
         },
       },
       asUsual: {
-        created: (tab) => events.tabCreated(tab),
+        created: (tab, from) => events.tabCreated(tab, from),
         activated: (info) => events.tabActivated(info),
         read: (windowId) =>
           commit.enqueue(async () => {
@@ -402,6 +402,7 @@ export async function testBackground({
     state,
     commit,
     lists: listsCtl,
+    endTitles: () => titles.end(),
     read: titleTabs.reader({
       window: (id) => Promise.resolve(structuredClone(browserModel.windows.get(id))),
       allWindows: () => Promise.resolve(structuredClone([...browserModel.windows.values()])),

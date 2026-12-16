@@ -240,7 +240,7 @@ export type FromViewMessage =
    * Gets the titles of saved tabs from their pages (`title-run.ts`): of these tabs, or with
    * `missing` of those in and among these entries that show only their address.
    */
-  | { type: 'get-titles'; nodeIds: NodeId[]; missing?: boolean }
+  | { type: 'get-titles'; nodeIds: NodeId[]; missing?: boolean; confirmed?: boolean }
   /** Stops getting titles; those already there stay. */
   | { type: 'stop-titles' }
   /** Mutes an open tab, or lets it sound again. */
@@ -529,7 +529,13 @@ export type SettingsAnswer<T> = { ok: true; value: T } | { ok: false; error: str
  * The requests the background may ask about before opening many tabs; after "open"
  * the view sends the same request again, confirmed. One list for both sides.
  */
-export const CONFIRMABLE = ['restore', 'open-all-tabs', 'open-private', 'batch'] as const;
+export const CONFIRMABLE = [
+  'restore',
+  'open-all-tabs',
+  'open-private',
+  'get-titles',
+  'batch',
+] as const;
 export type ConfirmableMessage = Extract<FromViewMessage, { type: (typeof CONFIRMABLE)[number] }>;
 export function isConfirmable(message: FromViewMessage): message is ConfirmableMessage {
   return (CONFIRMABLE as readonly string[]).includes(message.type);

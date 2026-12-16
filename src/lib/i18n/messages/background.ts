@@ -1,3 +1,4 @@
+import { shortName } from '../../undo-label';
 import { defineMessages } from '../define';
 
 /** What the import reads, for the messages about a file it cannot read. */
@@ -24,12 +25,23 @@ interface TitlesDone {
   total: number;
   stopped: boolean;
   noWindow: boolean;
+  /** The title fetched last: a single one is named, so that a wrong one is seen. */
+  title: string;
 }
 
-function titlesDoneEn({ titles, elsewhere, none, left, total, stopped, noWindow }: TitlesDone) {
+function titlesDoneEn({
+  titles,
+  elsewhere,
+  none,
+  left,
+  total,
+  stopped,
+  noWindow,
+  title,
+}: TitlesDone) {
   const needsWindow = 'This needs an open browser window that is not private.';
   if (total === 1) {
-    if (titles === 1) return 'Title fetched.';
+    if (titles === 1) return `Title fetched: “${shortName(title)}”`;
     if (noWindow) return `No title fetched. ${needsWindow}`;
     if (elsewhere === 1) return 'The page went to another address. The tab keeps its title.';
     if (none === 1) return 'The page gave no title. The tab keeps the one it has.';
@@ -50,10 +62,19 @@ function titlesDoneEn({ titles, elsewhere, none, left, total, stopped, noWindow 
     .join(' ');
 }
 
-function titlesDoneDe({ titles, elsewhere, none, left, total, stopped, noWindow }: TitlesDone) {
+function titlesDoneDe({
+  titles,
+  elsewhere,
+  none,
+  left,
+  total,
+  stopped,
+  noWindow,
+  title,
+}: TitlesDone) {
   const needsWindow = 'Dafür muss ein Browserfenster offen sein, das nicht privat ist.';
   if (total === 1) {
-    if (titles === 1) return 'Titel geholt.';
+    if (titles === 1) return `Titel geholt: „${shortName(title)}“`;
     if (noWindow) return `Kein Titel geholt. ${needsWindow}`;
     if (elsewhere === 1) {
       return 'Die Seite hat auf eine andere Adresse geführt. Der Tab behält seinen Titel.';

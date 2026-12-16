@@ -51,7 +51,8 @@ export interface TitleTabsDeps {
   };
   /** Handles an event as an ordinary tab's after all. */
   asUsual: {
-    created(tab: Tab): void;
+    /** `from`: the tab it was opened from, as it was when its event came. */
+    created(tab: Tab, from: number | undefined): void;
     activated(info: { tabId: number; windowId: number }): void;
     /** Reads a window once more, for a tab that was in doubt and is not ours. */
     read(windowId: number): void;
@@ -65,7 +66,7 @@ interface Opening {
   url: string;
   /** The tabs left out meanwhile, with their events. */
   doubted: Set<number>;
-  created: Tab[];
+  created: { tab: Tab; from: number | undefined }[];
   /** The browser did not answer in time: only a tab at this address stays in doubt. */
   late: boolean;
 }
@@ -103,6 +104,8 @@ export function createTitleTabs(
   /** Those of them a page opened itself: closed whatever comes. */
   const popups = new Set<number>();
   const taken = new Set<number>();
+  /** Those that went as their window closed, until their run asks. */
+  const wentWithWindow = new Set<number>();
   const opening = new Set<Opening>();
   const records = new Set<TitleTabRecord>();
   /** When the window's tab in front may have closed or left last, so that the browser chose another. */
@@ -171,15 +174,15 @@ export function createTitleTabs(
   /** The answer is there: the tabs that were only in doubt are handled as usual. */
   function settle(one: Opening): void {
     if (!opening.delete(one)) return;
-    for (const tab of one.created) {
+    for (const { tab, from } of one.created) {
       if (tab.id === undefined || ours.has(tab.id)) continue;
-      asUsual.created(tab);
+      asUsual.created(tab, from);
       // Its entry was not there yet when it came to the front.
       const { id: tabId, windowId } = tab;
       if (state.inFront.get(windowId) === tabId) asUsual.activated({ tabId, windowId });
     }
     // Left out of a read without an event of its own (moved here from another window, say).
-    const told = new Set(one.created.map((tab) => tab.id));
+    const told = new Set(one.created.map(({ tab }) => tab.id));
     if ([...one.doubted].some((id) => !ours.has(id) && !told.has(id))) asUsual.read(one.windowId);
   }
 
@@ -348,6 +351,7 @@ export function createTitleTabs(
       if (beside) await gone(browser.tabs.update(beside.id!, { active: true }));
       else {
         const left = strip.flatMap((other) => (other.id === undefined ? [] : [other.id]));
+        for (const id of left) wentWithWindow.add(id);
         await gone(browser.tabs.remove(left));
       }
     })().finally(() => deciding.delete(tabId));
@@ -362,6 +366,9 @@ export function createTitleTabs(
     close,
     stateOf,
     at,
+
+    /** Whether a tab that is gone went as its window closed, which says nothing about its page. */
+    wentWithWindow: (tabId: number): boolean => wentWithWindow.delete(tabId),
 
     /** Closes all of them, as the windows are about to close; waits only for a moment. */
     async closeAll(): Promise<void> {
@@ -405,7 +412,7 @@ export function createTitleTabs(
 
     // --- The browser's events: true when the event is not for the tree ----------------------
 
-    created(tab: Tab): boolean {
+    created(tab: Tab, from: number | undefined): boolean {
       if (tab.id === undefined) return false;
       if (ours.has(tab.id)) return true;
       // Opened by a page the user has not seen: nobody asked for it.
@@ -419,7 +426,7 @@ export function createTitleTabs(
       const doubt = doubtOf({ ...tab, url: tab.url || tab.pendingUrl });
       if (!doubt) return false;
       doubt.doubted.add(tab.id);
-      doubt.created.push(tab);
+      doubt.created.push({ tab, from });
       return true;
     },
 
@@ -442,6 +449,7 @@ export function createTitleTabs(
       if (!ours.has(tabId) || inFront.get(windowId) === tabId) closedAt.set(windowId, now());
       if (!ours.has(tabId)) return false;
       const record = ours.get(tabId);
+      if (isWindowClosing) wentWithWindow.add(tabId);
       if (isWindowClosing && record) {
         // The browser may be quitting, and opens its tabs again at the next start: noted down
         // until it is certain that it runs on.
