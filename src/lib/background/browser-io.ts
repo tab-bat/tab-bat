@@ -8,6 +8,7 @@ import { isNewTabPage } from '../tree/new-tab';
 import { isWebUrl, openableUrl } from '../tree/openable';
 import type { BrowserGroup, BrowserWindow } from '../tree/sync';
 import type { SectionColor } from '../tree/types';
+import type { ToViewMessage } from '../messages';
 import { getTreeWindowId } from '../tree-window';
 import { toBrowserWindow } from './browser-read';
 import type { WindowReader } from './context';
@@ -60,6 +61,22 @@ export async function readWindow(windowId: number): Promise<BrowserWindow | unde
   } catch {
     // ignore: gone (or not readable): the callers take it as a window no longer there.
     return undefined;
+  }
+}
+
+/**
+ * Answers a view. The view may be gone by then (closed, or its page reloaded while the step
+ * waited or ran): posting to it throws, and what is told to nobody must not stop the step, which
+ * would stay half done and without its undo.
+ */
+export function tellView(
+  port: { postMessage(message: ToViewMessage): void },
+  message: ToViewMessage,
+): void {
+  try {
+    port.postMessage(message);
+  } catch {
+    // ignore: the view is gone; it gets everything anew when it connects again.
   }
 }
 

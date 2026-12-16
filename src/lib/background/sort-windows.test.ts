@@ -200,6 +200,17 @@ describe('sorting the windows of a list once', () => {
     expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST).slice(0, 3)).toEqual(['w0', 'w1', 'w2']);
   });
 
+  it('a view gone meanwhile hears nothing, but the sort has its undo step', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await fill(t, 1);
+    const before = topLevelIn(t.state.sync.tree.map, MAIN_LIST);
+    t.viewGone();
+    await sortMain(t);
+    expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST)).not.toEqual(before);
+    await t.fromView({ type: 'undo' });
+    expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST)).toEqual(before);
+  });
+
   it('already in order: no step, and a notice says so', async () => {
     const t = await testBackground({ lists: LISTS });
     await fill(t, 1);

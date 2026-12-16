@@ -591,6 +591,105 @@
     "tests": ["src/lib/tree", "src/lib/background/lists-controller.test.ts"]
   },
   {
+    "id": "archive-by-hand-off",
+    "what": "\"Move to the archive\" is not for a list without an archive, which would delete the window",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": "return !neverStored(listId) && sizeOf(listId) !== 0;",
+    "mutation": "return !neverStored(listId);",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
+    "id": "archive-by-hand-private",
+    "what": "\"Move to the archive\" is not for a private window",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": "return !neverStored(listId) && sizeOf(listId) !== 0;",
+    "mutation": "return sizeOf(listId) !== 0;",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
+    "id": "archive-by-hand-empty",
+    "what": "\"Move to the archive\" is not for an empty window, which would not stay there",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": "node.archivedAt !== undefined || node.children.length === 0",
+    "mutation": "node.archivedAt !== undefined",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
+    "id": "archive-by-hand-room",
+    "what": "windows moved to the archive beyond its size stay in the list instead of being deleted",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": "if (size >= 0 && count > Math.floor(size)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
+    "id": "archive-by-hand-first",
+    "what": "a window just moved to the archive is not pruned in the same step, whatever the clocks say",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": "Number(first.has(b.id)) - Number(first.has(a.id)) || ",
+    "mutation": "",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
+    "id": "archive-kept-empty-stays",
+    "what": "a window in the archive with a name or mark stays when its last entry is taken out",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "isArchivedWindow(node) && node.children.length === 0 && !isKeptInArchive(node)",
+    "mutation": "isArchivedWindow(node) && node.children.length === 0",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
+    "id": "ghost-new-mark",
+    "what": "a mark a window did not have in the archive makes it a normal window, kept in the list",
+    "file": "src/lib/tree/ghost.ts",
+    "pattern": "marks.every((mark) => had.includes(mark))",
+    "mutation": "true",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
+    "id": "gone-view-stops-nothing",
+    "what": "a view that is gone when its notice is due does not stop the step (\"Move to the archive\" closes the windows and keeps its undo)",
+    "file": "src/lib/background/browser-io.ts",
+    "pattern": "  try {\n    port.postMessage(message);\n  } catch {\n    // ignore: the view is gone; it gets everything anew when it connects again.\n  }\n",
+    "mutation": "  port.postMessage(message);\n",
+    "tests": [
+      "src/lib/background/move-to-archive.test.ts",
+      "src/lib/background/sort-windows.test.ts"
+    ]
+  },
+  {
+    "id": "archive-kept-on-all-devices",
+    "what": "\"Open at start\" alone, a mark of this device, keeps no window in the archive, as other devices would delete it",
+    "file": "src/lib/tree/types.ts",
+    "pattern": "  return Boolean(node.name) || node.favoriteAt !== undefined || Boolean(node.locked);",
+    "mutation": "  return Boolean(node.name) || node.favoriteAt !== undefined || Boolean(node.locked) || Boolean(node.openAtStart);",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
+    "id": "ghost-mark-taken-away",
+    "what": "a name or mark taken from a window opened from the archive does not keep it from going back whole",
+    "file": "src/lib/tree/ghost.ts",
+    "pattern": "marks.every((mark) => had.includes(mark))",
+    "mutation": "marks.join() === had.join()",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
+    "id": "ghost-open-at-start",
+    "what": "a window marked \"Open at start\" does not go back to the archive, so that the next start opens it",
+    "file": "src/lib/tree/ghost.ts",
+    "pattern": "  if (window.openAtStart) return false;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
+    "id": "archive-kept-no-longer",
+    "what": "a window in the archive that loses its name or last mark is not the next to be deleted",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "    if (!fromElsewhere && kind === 'step') sync.settleArchiveTimes?.();\n",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-archive.test.ts"]
+  },
+  {
     "id": "failed-load-not-loaded",
     "what": "a list whose loading failed counts as not loaded",
     "file": "src/lib/background/lists-controller.ts",

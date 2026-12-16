@@ -498,9 +498,14 @@ export async function testBackground({
     links,
   });
   /** What a tree view's port got, as the tracker passes it to the handlers. */
+  let viewGone = false;
   const port = {
     name: 'tree-view',
-    postMessage: (message: ToViewMessage) => views.push(message),
+    postMessage: (message: ToViewMessage) => {
+      // As the browser says it of a port whose page is gone.
+      if (viewGone) throw new Error('Attempting to use a disconnected port object');
+      views.push(message);
+    },
   } as unknown as Browser.runtime.Port;
   const settle = async () => {
     for (let i = 0; i < 10; i++) {
@@ -604,6 +609,10 @@ export async function testBackground({
     privateWindows,
     viewMessages,
     fromView,
+    /** The view that asks closes: posting to its port throws from now on. */
+    viewGone: () => {
+      viewGone = true;
+    },
     /** The browser start's steps on the tree, wired as the tracker wires them. */
     startDeps: treeStartDeps(bg, actions),
     /** "Add link to": the handler, the menu's entries and the small windows it opened. */

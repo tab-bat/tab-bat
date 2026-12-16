@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { t } from '@/lib/i18n';
+import { canArchive } from '@/lib/tree/archive';
 import { ghostPrint, isGhost } from '@/lib/tree/ghost';
 import { tabsOf } from '@/lib/tree/labels';
 import { listOf, type ListInfo } from '@/lib/tree/lists';
@@ -42,6 +43,14 @@ function stubClient(
     groupOf: () => undefined,
     tabsIn: (ids) => ids.flatMap((id) => tabsOf(nodes, id)),
     closesOthers: (ids) => othersClosedKept(nodes, ids).close.length > 0,
+    archivable: (ids) =>
+      ids.filter((id) =>
+        canArchive(
+          (n) => nodes.get(n),
+          id,
+          () => 20,
+        ),
+      ),
   };
   return new Proxy(queries, {
     get: (target, key: string) => (key in target ? target[key as never] : () => undefined),
@@ -204,6 +213,37 @@ describe('menuFor', () => {
     expect(keep).toBeDefined();
     keep!.run();
     expect(kept).toEqual([['g', 'h']]);
+  });
+
+  it('“Move to the archive” stands before Delete, for the windows that are not there yet', () => {
+    const tree = new TestTree();
+    tree.window('open', { chromeWindowId: 1, name: 'Trip' });
+    tree.window('saved');
+    tree.window('there', { archivedAt: 1 });
+    tree.window('private', { chromeWindowId: 2, listId: PRIVATE_LIST });
+    for (const id of ['open', 'saved', 'there', 'private']) tree.tab(`${id}-1`, id);
+    const moved: NodeId[][] = [];
+    const client = (selected: NodeId[] = []) =>
+      new Proxy(stubClient(tree.nodes, selected), {
+        get: (target, key: string) =>
+          key === 'moveToArchive' ? (ids: NodeId[]) => moved.push(ids) : target[key as never],
+      }) as MenuClient;
+    for (const id of ['open', 'saved']) {
+      const close = menuFor(client(), { nodeId: id }, options()).at(-1)!;
+      expect(close.at(-2)?.label).toBe(text.moveToArchive);
+      expect(close.at(-1)?.danger).toBe(true);
+    }
+    for (const id of ['there', 'private', 'saved-1']) {
+      expect(labels(client(), id)).not.toContain(text.moveToArchive);
+    }
+    // A mixed selection: only the windows that can go.
+    const all: NodeId[] = ['open', 'saved', 'there', 'private'];
+    menuFor(client(all), { nodeId: 'there' }, options())
+      .flat()
+      .find((item) => item.label === text.moveToArchive)!
+      .run();
+    expect(moved).toEqual([['open', 'saved']]);
+    expect(labels(client(['there', 'private']), 'there')).not.toContain(text.moveToArchive);
   });
 
   it('a partly open window offers opening all its tabs', () => {

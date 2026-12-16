@@ -83,7 +83,7 @@ import {
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
-import { browserWindows, gone } from './browser-io';
+import { browserWindows, gone, tellView } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
 import { realTimer } from './time-limit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
@@ -418,7 +418,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   function toTreeWindow(message: ToViewMessage): void {
     const ports = [...views].filter(isTreeView);
     if (ports.length === 0) forTreeWindow.push(message);
-    for (const port of ports) port.postMessage(message);
+    for (const port of ports) tellView(port, message);
   }
 
   /** The devices using the places, once the sync runs. */
