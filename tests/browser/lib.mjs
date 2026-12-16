@@ -1348,6 +1348,35 @@ export function readable(text) {
 }
 
 /**
+ * Scrolls a row of the tree into view and puts the focus on it, for keys to follow; found,
+ * scrolled to and focused in one step in the page. The tree's first frames draw rows further
+ * down, take them out and draw them again as new elements: an element handle from
+ * `waitForSelector` can be of a row already gone, and focusing that does nothing. Once focused,
+ * the tree must keep the row and its focus while it goes on drawing: a focus lost fails here.
+ */
+export async function focusRow(page, id) {
+  await page.waitForFunction(
+    (selector) => {
+      const row = document.querySelector(selector);
+      if (!row) return false;
+      row.scrollIntoView({ block: 'center' });
+      row.focus();
+      return true;
+    },
+    { timeout: 30000 },
+    `.tree .row[data-id="${id}"] .main`,
+  );
+  const focused = await page.evaluate(async () => {
+    for (let i = 0; i < 3; i++) {
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    }
+    const active = document.activeElement;
+    return active?.closest('.row')?.dataset.id ?? `no row: ${active?.tagName}`;
+  });
+  if (focused !== id) throw new Error(`the focus did not stay on row ${id}, it is on ${focused}`);
+}
+
+/**
  * In the open context menu, with the keys only: ↓ to `entry` (one that opens a list of
  * choices, such as "Sort windows ›"), Enter; the focus must then be on the list's first entry
  * (`first`); ↓ to `choice`, Enter. With `escapeFirst`, Esc in the list first, which must put
