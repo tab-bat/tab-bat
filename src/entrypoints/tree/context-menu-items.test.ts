@@ -918,3 +918,71 @@ describe('"Open this tab next"', () => {
     expect(labels(stubClient(tree.nodes), 'b')).not.toContain(text.openNext);
   });
 });
+
+describe('"Open with the window"', () => {
+  function windows() {
+    const tree = new TestTree();
+    tree.window('w', { locked: true });
+    tree.tab('a', 'w');
+    tree.tab('b', 'w', { chromeTabId: 1, startTab: true });
+    tree.tab('p', 'w', { pinned: true });
+    tree.tab('pm', 'w', { pinned: true, startTab: true });
+    tree.window('plain');
+    tree.tab('x', 'plain', { startTab: true });
+    tree.window('old', { nextOnClose: 'order', archivedAt: 1 });
+    tree.tab('y', 'old');
+    const sent: unknown[] = [];
+    const client = stubClient(tree.nodes);
+    (client as { send: (m: unknown) => void }).send = (m) => sent.push(m);
+    return { tree, client, sent };
+  }
+  const run = (client: MenuClient, nodeId: string, label: string) =>
+    menuFor(client, { nodeId }, options())
+      .flat()
+      .find((item) => item.label === label)
+      ?.run();
+
+  it('on tabs of a window whose tabs open one by one, to set and to take off', () => {
+    const { client, sent } = windows();
+    run(client, 'a', text.openWithWindow);
+    run(client, 'b', text.notOpenWithWindow);
+    expect(sent).toEqual([
+      { type: 'set-start-tab', nodeIds: ['a'], on: true },
+      { type: 'set-start-tab', nodeIds: ['b'], on: false },
+    ]);
+    // A pinned tab opens with it anyway: only to take the mark off.
+    expect(labels(client, 'p')).not.toContain(text.openWithWindow);
+    expect(labels(client, 'pm')).toContain(text.notOpenWithWindow);
+  });
+
+  it('not in a window with neither mode, nor in the archive', () => {
+    const { client } = windows();
+    for (const id of ['x', 'y']) {
+      expect(labels(client, id)).not.toContain(text.openWithWindow);
+      expect(labels(client, id)).not.toContain(text.notOpenWithWindow);
+    }
+  });
+
+  it('for several selected: sets it on all it can, or takes it off when all carry it', () => {
+    const { tree, sent } = windows();
+    const several = (...ids: string[]) => {
+      const client = stubClient(tree.nodes, ids);
+      (client as { send: (m: unknown) => void }).send = (m) => sent.push(m);
+      return client;
+    };
+    run(several('a', 'b', 'p', 'x'), 'a', text.openWithWindow);
+    run(several('b', 'pm'), 'b', text.notOpenWithWindow);
+    expect(sent).toEqual([
+      { type: 'set-start-tab', nodeIds: ['a', 'b'], on: true },
+      { type: 'set-start-tab', nodeIds: ['b', 'pm'], on: false },
+    ]);
+  });
+
+  it('the window says which tabs it opens with', () => {
+    const { tree, client } = windows();
+    tree.tab('m', 'w', { startTab: true });
+    expect(labels(client, 'w')).toContain(text.openStartTabs);
+    for (const id of ['p', 'pm']) Object.assign(tree.nodes.get(id)!, { pinned: false });
+    expect(labels(client, 'w')).toContain(text.openStartTabs);
+  });
+});

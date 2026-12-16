@@ -35,18 +35,19 @@ export default defineMessages({
     restoreDouble: 'Double-click or Enter: open the window again',
     showInTreeDouble: 'Click, right-click or Shift+Enter: show it in the tree',
     /** What a click (or double-click) on a closed one-by-one window opens. */
-    opensOneByOne: ({ opens, pinned }: OneByOneOpens, double: boolean): string => {
+    opensOneByOne: ({ opens, start }: OneByOneOpens, double: boolean): string => {
       const how = double ? 'Double-click or Enter' : 'Click or Enter';
-      const withPinned = pinned ? ' and its pinned tabs' : '';
+      const tabs = start === 'pinned' ? 'its pinned tabs' : 'the tabs that open with it';
+      const withStart = start ? ` and ${tabs}` : '';
       return opens === 'next'
-        ? `${how}: open it with its next tab${withPinned}`
+        ? `${how}: open it with its next tab${withStart}`
         : opens === 'random'
-          ? `${how}: open it with a random tab${withPinned}`
-          : opens === 'pinned'
-            ? `${how}: open its pinned tabs`
+          ? `${how}: open it with a random tab${withStart}`
+          : opens === 'start' && start
+            ? `${how}: open ${tabs}`
             : opens === 'through'
               ? `${how}: nothing opens, you have been through all its tabs`
-              : `${how}: nothing opens. Pin tabs to open them with the window.`;
+              : `${how}: nothing opens. Mark tabs “Open with the window” or pin them to open them with it.`;
     },
     markFavorite: 'Mark as favorite',
     unmarkFavorite: 'Remove from favorites',
@@ -96,18 +97,20 @@ export default defineMessages({
     goToDouble: 'Doppelklick oder Enter: zum Fenster wechseln',
     restoreDouble: 'Doppelklick oder Enter: Fenster wieder öffnen',
     showInTreeDouble: 'Klick, Rechtsklick oder Umschalt+Enter: im Baum zeigen',
-    opensOneByOne: ({ opens, pinned }: OneByOneOpens, double: boolean): string => {
+    opensOneByOne: ({ opens, start }: OneByOneOpens, double: boolean): string => {
       const how = double ? 'Doppelklick oder Enter' : 'Klick oder Enter';
-      const withPinned = pinned ? ' und den angehefteten Tabs' : '';
+      const tabs =
+        start === 'pinned' ? 'seinen angehefteten Tabs' : 'den Tabs, die mit ihm aufgehen,';
+      const withStart = start ? ` und ${tabs}` : '';
       return opens === 'next'
-        ? `${how}: mit dem nächsten Tab${withPinned} öffnen`
+        ? `${how}: mit dem nächsten Tab${withStart} öffnen`
         : opens === 'random'
-          ? `${how}: mit einem zufälligen Tab${withPinned} öffnen`
-          : opens === 'pinned'
-            ? `${how}: angeheftete Tabs öffnen`
+          ? `${how}: mit einem zufälligen Tab${withStart} öffnen`
+          : opens === 'start' && start
+            ? `${how}: mit ${tabs} öffnen`
             : opens === 'through'
               ? `${how}: Nichts geht auf, alle Tabs sind durch`
-              : `${how}: Nichts geht auf. Hefte Tabs an, damit sie mit dem Fenster aufgehen.`;
+              : `${how}: Nichts geht auf. Damit Tabs mit dem Fenster aufgehen, wähle in ihrem Kontextmenü „Mit dem Fenster öffnen“ oder hefte sie an.`;
     },
     markFavorite: 'Als Favorit markieren',
     unmarkFavorite: 'Aus den Favoriten nehmen',

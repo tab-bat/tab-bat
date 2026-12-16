@@ -763,3 +763,23 @@ describe('the reading mark of a window worked tab by tab', () => {
     expect(screen.queryAllByRole('img', { name: 'Tab by tab: opens next' })).toHaveLength(0);
   });
 });
+
+describe('a tab marked "Open with the window"', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows it, with its name for screen readers, only where the mark counts', () => {
+    const tree = new TestTree();
+    tree.window('w', { locked: true });
+    tree.tab('a', 'w', { title: 'Marked', startTab: true });
+    tree.tab('b', 'w', { title: 'Not marked' });
+    tree.window('v');
+    tree.tab('c', 'v', { startTab: true });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w', 'v');
+    const marks = screen.getAllByRole('img', { name: 'Opens with the window' });
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest('li')?.textContent).toContain('Marked');
+    expect(marks[0]!.getAttribute('title')).toBe('Opens with the window');
+  });
+});

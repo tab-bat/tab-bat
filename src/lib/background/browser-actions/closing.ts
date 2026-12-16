@@ -8,7 +8,9 @@ import { namedLabel } from '../../undo-label';
 import { listOf } from '../../tree/lists';
 import { isBlankPage } from '../../tree/new-tab';
 import { nextOpenings } from '../../tree/next-tab';
-import { nextInPlaceOfBlank } from '../../tree/open-window';
+import { isKeptIn } from '../../tree/archive';
+import { openInPlaceOfBlank } from '../../tree/open-window';
+import { windowOf } from '../../tree/rules';
 import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { neverStored } from '../../tree/private-list';
 import { ROOT_ID, type NodeId } from '../../tree/types';
@@ -33,7 +35,11 @@ export const QUIT_LOG_FLUSH_MS = 1000;
 
 export function createClosingActions(
   bg: Background,
-  { restore, naming }: Pick<OpeningActions, 'restore'> & Pick<TabActions, 'naming'>,
+  {
+    restore,
+    openAddedTabs,
+    naming,
+  }: Pick<OpeningActions, 'restore' | 'openAddedTabs'> & Pick<TabActions, 'naming'>,
 ) {
   const { state, commit, log, notify } = bg;
   /** When a window last opened its next tab: tabs closed together open only one. */
@@ -79,9 +85,10 @@ export function createClosingActions(
 
   /**
    * The next tab for a tab the user closed, worked out while the tab is still in
-   * its place. Nothing when its window does not work through its tabs, keeps another unpinned
-   * tab open, or opened one just now: tabs closed together open only one. A plan means the tab
-   * was the window's last open unpinned one: it stays with pinned tabs (`openNext`), else the
+   * its place. Nothing when its window does not work through its tabs, keeps another tab
+   * open that is no start tab, or opened one just now: tabs closed together open only one. A plan
+   * means the tab was the window's last open one, start tabs (`isStartTab`) aside: the window
+   * stays with those (`openNext`), else the
    * tab takes the window along (`awaitReopen`).
    */
   function nextFor(tabId: NodeId): NextPlan | undefined {
@@ -106,7 +113,7 @@ export function createClosingActions(
     await ignoreGone(browser.tabs.update(tab.chromeTabId, { active: true }));
   }
 
-  /** Opens the next tab in its window, which stays open with its pinned tabs. */
+  /** Opens the next tab in its window, which stays open with its start tabs. */
   async function openNext(plan: NextPlan): Promise<void> {
     const window = state.sync.tree.get(plan.windowId);
     if (window?.type !== 'window' || !window.nextOnClose || window.chromeWindowId === null) return;
@@ -120,22 +127,29 @@ export function createClosingActions(
 
   /**
    * Windows the browser brought back with only their pinned tabs, beside a new tab, that took
-   * their saved window over (`pairByPinned`): one worked tab by tab opens its next tab, as
-   * opening it from Tab-Bat would, and the new tab closes, only if it is still a blank page
-   * in that window by then. Opened as the start's windows open, so the reading mark stays.
+   * their saved window over (`pairByPinned`): one whose tabs open one by one opens its tabs
+   * marked "Open with the window" and its next tab (`openInPlaceOfBlank`), as opening it from
+   * Tab-Bat would, and the new tab closes, only if it is still a blank page in that window by
+   * then. Opened as the start's windows open, so the reading mark stays.
    */
   async function nextInPlaceOfBlankPages(): Promise<void> {
     for (const { windowNodeId, blankTabIds } of state.sync.takeTakenByPinned()) {
-      const next = nextInPlaceOfBlank(state.sync.tree.map, windowNodeId);
-      if (next === undefined) continue;
-      log('pinned-next', { node: windowNodeId });
-      nextOpenedAt.set(windowNodeId, Date.now());
-      await restore(next, { atStart: true });
+      const opens = openInPlaceOfBlank(state.sync.tree.map, windowNodeId);
+      if (opens === undefined) continue;
+      const marked = opens.beside.length + (opens.next ? 0 : 1);
+      log('pinned-next', { node: windowNodeId, ...(marked > 0 ? { marked } : {}) });
+      if (opens.next) nextOpenedAt.set(windowNodeId, Date.now());
+      // The one for the front first, then the others behind it, each at its place.
+      await restore(opens.front, { atStart: true });
+      await openAddedTabs(opens.beside);
       const window = state.sync.tree.get(windowNodeId);
-      const opened = state.sync.tree.get(next);
-      // Not opened: the blank pages stay, so that the window keeps a tab besides its pinned.
+      // None opened: the blank pages stay, so that the window keeps a tab besides its pinned.
       if (window?.type !== 'window' || window.chromeWindowId === null) continue;
-      if (opened?.type !== 'tab' || opened.chromeTabId === null) continue;
+      const opened = [opens.front, ...opens.beside].some((id) => {
+        const tab = state.sync.tree.get(id);
+        return tab?.type === 'tab' && tab.chromeTabId !== null;
+      });
+      if (!opened) continue;
       for (const tabId of blankTabIds) {
         // ignore: the tab is gone: nothing to close.
         const tab = await browser.tabs.get(tabId).catch(() => undefined);
@@ -171,9 +185,9 @@ export function createClosingActions(
 
   /**
    * The window went with its last open tab: it opens again right away with the next,
-   * and the closed tab goes from the list, as one step to undo. Not when the browser is
-   * ending: it closes every window at once, and then everything stays as it was. Whatever
-   * happens, the views stop showing that it opens again (`awaitReopen`).
+   * and the closed tab goes from the list, or stays saved if it is kept, as one step to undo.
+   * Not when the browser is ending: it closes every window at once, and then everything stays
+   * as it was. Whatever happens, the views stop showing that it opens again (`awaitReopen`).
    */
   async function reopenWithNext(plan: NextPlan, closedId: NodeId): Promise<void> {
     try {
@@ -194,7 +208,12 @@ export function createClosingActions(
     if (plan.next === undefined) return notify(t.background.nextTabDone, { transient: true });
     const closed = state.sync.tree.get(closedId);
     // Kept as saved for a moment, so that closing the window keeps it and undo finds it.
-    if (closed?.type === 'tab' && closed.chromeTabId !== null) state.sync.saveTab(closedId);
+    if (closed?.type === 'tab' && closed.chromeTabId !== null) {
+      state.sync.saveTab(closedId);
+      // One that stays saved is not deleted below: saving it is the step to undo, stored by
+      // itself before the window opens again, as that is none of it.
+      if (isKeptIn(closed, window)) await commit.flush(closedStep(closedId, closed.title));
+    }
     state.sync.finishClosingOf(window.id);
     log('next-tab', {
       node: window.id,
@@ -206,12 +225,20 @@ export function createClosingActions(
     commit.enqueue(() => {
       const tab = state.sync.tree.get(closedId);
       if (tab?.type !== 'tab' || tab.chromeTabId !== null) return;
+      // Kept (a note, a star, "Open with the window"): it stays saved in its place. Its close
+      // is a step already (above, or where the browser told it alone).
+      if (isKeptIn(tab, windowOf(state.sync.tree.map, closedId))) return;
       state.sync.deleteNode(closedId);
-      return {
-        label: namedLabel(t.background.tabClosed, t.background.tabClosedPlain, [tab.title]),
-        reopen: [closedId],
-      };
+      return closedStep(closedId, tab.title);
     });
+  }
+
+  /** A tab closed in the browser, as a step: undo opens it again. */
+  function closedStep(id: NodeId, title: string): Undoable {
+    return {
+      label: namedLabel(t.background.tabClosed, t.background.tabClosedPlain, [title]),
+      reopen: [id],
+    };
   }
 
   async function saveAndClose(nodeId: string): Promise<void> {

@@ -1113,6 +1113,12 @@
                 <Icon name="pin" />
               </span>
             {/if}
+            {#if client.opensWithWindow(id, flat.row.windowId)}
+              {@const title = t.treeItem.opensWithWindowTitle}
+              <span class="locked" role="img" aria-label={title} {title}>
+                <Icon name="with-window" />
+              </span>
+            {/if}
             {#if open && (node.audible || node.muted)}
               <!-- Plays sound, or muted; a click switches. Inside the row's button
                    like the star, so no button itself; keyboards use the context menu. -->

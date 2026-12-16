@@ -183,6 +183,13 @@ export interface TabNode extends BaseNode {
    */
   readingMark?: boolean;
   /**
+   * The mark "Open with the window": in a window set to one by one only or worked tab by tab,
+   * the tab is one of its start tabs as a pinned one is (`isStartTab` in `start-tabs.ts`), and
+   * stays saved when it is closed. Shared and backed up; kept but without effect in a window
+   * with neither mode.
+   */
+  startTab?: boolean;
+  /**
    * Firefox: the container the tab lives in (`firefox-container-3`, see `container.ts`), so
    * that it opens there again. Of this browser profile: kept in its backups, but not sent to
    * other devices, where the same id may be another container.

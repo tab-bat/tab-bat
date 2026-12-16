@@ -2,8 +2,10 @@
  * What the archive may delete. The archive keeps the last N closed windows of each list
  * and deletes older ones by itself, so it must never take what the user chose to keep:
  * a window with a name, a star, "open tabs one by one only", a note inside, a tab
- * with a note or a star, or a group with a star. Pure, over a node lookup.
+ * with a note or a star, one marked "Open with the window" where that counts, or a group with
+ * a star. Pure, over a node lookup.
  */
+import { opensWithWindow } from './start-tabs';
 import {
   isKeptWindow,
   MAIN_LIST,
@@ -26,6 +28,15 @@ export function isKeptEntry(node: TreeNode): boolean {
   return node.type === 'tab' && (Boolean(node.note) || node.favoriteAt !== undefined);
 }
 
+/**
+ * Whether an entry stays saved when it or its window is closed, also by the mark "Open with
+ * the window" (`opensWithWindow`): a marked tab closed by mistake would be missing from its
+ * window for good. `window`: the window it is in, whose modes decide whether the mark counts.
+ */
+export function isKeptIn(node: TreeNode, window: WindowNode | undefined): boolean {
+  return isKeptEntry(node) || (node.type === 'tab' && opensWithWindow(node, window));
+}
+
 /** A tab group marked as a favourite: its window is kept whole when it is closed. */
 export function isFavoriteGroup(node: TreeNode): boolean {
   return node.type === 'group' && node.favoriteAt !== undefined;
@@ -41,7 +52,7 @@ export function holdsKept(get: Lookup, windowId: NodeId): boolean {
   while (stack.length > 0) {
     const node = get(stack.pop()!);
     if (!node) continue;
-    if (isKeptEntry(node)) return true;
+    if (isKeptIn(node, window)) return true;
     stack.push(...node.children);
   }
   return false;

@@ -26,6 +26,7 @@ import { canOpenAtStart } from '@/lib/tree/start-windows';
 import { closesKept } from '@/lib/tree/tree-actions';
 import { windowOf } from '@/lib/tree/rules';
 import { canOpenNext } from '@/lib/tree/reading-mark';
+import { canOpenWithWindow } from '@/lib/tree/start-tabs';
 import { tabsToUnload } from '@/lib/tree/discard';
 import {
   canBeFavorite,
@@ -174,6 +175,25 @@ function openAtStartItems(client: MenuClient, ids: NodeId[]): Item[] {
     {
       label: on ? t.contextMenu.openAtStart : t.contextMenu.notOpenAtStart,
       run: () => client.send({ type: 'set-open-at-start', nodeIds: markable, on }),
+    },
+  ];
+}
+
+/**
+ * "Open with the window" for tabs of windows whose tabs open one by one (`canOpenWithWindow`),
+ * or, when all of them are marked, "Don't open with the window".
+ */
+function openWithWindowItems(client: MenuClient, ids: readonly NodeId[]): Item[] {
+  const markable = ids.filter((id) => canOpenWithWindow(client.nodes, id));
+  if (markable.length === 0) return [];
+  const on = markable.some((id) => {
+    const node = client.nodes.get(id);
+    return node?.type === 'tab' && !node.startTab;
+  });
+  return [
+    {
+      label: on ? t.contextMenu.openWithWindow : t.contextMenu.notOpenWithWindow,
+      run: () => client.send({ type: 'set-start-tab', nodeIds: markable, on }),
     },
   ];
 }
@@ -492,7 +512,7 @@ function selectionGroups(
       run: () => client.toggleLocked(outerIds),
     });
   }
-  properties.push(...openAtStartItems(client, outerIds));
+  properties.push(...openAtStartItems(client, outerIds), ...openWithWindowItems(client, ids));
   if (client.tabsIn(outerIds).length > 0) {
     copy.push(
       { label: text.copy, key: k.copy, run: () => void client.copyTree(outerIds) },
@@ -730,7 +750,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     properties.push(...openAtStartItems(client, [nodeId]));
   } else if (node.type === 'window') {
     if (node.locked) {
-      // A locked window never opens as a whole: closed, it opens with its pinned tabs and,
+      // A locked window never opens as a whole: closed, it opens with its start tabs and,
       // tab by tab, its next tab, which the entry names (`oneByOneOpens`).
       const opens = open ? undefined : oneByOneOpens(client.nodes, nodeId);
       if (open) {
@@ -739,14 +759,16 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
           key: k.enter,
           run: () => send({ type: 'activate', nodeId }),
         });
-      } else if (opens && (opens.opens === 'next' || opens.opens === 'random' || opens.pinned)) {
+      } else if (opens && (opens.opens === 'next' || opens.opens === 'random' || opens.start)) {
         show.push({
           label:
             opens.opens === 'next'
               ? text.openWithNext
               : opens.opens === 'random'
                 ? text.openWithRandom
-                : text.openPinned,
+                : opens.start === 'pinned'
+                  ? text.openPinned
+                  : text.openStartTabs,
           key: k.enter,
           run: () => send({ type: 'restore', nodeId }),
         });
@@ -877,6 +899,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     properties.push(
       rename(node.note ? text.editTabNote : text.addTabNote, k.rename),
       favoriteItem(node.favoriteAt !== undefined),
+      ...openWithWindowItems(client, [nodeId]),
     );
     copy.push({
       label: text.copyAddress,

@@ -1,4 +1,4 @@
-import { isKeptEntry } from './archive';
+import { isKeptIn } from './archive';
 import { windowLabel } from './labels';
 import { staysWhenClosed } from './start-windows';
 import { ROOT_ID, type NodeId, type TabNode, type TreeNode, type WindowNode } from './types';
@@ -42,7 +42,7 @@ export function lastUsedOf(tab: TabNode): number | undefined {
 /**
  * The saved tabs of the main list (not the archive) that were not used for `maxAgeDays`,
  * and those without any date. Open tabs never count, nor tabs with a note or a favorite
- * mark: the user chose to keep them. A window with a favorite mark never goes as a whole.
+ * mark, nor one marked "Open with the window" where that counts: the user chose to keep them. A window with a favorite mark never goes as a whole.
  */
 export function cleanupCandidates(
   nodes: Nodes,
@@ -61,7 +61,7 @@ export function cleanupCandidates(
     const visit = (nodeId: NodeId) => {
       const node = nodes.get(nodeId);
       if (!node) return;
-      if (node.type === 'tab' && node.chromeTabId === null && !isKeptEntry(node)) {
+      if (node.type === 'tab' && node.chromeTabId === null && !isKeptIn(node, window)) {
         const lastUsed = lastUsedOf(node);
         const tab = { id: node.id, title: node.title, url: node.url, lastUsed };
         if (lastUsed === undefined) undatedTabs.push(tab);

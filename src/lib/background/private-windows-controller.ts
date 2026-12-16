@@ -291,7 +291,7 @@ export function createPrivateWindowsController(
     if (through) notify(t.background.nextTabDone, { transient: true });
     const tabs = privateTabsOf(nodeIds, new Map(openings.map(({ id, opening }) => [id, opening])));
     if (tabs.length === 0) return through ? undefined : notify(t.background.privateNothing);
-    // A one-by-one window opens as it does here: its pinned tabs pinned, its next tab in front.
+    // A one-by-one window opens as it does here: its pinned start tabs pinned, its next tab in front.
     const oneByOne = openings.flatMap(({ opening }) => (opening?.kind === 'tabs' ? [opening] : []));
     const pinned = new Set(oneByOne.flatMap((opening) => opening.pinned));
     const next = oneByOne.find((opening) => opening.next)?.next?.id;

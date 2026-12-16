@@ -310,6 +310,7 @@ describe('every field comes through export and import', () => {
         note: 'Note on the tab',
         favoriteAt: 10,
         readingMark: true,
+        startTab: true,
         container: 'firefox-container-2',
         collapsed: true,
       },
@@ -609,6 +610,20 @@ describe('a window that is there already', () => {
     expect(result.merged).toBe(1);
     expect(result.filled).toBe(1);
     expect((here.get('t') as TabNode).note).toBe('important');
+  });
+
+  it('gets back "Open with the window" of its tab, and keeps one the file lacks', () => {
+    const here = window();
+    const file = window();
+    file.update<TabNode>('t', { startTab: true });
+    const result = importBackup(here, createBackup(file.all(), 1), newId);
+    expect(result).toMatchObject({ merged: 1, filled: 1 });
+    expect((here.get('t') as TabNode).startTab).toBe(true);
+    expect(importBackup(here, createBackup(window().all(), 1), newId)).toMatchObject({
+      merged: 1,
+      filled: 0,
+    });
+    expect((here.get('t') as TabNode).startTab).toBe(true);
   });
 
   it('gets back the favourite and the lock of the window from the file', () => {

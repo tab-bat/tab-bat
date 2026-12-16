@@ -80,9 +80,10 @@ export default defineMessages({
     mainList: 'My list',
     privateList: 'Private windows',
     lockSuggestNext:
-      'Opens one by one only. Pinned tabs open with the window. Work through it tab by tab: after its last open tab, open the next one?',
+      'Opens one by one only. Pinned tabs and tabs marked “Open with the window” open with it. Work through it tab by tab: after its last open tab, open the next one?',
     lockSuggestNextButton: 'Yes, tab by tab',
-    lockPinned: 'Opens one by one only. Pinned tabs open with the window.',
+    lockStartTabs:
+      'Opens one by one only. Pinned tabs and tabs marked “Open with the window” open with it.',
     privateWindowsHint: 'Private windows: kept in memory only, never saved',
     privateListHint: 'Private list: only devices with its key see it',
     privateListOpensHint:
@@ -259,9 +260,10 @@ export default defineMessages({
     mainList: 'Meine Liste',
     privateList: 'Private Fenster',
     lockSuggestNext:
-      'Öffnet sich nur einzeln. Angeheftete Tabs gehen mit dem Fenster auf. Tab für Tab durcharbeiten: nach dem letzten offenen Tab den nächsten öffnen?',
+      'Öffnet sich nur einzeln. Angeheftete Tabs und Tabs mit „Mit dem Fenster öffnen“ gehen mit ihm auf. Tab für Tab durcharbeiten: nach dem letzten offenen Tab den nächsten öffnen?',
     lockSuggestNextButton: 'Ja, Tab für Tab',
-    lockPinned: 'Öffnet sich nur einzeln. Angeheftete Tabs gehen mit dem Fenster auf.',
+    lockStartTabs:
+      'Öffnet sich nur einzeln. Angeheftete Tabs und Tabs mit „Mit dem Fenster öffnen“ gehen mit ihm auf.',
     privateWindowsHint: 'Private Fenster: nur im Arbeitsspeicher, werden nie gespeichert',
     privateListHint: 'Private Liste: nur Geräte mit ihrem Schlüssel sehen sie',
     privateListOpensHint:

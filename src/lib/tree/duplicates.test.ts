@@ -52,6 +52,25 @@ describe('finding duplicates', () => {
     expect(groups[0]!.tabs[0]).toMatchObject({ windowLabel: 'Work', open: true });
   });
 
+  it('a tab marked "Open with the window" stays, where the mark counts', () => {
+    const t = new TestTree();
+    for (const [id, window] of [
+      ['one', { locked: true }],
+      ['next', { nextOnClose: 'order' }],
+      ['plain', {}],
+    ] as const) {
+      t.window(id, window);
+      t.tab(`${id}-tab`, id, { url: 'https://x.example/a', startTab: true });
+    }
+    const [group] = findDuplicates(t.nodes, WITH);
+    expect(group!.tabs.map((tab) => [tab.id, tab.marked])).toEqual([
+      ['one-tab', true],
+      ['next-tab', true],
+      ['plain-tab', false],
+    ]);
+    expect(duplicatesToRemove([group!], new Map([[group!.key, KEEP_NONE]]))).toEqual(['plain-tab']);
+  });
+
   it('without the query, more addresses are the same', () => {
     const groups = findDuplicates(sample(), WITHOUT);
     expect(groups.map((g) => g.tabs.map((tab) => tab.id))).toEqual([

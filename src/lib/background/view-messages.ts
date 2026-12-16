@@ -39,6 +39,7 @@ import {
 import { canOpenAtStart } from '../tree/start-windows';
 import { canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
 import { nextOnCloseKnownSetting } from '../settings';
+import { canOpenWithWindow } from '../tree/start-tabs';
 import { ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
 import { acrossUndo, type AcrossUndo } from './browser-actions/move';
@@ -551,6 +552,23 @@ export function createViewMessages(
       return entriesStep(
         [message.nodeId],
         message.pinned ? t.contextMenu.pin : t.contextMenu.unpin,
+      );
+    },
+    'set-start-tab': (message) => {
+      // Decided on the tree as it is now: where the mark counts, and only what changes. The
+      // reading mark of a tab marked so moves on in the same step (`settleReadingMarks`).
+      const ids = message.nodeIds.filter((id) => {
+        const node = state.sync.tree.get(id);
+        if (node?.type !== 'tab' || Boolean(node.startTab) === message.on) return false;
+        return canOpenWithWindow(state.sync.tree.map, id);
+      });
+      if (ids.length === 0) return;
+      for (const id of ids) {
+        state.sync.tree.update<TabNode>(id, { startTab: message.on || undefined });
+      }
+      return entriesStep(
+        ids,
+        message.on ? t.contextMenu.openWithWindow : t.contextMenu.notOpenWithWindow,
       );
     },
     'open-random-tab': async (message) => {

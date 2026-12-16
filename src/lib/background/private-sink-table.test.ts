@@ -419,6 +419,11 @@ const messages: Record<FromViewMessage['type'], Row> = {
     send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'order' }),
   // The private windows cannot carry the mark: nothing changes.
   'set-open-at-start': (w) => send(w, { type: 'set-open-at-start', nodeIds: [w.window], on: true }),
+  'set-start-tab': async (w) => {
+    // The mark counts where tabs open one by one: there it is set, in memory only.
+    await send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'order' });
+    await send(w, { type: 'set-start-tab', nodeIds: [w.saved, w.one], on: true });
+  },
   'open-random-tab': (w) => send(w, { type: 'open-random-tab', nodeId: w.window }),
   'open-next': async (w) => {
     // Tab by tab at random (so that the saved tab is not next anyway), then the reading mark

@@ -634,6 +634,7 @@ function mergeDuplicates(
       if (tab.favoriteAt === undefined && source.favoriteAt !== undefined) {
         patch.favoriteAt = source.favoriteAt;
       }
+      if (!tab.startTab && source.startTab) patch.startTab = true;
       if (Object.keys(patch).length > 0) {
         tree.update<TabNode>(tab.id, patch);
         filled++;

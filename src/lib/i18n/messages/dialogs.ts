@@ -51,14 +51,15 @@ export default defineMessages({
     duplicatesTimes: (count: number) => `${count}×`,
     duplicatesOpen: 'open',
     duplicatesSaved: 'saved',
-    duplicatesMarked: 'note or favorite: stays',
+    duplicatesMarked: 'note, favorite or opens with the window: stays',
     duplicatesKeep: (copy: number, copies: number, where: string, state: string) =>
       `Keep copy ${copy} of ${copies}, in ${where}, ${state}`,
-    duplicatesKeepNone: 'Keep none: delete all except those with a note or favorite mark',
+    duplicatesKeepNone:
+      'Keep none: delete all except those with a note or favorite mark and those that open with their window',
     duplicatesUndo: (count: number) =>
       count === 1 ? '1 duplicate tab deleted' : `${count} duplicate tabs deleted`,
     duplicatesHint:
-      'Before deleting, Tab-Bat saves a backup, and Undo brings everything back. Open duplicates are closed. Entries with a note or a favorite mark always stay.',
+      'Before deleting, Tab-Bat saves a backup, and Undo brings everything back. Open duplicates are closed. Entries with a note or a favorite mark and tabs that open with their window always stay.',
     cleanupAgeBefore: 'Saved tabs not used for',
     cleanupAgeAfter: '',
     cleanupAge: (days: number): string =>
@@ -287,14 +288,15 @@ export default defineMessages({
     duplicatesTimes: (count: number) => `${count}×`,
     duplicatesOpen: 'offen',
     duplicatesSaved: 'gespeichert',
-    duplicatesMarked: 'Notiz oder Favorit: bleibt',
+    duplicatesMarked: 'Notiz, Favorit oder geht mit dem Fenster auf: bleibt',
     duplicatesKeep: (copy: number, copies: number, where: string, state: string) =>
       `Kopie ${copy} von ${copies} behalten, in ${where}, ${state}`,
-    duplicatesKeepNone: 'Keinen behalten: alle löschen außer denen mit Notiz oder Favoritenmarke',
+    duplicatesKeepNone:
+      'Keinen behalten: alle löschen außer denen mit Notiz oder Favoritenmarke und denen, die mit ihrem Fenster aufgehen',
     duplicatesUndo: (count: number) =>
       count === 1 ? '1 doppelten Tab gelöscht' : `${count} doppelte Tabs gelöscht`,
     duplicatesHint:
-      'Vor dem Löschen legt Tab-Bat ein Backup an, und Rückgängig holt alles zurück. Offene Doppel werden geschlossen. Einträge mit Notiz oder Favoritenmarke bleiben immer.',
+      'Vor dem Löschen legt Tab-Bat ein Backup an, und Rückgängig holt alles zurück. Offene Doppel werden geschlossen. Einträge mit Notiz oder Favoritenmarke und Tabs, die mit ihrem Fenster aufgehen, bleiben immer.',
     cleanupAgeBefore: 'Gespeicherte Tabs, seit',
     cleanupAgeAfter: 'nicht benutzt',
     cleanupAge: (days: number): string =>

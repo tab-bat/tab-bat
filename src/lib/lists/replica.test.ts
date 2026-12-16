@@ -10,6 +10,7 @@ import {
 } from './event-log';
 import { listView, mergeList } from './list-tree';
 import {
+  changedHere,
   clockFor,
   EventsLeftOut,
   exchange,
@@ -119,6 +120,71 @@ function shape(nodes: ReadonlyMap<NodeId, TreeNode>, id: NodeId = ROOT_ID): unkn
     return node.children.length > 0 ? [label, shape(nodes, child)] : label;
   });
 }
+
+describe('a field an older version did not know', () => {
+  /** Takes the field off what a device last agreed, as an older version stored it. */
+  const asOlder = (record: ListRecord) => {
+    for (const [id, { fields, place }] of record.known) {
+      const { startTab, ...rest } = fields;
+      void startTab;
+      record.known.set(id, { fields: rest, place });
+    }
+  };
+
+  /** Two devices with window w and tabs t1, t2; b on an older version, a marked t1 since. */
+  async function olderDevice() {
+    const places = [{ id: placeId('folder'), log: new FileLog(new MemoryStore()) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    a.tree.insert(tab('t1'), 'w');
+    a.tree.insert(tab('t2'), 'w');
+    await a.round();
+    await b.round();
+    a.tree.update<TabNode>('t1', { startTab: true });
+    await a.round();
+    await b.round();
+    // What b has of it: in the state of the list, not in its tree nor in what it agreed.
+    b.tree.update<TabNode>('t1', { startTab: undefined });
+    asOlder(b.record);
+    return { a, b };
+  }
+
+  it('is taken in when that device is updated, not sent as cleared, also without news', async () => {
+    const { a, b } = await olderDevice();
+    b.tree.update<TabNode>('t1', { title: 'renamed on b' });
+    expect(changedHere(b.record, b.tree)).toBe(true);
+    await b.round();
+    expect(b.tree.get('t1')).toMatchObject({ startTab: true, title: 'renamed on b' });
+    await a.round();
+    expect(a.tree.get('t1')).toMatchObject({ startTab: true, title: 'renamed on b' });
+  });
+
+  it('does not make every entry look changed here: a tab deleted elsewhere goes', async () => {
+    const { a, b } = await olderDevice();
+    expect(changedHere(b.record, b.tree)).toBe(false);
+    a.tree.remove('t2');
+    await a.round();
+    await b.round();
+    expect(b.tree.get('t2')).toBeUndefined();
+    await a.round();
+    expect(a.tree.get('t2')).toBeUndefined();
+  });
+
+  it('both change the tab at once, one the mark and the other its note: both stay', async () => {
+    const { a, b } = await olderDevice();
+    await b.round();
+    a.tree.update<TabNode>('t2', { startTab: true });
+    b.tree.update<TabNode>('t2', { note: 'from b' });
+    for (const device of [a, b, a]) await device.round();
+    for (const device of [a, b]) {
+      expect(device.tree.get('t2')).toMatchObject({ startTab: true, note: 'from b' });
+    }
+  });
+});
 
 describe('a key change made here', () => {
   // It empties every storage location of the list and sends it anew from the record.

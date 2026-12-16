@@ -31,6 +31,7 @@
       | 'next'
       | 'reading-mark'
       | 'start'
+      | 'with-window'
       | 'split'
       | 'pin'
       | 'unloaded'
@@ -138,6 +139,10 @@
   {:else if name === 'start'}
     <!-- A power button: opens when the browser starts. -->
     <path d="M8 1.5v6M4.8 3.8a5.5 5.5 0 106.4 0" />
+  {:else if name === 'with-window'}
+    <!-- A window with one of its tabs marked: the tab opens with the window. -->
+    <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
+    <path d="M5.5 5.5h5v5h-5z" class="filled" />
   {:else if name === 'next'}
     <!-- A tab, then an arrow to the next one: working through a window tab by tab. -->
     <rect x="1.5" y="4.5" width="6" height="7" rx="1" />

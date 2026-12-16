@@ -162,8 +162,8 @@ export function createBrowserEvents(
       const wasInFront = typeof inFront === 'boolean' ? inFront : await inFront;
       const sync = state.sync;
       const node = sync.nodeOfTab(tabId);
-      // The tab goes from the list: done with it. Only the window's last open unpinned tab
-      // brings the next one. With pinned tabs left, the window stays and the next opens in it;
+      // The tab goes from the list: done with it. Only the window's last open tab, start
+      // tabs aside, brings the next one. With start tabs left, the window stays and the next opens in it;
       // else the tab takes the window along (the browser does not always say so), which then
       // opens again with the next.
       const quiet = node !== undefined && state.quietTabs.delete(tabId);

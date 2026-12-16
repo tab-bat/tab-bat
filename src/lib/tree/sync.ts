@@ -1,4 +1,4 @@
-import { archiveSurplus, isFavoriteGroup, isKeptEntry } from './archive';
+import { archiveSurplus, isFavoriteGroup, isKeptIn } from './archive';
 import { closingOutcome, goingTabs } from './closing';
 import { ghostClosing, ghostPrint, isGhost, KEPT_FROM_ARCHIVE } from './ghost';
 import type { PastedItem } from './markdown';
@@ -1125,6 +1125,7 @@ export class TreeSync {
         marks.favoriteAt = tab.favoriteAt;
       }
       if (target.keptAt === undefined && tab.keptAt !== undefined) marks.keptAt = tab.keptAt;
+      if (tab.startTab && !target.startTab) marks.startTab = true;
       if (Object.keys(marks).length > 0) this.tree.update<TabNode>(target.id, marks);
       const browserTab: BrowserTab = {
         id: tab.chromeTabId,
@@ -2059,10 +2060,11 @@ export class TreeSync {
     const nodeId = this.tabNodes.get(tabId);
     if (nodeId === undefined) return;
     const node = this.tree.get(nodeId);
-    if (node && isKeptEntry(node)) {
-      // A tab with a note (as in TO) or a star is kept. Tab by tab it is done all the same:
+    const window = windowOf(this.tree.map, nodeId);
+    if (node && isKeptIn(node, window)) {
+      // A tab with a note (as in TO), a star or the mark "Open with the window" is kept. Tab by tab it is done all the same:
       // its reading mark goes, and moves on (`settleReadingMarks`).
-      if (carriesMark(node) && windowOf(this.tree.map, nodeId)?.nextOnClose) {
+      if (carriesMark(node) && window?.nextOnClose) {
         this.tree.update<TabNode>(nodeId, { readingMark: undefined });
       }
       this.unlinkTab(nodeId);
@@ -2122,7 +2124,7 @@ export class TreeSync {
    * A browser window turned out to be one Tab-Bat does not track (its own tree window:
    * Firefox shows its page as a blank tab first). Its node goes away, unless it holds
    * something saved, which then stays as a saved window: what closing keeps (`finishClosing`),
-   * saved entries, an open tab with a note or a star, a favourite group.
+   * saved entries, an open tab that is kept (`isKeptIn`), a favourite group.
    */
   forgetWindow(windowId: number): void {
     const nodeId = this.windowNodes.get(windowId);
@@ -2132,7 +2134,7 @@ export class TreeSync {
       staysWhenClosed(this.tree.map, node) ||
       this.tree
         .descendantsOf(nodeId)
-        .some((n) => !isOpen(n) || isKeptEntry(n) || isFavoriteGroup(n));
+        .some((n) => !isOpen(n) || isKeptIn(n, node) || isFavoriteGroup(n));
     if (keep) this.unlinkWindow(nodeId);
     else this.removeNode(nodeId);
   }
@@ -2909,7 +2911,7 @@ export class TreeSync {
       made.tabId === tabId &&
       holder.chromeTabId === tabId &&
       this.now() - made.at <= TreeSync.FRESH_MS &&
-      !isKeptEntry(holder) &&
+      !isKeptIn(holder, windowOf(this.tree.map, holderId)) &&
       holder.keptAt === undefined &&
       this.mayJoin(holderId, keepId) &&
       !this.isAncestor(holderId, keepId);
