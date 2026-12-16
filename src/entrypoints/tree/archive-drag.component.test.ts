@@ -191,6 +191,15 @@ describe('with Ctrl+X', () => {
     expect(rowOf('old')).not.toBe(null);
   });
 
+  it('Ctrl+V with the heading focused takes it, also while the archive is collapsed', async () => {
+    const { sent } = await treeView({ open: false });
+    await cut('w1');
+    const event = new Event('paste', { bubbles: true, cancelable: true });
+    head().querySelector('button')!.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(true);
+    expect(moved(sent)).toEqual([{ type: 'move-to-archive', nodeIds: ['w1'] }]);
+  });
+
   it('a click there with a window of the archive itself does nothing', async () => {
     const { sent } = await treeView();
     await cut('old');
