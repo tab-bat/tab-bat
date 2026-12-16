@@ -3306,6 +3306,15 @@ describe('a private list that does not open privately', () => {
         expect(sync.tree.childrenOf('w').map((n) => (n as TabNode).title)).toEqual(['a', 'b', 'c']);
       });
 
+      it('not linked by half with the normal one either, before its last address is there', () => {
+        const sync = withNotes();
+        saved(sync, 'w', 'notes', ['a', 'b', 'c']);
+        saved(sync, 'normal', 'main', ['a', 'b', 'q']);
+        start(sync, unloaded(7, ['a', 'b'], 1));
+        expect([linked(sync, 'normal'), linked(sync, 'w')]).toEqual([null, null]);
+        expect(heldBack).toEqual([7]);
+      });
+
       it('or the one of the private list', () => {
         const sync = both();
         sync.syncWindow(withPages('b', 'c'));

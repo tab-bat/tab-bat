@@ -112,15 +112,19 @@ describe('undo after the window came back', () => {
       await t.settle();
       await pass(t, HOLD_SETTLE_MS);
 
+      // Used since: its pages alone no longer tell which window it is.
+      t.events.tabCreated(t.browserModel.addTab(2, 22, url('c')));
+      await t.settle();
+
       const stillOpen = async () => {
         expect(windows(t).map((n) => [n.id, n.listId, n.chromeWindowId])).toEqual([
           ['w', VAULT, 2],
         ]);
         expect(windowOf(t, 'w').archivedAt).toBeUndefined();
-        expect(openTabs(t, 'w')).toEqual([20, 21]);
+        expect(openTabs(t, 'w')).toEqual([20, 21, 22]);
         const stored = await t.store.loadNodes();
         expect(stored.filter((n) => n.type === 'window').map((n) => n.id)).toEqual(['w']);
-        expect(stored.filter((n) => n.type === 'tab')).toHaveLength(2);
+        expect(stored.filter((n) => n.type === 'tab')).toHaveLength(3);
       };
       await stillOpen();
       await t.fromView({ type: 'undo' });
@@ -135,7 +139,7 @@ describe('undo after the window came back', () => {
       expect(windows(t).map((n) => [n.id, n.listId, n.chromeWindowId])).toEqual([
         ['w', VAULT, null],
       ]);
-      expect((await t.store.loadNodes()).filter((n) => n.type === 'tab')).toHaveLength(2);
+      expect((await t.store.loadNodes()).filter((n) => n.type === 'tab')).toHaveLength(3);
       expect(create).not.toHaveBeenCalled();
       expect(t.logged.filter((entry) => entry.kind === 'crossing-refused')).toEqual([]);
     });
