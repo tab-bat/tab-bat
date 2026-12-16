@@ -1380,6 +1380,28 @@ export class TreeClient {
     queueTakes(this.nodes, this.queueDragIds),
   );
 
+  /**
+   * Whether the place of a tab in the queue takes the dragged entries: in their window, also
+   * below a dragged tab, which goes into the queue alone; not the place of one of them.
+   */
+  queueDrop(tabId: NodeId, windowId: NodeId | undefined): boolean {
+    return (
+      this.queueDragWindow !== undefined &&
+      this.queueDragWindow === windowId &&
+      !this.queueDragIds.includes(tabId) &&
+      this.queuePlace(tabId, windowId) !== undefined &&
+      !this.opensAsNext(tabId)
+    );
+  }
+
+  /**
+   * Whether a drop now goes to the marked place in the tree: not while the pointer is over a
+   * place in the queue, or over something that takes nothing.
+   */
+  get dropLands(): boolean {
+    return this.queueTarget === undefined && this.drag.refusal === undefined;
+  }
+
   /** The place in the queue where the dragged entries land on the mark of this place. */
   queueLands(place: number): number {
     return placeOf(this.nodes, this.queueDragIds, place);

@@ -926,7 +926,7 @@ export default defineMessages({
       dropChip:
         'The picture at the pointer is a small chip with the icon and title, or the number for several entries, instead of the whole row.',
       dropFold:
-        'While you drag, the dragged rows and everything inside them leave the list, so that their gap closes. They come back if you cancel. Not while copying with Ctrl.',
+        'While you drag, the dragged rows and everything inside them leave the list, so that their gap closes. They come back if you cancel. Tabs whose place in the queue can take the dragged ones stay, with the tabs they are below. Not while copying with Ctrl.',
     } satisfies Record<LabId, string>,
     labsOptions: {
       dropPlaces: {
@@ -1876,7 +1876,7 @@ export default defineMessages({
       dropChip:
         'Am Zeiger hängt ein kleines Schild mit Symbol und Titel, bei mehreren Einträgen ihre Anzahl, statt der ganzen Zeile.',
       dropFold:
-        'Beim Ziehen verschwinden die gezogenen Zeilen samt allem darin aus der Liste, ihre Lücke schließt sich. Brichst du ab, kommen sie zurück. Nicht beim Kopieren mit Strg.',
+        'Beim Ziehen verschwinden die gezogenen Zeilen samt allem darin aus der Liste, ihre Lücke schließt sich. Brichst du ab, kommen sie zurück. Tabs, auf deren Platz in der Warteschlange du ziehen kannst, bleiben stehen, samt den Tabs, unter denen sie hängen. Nicht beim Kopieren mit Strg.',
     },
     labsOptions: {
       dropPlaces: {
