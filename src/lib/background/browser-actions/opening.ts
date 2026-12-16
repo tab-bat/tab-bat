@@ -24,7 +24,7 @@ import { windowOf } from '../../tree/rules';
 import type { BrowserTab, RestorePlan } from '../../tree/sync';
 import type { GroupNode, ListId, NodeId, TabNode, WindowNode } from '../../tree/types';
 import { fitAfterAction, openingWindow, placeForNewWindow } from '../attach';
-import { gone, ignoreGone, tabOpening } from '../browser-io';
+import { containersAllowed, gone, ignoreGone, tabOpening } from '../browser-io';
 import { toBrowserTab } from '../browser-read';
 import type { Undoable } from '../commit';
 import type { Background } from '../context';
@@ -857,16 +857,6 @@ export function createOpeningActions(
     // backup opens without it there).
     if (privateWindow || !tabNode.container) return undefined;
     return (await containersAllowed()) ? tabNode.container : undefined;
-  }
-
-  /** Whether the user has allowed opening tabs in containers (see `containerToOpen`). */
-  async function containersAllowed(): Promise<boolean> {
-    return (
-      browser.permissions
-        .contains({ permissions: ['cookies'] })
-        // ignore: unknown counts as not allowed: the tab opens without its container.
-        .catch(() => false)
-    );
   }
 
   /**

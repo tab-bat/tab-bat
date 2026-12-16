@@ -45,6 +45,8 @@ export type ToViewMessage =
   | { type: 'presence'; open: Record<NodeId, string[]> }
   /** Windows that went with their last open tab and open again in a moment, with their next tab. */
   | { type: 'next-opening'; windows: NextOpening[] }
+  /** Getting titles of saved tabs goes on: how many of how many; without numbers it is over. */
+  | { type: 'title-progress'; done?: number; total?: number }
   /** A window was opened for a saved one (a side panel may follow it there). */
   | { type: 'window-opened'; windowId: number }
   | {
@@ -234,6 +236,13 @@ export type FromViewMessage =
    * of their windows.
    */
   | { type: 'unload'; nodeIds: NodeId[]; others?: boolean }
+  /**
+   * Gets the titles of saved tabs from their pages (`title-run.ts`): of these tabs, or with
+   * `missing` of those in and among these entries that show only their address.
+   */
+  | { type: 'get-titles'; nodeIds: NodeId[]; missing?: boolean }
+  /** Stops getting titles; those already there stay. */
+  | { type: 'stop-titles' }
   /** Mutes an open tab, or lets it sound again. */
   | { type: 'set-muted'; nodeId: NodeId; muted: boolean }
   /** Pins a tab or lets it go: in the browser if open, else for when it opens. */

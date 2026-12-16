@@ -44,6 +44,11 @@ export default defineMessages({
     searchLabel: 'Search tabs and windows',
     matches: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
     closeNotice: 'Close notice',
+    gettingTitles: (done: number, total: number) =>
+      total === 1 ? 'Getting the title …' : `Getting titles: ${done} of ${total}`,
+    stopTitles: 'Stop',
+    titlesRunning: (total: number) =>
+      total === 1 ? 'Getting the title' : `Getting the titles of ${total} tabs`,
     settingsWaiting: (count: number) =>
       count === 1
         ? 'A setting from another device is waiting for you. Tab-Bat did not take it over by itself.'
@@ -225,6 +230,11 @@ export default defineMessages({
     searchLabel: 'Tabs und Fenster durchsuchen',
     matches: (count: number) => `${count} Treffer`,
     closeNotice: 'Hinweis schließen',
+    gettingTitles: (done: number, total: number) =>
+      total === 1 ? 'Der Titel wird geholt …' : `Titel werden geholt: ${done} von ${total}`,
+    stopTitles: 'Abbrechen',
+    titlesRunning: (total: number) =>
+      total === 1 ? 'Der Titel wird geholt' : `Die Titel von ${total} Tabs werden geholt`,
     settingsWaiting: (count: number) =>
       count === 1
         ? 'Eine Einstellung von einem anderen Gerät wartet auf dich. Tab-Bat hat sie nicht von selbst übernommen.'

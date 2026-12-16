@@ -28,6 +28,8 @@ type Tab = Browser.tabs.Tab;
 export const TITLE_TAB_CREATE_MS = 10_000;
 /** How long after that a tab at its address stays out of the tree, as it may still be ours. */
 export const TITLE_TAB_LATE_MS = 60_000;
+/** How long closing all of them may hold up closing the windows. */
+export const CLOSE_ALL_MS = 3000;
 /**
  * A tab that comes to the front is looked at again after this long: the browser may have
  * brought it there because another one closed.
@@ -101,8 +103,10 @@ export function createTitleTabs(
   const taken = new Set<number>();
   const opening = new Set<Opening>();
   const records = new Set<TitleTabRecord>();
-  /** When a tab of a window closed last. */
+  /** When the window's tab in front may have closed or left last, so that the browser chose another. */
   const closedAt = new Map<number, number>();
+  /** Ours that came to the front, by window. */
+  const inFront = new Map<number, number>();
   /** Tabs that came to the front, until it is decided whose they are. */
   const deciding = new Map<number, Promise<void>>();
 
@@ -127,8 +131,7 @@ export function createTitleTabs(
   function doubtOf(tab: { id?: number; windowId: number; url?: string; active?: boolean }) {
     if (tab.id === undefined || taken.has(tab.id) || inTree(tab.id)) return undefined;
     return [...opening].find(
-      (one) =>
-        one.windowId === tab.windowId && (!one.late || (tab.url === one.url && !tab.active)),
+      (one) => one.windowId === tab.windowId && (!one.late || (tab.url === one.url && !tab.active)),
     );
   }
 
@@ -167,7 +170,11 @@ export function createTitleTabs(
   function settle(one: Opening): void {
     if (!opening.delete(one)) return;
     for (const tab of one.created) {
-      if (tab.id !== undefined && !ours.has(tab.id)) asUsual.created(tab);
+      if (tab.id === undefined || ours.has(tab.id)) continue;
+      asUsual.created(tab);
+      // Its entry was not there yet when it came to the front.
+      const { id: tabId, windowId } = tab;
+      if (state.inFront.get(windowId) === tabId) asUsual.activated({ tabId, windowId });
     }
     // Left out of a read without an event of its own (moved here from another window, say).
     const told = new Set(one.created.map((tab) => tab.id));
@@ -208,7 +215,10 @@ export function createTitleTabs(
       } as Browser.tabs.CreateProperties);
     /** Ours from the moment the browser names it. */
     const take = (tab: Tab) => {
-      if (tab.id !== undefined) {
+      if (tab.id !== undefined && inTree(tab.id)) {
+        // Answered so late that it is in the tree by now: an ordinary tab.
+        drop();
+      } else if (tab.id !== undefined) {
         record.tabId = tab.id;
         ours.set(tab.id, record);
         keepLater();
@@ -235,7 +245,10 @@ export function createTitleTabs(
         log('title-tab-timeout', { ms: TITLE_TAB_CREATE_MS });
         one.late = true;
         // A tab of the user's at this address is not kept out of the tree for good.
-        timer(() => settle(one), TITLE_TAB_LATE_MS);
+        timer(() => {
+          settle(one);
+          drop();
+        }, TITLE_TAB_LATE_MS);
         return undefined;
       }
       take(made.value);
@@ -272,7 +285,7 @@ export function createTitleTabs(
     taken.add(tab.id);
     log('title-tab-taken', { tab: tab.id });
     void gone(browser.tabs.update(tab.id, { muted: false }));
-    asUsual.created(tab);
+    asUsual.read(tab.windowId);
     if (tab.active) asUsual.activated({ tabId: tab.id, windowId: tab.windowId });
   }
 
@@ -301,13 +314,15 @@ export function createTitleTabs(
 
   /**
    * A tab of ours is in front. The browser brought it there because the tab in front closed:
-   * the tab in front before, or else the one beside it, comes to the front instead (or, with none left, ours close and the window
-   * with them, as it would have closed without them). Firefox brought it there to ask for a
-   * login: it closes. Else the user went to it and keeps it.
+   * the tab in front before, or else the one beside it, comes to the front instead (or, with
+   * none left, ours close and the window with them, as it would have closed without them).
+   * Firefox brought it there to ask for a login: it closes. Else the user went to it and
+   * keeps it.
    */
   function decide(tabId: number, windowId: number): Promise<void> {
     const running = deciding.get(tabId);
     if (running) return running;
+    const since = now();
     const work = (async () => {
       await sleep(IN_FRONT_MS);
       const tab = await gone(browser.tabs.get(tabId));
@@ -317,7 +332,7 @@ export function createTitleTabs(
         return;
       }
       const closed = closedAt.get(windowId);
-      if (closed === undefined || now() - closed > CLOSED_BEFORE_MS + IN_FRONT_MS) {
+      if (closed === undefined || since - closed > CLOSED_BEFORE_MS) {
         return giveUp({ ...tab, id: tabId });
       }
       // ignore: tabs unknown: the tab stays in front, as the user's.
@@ -346,6 +361,12 @@ export function createTitleTabs(
     stateOf,
     at,
 
+    /** Closes all of them, as the windows are about to close; waits only for a moment. */
+    async closeAll(): Promise<void> {
+      const all = Promise.all([...ours.keys()].map(close));
+      await inTime(all, CLOSE_ALL_MS, { timer, late: () => undefined });
+    },
+
     /**
      * At the start, before the tree is matched with the browser's windows: the tabs a run left
      * behind are hidden from that read and then closed. Says whether a run was cut off in this
@@ -356,19 +377,27 @@ export function createTitleTabs(
       const before = parseRecords(await stored.get().catch(() => []));
       if (before.length === 0) return false;
       const same = await sameSession();
-      const tabs = await inTime(browser.tabs.query({}), TITLE_TAB_CREATE_MS, {
-        timer,
-        late: () => undefined,
-      });
+      const tabs = await inTime(
+        // ignore: not known, as after the time limit.
+        browser.tabs.query({}).catch(() => undefined),
+        TITLE_TAB_CREATE_MS,
+        { timer, late: () => undefined },
+      );
       // Not known: the records stay for the next start.
-      if (!tabs.done) return false;
+      if (!tabs.done || !tabs.value) return false;
       const left = leftBehind(before, tabs.value, state.sync.tree.all(), { sameSession: same });
       log('title-tabs-left', { records: before.length, tabs: left });
-      for (const id of left) ours.set(id, undefined);
-      // The records go once their tabs are gone: a stop before tries again.
-      void Promise.all(left.map(close))
-        .then(keep)
-        .catch((error: unknown) => log('title-record-error', { kind: errorKind(error) }));
+      // Each keeps a record until it is gone: a stop before that tries again.
+      for (const tab of tabs.value) {
+        if (tab.id === undefined || !left.includes(tab.id)) continue;
+        const url = tab.url || tab.pendingUrl || '';
+        const nodeId = (before.find((record) => record.url === url) ?? before[0]!).nodeId;
+        const record = { nodeId, url, windowId: tab.windowId, tabId: tab.id };
+        records.add(record);
+        ours.set(tab.id, record);
+        void close(tab.id);
+      }
+      keepLater();
       return same;
     },
 
@@ -403,14 +432,20 @@ export function createTitleTabs(
     },
 
     removed(tabId: number, windowId: number): boolean {
-      closedAt.set(windowId, now());
       taken.delete(tabId);
+      // One of ours that was not in front makes the browser choose no other.
+      if (!ours.has(tabId) || inFront.get(windowId) === tabId) closedAt.set(windowId, now());
       if (!ours.has(tabId)) return false;
       forget(tabId);
       return true;
     },
 
     moved: (tabId: number): boolean => ours.has(tabId),
+
+    /** A tab left for another window: the browser brings another one to the front here. */
+    detached(_tabId: number, { oldWindowId }: { oldWindowId: number }): void {
+      closedAt.set(oldWindowId, now());
+    },
 
     /** Into another window: only the user does that. */
     attached(tabId: number): boolean {
@@ -422,7 +457,11 @@ export function createTitleTabs(
     },
 
     activated({ tabId, windowId }: { tabId: number; windowId: number }): boolean {
-      if (!ours.has(tabId)) return false;
+      if (!ours.has(tabId)) {
+        inFront.delete(windowId);
+        return false;
+      }
+      inFront.set(windowId, tabId);
       if (!popups.has(tabId)) void decide(tabId, windowId);
       return true;
     },
@@ -436,11 +475,14 @@ export function createTitleTabs(
         keepLater();
       }
       ours.set(addedTabId, record);
+      // Its run knows only the id before.
+      void close(addedTabId);
       return true;
     },
 
     windowRemoved(windowId: number): void {
       closedAt.delete(windowId);
+      inFront.delete(windowId);
     },
   };
 }

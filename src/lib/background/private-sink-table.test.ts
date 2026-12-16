@@ -440,6 +440,12 @@ const messages: Record<FromViewMessage['type'], Row> = {
   },
   split: (w) => send(w, { type: 'split', nodeIds: [w.one, w.two] }),
   unsplit: (w) => send(w, { type: 'unsplit', nodeId: w.one }),
+  // Refused for tabs of a private window; nothing is running to stop.
+  'get-titles': async (w) => {
+    await send(w, { type: 'get-titles', nodeIds: [w.saved] });
+    await send(w, { type: 'get-titles', nodeIds: [w.window], missing: true });
+  },
+  'stop-titles': (w) => send(w, { type: 'stop-titles' }),
   'set-muted': (w) => send(w, { type: 'set-muted', nodeId: w.one, muted: true }),
   unload: async (w) => {
     await send(w, { type: 'unload', nodeIds: [w.one] });

@@ -20,7 +20,8 @@ import {
 } from '@/lib/tree/link-targets';
 import { listOf, listTargets, wholeList } from '@/lib/tree/lists';
 import { canSortWindows, SORT_WINDOWS_BYS, type SortScope } from '@/lib/tree/sort-windows';
-import { neverStored } from '@/lib/tree/private-list';
+import { titleTargets } from '@/lib/tree/page-title';
+import { keptPrivate, neverStored } from '@/lib/tree/private-list';
 import { oneByOneOpens } from '@/lib/tree/open-window';
 import { canOpenAtStart } from '@/lib/tree/start-windows';
 import { closesKept } from '@/lib/tree/tree-actions';
@@ -201,6 +202,25 @@ function openWithWindowItems(client: MenuClient, ids: readonly NodeId[]): Item[]
     },
   ];
 }
+
+/**
+ * "Get missing titles" for these entries, where a saved tab in or among them shows only its
+ * address; not in a list kept private.
+ */
+function missingTitleItems(client: MenuClient, ids: readonly NodeId[]): Item[] {
+  if (titleTargets(client.nodes, ids, titlesOf(client, true)).length === 0) return [];
+  return [
+    {
+      label: t.contextMenu.getMissingTitles,
+      run: () => client.send({ type: 'get-titles', nodeIds: [...ids], missing: true }),
+    },
+  ];
+}
+
+const titlesOf = (client: MenuClient, missing: boolean) => ({
+  missing,
+  keptPrivate: (listId: ListId) => keptPrivate(client.activeLists, listId),
+});
 
 /** The way into "Queue ›", for tabs that can wait in the queue of their window. */
 function queueEntry(client: MenuClient, ids: readonly NodeId[], o: MenuOptions): Item[] {
@@ -574,7 +594,11 @@ function selectionGroups(
       run: () => client.toggleLocked(outerIds),
     });
   }
-  properties.push(...openAtStartItems(client, outerIds), ...openWithWindowItems(client, ids));
+  properties.push(
+    ...openAtStartItems(client, outerIds),
+    ...openWithWindowItems(client, ids),
+    ...missingTitleItems(client, ids),
+  );
   if (client.tabsIn(outerIds).length > 0) {
     copy.push(
       { label: text.copy, key: k.copy, run: () => void client.copyTree(outerIds) },
@@ -770,7 +794,12 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
       show.push({ label: text.show, key: k.enter, run: () => client.open(nodeId) });
     }
     if (open) show.push(...unloadItems(client, [nodeId], text.unloadTabs));
-    properties.push(rename(text.rename), color, favoriteItem(node.favoriteAt !== undefined));
+    properties.push(
+      rename(text.rename),
+      color,
+      favoriteItem(node.favoriteAt !== undefined),
+      ...missingTitleItems(client, [nodeId]),
+    );
   } else if (node.type === 'separator') {
     if (isSection) {
       const windows = client
@@ -892,6 +921,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         run: () => client.toggleLocked([nodeId]),
       },
       ...openAtStartItems(client, [nodeId]),
+      ...missingTitleItems(client, [nodeId]),
     );
     // Opened from the archive: closing would send it back; this keeps it in the list.
     if (client.isGhost(nodeId)) {
@@ -971,6 +1001,12 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
       favoriteItem(node.favoriteAt !== undefined),
       ...openWithWindowItems(client, [nodeId]),
     );
+    if (titleTargets(client.nodes, [nodeId], titlesOf(client, false)).length > 0) {
+      properties.push({
+        label: text.getTitle,
+        run: () => send({ type: 'get-titles', nodeIds: [nodeId] }),
+      });
+    }
     copy.push({
       label: text.copyAddress,
       run: () => void client.copyAddress(nodeId),

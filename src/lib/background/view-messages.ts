@@ -47,6 +47,7 @@ import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
 import type { createPrivateWindowsController } from './private-windows-controller';
 import type { LinkMenu } from './link-menu';
+import type { TitleRun } from './title-run';
 
 /** A batch's label naming its entries, and their lists (`naming`). */
 type BatchNames = Pick<Undoable, 'label' | 'labelLists'>;
@@ -68,6 +69,8 @@ export interface ViewMessageDeps {
   diagnosticsFile: () => DiagnosticsFile;
   /** "Add link to" in the browser's menu, and its small window. */
   links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo'>;
+  /** Getting titles of saved tabs from their pages. */
+  titles: Pick<TitleRun, 'start' | 'stop' | 'end'>;
 }
 
 /** The private lists a view says the user agreed to leave: only ids, anything else is none. */
@@ -77,7 +80,7 @@ function agreedLists(leave: unknown): ListId[] {
 
 export function createViewMessages(
   bg: Background,
-  { actions, privateWindows, diagnosticsFile, links }: ViewMessageDeps,
+  { actions, privateWindows, diagnosticsFile, links, titles }: ViewMessageDeps,
 ) {
   const { state, commit, log, notify, toTreeWindow } = bg;
   const {
@@ -249,11 +252,14 @@ export function createViewMessages(
       return { ...named, reopen: [nodeId] };
     },
     'save-close-others': async (message) => saveCloseOthers(message.nodeIds),
-    'save-close-all': async () => ({
-      label: t.background.allWindowsClosed,
-      reopen: await saveAndCloseAll(),
-    }),
-    'save-close-quit': async () => saveCloseQuit(),
+    'save-close-all': async () => {
+      await titles.end();
+      return { label: t.background.allWindowsClosed, reopen: await saveAndCloseAll() };
+    },
+    'save-close-quit': async () => {
+      await titles.end();
+      return saveCloseQuit();
+    },
     restore: async (message) =>
       restore(message.nodeId, { unloaded: message.unloaded, together: message.together }),
     'open-all-tabs': async (message) => openAllTabs(message.nodeId, { unloaded: message.unloaded }),
@@ -585,6 +591,12 @@ export function createViewMessages(
         });
       }
       return;
+    },
+    'get-titles': (message) => {
+      titles.start(message.nodeIds, { missing: message.missing === true });
+    },
+    'stop-titles': () => {
+      titles.stop();
     },
     'set-muted': async (message) => {
       const node = state.sync.tree.get(message.nodeId);

@@ -18,6 +18,7 @@ import { TreeStore } from '../storage/db';
 import { fromBase64, gunzipText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
 import { listOf, topLevelIn, type ListInfo } from '../tree/lists';
+import type { TitleTabRecord } from '../tree/page-title';
 import { TreeSync, type BrowserWindow } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import { MAIN_LIST, type ListId, type NodeId, type TreeNode } from '../tree/types';
@@ -37,6 +38,8 @@ import { createPrivateWindowsController } from './private-windows-controller';
 import { matchSession } from './session-start';
 import { UNDO_SESSION_KEY } from './undo-session';
 import type { NetworkPlace } from './test-places';
+import { createTitleRun } from './title-run';
+import { createTitleTabs } from './title-tabs';
 import { createViewMessages } from './view-messages';
 import { createLinkMenu, type MenuItem } from './link-menu';
 import { deviceId, placeId } from '../tree/test-tree';
@@ -137,6 +140,8 @@ export interface Persisted {
   syncStatus?: unknown;
   session: Record<string, unknown>;
   browserModel: FakeWindows;
+  /** The tabs open to get titles, as the device keeps them (`title-tabs.ts`). */
+  titleTabs: { now: TitleTabRecord[] };
   /** Started before: the next start loads the tree from the database. */
   started: boolean;
 }
@@ -151,6 +156,7 @@ export function persisted(name: string, lists: ListInfo[]): Persisted {
     rekeyed: [],
     session: {},
     browserModel: new FakeWindows(),
+    titleTabs: { now: [] },
     started: false,
   };
 }
@@ -267,12 +273,13 @@ export async function testBackground({
   const session: Record<string, unknown>[] = [];
   const views: ToViewMessage[] = [];
   const state = newState({ moveIntoSaved: 'open-moved', openWarning: 0 });
-  const values: Omit<Persisted, 'name' | 'session' | 'browserModel' | 'started'> = kept ?? {
-    lists: listsAtStart,
-    status: {},
-    defaultList: MAIN_LIST,
-    rekeyed: [],
-  };
+  const values: Omit<Persisted, 'name' | 'session' | 'browserModel' | 'titleTabs' | 'started'> =
+    kept ?? {
+      lists: listsAtStart,
+      status: {},
+      defaultList: MAIN_LIST,
+      rekeyed: [],
+    };
   /** A setting written: counted first, so that a failed write leaves it as it was. */
   const write = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) => {
     countWrite();
@@ -367,14 +374,34 @@ export async function testBackground({
   });
   /** The windows "Save all and quit" saved. */
   const savedAtQuit: NodeId[] = [];
+  /** The tabs opened to get titles, as kept on the device. */
+  const titleRecords: { now: TitleTabRecord[] } = kept ? kept.titleTabs : { now: [] };
+  const titleTabs = createTitleTabs(
+    { state, log },
+    {
+      records: {
+        get: () => Promise.resolve(titleRecords.now),
+        set: (records) => {
+          countWrite();
+          titleRecords.now = records;
+          return Promise.resolve();
+        },
+      },
+      asUsual: {
+        created: (tab) => events.tabCreated(tab),
+        activated: (info) => events.tabActivated(info),
+        read: (windowId) => commit.enqueue(() => actions.syncWindowById(windowId)),
+      },
+    },
+  );
   const bg: Background = {
     state,
     commit,
     lists: listsCtl,
-    read: {
+    read: titleTabs.reader({
       window: (id) => Promise.resolve(structuredClone(browserModel.windows.get(id))),
       allWindows: () => Promise.resolve(structuredClone([...browserModel.windows.values()])),
-    },
+    }),
     log,
     notify: (message) => views.push({ type: 'notice', message }),
     broadcast: (message) => views.push(message),
@@ -417,6 +444,7 @@ export async function testBackground({
     },
   });
   const events = createBrowserEvents(bg, {
+    titleTabs,
     actions,
     privateWindows,
     readPageText: (tabId, url) => pageReader.read(tabId, url),
@@ -490,7 +518,13 @@ export async function testBackground({
     },
     delayMs: 0,
   });
+  const titles = createTitleRun(bg, {
+    actions,
+    tabs: titleTabs,
+    treeWindowId: () => Promise.resolve(null),
+  });
   const viewMessages = createViewMessages(bg, {
+    titles,
     actions,
     privateWindows,
     diagnosticsFile: diagnostics,
@@ -527,6 +561,7 @@ export async function testBackground({
     commit.holdPrivate(privateNodes);
     commit.enqueue(async () => {
       commit.lastBackupAt = await store.latestBackupTime();
+      await titleTabs.atStart(() => Promise.resolve(true));
       const { windows, linkedBefore } = await matchSession({
         commit,
         sync: state.sync,
@@ -619,6 +654,10 @@ export async function testBackground({
     linkMenuItems,
     linkWindows,
     linkTargetsUsed: () => linkTargetsUsed,
+    /** Getting titles: the run, its tabs, and what the device keeps of them. */
+    titles,
+    titleTabs,
+    titleRecords,
     settle,
     round,
     /** The storage location its lists sync with, if any. */

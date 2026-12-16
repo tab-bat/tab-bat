@@ -837,6 +837,7 @@ export class TreeClient {
       this.port = undefined;
       // A background that stopped opens nothing more; when it connects again it says anew.
       this.nextOpening = [];
+      this.titles = undefined;
       this.followHeld = false;
       clearTimeout(this.followRelease);
       this.followRelease = undefined;
@@ -929,6 +930,8 @@ export class TreeClient {
   openElsewhere = $state<Record<NodeId, string[]>>({});
   /** Windows that went with their last open tab and open again in a moment, with their next tab. */
   nextOpening = $state<NextOpening[]>([]);
+  /** Titles of saved tabs being fetched: how many of how many. */
+  titles = $state<{ done: number; total: number } | undefined>();
   /** Following the active tab waits for a window opening again (`followWaits`). */
   private followHeld = false;
   /** Shows the active tab when no report of a new one follows a window opening again. */
@@ -2139,6 +2142,11 @@ export class TreeClient {
         }
         break;
       }
+      case 'title-progress': {
+        const { done, total } = message;
+        this.titles = done !== undefined && total !== undefined ? { done, total } : undefined;
+        break;
+      }
       case 'window-opened':
         if (this.panel && Date.now() < this.panelFollowUntil) {
           openSidePanel(message.windowId, { toggle: false });
@@ -2284,6 +2292,7 @@ function viewTop(): number {
  * browser scrolls only what is outside the window, and the notice floats inside it.
  */
 export function keepClearOfNotice(element: Element | null | undefined): void {
+  // The topmost, with one above the other.
   const notice = document.querySelector('.notice');
   if (!element || !notice) return;
   const delta = clearOfBottom(

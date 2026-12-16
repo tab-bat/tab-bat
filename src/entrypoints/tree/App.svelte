@@ -102,13 +102,18 @@
    * room below its end, and the keyboard's focus in the tree, when the notice comes or grows
    * over it, comes up above it (see keepClearOfNotice for each later focus).
    */
-  function coverBottom(notice: HTMLElement) {
+  function coverBottom(floating: HTMLElement) {
     const root = document.documentElement.style;
     // The notice stays while its text changes: a longer one grows over the focus as well.
     let covered = 0;
     const observer = new ResizeObserver(() => {
-      const fromEdge = window.innerHeight - notice.getBoundingClientRect().bottom;
-      const height = notice.offsetHeight + fromEdge + 4;
+      if (floating.offsetHeight === 0) {
+        root.removeProperty('--covered-bottom');
+        covered = 0;
+        return;
+      }
+      const fromEdge = window.innerHeight - floating.getBoundingClientRect().bottom;
+      const height = floating.offsetHeight + fromEdge + 4;
       root.setProperty('--covered-bottom', `${height}px`);
       const grew = height > covered;
       covered = height;
@@ -118,13 +123,19 @@
         keepClearOfNotice(focused);
       }
     });
-    observer.observe(notice);
+    observer.observe(floating);
     return {
       destroy() {
         observer.disconnect();
         root.removeProperty('--covered-bottom');
       },
     };
+  }
+
+  /** Stops getting titles; the keyboard goes on in the tree, as the button goes. */
+  function stopTitles() {
+    client.send({ type: 'stop-titles' });
+    (main.querySelector<HTMLElement>('.tree [tabindex="0"]') ?? searchInput).focus();
   }
 
   function focusSearch() {
@@ -583,30 +594,42 @@
 
 <!--
   Floats over the list, so that the list never jumps when a notice comes or goes. The live
-  region around it is always there, so that screen readers hear a notice when it comes.
+  region around it is always there, so that screen readers hear a notice when it comes. What
+  goes on (titles being fetched) stands above it, outside of it: read aloud once, not with
+  each number.
 -->
-<div role="status">
-  {#if client.notice}
-    <div class="notice" use:coverBottom>
-      <span>{client.notice}</span>
-      {#if client.noticeAction}
-        {@const action = client.noticeAction}
-        <button
-          type="button"
-          class="notice-action"
-          onclick={() => {
-            client.notice = undefined;
-            action.run();
-          }}
-        >
-          {action.label}
-        </button>
-      {/if}
-      <button type="button" aria-label={t.tree.closeNotice} onclick={() => client.closeNotice()}>
-        ×
+<div class="floating" use:coverBottom>
+  {#if client.titles}
+    <div class="notice titles">
+      <span>{t.tree.gettingTitles(client.titles.done, client.titles.total)}</span>
+      <button type="button" class="notice-action" onclick={stopTitles}>
+        {t.tree.stopTitles}
       </button>
     </div>
   {/if}
+  <div role="status">
+    {#if client.notice}
+      <div class="notice">
+        <span>{client.notice}</span>
+        {#if client.noticeAction}
+          {@const action = client.noticeAction}
+          <button
+            type="button"
+            class="notice-action"
+            onclick={() => {
+              client.notice = undefined;
+              action.run();
+            }}
+          >
+            {action.label}
+          </button>
+        {/if}
+        <button type="button" aria-label={t.tree.closeNotice} onclick={() => client.closeNotice()}>
+          ×
+        </button>
+      </div>
+    {/if}
+  </div>
 </div>
 
 <main
@@ -674,6 +697,9 @@
 <DropLabel {client} />
 <!-- Tab by tab: where a tab is in the queue after a change from the menu or a drop. -->
 <span class="sr-only" role="status">{client.queueSaid}</span>
+<span class="sr-only" role="status">
+  {client.titles ? t.tree.titlesRunning(client.titles.total) : ''}
+</span>
 <ConfirmOpen {client} />
 <ConfirmAcross {client} />
 <AskDialog />
@@ -954,13 +980,22 @@
     font-size: 0.85em;
   }
 
-  .notice {
-    animation: tab-bat-appear var(--motion) ease-out;
+  .floating {
     position: fixed;
     right: 0.75rem;
     bottom: 0.75rem;
     left: 0.75rem;
     z-index: 6;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .floating .titles:has(+ div > .notice) {
+    margin-bottom: 0.5rem;
+  }
+
+  .notice {
+    animation: tab-bat-appear var(--motion) ease-out;
     display: flex;
     gap: 0.5rem;
     align-items: flex-start;
