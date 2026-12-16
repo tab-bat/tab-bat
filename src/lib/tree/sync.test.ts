@@ -4,7 +4,6 @@ import {
   fieldsUndone,
   showsEntry,
   HOLD_SETTLE_MS,
-  isAddressTitle,
   lookWhileOpening,
   tabLook,
   TreeSync,
@@ -12,6 +11,7 @@ import {
   type BrowserTab,
   type BrowserWindow,
 } from './sync';
+import { isAddressTitle } from './address-title';
 import { Tree } from './tree';
 import { listPrivacy } from './private-list';
 import { MAIN_LIST, ROOT_ID, type TabNode, type WindowNode, type ListId } from './types';

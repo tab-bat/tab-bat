@@ -2998,5 +2998,53 @@
     "pattern": "    if (open?.length !== 0) await didNotQuit();",
     "mutation": "    void open;",
     "tests": ["src/lib/background/private-return.test.ts"]
+  },
+  {
+    "id": "reopened-brought-back",
+    "what": "a window of one page counts as a closed one coming back only with the browser's evidence for it, not when the user opens that page",
+    "file": "src/lib/tree/reopened.ts",
+    "pattern": "      samePlace(open, w) &&\n      broughtBack(w.tabs[0]!),",
+    "mutation": "      samePlace(open, w),",
+    "tests": ["src/lib/tree/reopened.test.ts"]
+  },
+  {
+    "id": "reopened-same-place",
+    "what": "a window of one page counts as a closed one coming back only at its old place",
+    "file": "src/lib/tree/reopened.ts",
+    "pattern": "      samePlace(open, w) &&\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/reopened.test.ts"]
+  },
+  {
+    "id": "reopened-no-doubt",
+    "what": "of two closed windows a new window of one page could be, none is taken",
+    "file": "src/lib/tree/reopened.ts",
+    "pattern": "if (fits.length !== 1 || !only!.takes)",
+    "mutation": "if (!only || !only.takes)",
+    "tests": ["src/lib/tree/reopened.test.ts"]
+  },
+  {
+    "id": "reopened-nothing-private",
+    "what": "that a window of a private list closed is not noted for recognizing it",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (this.privacy.keptPrivate(listOf(this.tree.map, node.id))) return;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/reopened.test.ts", "src/lib/background/one-page-return.test.ts"]
+  },
+  {
+    "id": "reopened-private-apart",
+    "what": "a saved window of a private list never takes a new window of one page",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "takes: stays && !ownList,",
+    "mutation": "takes: stays,",
+    "tests": ["src/lib/tree/reopened.test.ts"]
+  },
+  {
+    "id": "reopened-waits-for-more",
+    "what": "a new window of one page waits while another closed window with that page and others may be coming back",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (maybeMore && this.now() - cameAt < HOLD_SETTLE_MS) {",
+    "mutation": "if (false as boolean) {",
+    "tests": ["src/lib/tree/reopened.test.ts"]
   }
 ]

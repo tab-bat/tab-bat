@@ -891,6 +891,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       ...listsCtl.treeOptions(),
       onHeldBack: (windowId) => actions.lookAgainAt(windowId),
       onDecided: (windowId) => events.windowDecided(windowId),
+      reopened: state.reopened,
     });
     state.sync = sync;
     commit.holdPrivate(isKnown(kept) ? privateNodes : UNKNOWN);

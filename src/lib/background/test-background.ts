@@ -395,6 +395,7 @@ export async function testBackground({
   const holding = {
     onHeldBack: (windowId: number) => actions.lookAgainAt(windowId),
     onDecided: (windowId: number) => events.windowDecided(windowId),
+    reopened: state.reopened,
   };
   const fromSession = kept ? Promise.resolve(kept.session) : stored;
   const sessionStore = {
