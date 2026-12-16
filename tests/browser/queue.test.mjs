@@ -1,8 +1,9 @@
 /* global chrome -- code run in the extension pages and its worker */
 // Tab by tab: the queue of a window set to one by one only. Tabs join it from the context menu
 // and by the keys, move in it by its "Move to position …" and by dropping them on a number, also
-// several selected ones; the numbers show it. The window then opens the first, the others follow
-// as each is done, through a restart, and after the last the window's order goes on.
+// several selected ones and onto the number of a tab below the dragged one; the numbers show it.
+// The window then opens the first, the others follow as each is done, through a restart, and
+// after the last the window's order goes on.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -213,6 +214,209 @@ test('tabs join the queue, move in it and leave it: menu, keys, numbers, draggin
     inside: true,
   });
   await tree.close();
+});
+
+test('a tab dragged onto the number of a tab below it: only it joins, also while the dragged rows fold away', async () => {
+  // p with tabs below it: p1 (with p1a), p2, p3, p4; o above it, q below. The queue: p2, p3, p1a, q.
+  const url = (id) => pages.url(`nest-${id}`);
+  const tab = (id) => ({ id, title: `Tab ${id}`, url: url(id) });
+  const backup = backupOf([
+    { id: 'n', name: 'Nested', locked: true, nextOnClose: 'order', tabs: ['o', 'p', 'q'].map(tab) },
+  ]);
+  const BELOW = { p1: 'p', p2: 'p', p3: 'p', p4: 'p', p1a: 'p1' };
+  for (const [id, parentId] of Object.entries(BELOW)) {
+    backup.nodes.push({
+      ...tab(id),
+      type: 'tab',
+      children: [],
+      parentId,
+      chromeTabId: null,
+      pinned: false,
+      active: false,
+    });
+    backup.nodes.find((one) => one.id === parentId).children.push(id);
+  }
+  await s.send({ type: 'import', target: 'keep', data: backup });
+  assert.ok(await waitFor(async () => (await s.nodes()).some((one) => one.url === url('p1a'))));
+  const nodes = await s.nodes();
+  const nest = { n: nodes.find((one) => one.name === 'Nested').id };
+  for (const id of ['o', 'p', 'q', ...Object.keys(BELOW)]) {
+    nest[id] = nodes.find((one) => one.url === url(id)).id;
+  }
+  const names = Object.fromEntries(Object.entries(nest).map(([name, id]) => [id, name]));
+  const queue = async () =>
+    (await s.nodes())
+      .filter((one) => names[one.id] && one.queueOrder !== undefined)
+      .sort((x, y) => x.queueOrder - y.queueOrder)
+      .map((one) => names[one.id])
+      .join(' ');
+  const queues = async (expected, what) =>
+    assert.ok(
+      await waitFor(async () => (await queue()) === expected),
+      `${what}: ${expected}, but ${await queue()}`,
+    );
+  const children = async () =>
+    Object.fromEntries(
+      (await s.nodes()).filter((one) => names[one.id]).map((one) => [names[one.id], one.children]),
+    );
+  for (const id of ['p2', 'p3', 'p1a', 'q']) {
+    await s.send({ type: 'queue', nodeIds: [nest[id]], move: 'end' });
+  }
+  await queues('p2 p3 p1a q', 'at first');
+  const before = await children();
+
+  const ALL = 'n o p p1 p1a p2 p3 p4 q';
+  const FOLDED = 'n o p p1 p1a p2 p3 q';
+  /** The rows of the window as drawn, without those folded away. */
+  const drawn = () =>
+    tree.evaluate(
+      (of) =>
+        [...document.querySelectorAll('.row[data-id]')]
+          .filter((one) => of[one.dataset.id] && !one.closest('li.folded'))
+          .map((one) => of[one.dataset.id])
+          .join(' '),
+      names,
+    );
+  const draws = async (expected, what) =>
+    assert.ok(
+      await waitFor(async () => (await drawn()) === expected),
+      `${what}: ${expected}, but ${await drawn()}`,
+    );
+  const open = async (labs) => {
+    await s.setStorage({ labs });
+    tree = await s.browser.newPage();
+    tree.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
+    await tree.setViewport({ width: 900, height: 700 });
+    await tree.goto(`${s.base}/tree.html`);
+    await tree.waitForSelector(`.row[data-id="${nest.q}"]`);
+  };
+  /** The middle of something in a row, and the row's top. */
+  const box = (id, selector) =>
+    tree.$eval(
+      `.row[data-id="${nest[id]}"]`,
+      (one, inside) => {
+        const rect = one.querySelector(inside).getBoundingClientRect();
+        return {
+          x: rect.left + rect.width / 2,
+          y: rect.top + rect.height / 2,
+          top: one.getBoundingClientRect().top,
+        };
+      },
+      selector,
+    );
+  const NUMBER = '[data-queue-place]';
+
+  for (const labs of [{}, { dropFold: true, dropLabel: true, dropGap: true }]) {
+    const what = JSON.stringify(labs);
+    await open(labs);
+    await syntheticDrag(tree);
+    const start = async () => {
+      await tree.evaluate((id) => window.__drag.start(id), nest.p);
+      await draws(labs.dropFold ? FOLDED : ALL, what);
+    };
+    const over = ({ x, y }) => tree.evaluate((...at) => void window.__drag.overPoint(...at), x, y);
+    const dropAt = ({ x, y }) => tree.evaluate((...at) => window.__drag.dropPoint(...at), x, y);
+    const label = () =>
+      tree.evaluate(() => document.querySelector('[data-drop-label]')?.textContent.trim());
+
+    // The row is dimmed, the number that takes the drop is not.
+    await start();
+    const look = await tree.$eval(`.row[data-id="${nest.p3}"]`, (one) => {
+      const look = (element) => {
+        const { opacity, filter } = getComputedStyle(element);
+        return `${opacity} ${filter}`;
+      };
+      return {
+        row: look(one),
+        main: look(one.querySelector('.main')),
+        number: look(one.querySelector('[data-queue-place]')),
+        title: getComputedStyle(one.querySelector('.title')).filter,
+      };
+    });
+    assert.deepEqual(
+      look,
+      { row: '1 none', main: '1 none', number: '1 none', title: 'opacity(0.5)' },
+      what,
+    );
+
+    // Beside the number nothing lands, and nothing is said or marked.
+    const beside = await box('p3', '.title');
+    await over(beside);
+    // A fixed wait: nothing appears.
+    await sleep(100);
+    assert.equal(await label(), undefined, what);
+    assert.equal(await tree.$('.drop-before, .drop-after, .drop-inside'), null, what);
+    await dropAt(beside);
+    // A fixed wait: nothing is changed.
+    await sleep(300);
+    assert.deepEqual(await children(), before, `${what}: beside the number`);
+    assert.equal(await queue(), 'p2 p3 p1a q', `${what}: beside the number`);
+
+    // On the number of p3: p gets its place, the others move back by one, the tree stays.
+    await start();
+    const number = await box('p3', NUMBER);
+    await over(number);
+    const said = () =>
+      tree.$eval(`.row[data-id="${nest.p3}"] [data-queue-place]`, (one) => one.textContent.trim());
+    assert.ok(await waitFor(async () => (await said()) === 'Queue at place 2'), what);
+    assert.equal(await label(), labs.dropLabel ? 'Queue at place 2' : undefined);
+    await dropAt(number);
+    await queues('p2 p p3 p1a q', what);
+    assert.deepEqual(await children(), before, `${what}: the tree stays`);
+    await draws(ALL, 'all rows are back');
+    await s.send({ type: 'undo' });
+    await queues('p2 p3 p1a q', `${what}: undone`);
+    await tree.close();
+  }
+
+  // With the mouse: the dragged row stays under the pointer while the others fold, and no row
+  // moves on the way to the number, with the preview and the block of the experiments.
+  await open({ dropFold: true, dropPlaces: 'preview', dropBlock: 'barTint' });
+  await tree.bringToFront();
+  assert.ok(await waitFor(() => tree.evaluate(() => document.hasFocus())));
+  const from = await box('p', '.title');
+  await tree.mouse.move(from.x, from.y);
+  await tree.mouse.down();
+  await tree.mouse.move(from.x, from.y + 4, { steps: 4 });
+  await draws(FOLDED, 'with the mouse');
+  assert.equal((await box('p', '.title')).top, from.top, 'the dragged row stays where it was');
+  const tops = async () => {
+    const boxes = await Promise.all(['p', 'p1a', 'p3'].map((id) => box(id, '.title')));
+    return boxes.map(({ top }) => top);
+  };
+  /** Moves the pointer there over everything in between, and stays. */
+  let at = from;
+  const glide = async (to) => {
+    for (let i = 1; i <= 16; i++) {
+      const part = Math.min(1, i / 12);
+      const y = at.y + (to.y - at.y) * part + (i % 2) * 0.5;
+      await tree.mouse.move(at.x + (to.x - at.x) * part, y);
+      await sleep(30);
+    }
+    at = to;
+  };
+  // Over o, where the preview makes room above the dragged row; then down to the number of p3.
+  await glide(await box('o', '.title'));
+  assert.ok(await waitFor(() => tree.$('[data-drop-ghost]:not(.empty)')), 'the preview');
+  const held = await tops();
+  assert.ok(held[0] > from.top, 'the preview is above');
+  await glide(await box('p3', NUMBER));
+  assert.ok(await waitFor(() => tree.$('.aimed')), 'over the number');
+  assert.equal(await tree.$('[data-drop-ghost]:not(.empty)'), null, 'no preview of another place');
+  assert.deepEqual(await tops(), held, 'no row moved');
+  assert.ok(
+    await waitFor(async () => (await tree.$('li.in-block')) === null),
+    'no block of another place',
+  );
+  await tree.mouse.up();
+  await queues('p2 p p3 p1a q', 'with the mouse');
+  assert.deepEqual(await children(), before, 'with the mouse: the tree stays');
+  await tree.close();
+
+  await s.setStorage({ labs: {} });
+  await s.send({ type: 'delete', nodeId: nest.n, withChildren: true });
+  assert.ok(await waitFor(async () => (await node(nest.n)) === undefined));
+  assert.deepEqual(s.errors, []);
 });
 
 test('the window opens the queue one after the other, then its order goes on', async () => {
