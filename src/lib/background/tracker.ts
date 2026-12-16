@@ -498,7 +498,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       asUsual: {
         created: (tab) => events.tabCreated(tab),
         activated: (info) => events.tabActivated(info),
-        read: (windowId) => enqueue(() => actions.syncWindowById(windowId)),
+        read: (windowId) =>
+          enqueue(async () => {
+            await actions.syncWindowById(windowId);
+            return actions.adoptedStep();
+          }),
       },
     },
   );

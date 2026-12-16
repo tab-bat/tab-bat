@@ -390,7 +390,11 @@ export async function testBackground({
       asUsual: {
         created: (tab) => events.tabCreated(tab),
         activated: (info) => events.tabActivated(info),
-        read: (windowId) => commit.enqueue(() => actions.syncWindowById(windowId)),
+        read: (windowId) =>
+          commit.enqueue(async () => {
+            await actions.syncWindowById(windowId);
+            return actions.adoptedStep();
+          }),
       },
     },
   );
@@ -878,5 +882,6 @@ export async function expectNoSink(
   await t.links.build();
   for (const item of t.linkMenuItems.values()) check(`link menu ${item.id}`, item);
   check('link targets used', t.linkTargetsUsed());
+  check('tabs open to get titles', t.titleRecords.now);
   expect(reached, `the secret reached ${reached.join(', ')}`).toEqual([]);
 }

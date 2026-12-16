@@ -16,6 +16,11 @@ describe('what a view that connects is told beside the tree', () => {
     ]);
   });
 
+  it('titles being fetched', () => {
+    const messages = goingOnNow({ ...nothing, titles: { done: 1, total: 3 } });
+    expect(messages).toEqual([{ type: 'title-progress', done: 1, total: 3 }]);
+  });
+
   it('the other trees and what is open on other devices', () => {
     const remote = { machine: { id: 'm' } } as unknown as RemoteTree;
     const messages = goingOnNow({
