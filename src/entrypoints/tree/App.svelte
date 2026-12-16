@@ -672,6 +672,8 @@
 
 <ContextMenu {client} />
 <DropLabel {client} />
+<!-- Tab by tab: where a tab is in the queue after a change from the menu or a drop. -->
+<span class="sr-only" role="status">{client.queueSaid}</span>
 <ConfirmOpen {client} />
 <ConfirmAcross {client} />
 <AskDialog />

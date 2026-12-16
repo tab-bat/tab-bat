@@ -34,6 +34,8 @@ export default defineMessages({
     opensNextTitle: 'Tab by tab: opens next',
     /** The place of a tab in the queue, shown as a number. */
     queuePlaceTitle: (place: number) => `Tab by tab: place ${place} in the queue`,
+    /** Said after a change of the queue, for a tab that has no place in it (any more). */
+    queueNone: 'Not in the queue',
     /** While dragging tabs over such a place: where they go. */
     queueAt: (place: number) => `Queue at place ${place}`,
     lastUsed: (date: string) => `Last used: ${date}`,
@@ -139,6 +141,7 @@ export default defineMessages({
     opensNext: 'Geht als Nächstes auf',
     opensNextTitle: 'Tab für Tab: geht als Nächstes auf',
     queuePlaceTitle: (place: number) => `Tab für Tab: Platz ${place} der Warteschlange`,
+    queueNone: 'Nicht in der Warteschlange',
     queueAt: (place: number) => `Auf Platz ${place} der Warteschlange`,
     lastUsed: (date: string) => `Zuletzt benutzt: ${date}`,
     doubleClick: 'Doppelklick: ',

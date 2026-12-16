@@ -714,13 +714,14 @@
     event.preventDefault();
     const nodeIds = client.dragIds;
     const place = queueAimed ? queuePlace : undefined;
+    const queued = [...client.queueDragIds];
     // The drop mark may sit on another row than the pointer (a whole section).
     const target = client.dropTarget;
     const copying = copyKey(event);
     const alone = client.dragAlone || aloneKey(event);
     onDragEnd();
     if (place !== undefined) {
-      client.send({ type: 'queue', nodeIds, move: place });
+      client.send({ type: 'queue', nodeIds: queued, move: place });
       return;
     }
     if (nodeIds.length === 0 && target && event.dataTransfer) {

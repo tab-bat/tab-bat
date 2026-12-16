@@ -75,6 +75,8 @@
      area around it belongs to it, at least 24 px high. */
   .grows {
     transform: scale(1.15);
+    /* Away from the title before it. */
+    transform-origin: left center;
     transition: transform var(--motion) ease-out;
   }
 

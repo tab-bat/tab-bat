@@ -897,6 +897,7 @@ export class TreeClient {
 
   send(message: FromViewMessage): void {
     this.panelFollow(message);
+    if (message.type === 'queue') this.sayQueuePlace(message.nodeIds[0]);
     // A plain copy: Firefox cannot send the proxies of reactive state (`$state`).
     this.port?.postMessage($state.snapshot(message));
   }
@@ -1353,10 +1354,36 @@ export class TreeClient {
     return queue?.next === tabId ? 1 : queue?.places.get(tabId);
   }
 
-  /** The window whose queue takes the entries being dragged, if all of them may wait in it. */
-  readonly queueDragWindow: NodeId | undefined = $derived(
-    this.dragging ? queueTakes(this.nodes, this.dragIds) : undefined,
+  /**
+   * The entries being dragged, as the queue takes them: each selected one itself, also below
+   * another selected tab, which moves with it in the tree.
+   */
+  readonly queueDragIds: readonly NodeId[] = $derived(
+    this.dragging && this.dragIds[0] !== undefined ? this.selectedFor(this.dragIds[0]) : [],
   );
+  /** The window whose queue takes them, if all of them may wait in it. */
+  readonly queueDragWindow: NodeId | undefined = $derived(
+    queueTakes(this.nodes, this.queueDragIds),
+  );
+
+  /** The tab whose place in the queue was just changed here: where it is now is said. */
+  private queueMoved = $state<NodeId | undefined>();
+  private queueSaidTimer: ReturnType<typeof setTimeout> | undefined;
+
+  private sayQueuePlace(tabId: NodeId | undefined): void {
+    this.queueMoved = tabId;
+    clearTimeout(this.queueSaidTimer);
+    // Only what this change did, not the places moving up later.
+    this.queueSaidTimer = setTimeout(() => (this.queueMoved = undefined), 2000);
+  }
+
+  /** For screen readers: the place in the queue of the tab just moved there ("": nothing to say). */
+  readonly queueSaid: string = $derived.by(() => {
+    const id = this.queueMoved;
+    if (id === undefined) return '';
+    const place = queuePlace(this.nodes, id)?.place;
+    return place === undefined ? t.treeItem.queueNone : t.treeItem.queuePlaceTitle(place);
+  });
 
   /** "Move to position …": asks for the place in the queue; too large a number is its end. */
   async askQueuePlace(tabId: NodeId): Promise<void> {
