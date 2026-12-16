@@ -28,6 +28,8 @@ type Tab = Browser.tabs.Tab;
 export const TITLE_TAB_CREATE_MS = 10_000;
 /** How long after that a tab at its address stays out of the tree, as it may still be ours. */
 export const TITLE_TAB_LATE_MS = 60_000;
+/** After a window closed this long ago, the browser was not quitting. */
+export const QUIT_MS = 10_000;
 /** How long closing all of them may hold up closing the windows. */
 export const CLOSE_ALL_MS = 3000;
 /**
@@ -431,12 +433,23 @@ export function createTitleTabs(
       return true;
     },
 
-    removed(tabId: number, windowId: number): boolean {
+    removed(
+      tabId: number,
+      { windowId, isWindowClosing }: { windowId: number; isWindowClosing: boolean },
+    ): boolean {
       taken.delete(tabId);
       // One of ours that was not in front makes the browser choose no other.
       if (!ours.has(tabId) || inFront.get(windowId) === tabId) closedAt.set(windowId, now());
       if (!ours.has(tabId)) return false;
-      forget(tabId);
+      const record = ours.get(tabId);
+      if (isWindowClosing && record) {
+        // The browser may be quitting, and opens its tabs again at the next start: noted down
+        // until it is certain that it runs on.
+        ours.delete(tabId);
+        timer(() => {
+          if (records.delete(record)) keepLater();
+        }, QUIT_MS);
+      } else forget(tabId);
       return true;
     },
 

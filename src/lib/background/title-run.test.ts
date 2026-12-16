@@ -13,7 +13,7 @@ import { listId } from '../tree/test-tree';
 import { MAIN_LIST, ROOT_ID, type ListId, type TabNode } from '../tree/types';
 import { persisted, testBackground, type Persisted } from './test-background';
 import { TITLES_AT_ONCE } from './title-run';
-import { TITLE_TAB_CREATE_MS } from './title-tabs';
+import { QUIT_MS, TITLE_TAB_CREATE_MS } from './title-tabs';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
 type Tab = Browser.tabs.Tab;
@@ -37,11 +37,11 @@ function pages(t: Background) {
       const page = { title: `Title ${tab.url!.split('/').pop()}`, status: 'complete' };
       return { ...tab, ...(id >= 100 ? (world.show.get(tab.url!) ?? page) : {}) } as Tab;
     },
-    close(id: number) {
+    close(id: number, isWindowClosing = false) {
       const tab = model.tab(id);
       if (!tab) return;
       model.removeTab(id);
-      t.events.tabRemoved(id, { windowId: tab.windowId, isWindowClosing: false });
+      t.events.tabRemoved(id, { windowId: tab.windowId, isWindowClosing });
     },
     front(id: number) {
       const { windowId } = model.tab(id)!;
@@ -372,6 +372,18 @@ describe('the tab opened for a title', () => {
     await pass(t, 200);
     expect(t.browserModel.tab(50)).toBeUndefined();
     expect(entries(t)).toEqual([url('a'), url('mine')]);
+  });
+
+  it('the browser quits: it stays noted down, as the next start may bring it back', async () => {
+    const { t, world } = await setUp(['a']);
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 300);
+    world.close(100, true);
+    await pass(t, 500);
+    expect(t.titleRecords.now).toMatchObject([{ nodeId: 'a', tabId: 100 }]);
+    // It did not quit, only the window closed.
+    await pass(t, QUIT_MS);
+    expect(t.titleRecords.now).toEqual([]);
   });
 
   it('a stop in between: the next start closes it, and it never enters the tree', async () => {

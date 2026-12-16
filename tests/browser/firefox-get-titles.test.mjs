@@ -4,7 +4,7 @@
 // CI that fails.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { removeTempDirs, waitFor } from './lib.mjs';
+import { removeTempDirs, sleep, waitFor } from './lib.mjs';
 import {
   firefoxExtensionCopy,
   firefoxProfile,
@@ -42,12 +42,17 @@ test(
     await t.test('a tab the user goes to stays', () => takesOver(s, tree, pages));
 
     await t.test('Firefox quits in between: the tabs close, none is an entry', async () => {
-      const cut = await importBare(s, pages, 'Cut', ['late-g', 'silent-6', 'silent-7']);
+      const cut = await importBare(s, pages, 'Cut', ['g', 'untitled-1', 'untitled-2']);
       await s.send({ type: 'get-titles', nodeIds: [cut.id], missing: true });
-      await waitFor(async () => (await titlesOf(s, cut.tabs))[0] === 'Page late-g');
+      await waitFor(async () => (await titlesOf(s, cut.tabs))[0] === 'Page g');
+      // Loaded, and waited for as they have no title: Firefox opens them again.
+      await waitFor(
+        async () => pages.visits.filter((path) => path.startsWith('untitled')).length === 2,
+      );
+      await sleep(1000);
       await s.quit();
       s = await launchFirefox({ profile, extension, prefs });
-      await waitFor(async () => (await titlesOf(s, cut.tabs))[0] === 'Page late-g');
+      await waitFor(async () => (await titlesOf(s, cut.tabs))[0] === 'Page g');
       const gone = await waitFor(async () => (await openPages(s, pages)).length === 0, {
         soft: true,
       });

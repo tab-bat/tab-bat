@@ -157,7 +157,7 @@ export function createBrowserEvents(
     tabId: number,
     { isWindowClosing, windowId }: { isWindowClosing: boolean; windowId: number },
   ): void {
-    if (titleTabs.removed(tabId, windowId)) return;
+    if (titleTabs.removed(tabId, { windowId, isWindowClosing })) return;
     logUnlessPrivate(windowId, 'tab-removed', {
       tab: tabId,
       window: windowId,

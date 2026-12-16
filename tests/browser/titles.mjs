@@ -8,7 +8,7 @@ import { backupOf, descendants, waitFor } from './lib.mjs';
 
 /**
  * Pages on this computer: `late-…` gets its title from a script after loading, `moved-…` leads
- * to `/login`, `silent-…` never answers; any other path has its name as title. `visits`: the
+ * to `/login`, `silent-…` never answers, `untitled-…` has no title; any other path has its name as title. `visits`: the
  * paths asked for.
  */
 export async function titlePages() {
@@ -19,6 +19,10 @@ export async function titlePages() {
     if (name.startsWith('silent')) return;
     if (name.startsWith('moved')) {
       response.writeHead(302, { Location: '/login' }).end();
+      return;
+    }
+    if (name.startsWith('untitled')) {
+      response.writeHead(200, { 'Content-Type': 'text/html' }).end('<p>No title');
       return;
     }
     const late = name.startsWith('late');
