@@ -34,7 +34,17 @@ it('says how many of the windows hold something the user chose to keep; no delet
   await rerender({ client, windowIds: ['plain'] });
   await fireEvent.click(screen.getByRole('button', { name: t.dialogs.clearArchive }));
   expect(vi.mocked(confirmAction)).toHaveBeenLastCalledWith(
-    expect.objectContaining({ text: 'Undo (Ctrl+Z) brings them back.' }),
+    expect.objectContaining({
+      title: 'Delete the archived window?',
+      text: 'Undo (Ctrl+Z) brings it back.',
+    }),
+  );
+  await rerender({ client, windowIds: ['named'] });
+  await fireEvent.click(screen.getByRole('button', { name: t.dialogs.clearArchive }));
+  expect(vi.mocked(confirmAction)).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      text: 'It has a name, a mark or a note. Undo (Ctrl+Z) brings it back.',
+    }),
   );
   expect(sent).toEqual([]);
 });

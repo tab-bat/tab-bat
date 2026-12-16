@@ -1,4 +1,11 @@
-import { archiveSurplus, holdsKept, intoArchive, isFavoriteGroup, isKeptIn } from './archive';
+import {
+  archiveSurplus,
+  holdsKept,
+  intoArchive,
+  isFavoriteGroup,
+  isKeptIn,
+  keptNoLonger,
+} from './archive';
 import { closingOutcome, goingTabs } from './closing';
 import { ghostClosing, ghostPrint, isGhost, KEPT_FROM_ARCHIVE } from './ghost';
 import type { PastedItem } from './markdown';
@@ -33,7 +40,7 @@ import {
 import {
   canBeFavorite,
   isArchivedWindow,
-  isKeptWindow,
+  isKeptInArchive,
   isOpen,
   MAIN_LIST,
   OPEN_TAB_STATES,
@@ -645,6 +652,17 @@ export class TreeSync {
     this.applyMarks(settleMarks(this.tree.pendingChanges().previous, this.tree.map));
   }
 
+  /**
+   * Windows in the archive that the changes since the last save took the last name or mark
+   * from are the newest there (`keptNoLonger`), in the same step. As for the reading marks: not
+   * for what came from elsewhere (that device sends the time with it) nor for undo.
+   */
+  settleArchiveTimes(): void {
+    for (const id of keptNoLonger(this.tree.pendingChanges().previous, this.tree.map)) {
+      this.tree.update<WindowNode>(id, { archivedAt: this.now() });
+    }
+  }
+
   /** Applies changes of the reading mark (`reading-mark.ts`) and of the queue (`queue.ts`). */
   private applyMarks(changes: readonly MarkChange[]): void {
     for (const { id, ...fields } of changes) {
@@ -669,7 +687,7 @@ export class TreeSync {
    */
   private dropEmptyArchived(): void {
     for (const node of this.tree.childrenOf(ROOT_ID)) {
-      if (isArchivedWindow(node) && node.children.length === 0 && !isKeptWindow(node)) {
+      if (isArchivedWindow(node) && node.children.length === 0 && !isKeptInArchive(node)) {
         this.tree.remove(node.id);
       }
     }

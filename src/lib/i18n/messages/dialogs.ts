@@ -173,13 +173,14 @@ export default defineMessages({
     clearArchive: 'Clear archive',
     clearArchiveConfirm: (count: number) =>
       count === 1 ? 'Delete the archived window?' : `Delete all ${count} archived windows?`,
-    /** `kept`: how many of them the archive would never delete by itself. */
-    clearArchiveUndo: (kept: number) =>
+    /** `kept`: how many of the `count` windows the archive would never delete by itself. */
+    clearArchiveUndo: (kept: number, count: number) =>
       (kept === 0
         ? ''
         : kept === 1
-          ? 'One of them has a name, a mark or a note. '
-          : `${kept} of them have a name, a mark or a note. `) + 'Undo (Ctrl+Z) brings them back.',
+          ? `${count === 1 ? 'It' : 'One of them'} has a name, a mark or a note. `
+          : `${kept} of them have a name, a mark or a note. `) +
+      `Undo (Ctrl+Z) brings ${count === 1 ? 'it' : 'them'} back.`,
     archivePerList: 'keeps as many closed windows as set at each list',
 
     importTitle: 'Import',
@@ -421,13 +422,13 @@ export default defineMessages({
       count === 1
         ? 'Das archivierte Fenster löschen?'
         : `Alle ${count} archivierten Fenster löschen?`,
-    clearArchiveUndo: (kept: number) =>
+    clearArchiveUndo: (kept: number, count: number) =>
       (kept === 0
         ? ''
         : kept === 1
-          ? 'Eines davon hat einen Namen, eine Markierung oder eine Notiz. '
+          ? `${count === 1 ? 'Es' : 'Eines davon'} hat einen Namen, eine Markierung oder eine Notiz. `
           : `${kept} davon haben einen Namen, eine Markierung oder eine Notiz. `) +
-      'Rückgängig (Strg+Z) holt sie zurück.',
+      `Rückgängig (Strg+Z) holt ${count === 1 ? 'es' : 'sie'} zurück.`,
     archivePerList: 'behält so viele geschlossene Fenster, wie bei jeder Liste eingestellt',
 
     importTitle: 'Importieren',

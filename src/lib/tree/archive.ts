@@ -9,7 +9,7 @@
 import { neverStored } from './private-list';
 import { opensWithWindow } from './start-tabs';
 import {
-  isKeptWindow,
+  isKeptInArchive,
   MAIN_LIST,
   ROOT_ID,
   type ListId,
@@ -45,11 +45,14 @@ export function isFavoriteGroup(node: TreeNode): boolean {
   return node.type === 'group' && node.favoriteAt !== undefined;
 }
 
-/** Whether a window, or something in it, was chosen to be kept: the archive never deletes it. */
+/**
+ * Whether a window, or something in it, was chosen to be kept: the archive never deletes it.
+ * By marks every device knows only, as each device prunes the archive (`isKeptInArchive`).
+ */
 export function holdsKept(get: Lookup, windowId: NodeId): boolean {
   const window = get(windowId);
   if (window?.type !== 'window') return false;
-  if (isKeptWindow(window)) return true;
+  if (isKeptInArchive(window)) return true;
   // One step after another (no recursion), so that a deep window does not overflow the stack.
   const stack = [...window.children];
   while (stack.length > 0) {
@@ -142,4 +145,33 @@ export function intoArchive(
     go.push(id);
   }
   return { go, full };
+}
+
+/**
+ * The archived windows that a step took the last thing from which had kept them (a name, a mark,
+ * the note of a tab): they count as archived now. By the time they went there they could be
+ * the oldest, and the next window closed would push them out right after a name was cleared.
+ * `step`: the changed entries as they were before it.
+ */
+export function keptNoLonger(
+  step: ReadonlyMap<NodeId, TreeNode | null>,
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+): NodeId[] {
+  const before: Lookup = (id) => (step.has(id) ? (step.get(id) ?? undefined) : nodes.get(id));
+  const after: Lookup = (id) => nodes.get(id);
+  const windows = new Set<NodeId>();
+  for (const id of step.keys()) {
+    for (const get of [before, after]) {
+      let top = get(id);
+      while (top?.parentId && top.parentId !== ROOT_ID) top = get(top.parentId);
+      if (top?.type === 'window') windows.add(top.id);
+    }
+  }
+  return [...windows].filter((id) => {
+    const then = before(id);
+    const now = after(id);
+    if (then?.type !== 'window' || now?.type !== 'window') return false;
+    if (then.archivedAt === undefined || now.archivedAt !== then.archivedAt) return false;
+    return holdsKept(before, id) && !holdsKept(after, id);
+  });
 }

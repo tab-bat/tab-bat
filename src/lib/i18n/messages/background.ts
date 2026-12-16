@@ -61,7 +61,7 @@ export default defineMessages({
     keepFromArchive: 'Keep in the list',
     /**
      * "Move to the archive": how many windows went there, how many of the oldest the archive
-     * deleted for them, and how many stayed because it keeps no more.
+     * deleted for them, and how many stayed because no more fit into it.
      */
     movedToArchive: (moved: number, dropped: number, full: number) =>
       [
@@ -77,8 +77,8 @@ export default defineMessages({
           ? []
           : [
               full === 1
-                ? '1 window stayed in the list because the archive keeps no more.'
-                : `${full} windows stayed in the list because the archive keeps no more.`,
+                ? '1 window stayed in the list because no more windows fit into the archive.'
+                : `${full} windows stayed in the list because no more windows fit into the archive.`,
             ]),
       ].join(' '),
     lockedWindow: (title: string) =>
@@ -394,8 +394,8 @@ export default defineMessages({
           ? []
           : [
               full === 1
-                ? '1 Fenster blieb in der Liste, weil das Archiv nicht mehr behält.'
-                : `${full} Fenster blieben in der Liste, weil das Archiv nicht mehr behält.`,
+                ? '1 Fenster blieb in der Liste, weil nicht mehr Fenster ins Archiv passen.'
+                : `${full} Fenster blieben in der Liste, weil nicht mehr Fenster ins Archiv passen.`,
             ]),
       ].join(' '),
     lockedWindow: (title: string) =>

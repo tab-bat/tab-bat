@@ -1,10 +1,15 @@
 /** "Move to the archive" by hand: what can go there, what finds room, and what stays with it. */
 import { describe, expect, it } from 'vitest';
-import { archiveSurplus, canArchive, intoArchive } from './archive';
+import { applyShared } from '../shared/apply';
+import { applyEvents, Clock, diffEvents, emptyState, materialize } from '../shared/crdt';
+import { archiveSurplus, canArchive, holdsKept, intoArchive, keptNoLonger } from './archive';
+import { ghostPrint, isGhost } from './ghost';
+import { windowsToOpenAtStart } from './start-windows';
 import { TreeSync, type BrowserTab, type SyncOptions } from './sync';
 import { listId, TestTree } from './test-tree';
 import { Tree } from './tree';
 import {
+  DEVICE_FIELDS,
   PRIVATE_LIST,
   ROOT_ID,
   type ListId,
@@ -106,6 +111,103 @@ describe('archiveSurplus', () => {
   });
 });
 
+describe('what keeps a window in the archive', () => {
+  it('“Open at start” alone does not: another device would not know', () => {
+    const tree = new TestTree();
+    tree.window('start', { openAtStart: true });
+    tree.window('b');
+    for (const id of ['start', 'b']) tree.tab(`${id}-1`, id);
+    const get = (id: NodeId) => tree.nodes.get(id);
+    expect(holdsKept(get, 'start')).toBe(false);
+    expect(intoArchive(get, ['start', 'b'], () => 1)).toEqual({ go: ['start'], full: ['b'] });
+  });
+
+  it('nothing that counts is of this device only: without those fields it is the same', () => {
+    const marks: [string, Partial<WindowNode>, Partial<TabNode>][] = [
+      ['name', { name: 'Trip' }, {}],
+      ['favorite', { favoriteAt: 1 }, {}],
+      ['one by one', { locked: true }, {}],
+      ['start', { openAtStart: true }, {}],
+      ['tab by tab', { nextOnClose: 'order' }, { startTab: true }],
+      ['tab note', {}, { note: 'x' }],
+      ['tab favorite', {}, { favoriteAt: 1 }],
+      ['unloaded', {}, { discarded: true, muted: true }],
+    ];
+    for (const [mark, window, tab] of marks) {
+      const tree = new TestTree();
+      tree.window('w', { archivedAt: 1, ...window });
+      tree.tab('w-1', 'w', tab);
+      const here = holdsKept((id) => tree.nodes.get(id), 'w');
+      const there = holdsKept((id) => {
+        const node = { ...tree.nodes.get(id)! } as Record<string, unknown>;
+        for (const field of DEVICE_FIELDS) delete node[field];
+        return node as never;
+      }, 'w');
+      expect(there, mark).toBe(here);
+    }
+  });
+
+  it('two devices: one marked “Open at start” here counts the same there', () => {
+    const setUp = () => {
+      const { sync } = setup({ archiveSize: 1 });
+      sync.tree.insert(
+        { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, archivedAt: 1 },
+        ROOT_ID,
+      );
+      sync.tree.insert(
+        {
+          id: 't',
+          type: 'tab',
+          chromeTabId: null,
+          url: 'https://example.com/t',
+          title: 't',
+          pinned: false,
+          active: false,
+        },
+        'w',
+      );
+      return sync;
+    };
+    const here = setUp();
+    here.tree.update<WindowNode>('w', { openAtStart: true });
+    // What the room gets of it, taken over by a device that has nothing yet.
+    const { sync: there } = setup({ archiveSize: 1 });
+    const room = emptyState();
+    applyEvents(room, diffEvents(here.tree.map, new Map(), new Clock('here')));
+    applyShared(there.tree, materialize(room), new Map());
+    expect(there.tree.get('w')).toMatchObject({ archivedAt: 1 });
+    expect((there.tree.get('w') as WindowNode).openAtStart).toBeUndefined();
+    // A newer one goes to the archive: both devices delete the same window.
+    for (const sync of [here, there]) sync.moveToArchive([open(sync, 1)]);
+    expect([here, there].map((sync) => sync.tree.get('w'))).toEqual([undefined, undefined]);
+  });
+});
+
+describe('keptNoLonger', () => {
+  const archive = (window: Partial<WindowNode>, tab: Partial<TabNode> = {}) => {
+    const tree = new TestTree();
+    tree.window('w', { archivedAt: 1, ...window });
+    tree.tab('t', 'w', tab);
+    return tree.nodes;
+  };
+  const step = (before: ReturnType<typeof archive>, after: ReturnType<typeof archive>) =>
+    keptNoLonger(before, after);
+
+  it('a window in the archive that lost the last thing that kept it', () => {
+    expect(step(archive({ name: 'Trip' }), archive({}))).toEqual(['w']);
+    expect(step(archive({}, { note: 'x' }), archive({}))).toEqual(['w']);
+  });
+
+  it('not one still kept, never kept, or just put there or taken out', () => {
+    expect(step(archive({ name: 'Trip', favoriteAt: 1 }), archive({ name: 'Trip' }))).toEqual([]);
+    expect(step(archive({}), archive({}))).toEqual([]);
+    expect(
+      step(archive({ name: 'Trip', archivedAt: undefined }), archive({ archivedAt: 9 })),
+    ).toEqual([]);
+    expect(step(archive({ name: 'Trip' }), archive({ archivedAt: undefined }))).toEqual([]);
+  });
+});
+
 // --- In the tree -----------------------------------------------------------------------------
 
 function setup(options: SyncOptions = {}) {
@@ -133,6 +235,13 @@ const tab = (id: number, windowId: number, extra: Partial<BrowserTab> = {}): Bro
 function open(sync: TreeSync, n: number): NodeId {
   sync.syncWindow({ id: n, tabs: [tab(n * 10 + 1, n), tab(n * 10 + 2, n)] });
   return (sync.tree.childrenOf(ROOT_ID) as WindowNode[]).find((w) => w.chromeWindowId === n)!.id;
+}
+
+/** The hash of the prints (FNV-1a, 32 bits), worked out anew. */
+function fnv(text: string): string {
+  let hash = 0x811c9dc5;
+  for (const char of text) hash = Math.imul(hash ^ char.charCodeAt(0), 0x01000193);
+  return (hash >>> 0).toString(16).padStart(8, '0');
 }
 
 const windowOf = (sync: TreeSync, id: NodeId) => sync.tree.get(id) as WindowNode;
@@ -268,6 +377,102 @@ describe('moving windows to the archive', () => {
     expect(sync.isGhost(id)).toBe(true);
     sync.setLocked([id], true);
     expect(sync.isGhost(id)).toBe(false);
+  });
+
+  /** A window with a mark of each kind, moved to the archive and all its tabs open again. */
+  function fromThere(mark: (sync: TreeSync, id: NodeId, tab: NodeId) => void) {
+    const { sync } = setup();
+    const red = { id: 7, title: 'G', color: 'red' as const, collapsed: false };
+    sync.syncWindow({ id: 1, tabs: [tab(11, 1), tab(12, 1, { groupId: 7 })], groups: [red] });
+    const id = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+    const tabs = [sync.nodeOfTab(11)!.id, sync.nodeOfTab(12)!.id] as const;
+    mark(sync, id, tabs[0]);
+    sync.moveToArchive([id]);
+    sync.linkWindow(id, 5, { fromArchive: true });
+    return { sync, id, tabs };
+  }
+  const group = (sync: TreeSync, id: NodeId) =>
+    sync.tree.descendantsOf(id).find((n) => n.type === 'group')!.id;
+
+  type Change = (sync: TreeSync, id: NodeId, tab: NodeId) => void;
+  it.each<[string, Change, Change]>([
+    ['its name', (s, id) => s.rename(id, 'Trip'), (s, id) => s.rename(id, '')],
+    [
+      'its favorite mark',
+      (s, id) => s.setFavorite([id], true),
+      (s, id) => s.setFavorite([id], false),
+    ],
+    [
+      '“one by one only”, and with it what its start tab was kept by',
+      (s, id, t) => {
+        s.setLocked([id], true);
+        s.tree.update<TabNode>(t, { startTab: true });
+      },
+      (s, id) => s.setLocked([id], false),
+    ],
+    [
+      'the note of a tab',
+      (s, _, t) => s.tree.update<TabNode>(t, { note: 'x' }),
+      (s, _, t) => s.tree.update<TabNode>(t, { note: undefined }),
+    ],
+    [
+      'the favorite mark of a tab',
+      (s, _, t) => s.setFavorite([t], true),
+      (s, _, t) => s.setFavorite([t], false),
+    ],
+    [
+      'the favorite mark of a group',
+      (s, id) => s.setFavorite([group(s, id)], true),
+      (s, id) => s.setFavorite([group(s, id)], false),
+    ],
+  ])('one from the archive that loses %s still goes back whole', (_, mark, unmark) => {
+    const { sync, id, tabs } = fromThere(mark);
+    expect(sync.isGhost(id)).toBe(true);
+    unmark(sync, id, tabs[0]);
+    expect(sync.isGhost(id)).toBe(true);
+    sync.syncWindow({ id: 5, tabs: [] });
+    closeInBrowser(sync, 5, []);
+    expect(sync.tree.childrenOf(ROOT_ID).map((n) => n.id)).toEqual([id]);
+    expect(windowOf(sync, id).archivedAt).toBe(1000);
+    expect(sync.tree.descendantsOf(id).filter((n) => n.type === 'tab')).toHaveLength(2);
+  });
+
+  it('prints of earlier builds still count: a hash alone, or one over the marks too', () => {
+    // As 1.5 stored it: list and entries of a window nothing kept.
+    const { sync, id } = fromThere(() => undefined);
+    expect(windowOf(sync, id).fromArchive).toMatch(/^[0-9a-f]{8}$/);
+    sync.rename(id, 'Trip');
+    expect(sync.isGhost(id)).toBe(false);
+    sync.rename(id, '');
+    expect(sync.isGhost(id)).toBe(true);
+    // A build in between hashed list, entries and marks in one, joined by line breaks.
+    const tree = new TestTree();
+    tree.window('w', { name: 'Trip' });
+    tree.tab('a', 'w', { note: 'x' });
+    const named = fnv('main\na\nname\nkept a');
+    tree.nodes.set('w', { ...(tree.nodes.get('w') as WindowNode), fromArchive: named });
+    const get = (n: NodeId) => tree.nodes.get(n);
+    expect(isGhost(get, 'w')).toBe(true);
+    expect(ghostPrint(get, 'w')).toBe(`${fnv('main\na')}\nname\nkept a`);
+  });
+
+  it('marked “Open at start”, it is no longer one from the archive: the next start opens it', () => {
+    const { sync, id } = fromThere(() => undefined);
+    sync.tree.update<WindowNode>(id, { openAtStart: true });
+    expect(sync.isGhost(id)).toBe(false);
+    // The browser starts without it.
+    sync.reconcile([], { newSession: true });
+    expect(windowOf(sync, id).archivedAt).toBeUndefined();
+    expect(windowsToOpenAtStart(sync.tree.map)).toEqual([id]);
+  });
+
+  it('moved to the archive with “Open at start” and opened from there: in the list again', () => {
+    const { sync, id } = fromThere((s, w) => s.tree.update<WindowNode>(w, { openAtStart: true }));
+    expect(sync.isGhost(id)).toBe(false);
+    closeInBrowser(sync, 5, []);
+    expect(windowOf(sync, id)).toMatchObject({ openAtStart: true, chromeWindowId: null });
+    expect(windowOf(sync, id).archivedAt).toBeUndefined();
+    expect(tabsOf(sync, id)).toHaveLength(2);
   });
 
   it('in the archive, another name leaves it there; a new mark takes it out', () => {

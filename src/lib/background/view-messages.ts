@@ -18,7 +18,7 @@ import { clearQueueChanges, queueChanges, queueWindowOf, type QueueMove } from '
 import { droppedTabsToOpen } from '../tree/dropped-links';
 import { cleanItems } from '../tree/markdown';
 import { browser, type Browser } from 'wxt/browser';
-import { isConfirmable, type FromViewMessage, type ToViewMessage } from '../messages';
+import { isConfirmable, type FromViewMessage } from '../messages';
 import { intlLocale, t } from '../i18n';
 import { type DiagnosticsFile } from '../diagnostics';
 import { isNodeId } from '../guards';
@@ -41,7 +41,7 @@ import { canOpenAtStart } from '../tree/start-windows';
 import { canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
 import { nextOnCloseKnownSetting } from '../settings';
 import { canOpenWithWindow } from '../tree/start-tabs';
-import { ignoreGone } from './browser-io';
+import { ignoreGone, tellView } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
 import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
@@ -192,7 +192,7 @@ export function createViewMessages(
     const count = tabsOpenedBy(message);
     if (count <= state.openWarning) return false;
     log('confirm-open', { count });
-    port.postMessage({ type: 'confirm-open', count, request: message } satisfies ToViewMessage);
+    tellView(port, { type: 'confirm-open', count, request: message });
     return true;
   }
 
@@ -210,6 +210,8 @@ export function createViewMessages(
     for (const id of nodeIds) ids.push(await settledEntry(id));
     const moved = state.sync.moveToArchive(ids);
     const { archived, full, dropped } = moved;
+    // First the windows: what is said comes last, when nothing can be left half done any more.
+    await Promise.all(moved.windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
     if (archived.length + full.length > 0) {
       // Counts only: nothing of the windows.
       log('move-to-archive', {
@@ -219,10 +221,9 @@ export function createViewMessages(
         dropped,
       });
       const text = t.background.movedToArchive(archived.length, dropped, full.length);
-      port.postMessage(notice(text, { transient: full.length === 0 }));
+      tellView(port, notice(text, { transient: full.length === 0 }));
     }
     if (archived.length === 0) return;
-    await Promise.all(moved.windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
     return { ...entriesStep(archived, t.contextMenu.moveToArchive), reopen: moved.reopen };
   }
 
@@ -359,7 +360,7 @@ export function createViewMessages(
       // Said to the view that asked, also when nothing moves: the rows moving are no sign for
       // a screen reader, and an order that is already right would look like an entry that
       // does nothing.
-      const say = (text: string) => port.postMessage(notice(text, { transient: true }));
+      const say = (text: string) => tellView(port, notice(text, { transient: true }));
       if (!next) {
         say(t.background.windowsAlreadySorted);
         return;
@@ -467,7 +468,7 @@ export function createViewMessages(
       };
     },
     'link-ask': (message, port) => {
-      port.postMessage(links.view(message.token));
+      tellView(port, links.view(message.token));
     },
     'link-add': async (message, port) =>
       links.answer(
@@ -673,7 +674,7 @@ export function createViewMessages(
     },
     'group-tabs': async (message) => groupTabs(message.nodeIds, message.groupId),
     'get-diagnostics': async (message, port) => {
-      port.postMessage({ type: 'diagnostics', data: diagnosticsFile() } satisfies ToViewMessage);
+      tellView(port, { type: 'diagnostics', data: diagnosticsFile() });
       return;
     },
     import: async (message) => {
@@ -875,8 +876,7 @@ export function createViewMessages(
   }
 
   async function listBackups(port: Browser.runtime.Port): Promise<void> {
-    const message: ToViewMessage = { type: 'backups', backups: await state.store.listBackups() };
-    port.postMessage(message);
+    tellView(port, { type: 'backups', backups: await state.store.listBackups() });
   }
 
   return {

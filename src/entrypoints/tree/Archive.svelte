@@ -53,7 +53,7 @@
     const kept = windowIds.filter((id) => holdsKept((n) => client.nodes.get(n), id)).length;
     const yes = await confirmAction({
       title: t.dialogs.clearArchiveConfirm(windowIds.length),
-      text: t.dialogs.clearArchiveUndo(kept),
+      text: t.dialogs.clearArchiveUndo(kept, windowIds.length),
       action: t.dialogs.clearArchive,
       danger: true,
     });

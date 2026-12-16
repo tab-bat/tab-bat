@@ -189,6 +189,42 @@ describe('"Move to the archive"', () => {
     expect(lastNotice(t)?.transient).toBeFalsy();
   });
 
+  it('a view gone meanwhile hears nothing, but the step is done whole, with its undo', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const open = await openWindow(t, 1);
+    for (const [id, at] of [
+      ['old', 1],
+      ['newer', 2],
+    ] as const) {
+      await savedWindow(t, id, { archivedAt: at });
+    }
+    const fake = fakeChrome(t);
+    t.viewGone();
+    await t.fromView({ type: 'move-to-archive', nodeIds: [open] });
+    expect(archived(t, open)).toBe(true);
+    expect(fake.closed).toEqual([{ id: 1, savedFirst: true }]);
+    expect(node(t, 'old')).toBeUndefined();
+    await t.fromView({ type: 'undo' });
+    await t.settle();
+    expect(archived(t, 'old')).toBe(true);
+    expect(node(t, open)?.chromeWindowId).toBe(50);
+  });
+
+  it('the name cleared in the archive: the newest there now, in the same step', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'trip', { name: 'Trip', archivedAt: 1 });
+    await savedWindow(t, 'other', { archivedAt: 5 });
+    await savedWindow(t, 'a');
+    await t.fromView({ type: 'rename', nodeId: 'trip', name: '' });
+    expect(node(t, 'trip')!.archivedAt).toBeGreaterThan(5);
+    await t.fromView({ type: 'undo' });
+    expect(node(t, 'trip')).toMatchObject({ name: 'Trip', archivedAt: 1 });
+    await t.fromView({ type: 'redo' });
+    // The archive keeps two: the other one is the oldest now.
+    await t.fromView({ type: 'move-to-archive', nodeIds: ['a'] });
+    expect([node(t, 'other'), archived(t, 'trip')]).toEqual([undefined, true]);
+  });
+
   it('nothing that can go there: no step and not a word', async () => {
     const t = await testBackground({ lists: [{ id: MAIN_LIST, name: 'Main', archiveSize: 0 }] });
     await savedWindow(t, 'a');
