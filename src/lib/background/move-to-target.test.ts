@@ -15,7 +15,14 @@ import type { ToViewMessage } from '../messages';
 import type { ListInfo } from '../tree/lists';
 import { windowOf } from '../tree/rules';
 import { listId } from '../tree/test-tree';
-import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId, type NodeId } from '../tree/types';
+import {
+  MAIN_LIST,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TabNode,
+} from '../tree/types';
 import { testBackground } from './test-background';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
@@ -468,6 +475,117 @@ describe('"Move ›" with private windows and lists', () => {
     expect(t.browserModel.windows.get(windowId!)?.incognito).toBe(true);
     expect(tabIdOf(t, a.tabs[0]!)).not.toBe(null);
     expect(tabIdOf(t, 's-1')).toBe(null);
+  });
+
+  /** The browser closed a window, as its events say once Tab-Bat closed it. */
+  async function closedInBrowser(t: Background, windowId: number, tabIds: number[]): Promise<void> {
+    for (const id of tabIds) t.events.tabRemoved(id, { windowId, isWindowClosing: true });
+    t.events.windowRemoved(windowId);
+    await t.settle();
+  }
+
+  const merge = (nodeId: NodeId, targetId: NodeId) =>
+    ({ type: 'move', nodeId, targetId, position: 'inside', reopen: true, leave: true }) as const;
+
+  it.each(['open-moved', 'open-all', 'close'] as const)(
+    'a whole private window merged into a closed window follows the setting too (%s); undo opens it privately again',
+    async (mode) => {
+      const t = await testBackground({ lists: LISTS });
+      const p = await openWindow(t, 7, { incognito: true });
+      await savedWindow(t, 's');
+      fakeChrome(t);
+      t.state.moveIntoSaved = mode;
+      await t.fromView(merge(p.window, 's'));
+      await closedInBrowser(t, 7, [71, 72]);
+
+      expect(t.browserModel.windows.has(7)).toBe(false);
+      expect(tree(t).get(p.window)).toBeUndefined();
+      expect(childIds(t, 's')).toEqual(['s-1', ...p.tabs]);
+      const opens = mode !== 'close';
+      expect(tree(t).get('s')).toMatchObject({ chromeWindowId: opens ? 50 : null });
+      expect(p.tabs.map((id) => tabIdOf(t, id) !== null)).toEqual([opens, opens]);
+      expect(tabIdOf(t, 's-1') !== null).toBe(mode === 'open-all');
+      expect(t.browserModel.windows.size).toBe(opens ? 1 : 0);
+      if (opens) expect(t.browserModel.windows.get(50)?.incognito).toBe(false);
+
+      await t.fromView({ type: 'undo' });
+      expect(tree(t).get('s')).toMatchObject({ chromeWindowId: null });
+      expect(childIds(t, 's')).toEqual(['s-1']);
+      const back = tree(t).get(p.window);
+      const backId = back?.type === 'window' ? back.chromeWindowId : null;
+      expect(back).toMatchObject({ listId: PRIVATE_LIST });
+      expect(t.browserModel.windows.get(backId!)?.incognito).toBe(true);
+      expect(childIds(t, p.window)).toEqual(p.tabs);
+      expect(p.tabs.map((id) => tabIdOf(t, id) !== null)).toEqual([true, true]);
+      expect(t.browserModel.windows.size).toBe(1);
+      // Private again: nothing of it stays in the database.
+      const stored = (await t.store.loadNodes()).map((n) => n.id);
+      for (const id of [p.window, ...p.tabs]) expect(stored).not.toContain(id);
+    },
+  );
+
+  it('a whole private window merged into an open window opens its tabs there, the one in front last; undo takes only those back', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const p = await openWindow(t, 7, { incognito: true });
+    const b = await openWindow(t, 2);
+    t.commit.enqueue(() => {
+      tree(t).update<TabNode>(p.tabs[0]!, { active: true });
+      tree(t).update<TabNode>(p.tabs[1]!, { active: false });
+    });
+    await t.settle();
+    fakeChrome(t);
+    await t.fromView(merge(p.window, b.window));
+    await closedInBrowser(t, 7, [71, 72]);
+    expect(childIds(t, b.window)).toEqual([...b.tabs, ...p.tabs]);
+    expect(t.browserModel.windows.get(2)?.tabs).toHaveLength(4);
+    expect(vi.mocked(browser.tabs.update).mock.calls.at(-1)).toEqual([
+      tabIdOf(t, p.tabs[0]!),
+      { active: true },
+    ]);
+
+    await t.fromView({ type: 'undo' });
+    expect(childIds(t, b.window)).toEqual(b.tabs);
+    expect(t.browserModel.windows.get(2)?.tabs.map((tab) => tab.id)).toEqual([21, 22]);
+    const back = tree(t).get(p.window);
+    expect(back?.type === 'window' && back.chromeWindowId).not.toBe(null);
+    expect(p.tabs.map((id) => tabIdOf(t, id) !== null)).toEqual([true, true]);
+  });
+
+  it('a whole private window merged, the closed window refused: its tabs stay saved there', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const p = await openWindow(t, 7, { incognito: true });
+    await savedWindow(t, 's');
+    fakeChrome(t);
+    vi.spyOn(browser.windows, 'create').mockRejectedValue(new Error('refused'));
+    await t.fromView(merge(p.window, 's'));
+    await closedInBrowser(t, 7, [71, 72]);
+    expect(childIds(t, 's')).toEqual(['s-1', ...p.tabs]);
+    expect(p.tabs.map((id) => tabIdOf(t, id))).toEqual([null, null]);
+    // Said once, not once per tab.
+    expect(notices(t).filter((text) => text === texts.background.windowNotOpened)).toHaveLength(1);
+    expect(t.commit.latest('undo')).toMatchObject({ reopen: [p.window] });
+  });
+
+  it('a normal window merged into a closed window of a list that opens privately opens it privately; undo opens the normal one again', async () => {
+    const t = await testBackground({
+      lists: [LISTS[0]!, { ...LISTS[1]!, openPrivately: true }],
+    });
+    const a = await openWindow(t, 1);
+    await savedWindow(t, 's', VAULT);
+    fakeChrome(t);
+    await t.fromView(merge(a.window, 's'));
+    await closedInBrowser(t, 1, [11, 12]);
+    expect(childIds(t, 's')).toEqual(['s-1', ...a.tabs]);
+    expect(tree(t).get('s')).toMatchObject({ chromeWindowId: 50 });
+    expect(t.browserModel.windows.get(50)?.incognito).toBe(true);
+    expect(tabIdOf(t, 's-1')).toBe(null);
+
+    await t.fromView({ type: 'undo', leave: [VAULT] });
+    expect(tree(t).get('s')).toMatchObject({ chromeWindowId: null });
+    const back = tree(t).get(a.window);
+    const backId = back?.type === 'window' ? back.chromeWindowId : null;
+    expect(t.browserModel.windows.get(backId!)?.incognito).toBe(false);
+    expect(childIds(t, a.window)).toEqual(a.tabs);
   });
 
   it('out of a private window to a target gone or refused: nothing closes, and it is said', async () => {

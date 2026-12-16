@@ -130,8 +130,10 @@ export function createMoveActions(
    * Moves an entry between private and normal windows, after the user agreed: the
    * browser cannot move tabs there, so what is open closes (saved), the entry moves, and it
    * opens again in the other kind of window: into an open window there, into a closed one as
-   * "Open tabs moved into a closed window" says (as `move` does between normal windows). The
-   * caller makes sure first that the move can happen: what closes here is not put back.
+   * "Open tabs moved into a closed window" says (as `move` does between normal windows). A
+   * window merged into another goes by the same rule: its entry is gone then, and its tabs are
+   * tabs moved into the target. The caller makes sure first that the move can happen: what
+   * closes here is not put back.
    * Gives what undo needs for it (see `takeBack`): what is open now in the other kind of
    * window, to close (saved) before the entry goes back, and what was open before, to open
    * again in its old kind of window afterwards.
@@ -164,11 +166,17 @@ export function createMoveActions(
         (now?.type === 'tab' && now.chromeTabId !== null)
       );
     };
-    if (windowId !== null) {
+    const merged = windowId !== null && !state.sync.tree.get(nodeId);
+    if (windowId !== null && !merged) {
       await restore(nodeId, { asItWas });
       return { close: [nodeId].filter(isOpen), reopen: [nodeId] };
     }
-    const into = windowOf(state.sync.tree.map, nodeId);
+    // The tabs of a merged window: the one that was in front opens last and so stays in front.
+    if (merged) {
+      const inFront = (id: NodeId) => Number(asItWas.front.has(id));
+      openTabs.sort((a, b) => inFront(a.id) - inFront(b.id));
+    }
+    const into = windowOf(state.sync.tree.map, merged ? (openTabs[0]?.id ?? nodeId) : nodeId);
     const intoClosed = into !== undefined && into.chromeWindowId === null;
     // Into a closed window: it opens with them, or with all its tabs, or they stay saved there.
     const opensClosed = state.moveIntoSaved !== 'close';
@@ -180,13 +188,15 @@ export function createMoveActions(
       // The closed window refused to open: the others stay saved in it.
       if (plan === 'window' && intoClosed && !isOpen(into.id)) break;
     }
-    const reopen = openTabs.map((tab) => tab.id);
+    const moved = openTabs.map((tab) => tab.id);
+    // Undo of a merge brings the window's entry back, and opens it as a whole.
+    const reopen = merged ? [nodeId] : moved;
     if (intoClosed && isOpen(into.id)) {
       if (state.moveIntoSaved === 'open-all') await openAllTabs(into.id);
       // Undo closes the window again, as after a move between normal windows.
       return { close: [into.id], reopen };
     }
-    return { close: reopen.filter(isOpen), reopen };
+    return { close: moved.filter(isOpen), reopen };
   }
 
   /**

@@ -399,6 +399,14 @@
     ]
   },
   {
+    "id": "move-across-merged-follows-setting",
+    "what": "a window merged between private and normal windows follows \"Open tabs moved into a closed window\", and undo opens it again",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "const merged = windowId !== null && !state.sync.tree.get(nodeId);",
+    "mutation": "const merged = false;",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
     "id": "move-entry-target-first",
     "what": "a move to a target gone or refused closes nothing (decided before a move between private and normal windows closes)",
     "file": "src/lib/background/browser-actions/move.ts",
