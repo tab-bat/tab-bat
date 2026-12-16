@@ -34,6 +34,11 @@ export default defineMessages({
           text: 'In a window that opens its tabs one by one or tab by tab, right-click a tab and choose “Open with the window”. It then opens with the window like a pinned tab, at its own place, and stays saved when you close it.',
           help: 'lists',
         },
+        {
+          title: 'Move windows to the archive',
+          text: 'Right-click a window, open or saved, and choose “Move to the archive”. It keeps its name and favorite mark there, and an open one closes with all its tabs saved.',
+          help: 'states',
+        },
       ),
       '1.5': news(
         {
@@ -275,6 +280,11 @@ export default defineMessages({
           title: 'Einen Tab mit dem Fenster öffnen',
           text: 'Wähle in einem Fenster, dessen Tabs sich nur einzeln oder Tab für Tab öffnen, per Rechtsklick auf einen Tab „Mit dem Fenster öffnen“. Er geht dann wie ein angehefteter Tab mit dem Fenster auf, an seinem eigenen Platz, und bleibt gespeichert, wenn du ihn schließt.',
           help: 'lists',
+        },
+        {
+          title: 'Fenster ins Archiv verschieben',
+          text: 'Wähle per Rechtsklick auf ein Fenster, offen oder gespeichert, „Ins Archiv verschieben“. Name und Favoritenmarke behält es dort, und ein offenes schließt sich, alle Tabs gespeichert.',
+          help: 'states',
         },
       ),
       '1.5': news(

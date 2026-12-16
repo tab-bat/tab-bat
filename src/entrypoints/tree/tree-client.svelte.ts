@@ -120,6 +120,7 @@ import {
   savedTabCount,
   worksThrough,
 } from '@/lib/tree/tree-actions';
+import { canArchive, intoArchive } from '@/lib/tree/archive';
 import { targetMoves } from '@/lib/tree/link-targets';
 import { askText } from '@/lib/ui/ask.svelte';
 import {
@@ -133,7 +134,7 @@ import {
   type ShownQueue,
 } from '@/lib/tree/queue';
 import { opensWithWindow } from '@/lib/tree/start-tabs';
-import { visibleOrder } from '@/lib/tree/selection';
+import { rowAfterLeaving, visibleOrder } from '@/lib/tree/selection';
 import {
   PRIVATE_LIST,
   ROOT_ID,
@@ -1323,11 +1324,10 @@ export class TreeClient {
       const node = nodes.get(id);
       if (node?.type !== 'window' || node.closingSince === undefined) continue;
       const listId = listOf(nodes, id);
-      // A list without a size of its own uses the last size chosen: never none.
-      const size = this.lists.find((list) => list.id === listId)?.archiveSize;
-      const outcome = closingOutcome(nodes, id, size ?? -1, neverStored(listId));
+      const size = this.archiveSizeOf(listId);
+      const outcome = closingOutcome(nodes, id, size, neverStored(listId));
       if (outcome !== undefined) {
-        closing.set(id, { outcome, title: closingTitleOf(outcome, size ?? -1) });
+        closing.set(id, { outcome, title: closingTitleOf(outcome, size) });
       }
     }
     return closing;
@@ -1468,6 +1468,32 @@ export class TreeClient {
   /** "Keep in the list": windows opened from the archive stay as normal windows. */
   keepFromArchive(ids: NodeId[]): void {
     this.send({ type: 'keep-from-archive', nodeIds: ids });
+  }
+
+  /** How many windows the archive of a list keeps; without a size of its own never none. */
+  private readonly archiveSizeOf = (listId: ListId): number =>
+    this.lists.find((list) => list.id === listId)?.archiveSize ?? -1;
+
+  /** The windows among the nodes that can go to the archive (`canArchive`). */
+  archivable(ids: readonly NodeId[]): NodeId[] {
+    return ids.filter((id) => canArchive((n) => this.nodes.get(n), id, this.archiveSizeOf));
+  }
+
+  /**
+   * Windows go to the archive. They leave the selection, and the keyboard goes on from a row
+   * that stays: a key pressed next must not act on windows out of sight in the archive. Those
+   * the archive has no room for stay as they are (the background decides and says so).
+   */
+  moveToArchive(ids: readonly NodeId[]): void {
+    const { go } = intoArchive((id) => this.nodes.get(id), ids, this.archiveSizeOf);
+    this.send({ type: 'move-to-archive', nodeIds: [...ids] });
+    if (go.length === 0) return;
+    const focused = this.focusId === undefined ? undefined : topLevelOf(this.nodes, this.focusId);
+    const from = focused && go.includes(focused.id) ? focused.id : go[0]!;
+    const next = rowAfterLeaving(this.nodes, this.order, go, from);
+    this.clearSelection();
+    if (next === undefined) this.focusId = undefined;
+    else this.focusRow(next, { show: this.showFocus });
   }
 
   /**

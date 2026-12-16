@@ -6,6 +6,7 @@ import {
   inOrder,
   outermost,
   rangeBetween,
+  rowAfterLeaving,
   tabStopRow,
   visibleOrder,
 } from './selection';
@@ -179,5 +180,29 @@ describe('tabStopRow', () => {
 
   it('is undefined for an empty view', () => {
     expect(tabStopRow([], undefined, new Set())).toBeUndefined();
+  });
+});
+
+describe('rowAfterLeaving', () => {
+  const next = (leaving: NodeId[], from: NodeId, archiveOpen = true) => {
+    const nodes = sample();
+    return rowAfterLeaving(nodes, visibleOrder(nodes, { archiveOpen }), leaving, from);
+  };
+
+  it('is the first row below that stays, past what is in the window that leaves', () => {
+    expect(next(['w1'], 'w1')).toBe('w2');
+  });
+
+  it('is the last row above when none below stays; never one in the archive', () => {
+    expect(next(['w2'], 'w2')).toBe('b');
+  });
+
+  it('is none when all windows of the list leave', () => {
+    expect(next(['w1', 'w2'], 'w2')).toBeUndefined();
+    expect(next(['w1', 'w2'], 'w1', false)).toBeUndefined();
+  });
+
+  it('starts at the top when the window is not shown itself', () => {
+    expect(next(['hidden'], 'hidden')).toBe('w1');
   });
 });

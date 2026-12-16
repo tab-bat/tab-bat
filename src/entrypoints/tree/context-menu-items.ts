@@ -105,6 +105,8 @@ export type MenuClient = Omit<
     | 'saveAndClose'
     | 'closesOthers'
     | 'closeOthers'
+    | 'archivable'
+    | 'moveToArchive'
     | 'delete'
     | 'isOpen'
     | 'selectedFor'
@@ -248,6 +250,13 @@ function queueItems(client: MenuClient, ids: readonly NodeId[]): Item[][] {
     ],
     [item(text.leaveQueue, 'remove')],
   ];
+}
+
+/** "Move to the archive" for the windows among these entries that can go there. */
+function archiveItems(client: MenuClient, ids: NodeId[]): Item[] {
+  const windows = client.archivable(ids);
+  if (windows.length === 0) return [];
+  return [{ label: t.contextMenu.moveToArchive, run: () => client.moveToArchive(windows) }];
 }
 
 /** The keys shown next to the entries. */
@@ -588,6 +597,7 @@ function selectionGroups(
       run: () => client.closeOthers(ids),
     });
   }
+  close.push(...archiveItems(client, ids));
   close.push({
     label: allPrivate ? text.close : text.delete,
     key: anyOpen ? undefined : k.del,
@@ -1000,6 +1010,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
       run: () => client.closeOthers([nodeId]),
     });
   }
+  close.push(...archiveItems(client, [nodeId]));
   close.push({
     label:
       node.type === 'group'

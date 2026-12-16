@@ -19,6 +19,7 @@ import { addTexts, t } from '../i18n';
 import { errorForLog } from '../diagnostics';
 import type { LinkWaiting, ToViewMessage } from '../messages';
 import { editValue, type StoredValue } from '../settings';
+import { tellView } from './browser-io';
 import {
   MENU_ROOTS,
   PAGE_MENUS_PARENT,
@@ -794,7 +795,7 @@ export function createLinkMenu(
   ): Promise<Undoable | void> {
     const entry = waiting.get(token);
     const sync = loaded();
-    if (!entry || !sync) return tell(port, { type: 'link', token });
+    if (!entry || !sync) return tellView(port, { type: 'link', token });
     const target = linkTarget(sync.tree.map, targetId);
     if (!target) {
       if (inView.has(token)) pickInSmallWindow(token, entry);
@@ -802,29 +803,20 @@ export function createLinkMenu(
         notify(addTexts(entry.menu).targetGone);
         waiting.set(token, withoutTarget(entry));
       }
-      return tell(port, view(token));
+      return tellView(port, view(token));
     }
     if (entry.nodeId !== undefined) return answerMove(token, entry.nodeId, target, given, port);
     if (!given.leave && leaves(entry.source, target.id)) {
       waiting.set(token, { ...entry, targetId: target.id });
-      return tell(port, view(token));
+      return tellView(port, view(token));
     }
     return settled(token, port, () => add(entry.menu, entry.link, target));
-  }
-
-  /** Tells the view an answer came from; one that closed meanwhile stops nothing. */
-  function tell(port: AnswerPort, message: ToViewMessage): void {
-    try {
-      port.postMessage(message);
-    } catch {
-      // ignore: the view is gone and needs no answer; what it agreed to goes on.
-    }
   }
 
   /** Every question is answered: the small window closes, then the work runs. */
   function settled<T>(token: string, port: AnswerPort, work: () => Promise<T>): Promise<T> {
     drop(token);
-    tell(port, { type: 'link', token, added: true });
+    tellView(port, { type: 'link', token, added: true });
     deps.closeSmallWindow(port, token);
     return deps.showingNotices(work);
   }
@@ -840,11 +832,11 @@ export function createLinkMenu(
     const entry = waiting.get(token)!;
     if (!state.sync.tree.get(nodeId)) {
       drop(token);
-      return tell(port, { type: 'link', token });
+      return tellView(port, { type: 'link', token });
     }
     if (asksMove(nodeId, target.id, given)) {
       waiting.set(token, { ...entry, targetId: target.id });
-      return tell(port, view(token));
+      return tellView(port, view(token));
     }
     return settled(token, port, async () => {
       try {

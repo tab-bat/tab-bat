@@ -115,7 +115,8 @@ export interface CommitDeps {
   store: () => TreeStore;
   /** The tree with its sync; undefined until the start loaded it (or if that failed). */
   sync: () =>
-    | (Pick<TreeSync, 'tree' | 'normalizeLists'> & Partial<Pick<TreeSync, 'settleReadingMarks'>>)
+    | (Pick<TreeSync, 'tree' | 'normalizeLists'> &
+        Partial<Pick<TreeSync, 'settleReadingMarks' | 'settleArchiveTimes'>>)
     | undefined;
   broadcast: (message: ToViewMessage) => void;
   now: () => number;
@@ -308,7 +309,7 @@ export class Commit {
   }
 
   private get sync(): Pick<TreeSync, 'tree' | 'normalizeLists'> &
-    Partial<Pick<TreeSync, 'settleReadingMarks'>> {
+    Partial<Pick<TreeSync, 'settleReadingMarks' | 'settleArchiveTimes'>> {
     const sync = this.deps.sync();
     if (!sync) throw new Error('Tab-Bat: the tree is not loaded');
     return sync;
@@ -703,6 +704,8 @@ export class Commit {
     // what came from elsewhere, nor for undo and redo, which put the marks back themselves.
     const kind = undoable?.kind ?? 'step';
     if (!fromElsewhere && kind === 'step') sync.settleReadingMarks?.();
+    // A window in the archive that nothing keeps any more is the newest there, the same way.
+    if (!fromElsewhere && kind === 'step') sync.settleArchiveTimes?.();
     // Every entry on the top level in its list, the lists together.
     sync.normalizeLists();
     const crossing = this.guardCrossings(

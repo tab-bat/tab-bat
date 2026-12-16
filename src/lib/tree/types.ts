@@ -121,7 +121,8 @@ export interface WindowNode extends BaseNode {
   /** Last known state. A minimized window keeps the state it had before. */
   state?: WindowState;
   /**
-   * Set when an unnamed window was closed in the browser and moved to the archive.
+   * Set when a window is in the archive: an unnamed one closed in the browser, or any window
+   * the user moved there (which keeps its name and marks).
    * Archived windows are kept for a while and shown apart from the others.
    */
   archivedAt?: number;
@@ -316,17 +317,22 @@ export const OPEN_TAB_STATES = {
 
 /**
  * Whether a window stays in the tree with all its tabs when it is closed, by itself: named, a
- * favourite, set to open tabs one by one only, or marked to open at start. The archive
- * never deletes such a window. A window in a section marked to open at start stays too; ask
+ * favourite, set to open tabs one by one only, or marked to open at start. What of it the
+ * archive never deletes: `isKeptInArchive`. A window in a section marked to open at start stays too; ask
  * `staysWhenClosed` (`start-windows.ts`), which knows the tree, where that counts.
  */
 export function isKeptWindow(node: WindowNode): boolean {
-  return (
-    Boolean(node.name) ||
-    node.favoriteAt !== undefined ||
-    Boolean(node.locked) ||
-    Boolean(node.openAtStart)
-  );
+  return isKeptInArchive(node) || Boolean(node.openAtStart);
+}
+
+/**
+ * Whether a window is kept by itself in the archive too, which never deletes it: named, a
+ * favourite or set to one by one only. Not by "Open at start" alone: that mark is of this device
+ * (`DEVICE_FIELDS`), so another one would see a window like any other in the archive and delete
+ * it there, and with it here. Only fields every device has may count here.
+ */
+export function isKeptInArchive(node: WindowNode): boolean {
+  return Boolean(node.name) || node.favoriteAt !== undefined || Boolean(node.locked);
 }
 
 /** Whether an entry is a window in the archive. */
