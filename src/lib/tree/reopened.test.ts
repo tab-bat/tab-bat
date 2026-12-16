@@ -368,6 +368,47 @@ describe('a saved window with one tab open comes back', () => {
     expect(links(named.sync)).toContainEqual(['trip', null]);
   });
 
+  it('before a saved window that has just the page, also when the address comes last', () => {
+    const t = setup();
+    t.closes('trip', ['b', 'a', 'c'], ['a']);
+    t.finish();
+    t.opensSaved('only', ['a'], MAIN_LIST, 'only');
+    const blank = { ...browserTab(70, 7, 'a'), url: 'about:blank', title: 'Page a' };
+    t.reopened.windowCreated(7);
+    t.reopened.tabCreated({ id: 70, url: 'about:blank', title: 'Page a', status: 'complete' });
+    t.sync.syncWindow({ id: 7, tabs: [blank], state: 'normal', bounds: PLACE });
+    t.sync.tabUpdated(browserTab(70, 7, 'a'));
+    expect(links(t.sync)).toEqual([
+      ['trip', 7],
+      ['only', null],
+    ]);
+  });
+
+  it('every way a window closes is noted, its last tab or a delete too', () => {
+    const open = () => {
+      const t = setup();
+      t.sync.syncWindow({
+        ...{ id: 5, state: 'normal' as const, bounds: PLACE },
+        tabs: [browserTab(50, 5, 'a')],
+      });
+      return t;
+    };
+    const noted = (t: ReturnType<typeof setup>) => t.reopened.closings().map((c) => c.count);
+    const last = open();
+    last.sync.tabRemoved(50);
+    last.sync.windowRemoved(5);
+    expect(noted(last)).toEqual([1]);
+    const deleted = open();
+    deleted.sync.deleteNode(windows(deleted.sync)[0]!.id);
+    expect(noted(deleted)).toEqual([1]);
+    const kept = open();
+    kept.sync.saveWindow(windows(kept.sync)[0]!.id);
+    expect(noted(kept)).toEqual([1]);
+    const started = open();
+    started.sync.unlinkAll();
+    expect(noted(started)).toEqual([]);
+  });
+
   it('not one archived by now, nor one that goes to the archive when its close is finished', () => {
     const t = setup();
     t.closes('trip', ['b', 'a', 'c'], ['a']);

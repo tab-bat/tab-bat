@@ -59,9 +59,10 @@ async function setUp(s) {
       },
       { id: 'p', name: 'Pinned', locked: true, tabs: tabs('p', ['p-1', 'p-2', 'p-3']) },
       { id: 'm', name: 'Maximized', tabs: tabs('m', ['m-1', 'm-2', 'm-3']) },
+      { id: 'q', name: 'Quick', tabs: tabs('q', ['q-1', 'q-2', 'q-3']) },
     ]),
   });
-  await waitFor(async () => byName(await s.nodes(), 'Maximized'));
+  await waitFor(async () => byName(await s.nodes(), 'Quick'));
   // The browser needs a window that stays.
   await openOne(s, 'Other', 'other');
 }
@@ -207,7 +208,7 @@ async function closeAndReopen(s, reopen, beforeReopen) {
       (id) =>
         chrome.storage.session
           .get('closedLately')
-          .then(({ closedLately }) => closedLately?.some(([nodeId]) => nodeId === id)),
+          .then(({ closedLately }) => closedLately?.some(([, { nodeId }]) => nodeId === id)),
       pinned.window.id,
     ),
   );
@@ -226,6 +227,58 @@ async function closeAndReopen(s, reopen, beforeReopen) {
   await close(s, 'Maximized');
   await reopen(s);
   await isBack(s, 'Maximized', large.tab.id);
+
+  // Brought back at once, before its close is finished; undo holds while the page loads.
+  const quick = await openOne(s, 'Quick', 'q-2');
+  await placeKnown(s, 'Quick', (w) => w.bounds !== undefined);
+  await s.run((id) => chrome.windows.remove(id).then(() => undefined), quick.window.chromeWindowId);
+  await reopen(s);
+  const back = await waitFor(
+    async () => {
+      const now = byName(await s.nodes(), 'Quick');
+      return isOpen(now) && now.chromeWindowId !== quick.window.chromeWindowId && now;
+    },
+    { timeout: 12000 },
+  );
+  const separate = async () => {
+    await pageLoads(s, back.chromeWindowId);
+    const nodes = await s.nodes();
+    assert.equal(isOpen(byName(nodes, 'Quick')), false, 'the saved window is closed again');
+    assert.equal(tabsOf(nodes, back.id).length, 3, 'with all its entries');
+    const other = nodes.find(
+      (w) => w.type === 'window' && w.chromeWindowId === back.chromeWindowId,
+    );
+    assert.deepEqual(
+      tabsOf(nodes, other.id).map((t) => t.url),
+      [pages.url('q-2')],
+      'the window brought back stands beside it',
+    );
+  };
+  await s.send({ type: 'undo' });
+  await separate();
+  await s.send({ type: 'redo' });
+  await isBack(s, 'Quick', quick.tab.id);
+  await s.send({ type: 'undo' });
+  await separate();
+}
+
+/** The window's page loads once more, so that its events surely come after what was done. */
+async function pageLoads(s, windowId) {
+  await s.run(
+    (id) =>
+      chrome.tabs
+        .query({ windowId: id })
+        .then(([tab]) => chrome.tabs.reload(tab.id))
+        .then(() => undefined),
+    windowId,
+  );
+  await sleep(1500);
+  await waitFor(() =>
+    s.run(
+      (id) => chrome.tabs.query({ windowId: id }).then(([tab]) => tab.status === 'complete'),
+      windowId,
+    ),
+  );
 }
 
 test('Chrome: a window of one tab reopened is the saved one', { timeout: 120000 }, async () => {

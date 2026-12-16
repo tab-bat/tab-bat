@@ -307,6 +307,33 @@ describe('what is not the window coming back', () => {
     expect(links(t)).toContainEqual(['trip-main', null]);
   });
 
+  it('nor one whose new tab wakes the background', async () => {
+    const kept = persisted('one-page-old-window', LISTS);
+    await closedWithOne(await testBackground({ persisted: kept, lists: LISTS }));
+    vi.clearAllTimers();
+    const tab = inBrowser(kept.browserModel);
+    const t = await testBackground({ persisted: kept, lists: LISTS });
+    t.events.tabCreated(tab);
+    await loads(t);
+    expect(links(t)).toContainEqual(['trip-main', null]);
+  });
+
+  it('nothing is noted of a private window', async () => {
+    const t = await testBackground();
+    t.browserModel.open(8, true);
+    t.events.windowCreated({ id: 8, incognito: true });
+    const tab = { ...t.browserModel.addTab(8, 80, url('a')), incognito: true };
+    t.events.tabCreated(tab);
+    await t.settle();
+    const { reopened } = t.state;
+    expect([reopened.windowIsNew(8), reopened.cameAt(80)]).toEqual([false, undefined]);
+    t.browserModel.windows.delete(8);
+    t.events.tabRemoved(80, { windowId: 8, isWindowClosing: true });
+    t.events.windowRemoved(8);
+    await pass(t, WINDOW_CLOSE_GRACE_MS + 100);
+    expect(reopened.closings()).toEqual([]);
+  });
+
   it('while it waits, no weaker rule puts it into another window with that page', async () => {
     const t = await testBackground();
     await closedWithOne(t);

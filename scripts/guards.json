@@ -3102,16 +3102,16 @@
     "id": "reopened-brought-back",
     "what": "a window of one page counts as a closed one coming back only with the browser's evidence for it, not when the user opens that page",
     "file": "src/lib/tree/reopened.ts",
-    "pattern": "      samePlace(open, w) &&\n      broughtBack(w.tabs[0]!),",
-    "mutation": "      samePlace(open, w),",
+    "pattern": "return !tab || (tab.pinned === open.pinned && broughtBack(tab));",
+    "mutation": "return !tab || tab.pinned === open.pinned;",
     "tests": ["src/lib/tree/reopened.test.ts"]
   },
   {
     "id": "reopened-same-place",
     "what": "a window of one page counts as a closed one coming back only at its old place",
     "file": "src/lib/tree/reopened.ts",
-    "pattern": "      samePlace(open, w) &&\n",
-    "mutation": "",
+    "pattern": "w.lately === false || !samePlace(open, w)",
+    "mutation": "w.lately === false",
     "tests": ["src/lib/tree/reopened.test.ts"]
   },
   {
@@ -3126,8 +3126,8 @@
     "id": "reopened-nothing-private",
     "what": "that a window of a private list closed is not noted for recognizing it",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "    if (this.privacy.keptPrivate(listOf(this.tree.map, node.id))) return;\n",
-    "mutation": "",
+    "pattern": "    if (this.privacy.keptPrivate(listOf(this.tree.map, nodeId))) return;\n    const tabs",
+    "mutation": "    const tabs",
     "tests": ["src/lib/tree/reopened.test.ts", "src/lib/background/one-page-return.test.ts"]
   },
   {
@@ -3145,5 +3145,45 @@
     "pattern": "if (maybeMore && this.now() - cameAt < HOLD_SETTLE_MS) {",
     "mutation": "if (false as boolean) {",
     "tests": ["src/lib/tree/reopened.test.ts"]
+  },
+  {
+    "id": "reopened-used-once",
+    "what": "after undo of a recognized window, the tab's next event does not take the saved window again",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    this.reopened.taken(tabId, saved);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/one-page-return.test.ts"]
+  },
+  {
+    "id": "reopened-close-first",
+    "what": "a window brought back before its close was finished has the close finished first, so that undo separates the two",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      this.onReopenedClosing?.(saved, chromeWindowId);\n      return 'waits';",
+    "mutation": "      this.unlinkWindow(saved);",
+    "tests": ["src/lib/background/one-page-return.test.ts"]
+  },
+  {
+    "id": "reopened-gone-leaves-doubt",
+    "what": "a closed window that is gone or lost its open tabs to the archive still leaves doubt about a window of one page coming back",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "return [...closed, ...others];",
+    "mutation": "return closed;",
+    "tests": ["src/lib/background/one-page-return.test.ts"]
+  },
+  {
+    "id": "reopened-new-window-only",
+    "what": "only a new window counts as one coming back, not one that has a new tab",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (!this.reopened.windowIsNew(chromeWindowId)) return false;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/reopened.test.ts"]
+  },
+  {
+    "id": "reopened-others-wait",
+    "what": "while it is open whether a new window is one coming back, no weaker rule puts it into another saved window",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      this.onHeldBack?.(chromeWindowId);\n      return 'waits';",
+    "mutation": "      this.onHeldBack?.(chromeWindowId);\n      return false;",
+    "tests": ["src/lib/background/one-page-return.test.ts"]
   }
 ]
