@@ -782,4 +782,17 @@ describe('a tab marked "Open with the window"', () => {
     expect(marks[0]!.closest('li')?.textContent).toContain('Marked');
     expect(marks[0]!.getAttribute('title')).toBe('Opens with the window');
   });
+
+  it('pinned too: shows the pin and the mark, which says what it is for there', () => {
+    const tree = new TestTree();
+    tree.window('w', { locked: true });
+    tree.tab('a', 'w', { pinned: true, startTab: true });
+    tree.tab('b', 'w', { pinned: true });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w');
+    expect(screen.getAllByRole('img', { name: 'Pinned in the browser' })).toHaveLength(2);
+    const name = 'Opens with the window, also once it is unpinned';
+    expect(screen.getByRole('img', { name }).getAttribute('title')).toBe(name);
+    expect(screen.queryByRole('img', { name: 'Opens with the window' })).toBeNull();
+  });
 });

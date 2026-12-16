@@ -39,12 +39,12 @@ export function isStartTab(
 
 /**
  * Whether "Open with the window" is offered on a tab: where the mark counts, not in the archive
- * (which is only shown). A pinned tab opens with its window anyway; it is offered there only to
- * take the mark off.
+ * (which is only shown). On a pinned tab too, though that one opens with its window anyway: the
+ * mark is for when it is unpinned.
  */
 export function canOpenWithWindow(nodes: ReadonlyMap<NodeId, TreeNode>, tabId: NodeId): boolean {
   const tab = nodes.get(tabId);
-  if (tab?.type !== 'tab' || (tab.pinned && !tab.startTab)) return false;
+  if (tab?.type !== 'tab') return false;
   const window = windowOf(nodes, tabId);
   return opensOneByOne(window) && window?.archivedAt === undefined;
 }
