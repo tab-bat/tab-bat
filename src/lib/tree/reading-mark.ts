@@ -15,7 +15,7 @@
  *   gone, moved to another window or list, made a start tab), it jumps in order to the
  *   following saved tab, at random it goes (`settleMarks`); while tabs wait in the queue it
  *   goes too, as the first of them opens next. A moved tab carries no mark and no place in the
- *   queue.
+ *   queue, nor does one that moves along inside something else.
  * - Switching tab by tab on again in an open window sets it on the tab in front
  *   (`markOnSwitchOn`).
  */
@@ -124,8 +124,8 @@ const windowNode = (node: TreeNode | undefined): WindowNode | undefined =>
 
 /**
  * After a step, for each mark it took away: a marked tab that is gone (deleted, or closed and
- * gone), that left its window (moved to another window or list), that is a
- * start tab now (pinned, or marked so), or whose mark this step cleared. `previous`: the nodes
+ * gone), that left its window (moved to another window or list, itself or inside what was moved),
+ * that is a start tab now (pinned, or marked so), or whose mark this step cleared. `step`: the nodes
  * the step changed, as they were before it (null: made by it); `nodes`: the tree now. A tab
  * that left or is a start tab loses its mark; then, when no other tab of the window carries one
  * now: when the lost tab was open and the window's only open tab now, start tabs aside, is one
@@ -140,11 +140,12 @@ const windowNode = (node: TreeNode | undefined): WindowNode | undefined =>
  * so that the tabs that went in the same step are not chosen.
  */
 export function settleMarks(
-  previous: ReadonlyMap<NodeId, TreeNode | null>,
+  step: ReadonlyMap<NodeId, TreeNode | null>,
   nodes: Nodes,
 ): MarkChange[] {
   const get = (id: NodeId): TreeNode | undefined =>
-    previous.has(id) ? (previous.get(id) ?? undefined) : nodes.get(id);
+    step.has(id) ? (step.get(id) ?? undefined) : nodes.get(id);
+  const previous = withMovedAlong(step, nodes, get);
   const changes: MarkChange[] = [];
   /** Per window, the tabs whose mark this step took away. */
   const lost = new Map<NodeId, NodeId[]>();
@@ -195,6 +196,37 @@ export function settleMarks(
     if (target) changes.push({ id: target.id, readingMark: true });
   }
   return changes;
+}
+
+/**
+ * The nodes a step changed, and the tabs with a mark or a place in a queue that it took to
+ * another window unchanged: below a tab, in a group or in a window that was moved or merged. The
+ * tree notes the moved node only, so what is below one whose window changed is looked through,
+ * each node once.
+ */
+function withMovedAlong(
+  step: ReadonlyMap<NodeId, TreeNode | null>,
+  nodes: Nodes,
+  get: (id: NodeId) => TreeNode | undefined,
+): ReadonlyMap<NodeId, TreeNode | null> {
+  const all = new Map(step);
+  const seen = new Set<NodeId>();
+  for (const [id, was] of step) {
+    const now = nodes.get(id);
+    if (!was || !now || was.parentId === now.parentId || now.children.length === 0) continue;
+    if (windowBy(get, id) === windowOf(nodes, id)?.id) continue;
+    const below = [...now.children];
+    while (below.length > 0) {
+      const childId = below.pop()!;
+      const child = nodes.get(childId);
+      if (!child || seen.has(childId)) continue;
+      seen.add(childId);
+      below.push(...child.children);
+      const counts = child.type === 'tab' && (child.readingMark || child.queueOrder !== undefined);
+      if (counts && !all.has(childId)) all.set(childId, child);
+    }
+  }
+  return all;
 }
 
 /**

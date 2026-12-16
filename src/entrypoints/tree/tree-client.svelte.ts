@@ -122,7 +122,16 @@ import {
 } from '@/lib/tree/tree-actions';
 import { targetMoves } from '@/lib/tree/link-targets';
 import { askText } from '@/lib/ui/ask.svelte';
-import { placeTyped, queuePlace, queueTakes, shownQueues, type ShownQueue } from '@/lib/tree/queue';
+import {
+  clearQueueChanges,
+  placeOf,
+  placeTyped,
+  queueChanges,
+  queuePlace,
+  queueTakes,
+  shownQueues,
+  type ShownQueue,
+} from '@/lib/tree/queue';
 import { opensWithWindow } from '@/lib/tree/start-tabs';
 import { visibleOrder } from '@/lib/tree/selection';
 import {
@@ -856,6 +865,8 @@ export class TreeClient {
     this.followRelease = undefined;
     clearTimeout(this.shownTimer);
     this.shownTimer = undefined;
+    clearTimeout(this.queueTimer);
+    this.queueWaits = undefined;
   }
 
   /** Shows a notice; a `transient` one closes by itself after a few seconds. */
@@ -897,7 +908,7 @@ export class TreeClient {
 
   send(message: FromViewMessage): void {
     this.panelFollow(message);
-    if (message.type === 'queue') this.sayQueuePlace(message.nodeIds[0]);
+    if (message.type === 'queue' || message.type === 'clear-queue') this.sayOnceQueued(message);
     // A plain copy: Firefox cannot send the proxies of reactive state (`$state`).
     this.port?.postMessage($state.snapshot(message));
   }
@@ -1366,24 +1377,63 @@ export class TreeClient {
     queueTakes(this.nodes, this.queueDragIds),
   );
 
-  /** The tab whose place in the queue was just changed here: where it is now is said. */
-  private queueMoved = $state<NodeId | undefined>();
-  private queueSaidTimer: ReturnType<typeof setTimeout> | undefined;
-
-  private sayQueuePlace(tabId: NodeId | undefined): void {
-    this.queueMoved = tabId;
-    clearTimeout(this.queueSaidTimer);
-    // Only what this change did, not the places moving up later.
-    this.queueSaidTimer = setTimeout(() => (this.queueMoved = undefined), 2000);
+  /** The place in the queue where the dragged entries land on the mark of this place. */
+  queueLands(place: number): number {
+    return placeOf(this.nodes, this.queueDragIds, place);
   }
 
-  /** For screen readers: the place in the queue of the tab just moved there ("": nothing to say). */
-  readonly queueSaid: string = $derived.by(() => {
-    const id = this.queueMoved;
-    if (id === undefined) return '';
-    const place = queuePlace(this.nodes, id)?.place;
-    return place === undefined ? t.treeItem.queueNone : t.treeItem.queuePlaceTitle(place);
-  });
+  /**
+   * For screen readers: what the change of the queue just made here did, once the tree holds it
+   * ("": nothing to say).
+   */
+  queueSaid = $state('');
+  /** A change sent from here: the tabs it changes as they were, and what is said once it is there. */
+  private queueWaits: { tabs: readonly TabNode[]; say: () => string } | undefined;
+  private queueTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Says a change of the queue when it arrives; nothing for one that changes nothing or fails. */
+  private sayOnceQueued(
+    message: Extract<FromViewMessage, { type: 'queue' | 'clear-queue' }>,
+  ): void {
+    const changes =
+      message.type === 'queue'
+        ? queueChanges(this.nodes, message.nodeIds, message.move)
+        : clearQueueChanges(this.nodes, message.nodeId);
+    const tabs = changes.flatMap(({ id }) => {
+      const tab = this.nodes.get(id);
+      return tab?.type === 'tab' ? [tab] : [];
+    });
+    this.queueSaid = '';
+    clearTimeout(this.queueTimer);
+    this.queueWaits = undefined;
+    if (tabs.length === 0) return;
+    const say = () => {
+      if (message.type === 'clear-queue') return t.treeItem.queueEmpty;
+      const place = queuePlace(this.nodes, message.nodeIds[0]!)?.place;
+      return place === undefined ? t.treeItem.queueNone : t.treeItem.queuePlaceTitle(place);
+    };
+    this.queueWaits = { tabs, say };
+    // Not arrived by then: it failed, and a later change is not this one.
+    this.queueTimer = setTimeout(() => (this.queueWaits = undefined), 5000);
+  }
+
+  /** After each change of the tree: says the change waited for, if it came with this one. */
+  private sayQueued(): void {
+    const waits = this.queueWaits;
+    const arrived = waits?.tabs.some((was) => {
+      const now = this.nodes.get(was.id);
+      return (
+        now?.type === 'tab' &&
+        (now.queueOrder !== was.queueOrder || now.readingMark !== was.readingMark)
+      );
+    });
+    if (!waits || !arrived) return;
+    this.queueWaits = undefined;
+    this.queueSaid = waits.say();
+    clearTimeout(this.queueTimer);
+    // Only this change, not the places moving up later.
+    this.queueTimer = setTimeout(() => (this.queueSaid = ''), 2000);
+  }
 
   /** "Move to position …": asks for the place in the queue; too large a number is its end. */
   async askQueuePlace(tabId: NodeId): Promise<void> {
@@ -2105,6 +2155,7 @@ export class TreeClient {
    */
   private take(upserts: readonly TreeNode[], deletes: readonly NodeId[]): void {
     this.#nodes = withChanges(this.#nodes, upserts, deletes);
+    this.sayQueued();
     if (deletes.length === 0) return;
     for (const id of deletes) this.picked.forget(id);
     const gone = (id: NodeId | undefined) => id !== undefined && deletes.includes(id);

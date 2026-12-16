@@ -89,6 +89,17 @@ export function queueTakes(nodes: Nodes, ids: readonly NodeId[]): NodeId | undef
 }
 
 /**
+ * The place the first of these tabs gets when they are put at `place`, of one window: right behind
+ * all that wait beside them at the latest, so several that wait already can land before it.
+ */
+export function placeOf(nodes: Nodes, ids: readonly NodeId[], place: number): number {
+  const window = ids[0] === undefined ? undefined : queueWindowOf(nodes, ids[0]);
+  if (!window) return place;
+  const waiting = waitingTabs(tabsInOrder(nodes, window.id), window);
+  return Math.min(place, waiting.filter((tab) => !ids.includes(tab.id)).length + 1);
+}
+
+/**
  * The changes that put tabs into the queue, move them in it or take them out. Tabs that cannot
  * wait are left out; tabs of several windows each change the queue of their own. Several go
  * together, in their order in the window. A place counts from 1 and is at most the end of the
@@ -185,8 +196,10 @@ function reordered(
 
 /**
  * The numbers that bring `tabs` into their order: those not in `moving` keep theirs, each run of
- * others gets numbers between its neighbours. Only where none fit between two (the same number
- * from two devices, or halved too often) or the numbers would grow too large, all count anew from 1.
+ * others gets numbers between its neighbours. All count anew from 1 only where none fit between two
+ * (the same number from two devices, or halved too often), where those that keep theirs do not stand
+ * in its order (the one with the reading mark comes first whatever its number), or where the numbers
+ * would grow too large.
  */
 function ordersFor(tabs: readonly TabNode[], moving: ReadonlySet<NodeId>): number[] {
   const kept = tabs.map((tab) => (moving.has(tab.id) ? undefined : tab.queueOrder));
@@ -214,8 +227,9 @@ function ordersFor(tabs: readonly TabNode[], moving: ReadonlySet<NodeId>): numbe
   const fits = orders.every((order, i) => {
     if (Math.abs(order) > MAX_QUEUE_ORDER) return false;
     if (i === 0 || order > orders[i - 1]!) return true;
-    // Two that had the same number stay as they are (by id).
-    return kept[i] !== undefined && kept[i - 1] !== undefined;
+    // Two that had the same number stay as they are, while their ids give this order.
+    const bothKept = kept[i] !== undefined && kept[i - 1] !== undefined;
+    return bothKept && order === orders[i - 1] && tabs[i - 1]!.id < tabs[i]!.id;
   });
   return fits ? orders : tabs.map((_, i) => i + 1);
 }

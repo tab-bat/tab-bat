@@ -868,6 +868,29 @@ describe('the reading mark of a window worked through tab by tab', () => {
     },
   );
 
+  it('moved along with the tab above it, or in a merged window: it waits there no more; undo brings it back', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    const { w } = await reading(t);
+    const v = await openWindow(t, 2, { 20: 'https://example.com/other' });
+    await savedTabs(t, v, ['y']);
+    await t.fromView({ type: 'set-next-on-close', nodeId: v, mode: 'order' });
+    await t.fromView({ type: 'move', nodeId: 'h', targetId: 'g', position: 'inside' });
+    await t.fromView({ type: 'queue', nodeIds: ['h'], move: 'end' });
+    expect(waits(t, w)).toEqual(['h']);
+    await t.fromView({ type: 'move', nodeId: 'g', targetId: 'y', position: 'after' });
+    await t.settle();
+    expect((t.state.sync.tree.get('h') as TabNode).parentId).toBe('g');
+    expect([waits(t, w), waits(t, v)]).toEqual([[], []]);
+    await t.fromView({ type: 'undo' });
+    await t.settle();
+    expect([waits(t, w), waits(t, v)]).toEqual([['h'], []]);
+    await t.fromView({ type: 'move', nodeId: w, targetId: v, position: 'inside' });
+    await t.settle();
+    expect(t.state.sync.tree.get('h')).toBeDefined();
+    expect(waits(t, v)).toEqual([]);
+  });
+
   it('"Clear queue": one step, undone as one; no tab of a private window in the log', async () => {
     const t = await testBackground();
     fakeChrome(t);

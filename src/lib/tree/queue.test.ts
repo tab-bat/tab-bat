@@ -6,6 +6,7 @@ import {
   canOpenNext,
   clearQueueChanges,
   hasQueue,
+  placeOf,
   placeTyped,
   queueChanges,
   queuePlace,
@@ -16,7 +17,7 @@ import {
 } from './queue';
 import { markOnOpening, readOnOpening, settleMarks, type MarkChange } from './reading-mark';
 import { Tree } from './tree';
-import { ROOT_ID, type NodeId, type TabNode, type WindowNode } from './types';
+import { ROOT_ID, type ListId, type NodeId, type TabNode, type WindowNode } from './types';
 
 const tab = (id: string, fields: Partial<TabNode> = {}): TabNode => ({
   id,
@@ -295,6 +296,63 @@ describe('a queued tab that goes: the rest moves up, in the same step', () => {
     expect(waits(tree, 'x')).toBe('');
   });
 
+  it('moved along below a tab, in a group or with its window: it waits in no queue there', () => {
+    const moves: ((tree: Tree, to: NodeId) => void)[] = [
+      (t, to) => t.move('c', to),
+      (t, to) => t.move('g', to),
+      // A window merged into another: what stands in it moves, then it goes.
+      (t, to) => {
+        for (const id of [...t.require('w').children]) t.move(id, to);
+        t.remove('w');
+      },
+    ];
+    for (const [i, move] of moves.entries()) {
+      for (const to of ['x', 'v', 'p']) {
+        const tree = setup();
+        // v is not worked tab by tab; p stands in another list.
+        const window = { type: 'window', chromeWindowId: null, createdAt: 0 } as const;
+        tree.insert({ ...window, id: 'v' }, ROOT_ID);
+        tree.insert(
+          { ...window, id: 'p', nextOnClose: 'order', listId: 'other' as ListId },
+          ROOT_ID,
+        );
+        tree.insert(
+          {
+            id: 'g',
+            type: 'group',
+            chromeGroupId: null,
+            title: '',
+            color: 'blue',
+            collapsed: false,
+          },
+          'w',
+        );
+        tree.insert(tab('h'), 'g');
+        tree.insert(tab('k'), 'h');
+        queue(tree, ['a', 'd', 'k'], 'end');
+        step(tree, (t) => move(t, to));
+        for (const id of i === 0 ? ['d'] : i === 1 ? ['k'] : ['a', 'd', 'k']) {
+          expect(get(tree, id).queueOrder, `move ${i} to ${to}: ${id}`).toBeUndefined();
+        }
+        if (to !== 'v') expect(waits(tree, to)).toBe('');
+        if (i < 2) expect(waits(tree)).toBe(i === 0 ? 'a k' : 'a d');
+      }
+    }
+  });
+
+  it('moved within its window along with another tab it keeps its place', () => {
+    const tree = setup();
+    queue(tree, ['d', 'a'], 'end');
+    step(tree, (t) => t.move('c', 'f'));
+    expect(waits(tree)).toBe('a d');
+    // Out and back in one step: as if nothing happened.
+    step(tree, (t) => {
+      t.move('c', 'x');
+      t.move('c', 'w');
+    });
+    expect(waits(tree)).toBe('a d');
+  });
+
   it('moved within its window it keeps its place', () => {
     const tree = three();
     step(tree, (t) => t.move('c', 'w', 0));
@@ -421,6 +479,23 @@ describe('where the queue is offered', () => {
     expect(waits(tree, 'x')).toBe('*y z');
   });
 
+  it('the place dropped tabs get: behind those that stay at the latest', () => {
+    const tree = setup();
+    queue(tree, ['a', 'b', 'c', 'd'], 'end');
+    const drops: [NodeId[], number, number][] = [
+      [['a', 'b'], 4, 3],
+      [['a', 'b'], 3, 3],
+      [['a'], 4, 4],
+      [['f'], 2, 2],
+      [['e', 'f'], 4, 4],
+      [[], 2, 2],
+    ];
+    for (const [ids, place, lands] of drops) expect(placeOf(tree.map, ids, place)).toBe(lands);
+    queue(tree, ['a', 'b'], 4);
+    expect(waits(tree)).toBe('c d a b');
+    expect(queuePlace(tree.map, 'a')?.place).toBe(3);
+  });
+
   it('a place typed in: a whole number, at least 1', () => {
     expect(['3', ' 12 ', '0', '-5', '+2'].map(placeTyped)).toEqual([3, 12, 1, 1, 2]);
     expect(['', 'x', '1.5', '2 3', '1e3'].map(placeTyped)).toEqual(Array(5).fill(undefined));
@@ -453,6 +528,82 @@ describe('the numbers behind the places', () => {
     for (const t of tabsInOrder(tree.map, 'w')) {
       expect(Math.abs(t.queueOrder ?? 0)).toBeLessThanOrEqual(MAX_QUEUE_ORDER);
     }
+  });
+
+  it('the marked tab first whatever its number: the tabs not moved keep their order later', () => {
+    const tree = setup();
+    queue(tree, ['a', 'b', 'c'], 'end');
+    step(tree, (t) => {
+      t.update<TabNode>('a', { chromeTabId: 5 });
+      apply(t, markOnOpening(t.map, 'a'));
+    });
+    step(tree, (t) => t.remove('r'));
+    step(tree, (t) => t.update<TabNode>('a', { chromeTabId: null }));
+    expect(waits(tree)).toBe('*b a c');
+    queue(tree, ['c'], 'next');
+    expect(waits(tree)).toBe('*c b a');
+    // Two marks, from two devices: the first in the window is first.
+    const merged = setup({ closed: true });
+    merged.update<TabNode>('r', { readingMark: undefined });
+    merged.update<TabNode>('b', { queueOrder: 2, readingMark: true });
+    merged.update<TabNode>('c', { queueOrder: 0, readingMark: true });
+    merged.update<TabNode>('a', { queueOrder: 4 });
+    merged.takeChanges();
+    expect(waits(merged)).toBe('*b *c a');
+    queue(merged, ['a'], 1);
+    expect(waits(merged)).toBe('*a b c');
+  });
+
+  it('any run of steps with queued tabs open and the mark on any tab: the order asked for, also once the mark goes', () => {
+    let seed = 7;
+    const random = (n: number) => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    const all = ['r', 'a', 'b', 'c', 'd', 'e', 'f'];
+    const ids = (tree: Tree) => waits(tree).replaceAll('*', '').split(' ').filter(Boolean);
+    let moves = 0;
+    for (let round = 0; round < 150; round++) {
+      const tree = setup({ closed: round % 2 === 0 });
+      for (let i = 0; i < 25; i++) {
+        const one = all[random(all.length)]!;
+        const was = get(tree, one);
+        if (random(3) === 0) {
+          step(tree, (t) => {
+            if (was.chromeTabId !== null) t.update<TabNode>(one, { chromeTabId: null });
+            else if (random(2) === 0) {
+              t.update<TabNode>(one, { chromeTabId: 10 + all.indexOf(one) });
+              apply(t, markOnOpening(t.map, one));
+            } else if (!all.some((id) => get(t, id).chromeTabId !== null)) {
+              // As an older version chooses a tab.
+              for (const id of all) t.update<TabNode>(id, { readingMark: undefined });
+              t.update<TabNode>(one, { readingMark: true });
+            }
+          });
+          continue;
+        }
+        const before = ids(tree);
+        const numbered = new Set(before.filter((id) => get(tree, id).queueOrder !== undefined));
+        const moving = all.filter((id) => random(4) === 0 && get(tree, id).chromeTabId === null);
+        const move = (['next', 'end', 1 + random(8)] as const)[random(3)]!;
+        const changes = queueChanges(tree.map, moving, move);
+        if (changes.length === 0) continue;
+        moves++;
+        const rest = before.filter((id) => !moving.includes(id));
+        const at = move === 'end' ? rest.length : move === 'next' ? 0 : move - 1;
+        const stay = move === 'next' ? rest.filter((id) => numbered.has(id)) : rest;
+        const wanted = [...stay.slice(0, at), ...moving, ...stay.slice(at)];
+        step(tree, (t) => apply(t, changes));
+        expect(ids(tree), `round ${round}, step ${i}`).toEqual(wanted);
+        // The numbers alone give the same order, for when the mark has gone on.
+        const alone = wanted.filter((id) => get(tree, id).queueOrder !== undefined);
+        const byNumber = [...alone].sort(
+          (a, b) => get(tree, a).queueOrder! - get(tree, b).queueOrder! || (a < b ? -1 : 1),
+        );
+        expect(byNumber, `round ${round}, step ${i}`).toEqual(alone);
+      }
+    }
+    expect(moves).toBeGreaterThan(1000);
   });
 
   it('any run of steps: each queue is what a plain list would be, and the mark is where it belongs', () => {
@@ -498,6 +649,18 @@ describe('the numbers behind the places', () => {
         );
       }
     }
+  });
+
+  it('is quick when thousands of tabs move along', { timeout: LONG_TEST_MS }, () => {
+    const tree = setup();
+    tree.insert(tab('top'), 'w');
+    for (let i = 0; i < 6000; i++) tree.insert(tab(`t${i}`, { queueOrder: i }), 'top');
+    tree.takeChanges();
+    tree.move('top', 'x');
+    const start = performance.now();
+    const changes = settleMarks(tree.pendingChanges().previous, tree.map);
+    expectInBudget('6000 queued tabs moved along', 500, performance.now() - start);
+    expect(changes).toHaveLength(6000);
   });
 
   it('is quick in a long window', { timeout: LONG_TEST_MS }, () => {

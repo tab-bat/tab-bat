@@ -2269,6 +2269,30 @@
     "tests": ["src/lib/tree/queue.test.ts", "src/lib/background/browser-events.test.ts"]
   },
   {
+    "id": "queue-and-mark-left-along",
+    "what": "tab by tab: a queued or marked tab that moves to another window below a tab, in a group or with its window does not take its place or mark along",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "  const previous = withMovedAlong(step, nodes, get);\n",
+    "mutation": "  const previous = step;\n",
+    "tests": ["src/lib/tree/queue.test.ts", "src/lib/tree/reading-mark.test.ts"]
+  },
+  {
+    "id": "queue-order-kept-later",
+    "what": "tab by tab: queued tabs whose numbers do not give the order shown count anew, so that their order does not change later",
+    "file": "src/lib/tree/queue.ts",
+    "pattern": "    return bothKept && order === orders[i - 1] && tabs[i - 1]!.id < tabs[i]!.id;\n",
+    "mutation": "    return bothKept;\n",
+    "tests": ["src/lib/tree/queue.test.ts"]
+  },
+  {
+    "id": "queue-said-once-there",
+    "what": "screen readers hear a new place in the queue only once the tree holds the change",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "    if (!waits || !arrived) return;\n",
+    "mutation": "    if (!waits) return;\n",
+    "tests": ["src/entrypoints/tree/TreeItem.component.test.ts"]
+  },
+  {
     "id": "queue-stays-when-window-ends",
     "what": "tab by tab: an open tab with a place in the queue stays saved with it when the window closes",
     "file": "src/lib/tree/closing.ts",

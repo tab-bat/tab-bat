@@ -10,7 +10,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage } from '@/lib/messages';
 import { TestTree } from '@/lib/tree/test-tree';
 import { ghostPrint } from '@/lib/tree/ghost';
-import { PRIVATE_LIST, type TreeNode } from '@/lib/tree/types';
+import { PRIVATE_LIST, type TabNode, type TreeNode } from '@/lib/tree/types';
 import { connectedView } from '@/test/view';
 import type { TreeClient } from './tree-client.svelte';
 import VirtualTree from './VirtualTree.svelte';
@@ -857,6 +857,13 @@ describe('the places in the queue of a window worked tab by tab', () => {
       const { client, receive } = queued();
       client.send({ type: 'queue', nodeIds: ['b'], move: 'up' });
       const b = client.nodes.get('b')!;
+      const c = client.nodes.get('c')!;
+      // Nothing before the background has done it, also not for another change meanwhile.
+      await tick();
+      expect(client.queueSaid).toBe('');
+      receive({ type: 'patch', upserts: [{ ...c, title: 'New' } as TreeNode], deletes: [] });
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(client.queueSaid).toBe('');
       receive({ type: 'patch', upserts: [{ ...b, queueOrder: 0 } as TreeNode], deletes: [] });
       await tick();
       expect(client.queueSaid).toBe('Tab by tab: place 1 in the queue');
@@ -865,6 +872,56 @@ describe('the places in the queue of a window worked tab by tab', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('says nothing for a change that changes nothing or never comes; "Clear queue" is said', async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, receive } = queued();
+      const b = client.nodes.get('b')! as TabNode;
+      const c = client.nodes.get('c')! as TabNode;
+      const renumbered = [
+        { ...b, queueOrder: 8 },
+        { ...c, queueOrder: 7 },
+      ];
+      client.send({ type: 'queue', nodeIds: ['b'], move: 'end' });
+      receive({ type: 'patch', upserts: renumbered, deletes: [] });
+      await tick();
+      expect(client.queueSaid).toBe('');
+      client.send({ type: 'queue', nodeIds: ['b'], move: 'remove' });
+      await vi.advanceTimersByTimeAsync(6000);
+      receive({ type: 'patch', upserts: [b, c], deletes: [] });
+      await tick();
+      expect(client.queueSaid).toBe('');
+      client.send({ type: 'clear-queue', nodeId: 'w' });
+      await tick();
+      expect(client.queueSaid).toBe('');
+      const cleared = [b, c].map((one) => ({
+        ...one,
+        queueOrder: undefined,
+        readingMark: undefined,
+      }));
+      receive({ type: 'patch', upserts: cleared, deletes: [] });
+      await tick();
+      expect(client.queueSaid).toBe('The queue is empty');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('several dropped on a later number: the label names the place they get', async () => {
+    const { client } = queued();
+    const { receive } = client as unknown as { receive(message: unknown): void };
+    const d = client.nodes.get('d')! as TabNode;
+    receive.call(client, { type: 'patch', upserts: [{ ...d, queueOrder: 99 }], deletes: [] });
+    await tick();
+    client.select('b');
+    client.select('c', { toggle: true });
+    await tick();
+    await fireEvent.dragStart(row('b'));
+    await aim('d');
+    // d alone stays, so they come right behind it.
+    expect(mark('d')!.textContent.trim()).toBe('Queue at place 2');
   });
 });
 

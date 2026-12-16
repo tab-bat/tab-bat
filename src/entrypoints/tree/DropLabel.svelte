@@ -49,7 +49,8 @@
     const queued = client.queueTarget;
     if (queued !== undefined) {
       const place = client.queuePlace(queued, windowOf(client.nodes, queued)?.id);
-      return place === undefined ? undefined : { text: t.treeItem.queueAt(place), refused: false };
+      if (place === undefined) return undefined;
+      return { text: t.treeItem.queueAt(client.queueLands(place)), refused: false };
     }
     const target = client.dropTarget;
     if (!target) return undefined;

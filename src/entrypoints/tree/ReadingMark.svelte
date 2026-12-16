@@ -17,6 +17,7 @@
     title,
     grows = false,
     aimed,
+    aimedShort,
   }: {
     /** The place in the queue; the first one is the tab that opens next. */
     place: number;
@@ -25,6 +26,8 @@
     grows?: boolean;
     /** What dropping here does, while the dragged tabs are over it. */
     aimed?: string;
+    /** The same for a narrow side panel, where the whole text would push the title away. */
+    aimedShort?: string;
   } = $props();
 </script>
 
@@ -37,9 +40,10 @@
   aria-label={title}
   {title}
   data-queue-place={place}
+  data-short={aimedShort}
 >
   {#if aimed !== undefined}
-    {aimed}
+    <span class="word">{aimed}</span>
   {:else if place > 1}
     {text}
   {:else}
@@ -92,7 +96,8 @@
     color: var(--on-accent);
   }
 
-  /* A narrow side panel: the bookmark alone; the name stays for screen readers and the tooltip. */
+  /* A narrow side panel: the bookmark alone, and the place alone while tabs are over
+     it; the name stays for screen readers and the tooltip. */
   @media (max-width: 25rem) {
     .reading-mark {
       padding: 0 0.15rem;
@@ -100,6 +105,10 @@
 
     .word {
       display: none;
+    }
+
+    .aimed::after {
+      content: attr(data-short);
     }
   }
 

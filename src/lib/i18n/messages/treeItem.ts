@@ -36,8 +36,12 @@ export default defineMessages({
     queuePlaceTitle: (place: number) => `Tab by tab: place ${place} in the queue`,
     /** Said after a change of the queue, for a tab that has no place in it (any more). */
     queueNone: 'Not in the queue',
+    /** Said after "Clear queue". */
+    queueEmpty: 'The queue is empty',
     /** While dragging tabs over such a place: where they go. */
     queueAt: (place: number) => `Queue at place ${place}`,
+    /** The same in a narrow side panel. */
+    queueAtShort: (place: number) => `Place ${place}`,
     lastUsed: (date: string) => `Last used: ${date}`,
     doubleClick: 'Double-click: ',
     expand: 'Expand',
@@ -142,7 +146,9 @@ export default defineMessages({
     opensNextTitle: 'Tab für Tab: geht als Nächstes auf',
     queuePlaceTitle: (place: number) => `Tab für Tab: Platz ${place} der Warteschlange`,
     queueNone: 'Nicht in der Warteschlange',
+    queueEmpty: 'Die Warteschlange ist leer',
     queueAt: (place: number) => `Auf Platz ${place} der Warteschlange`,
+    queueAtShort: (place: number) => `Platz ${place}`,
     lastUsed: (date: string) => `Zuletzt benutzt: ${date}`,
     doubleClick: 'Doppelklick: ',
     expand: 'Aufklappen',

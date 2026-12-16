@@ -533,3 +533,38 @@ describe('tabs marked "Open with the window"', () => {
     expect(markOnSwitchOn(tree.map, 'w')).toEqual([]);
   });
 });
+
+describe('a marked tab that moves along inside something else', () => {
+  it('carries no mark into the new window, and the mark goes on in the old one', () => {
+    const cases: [NodeId, (tree: Tree, to: NodeId) => void, NodeId[]][] = [
+      // c stands below b, e in the group g.
+      ['c', (t, to) => t.move('b', to), ['d']],
+      ['e', (t, to) => t.move('g', to), ['f']],
+      ['c', (t, to) => [...t.require('w').children].forEach((id) => t.move(id, to)), []],
+    ];
+    for (const [marked, move, left] of cases) {
+      for (const nextOnClose of ['order', undefined] as const) {
+        const tree = setup();
+        tree.update<WindowNode>('x', { nextOnClose });
+        apply(tree, markOnly(tree.map, 'w', marked));
+        tree.takeChanges();
+        settle(tree, (t) => move(t, 'x'));
+        expect(marks(tree, 'x')).toEqual([]);
+        expect(marks(tree)).toEqual(left);
+      }
+    }
+  });
+
+  it('keeps it within its window; at random it goes with the tab', () => {
+    const tree = setup();
+    apply(tree, markOnly(tree.map, 'w', 'c'));
+    tree.takeChanges();
+    expect(settle(tree, (t) => t.move('b', 'f'))).toEqual([]);
+    expect(marks(tree)).toEqual(['c']);
+    const chance = setup('random');
+    apply(chance, markOnly(chance.map, 'w', 'c'));
+    chance.takeChanges();
+    settle(chance, (t) => t.move('b', 'x'));
+    expect([marks(chance), marks(chance, 'x')]).toEqual([[], []]);
+  });
+});

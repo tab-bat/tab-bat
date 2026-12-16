@@ -1134,7 +1134,10 @@
                   ? t.treeItem.opensNextTitle
                   : t.treeItem.queuePlaceTitle(queuePlace)}
                 grows={queueGrows}
-                aimed={queueAimed ? t.treeItem.queueAt(queuePlace) : undefined}
+                aimed={queueAimed ? t.treeItem.queueAt(client.queueLands(queuePlace)) : undefined}
+                aimedShort={queueAimed
+                  ? t.treeItem.queueAtShort(client.queueLands(queuePlace))
+                  : undefined}
               />
             {/if}
             {#if open && node.discarded}
