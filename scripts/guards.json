@@ -2206,9 +2206,9 @@
   },
   {
     "id": "reading-mark-kept-tab-done",
-    "what": "tab by tab: the tab being read, closed and kept by a note or star, is done: its mark goes on",
+    "what": "tab by tab: the tab being read, closed and kept by a note or star, is done: its mark goes on, and it leaves the queue",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "        this.tree.update<TabNode>(nodeId, { readingMark: undefined });\n",
+    "pattern": "      if (window?.nextOnClose) this.doneReading(nodeId);\n",
     "mutation": "",
     "tests": ["src/lib/background/browser-events.test.ts"]
   },
@@ -2216,8 +2216,8 @@
     "id": "reading-mark-stays-when-window-ends",
     "what": "tab by tab: the tab being read stays saved in its window with its mark when the window closes",
     "file": "src/lib/tree/closing.ts",
-    "pattern": "  return n.readingMark === true && !isStartTab(n, window);\n",
-    "mutation": "  return false;\n",
+    "pattern": "  return n.readingMark === true || n.queueOrder !== undefined;\n",
+    "mutation": "  return n.queueOrder !== undefined;\n",
     "tests": ["src/lib/tree/closing.test.ts"]
   },
   {
@@ -2248,17 +2248,89 @@
     "id": "reading-mark-tab-copy-unmarked",
     "what": "a tab copied without its window does not carry the reading mark",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "        if (!withWindow) delete fields.readingMark;\n",
+    "pattern": "          delete fields.readingMark;\n",
     "mutation": "",
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
-    "id": "open-next-only-offered",
-    "what": "\"Open this tab next\" changes nothing where it is not offered (open, pinned, next anyway, not tab by tab)",
+    "id": "queue-only-tabs-that-can-wait",
+    "what": "tab by tab: only saved tabs of a window worked tab by tab, no start tabs, not in the archive, go into its queue",
+    "file": "src/lib/tree/queue.ts",
+    "pattern": "    const window = queueWindowOf(nodes, id);\n    if (!window) continue;\n",
+    "mutation": "    const window = windowOf(nodes, id);\n    if (!window) continue;\n",
+    "tests": ["src/lib/tree/queue.test.ts"]
+  },
+  {
+    "id": "queue-left-with-window",
+    "what": "tab by tab: a queued tab moved to another window or pinned leaves the queue, and does not join the one of its new window",
     "file": "src/lib/tree/reading-mark.ts",
-    "pattern": "  if (!canOpenNext(nodes, tabId)) return [];\n",
+    "pattern": "  changes.push(...leftWindow(previous, nodes, get));\n",
     "mutation": "",
-    "tests": ["src/lib/tree/reading-mark.test.ts", "src/lib/background/browser-events.test.ts"]
+    "tests": ["src/lib/tree/queue.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "queue-and-mark-left-along",
+    "what": "tab by tab: a queued or marked tab that moves to another window below a tab, in a group or with its window does not take its place or mark along",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "  const previous = withMovedAlong(step, nodes, get);\n",
+    "mutation": "  const previous = step;\n",
+    "tests": ["src/lib/tree/queue.test.ts", "src/lib/tree/reading-mark.test.ts"]
+  },
+  {
+    "id": "queue-order-kept-later",
+    "what": "tab by tab: queued tabs whose numbers do not give the order shown count anew, so that their order does not change later",
+    "file": "src/lib/tree/queue.ts",
+    "pattern": "    return bothKept && order === orders[i - 1] && tabs[i - 1]!.id < tabs[i]!.id;\n",
+    "mutation": "    return bothKept;\n",
+    "tests": ["src/lib/tree/queue.test.ts"]
+  },
+  {
+    "id": "queue-said-once-there",
+    "what": "screen readers hear a new place in the queue only once the tree holds the change",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "    if (!waits || !arrived) return;\n",
+    "mutation": "    if (!waits) return;\n",
+    "tests": ["src/entrypoints/tree/TreeItem.component.test.ts"]
+  },
+  {
+    "id": "queue-stays-when-window-ends",
+    "what": "tab by tab: an open tab with a place in the queue stays saved with it when the window closes",
+    "file": "src/lib/tree/closing.ts",
+    "pattern": "  return n.readingMark === true || n.queueOrder !== undefined;\n",
+    "mutation": "  return n.readingMark === true;\n",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "queue-tab-copy-without-place",
+    "what": "a tab copied without its window does not carry its place in the queue",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "          delete fields.queueOrder;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "queue-read-tab-waits-no-more",
+    "what": "tab by tab: a queued tab that is being read has left the queue, also when it opened with its window",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    this.applyMarks(readOnOpening(this.tree.map, nodeId));\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "queue-kept-last-tab-done",
+    "what": "tab by tab: a queued tab opened by hand, closed as the window's last and kept, does not wait again",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "        if (closed.queueOrder !== undefined) state.sync.doneReading(closedId);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "queue-log-not-private",
+    "what": "what is done to the queue of a private window is not in the log",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "    if (ids.some((id) => neverStored(listOf(state.sync.tree.map, id)))) return;\n    log('queue'",
+    "mutation": "    log('queue'",
+    "tests": ["src/lib/background/browser-events.test.ts"]
   },
   {
     "id": "unpin-before-close-held",
@@ -2603,7 +2675,7 @@
     "id": "kept-last-tab-undo-step",
     "what": "tab by tab: the close of the window's last open tab, kept, is a step of its own, so that undo does not take back an older one",
     "file": "src/lib/background/browser-actions/closing.ts",
-    "pattern": "      if (isKeptIn(closed, window)) await commit.flush(closedStep(closedId, closed.title));\n",
+    "pattern": "        await commit.flush(closedStep(closedId, closed.title));\n",
     "mutation": "",
     "tests": ["src/lib/background/browser-events.test.ts"]
   },

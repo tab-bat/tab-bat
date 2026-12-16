@@ -206,6 +206,8 @@ export default defineMessages({
     listKeyNotLoaded:
       'Its key can change only while the list is loaded on this device. Set it to “Active” or “Read only”, wait for the next sync, and try again.',
     nextOnCloseStep: 'Tab by tab',
+    /** Undo: a tab moved to another place in the queue. */
+    queueStep: 'Move in the queue',
     nextTabNone: 'No saved tab left in this window.',
     splitRefused:
       'Chrome could not show these tabs side by side (both pinned or both not, in the same group?).',
@@ -511,6 +513,7 @@ export default defineMessages({
     listKeyNotLoaded:
       'Der Schlüssel der Liste lässt sich nur ändern, solange sie auf diesem Gerät geladen ist. Stell sie auf „Aktiv“ oder „Nur lesen“, warte den nächsten Abgleich ab und versuch es noch einmal.',
     nextOnCloseStep: 'Tab für Tab',
+    queueStep: 'In der Warteschlange verschieben',
     nextTabNone: 'Kein gespeicherter Tab mehr in diesem Fenster.',
     splitRefused:
       'Chrome konnte die Tabs nicht nebeneinander zeigen (beide angeheftet oder beide nicht, in derselben Gruppe?).',

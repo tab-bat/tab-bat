@@ -21,7 +21,7 @@
     type IconTone,
   } from '@/lib/favicon';
   import { dropTargetFor, linkDropTarget } from '@/lib/tree/drop-target';
-  import { dropPlace, NO_AIDS, opensOnRest } from '@/lib/tree/drop-place';
+  import { dropPlace, NO_AIDS, opensOnRest, previewShown } from '@/lib/tree/drop-place';
   import { droppedLinks, LINK_TYPES } from '@/lib/tree/dropped-links';
   import { isOpen, ROOT_ID, type NodeId } from '@/lib/tree/types';
   import { listOf } from '@/lib/tree/lists';
@@ -229,10 +229,21 @@
   const opensNext = $derived(node?.type === 'window' && client.opensNext(id));
   /** Tab by tab: the tab such a window opens again with (`nextTabShown`). */
   const opensAsNext = $derived(node?.type === 'tab' && client.opensAsNext(id));
-  /** Tab by tab: the saved tab that opens next, by the reading mark (`showsOpensNext`). */
-  const readingNext = $derived(
-    node?.type === 'tab' && !opensAsNext && client.readingNext(id, flat.row.windowId),
+  /**
+   * Tab by tab: the place of a saved tab among those that wait to be opened; 1 for the one that
+   * opens next, also when nothing is in the queue (`TreeClient.queuePlace`).
+   */
+  const queuePlace = $derived(
+    node?.type === 'tab' && !opensAsNext ? client.queuePlace(id, flat.row.windowId) : undefined,
   );
+  /** Whether that mark takes the tabs being dragged: those of the same window that may wait. */
+  const queueGrows = $derived(
+    queuePlace !== undefined &&
+      !marks.dragged &&
+      client.queueDragWindow !== undefined &&
+      client.queueDragWindow === flat.row.windowId,
+  );
+  const queueAimed = $derived(queueGrows && client.queueTarget === id);
   /** A row inside an open window has the window's tint. */
   const inOpenWindow = $derived.by(() => {
     const windowId = flat.row.windowId;
@@ -496,7 +507,29 @@
   function onDragEnd() {
     client.dragIds = [];
     client.dropTarget = undefined;
+    client.queueTarget = undefined;
     client.drag.reset();
+  }
+
+  /**
+   * Over the place of a queued tab with tabs that may wait there: they go into the queue, not to
+   * another place in the tree. The preview of an experiment stays where it is, as a row that
+   * goes would move this one away from under the pointer.
+   */
+  function aimQueue(event: DragEvent): boolean {
+    const over =
+      queueGrows && client.dragging && (event.target as Element).closest('[data-queue-place]');
+    if (!over) {
+      if (client.queueTarget === id) client.queueTarget = undefined;
+      return false;
+    }
+    if (client.queueTarget !== id) client.queueTarget = id;
+    if (!previewShown(client.drag.labs.dropPlaces)) client.dropTarget = undefined;
+    client.drag.hover(id);
+    client.drag.refuse(undefined);
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    return true;
   }
 
   /**
@@ -512,6 +545,7 @@
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
       return;
     }
+    if (aimQueue(event)) return;
     // With Shift, a section heading moves without its windows; with Ctrl, a copy.
     const copying = copyKey(event);
     const alone = !copying && (client.dragAlone || aloneKey(event));
@@ -629,6 +663,7 @@
       ? (event.currentTarget as HTMLElement).closest('li')
       : (event.currentTarget as HTMLElement);
     if (related && unit?.contains(related)) return;
+    if (client.queueTarget === id) client.queueTarget = undefined;
     // Onto the copy of the dragged entries where they land (Labs): it holds the place, so
     // that the rows making room for it do not move the place away from under the pointer.
     if (related?.closest('[data-drop-ghost]')) {
@@ -678,11 +713,17 @@
   function onDrop(event: DragEvent) {
     event.preventDefault();
     const nodeIds = client.dragIds;
+    const place = queueAimed ? queuePlace : undefined;
+    const queued = [...client.queueDragIds];
     // The drop mark may sit on another row than the pointer (a whole section).
     const target = client.dropTarget;
     const copying = copyKey(event);
     const alone = client.dragAlone || aloneKey(event);
     onDragEnd();
+    if (place !== undefined) {
+      client.send({ type: 'queue', nodeIds: queued, move: place });
+      return;
+    }
     if (nodeIds.length === 0 && target && event.dataTransfer) {
       // Links from outside become tabs at the mark, open ones in an open window; one step
       // for Undo.
@@ -716,7 +757,14 @@
     if (event.shiftKey) return;
     event.preventDefault();
     if (!selected) client.select(id);
-    client.contextMenu = { nodeId: id, x: event.clientX, y: event.clientY };
+    // On the place of a queued tab, the menu opens with what "Queue ›" offers.
+    const queue = (event.target as Element).closest('[data-queue-place]') !== null;
+    client.contextMenu = {
+      nodeId: id,
+      x: event.clientX,
+      y: event.clientY,
+      ...(queue ? { choosing: 'queue' as const } : {}),
+    };
   }
 
   function focusAndSelect(input: HTMLInputElement | HTMLTextAreaElement) {
@@ -1077,9 +1125,20 @@
             {#if opensAsNext}
               <!-- Tab by tab: the tab its window opens again with in a moment. -->
               <NextOpeningMark text={t.treeItem.nextTabSoon} title={t.treeItem.nextTabSoonTitle} />
-            {:else if readingNext}
-              <!-- Tab by tab: the saved tab that opens next. -->
-              <ReadingMark text={t.treeItem.opensNext} title={t.treeItem.opensNextTitle} />
+            {:else if queuePlace !== undefined}
+              <!-- Tab by tab: the saved tab that opens next, and the places in the queue. -->
+              <ReadingMark
+                place={queuePlace}
+                text={queuePlace === 1 ? t.treeItem.opensNext : String(queuePlace)}
+                title={queuePlace === 1
+                  ? t.treeItem.opensNextTitle
+                  : t.treeItem.queuePlaceTitle(queuePlace)}
+                grows={queueGrows}
+                aimed={queueAimed ? t.treeItem.queueAt(client.queueLands(queuePlace)) : undefined}
+                aimedShort={queueAimed
+                  ? t.treeItem.queueAtShort(client.queueLands(queuePlace))
+                  : undefined}
+              />
             {/if}
             {#if open && node.discarded}
               <!-- Unloaded: in the browser's tab strip, its page loads when it comes to the front. -->

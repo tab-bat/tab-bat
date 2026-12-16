@@ -71,8 +71,8 @@ export function closingOutcome(
   if (window.children.length === 0 && !isKeptWindow(window)) return 'remove';
   if (staysWhenClosed(nodes, window) || descendants.some(isFavoriteGroup)) return 'keep';
   // A window of open tabs only goes to the archive whole, unless one of them is the tab being
-  // read tab by tab: that one stays saved with its mark, as below.
-  if (!descendants.some((n) => !isOpen(n) || isKeptIn(n, window) || readHere(window, n))) {
+  // read tab by tab or waits in its queue: that one stays saved as such, as below.
+  if (!descendants.some((n) => !isOpen(n) || isKeptIn(n, window) || staysToRead(window, n))) {
     if (archiveSize === 0 || window.children.length === 0) return 'remove';
     return onlyNewTabs(window, descendants) ? 'remove' : 'archive';
   }
@@ -85,19 +85,23 @@ export function closingOutcome(
  * The tabs that leave a closed window that keeps its saved entries: its open tabs that are not
  * kept themselves (`isKeptIn`: a tab marked "Open with the window" stays). Their children that are kept stay in the window. In a window worked
  * through tab by tab the tab being read (its reading mark) stays too, with its mark: the
- * window ended while it was open, so it opens next time.
+ * window ended while it was open, so it opens next time. So does a tab with a place in the
+ * queue that was open beside it, or with the whole window: its queue stays.
  */
 export function goingTabs(descendants: readonly TreeNode[], window?: WindowNode): TabNode[] {
   return descendants.filter(
     (n): n is TabNode =>
-      n.type === 'tab' && n.chromeTabId !== null && !isKeptIn(n, window) && !readHere(window, n),
+      n.type === 'tab' && n.chromeTabId !== null && !isKeptIn(n, window) && !staysToRead(window, n),
   );
 }
 
-/** Whether a tab is the one being read in a window worked through tab by tab (its mark). */
-function readHere(window: WindowNode | undefined, n: TreeNode): boolean {
-  if (!window?.nextOnClose || n.type !== 'tab') return false;
-  return n.readingMark === true && !isStartTab(n, window);
+/**
+ * Whether a tab is still to be read in a window worked through tab by tab: the one being read
+ * (its mark), or one with a place in the queue.
+ */
+function staysToRead(window: WindowNode | undefined, n: TreeNode): boolean {
+  if (!window?.nextOnClose || n.type !== 'tab' || isStartTab(n, window)) return false;
+  return n.readingMark === true || n.queueOrder !== undefined;
 }
 
 /**

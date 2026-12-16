@@ -331,6 +331,21 @@ describe('a window of new tab pages only', () => {
     expect(actual).toBe('split');
   });
 
+  it('tab by tab: an open tab with a place in the queue stays saved too, so the queue stays', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('e', 'w', { chromeTabId: 10, readingMark: true });
+    tree.tab('b', 'w', { chromeTabId: 11, queueOrder: 1 });
+    tree.tab('c', 'w', { chromeTabId: 12 });
+    const window = tree.nodes.get('w') as WindowNode;
+    const all = ['e', 'b', 'c'].map((id) => tree.nodes.get(id)!);
+    expect(goingTabs(all, window).map((n) => n.id)).toEqual(['c']);
+    // Pinned, or while tab by tab is off, the place counts for nothing.
+    const pinned = { ...(tree.nodes.get('b') as TabNode), pinned: true };
+    expect(goingTabs([pinned], window)).toHaveLength(1);
+    expect(goingTabs(all, { ...window, nextOnClose: undefined })).toHaveLength(3);
+  });
+
   it('tab by tab: a window whose only open tab is the one being read stays as it is', () => {
     const tree = new TestTree();
     tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });

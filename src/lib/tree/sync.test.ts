@@ -2845,9 +2845,13 @@ describe('copy', () => {
     sync.reconcile([win(1, [10, 11]), win(2, [20])]);
     const [w1, w2] = sync.tree.childrenOf(ROOT_ID).map((n) => n.id);
     const tab11 = sync.tree.childrenOf(w1!)[1]!.id;
-    sync.tree.update<TabNode>(tab11, { readingMark: true });
+    sync.tree.update<TabNode>(tab11, { readingMark: true, queueOrder: 3 });
     const marks = (id: string) =>
-      sync.tree.childrenOf(id).map((t) => (t as TabNode).readingMark === true);
+      sync.tree.childrenOf(id).map((t) => {
+        // Its place in the queue goes the same way.
+        expect((t as TabNode).queueOrder).toBe((t as TabNode).readingMark ? 3 : undefined);
+        return (t as TabNode).readingMark === true;
+      });
     // Ctrl+drag of the tab, into its own window and into another.
     sync.copy(tab11, sync.tree.childrenOf(w1!)[0]!.id, 'before');
     sync.copy(tab11, w2!, 'inside');

@@ -30,6 +30,8 @@ import {
   type Seal,
 } from './replica';
 import { applyEvents, Clock, type RoomEvent } from '../shared/crdt';
+import { tabsInOrder, waitingTabs } from '../tree/next-tab';
+import { queueChanges, type QueueMove } from '../tree/queue';
 import { Tree } from '../tree/tree';
 import {
   closeInBrowser,
@@ -183,6 +185,106 @@ describe('a field an older version did not know', () => {
     for (const device of [a, b]) {
       expect(device.tree.get('t2')).toMatchObject({ startTab: true, note: 'from b' });
     }
+  });
+});
+
+describe('the queue of a window worked tab by tab, changed on several devices', () => {
+  const waits = (device: Device) =>
+    waitingTabs(tabsInOrder(device.tree.map, 'w'), device.tree.require('w') as WindowNode).map(
+      (t) => t.id,
+    );
+  const queue = (device: Device, ids: NodeId[], move: QueueMove) => {
+    for (const { id, ...fields } of queueChanges(device.tree.map, ids, move)) {
+      device.tree.update<TabNode>(id, fields);
+    }
+  };
+
+  /** Two devices with the window w, tab by tab, and a to f saved in it. */
+  async function two() {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places);
+    a.tree.insert(
+      {
+        id: 'w',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        listId: listId('s'),
+        nextOnClose: 'order',
+      },
+      ROOT_ID,
+    );
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) a.tree.insert(tab(id), 'w');
+    await a.round();
+    await b.round();
+    const meet = async () => {
+      for (const device of [a, b, a, b]) await device.round();
+    };
+    return { a, b, meet, folder };
+  }
+
+  it('both add and move at once: both have the same queue with every tab of it, and rest', async () => {
+    const { a, b, meet, folder } = await two();
+    queue(a, ['a', 'b'], 'end');
+    await meet();
+    expect(waits(b)).toEqual(['a', 'b']);
+    queue(a, ['c', 'd'], 'end');
+    queue(b, ['e'], 'next');
+    queue(b, ['f'], 'end');
+    await meet();
+    expect(waits(a)).toEqual(waits(b));
+    expect(waits(a).sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(waits(a)[0]).toBe('e');
+    // Nothing goes back and forth: no more packs.
+    const files = folder.files.size;
+    await meet();
+    expect(folder.files.size).toBe(files);
+    // One takes a tab out while the other counts all anew.
+    queue(a, ['a'], 'remove');
+    for (const id of ['c', 'd', 'f', 'b']) queue(b, [id], 2);
+    await meet();
+    expect(waits(a)).toEqual(waits(b));
+    expect(waits(a)).not.toContain('a');
+    expect(waits(a)).toHaveLength(5);
+  });
+
+  it('one deletes a queued tab while the other moves it: it comes back as any changed entry, once', async () => {
+    const { a, b, meet } = await two();
+    queue(a, ['a', 'b', 'c'], 'end');
+    await meet();
+    a.tree.remove('b');
+    queue(b, ['b'], 'end');
+    await meet();
+    expect(waits(a)).toEqual(waits(b));
+    expect(waits(a)).toEqual(['a', 'c', 'b']);
+  });
+
+  it('a device on a version without the queue: what it writes of the tab leaves its place', async () => {
+    const { a, b, meet } = await two();
+    queue(a, ['c', 'a', 'e'], 'end');
+    await meet();
+    // What it has of the places: in the state of the list, not in its tree or what it agreed.
+    const older = () => {
+      for (const node of b.tree.all()) {
+        if (node.type === 'tab') b.tree.update<TabNode>(node.id, { queueOrder: undefined });
+      }
+      for (const [id, { fields, place }] of b.record.known) {
+        const { queueOrder, ...rest } = fields;
+        void queueOrder;
+        b.record.known.set(id, { fields: rest, place });
+      }
+    };
+    older();
+    b.tree.update<TabNode>('a', { title: 'renamed on b' });
+    // Its single mark, on another tab.
+    b.tree.update<TabNode>('a', { readingMark: undefined });
+    b.tree.update<TabNode>('d', { readingMark: true });
+    await meet();
+    expect(a.tree.get('a')).toMatchObject({ title: 'renamed on b' });
+    expect(waits(a)).toEqual(['d', 'a', 'c', 'e']);
+    expect(waits(b)).toEqual(waits(a));
   });
 });
 

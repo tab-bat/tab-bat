@@ -332,8 +332,51 @@ test(
         const e = await waitFor(() => byUrl('e'));
         const windowId = e.parentId;
         // d opens next anyway: the mark on e.
-        await s.send({ type: 'open-next', nodeId: e.id });
+        await s.send({ type: 'queue', nodeIds: [e.id], move: 'next' });
         assert.ok(await waitFor(async () => (await byUrl('e'))?.readingMark === true));
+        // The queue: d joins it, g dropped on its number comes before it; then it is cleared.
+        const places = () =>
+          tree.evaluate(() =>
+            [...document.querySelectorAll('[data-queue-place]')].map((mark) => [
+              mark.closest('.row').dataset.id,
+              mark.textContent.trim(),
+            ]),
+          );
+        const [d, g] = [await byUrl('d'), await byUrl('g')];
+        await s.setStorage({ language: 'en' });
+        const tree = await s.extensionPage('tree.html');
+        try {
+          await s.send({ type: 'queue', nodeIds: [d.id], move: 'end' });
+          const of = async (id) => (await places()).find(([row]) => row === id)?.[1];
+          assert.ok(await waitFor(async () => (await of(d.id)) === '2'), 'd waits behind e');
+          await tree.evaluate((id) => {
+            document.querySelector(`.row[data-id="${id}"]`).scrollIntoView({ block: 'center' });
+          }, d.id);
+          await syntheticDrag(tree);
+          await tree.evaluate(
+            async (from, to) => {
+              window.__drag.start(from);
+              await new Promise((r) => setTimeout(r, 50));
+              const mark = document.querySelector(`.row[data-id="${to}"] [data-queue-place]`);
+              const rect = mark.getBoundingClientRect();
+              window.__drag.dropPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            },
+            g.id,
+            d.id,
+          );
+          assert.ok(await waitFor(async () => (await of(d.id)) === '3'), 'd moved to place 3');
+          assert.equal(await of(g.id), '2', 'g is where it was dropped');
+          assert.ok((await of(e.id)).includes('Opens next'), 'e stays first');
+          await s.send({ type: 'clear-queue', nodeId: windowId });
+          assert.ok(
+            await waitFor(async () => (await of(d.id))?.includes('Opens next')),
+            'cleared: d opens next by the order',
+          );
+          await s.send({ type: 'queue', nodeIds: [e.id], move: 'next' });
+          assert.ok(await waitFor(async () => (await byUrl('e'))?.readingMark === true));
+        } finally {
+          await tree.close();
+        }
         await s.send({ type: 'restore', nodeId: windowId });
         const tabId = await waitFor(async () => (await byUrl('e'))?.chromeTabId, {
           timeout: 15000,

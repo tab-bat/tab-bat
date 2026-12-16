@@ -126,6 +126,9 @@ export const notFarAhead = (stamp: number, now: number): number =>
 /** Events held because their time is too far ahead, at most, per list. */
 export const MAX_HELD_AHEAD = 1000;
 
+/** The largest number, also below zero, that places a tab in the queue of its window (`queueOrder`). */
+export const MAX_QUEUE_ORDER = 1_000_000_000;
+
 /** How old a request to join may be before it is no longer answered. */
 export const JOIN_MAX_AGE_MS = 30 * 60 * 1000;
 

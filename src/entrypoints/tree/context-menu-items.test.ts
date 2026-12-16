@@ -889,33 +889,113 @@ describe('"Move ›" of tabs and tab groups offers the targets of "Add link to"'
   });
 });
 
-describe('"Open this tab next"', () => {
-  it('on a saved tab of a window worked tab by tab, not on the one next anyway; it sends the mark', () => {
+describe('"Queue ›" of a window worked tab by tab', () => {
+  /** a is being read, b to e are saved, p is pinned; b opens next by the order. */
+  function sample(fields: Record<string, number> = {}) {
     const tree = new TestTree();
     tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
     tree.tab('a', 'w', { chromeTabId: 1, readingMark: true });
-    tree.tab('b', 'w');
-    tree.tab('c', 'w');
+    for (const id of ['b', 'c', 'd', 'e']) tree.tab(id, 'w', { queueOrder: fields[id] });
     tree.tab('p', 'w', { pinned: true });
+    tree.window('off');
+    tree.tab('x', 'off');
+    tree.tab('y', 'off');
+    return tree;
+  }
+  function client(tree: TestTree, selected: NodeId[] = []) {
     const sent: unknown[] = [];
-    const client = stubClient(tree.nodes);
-    (client as { send: (m: unknown) => void }).send = (m) => sent.push(m);
-    expect(labels(client, 'c')).toContain(text.openNext);
-    // b opens next anyway; a is open; p is pinned.
-    for (const id of ['b', 'a', 'p']) expect(labels(client, id)).not.toContain(text.openNext);
-    menuFor(client, { nodeId: 'c' }, options())
-      .flat()
-      .find((item) => item.label === text.openNext)
-      ?.run();
-    expect(sent).toEqual([{ type: 'open-next', nodeId: 'c' }]);
+    const stub = stubClient(tree.nodes, selected);
+    (stub as { send: (m: unknown) => void }).send = (m) => sent.push(m);
+    return { stub, sent };
+  }
+  const queueOf = (tree: TestTree, id: NodeId, selected: NodeId[] = []) =>
+    labels(client(tree, selected).stub, id, 'queue');
+
+  it('on the saved tabs that can wait, not on open or start tabs or while it is off', () => {
+    const { stub } = client(sample());
+    for (const id of ['b', 'c']) expect(labels(stub, id)).toContain(text.queue);
+    for (const id of ['a', 'p', 'x', 'w']) expect(labels(stub, id)).not.toContain(text.queue);
+    const archived = sample({ c: 1 });
+    archived.nodes.set('w', { ...archived.nodes.get('w')!, archivedAt: 1 } as TreeNode);
+    expect(labels(client(archived).stub, 'c')).not.toContain(text.queue);
+    expect(labels(client(archived).stub, 'w')).not.toContain(text.clearQueue);
   });
 
-  it('not in a window that does not work tab by tab', () => {
-    const tree = new TestTree();
-    tree.window('w');
-    tree.tab('a', 'w');
-    tree.tab('b', 'w');
-    expect(labels(stubClient(tree.nodes), 'b')).not.toContain(text.openNext);
+  it('not in the queue: next (not for the one next anyway) or at its end', () => {
+    expect(queueOf(sample(), 'c')).toEqual([text.openNext, text.addToQueue, text.back]);
+    expect(queueOf(sample(), 'b')).toEqual([text.addToQueue, text.back]);
+  });
+
+  it('in the queue: only the moves that change something, and out of it', () => {
+    const tree = sample({ c: 1, d: 2, e: 3 });
+    expect(queueOf(tree, 'c')).toEqual([
+      text.queueDown,
+      text.queueToPlace,
+      text.queueLast,
+      text.leaveQueue,
+      text.back,
+    ]);
+    expect(queueOf(tree, 'd')).toEqual([
+      text.queueFirst,
+      text.queueUp,
+      text.queueDown,
+      text.queueToPlace,
+      text.queueLast,
+      text.leaveQueue,
+      text.back,
+    ]);
+    expect(queueOf(tree, 'e')).toEqual([
+      text.queueFirst,
+      text.queueUp,
+      text.queueToPlace,
+      text.leaveQueue,
+      text.back,
+    ]);
+    expect(queueOf(sample({ c: 1 }), 'c')).toEqual([text.leaveQueue, text.back]);
+  });
+
+  it('each entry sends its move', () => {
+    const { stub, sent } = client(sample({ c: 1, d: 2, e: 3 }));
+    const asked: NodeId[] = [];
+    stub.askQueuePlace = (id) => Promise.resolve(void asked.push(id));
+    for (const item of menuFor(stub, { nodeId: 'd' }, options('queue')).flat().slice(0, -1)) {
+      item.run();
+    }
+    expect(sent).toEqual(
+      ['next', 'up', 'down', 'end', 'remove'].map((move) => ({
+        type: 'queue',
+        nodeIds: ['d'],
+        move,
+      })),
+    );
+    expect(asked).toEqual(['d']);
+  });
+
+  it('several selected tabs go together; those that cannot wait are left out', () => {
+    const tree = sample({ c: 1 });
+    const selected = ['a', 'b', 'd', 'x'];
+    expect(labels(client(tree, selected).stub, 'b')).toContain(text.queue);
+    expect(queueOf(tree, 'b', selected)).toEqual([text.openTheseNext, text.addToQueue, text.back]);
+    expect(queueOf(tree, 'b', ['b', 'c'])).toEqual([
+      text.openTheseNext,
+      text.addToQueue,
+      text.leaveQueue,
+      text.back,
+    ]);
+    const { stub, sent } = client(tree, selected);
+    menuFor(stub, { nodeId: 'b' }, options('queue'))[0]![0]!.run();
+    expect(sent).toEqual([{ type: 'queue', nodeIds: ['b', 'd'], move: 'next' }]);
+    expect(labels(client(tree, ['x', 'y']).stub, 'x')).not.toContain(text.queue);
+  });
+
+  it('"Clear queue" on the window, only while tabs wait in it', () => {
+    expect(labels(client(sample()).stub, 'w')).not.toContain(text.clearQueue);
+    const { stub, sent } = client(sample({ c: 1 }));
+    menuFor(stub, { nodeId: 'w' }, options())
+      .flat()
+      .find((item) => item.label === text.clearQueue)
+      ?.run();
+    expect(sent).toEqual([{ type: 'clear-queue', nodeId: 'w' }]);
   });
 });
 

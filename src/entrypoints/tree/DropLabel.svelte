@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '@/lib/i18n';
+  import { windowOf } from '@/lib/tree/rules';
   import { dropWords, entryName, shortened } from '@/lib/tree/drop-place';
   import type { TreeClient } from './tree-client.svelte';
 
@@ -44,6 +45,12 @@
       // Why nothing may land here: only with gray-out on, as it shows where that is.
       if (!client.drag.labs.dropGreyed) return undefined;
       return { text: t.tree.dropRefused[refusal], refused: true };
+    }
+    const queued = client.queueTarget;
+    if (queued !== undefined) {
+      const place = client.queuePlace(queued, windowOf(client.nodes, queued)?.id);
+      if (place === undefined) return undefined;
+      return { text: t.treeItem.queueAt(client.queueLands(place)), refused: false };
     }
     const target = client.dropTarget;
     if (!target) return undefined;

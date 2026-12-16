@@ -41,10 +41,11 @@
    */
   let openedFrom: string[] = [];
 
-  $effect(() => {
-    void client.contextMenu;
-    choosing = undefined;
-    openedFrom = [];
+  // Before the menu is drawn: one that opens with a list of choices focuses its first entry.
+  $effect.pre(() => {
+    const opensWith = client.contextMenu?.choosing;
+    choosing = opensWith;
+    openedFrom = opensWith === 'queue' ? [t.contextMenu.queue] : [];
   });
 
   /** The selected nodes the menu acts on, if the menu belongs to a selection of several. */
@@ -84,6 +85,8 @@
         return text.sortHeading;
       case 'tabByTab':
         return text.tabByTabHeading;
+      case 'queue':
+        return text.queueHeading;
       case undefined:
         return selection.length > 0 ? text.selectedCount(selection.length) : undefined;
       default:

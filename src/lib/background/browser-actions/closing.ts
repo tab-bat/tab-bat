@@ -74,8 +74,8 @@ export function createClosingActions(
   }
 
   /**
-   * The flags the log notes of a next tab: how it was chosen (by the reading mark, in order
-   * or at random), and whether it came from the top of the window.
+   * The flags the log notes of a next tab: how it was chosen (by the reading mark, from the
+   * queue, in order or at random), and whether it came from the top of the window.
    */
   function wrappedFlag(plan: NextPlan): { wrapped?: true; source?: NextPlan['source'] } {
     return {
@@ -218,7 +218,11 @@ export function createClosingActions(
       state.sync.saveTab(closedId);
       // One that stays saved is not deleted below: saving it is the step to undo, stored by
       // itself before the window opens again, as that is none of it.
-      if (isKeptIn(closed, window)) await commit.flush(closedStep(closedId, closed.title));
+      // It is done, so it does not wait in the queue again; its mark goes to the next tab.
+      if (isKeptIn(closed, window)) {
+        if (closed.queueOrder !== undefined) state.sync.doneReading(closedId);
+        await commit.flush(closedStep(closedId, closed.title));
+      }
     }
     state.sync.finishClosingOf(window.id);
     log('next-tab', {

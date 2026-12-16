@@ -310,6 +310,7 @@ describe('every field comes through export and import', () => {
         note: 'Note on the tab',
         favoriteAt: 10,
         readingMark: true,
+        queueOrder: 1.5,
         startTab: true,
         container: 'firefox-container-2',
         collapsed: true,

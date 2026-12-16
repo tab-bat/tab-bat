@@ -376,7 +376,9 @@ export class World {
       say(`tab ${id} in ${parent?.id ?? window.id}${open ? ' (open)' : ''}`);
     } else if (r < 0.55 && tabs.length > 0) {
       const tab = this.rng.pick(tabs);
-      tree.update(tab.id, { title: `${tab.id}@${this.step}` } as never);
+      // Its place in the queue as well, which several devices change at once.
+      const queueOrder = this.step % 3 === 0 ? undefined : (this.step % 7) / 2;
+      tree.update(tab.id, { title: `${tab.id}@${this.step}`, queueOrder } as never);
       say(`rename ${tab.id}`);
     } else if (r < 0.6) {
       const window = this.rng.pick(windows);
