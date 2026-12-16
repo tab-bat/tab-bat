@@ -9,6 +9,7 @@ import { UNLIMITED_ARCHIVE } from './tree/sync';
 import type { ListInfo } from './tree/lists';
 import type { IncomingJoin, OutgoingJoin } from './background/list-join';
 import type { DeviceId } from './guards';
+import type { NoteWriters } from './shared/presence';
 import { MAIN_LIST, PRIVATE_LIST, type ListId } from './tree/types';
 import type { LabChoices } from './labs';
 import type { CleanupJobs } from './lists/backup-cleanups';
@@ -529,8 +530,24 @@ export const removedDevicesSetting = storage.defineItem<Record<DeviceId, number>
   { fallback: {} },
 );
 
-/** When this installation last wrote its note into `devices/` (to notice a shared id). */
+/**
+ * When this installation last wrote its note into `devices/` (to notice a shared id). After a
+ * crash of the computer it may be older than that note.
+ */
 export const lastWriteSetting = storage.defineItem<number | null>('local:presenceLastWrite', {
+  fallback: null,
+});
+
+/** The browser sessions this installation wrote its notes in, and a note it does not know. */
+export const noteWritersSetting = storage.defineItem<NoteWriters>('local:presenceWriters', {
+  fallback: { runs: [] },
+});
+
+/**
+ * This browser session's random id, in this installation's notes. In the session storage: it
+ * outlasts a restart of the background and is never in a copied profile.
+ */
+export const noteRunItem = storage.defineItem<string | null>('session:presenceRun', {
   fallback: null,
 });
 

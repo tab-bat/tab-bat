@@ -1,12 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { applyEvents, Clock, diffEvents, emptyState, materialize } from './crdt';
 import {
+  judgeOwnNotes,
   openElsewhere,
   PRESENCE_AGAIN_MS,
   PRESENCE_FRESH_MS,
   presenceDue,
   readersOf,
   snapshotEvents,
+  STRANGER_MS,
+  withRun,
+  type NoteWriters,
+  type Presence,
   type RoomMember,
   devicesUsing,
   openForNote,
@@ -147,5 +152,54 @@ describe('the windows a note names as open', () => {
     ];
     const kept = new Set(['sealed', 'private']);
     expect(openForNote(top, (listId) => kept.has(listId))).toEqual(['main-open', 'work-open']);
+  });
+});
+
+describe('judgeOwnNotes', () => {
+  const at = (seenAt: number, run?: string): Presence => ({
+    name: 'A',
+    browser: 'Chrome',
+    app: '',
+    seenAt,
+    open: [],
+    ...(run ? { run } : {}),
+  });
+  const runs = ['r1', 'r2'];
+
+  it('its own: not newer than remembered, or from a session it knows', () => {
+    expect(judgeOwnNotes([], 10, 'now', { runs }, 100).verdict).toBe('own');
+    expect(judgeOwnNotes([at(10, 'x')], 10, 'now', { runs }, 100).verdict).toBe('own');
+    expect(judgeOwnNotes([at(20, 'r2')], 10, 'now', { runs }, 100).verdict).toBe('own');
+    expect(judgeOwnNotes([at(20, 'now')], 10, 'now', { runs }, 100).verdict).toBe('own');
+  });
+
+  it('from an earlier session after this one wrote: not its own', () => {
+    const writers = withRun({ runs }, 'now');
+    expect(judgeOwnNotes([at(20, 'r2')], 10, 'now', writers, 100).verdict).toBe('stranger');
+  });
+
+  it('a strange one is noted once, the newest of all places; the same again says nothing', () => {
+    const judged = judgeOwnNotes([at(20, 'x'), at(30, 'x')], 10, 'now', { runs }, 100);
+    expect(judged).toEqual({ verdict: 'stranger', stranger: { run: 'x', seenAt: 30, at: 100 } });
+    const stranger = { run: 'x', seenAt: 30, at: 100 };
+    const again = [at(20, 'x'), at(30, 'x')];
+    expect(judgeOwnNotes(again, 10, 'now', { runs, stranger }, 200).verdict).toBe('own');
+  });
+
+  it('another one after it: shared, unless the first is long ago', () => {
+    const stranger = { run: 'x', seenAt: 30, at: 100 };
+    const judge = (note: Presence, now: number) =>
+      judgeOwnNotes([note], 10, 'now', { runs, stranger }, now).verdict;
+    expect(judge(at(40, 'x'), 200)).toBe('shared');
+    expect(judge(at(20, 'y'), 200)).toBe('shared');
+    expect(judge(at(40), 200)).toBe('shared');
+    expect(judge(at(40, 'x'), 100 + STRANGER_MS)).toBe('stranger');
+  });
+
+  it('keeps a few sessions, the newest last', () => {
+    let writers: NoteWriters = { runs: [] };
+    for (let i = 0; i < 8; i++) writers = withRun(writers, `r${i}`);
+    expect(writers.runs).toEqual(['r3', 'r4', 'r5', 'r6', 'r7']);
+    expect(withRun(writers, 'r7')).toBe(writers);
   });
 });

@@ -27,6 +27,79 @@ export interface Presence {
    * there. Missing in notes of older versions.
    */
   reads?: ListId[];
+  /**
+   * The browser session it was written in (a random id), for the installation itself: told
+   * apart from the note of another one with the same device id (`judgeOwnNotes`). Missing in
+   * notes of older versions.
+   */
+  run?: string;
+}
+
+/** A note with this device's id from a session it does not know; `at`: when it was found. */
+interface Stranger {
+  run?: string;
+  seenAt: number;
+  at: number;
+}
+
+/** What an installation keeps of its own notes, to tell them from another's. */
+export interface NoteWriters {
+  /** The browser sessions it wrote notes in, the newest last. */
+  runs: string[];
+  /**
+   * The last note with its id it did not know as its own: written by another installation, or by itself right before a crash of the computer took the memory
+   * of that session along.
+   */
+  stranger?: Stranger;
+}
+
+/** A crash loses the newest sessions only: a few are enough to know one again. */
+const RUNS_KEPT = 5;
+/** A second strange note within this time is no second crash, but another installation. */
+export const STRANGER_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** The sessions with this one as the newest; the same object when it is already. */
+export function withRun(writers: NoteWriters, run: string): NoteWriters {
+  if (writers.runs.at(-1) === run) return writers;
+  return { ...writers, runs: [...writers.runs, run].slice(-RUNS_KEPT) };
+}
+
+/**
+ * Whether another installation uses this device's id (a copied browser profile), from the
+ * notes with that id in the places. `lastOwn`: when this one last wrote its note, as it
+ * remembers. After a crash of the computer that memory may be older than the note, which had
+ * arrived: a newer note alone proves nothing.
+ *
+ * - `own`: none is newer, or it is from a session of this installation.
+ * - `stranger`: a newer one from a session it does not know. Noted once (`stranger`), as a
+ *   crash right after the browser started looks the same.
+ * - `shared`: another strange one after that. After a crash nothing more comes from the
+ *   session that was lost, so somebody else writes.
+ */
+export function judgeOwnNotes(
+  notes: readonly Presence[],
+  lastOwn: number,
+  run: string,
+  writers: NoteWriters,
+  now: number,
+): { verdict: 'own' } | { verdict: 'shared' } | { verdict: 'stranger'; stranger: Stranger } {
+  const known = writers.stranger;
+  // Once this session wrote its note, the sessions before it are over: a newer note from one
+  // of them comes from a copy made while that session ran.
+  const ownRuns = writers.runs.at(-1) === run ? [run] : [run, ...writers.runs];
+  const strange = notes
+    .filter((note) => note.seenAt > lastOwn)
+    .filter((note) => note.run === undefined || !ownRuns.includes(note.run))
+    // The one noted already, still there (not written over yet, or in another place).
+    .filter((note) => !known || note.run !== known.run || note.seenAt > known.seenAt)
+    .sort((a, b) => b.seenAt - a.seenAt)[0];
+  if (!strange) return { verdict: 'own' };
+  if (known && now - known.at < STRANGER_MS) return { verdict: 'shared' };
+  const { seenAt } = strange;
+  return {
+    verdict: 'stranger',
+    stranger: { ...(strange.run ? { run: strange.run } : {}), seenAt, at: now },
+  };
 }
 
 /**

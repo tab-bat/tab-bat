@@ -293,6 +293,15 @@ export async function pull(
   return pulled;
 }
 
+/** How far this device's own packs are read without a gap in the place that has the most. */
+function ownReadElsewhere(record: ListRecord, here: PlaceId): number {
+  let most = 0;
+  for (const [place, cursor] of Object.entries(record.cursors)) {
+    if (place !== here) most = Math.max(most, cursor[record.member] ?? 0);
+  }
+  return most;
+}
+
 async function pullPlace(
   record: ListRecord,
   place: Place,
@@ -364,8 +373,14 @@ async function pullPlace(
       await takeAnyway(pack);
       return;
     }
-    const expected = (done[pack.member] ?? 0) + 1;
+    let expected = (done[pack.member] ?? 0) + 1;
     if (pack.seq < expected) return;
+    // Its own numbers missing here, but read in another place: the record went back to before
+    // them (a crash of the computer) when only that place had them, and they never come here.
+    if (own && pack.seq > expected && ownReadElsewhere(record, place.id) >= pack.seq - 1) {
+      done[pack.member] = pack.seq - 1;
+      expected = pack.seq;
+    }
     // Its own pack, written by this record: already in the state. Only once its own numbers
     // from before this record are read; those it has to read like any other device's.
     if (own && expected > (record.ownBefore ?? 0) && pack.seq <= record.seq) {
@@ -436,6 +451,9 @@ async function pullPlace(
     Object.values(record.cursors).every((read) => (read[record.member] ?? 0) >= ownBefore)
   ) {
     delete record.ownBefore;
+    // Snapshots written meanwhile did not claim them: a reader at a gap in them waits for
+    // this one.
+    wholeStateWritten(record);
   }
   // Since when each device waits here, for the bound; a device no longer waiting is dropped.
   const since: Record<string, number> = {};

@@ -3097,5 +3097,37 @@
     "pattern": "    if (open?.length !== 0) await didNotQuit();",
     "mutation": "    void open;",
     "tests": ["src/lib/background/private-return.test.ts"]
+  },
+  {
+    "id": "own-note-after-crash",
+    "what": "a note from a browser session of this installation is no other installation",
+    "file": "src/lib/shared/presence.ts",
+    "pattern": "!ownRuns.includes(note.run)",
+    "mutation": "true",
+    "tests": ["src/lib/shared/presence.test.ts", "src/lib/background/device-identity.test.ts"]
+  },
+  {
+    "id": "copied-profile-recognized",
+    "what": "a second note this installation did not write means another one uses its id",
+    "file": "src/lib/shared/presence.ts",
+    "pattern": "if (known && now - known.at < STRANGER_MS) return { verdict: 'shared' };",
+    "mutation": "",
+    "tests": ["src/lib/shared/presence.test.ts", "src/lib/background/device-identity.test.ts"]
+  },
+  {
+    "id": "own-number-read-elsewhere",
+    "what": "an own pack number only another place has does not hold this device's packs back",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "ownReadElsewhere(record, place.id) >= pack.seq - 1",
+    "mutation": "false",
+    "tests": ["src/lib/lists/replica.test.ts", "src/lib/background/device-identity.test.ts"]
+  },
+  {
+    "id": "own-number-missing-waits",
+    "what": "an own pack number no place has read is still waited for",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "ownReadElsewhere(record, place.id) >= pack.seq - 1",
+    "mutation": "true",
+    "tests": ["src/lib/lists/replica.test.ts"]
   }
 ]

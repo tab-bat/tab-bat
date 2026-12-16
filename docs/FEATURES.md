@@ -413,7 +413,7 @@ Settings → Lists → "More …": Rename, Move up, archive size, Private …, H
 
 - Each browser profile that uses a storage location counts as a device, shown as "Name · Browser" (Chromium browsers that do not say their name, Vivaldi for one, show as "Chromium"). Name it in Settings → Data and devices → This device ("Name of this device"); several devices may share a name.
 - Settings → Data and devices → Other devices lists the devices with their active lists, the storage locations they use and when they were last seen. Devices not seen for a month are grayed out; "Remove …" removes one, also for the other devices (its lists stay; it comes back if used again).
-- A copied browser profile is noticed and gets a new device identity.
+- A copied browser profile is noticed and gets a new device identity. After a system crash or a power cut a device keeps its identity.
 - A window open on several devices follows along: tabs opened, closed, moved or sent to another address on one device do the same on the other. The row shows "Open on … too (mirrored)". Optionally the active tab follows too ("Also switch to the tab that is active on the other device" under Settings → Data and devices → Other devices, for every storage location; off by default; switch it on on every device that should take part).
 - What another device makes this browser do by itself is bounded by the number from which opening asks first (Settings, 50 by default): more new tabs at once stay saved in the window, with a notice. Windows and tabs deleted on another device close here after a backup; more tabs at once stay open (once closed, they are gone here too).
 

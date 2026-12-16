@@ -483,6 +483,55 @@ describe('a pack number taken there by another pack', () => {
   }
 });
 
+describe('a record gone back to before a pack only one place got (a crash)', () => {
+  it('the number missing in the other place is passed over; its readers do not wait', async () => {
+    const one = { id: placeId('one'), log: new FileLog(new MemoryStore()) };
+    const two = { id: placeId('two'), log: new FileLog(new MemoryStore()) };
+    const a = new Device('a', [one, two]);
+    const reader = new Device('b', [two]);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    await a.round();
+    await reader.round();
+    const before = structuredClone(a.record);
+    const nodes = structuredClone([...a.tree.all()]);
+    // A round with the first place only, then the crash: the pack is in no record.
+    a.tree.insert(tab('t'), 'w');
+    const clock = clockFor(a.record);
+    await push(a.record, [one], plain, exchange(a.record, a.tree, clock, false).events, [
+      one.id,
+      two.id,
+    ]);
+    const lost = a.record.seq;
+    expect(lost).toBe(before.seq + 1);
+    a.record = before;
+    a.tree = Tree.fromNodes(nodes);
+    for (let i = 0; i < 3; i++) await a.round();
+    expect(shape(listView(a.tree, listId('s')))).toEqual([['w', ['t:t']]]);
+    // Read everywhere: nothing held back any more, also not in its snapshots.
+    expect(a.record.ownBefore).toBeUndefined();
+    expect(a.record.cursors[two.id]?.[deviceId('a')]).toBeGreaterThanOrEqual(lost);
+    await reader.round();
+    expect(shape(listView(reader.tree, listId('s')))).toEqual([['w', ['t:t']]]);
+    expect(reader.record.waitingSince).toBeUndefined();
+  });
+
+  it('a number missing in every place still waits', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('one'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    const pack = (seq: number) =>
+      folder.files.set(`lists/s/events/a/${String(seq).padStart(10, '0')}.json`, '[]');
+    pack(1);
+    pack(3);
+    await a.round();
+    expect(a.record.cursors[placeId('one')]?.[deviceId('a')]).toBe(1);
+    expect(a.record.ownBefore).toBe(3);
+  });
+});
+
 describe('packs small enough for every place', () => {
   it('many changes at once go out as several packs in a row, and arrive whole', async () => {
     const folder = new MemoryStore();
