@@ -17,10 +17,14 @@ import { pairSplit } from './split';
 import { carriesMark, markOnOpening, settleMarks, type MarkChange } from './reading-mark';
 import {
   pairByPinned,
+  pairByPinnedIntoPrivate,
+  pairIntoPrivate,
   pairWindows,
   tabsOnTheWay,
   unclearWindows,
+  LAST_OPEN_MIN,
   type LastOpenRule,
+  type MatchWindow,
   type PinnedMatchWindow,
 } from './window-match';
 import {
@@ -459,6 +463,8 @@ export class TreeSync {
   private readonly closedTabs = new Map<number, { at: number }>();
   /** Saved windows that took over an open window since the last `takeAdopted`. */
   private adopted: NodeId[] = [];
+  /** The same for windows of private lists that took over a new window of another list. */
+  private adoptedPrivately: NodeId[] = [];
   /**
    * Saved windows that took over a browser window showing only their pinned tabs
    * (`pairByPinned`) since the last `takeTakenByPinned`, with the browser tabs of blank pages
@@ -507,6 +513,16 @@ export class TreeSync {
     const from = listOf(this.tree.map, a);
     const to = listOf(this.tree.map, b);
     return from === to || (!this.privacy.keptPrivate(from) && !this.privacy.keptPrivate(to));
+  }
+
+  /**
+   * Whether a window is one of a private list whose windows are normal windows. The browser
+   * brings such a window back as it does any other, so it has to find its entry: but only by
+   * the exact rules (`pairIntoPrivate`), as no other window may get into the list.
+   */
+  private comesBackPrivate(windowNodeId: NodeId): boolean {
+    const listId = listOf(this.tree.map, windowNodeId);
+    return this.privacy.keptPrivate(listId) && !this.privacy.opensPrivately(listId);
   }
 
   private readonly activeLists: (() => ListId[]) | undefined;
@@ -904,11 +920,15 @@ export class TreeSync {
         windowNodeId: n.id,
         tabs: this.tree.descendantsOf(n.id).filter((t): t is TabNode => t.type === 'tab'),
       }));
+    const normal = windows.filter((w) => !w.incognito);
+    // Those of a private list only by exactly their pages, and first: half the pages would
+    // let a window of a normal list into the private one, and the other way round.
+    this.matchIntoPrivate(normal, used);
     // By the tabs open at close only with two pages in common at least: one page that was
     // open (a start page) proves nothing about which window it is.
     this.matchRestoredWindows(
-      windows.filter((w) => !w.incognito),
-      saved,
+      normal,
+      saved.filter((c) => !this.privacy.keptPrivate(listOf(this.tree.map, c.windowNodeId))),
       used,
       { lastOpenRule: 'two' },
     );
@@ -916,13 +936,136 @@ export class TreeSync {
     // Firefox brings back the pinned tabs of the last window that closed, beside a new tab,
     // also without the last session: one page in common, which the passes above do not take.
     // Exactly the pinned tabs of one saved window, all open when it closed, and nothing else
-    // telling, are taken as that window (`pairByPinned`). Never private, as above.
+    // telling, are taken as that window (`pairByPinned`). Never a private window, as above.
     this.takeOverByPinned(
-      windows.filter((w) => !w.incognito && !used.windows.has(w.id)),
+      normal.filter((w) => !used.windows.has(w.id)),
       used,
     );
 
     for (const browserWindow of windows) this.syncWindow(browserWindow);
+  }
+
+  /**
+   * The start's pass for the closed windows of private lists whose windows are normal ones:
+   * each is linked to the restored window that shows exactly its pages (`pairIntoPrivate`).
+   */
+  private matchIntoPrivate(
+    windows: BrowserWindow[],
+    used: { windows: Set<number>; nodes: Set<NodeId> },
+  ): void {
+    const { own, normal } = this.savedForPrivate((id) => !used.nodes.has(id));
+    const pairs = pairIntoPrivate(
+      windows
+        .filter((w) => !used.windows.has(w.id))
+        .map((w) => ({
+          key: w,
+          urls: w.tabs.map((t) => t.url),
+          unknown: w.tabs.filter(hasNoAddressYet).length,
+        })),
+      own,
+      normal,
+    );
+    for (const { open: browserWindow, saved: windowNodeId } of pairs) {
+      this.linkRestored(browserWindow, { windowNodeId, tabs: this.tabsOf(windowNodeId) }, used);
+    }
+  }
+
+  /**
+   * The closed windows `pairIntoPrivate` weighs, archived ones too: those of private lists
+   * whose windows are normal ones (`own`), used last first, and those of normal lists.
+   * `closing`: also windows whose close is not finished yet, by the tabs they had open.
+   */
+  private savedForPrivate(
+    keep: (id: NodeId) => boolean,
+    { closing = false }: { closing?: boolean } = {},
+  ): { own: MatchWindow<NodeId>[]; normal: MatchWindow<NodeId>[] } {
+    const closed = this.tree
+      .childrenOf(ROOT_ID)
+      .filter(
+        (n): n is WindowNode =>
+          n.type === 'window' &&
+          (n.chromeWindowId === null || (closing && n.closingSince !== undefined)) &&
+          keep(n.id),
+      );
+    const toMatch = (n: WindowNode) => {
+      const tabs = this.tabsOf(n.id);
+      return {
+        key: n.id,
+        urls: tabs.map((t) => t.url),
+        lastOpen:
+          n.chromeWindowId === null
+            ? lastOpenUrls(tabs)
+            : tabs.filter((t) => t.chromeTabId !== null).map((t) => t.url),
+      };
+    };
+    return {
+      own: usedLastFirst(closed.filter((n) => this.comesBackPrivate(n.id))).map(toMatch),
+      normal: closed
+        .filter((n) => !this.privacy.keptPrivate(listOf(this.tree.map, n.id)))
+        .map(toMatch),
+    };
+  }
+
+  /**
+   * Saved windows of private lists take over new windows that show exactly their pages (see
+   * `pairIntoPrivate`), which landed in another list as they came: one of `openIds` that came
+   * a moment ago (an older one is a window of that list, whatever it shows), is nothing but
+   * open tabs, and not in a list whose windows are private windows. `asked`: only
+   * these saved windows. What the new window holds beyond (blank pages) is made anew in the
+   * saved one, so no entry moves between lists, and nothing of it stays in the other. Returns
+   * the windows linked.
+   */
+  private adoptIntoPrivate(
+    openIds: readonly NodeId[],
+    { asked, minPages }: { asked?: ReadonlySet<NodeId>; minPages: number },
+  ): NodeId[] {
+    const open = openIds.filter(
+      (id) =>
+        this.isFresh(this.freshWindows, id) &&
+        this.isUntouchedWindow(id) &&
+        !this.privacy.opensPrivately(listOf(this.tree.map, id)) &&
+        // Not worth a look at every saved window while it shows only blank pages.
+        this.tabsOf(id).some((t) => !isBlankPage(t.url)),
+    );
+    if (open.length === 0) return [];
+    const { own, normal } = this.savedForPrivate(() => true, { closing: true });
+    if (own.length === 0) return [];
+    const pairs = pairIntoPrivate(
+      open.map((id) => ({ key: id, urls: this.tabsOf(id).map((t) => t.url) })),
+      own.filter((w) => !asked || asked.has(w.key)),
+      normal,
+      { minPages },
+    ).filter((pair) => !this.mayJoin(pair.open, pair.saved));
+    for (const { open: openId, saved: savedId } of pairs) {
+      // Its close was not finished yet: it is the same window coming back.
+      this.unlinkWindow(savedId);
+      this.takeOverWindow(openId, savedId);
+    }
+    return pairs.map((pair) => pair.saved);
+  }
+
+  /** An open window of nothing but open tabs and tab groups, with nothing of the user's on it. */
+  private isUntouchedWindow(nodeId: NodeId): boolean {
+    const node = this.tree.require(nodeId) as WindowNode;
+    if (staysWhenClosed(this.tree.map, node)) return false;
+    return this.tree
+      .descendantsOf(nodeId)
+      .every((n) =>
+        n.type === 'tab'
+          ? n.chromeTabId !== null && !isKeptIn(n, node)
+          : n.type === 'group' && n.chromeGroupId !== null && !isFavoriteGroup(n),
+      );
+  }
+
+  /**
+   * The start's late adoption for private lists: the given saved windows take over windows
+   * that came back after the matching, by the start's rule. Returns how many were linked.
+   */
+  adoptPrivate(candidateIds: NodeId[]): number {
+    return this.adoptIntoPrivate([...this.windowNodes.values()], {
+      asked: new Set(candidateIds),
+      minPages: 1,
+    }).length;
   }
 
   /**
@@ -934,10 +1077,9 @@ export class TreeSync {
     windows: BrowserWindow[],
     used: { windows: Set<number>; nodes: Set<NodeId> },
   ): void {
-    const pairs = pairByPinned(
-      windows.map((w) => ({ key: w, tabs: w.tabs })),
-      this.savedForPinned((id) => !used.nodes.has(id)),
-    );
+    const open = windows.map((w) => ({ key: w, tabs: w.tabs }));
+    const { own, normal } = this.savedForPinned((id) => !used.nodes.has(id));
+    const pairs = [...pairByPinned(open, normal), ...pairByPinnedIntoPrivate(open, own, normal)];
     for (const { open: browserWindow, saved: windowNodeId } of pairs) {
       used.windows.add(browserWindow.id);
       used.nodes.add(windowNodeId);
@@ -962,30 +1104,36 @@ export class TreeSync {
   }
 
   /**
-   * The saved windows `pairByPinned` weighs: every closed window on the top level that `keep`
-   * lets through, except those of a list kept private (`keptPrivate`: the private windows and
-   * every private list, whether it opens privately or not). The open side is never of one
-   * either: entries never cross into or out of a private list by this rule.
+   * The saved windows the rules by pinned tabs weigh: every closed window on the top level
+   * that `keep` lets through, of the normal lists (`normal`) and of the private lists whose
+   * windows are normal ones (`own`, used last first; see `pairByPinnedIntoPrivate`). None
+   * whose windows are private windows: the browser does not bring those back.
    */
-  private savedForPinned(keep: (id: NodeId) => boolean): PinnedMatchWindow<NodeId>[] {
-    return this.tree
+  private savedForPinned(keep: (id: NodeId) => boolean): {
+    own: PinnedMatchWindow<NodeId>[];
+    normal: PinnedMatchWindow<NodeId>[];
+  } {
+    const closed = this.tree
       .childrenOf(ROOT_ID)
       .filter(
-        (n): n is WindowNode =>
-          n.type === 'window' &&
-          n.chromeWindowId === null &&
-          keep(n.id) &&
-          !this.privacy.keptPrivate(listOf(this.tree.map, n.id)),
-      )
-      .map((n) => ({ key: n.id, tabs: this.tabsOf(n.id) }));
+        (n): n is WindowNode => n.type === 'window' && n.chromeWindowId === null && keep(n.id),
+      );
+    const toMatch = (n: WindowNode) => ({ key: n.id, tabs: this.tabsOf(n.id) });
+    return {
+      own: usedLastFirst(closed.filter((n) => this.comesBackPrivate(n.id))).map(toMatch),
+      normal: closed
+        .filter((n) => !this.privacy.keptPrivate(listOf(this.tree.map, n.id)))
+        .map(toMatch),
+    };
   }
 
   /**
    * The start's late adoption by pinned tabs: the given saved windows take over plain open
    * windows that show only their pinned tabs (`pairByPinned`), as the start's pass does,
    * silently. Weighed against every closed window, not only the given ones: a window that is
-   * not given but fits as well leaves the pair in doubt. Never a private window or a window
-   * of a list kept private, on either side. Returns how many were linked.
+   * not given but fits as well leaves the pair in doubt. Never an open window of a list kept
+   * private, and for a saved one of a private list only a window that came since the start's
+   * matching. Returns how many were linked.
    */
   adoptByPinned(candidateIds: NodeId[]): number {
     const open = [...this.windowNodes.values()]
@@ -996,10 +1144,15 @@ export class TreeSync {
       )
       .map((nodeId) => ({ key: nodeId, tabs: this.tabsOf(nodeId) }));
     const asked = new Set(candidateIds);
-    const pairs = pairByPinned(
-      open,
-      this.savedForPinned(() => true),
-    ).filter((pair) => asked.has(pair.saved));
+    const { own, normal } = this.savedForPinned(() => true);
+    const pairs = [
+      ...pairByPinned(open, normal).filter((pair) => asked.has(pair.saved)),
+      ...pairByPinnedIntoPrivate(
+        open.filter((w) => this.isFresh(this.freshWindows, w.key)),
+        own.filter((w) => asked.has(w.key)),
+        normal,
+      ),
+    ];
     for (const { open: openId, saved: savedId } of pairs) {
       const blankTabIds = this.tabsOf(openId).flatMap((n) =>
         !n.pinned && n.chromeTabId !== null && isBlankPage(n.url) ? [n.chromeTabId] : [],
@@ -1146,7 +1299,13 @@ export class TreeSync {
       this.linkTab(target.id, browserTab);
     }
     // Whatever is left (open tabs without a match, notes, groups) moves along.
-    for (const childId of [...this.tree.require(openId).children]) this.tree.move(childId, savedId);
+    if (this.mayJoin(openId, savedId)) {
+      for (const childId of [...this.tree.require(openId).children]) {
+        this.tree.move(childId, savedId);
+      }
+    } else {
+      this.remakeOpenTabs(openId, savedId);
+    }
     const saved = this.tree.require(savedId) as WindowNode;
     if (!saved.name && openNode.name)
       this.tree.update<WindowNode>(savedId, { name: openNode.name });
@@ -1166,6 +1325,23 @@ export class TreeSync {
     this.freshWindows.delete(openId);
     this.tree.remove(openId);
     this.linkWindow(savedId, chromeWindowId);
+  }
+
+  /**
+   * Makes a window's open tabs anew in a window of another list, for a window that is the
+   * private list's though it landed elsewhere: an entry never moves into or out of a private
+   * list by itself (the guard of every save puts it back, see `crossings`). Its tab groups
+   * go; the next `syncWindow` reads them again.
+   */
+  private remakeOpenTabs(openId: NodeId, savedId: NodeId): void {
+    for (const { id, parentId: _parent, children: _children, ...look } of this.tabsOf(openId)) {
+      this.liftChildren(id);
+      this.removeNode(id);
+      const newId = this.newId();
+      this.tree.insert({ ...look, id: newId }, savedId);
+      if (look.chromeTabId !== null) this.tabNodes.set(look.chromeTabId, newId);
+    }
+    for (const left of this.tree.childrenOf(openId)) this.removeNode(left.id);
   }
 
   /**
@@ -1516,6 +1692,16 @@ export class TreeSync {
     return adopted;
   }
 
+  /**
+   * Saved windows of private lists that took over a new window since the last call, for a
+   * notice. No step of undo: taking it back would put their pages into a normal list.
+   */
+  takeAdoptedPrivately(): NodeId[] {
+    const adopted = this.adoptedPrivately;
+    this.adoptedPrivately = [];
+    return adopted;
+  }
+
   /** Saved windows that took over a window of only their pinned tabs since the last call. */
   takeTakenByPinned(): PinnedTakeOver[] {
     const taken = this.takenByPinned;
@@ -1538,16 +1724,25 @@ export class TreeSync {
    * A window the browser opened recently takes on a saved window with the same tabs, as
    * soon as enough of them are there (another program opens them one by one). Archived
    * windows are left out: they are kept for a while only and should not catch new windows.
+   * Before that, a window of a private list that comes back (Ctrl+Shift+T, or late after a
+   * start) takes it if it shows exactly its pages, two at least: a new window that goes to
+   * one page is more likely the user's own. Archived ones too, as a window of such a list
+   * closed a moment ago is there. Returns whether one did.
    */
-  private adoptIfFresh(windowNodeId: NodeId): void {
-    if (!this.isFresh(this.freshWindows, windowNodeId)) return;
+  private adoptIfFresh(windowNodeId: NodeId): boolean {
+    if (!this.isFresh(this.freshWindows, windowNodeId)) return false;
+    const taken = this.adoptIntoPrivate([windowNodeId], { minPages: LAST_OPEN_MIN });
+    if (taken.length > 0) {
+      this.adoptedPrivately.push(...taken);
+      return true;
+    }
     const since = this.freshWindows.get(windowNodeId)!;
     const chromeWindowId = (this.tree.get(windowNodeId) as WindowNode).chromeWindowId;
     // While it shows only blank pages it matches no saved window: not worth a look at all.
     const telling = this.tree
       .descendantsOf(windowNodeId)
       .some((n) => n.type === 'tab' && n.chromeTabId !== null && !isBlankPage(n.url));
-    if (!telling) return;
+    if (!telling) return false;
     const candidates = this.tree
       .childrenOf(ROOT_ID)
       .flatMap((n) =>
@@ -1560,14 +1755,14 @@ export class TreeSync {
       lastOpenRule: 'exact',
     });
     if (adopted.linked === 0) {
-      return;
+      return false;
     }
     // The window may still be filling in (another program opens its tabs one by one, or the
     // browser brings back those open at close): its saved tabs that may still come take the
     // tabs that come with their addresses, while the window is new. Only those: a tab the
     // user opens in a window reopened from the browser's history must not take a saved entry.
     const savedId = chromeWindowId === null ? undefined : this.windowNodes.get(chromeWindowId);
-    if (savedId === undefined) return;
+    if (savedId === undefined) return false;
     const tabs = this.tree
       .descendantsOf(savedId)
       .filter((n): n is TabNode => n.type === 'tab')
@@ -1578,6 +1773,7 @@ export class TreeSync {
         openAtClose: n.openAtClose === true,
       }));
     for (const id of tabsOnTheWay(tabs)) this.openingTabs.set(id, since);
+    return false;
   }
 
   /**
@@ -1639,34 +1835,43 @@ export class TreeSync {
 
     for (const { open: browserWindow, saved: candidate } of pairs) {
       if (used.nodes.has(candidate.windowNodeId)) continue;
-      used.windows.add(browserWindow.id);
-      used.nodes.add(candidate.windowNodeId);
-      this.linkWindow(candidate.windowNodeId, browserWindow.id);
-      const unusedTabs = [...candidate.tabs];
-      const unknown: BrowserTab[] = [];
-      for (const tab of browserWindow.tabs) {
-        const index = unusedTabs.findIndex((node) => node.url === tab.url);
-        if (index === -1) {
-          // Only an unloaded tab is unknown: a loaded one without an address is a new tab
-          // that has none yet, and would write its empty address into the entry.
-          if (tab.discarded === true && tab.url === '') unknown.push(tab);
-          continue;
-        }
-        this.linkTab(unusedTabs[index]!.id, tab);
-        unusedTabs.splice(index, 1);
+      this.linkRestored(browserWindow, candidate, used);
+    }
+  }
+
+  /** Links a restored browser window to its entry, and its tabs to the entries by address. */
+  private linkRestored(
+    browserWindow: BrowserWindow,
+    candidate: { windowNodeId: NodeId; tabs: TabNode[] },
+    used: { windows: Set<number>; nodes: Set<NodeId> },
+  ): void {
+    used.windows.add(browserWindow.id);
+    used.nodes.add(candidate.windowNodeId);
+    this.linkWindow(candidate.windowNodeId, browserWindow.id);
+    const unusedTabs = [...candidate.tabs];
+    const unknown: BrowserTab[] = [];
+    for (const tab of browserWindow.tabs) {
+      const index = unusedTabs.findIndex((node) => node.url === tab.url);
+      if (index === -1) {
+        // Only an unloaded tab is unknown: a loaded one without an address is a new tab
+        // that has none yet, and would write its empty address into the entry.
+        if (hasNoAddressYet(tab)) unknown.push(tab);
+        continue;
       }
-      // Unloaded tabs without an address take the entries left over, in order, rather than
-      // becoming new entries without one; only when there are as many of each, so that no
-      // entry takes a tab that may turn out to show another page. Only entries that were open
-      // when the window closed: a saved entry that was not open (in a window that already
-      // counted as closed) is no tab the browser restores, and stays saved with its address.
-      // (Read from the tree: the candidates were taken before their windows were unlinked.)
-      const leftOpen = unusedTabs.filter(
-        (node) => (this.tree.get(node.id) as TabNode | undefined)?.openAtClose === true,
-      );
-      if (unknown.length === leftOpen.length) {
-        unknown.forEach((tab, i) => this.linkTab(leftOpen[i]!.id, tab));
-      }
+      this.linkTab(unusedTabs[index]!.id, tab);
+      unusedTabs.splice(index, 1);
+    }
+    // Unloaded tabs without an address take the entries left over, in order, rather than
+    // becoming new entries without one; only when there are as many of each, so that no
+    // entry takes a tab that may turn out to show another page. Only entries that were open
+    // when the window closed: a saved entry that was not open (in a window that already
+    // counted as closed) is no tab the browser restores, and stays saved with its address.
+    // (Read from the tree: the candidates were taken before their windows were unlinked.)
+    const leftOpen = unusedTabs.filter(
+      (node) => (this.tree.get(node.id) as TabNode | undefined)?.openAtClose === true,
+    );
+    if (unknown.length === leftOpen.length) {
+      unknown.forEach((tab, i) => this.linkTab(leftOpen[i]!.id, tab));
     }
   }
 
@@ -1754,7 +1959,8 @@ export class TreeSync {
     this.dropStaleGroups(windowNodeId, browserWindow);
     this.restoreTabOrder(windowNodeId, browserWindow);
     this.fitNesting(windowNodeId, browserWindow);
-    this.adoptIfFresh(windowNodeId);
+    // Once more for the private window that took it: its tab groups and the order of its tabs.
+    if (this.adoptIfFresh(windowNodeId)) this.syncWindow(read);
   }
 
   /**
@@ -3512,6 +3718,16 @@ function remember<K, V extends { at: number }>(
     if (value.at - at <= maxAgeMs) break;
     map.delete(k);
   }
+}
+
+/** An unloaded tab the browser restored without its address yet. */
+function hasNoAddressYet(tab: BrowserTab): boolean {
+  return tab.discarded === true && tab.url === '';
+}
+
+/** Windows in the order they were in front last, the latest first. */
+function usedLastFirst(windows: readonly WindowNode[]): WindowNode[] {
+  return [...windows].sort((a, b) => (b.lastFocusedAt ?? 0) - (a.lastFocusedAt ?? 0));
 }
 
 /**

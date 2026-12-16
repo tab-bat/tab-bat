@@ -208,6 +208,71 @@ export function unclearWindows<O, S>(
   return left.filter((o) => unclear.has(o.key)).map((o) => o.key);
 }
 
+/** An open window for `pairIntoPrivate`. */
+export interface OpenExactWindow<K> {
+  key: K;
+  urls: readonly string[];
+  /** How many of its tabs are unloaded and have no address yet (restored at a start). */
+  unknown?: number;
+}
+
+/**
+ * The pairs of an open normal window and the saved window of a private list it is: the
+ * window of such a list comes back as a normal window, and unpaired its pages would land in
+ * a normal list, with its sync and backups. Half the pages (`pairWindows`) are too little
+ * here, as another window would get into the private list: the open window has to show
+ * exactly the pages that were open when the saved one closed, or exactly all its pages. A
+ * page that has no address yet may be any one of them.
+ *
+ * Where a saved window of a normal list (`normal`) fits as exactly, that one goes first: it
+ * stands for one open window, left out here. A single page says little (a start page), so a
+ * normal saved window that has it at all is enough to leave that window out. Every page of
+ * a pair is in the private window already, and of a window left out in a normal one, so
+ * neither choice brings a page into a list that does not have it. For the same reason two
+ * saved windows that fit as well leave no doubt: the first given is taken.
+ */
+export function pairIntoPrivate<O, S>(
+  open: readonly OpenExactWindow<O>[],
+  saved: readonly MatchWindow<S>[],
+  normal: readonly MatchWindow<unknown>[],
+  { minPages = 1 }: { minPages?: number } = {},
+): { open: O; saved: S }[] {
+  const pairs: { open: O; saved: S }[] = [];
+  const free = [...saved];
+  const freeNormal = [...normal];
+  for (const o of open) {
+    const pages = new Set(telling(o.urls));
+    if (pages.size < Math.max(1, minPages)) continue;
+    const index = free.findIndex((s) => showsExactly(o, s));
+    if (index === -1) continue;
+    const twin = freeNormal.findIndex((n) => showsExactly(o, n));
+    if (twin !== -1) {
+      freeNormal.splice(twin, 1);
+      continue;
+    }
+    if (pages.size === 1 && !o.unknown && hasPage(normal, [...pages][0]!)) continue;
+    pairs.push({ open: o.key, saved: free[index]!.key });
+    free.splice(index, 1);
+  }
+  return pairs;
+}
+
+/** Whether an open window shows exactly a saved one's tabs open at close, or all its tabs. */
+function showsExactly(open: OpenExactWindow<unknown>, saved: MatchWindow<unknown>): boolean {
+  const shown = telling(open.urls);
+  return [saved.lastOpen, saved.urls].some((urls) => {
+    const pages = telling(urls ?? []);
+    return (
+      pages.length === shown.length + (open.unknown ?? 0) &&
+      common(shown, pages).length === shown.length
+    );
+  });
+}
+
+function hasPage(windows: readonly { urls: readonly string[] }[], page: string): boolean {
+  return windows.some((w) => w.urls.includes(page));
+}
+
 /** A window for `pairByPinned`: its tabs, whether each is pinned and, saved, was open at close. */
 export interface PinnedMatchWindow<K> {
   key: K;
@@ -252,6 +317,34 @@ export function pairByPinned<O, S>(
   const byOpen = count(fits.map((f) => f.open));
   const bySaved = count(fits.map((f) => f.saved));
   return fits.filter((f) => byOpen.get(f.open) === 1 && bySaved.get(f.saved) === 1);
+}
+
+/**
+ * `pairByPinned` for the saved windows of private lists, whose windows come back as normal
+ * ones: for the open windows no saved window of a normal list (`normal`) may stand for. One
+ * that fits as well (in doubt or not) goes first, and for a single page one that has it at
+ * all. Two private windows that fit as well leave no doubt (see `pairIntoPrivate`).
+ */
+export function pairByPinnedIntoPrivate<O, S>(
+  open: readonly PinnedMatchWindow<O>[],
+  saved: readonly PinnedMatchWindow<S>[],
+  normal: readonly PinnedMatchWindow<unknown>[],
+): { open: O; saved: S }[] {
+  const pairs: { open: O; saved: S }[] = [];
+  const free = [...saved];
+  const pinnedOf = (w: PinnedMatchWindow<unknown>) => pinnedOpenAtClose(w.tabs) ?? [];
+  for (const o of open) {
+    const pages = onlyPinned(o.tabs);
+    if (!pages) continue;
+    if (normal.some((n) => sameAddresses(pages, pinnedOf(n)))) continue;
+    const kept = normal.map((n) => ({ urls: n.tabs.map((t) => t.url) }));
+    if (new Set(pages).size === 1 && hasPage(kept, pages[0]!)) continue;
+    const index = free.findIndex((s) => sameAddresses(pages, pinnedOf(s)));
+    if (index === -1) continue;
+    pairs.push({ open: o.key, saved: free[index]!.key });
+    free.splice(index, 1);
+  }
+  return pairs;
 }
 
 /**

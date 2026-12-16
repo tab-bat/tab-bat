@@ -179,10 +179,12 @@ export function treeStartDeps(
     adopt: (ids) => {
       // Silent, as the start's own matching: the windows came back as they were. By its
       // rules, too: by the tabs open at close only with two pages in common at least, and
-      // a window of only the pinned tabs of one of them (`pairByPinned`).
+      // a window of only the pinned tabs of one of them (`pairByPinned`). Those of a private
+      // list only by exactly their pages (`pairIntoPrivate`).
       const linked = state.sync.adoptOpenWindows(ids, new Set(), { lastOpenRule: 'two' }).linked;
+      const intoPrivate = state.sync.adoptPrivate(ids);
       const byPinned = state.sync.adoptByPinned(ids);
-      if (linked + byPinned > 0) log('start-adopted', { nodes: ids });
+      if (linked + intoPrivate + byPinned > 0) log('start-adopted', { nodes: ids });
       state.sync.takeAdopted();
       // Its next tab in place of the new tab, in a step after this one.
       if (byPinned > 0) commit.enqueue(() => actions.nextInPlaceOfBlankPages());

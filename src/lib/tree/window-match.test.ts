@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { WindowBounds } from '../screen';
 import {
   pairByPinned,
+  pairByPinnedIntoPrivate,
+  pairIntoPrivate,
   pairWindows,
   tabsOnTheWay,
   unclearWindows,
@@ -470,5 +472,86 @@ describe('pairByPinned', () => {
     expect(
       pairs([open], [pw('s', ['*p!']), pw('r', ['*p!'])], { mayPair: (_, s) => s === 's' }),
     ).toEqual(['o=s']);
+  });
+});
+
+describe('pairIntoPrivate', () => {
+  const into = (
+    open: (MatchWindow<string> & { unknown?: number })[],
+    saved: MatchWindow<string>[],
+    normal: MatchWindow<string>[] = [],
+    minPages?: number,
+  ) => pairIntoPrivate(open, saved, normal, { minPages }).map((p) => `${p.open}=${p.saved}`);
+  const lastOpen = (window: MatchWindow<string>, names: string[]) => ({
+    ...window,
+    lastOpen: names.map(page),
+  });
+
+  it('a window of exactly the pages open at close, or of all pages; never of most of them', () => {
+    const s = lastOpen(w('s', ['a', 'b', 'c', 'd']), ['a', 'b']);
+    expect(into([w('o', ['b', 'a', 'about:blank'])], [s])).toEqual(['o=s']);
+    expect(into([w('o', ['a', 'b', 'c', 'd'])], [s])).toEqual(['o=s']);
+    expect(into([w('o', ['a', 'b', 'c'])], [s])).toEqual([]);
+    expect(into([w('o', ['a'])], [s])).toEqual([]);
+    expect(into([w('o', ['a', 'b', 'x'])], [s])).toEqual([]);
+    expect(into([w('o', ['about:blank'])], [w('s', ['about:blank'])])).toEqual([]);
+  });
+
+  it('a page without an address yet stands for one that is missing, and no more', () => {
+    const open = { key: 'o', urls: [page('a'), ''], unknown: 1 };
+    expect(into([open], [w('s', ['a', 'b'])])).toEqual(['o=s']);
+    expect(into([open], [w('s', ['a', 'b', 'c'])])).toEqual([]);
+  });
+
+  it('a normal window that fits as well goes first, for one open window', () => {
+    const s = w('s', ['a', 'b']);
+    const n = w('n', ['a', 'b']);
+    expect(into([w('o', ['a', 'b'])], [s], [n])).toEqual([]);
+    expect(into([w('o', ['a', 'b']), w('q', ['a', 'b'])], [s], [n])).toEqual(['q=s']);
+    expect(into([w('o', ['a', 'b'])], [s], [w('n', ['a', 'b', 'c'])])).toEqual(['o=s']);
+  });
+
+  it('one page: only where no normal window has it, and only where one is enough', () => {
+    const s = w('s', ['a']);
+    expect(into([w('o', ['a'])], [s], [w('n', ['b'])])).toEqual(['o=s']);
+    expect(into([w('o', ['a'])], [s], [w('n', ['a', 'b', 'c'])])).toEqual([]);
+    expect(into([w('o', ['a'])], [s], [], 2)).toEqual([]);
+    expect(into([w('o', ['a', 'a'])], [w('s', ['a', 'a'])], [], 2)).toEqual([]);
+  });
+
+  it('two private windows that fit as well: the first given, each once', () => {
+    const saved = [w('s', ['a', 'b']), w('r', ['a', 'b'])];
+    expect(into([w('o', ['a', 'b'])], saved)).toEqual(['o=s']);
+    expect(into([w('o', ['a', 'b']), w('q', ['a', 'b'])], saved)).toEqual(['o=s', 'q=r']);
+  });
+});
+
+describe('pairByPinnedIntoPrivate', () => {
+  const pin = (name: string, pinned = true, openAtClose = true) => ({
+    url: page(name),
+    pinned,
+    openAtClose,
+  });
+  const open = { key: 'o', tabs: [pin('p'), { url: 'about:newtab', pinned: false }] };
+  const into = (
+    saved: PinnedMatchWindow<string>[],
+    normal: PinnedMatchWindow<string>[] = [],
+    from: PinnedMatchWindow<string>[] = [open],
+  ) => pairByPinnedIntoPrivate(from, saved, normal).map((p) => `${p.open}=${p.saved}`);
+  const s = { key: 's', tabs: [pin('p'), pin('a', false)] };
+
+  it('takes the window of exactly its pinned pages, the first of two that fit', () => {
+    expect(into([s])).toEqual(['o=s']);
+    expect(into([s, { ...s, key: 'r' }])).toEqual(['o=s']);
+    expect(into([s], [], [{ key: 'o', tabs: [pin('p'), pin('x', false)] }])).toEqual([]);
+    expect(into([{ key: 's', tabs: [pin('p', true, false)] }])).toEqual([]);
+  });
+
+  it('not where normal windows fit as well, or have the one page', () => {
+    expect(into([s], [{ key: 'n', tabs: [pin('p', false)] }])).toEqual([]);
+    const two = { key: 'o', tabs: [pin('p'), pin('q')] };
+    const both = { key: 's', tabs: [pin('p'), pin('q')] };
+    expect(into([both], [{ ...both, key: 'n' }], [two])).toEqual([]);
+    expect(into([both], [{ key: 'n', tabs: [pin('p')] }], [two])).toEqual(['o=s']);
   });
 });

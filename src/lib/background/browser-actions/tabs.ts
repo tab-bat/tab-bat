@@ -97,6 +97,13 @@ export function createTabActions(bg: Background) {
    * window") took on a saved window, this says so and makes it a step undo can take back.
    */
   function adoptedStep(): Undoable | undefined {
+    // A window of a private list that came back: said, but no step (see `takeAdoptedPrivately`).
+    const own = state.sync.takeAdoptedPrivately();
+    if (own.length > 0) {
+      log('adopted', { nodes: own, links: bg.windowLinks() });
+      const names = own.map((id) => t.background.quoted(titleOf(id))).join(', ');
+      notify(t.background.windowAdopted(names), { transient: true });
+    }
     const adopted = state.sync.takeAdopted();
     if (adopted.length === 0) return undefined;
     log('adopted', { nodes: adopted, links: bg.windowLinks() });
