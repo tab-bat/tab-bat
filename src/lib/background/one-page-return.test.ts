@@ -36,7 +36,12 @@ async function pass(t: Background, ms: number): Promise<void> {
 }
 
 /** A saved window "Trip" of b, a, c in a list: opened with a only, closed in the browser. */
-async function closedWithOne(t: Background, list = MAIN_LIST, windowId = 1): Promise<void> {
+async function closedWithOne(
+  t: Background,
+  list = MAIN_LIST,
+  windowId = 1,
+  wait = WINDOW_CLOSE_GRACE_MS + 100,
+): Promise<void> {
   const id = `trip-${list}`;
   const tabId = windowId * 10;
   t.browserModel.open(windowId, false);
@@ -70,7 +75,7 @@ async function closedWithOne(t: Background, list = MAIN_LIST, windowId = 1): Pro
   t.browserModel.windows.delete(windowId);
   t.events.tabRemoved(tabId, { windowId, isWindowClosing: true });
   t.events.windowRemoved(windowId);
-  await pass(t, WINDOW_CLOSE_GRACE_MS + 100);
+  await pass(t, wait);
 }
 
 /** The browser has window 7 with the page, at the old place; its tab 70 as the events tell it. */
@@ -132,12 +137,13 @@ describe('a saved window with one tab open comes back', () => {
     expect(links(t)).toEqual([['trip-main', 7]]);
   });
 
-  it('when it wakes the background: the close is remembered, as id and time only', async () => {
+  it('when it wakes the background: the close is remembered, without address or title', async () => {
     const kept = persisted('one-page-wake', LISTS);
     const before = await testBackground({ persisted: kept, lists: LISTS });
     await closedWithOne(before);
     await before.settle();
-    expect(kept.session.closedLately).toEqual([['trip-main', expect.any(Number)]]);
+    expect(kept.session.closedLately).toMatchObject([[1, { nodeId: 'trip-main', count: 1 }]]);
+    expect(JSON.stringify(kept.session.closedLately)).not.toMatch(/example|"title"|"url"/);
     vi.clearAllTimers();
     inBrowser(kept.browserModel);
 
@@ -157,5 +163,181 @@ describe('a saved window with one tab open comes back', () => {
     expect(kept.session.closedLately ?? []).toEqual([]);
     expect(links(t)).toContainEqual(['trip-vault', null]);
     expect(windows(t).find((w) => w.chromeWindowId === 7)?.listId).toBe(MAIN_LIST);
+  });
+});
+
+/** The page of the tab brought back is there: the events that follow its first ones. */
+async function loads(t: Background, tabId = 70): Promise<void> {
+  const tab = t.browserModel.tab(tabId)!;
+  t.events.tabUpdated(tabId, { status: 'loading', url: tab.url }, { ...tab, status: 'loading' });
+  t.events.tabUpdated(tabId, { status: 'complete' }, { ...tab, status: 'complete' });
+  await t.settle();
+}
+
+/** The windows as [name, browser window, pages of its open tabs]. */
+const open = (t: Background) =>
+  windows(t)
+    .filter((w) => w.chromeWindowId !== null && w.closingSince === undefined)
+    .map((w) => [
+      w.name,
+      w.chromeWindowId,
+      t.state.sync.tree
+        .descendantsOf(w.id)
+        .flatMap((n) => (n.type === 'tab' && n.chromeTabId !== null ? [n.url] : [])),
+    ]);
+
+describe('undo of the recognition', () => {
+  it('holds when the page loads after it; redo and undo again too', async () => {
+    const t = await testBackground();
+    await closedWithOne(t);
+    comesInChrome(t);
+    await t.settle();
+    for (let round = 0; round < 2; round++) {
+      await t.fromView({ type: 'undo' });
+      await loads(t);
+      expect(open(t)).toEqual([[undefined, 7, [url('a')]]]);
+      expect(links(t)).toContainEqual(['trip-main', null]);
+      await t.fromView({ type: 'redo' });
+      await loads(t);
+      expect(open(t)).toEqual([['Trip', 7, [url('a')]]]);
+    }
+    expect(t.views.filter((v) => JSON.stringify(v).includes(RECOGNIZED))).toHaveLength(1);
+  });
+
+  it('separates them also when the window came back before its close was finished', async () => {
+    const t = await testBackground();
+    await closedWithOne(t, MAIN_LIST, 1, 300);
+    expect(windows(t)[0]!.closingSince).toBeDefined();
+    comesInChrome(t);
+    await t.settle();
+    await loads(t);
+    expect(open(t)).toEqual([['Trip', 7, [url('a')]]]);
+    expect(windows(t)).toHaveLength(1);
+    // The close, then the recognition.
+    expect(t.commit.undoState().undo).toHaveLength(2);
+    await t.fromView({ type: 'undo' });
+    await loads(t);
+    await pass(t, WINDOW_CLOSE_GRACE_MS + 100);
+    expect(open(t)).toEqual([[undefined, 7, [url('a')]]]);
+    expect(links(t)).toContainEqual(['trip-main', null]);
+    expect((t.state.sync.tree.get('trip-main-a') as TabNode).openAtClose).toBe(true);
+    await t.fromView({ type: 'redo' });
+    await loads(t);
+    expect(open(t)).toEqual([['Trip', 7, [url('a')]]]);
+  });
+});
+
+describe('another closed window the tree knows too little of', () => {
+  /** An unnamed window 2 at the same place with these pages, and saved entries, closed. */
+  async function closesAnother(t: Background, pages: string[], saved: string[]): Promise<void> {
+    t.browserModel.open(2, false);
+    Object.assign(t.browserModel.windows.get(2)!, { state: 'normal', bounds: PLACE });
+    t.events.windowCreated({ id: 2, incognito: false });
+    pages.forEach((page, i) => t.browserModel.addTab(2, 20 + i, url(page)));
+    pages.forEach((_, i) =>
+      t.events.tabCreated({ ...t.browserModel.tab(20 + i)!, url: '', title: '', pendingUrl: 'x' }),
+    );
+    await t.settle();
+    const window = windows(t).find((w) => w.chromeWindowId === 2)!;
+    t.commit.enqueue(() => {
+      for (const page of saved) {
+        const tab = { type: 'tab' as const, chromeTabId: null, pinned: false, active: false };
+        t.state.sync.tree.insert(
+          { ...tab, id: `s-${page}`, url: url(page), title: page },
+          window.id,
+        );
+      }
+    });
+    await t.settle();
+    t.browserModel.windows.delete(2);
+    pages.forEach((_, i) => t.events.tabRemoved(20 + i, { windowId: 2, isWindowClosing: true }));
+    t.events.windowRemoved(2);
+    await pass(t, WINDOW_CLOSE_GRACE_MS + 100);
+  }
+  const NO_ARCHIVE: ListInfo[] = [{ id: MAIN_LIST, name: 'Main', archiveSize: 0 }];
+
+  for (const [what, lists, saved] of [
+    ['with saved entries, its open tabs in the archive', LISTS, ['x']],
+    ['gone, without an archive', NO_ARCHIVE, []],
+  ] as const) {
+    for (const asleep of [false, true]) {
+      it(`${what}${asleep ? ', after a sleep' : ''}: what comes back is not taken for the saved one`, async () => {
+        for (const pages of [['a', 'd', 'e'], ['a']]) {
+          const kept = persisted('one-page-doubt', lists as ListInfo[]);
+          let t = await testBackground({ persisted: kept, lists: lists as ListInfo[] });
+          await closedWithOne(t);
+          await closesAnother(t, pages, [...saved]);
+          expect(JSON.stringify(kept.session.closedLately)).not.toContain('example.com');
+          if (asleep) {
+            vi.clearAllTimers();
+            t = await testBackground({ persisted: kept, lists: lists as ListInfo[] });
+          }
+          // One tab after the other.
+          t.browserModel.open(7, false);
+          Object.assign(t.browserModel.windows.get(7)!, { state: 'normal', bounds: PLACE });
+          t.events.windowCreated({ id: 7, incognito: false });
+          for (const [i, page] of pages.entries()) {
+            t.events.tabCreated(t.browserModel.addTab(7, 70 + i, url(page)));
+            await t.settle();
+          }
+          await pass(t, 3000);
+          expect(links(t)).toContainEqual(['trip-main', null]);
+          expect(open(t)).toEqual([[undefined, 7, pages.map(url)]]);
+        }
+      });
+    }
+  }
+});
+
+describe('what is not the window coming back', () => {
+  it('a window that was open already, with only its tab new', async () => {
+    const t = await testBackground();
+    t.browserModel.open(7, false);
+    Object.assign(t.browserModel.windows.get(7)!, { state: 'normal', bounds: PLACE });
+    t.events.windowCreated({ id: 7, incognito: false });
+    t.events.tabCreated(t.browserModel.addTab(7, 71, url('other')));
+    await t.settle();
+    await closedWithOne(t);
+    await pass(t, 60_000);
+    t.events.tabCreated(t.browserModel.addTab(7, 70, url('a')));
+    await t.settle();
+    t.browserModel.removeTab(71);
+    t.events.tabRemoved(71, { windowId: 7, isWindowClosing: false });
+    await loads(t);
+    expect(links(t)).toContainEqual(['trip-main', null]);
+  });
+
+  it('while it waits, no weaker rule puts it into another window with that page', async () => {
+    const t = await testBackground();
+    await closedWithOne(t);
+    const tab = { type: 'tab' as const, chromeTabId: null, pinned: false, active: false };
+    t.commit.enqueue(() => {
+      const { tree } = t.state.sync;
+      const window = { type: 'window' as const, chromeWindowId: null, createdAt: 0 };
+      tree.insert({ ...window, id: 'only', name: 'Only a', listId: MAIN_LIST }, ROOT_ID);
+      tree.insert({ ...tab, id: 'only-a', url: url('a'), title: 'a' }, 'only');
+      tree.insert({ ...window, id: 'two', name: 'Two', listId: MAIN_LIST }, ROOT_ID);
+      for (const page of ['a', 'd']) {
+        const id = `two-${page}`;
+        tree.insert({ ...tab, id, url: url(page), title: page, openAtClose: true }, 'two');
+      }
+    });
+    await t.settle();
+    comesInChrome(t);
+    await loads(t);
+    expect(links(t)).toContainEqual(['only', null]);
+    await pass(t, 1500);
+    expect(open(t)).toEqual([['Trip', 7, [url('a')]]]);
+  });
+
+  it('the window is read for each update only while it has a single tab', async () => {
+    const t = await testBackground();
+    t.browserModel.open(7, false);
+    t.events.windowCreated({ id: 7, incognito: false });
+    for (const i of [0, 1, 2]) t.events.tabCreated(t.browserModel.addTab(7, 70 + i, url(`p${i}`)));
+    await t.settle();
+    const read = vi.spyOn(t.state.sync, 'syncWindow');
+    for (const i of [0, 1, 2]) await loads(t, 70 + i);
+    expect(read).not.toHaveBeenCalled();
   });
 });

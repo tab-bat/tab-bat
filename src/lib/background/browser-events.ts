@@ -134,7 +134,7 @@ export function createBrowserEvents(
         !state.sync.tabUpdated(held ? { ...browserTab, pinned: true } : browserTab) ||
         // It may be a window the browser brings back: its address, its pin and its place come
         // one after the other (Firefox).
-        (!held && state.reopened.cameAt(tabId) !== undefined)
+        (!held && state.sync.mayBeReopened(tabId))
       ) {
         await actions.syncWindowById(tab.windowId);
       }
@@ -333,6 +333,7 @@ export function createBrowserEvents(
   function windowCreated(window: { id?: number; incognito: boolean }): void {
     // A window after "Save all and quit": the browser goes on.
     void actions.didNotQuit();
+    if (window.id !== undefined && !window.incognito) state.reopened.windowCreated(window.id);
     privateWindows.windowCreated(window);
   }
 

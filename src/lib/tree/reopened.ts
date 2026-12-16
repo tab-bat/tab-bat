@@ -36,19 +36,57 @@ export interface EventTab {
   discarded?: boolean;
 }
 
+/** Where a window is (or was) on the screen. */
+export interface WindowPlace {
+  state?: WindowState;
+  bounds?: WindowBounds;
+  maximizedBounds?: WindowBounds;
+}
+
+/** A tab that was open in a closed window. */
+export interface ClosedTab {
+  url: string;
+  title: string;
+  pinned: boolean;
+}
+
+/** The close of a window, as noted when it happened. */
+export interface Closing extends WindowPlace {
+  nodeId: NodeId;
+  at: number;
+  /** How many tabs were open in it. */
+  count: number;
+  /** Those tabs: in memory only, gone once the background slept. */
+  tabs?: readonly ClosedTab[];
+}
+
 /**
- * The tabs that came a moment ago with what they showed before their page loaded, and the
- * windows that closed lately. Of the windows only ids and times, none of private lists.
+ * What came a moment ago, tabs with what they showed before their page loaded and windows, and
+ * the windows that closed lately. Nothing of private windows and lists.
  */
 export class Reopened {
   private readonly tabs = new Map<number, { at: number; address: boolean; title?: string }>();
-  private closed = new Map<NodeId, number>();
+  private readonly windows = new Map<number, number>();
+  /** By the browser's id of the window: each close once. */
+  private closed = new Map<number, Closing>();
 
   constructor(
     private readonly now: () => number = Date.now,
     /** Called when they changed: keeps them where they outlive the background going to sleep. */
     public keep: () => void = () => undefined,
   ) {}
+
+  /** The browser created a window. Told at once, as the tabs. */
+  windowCreated(windowId: number): void {
+    for (const [id, at] of this.windows) if (this.now() - at > PROOF_MS) this.windows.delete(id);
+    this.windows.set(windowId, this.now());
+  }
+
+  /** Whether a window came a moment ago. */
+  windowIsNew(windowId: number): boolean {
+    const at = this.windows.get(windowId);
+    return at !== undefined && this.now() - at <= PROOF_MS;
+  }
 
   /** The browser created a tab. Told at once, not in the queue: its first moment counts. */
   tabCreated(tab: EventTab): void {
@@ -85,24 +123,49 @@ export class Reopened {
     return seen.address || (seen.title === page.title && !isAddressTitle(page.title, page.url));
   }
 
-  /** A window (never one of a private list) closed with one tab open. */
-  windowClosed(nodeId: NodeId, at: number): void {
-    this.closed.set(nodeId, at);
-    for (const [id, time] of this.closed) {
-      if (this.now() - time > REOPEN_MS) this.closed.delete(id);
+  /**
+   * A tab was taken for one brought back and its window for `nodeId`: that is done with, so
+   * that nothing takes it again once the user undid it.
+   */
+  taken(tabId: number, nodeId: NodeId): void {
+    this.tabs.delete(tabId);
+    for (const [windowId, closing] of this.closed) {
+      if (closing.nodeId === nodeId) this.closed.delete(windowId);
     }
     this.keep();
   }
 
-  /** The windows closed lately with their times, for `restore`. */
-  closedLately(): [NodeId, number][] {
-    return [...this.closed];
+  /** A window (never one of a private list) closed. */
+  windowClosed(windowId: number, closing: Closing): void {
+    this.closed.set(windowId, closing);
+    for (const [id, { at }] of this.closed) {
+      if (this.now() - at > REOPEN_MS) this.closed.delete(id);
+    }
+    this.keep();
   }
 
-  /** When a window closed, if it did in this browser session within `REOPEN_MS`. */
-  closedAt(nodeId: NodeId): number | undefined {
-    const at = this.closed.get(nodeId);
-    return at !== undefined && this.now() - at <= REOPEN_MS ? at : undefined;
+  /** Whether the close of a browser window is noted. */
+  hasClosing(windowId: number): boolean {
+    return this.closed.has(windowId);
+  }
+
+  /** The closes of the last `REOPEN_MS` in this browser session. */
+  closings(): Closing[] {
+    return [...this.closed.values()].filter(({ at }) => this.now() - at <= REOPEN_MS);
+  }
+
+  /** The browser started anew: what it closed before, it does not bring back one by one. */
+  forgetClosings(): void {
+    this.closed.clear();
+    this.keep();
+  }
+
+  /** The closes for `restore`: no addresses, no titles. */
+  closedLately(): [number, Omit<Closing, 'tabs'>][] {
+    return [...this.closed].map(([id, { nodeId, at, count, state, bounds, maximizedBounds }]) => [
+      id,
+      { nodeId, at, count, state, bounds, maximizedBounds },
+    ]);
   }
 
   /** The windows closed lately (`closedLately`), read again once the background woke. */
@@ -112,41 +175,37 @@ export class Reopened {
     this.closed = new Map();
     for (const pair of kept as unknown[]) {
       if (!Array.isArray(pair)) continue;
-      const [id, at] = pair as unknown[];
-      if (typeof id === 'string' && Number.isFinite(at)) {
-        this.closed.set(id, at as number);
-      }
+      const [id, closing] = pair as [unknown, Partial<Closing> | null | undefined];
+      if (typeof id !== 'number' || typeof closing?.nodeId !== 'string') continue;
+      if (!Number.isFinite(closing.at) || !Number.isFinite(closing.count)) continue;
+      this.closed.set(id, closing as Closing);
     }
-    for (const [id, at] of since) this.closed.set(id, at);
+    for (const [id, closing] of since) this.closed.set(id, closing);
   }
-}
-
-/** Where a window is (or was) on the screen. */
-export interface WindowPlace {
-  state?: WindowState;
-  bounds?: WindowBounds;
-  maximizedBounds?: WindowBounds;
 }
 
 /** A closed window for `pairReopened`. */
 export interface ClosedWindow<K> extends WindowPlace {
   key: K;
-  /** Its tabs that were open when it closed. */
-  tabs: readonly { url: string; title: string; pinned: boolean }[];
+  /** How many tabs were open when it closed. */
+  count: number;
+  /** Those tabs, where they are known. */
+  tabs?: readonly ClosedTab[];
   /**
    * Whether it closed within `REOPEN_MS`; `unknown` for one of a private list, of which that
    * is not kept.
    */
   lately: boolean | 'unknown';
-  /** It may take the new window; another one (archived, of a private list) only leaves doubt. */
+  /** It may take the new window; another one (archived, of a private list, gone) only leaves doubt. */
   takes: boolean;
 }
 
 /**
  * The closed window a new one of a single tab is, if there is no doubt: the only one that
  * closed lately with just this page open, its tab pinned like this one, at the same place on
- * the screen. `maybeMore`: another one had this page open beside others, whose tabs may still
- * be coming. `broughtBack` is asked for the saved page (`Reopened.broughtBack`).
+ * the screen. One whose page is not known may have had this one. `maybeMore`: another one had
+ * this page open beside others, whose tabs may still be coming. `broughtBack` is asked for the
+ * saved page (`Reopened.broughtBack`).
  */
 export function pairReopened<K>(
   open: WindowPlace & { url: string; pinned: boolean },
@@ -154,16 +213,13 @@ export function pairReopened<K>(
   broughtBack: (page: { url: string; title: string }) => boolean,
 ): { saved?: K; maybeMore: boolean } {
   if (isBlankPage(open.url)) return { maybeMore: false };
-  const holding = closed.filter((w) => w.tabs.some((t) => t.url === open.url));
-  const maybeMore = holding.some((w) => w.tabs.length > 1);
-  const fits = holding.filter(
-    (w) =>
-      w.tabs.length === 1 &&
-      w.lately !== false &&
-      w.tabs[0]!.pinned === open.pinned &&
-      samePlace(open, w) &&
-      broughtBack(w.tabs[0]!),
-  );
+  const holding = closed.filter((w) => !w.tabs || w.tabs.some((t) => t.url === open.url));
+  const maybeMore = holding.some((w) => w.count > 1);
+  const fits = holding.filter((w) => {
+    if (w.count !== 1 || w.lately === false || !samePlace(open, w)) return false;
+    const tab = w.tabs?.[0];
+    return !tab || (tab.pinned === open.pinned && broughtBack(tab));
+  });
   const [only] = fits;
   if (fits.length !== 1 || !only!.takes) return { maybeMore };
   return { saved: only!.key, maybeMore };

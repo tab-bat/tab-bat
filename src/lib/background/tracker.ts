@@ -890,6 +890,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       archiveSize: DEFAULT_ARCHIVE_SIZE,
       ...listsCtl.treeOptions(),
       onHeldBack: (windowId) => actions.lookAgainAt(windowId),
+      onReopenedClosing: (nodeId, windowId) => actions.finishBroughtBack(nodeId, windowId),
       onDecided: (windowId) => events.windowDecided(windowId),
       reopened: state.reopened,
     });

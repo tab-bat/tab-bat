@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { listPrivacy } from './private-list';
-import { REOPEN_MS, pairReopened, Reopened, samePlace, type ClosedWindow } from './reopened';
+import {
+  REOPEN_MS,
+  pairReopened,
+  Reopened,
+  samePlace,
+  type ClosedWindow,
+  type Closing,
+} from './reopened';
 import { HOLD_SETTLE_MS, TreeSync, type BrowserTab, type BrowserWindow } from './sync';
 import { listId } from './test-tree';
 import { Tree } from './tree';
@@ -63,25 +70,39 @@ describe('what a tab showed before its page loaded', () => {
 });
 
 describe('the windows closed lately', () => {
+  const closing = (nodeId: string, at: number): Closing => ({ nodeId, at, count: 1 });
+  const nodes = (reopened: Reopened) => reopened.closings().map((c) => c.nodeId);
+
   it('are forgotten after a while, also when read again', () => {
     let now = 0;
     const reopened = new Reopened(() => now);
-    reopened.windowClosed('a', 0);
+    reopened.windowClosed(1, closing('a', 0));
     now = REOPEN_MS;
-    expect(reopened.closedAt('a')).toBe(0);
+    expect(nodes(reopened)).toEqual(['a']);
     const woken = new Reopened(() => now);
-    woken.windowClosed('b', now);
+    woken.windowClosed(2, closing('b', now));
     woken.restore(reopened.closedLately());
-    expect([woken.closedAt('a'), woken.closedAt('b')]).toEqual([0, now]);
+    expect(nodes(woken)).toEqual(['a', 'b']);
     now++;
-    expect(woken.closedAt('a')).toBeUndefined();
-    woken.windowClosed('c', now);
-    expect(woken.closedLately().map(([id]) => id)).toEqual(['b', 'c']);
+    expect(nodes(woken)).toEqual(['b']);
+    woken.windowClosed(3, closing('c', now));
+    expect(woken.closedLately().map(([id]) => id)).toEqual([2, 3]);
   });
 
   it('a damaged memory is none', () => {
     const reopened = new Reopened(() => 0);
-    for (const kept of [undefined, 'x', [1, ['a'], [2, 3], ['b', 'x']]]) reopened.restore(kept);
+    const damaged = [1, [1], ['a', closing('a', 0)], [2, { nodeId: 'a', at: 'x', count: 1 }]];
+    for (const kept of [
+      undefined,
+      'x',
+      damaged,
+      [
+        [3, { nodeId: 'a', at: 0 }],
+        [4, null],
+      ],
+    ]) {
+      reopened.restore(kept);
+    }
     expect(reopened.closedLately()).toEqual([]);
   });
 });
@@ -106,6 +127,7 @@ describe('pairReopened', () => {
   const open = { url: url('a'), pinned: false, state: 'normal' as const, bounds: PLACE };
   const closed = (key: string, extra: Partial<ClosedWindow<string>> = {}) => ({
     key,
+    count: extra.tabs?.length ?? 1,
     tabs: [{ url: url('a'), title: 'Page a', pinned: false }],
     state: 'normal' as const,
     bounds: PLACE,
@@ -148,12 +170,14 @@ function setup() {
   const clock = { now: 1000 };
   const reopened = new Reopened(() => clock.now);
   const lookAgain: number[] = [];
+  const closingFirst: string[] = [];
   let counter = 0;
   const sync = new TreeSync(Tree.empty(), {
     newId: () => `new${++counter}`,
     now: () => clock.now,
     reopened,
     onHeldBack: (id) => lookAgain.push(id),
+    onReopenedClosing: (nodeId) => closingFirst.push(nodeId),
     privacy: listPrivacy(() => [
       { id: MAIN_LIST, name: 'Main' },
       { id: VAULT, name: 'Vault', private: true },
@@ -215,11 +239,13 @@ function setup() {
     pages: string[],
     {
       byHand = false,
+      old = false,
       at = PLACE,
       more = {},
-    }: { byHand?: boolean; at?: typeof PLACE; more?: Partial<BrowserWindow> } = {},
+    }: { byHand?: boolean; old?: boolean; at?: typeof PLACE; more?: Partial<BrowserWindow> } = {},
   ) => {
     const tabs: BrowserTab[] = [];
+    if (!old) reopened.windowCreated(7);
     pages.forEach((page, i) => {
       tabs.push(browserTab(70 + i, 7, page));
       reopened.tabCreated({ id: 70 + i, url: byHand ? '' : url(page), status: 'loading' });
@@ -228,7 +254,18 @@ function setup() {
     return () => sync.syncWindow({ id: 7, tabs, state: 'normal', bounds: at, ...more });
   };
   const openAs = () => sync.nodeOfTab(70)?.id;
-  return { sync, clock, reopened, lookAgain, closes, finish, comes, openAs, opensSaved };
+  return {
+    sync,
+    clock,
+    reopened,
+    lookAgain,
+    closingFirst,
+    closes,
+    finish,
+    comes,
+    openAs,
+    opensSaved,
+  };
 }
 
 function browserTab(id: number, windowId: number, page: string): BrowserTab {
@@ -253,7 +290,12 @@ describe('a saved window with one tab open comes back', () => {
   it('also before its close is finished', () => {
     const t = setup();
     t.closes('trip', ['b', 'a'], ['a']);
-    t.comes(['a']);
+    const again = t.comes(['a']);
+    // The close is finished first, as a step of its own.
+    expect(t.closingFirst).toEqual(['trip']);
+    expect(t.sync.takeAdopted()).toEqual([]);
+    t.sync.finishClosingOf('trip');
+    again();
     expect(links(t.sync)).toEqual([['trip', 7]]);
     t.finish();
     expect(links(t.sync)).toEqual([['trip', 7]]);
@@ -299,6 +341,46 @@ describe('a saved window with one tab open comes back', () => {
     late.clock.now += REOPEN_MS + 1;
     late.comes(['a']);
     expect(links(late.sync)).toContainEqual(['trip', null]);
+  });
+
+  it('not a window that is not new, one Tab-Bat opened, or one with a note', () => {
+    const closed = () => {
+      const t = setup();
+      t.closes('trip', ['b', 'a', 'c'], ['a']);
+      t.finish();
+      return t;
+    };
+    const old = closed();
+    old.comes(['a'], { old: true });
+    expect(links(old.sync)).toContainEqual(['trip', null]);
+
+    const ours = closed();
+    ours.sync.openedByUs(7);
+    ours.comes(['a']);
+    expect(links(ours.sync)).toContainEqual(['trip', null]);
+
+    const named = closed();
+    const again = named.comes(['d']);
+    const own = windows(named.sync).find((w) => w.chromeWindowId === 7)!;
+    named.sync.tree.update<WindowNode>(own.id, { name: 'Mine' });
+    named.sync.tree.update<TabNode>('trip-a', { url: url('d') });
+    again();
+    expect(links(named.sync)).toContainEqual(['trip', null]);
+  });
+
+  it('not one archived by now, nor one that goes to the archive when its close is finished', () => {
+    const t = setup();
+    t.closes('trip', ['b', 'a', 'c'], ['a']);
+    t.finish();
+    t.sync.tree.update<WindowNode>('trip', { archivedAt: t.clock.now });
+    t.comes(['a']);
+    expect(links(t.sync)).toContainEqual(['trip', null]);
+
+    const plain = setup();
+    plain.closes('plain', ['a'], ['a'], { name: '' });
+    plain.comes(['a']);
+    expect(plain.closingFirst).toEqual([]);
+    expect(plain.sync.takeAdopted()).toEqual([]);
   });
 
   it('not one closed before the browser ended', () => {

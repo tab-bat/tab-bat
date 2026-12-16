@@ -394,6 +394,8 @@ export async function testBackground({
   const actions = createBrowserActions(bg);
   const holding = {
     onHeldBack: (windowId: number) => actions.lookAgainAt(windowId),
+    onReopenedClosing: (nodeId: string, windowId: number) =>
+      actions.finishBroughtBack(nodeId, windowId),
     onDecided: (windowId: number) => events.windowDecided(windowId),
     reopened: state.reopened,
   };
