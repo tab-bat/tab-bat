@@ -833,37 +833,40 @@ describe('the reading mark of a window worked through tab by tab', () => {
     expect(await read()).toEqual(['h']);
   });
 
-  it('a queued tab opened by hand that stays alone, then closed as the last and kept: it waits no more', async () => {
-    const t = await testBackground();
-    const { createdWindows } = fakeChrome(t);
-    await openWindow(t, 2, { 20: 'https://example.com/other' });
-    const w = await openWindow(t, 1, { 10: 'https://example.com/e' });
-    t.events.tabActivated({ tabId: 10, windowId: 1 });
-    await savedTabs(t, w, ['f', 'g', 'h']);
-    await t.fromView({ type: 'set-next-on-close', nodeId: w, mode: 'order' });
-    await t.fromView({ type: 'set-favorite', nodeIds: ['g'], favorite: true });
-    await t.fromView({ type: 'queue', nodeIds: ['g', 'h'], move: 'end' });
-    await t.fromView({ type: 'restore', nodeId: 'g' });
-    await t.settle();
-    let now = Date.now();
-    vi.spyOn(Date, 'now').mockImplementation(() => now);
-    now += 60_000;
-    closeTab(t, 1, 10, false);
-    await t.settle();
-    now += 60_000;
-    closeTab(t, 1, (t.state.sync.tree.get('g') as TabNode).chromeTabId!, false);
-    t.browserModel.windows.delete(1);
-    t.events.windowRemoved(1);
-    await vi.waitFor(async () => {
+  it.each([false, true])(
+    'a queued tab opened by hand that stays alone, then closed as the last and kept: it waits no more (the browser says that the window closes: %s)',
+    async (windowCloses) => {
+      const t = await testBackground();
+      const { createdWindows } = fakeChrome(t);
+      await openWindow(t, 2, { 20: 'https://example.com/other' });
+      const w = await openWindow(t, 1, { 10: 'https://example.com/e' });
+      t.events.tabActivated({ tabId: 10, windowId: 1 });
+      await savedTabs(t, w, ['f', 'g', 'h']);
+      await t.fromView({ type: 'set-next-on-close', nodeId: w, mode: 'order' });
+      await t.fromView({ type: 'set-favorite', nodeIds: ['g'], favorite: true });
+      await t.fromView({ type: 'queue', nodeIds: ['g', 'h'], move: 'end' });
+      await t.fromView({ type: 'restore', nodeId: 'g' });
       await t.settle();
-      expect(createdWindows).toHaveLength(1);
-    });
-    await t.settle();
-    expect(marked(t, w)).toEqual(['h']);
-    expect((t.state.sync.tree.get('h') as TabNode).chromeTabId).not.toBeNull();
-    expect((t.state.sync.tree.get('g') as TabNode).chromeTabId).toBeNull();
-    expect(waits(t, w)).toEqual([]);
-  });
+      let now = Date.now();
+      vi.spyOn(Date, 'now').mockImplementation(() => now);
+      now += 60_000;
+      closeTab(t, 1, 10, false);
+      await t.settle();
+      now += 60_000;
+      closeTab(t, 1, (t.state.sync.tree.get('g') as TabNode).chromeTabId!, windowCloses);
+      t.browserModel.windows.delete(1);
+      t.events.windowRemoved(1);
+      await vi.waitFor(async () => {
+        await t.settle();
+        expect(createdWindows).toHaveLength(1);
+      });
+      await t.settle();
+      expect(marked(t, w)).toEqual(['h']);
+      expect((t.state.sync.tree.get('h') as TabNode).chromeTabId).not.toBeNull();
+      expect((t.state.sync.tree.get('g') as TabNode).chromeTabId).toBeNull();
+      expect(waits(t, w)).toEqual([]);
+    },
+  );
 
   it('"Clear queue": one step, undone as one; no tab of a private window in the log', async () => {
     const t = await testBackground();
