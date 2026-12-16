@@ -14,6 +14,7 @@ import {
   pageServer,
   removeTempDirs,
   settled,
+  sleep,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -400,7 +401,7 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     const closed = new Promise((resolve) => page.once('close', () => resolve(true)));
     // The window may close before the key is answered.
     await page.keyboard.press('Enter').catch(() => undefined);
-    return closed;
+    return Promise.race([closed, sleep(5000).then(() => false)]);
   }
   /** The browser's `windows.create` for a moved tab, held until `self.letGo`, or refused. */
   const createOf = (how) =>
