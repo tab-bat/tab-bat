@@ -230,7 +230,8 @@ async function closeAndReopen(s, reopen, beforeReopen) {
 
   // Brought back at once, before its close is finished; undo holds while the page loads.
   const quick = await openOne(s, 'Quick', 'q-2');
-  await placeKnown(s, 'Quick', (w) => w.bounds !== undefined);
+  // Firefox opens it maximized, like the last one.
+  await placeKnown(s, 'Quick', (w) => Boolean(w.bounds ?? w.maximizedBounds));
   await s.run((id) => chrome.windows.remove(id).then(() => undefined), quick.window.chromeWindowId);
   await reopen(s);
   const back = await waitFor(
