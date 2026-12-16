@@ -2489,9 +2489,9 @@
   },
   {
     "id": "pinned-next-blank-after-next-opened",
-    "what": "the new tab beside the pinned tabs closes only once the next tab is open",
+    "what": "the new tab beside the pinned tabs closes only once a tab opened in its place",
     "file": "src/lib/background/browser-actions/closing.ts",
-    "pattern": "      if (opened?.type !== 'tab' || opened.chromeTabId === null) continue;\n",
+    "pattern": "      if (!opened) continue;\n",
     "mutation": "",
     "tests": ["src/lib/background/pinned-start.test.ts"]
   },
@@ -2590,5 +2590,45 @@
     "pattern": "  completeKnown(known);\n",
     "mutation": "",
     "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "duplicates-keep-start-tab",
+    "what": "\"Duplicate tabs\" never deletes a tab marked \"Open with the window\" where that counts",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "marked: isKeptIn(tab, window),",
+    "mutation": "marked: Boolean(tab.note) || tab.favoriteAt !== undefined,",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "kept-last-tab-undo-step",
+    "what": "tab by tab: the close of the window's last open tab, kept, is a step of its own, so that undo does not take back an older one",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "      if (isKeptIn(closed, window)) await commit.flush(closedStep(closedId, closed.title));\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "in-place-of-blank-not-in-use",
+    "what": "a window brought back with its pinned tabs opens nothing once another of its tabs is open",
+    "file": "src/lib/tree/open-window.ts",
+    "pattern": "tab.chromeTabId !== null && !tab.pinned && !isBlankPage(tab.url)",
+    "mutation": "false",
+    "tests": ["src/lib/tree/open-window.test.ts"]
+  },
+  {
+    "id": "import-fills-start-tab",
+    "what": "an import gives a tab here the \"Open with the window\" it lacks",
+    "file": "src/lib/backup.ts",
+    "pattern": "      if (!tab.startTab && source.startTab) patch.startTab = true;\n",
+    "mutation": "",
+    "tests": ["src/lib/backup.test.ts"]
+  },
+  {
+    "id": "takeover-keeps-start-tab",
+    "what": "a saved window taking over an open one keeps \"Open with the window\" of the open tab",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      if (tab.startTab && !target.startTab) marks.startTab = true;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/adopt.test.ts"]
   }
 ]

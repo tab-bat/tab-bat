@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  nextInPlaceOfBlank,
+  openInPlaceOfBlank,
   oneByOneOpens,
   openBefore,
   openingTabs,
@@ -227,34 +227,68 @@ describe('the tab in place of the new tab of a window brought back with its pinn
     return tree;
   }
 
+  /** Only the next tab opens. */
+  const only = (front: string) => ({ front, beside: [], next: true });
+
   it('tab by tab: its next tab', () => {
-    expect(nextInPlaceOfBlank(restored({ nextOnClose: 'order' }).nodes, 'w')).toBe('a');
-    expect(nextInPlaceOfBlank(restored({ nextOnClose: 'order', locked: true }).nodes, 'w')).toBe(
-      'a',
+    expect(openInPlaceOfBlank(restored({ nextOnClose: 'order' }).nodes, 'w')).toEqual(only('a'));
+    expect(openInPlaceOfBlank(restored({ nextOnClose: 'order', locked: true }).nodes, 'w')).toEqual(
+      only('a'),
     );
-    expect(nextInPlaceOfBlank(restored({ nextOnClose: 'random' }).nodes, 'w', () => 0)).toBe('a');
+    expect(openInPlaceOfBlank(restored({ nextOnClose: 'random' }).nodes, 'w', () => 0)).toEqual(
+      only('a'),
+    );
   });
 
   it('the reading mark first, as opening the window does', () => {
     const tree = restored({ nextOnClose: 'order' });
     update(tree, 'c', { readingMark: true });
-    expect(nextInPlaceOfBlank(tree.nodes, 'w')).toBe('c');
+    expect(openInPlaceOfBlank(tree.nodes, 'w')).toEqual(only('c'));
   });
 
   it('nothing for a window not worked tab by tab, one by one only included', () => {
-    expect(nextInPlaceOfBlank(restored({}).nodes, 'w')).toBeUndefined();
-    expect(nextInPlaceOfBlank(restored({ locked: true }).nodes, 'w')).toBeUndefined();
+    expect(openInPlaceOfBlank(restored({}).nodes, 'w')).toBeUndefined();
+    expect(openInPlaceOfBlank(restored({ locked: true }).nodes, 'w')).toBeUndefined();
   });
 
   it('nothing once another tab of it is open, nor when it is closed or none is left', () => {
     const reading = restored({ nextOnClose: 'order' });
     update(reading, 'b', { chromeTabId: 80 });
-    expect(nextInPlaceOfBlank(reading.nodes, 'w')).toBeUndefined();
+    expect(openInPlaceOfBlank(reading.nodes, 'w')).toBeUndefined();
     const closed = restored({ nextOnClose: 'order', chromeWindowId: null });
-    expect(nextInPlaceOfBlank(closed.nodes, 'w')).toBeUndefined();
+    expect(openInPlaceOfBlank(closed.nodes, 'w')).toBeUndefined();
     const through = restored({ nextOnClose: 'order' });
     for (const id of ['a', 'c', 'b', 'd']) remove(through, id);
-    expect(nextInPlaceOfBlank(through.nodes, 'w')).toBeUndefined();
+    expect(openInPlaceOfBlank(through.nodes, 'w')).toBeUndefined();
+  });
+
+  it('its marked tabs too, the next tab in front; without tab by tab the first marked one', () => {
+    const tree = restored({ nextOnClose: 'order' });
+    update(tree, 'a', { startTab: true });
+    update(tree, 'd', { startTab: true });
+    expect(openInPlaceOfBlank(tree.nodes, 'w')).toMatchObject({ beside: ['a', 'd'], next: true });
+    Object.assign(tree.nodes.get('w')!, { nextOnClose: undefined, locked: true });
+    expect(openInPlaceOfBlank(tree.nodes, 'w')).toEqual({
+      front: 'a',
+      beside: ['d'],
+      next: false,
+    });
+    // Neither mode: the marks do nothing.
+    Object.assign(tree.nodes.get('w')!, { locked: undefined });
+    expect(openInPlaceOfBlank(tree.nodes, 'w')).toBeUndefined();
+  });
+
+  it('all tabs read: the marked ones open alone', () => {
+    const tree = restored({ nextOnClose: 'order' });
+    for (const id of ['a', 'c', 'b']) remove(tree, id);
+    update(tree, 'd', { startTab: true });
+    expect(openInPlaceOfBlank(tree.nodes, 'w')).toEqual({ front: 'd', beside: [], next: false });
+  });
+
+  it('nothing once a marked tab of it is open: the user works in it', () => {
+    const tree = restored({ nextOnClose: 'order' });
+    update(tree, 'a', { startTab: true, chromeTabId: 80 });
+    expect(openInPlaceOfBlank(tree.nodes, 'w')).toBeUndefined();
   });
 });
 
@@ -295,11 +329,5 @@ describe('tabs marked "Open with the window"', () => {
     const tree = sample();
     update(tree, 'a', { startTab: true });
     expect(opensWith(tree.nodes, 'w')).toEqual({ kind: 'whole' });
-  });
-
-  it('do not count as the tab being read when a window comes back with its pinned tabs', () => {
-    const tree = sample({ chromeWindowId: 1, nextOnClose: 'order' });
-    update(tree, 'a', { startTab: true, chromeTabId: 5 });
-    expect(nextInPlaceOfBlank(tree.nodes, 'w')).toBe('b');
   });
 });

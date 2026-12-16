@@ -6,12 +6,12 @@
  *
  * A window set to "Open tabs one by one only" never opens as a whole: it opens with its
  * start tabs (`isStartTab`: pinned, or marked "Open with the window") and, if it works tab by
- * tab, with its next tab (`nextTab`). An open window only comes to the front. Putting back a window Tab-Bat closed
- * is not opening it: that opens the tabs that were open (`opensAsItWas`).
+ * tab, with its next tab (`nextTab`). An open window only comes to the front. Putting back a
+ * window Tab-Bat closed is not opening it: that opens the tabs that were open (`opensAsItWas`).
  */
 import { isBlankPage } from './new-tab';
 import { nextTab, tabsInOrder, type NextChoice } from './next-tab';
-import { isStartTab } from './start-tabs';
+import { isStartTab, opensOneByOne, opensWithWindow } from './start-tabs';
 import type { NodeId, TabNode, TreeNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
@@ -63,26 +63,43 @@ export function opensWith(
     : { kind: 'tabs', tabs, pinned, through: true };
 }
 
+/** What opens in place of blank pages (`openInPlaceOfBlank`). */
+export interface InPlaceOfBlank {
+  /** Comes to the front: the next tab, without one the first marked one. */
+  front: NodeId;
+  /** The others, in the order of the tree. */
+  beside: NodeId[];
+  /** Whether `front` is the next tab. */
+  next: boolean;
+}
+
 /**
- * The tab that opens in place of the blank pages of a window the browser brought back with
- * only its pinned tabs (see `pairByPinned`): its next tab when it works tab by tab, as opening
- * it from Tab-Bat would bring it beside its start tabs; none otherwise, and none once another
- * tab of it is open (that one is being read). Undefined: nothing opens, the blank pages stay.
+ * What opens in place of the blank pages of a window the browser brought back with only its
+ * pinned tabs (see `pairByPinned`), as opening it from Tab-Bat would bring it beside those:
+ * its saved tabs marked "Open with the window" and, when it works tab by tab, its next tab.
+ * None once the user works in it (another tab of it open that is neither pinned nor blank).
+ * Undefined: nothing opens, the blank pages stay.
  */
-export function nextInPlaceOfBlank(
+export function openInPlaceOfBlank(
   nodes: Nodes,
   windowId: NodeId,
   random: () => number = Math.random,
-): NodeId | undefined {
+): InPlaceOfBlank | undefined {
   const window = nodes.get(windowId);
-  if (window?.type !== 'window' || window.chromeWindowId === null || !window.nextOnClose) {
+  if (window?.type !== 'window' || window.chromeWindowId === null || !opensOneByOne(window)) {
     return undefined;
   }
-  const reading = tabsInOrder(nodes, windowId).some(
-    (tab) => tab.chromeTabId !== null && !isStartTab(tab, window) && !isBlankPage(tab.url),
-  );
-  if (reading) return undefined;
-  return nextTab(nodes, windowId, window.nextOnClose, { random })?.id;
+  const tabs = tabsInOrder(nodes, windowId);
+  if (tabs.some((tab) => tab.chromeTabId !== null && !tab.pinned && !isBlankPage(tab.url))) {
+    return undefined;
+  }
+  const next = window.nextOnClose && nextTab(nodes, windowId, window.nextOnClose, { random })?.id;
+  const marked = tabs
+    .filter((tab) => tab.chromeTabId === null && opensWithWindow(tab, window))
+    .map((tab) => tab.id);
+  const front = next ?? marked[0];
+  if (front === undefined) return undefined;
+  return { front, beside: marked.filter((id) => id !== front), next: next !== undefined };
 }
 
 /** The tabs a one-by-one window opens with (`opensWith`), in the order of the tab strip. */

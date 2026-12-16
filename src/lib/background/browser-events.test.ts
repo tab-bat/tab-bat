@@ -929,8 +929,9 @@ describe('the last open tab of a window worked tab by tab, kept when it closes',
     ['marked so, the browser saying that the window closes', { startTab: true }, true],
     ['a favorite', { favoriteAt: 1 }, false],
     ['with a note', { note: 'later' }, false],
+    ['with a note, the window closing', { note: 'later' }, true],
   ] as const)(
-    '%s: it stays saved, and the window opens again with the next only',
+    '%s: it stays saved, the window opens again with the next only, and undo opens it again',
     async (_, kept, isWindowClosing) => {
       const t = await testBackground();
       const { createdTabs, createdWindows } = fakeChrome(t);
@@ -940,6 +941,9 @@ describe('the last open tab of a window worked tab by tab, kept when it closes',
       const id = t.state.sync.nodeOfTab(10)!.id;
       t.commit.enqueue(() => void t.state.sync.tree.update<TabNode>(id, kept));
       await t.settle();
+      // A step before it, which undo must not take back in its place.
+      await t.fromView({ type: 'set-favorite', nodeIds: [w], favorite: true });
+      const before = t.commit.latest('undo');
       closeTab(t, 1, 10, isWindowClosing);
       t.browserModel.windows.delete(1);
       t.events.windowRemoved(1);
@@ -952,6 +956,13 @@ describe('the last open tab of a window worked tab by tab, kept when it closes',
       expect(createdTabs.length).toBeLessThanOrEqual(1);
       expect(t.state.sync.tree.get(id)).toMatchObject({ chromeTabId: null, ...kept });
       expect((t.state.sync.tree.get(w) as WindowNode).children).toEqual([id, 'next']);
+      expect(t.commit.latest('undo')).toMatchObject({ reopen: [id] });
+      await t.fromView({ type: 'undo' });
+      await t.settle();
+      expect((t.state.sync.tree.get(id) as TabNode).chromeTabId).not.toBeNull();
+      expect((t.state.sync.tree.get('next') as TabNode).chromeTabId).not.toBeNull();
+      // One step for the close: the one before it is next.
+      expect(t.commit.latest('undo')).toEqual(before);
     },
   );
 });

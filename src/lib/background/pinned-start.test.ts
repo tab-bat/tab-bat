@@ -149,6 +149,37 @@ describe('a window brought back with only its pinned tabs', () => {
     expect((node(t, 'a') as TabNode).readingMark).toBeUndefined();
   });
 
+  for (const [what, window, urls] of [
+    [
+      'tab by tab: the next tab in front, then the marked one',
+      { nextOnClose: 'order' },
+      ['a', 'b'],
+    ],
+    ['one by one only: the marked one', { locked: true }, ['b']],
+  ] as const) {
+    it(`with a tab marked "Open with the window", ${what}, in place of the new tab`, async () => {
+      const t = await testBackground();
+      const { created, removed } = fakeBrowser(t);
+      await savedWindow(t, window);
+      t.commit.enqueue(() => void t.state.sync.tree.update<TabNode>('b', { startTab: true }));
+      await t.settle();
+
+      await browserStart(t);
+
+      expect(created.map((c) => [c.url, c.windowId])).toEqual(
+        urls.map((id) => [`https://example.com/${id}`, 7]),
+      );
+      // Only the first is brought to the front.
+      const front = vi
+        .mocked(browser.tabs.update)
+        .mock.calls.filter(([, change]) => (change as { active?: boolean }).active);
+      expect(front.map(([id]) => id)).toEqual([(node(t, urls[0]) as TabNode).chromeTabId]);
+      expect(removed).toEqual([71]);
+      expect((node(t, 'b') as TabNode).chromeTabId).not.toBeNull();
+      expect(t.commit.latest('undo')).toBeUndefined();
+    });
+  }
+
   it('not tab by tab: the new tab stays an open tab of the window', async () => {
     const t = await testBackground();
     const { created, removed } = fakeBrowser(t);
