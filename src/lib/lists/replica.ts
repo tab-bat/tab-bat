@@ -31,6 +31,7 @@ import { listTree, listView, mergeList, withoutForeign } from './list-tree';
 import { SyncError } from '../sync/format';
 import type { SyncTarget } from '../settings';
 import { isDeviceId, isSnapshotFile, parseAs, type DeviceId } from '../guards';
+import { isKnown, UNKNOWN, unknownOnError, type Unknown } from '../unknown';
 
 export interface ListRecord {
   listId: ListId;
@@ -73,6 +74,11 @@ export interface ListRecord {
    * once they are read; until then a snapshot does not claim them.
    */
   ownBefore?: number;
+  /**
+   * Packs of this device that this record did not know were read and changed the state: only
+   * the place they were read in may have them. The whole state goes out once more.
+   */
+  wholeDue?: boolean;
   /**
    * Per place and device: since when its packs wait (a gap, one that does not open). After
    * `WAIT_AT_MOST_MS` the packs after it are taken in anyway, the cursor still waits.
@@ -302,6 +308,21 @@ function ownReadElsewhere(record: ListRecord, here: PlaceId): number {
   return most;
 }
 
+/**
+ * Whether a snapshot in the place claims a device's pack. `UNKNOWN`: not all of them could be
+ * read now.
+ */
+async function snapshotCovers(
+  record: ListRecord,
+  place: Place,
+  member: DeviceId,
+  seq: number,
+): Promise<boolean | Unknown> {
+  const files = await unknownOnError(place.log.readSnapshots(record.listId, true));
+  if (!isKnown(files)) return UNKNOWN;
+  return files.some(({ data }) => (parseSnapshot(data)?.cursor[member] ?? 0) >= seq);
+}
+
 async function pullPlace(
   record: ListRecord,
   place: Place,
@@ -377,9 +398,14 @@ async function pullPlace(
     if (pack.seq < expected) return;
     // Its own numbers missing here, but read in another place: the record went back to before
     // them (a crash of the computer) when only that place had them, and they never come here.
+    // Unless a snapshot here covers them: then they were here and tidied away, and may have
+    // held something else than under the same numbers in the other place.
     if (own && pack.seq > expected && ownReadElsewhere(record, place.id) >= pack.seq - 1) {
-      done[pack.member] = pack.seq - 1;
-      expected = pack.seq;
+      const covered = await snapshotCovers(record, place, pack.member, expected);
+      if (covered === false) {
+        done[pack.member] = pack.seq - 1;
+        expected = pack.seq;
+      }
     }
     // Its own pack, written by this record: already in the state. Only once its own numbers
     // from before this record are read; those it has to read like any other device's.
@@ -395,7 +421,9 @@ async function pullPlace(
     try {
       const { events, whole } = await open(pack);
       // Its own pack read again changes nothing: then nothing came in.
-      if (takeIn(record, events, clock) || !own) {
+      const changed = takeIn(record, events, clock);
+      if (changed && own) record.wholeDue = true;
+      if (changed || !own) {
         pulled = true;
         record.packsSince = (record.packsSince ?? 0) + 1;
       }
@@ -421,8 +449,12 @@ async function pullPlace(
   // another snapshot may reach past that one.
   while (blocked.size > 0) {
     const before = new Set(blocked.keys());
+    const changes = changesInPlace(record);
     if (await fillFromSnapshot(record, place, seal, clock, done, blocked)) pulled = true;
     const filled = [...before].filter((member) => !blocked.has(member));
+    if (filled.includes(record.member) && changesInPlace(record) !== changes) {
+      record.wholeDue = true;
+    }
     if (filled.length === 0) break;
     for (const member of filled) {
       const again = held.get(member) ?? [];
@@ -700,7 +732,10 @@ export async function push(
     const first = record.packs[0]?.seq ?? record.seq + 1;
     return sent < record.seq && first > sent + 1;
   });
-  if (behindGap) {
+  // With one place only, what was read there is where it belongs.
+  const more = record.wholeDue && new Set([...configured, ...places.map((p) => p.id)]).size > 1;
+  delete record.wholeDue;
+  if (behindGap || more) {
     const all = everything(record);
     if (all.length > 0) {
       await sealPacks(record, all, seal);
@@ -718,7 +753,9 @@ export async function push(
         // there again under numbers after the last one there.
         const there = Math.max(await place.log.lastSeq(record.listId, record.member), error.seq);
         record.ownBefore = Math.max(record.ownBefore ?? 0, there);
-        await sendWholeAgain(record, place, there, seal);
+        // Past every number used before, so that a pack still kept for another place under
+        // one of them is not sent here.
+        await sendWholeAgain(record, place, record.ownBefore, seal);
         await sendMissing(record, place);
       }
     } catch (error) {
@@ -737,6 +774,11 @@ async function sendMissing(record: ListRecord, place: Place): Promise<void> {
   const sent = record.sent[place.id] ?? 0;
   const missing = record.packs.filter((pack) => pack.seq > sent);
   if (missing.length === 0) return;
+  // A number used before by a pack this record does not know (gone back after a crash): it may
+  // have been tidied away there, and look free. Other devices read past it already, and the
+  // gap it left is what says that something is to be read.
+  const first = missing[0]!.seq;
+  if (first <= (record.ownBefore ?? 0)) throw new PackTaken(first);
   await place.log.append(record.listId, record.member, missing);
   record.sent[place.id] = missing.at(-1)!.seq;
 }

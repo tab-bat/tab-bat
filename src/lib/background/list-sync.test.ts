@@ -628,7 +628,7 @@ describe('a new key empties every place, also one away at the time', () => {
 });
 
 describe('the same device id twice', () => {
-  it('its own note, written newer by another installation, again and again: this one asks for a new id', async () => {
+  it('its own note, written newer by another installation: this one asks for a new id', async () => {
     const { lastWriteSetting } = await import('../settings');
     await lastWriteSetting.setValue(null);
     const a = setup();
@@ -636,16 +636,15 @@ describe('the same device id twice', () => {
     expect(a.sharedIds()).toBe(0);
     // A copied profile with the same id writes its note later.
     const path = `devices/${device.id}.json`;
-    const later = async (seenAt: number) => {
-      const note = { name: 'Copy', browser: 'Chrome', app: '', seenAt, open: [], lists: [] };
-      a.store.files.set(path, await sealText(undefined, JSON.stringify(note)));
+    const later = {
+      name: 'Copy',
+      browser: 'Chrome',
+      app: '',
+      seenAt: Date.now() + 60_000,
+      open: [],
+      lists: [],
     };
-    await later(Date.now() + 60_000);
-    await a.sync.round([a.place], undefined, device);
-    // One alone may be this device's own, from before a crash: noted and written over.
-    expect(a.sharedIds()).toBe(0);
-    expect(await openText(undefined, a.store.files.get(path)!)).not.toContain('Copy');
-    await later(Date.now() + 120_000);
+    a.store.files.set(path, await sealText(undefined, JSON.stringify(later)));
     await a.sync.round([a.place], undefined, device);
     expect(a.sharedIds()).toBe(1);
   });

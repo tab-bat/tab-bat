@@ -23,7 +23,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - Opening a pinned tab that stands behind other tabs in the tree no longer changes the order of the others. Only the pinned tab goes to the front of its window, where the browser has it too, with its notes and the saved tabs below it. The same holds when you pin an open tab.
 - After an update of Tab-Bat, no empty window is left behind where the Tab-Bat window was. The Tab-Bat window comes back if it was open before, also with "Open Tab-Bat when the browser starts" off; in Chrome it is the same window.
 - After a system crash or a power cut, a device that uses a storage location keeps its identity. Before, Tab-Bat could take it for a copied browser profile, say so, and leave the old device in the list of other devices. A leftover from before can be removed there.
-- After a system crash or a power cut with two or more storage locations, other devices no longer wait for changes that had reached only one of them.
+- After a system crash or a power cut with two or more storage locations, changes that had reached only one of them get to your other devices too, and those no longer wait for them.
 - Settings → Advanced → Labs has numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
 
 ## 1.5.0 – 2026-12-14

@@ -3,9 +3,10 @@
  * and a copied browser profile is recognised, with nothing lost until then.
  *
  * A crash of the computer (not of the background) takes back what the browser had written but
- * the system not yet put on the disk: `storage.local` and the databases each go back to an
- * earlier state, independently, and the browser session is gone. What went to the storage
- * locations stays there.
+ * the system not yet put on the disk: `storage.local` and the databases go back to an earlier
+ * state, one without the other or both, and the browser session is gone. What went to the
+ * storage locations stays there. The two databases (the tree, the lists' records) go back
+ * together here; one of them alone is another case.
  */
 import 'fake-indexeddb/auto';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -14,7 +15,7 @@ import { isDeviceId, newDeviceId, type DeviceId } from '../guards';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordDb } from '../lists/record-store';
 import type { ListRecord } from '../lists/replica';
-import { lastWriteSetting, machineIdSetting } from '../settings';
+import { machineIdSetting } from '../settings';
 import { PRESENCE_AGAIN_MS, STRANGER_MS } from '../shared/presence';
 import { openText, sealText } from '../sync/format';
 import { seeded } from '../test/nothing-lost';
@@ -241,14 +242,19 @@ describe('after a crash of the computer', () => {
     expect(await a.id()).toBe(id);
   });
 
-  it('before it had written any note down: its note from before has no session, the id stays', async () => {
-    // The first note of a profile just made; or one of a version that names no session.
+  it('on a note of an older version, which names no session: noted once, the id stays', async () => {
     const store = new MemoryStore();
     const places = [placeOn(store)];
     const { a, before, id } = await crashed(places);
-    const settings = { ...before.settings };
-    delete settings.presenceWriters;
-    await a.start({ settings, db: before.db });
+    const path = `devices/${id}.json`;
+    const context = `presence|${id}`;
+    const note = JSON.parse(
+      await openText(undefined, store.files.get(path)!, { context }),
+    ) as Record<string, unknown>;
+    delete note.run;
+    delete note.runSince;
+    store.files.set(path, await sealText(undefined, JSON.stringify(note), context));
+    await a.start(before);
     for (let i = 0; i < 4; i++) {
       await a.round(places);
       wait(PRESENCE_AGAIN_MS);
@@ -309,16 +315,14 @@ describe('a copied browser profile', () => {
     expect(await copy.id()).toBe(id);
     return { a, copy, places, id };
   }
-  it('both running: one takes a new id within two notes each, nothing is lost', async () => {
+  it('both running: one takes a new id by the first note of the other, nothing is lost', async () => {
     const store = new MemoryStore();
     const { a, copy, places, id } = await copied(store);
     a.add('from-a');
     copy.add('from-copy');
-    for (let i = 0; i < 2; i++) {
-      wait(PRESENCE_AGAIN_MS);
-      await copy.round(places);
-      await a.round(places);
-    }
+    wait(PRESENCE_AGAIN_MS);
+    await copy.round(places);
+    await a.round(places);
     expect(a.sharedIds() + copy.sharedIds()).toBe(1);
     // One of them keeps the id.
     expect([await a.id(), await copy.id()].filter((now) => now === id)).toHaveLength(1);
@@ -372,6 +376,20 @@ describe('a copied browser profile', () => {
     expect(copy.tabs()).toEqual(a.tabs());
   });
 
+  it('used rarely and long, one after the other: recognised the first time', async () => {
+    const store = new MemoryStore();
+    const { a, copy, places } = await copied(store);
+    wait(40 * 24 * 60 * MINUTE);
+    for (let i = 0; i < 4; i++) {
+      await copy.round(places);
+      wait(PRESENCE_AGAIN_MS);
+    }
+    await a.start();
+    await a.round(places);
+    expect(a.sharedIds()).toBe(1);
+    expect(copy.sharedIds()).toBe(0);
+  });
+
   it('a background started anew in the same session does not forget what it wrote', async () => {
     const store = new MemoryStore();
     const { a, places } = await copied(store);
@@ -383,28 +401,20 @@ describe('a copied browser profile', () => {
     expect(a.sharedIds()).toBe(0);
   });
 
-  it('on a version before this one: each sees the other’s note as newer', async () => {
+  it('on a version before this one is recognised by its first note, too', async () => {
     const store = new MemoryStore();
     const { a, places, id } = await copied(store);
     const path = `devices/${id}.json`;
-    const writeOld = async () => {
+    {
       const note = JSON.parse(
         await openText(undefined, store.files.get(path)!, { context: `presence|${id}` }),
       ) as Record<string, unknown>;
       delete note.run;
+      delete note.runSince;
+      wait(MINUTE);
       note.seenAt = Date.now();
       store.files.set(path, await sealText(undefined, JSON.stringify(note), `presence|${id}`));
-    };
-    wait(MINUTE);
-    await writeOld();
-    wait(MINUTE);
-    const own = await a.as(() => lastWriteSetting.getValue());
-    await a.round(places);
-    expect(a.sharedIds()).toBe(0);
-    // Written over at once, before it is due: the older version takes a new id by it.
-    expect(await a.as(() => lastWriteSetting.getValue())).toBeGreaterThan(own!);
-    wait(MINUTE);
-    await writeOld();
+    }
     wait(MINUTE);
     await a.round(places);
     expect(a.sharedIds()).toBe(1);

@@ -6,7 +6,7 @@
  *
  * Everything here is pure: no browser, no server.
  */
-import type { DeviceId } from '../guards';
+import { own, type DeviceId } from '../guards';
 import { machineLabel } from '../sync/machine-label';
 import { MAIN_LIST, type ListId, type NodeId, type TreeNode } from '../tree/types';
 import { diffEvents, materialize, type Clock, type RoomEvent, type RoomState } from './crdt';
@@ -33,6 +33,16 @@ export interface Presence {
    * notes of older versions.
    */
   run?: string;
+  /** When that session wrote its first note. */
+  runSince?: number;
+}
+
+/** This browser session as its notes name it, with where and when it wrote them. */
+export interface NoteRun {
+  id: string;
+  since: number;
+  /** Per place: the time of the last note it wrote there. */
+  wrote: Record<string, number>;
 }
 
 /** A note with this device's id from a session it does not know; `at`: when it was found. */
@@ -55,6 +65,11 @@ export interface NoteWriters {
 
 /** A crash loses the newest sessions only: a few are enough to know one again. */
 const RUNS_KEPT = 5;
+/**
+ * A session that wrote notes for this long is on the disk: a crash of the computer takes back
+ * what was written in its last moments (the systems write it out within a minute or so).
+ */
+export const SETTLED_MS = 10 * 60_000;
 /** A second strange note within this time is no second crash, but another installation. */
 export const STRANGER_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -70,32 +85,36 @@ export function withRun(writers: NoteWriters, run: string): NoteWriters {
  * remembers. After a crash of the computer that memory may be older than the note, which had
  * arrived: a newer note alone proves nothing.
  *
- * - `own`: none is newer, or it is from a session of this installation.
- * - `stranger`: a newer one from a session it does not know. Noted once (`stranger`), as a
- *   crash right after the browser started looks the same.
- * - `shared`: another strange one after that. After a crash nothing more comes from the
- *   session that was lost, so somebody else writes.
+ * - `shared`: what no crash explains. In a place this session wrote to (a crash would have
+ *   ended it), a newer note of another session; or a newer note from a session unknown here
+ *   that had lasted too long to be lost (`SETTLED_MS`); or the second short one.
+ * - `stranger`: a newer note from a short session it does not know. Noted once, as a crash
+ *   right after the browser started looks the same.
+ * - `own`: anything else.
  */
 export function judgeOwnNotes(
-  notes: readonly Presence[],
+  notes: readonly { place: string; note: Presence }[],
   lastOwn: number,
-  run: string,
+  run: NoteRun,
   writers: NoteWriters,
   now: number,
 ): { verdict: 'own' } | { verdict: 'shared' } | { verdict: 'stranger'; stranger: Stranger } {
+  const others = notes.filter(({ note }) => note.run !== run.id);
+  if (others.some(({ place, note }) => note.seenAt > (own(run.wrote, place) ?? Infinity))) {
+    return { verdict: 'shared' };
+  }
   const known = writers.stranger;
-  // Once this session wrote its note, the sessions before it are over: a newer note from one
-  // of them comes from a copy made while that session ran.
-  const ownRuns = writers.runs.at(-1) === run ? [run] : [run, ...writers.runs];
-  const strange = notes
+  const strange = others
+    .map(({ note }) => note)
     .filter((note) => note.seenAt > lastOwn)
-    .filter((note) => note.run === undefined || !ownRuns.includes(note.run))
+    .filter((note) => note.run === undefined || !writers.runs.includes(note.run))
     // The one noted already, still there (not written over yet, or in another place).
     .filter((note) => !known || note.run !== known.run || note.seenAt > known.seenAt)
     .sort((a, b) => b.seenAt - a.seenAt)[0];
   if (!strange) return { verdict: 'own' };
+  const { seenAt, runSince = seenAt } = strange;
+  if (seenAt - runSince >= SETTLED_MS) return { verdict: 'shared' };
   if (known && now - known.at < STRANGER_MS) return { verdict: 'shared' };
-  const { seenAt } = strange;
   return {
     verdict: 'stranger',
     stranger: { ...(strange.run ? { run: strange.run } : {}), seenAt, at: now },

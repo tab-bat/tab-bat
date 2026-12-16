@@ -86,6 +86,7 @@ import {
   presenceDue,
   readersOf,
   withRun,
+  type NoteRun,
   type Presence,
   type RoomMember,
 } from '../shared/presence';
@@ -1470,11 +1471,11 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     return join;
   }
 
-  /** This browser session's id for the notes, made once. */
-  async function noteRun(): Promise<string> {
+  /** This browser session as its notes name it, made once. */
+  async function noteRun(now: number): Promise<NoteRun> {
     const known = await noteRunItem.getValue();
     if (known) return known;
-    const run = crypto.randomUUID();
+    const run: NoteRun = { id: crypto.randomUUID(), since: now, wrote: {} };
     await noteRunItem.setValue(run);
     return run;
   }
@@ -1488,12 +1489,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     places: ListPlace[],
     key: CryptoKey | undefined,
     id: DeviceId,
-    run: string,
+    run: NoteRun,
     now: number,
   ): Promise<boolean> {
     const lastOwn = await lastWriteSetting.getValue();
     if (lastOwn === null) return false;
-    const notes: Presence[] = [];
+    const notes: { place: PlaceId; note: Presence }[] = [];
     for (const place of places) {
       // ignore: not read there: no other installation is concluded from it.
       const text = await place.store.get(devicePath(id)).catch(() => undefined);
@@ -1502,7 +1503,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         .then((plain) => parseAs(plain, isPresence))
         // ignore: not opened: no other installation is concluded from it.
         .catch(() => undefined);
-      if (note) notes.push(note);
+      if (note) notes.push({ place: place.id, note });
     }
     const writers = await noteWritersSetting.getValue();
     const judged = judgeOwnNotes(notes, lastOwn, run, writers, now);
@@ -1547,9 +1548,11 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       );
     });
     const now = Date.now();
-    const run = await noteRun();
+    const run = await noteRun(now);
     if (await sharedId(places, key, self.id, run, now)) {
       await lastWriteSetting.setValue(null);
+      // The places this session wrote to hold the other one's note from now on.
+      await noteRunItem.setValue(null);
       deps.onSharedId();
       return;
     }
@@ -1564,27 +1567,31 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         open,
         lists: active,
         reads,
-        run,
+        run: run.id,
+        runSince: run.since,
       };
       const text = await sealText(key, JSON.stringify(note), `presence|${self.id}`);
       // Noted before it is written: stopped in between (an update, a place that
       // fails), the note there is never newer than what this device knows it wrote. Only a
       // crash of the computer can take that memory back (`judgeOwnNotes`).
       const writers = await noteWritersSetting.getValue();
-      const withThis = withRun(writers, run);
+      const withThis = withRun(writers, run.id);
       if (withThis !== writers) await noteWritersSetting.setValue(withThis);
       await lastWriteSetting.setValue(now);
+      const wrote = { ...run.wrote };
       let stored = false;
       for (const place of places) {
         // A place that refuses it is noted; the round goes on.
         try {
           await place.store.makeFolders('devices');
           await place.store.put(devicePath(self.id), text);
+          wrote[place.id] = now;
           stored = true;
         } catch (error) {
           placeError(place.id, error);
         }
       }
+      await noteRunItem.setValue({ ...run, wrote });
       // Refused everywhere: not counted as written, so the next round tries again instead of
       // waiting for the interval.
       if (stored) written = { open, seenAt: now, name: self.name, lists: active, reads };

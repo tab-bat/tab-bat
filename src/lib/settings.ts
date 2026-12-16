@@ -9,7 +9,7 @@ import { UNLIMITED_ARCHIVE } from './tree/sync';
 import type { ListInfo } from './tree/lists';
 import type { IncomingJoin, OutgoingJoin } from './background/list-join';
 import type { DeviceId } from './guards';
-import type { NoteWriters } from './shared/presence';
+import type { NoteRun, NoteWriters } from './shared/presence';
 import { MAIN_LIST, PRIVATE_LIST, type ListId } from './tree/types';
 import type { LabChoices } from './labs';
 import type { CleanupJobs } from './lists/backup-cleanups';
@@ -544,10 +544,11 @@ export const noteWritersSetting = storage.defineItem<NoteWriters>('local:presenc
 });
 
 /**
- * This browser session's random id, in this installation's notes. In the session storage: it
- * outlasts a restart of the background and is never in a copied profile.
+ * This browser session in this installation's notes: a random id, and where it wrote them. In
+ * the session storage: it outlasts a restart of the background and is never in a copied
+ * profile.
  */
-export const noteRunItem = storage.defineItem<string | null>('session:presenceRun', {
+export const noteRunItem = storage.defineItem<NoteRun | null>('session:presenceRun', {
   fallback: null,
 });
 

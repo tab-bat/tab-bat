@@ -518,6 +518,104 @@ describe('a record gone back to before a pack only one place got (a crash)', () 
     expect(reader.record.waitingSince).toBeUndefined();
   });
 
+  /** A round with some of the places only; `snap`: with a snapshot, tidying up after it. */
+  async function partly(device: Device, reach: Place[], all: Place[], snap = false) {
+    const { record } = device;
+    const clock = clockFor(record);
+    const pulled = await pull(record, reach, plain, clock);
+    const { events } = exchange(record, device.tree, clock, pulled);
+    await push(
+      record,
+      reach,
+      plain,
+      events,
+      all.map((place) => place.id),
+    );
+    if (!snap && !snapshotDue(record, 0)) return;
+    if (snap) record.packsSince = 99;
+    const written = await writeSnapshots(record, reach, plain, record.seq);
+    if (snap) await pruneCovered(listId('s'), written, [deviceId('a'), deviceId('b')]);
+  }
+  const twoPlaces = () => {
+    const q = new MemoryStore();
+    const one = { id: placeId('one'), log: new FileLog(new MemoryStore()) };
+    const two = { id: placeId('two'), log: new FileLog(q) };
+    const a = new Device('a', [one, two]);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    const disk = () => structuredClone({ record: a.record, nodes: [...a.tree.all()] });
+    const crash = (to: ReturnType<typeof disk>) => {
+      a.record = to.record;
+      a.tree = Tree.fromNodes(to.nodes);
+    };
+    return { q, one, two, both: [one, two], a, disk, crash };
+  };
+  const titles = (device: Device) => device.tree.childrenOf('w').map((node) => node.id);
+
+  it('a number tidied away there held something else: taken from the snapshot, not passed over', async () => {
+    const { q, one, two, both, a, disk, crash } = twoPlaces();
+    const b = new Device('b', both);
+    await a.round();
+    await b.round();
+    await a.round();
+    const before = disk();
+    // Only the second place: two packs, then everyone's snapshot, and the first pack goes.
+    a.tree.insert(tab('gone'), 'w');
+    await partly(a, [two], both);
+    const number = a.record.seq;
+    a.tree.insert(tab('next'), 'w');
+    await partly(a, [two], both, true);
+    await partly(b, both, both, true);
+    const pack = (seq: number) => `lists/s/events/a/${String(seq).padStart(10, '0')}.json`;
+    expect(q.files.has(pack(number))).toBe(false);
+    expect(q.files.has(pack(number + 1))).toBe(true);
+    crash(before);
+    // Only the first place: the same number with something else.
+    a.tree.insert(tab('other'), 'w');
+    await partly(a, [one], both);
+    expect(a.record.seq).toBe(number);
+    // Its snapshots not readable once: nothing is concluded from that.
+    const list = q.list.bind(q);
+    q.list = (path) =>
+      path.endsWith('/snapshots') ? Promise.reject(new Error('503')) : list(path);
+    await partly(a, both, both);
+    q.list = list;
+    for (let i = 0; i < 3; i++) {
+      await a.round();
+      await b.round();
+    }
+    const late = new Device('c', both);
+    await late.round();
+    for (const device of [a, b, late]) {
+      expect(titles(device).sort()).toEqual(['gone', 'next', 'other']);
+    }
+  });
+
+  it('what only one place got before the crash reaches a reader of the other', async () => {
+    const { one, two, both, a, disk, crash } = twoPlaces();
+    const reader = new Device('b', [two]);
+    await a.round();
+    await reader.round();
+    const before = disk();
+    a.tree.insert(tab('first'), 'w');
+    await partly(a, [one], both);
+    crash(before);
+    // The other place gets another pack under that number, and the reader takes it.
+    a.tree.insert(tab('second'), 'w');
+    await partly(a, [two], both);
+    await reader.round();
+    expect(titles(reader)).toEqual(['second']);
+    for (let i = 0; i < 3; i++) await a.round();
+    await reader.round();
+    expect(titles(reader).sort()).toEqual(['first', 'second']);
+    // Once: nothing more goes out after that.
+    const seq = a.record.seq;
+    await a.round();
+    expect(a.record.seq).toBe(seq);
+  });
+
   it('a number missing in every place still waits', async () => {
     const folder = new MemoryStore();
     const places = [{ id: placeId('one'), log: new FileLog(folder) }];

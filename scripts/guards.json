@@ -3102,7 +3102,7 @@
     "id": "own-note-after-crash",
     "what": "a note from a browser session of this installation is no other installation",
     "file": "src/lib/shared/presence.ts",
-    "pattern": "!ownRuns.includes(note.run)",
+    "pattern": "!writers.runs.includes(note.run)",
     "mutation": "true",
     "tests": ["src/lib/shared/presence.test.ts", "src/lib/background/device-identity.test.ts"]
   },
@@ -3128,6 +3128,46 @@
     "file": "src/lib/lists/replica.ts",
     "pattern": "ownReadElsewhere(record, place.id) >= pack.seq - 1",
     "mutation": "true",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "copied-profile-seen-at-once",
+    "what": "a newer note where this session wrote is another installation's, at once",
+    "file": "src/lib/shared/presence.ts",
+    "pattern": "note.seenAt > (own(run.wrote, place) ?? Infinity)",
+    "mutation": "false",
+    "tests": ["src/lib/shared/presence.test.ts", "src/lib/background/device-identity.test.ts"]
+  },
+  {
+    "id": "own-number-tidied-not-skipped",
+    "what": "an own number missing in a place is not passed over when a snapshot there covers it",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (covered === false) {",
+    "mutation": "if (true) {",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "own-number-snapshots-unread",
+    "what": "snapshots that cannot be read are not taken for none when passing over an own number",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (covered === false) {",
+    "mutation": "if (covered !== true) {",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "own-packs-read-go-everywhere",
+    "what": "what own packs from before a crash bring back goes to every place",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (changed && own) record.wholeDue = true;",
+    "mutation": "",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "own-number-used-before-taken",
+    "what": "a pack is not sent under a number used before that looks free",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (first <= (record.ownBefore ?? 0)) throw new PackTaken(first);",
+    "mutation": "",
     "tests": ["src/lib/lists/replica.test.ts"]
   }
 ]
