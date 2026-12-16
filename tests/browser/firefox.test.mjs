@@ -332,7 +332,7 @@ test(
         const e = await waitFor(() => byUrl('e'));
         const windowId = e.parentId;
         // d opens next anyway: the mark on e.
-        await s.send({ type: 'open-next', nodeId: e.id });
+        await s.send({ type: 'queue', nodeIds: [e.id], move: 'next' });
         assert.ok(await waitFor(async () => (await byUrl('e'))?.readingMark === true));
         await s.send({ type: 'restore', nodeId: windowId });
         const tabId = await waitFor(async () => (await byUrl('e'))?.chromeTabId, {

@@ -13,7 +13,8 @@ import {
   type NamedText,
 } from '../undo-label';
 import { nextTab } from '../tree/next-tab';
-import { markOnSwitchOn, openNextChanges } from '../tree/reading-mark';
+import { markOnSwitchOn } from '../tree/reading-mark';
+import { clearQueueChanges, queueChanges, queueWindowOf, type QueueMove } from '../tree/queue';
 import { droppedTabsToOpen } from '../tree/dropped-links';
 import { cleanItems } from '../tree/markdown';
 import { browser, type Browser } from 'wxt/browser';
@@ -128,6 +129,27 @@ export function createViewMessages(
   /** A step on entries named after its menu entry, `label` without any. */
   const entriesStep = (ids: readonly NodeId[], label: string) =>
     naming(ids, withEntries(label), label);
+
+  /** What was done to a queue, in the log: not of a private window, nothing of which reaches it. */
+  function logQueue(ids: readonly NodeId[], move: QueueMove | 'clear'): void {
+    if (ids.some((id) => neverStored(listOf(state.sync.tree.map, id)))) return;
+    log('queue', { node: ids[0], count: ids.length, move });
+  }
+
+  /** The step of a change of the queue, named as its entry in the menu. */
+  function queueLabel(move: QueueMove, count: number): string {
+    const text = t.contextMenu;
+    switch (move) {
+      case 'next':
+        return count === 1 ? text.openNext : text.openTheseNext;
+      case 'end':
+        return text.addToQueue;
+      case 'remove':
+        return text.leaveQueue;
+      default:
+        return t.background.queueStep;
+    }
+  }
 
   /** The texts of the steps on a selection a view asks to name (`batch`). */
   function namedStepText(step: NamedStep): NamedText {
@@ -578,16 +600,21 @@ export function createViewMessages(
       await restore(next.id);
       return;
     },
-    'open-next': (message) => {
+    queue: (message) => {
       // Decided on the tree as it is now: not offered (any more) changes nothing.
-      const changes = openNextChanges(state.sync.tree.map, message.nodeId);
+      const ids = message.nodeIds.filter((id) => queueWindowOf(state.sync.tree.map, id));
+      const changes = queueChanges(state.sync.tree.map, ids, message.move);
       if (changes.length === 0) return;
       state.sync.setReadingMarks(changes);
-      // Not of a private window: nothing of it reaches the log.
-      if (!neverStored(listOf(state.sync.tree.map, message.nodeId))) {
-        log('reading-mark', { node: message.nodeId });
-      }
-      return entriesStep([message.nodeId], t.contextMenu.openNext);
+      logQueue(ids, message.move);
+      return entriesStep(ids, queueLabel(message.move, ids.length));
+    },
+    'clear-queue': (message) => {
+      const changes = clearQueueChanges(state.sync.tree.map, message.nodeId);
+      if (changes.length === 0) return;
+      state.sync.setReadingMarks(changes);
+      logQueue([message.nodeId], 'clear');
+      return entriesStep([message.nodeId], t.contextMenu.clearQueue);
     },
     'set-locked': async (message) => {
       if (state.sync.setLocked(message.nodeIds, message.locked) === 0) return;

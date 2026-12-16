@@ -584,7 +584,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     await a.send({ type: 'set-next-on-close', nodeId: win.id, mode: 'order' });
     // urls[2] comes first and opens next anyway: the mark goes on urls[0].
     const second = nodes.find((n) => n.type === 'tab' && n.url === urls[0]);
-    await a.send({ type: 'open-next', nodeId: second.id });
+    await a.send({ type: 'queue', nodeIds: [second.id], move: 'next' });
     assert.ok(
       await waitFor(async () => marks(await a.nodes()).join() === urls[0]),
       'the mark on A',

@@ -183,6 +183,14 @@ export interface TabNode extends BaseNode {
    */
   readingMark?: boolean;
   /**
+   * Tab by tab: the tab waits in the queue of its window (`queue.ts`), at the place this number
+   * gives it among the others there (smallest first, the same one by id). A number and not a
+   * place 1, 2, 3, so that a tab put between two others changes no other tab, also when two
+   * devices do it at once. Shared and backed up; kept but without effect while the tab is open
+   * or the window does not work tab by tab.
+   */
+  queueOrder?: number;
+  /**
    * The mark "Open with the window": in a window set to one by one only or worked tab by tab,
    * the tab is one of its start tabs as a pinned one is (`isStartTab` in `start-tabs.ts`), and
    * stays saved when it is closed. Shared and backed up; kept but without effect in a window

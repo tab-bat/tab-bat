@@ -186,7 +186,7 @@ test('Firefox: two profiles against the Tab-Bat server', { timeout: 240000, skip
     await a.send({ type: 'set-next-on-close', nodeId: win.id, mode: 'order' });
     // The first tab opens next anyway: the mark goes on the last.
     const last = nodes.find((n) => n.type === 'tab' && n.url === urls[2]);
-    await a.send({ type: 'open-next', nodeId: last.id });
+    await a.send({ type: 'queue', nodeIds: [last.id], move: 'next' });
     const got = await waitFor(
       async () => {
         if (!(await rounds([a, b], 'server'))) return undefined;

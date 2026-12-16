@@ -2,7 +2,7 @@
  * Which fields each kind of node may have, and of which type: for backups and
  * for what comes in from a shared list. A value of the wrong type is left out.
  */
-import { MAX_STAMP, MAX_TEXT_LENGTH } from '../limits';
+import { MAX_QUEUE_ORDER, MAX_STAMP, MAX_TEXT_LENGTH } from '../limits';
 import { isContainerId } from './container';
 import { SECTION_COLORS, type DeviceField, type TreeNode } from './types';
 
@@ -14,6 +14,8 @@ const isText: Check = (v) => typeof v === 'string' && v.length <= MAX_TEXT_LENGT
 const isTime: Check = (v) => typeof v === 'number' && v >= 0 && v <= MAX_STAMP;
 /** A position or size on a screen. */
 const isCoordinate: Check = (v) => typeof v === 'number' && Math.abs(v) <= 1_000_000;
+/** The number that places a tab in the queue of its window (a fraction between two others). */
+const isQueueOrder: Check = (v) => typeof v === 'number' && Math.abs(v) <= MAX_QUEUE_ORDER;
 const isBoolean: Check = (v) => typeof v === 'boolean';
 const oneOf =
   (...values: readonly unknown[]): Check =>
@@ -82,6 +84,7 @@ export const FIELDS: Record<TreeNode['type'], Record<string, Check>> = {
     note: isText,
     favoriteAt: isTime,
     readingMark: isBoolean,
+    queueOrder: isQueueOrder,
     startTab: isBoolean,
     container: isContainerId,
   },

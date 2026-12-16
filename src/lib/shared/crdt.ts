@@ -415,6 +415,7 @@ export const SHARED_FIELDS: Record<TreeNode['type'], readonly string[]> = {
     'favoriteAt',
     'keptAt',
     'readingMark',
+    'queueOrder',
     'startTab',
   ],
   group: ['type', 'title', 'color', 'favoriteAt'],

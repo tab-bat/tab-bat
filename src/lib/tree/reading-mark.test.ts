@@ -2,18 +2,16 @@ import { describe, expect, it } from 'vitest';
 import { expectInBudget, LONG_TEST_MS } from '../test/large';
 import { markedTab, nextShown, nextTab, tabsInOrder } from './next-tab';
 import {
-  canOpenNext,
   carriesMark,
   markOnly,
   markOnOpening,
   markOnSwitchOn,
-  openNextChanges,
   settleMarks,
-  showsOpensNext,
   type MarkChange,
 } from './reading-mark';
+import { canOpenNext, queueChanges, shownQueues } from './queue';
 import { Tree } from './tree';
-import { ROOT_ID, type NodeId, type TabNode, type WindowNode } from './types';
+import { ROOT_ID, type NodeId, type TabNode, type TreeNode, type WindowNode } from './types';
 
 const tab = (id: string, fields: Partial<TabNode> = {}): TabNode => ({
   id,
@@ -62,8 +60,12 @@ const marks = (tree: Tree, windowId: NodeId = 'w') =>
 
 /** Applies changes as the background does. */
 function apply(tree: Tree, changes: readonly MarkChange[]) {
-  for (const c of changes) tree.update<TabNode>(c.id, { readingMark: c.readingMark });
+  for (const { id, ...fields } of changes) tree.update<TabNode>(id, fields);
 }
+
+/** Whether the row of a tab shows "Opens next", as the view asks it. */
+const showsOpensNext = (nodes: ReadonlyMap<NodeId, TreeNode>, id: NodeId, windowId = 'w') =>
+  shownQueues(nodes).get(windowId)?.next === id;
 
 /** Settles after what `step` did to the tree, as a save does. */
 function settle(tree: Tree, step: (tree: Tree) => void): MarkChange[] {
@@ -162,7 +164,6 @@ describe('"Opens next" in the tree', () => {
     tree.update<WindowNode>('w', { nextOnClose: undefined });
     expect(nextShown(tree.map, 'w')).toBeUndefined();
     expect(showsOpensNext(tree.map, 'b', 'w')).toBe(false);
-    expect(showsOpensNext(tree.map, 'b', undefined)).toBe(false);
     expect(showsOpensNext(tree.map, 'b', 'g')).toBe(false);
     expect(nextShown(tree.map, 'g')).toBeUndefined();
     tree.update<WindowNode>('w', { nextOnClose: 'order' });
@@ -193,18 +194,21 @@ describe('"Open this tab next"', () => {
     expect(canOpenNext(tree.map, 'y')).toBe(false);
   });
 
-  it('sets the mark there alone, in both modes, while another tab is open', () => {
+  it('in a closed window: the mark goes there alone, in both modes, and the interrupted tab waits no more', () => {
     for (const mode of ['order', 'random'] as const) {
       const tree = setup(mode);
-      const changes = openNextChanges(tree.map, 'd');
+      tree.update<TabNode>('a', { chromeTabId: null });
+      tree.update<WindowNode>('w', { chromeWindowId: null });
+      const changes = queueChanges(tree.map, ['d'], 'next');
       expect(changes).toEqual([
         { id: 'a', readingMark: undefined },
-        { id: 'd', readingMark: true },
+        { id: 'd', readingMark: true, queueOrder: 1 },
       ]);
       apply(tree, changes);
       expect(marks(tree)).toEqual(['d']);
       // Now it is next: not offered again, and nothing changes.
-      expect(openNextChanges(tree.map, 'd')).toEqual([]);
+      expect(canOpenNext(tree.map, 'd')).toBe(false);
+      expect(queueChanges(tree.map, ['d'], 'next')).toEqual([]);
     }
   });
 

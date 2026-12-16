@@ -15,7 +15,7 @@ import { linkTarget } from './link-targets';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
-import { carriesMark, markOnOpening, settleMarks, type MarkChange } from './reading-mark';
+import { markOnOpening, readOnOpening, settleMarks, type MarkChange } from './reading-mark';
 import {
   pairByPinned,
   pairWindows,
@@ -536,7 +536,8 @@ export class TreeSync {
 
   /**
    * Tab by tab: the reading marks the changes since the last save took away move on in the
-   * same step (`settleMarks`): a marked tab deleted, moved out of its window or pinned. Run
+   * same step (`settleMarks`): a marked tab deleted, moved out of its window or pinned; one
+   * that leaves its window or is pinned leaves its queue as well. Run
    * before a save of this device's own changes; not for what came from elsewhere (the device
    * that made it moved the mark) nor for undo (which puts the marks back itself).
    */
@@ -544,17 +545,18 @@ export class TreeSync {
     this.applyMarks(settleMarks(this.tree.pendingChanges().previous, this.tree.map));
   }
 
-  /** Applies changes of the reading mark (`reading-mark.ts`). */
+  /** Applies changes of the reading mark (`reading-mark.ts`) and of the queue (`queue.ts`). */
   private applyMarks(changes: readonly MarkChange[]): void {
-    for (const change of changes) {
-      if (this.tree.get(change.id)?.type !== 'tab') continue;
-      this.tree.update<TabNode>(change.id, { readingMark: change.readingMark });
+    for (const { id, ...fields } of changes) {
+      if (this.tree.get(id)?.type !== 'tab') continue;
+      this.tree.update<TabNode>(id, fields);
     }
   }
 
   /**
-   * Changes of the reading mark worked out on the tree as it is now ("Open this tab next",
-   * `openNextChanges`; tab by tab switched on, `markOnSwitchOn`).
+   * Changes of the reading mark and the queue worked out on the tree as it is now ("Open this
+   * tab next" and the other entries of "Queue ›", `queueChanges`; tab by tab switched on,
+   * `markOnSwitchOn`).
    */
   setReadingMarks(changes: readonly MarkChange[]): void {
     this.applyMarks(changes);
@@ -2057,6 +2059,19 @@ export class TreeSync {
     this.dropTab(tabId);
   }
 
+  /**
+   * Tab by tab: an open tab that closes is done. It keeps neither the reading mark nor a place
+   * in the queue, though its entry may stay saved (a note, a favorite mark).
+   */
+  doneReading(nodeId: NodeId): void {
+    const tab = this.tree.get(nodeId);
+    if (tab?.type !== 'tab') return;
+    const done: Partial<TabNode> = {};
+    if (tab.readingMark) done.readingMark = undefined;
+    if (tab.queueOrder !== undefined) done.queueOrder = undefined;
+    if (Object.keys(done).length > 0) this.tree.update<TabNode>(nodeId, done);
+  }
+
   /** The entry of a tab that is gone from the tree: kept as saved where it is kept, else removed. */
   private dropTab(tabId: number): void {
     const nodeId = this.tabNodes.get(tabId);
@@ -2065,10 +2080,8 @@ export class TreeSync {
     const window = windowOf(this.tree.map, nodeId);
     if (node && isKeptIn(node, window)) {
       // A tab with a note (as in TO), a star or the mark "Open with the window" is kept. Tab by tab it is done all the same:
-      // its reading mark goes, and moves on (`settleReadingMarks`).
-      if (carriesMark(node) && window?.nextOnClose) {
-        this.tree.update<TabNode>(nodeId, { readingMark: undefined });
-      }
+      // its reading mark goes, and moves on (`settleReadingMarks`), and it waits no more.
+      if (window?.nextOnClose) this.doneReading(nodeId);
       this.unlinkTab(nodeId);
       return;
     }
@@ -2873,6 +2886,7 @@ export class TreeSync {
     // Tab by tab: a tab opened on its own (`reading`), alone in its window, is the tab being
     // read now. Not a whole window opening, nor what Tab-Bat puts back (undo).
     if (reading) this.applyMarks(markOnOpening(this.tree.map, nodeId));
+    this.applyMarks(readOnOpening(this.tree.map, nodeId));
   }
 
   /**
@@ -3300,8 +3314,8 @@ export class TreeSync {
 
   /** A copy of a node with everything below it, as saved entries, right after it. */
   private cloneBeside(nodeId: NodeId, parentOf: NodeId): NodeId {
-    // The reading mark belongs to its window: a copy of the whole window keeps it, a tab
-    // copied without it does not (it would be a second mark, opening next as a duplicate).
+    // The reading mark and the queue belong to their window: a copy of the whole window keeps
+    // them, a tab copied without it does not (it would open next, or wait, as a duplicate).
     const withWindow = this.tree.require(nodeId).type === 'window';
     const clone = (id: NodeId, parentId: NodeId, index?: number): NodeId => {
       const original = this.tree.require(id);
@@ -3324,7 +3338,10 @@ export class TreeSync {
           active: false,
           ...OPEN_TAB_STATES,
         });
-        if (!withWindow) delete fields.readingMark;
+        if (!withWindow) {
+          delete fields.readingMark;
+          delete fields.queueOrder;
+        }
       }
       if (original.type === 'group') fields.chromeGroupId = null;
       const created = this.tree.insert(fields as unknown as NewNode, parentId, index);

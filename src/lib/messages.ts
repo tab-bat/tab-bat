@@ -16,6 +16,7 @@ import type { PastedItem } from './tree/markdown';
 import type { CollapseScope } from './tree/navigation';
 import type { SortWindowsBy } from './tree/sort-windows';
 import type { NextOpening } from './tree/next-tab';
+import type { QueueMove } from './tree/queue';
 import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
 import type { UndoHistory } from './undo-history';
 import type { NamedStep } from './undo-label';
@@ -217,8 +218,12 @@ export type FromViewMessage =
   | { type: 'open-random-tab'; nodeId: NodeId }
   /** Marks tabs to open with their window, or takes the mark away (`start-tabs.ts`). */
   | { type: 'set-start-tab'; nodeIds: NodeId[]; on: boolean }
-  /** Tab by tab: "Open this tab next", the reading mark on a saved tab (`reading-mark.ts`). */
-  | { type: 'open-next'; nodeId: NodeId }
+  /**
+   * Tab by tab: saved tabs into the queue of their window, to another place in it or out of it
+   * (`queue.ts`); a number is the place the first of them gets.
+   */
+  | { type: 'queue'; nodeIds: NodeId[]; move: QueueMove }
+  | { type: 'clear-queue'; nodeId: NodeId }
   /** Two tabs side by side in Chrome's split view, or no longer. */
   | { type: 'split'; nodeIds: [NodeId, NodeId] }
   | { type: 'unsplit'; nodeId: NodeId }

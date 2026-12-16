@@ -425,11 +425,17 @@ const messages: Record<FromViewMessage['type'], Row> = {
     await send(w, { type: 'set-start-tab', nodeIds: [w.saved, w.one], on: true });
   },
   'open-random-tab': (w) => send(w, { type: 'open-random-tab', nodeId: w.window }),
-  'open-next': async (w) => {
-    // Tab by tab at random (so that the saved tab is not next anyway), then the reading mark
-    // on the saved tab: it stays in memory only.
+  queue: async (w) => {
+    // Tab by tab at random (so that the saved tab is not next anyway), then the saved tab into
+    // the queue, with a place and out of it: in memory only.
     await send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'random' });
-    await send(w, { type: 'open-next', nodeId: w.saved });
+    await send(w, { type: 'queue', nodeIds: [w.saved], move: 'next' });
+    await send(w, { type: 'queue', nodeIds: [w.saved], move: 2 });
+  },
+  'clear-queue': async (w) => {
+    await send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'order' });
+    await send(w, { type: 'queue', nodeIds: [w.saved], move: 'end' });
+    await send(w, { type: 'clear-queue', nodeId: w.window });
   },
   split: (w) => send(w, { type: 'split', nodeIds: [w.one, w.two] }),
   unsplit: (w) => send(w, { type: 'unsplit', nodeId: w.one }),

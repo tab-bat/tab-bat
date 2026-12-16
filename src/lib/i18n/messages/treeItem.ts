@@ -32,6 +32,10 @@ export default defineMessages({
     /** Tab by tab: the saved tab the reading mark says opens next. */
     opensNext: 'Opens next',
     opensNextTitle: 'Tab by tab: opens next',
+    /** The place of a tab in the queue, shown as a number. */
+    queuePlaceTitle: (place: number) => `Tab by tab: place ${place} in the queue`,
+    /** While dragging tabs over such a place: where they go. */
+    queueAt: (place: number) => `Queue at place ${place}`,
     lastUsed: (date: string) => `Last used: ${date}`,
     doubleClick: 'Double-click: ',
     expand: 'Expand',
@@ -134,6 +138,8 @@ export default defineMessages({
     nextTabSoonTitle: 'Tab für Tab: Das Fenster geht gleich wieder auf, mit diesem Tab',
     opensNext: 'Geht als Nächstes auf',
     opensNextTitle: 'Tab für Tab: geht als Nächstes auf',
+    queuePlaceTitle: (place: number) => `Tab für Tab: Platz ${place} der Warteschlange`,
+    queueAt: (place: number) => `Auf Platz ${place} der Warteschlange`,
     lastUsed: (date: string) => `Zuletzt benutzt: ${date}`,
     doubleClick: 'Doppelklick: ',
     expand: 'Aufklappen',

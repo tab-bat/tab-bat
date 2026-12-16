@@ -121,7 +121,8 @@ import {
   worksThrough,
 } from '@/lib/tree/tree-actions';
 import { targetMoves } from '@/lib/tree/link-targets';
-import { showsOpensNext } from '@/lib/tree/reading-mark';
+import { askText } from '@/lib/ui/ask.svelte';
+import { placeTyped, queuePlace, queueTakes, shownQueues, type ShownQueue } from '@/lib/tree/queue';
 import { opensWithWindow } from '@/lib/tree/start-tabs';
 import { visibleOrder } from '@/lib/tree/selection';
 import {
@@ -564,7 +565,19 @@ export class TreeClient {
   readonly drag = new DragAids();
   /** The open context menu, if any. */
   /** The context menu: for a row, or for a list's head (`listId`). */
-  contextMenu = $state<{ nodeId: NodeId; listId?: ListId; x: number; y: number } | undefined>();
+  contextMenu = $state<
+    | {
+        nodeId: NodeId;
+        listId?: ListId;
+        x: number;
+        y: number;
+        /** Opens with the entries of this "›" (right-click on a place in the queue). */
+        choosing?: 'queue';
+      }
+    | undefined
+  >();
+  /** The queued tab at whose place the dragged tabs would go into the queue (`queueDragWindow`). */
+  queueTarget = $state<NodeId | undefined>();
   /** Whether the quick list is shown over the tree. */
   quickListOpen = $state(false);
   /** A request that would open many tabs at once, waiting for the user's answer. */
@@ -1328,9 +1341,37 @@ export class TreeClient {
     return nextTabShown(this.nodes, tabId, this.nextOpening);
   }
 
-  /** Tab by tab: whether a saved tab shows "Opens next" (`showsOpensNext`). */
-  readingNext(tabId: NodeId, windowId: NodeId | undefined): boolean {
-    return showsOpensNext(this.nodes, tabId, windowId);
+  /** What the windows worked tab by tab show of their queue, worked out once for all rows. */
+  private readonly queues: ReadonlyMap<NodeId, ShownQueue> = $derived(shownQueues(this.nodes));
+
+  /**
+   * Tab by tab: the place a saved tab shows among those that wait to be opened. The one that
+   * opens next has 1, also by the window's order with nothing in the queue.
+   */
+  queuePlace(tabId: NodeId, windowId: NodeId | undefined): number | undefined {
+    const queue = windowId === undefined ? undefined : this.queues.get(windowId);
+    return queue?.next === tabId ? 1 : queue?.places.get(tabId);
+  }
+
+  /** The window whose queue takes the entries being dragged, if all of them may wait in it. */
+  readonly queueDragWindow: NodeId | undefined = $derived(
+    this.dragging ? queueTakes(this.nodes, this.dragIds) : undefined,
+  );
+
+  /** "Move to position …": asks for the place in the queue; too large a number is its end. */
+  async askQueuePlace(tabId: NodeId): Promise<void> {
+    const at = queuePlace(this.nodes, tabId);
+    if (!at) return;
+    const typed = await askText({
+      title: t.tree.queuePlaceTitle,
+      label: t.tree.queuePlaceLabel(at.count),
+      value: String(at.place),
+      action: t.tree.queuePlaceAction,
+    });
+    if (typed === undefined) return;
+    const place = placeTyped(typed);
+    if (place === undefined) this.showNotice(t.tree.queuePlaceNoNumber, { transient: true });
+    else this.send({ type: 'queue', nodeIds: [tabId], move: place });
   }
 
   /** Whether a tab's row shows that it opens with its window: marked so, where that counts. */

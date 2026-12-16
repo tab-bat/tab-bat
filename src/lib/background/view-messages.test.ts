@@ -98,7 +98,7 @@ describe('"Open with the window"', () => {
     await mark(['a'], true);
     expect(tab('a').startTab).toBeUndefined();
     await t.fromView({ type: 'set-next-on-close', nodeId: 'w1', mode: 'order' });
-    await t.fromView({ type: 'open-next', nodeId: 'b' });
+    await t.fromView({ type: 'queue', nodeIds: ['b'], move: 'next' });
     const before = t.commit.latest('undo');
     await mark(['w1', 'x', 'gone'], true);
     expect(t.commit.latest('undo')).toBe(before);

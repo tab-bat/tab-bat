@@ -30,7 +30,7 @@ export interface NextPlan {
   stays?: boolean;
   /** In order, no saved tab followed: the next is the first from the top, which is said. */
   wrapped?: boolean;
-  /** How the next was chosen: by the reading mark, in order or at random (for the log). */
+  /** How the next was chosen: by the reading mark, from the queue, in order or at random (for the log). */
   source?: NextChoice['source'];
 }
 
