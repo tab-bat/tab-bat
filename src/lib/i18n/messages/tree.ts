@@ -171,6 +171,11 @@ export default defineMessages({
       last: (name: string) => `Below ›${name}‹, last`,
     },
     dropIntoList: (name: string) => `To the end of ›${name}‹`,
+    /** Only windows go to the archive: how many of the dragged entries. */
+    dropIntoArchive: (windows: number, dragged: number) =>
+      windows === dragged
+        ? 'To the top of the archive'
+        : `${windows} of ${dragged} to the top of the archive`,
     /** Several dragged entries of mixed kinds, on the compact drag image (Labs). */
     dragEntries: (count: number) => (count === 1 ? '1 entry' : `${count} entries`),
     dropRefused: {
@@ -351,6 +356,8 @@ export default defineMessages({
       last: (name: string) => `Unter ›${name}‹, als Letztes`,
     },
     dropIntoList: (name: string) => `Ans Ende von ›${name}‹`,
+    dropIntoArchive: (windows: number, dragged: number) =>
+      windows === dragged ? 'Oben ins Archiv' : `${windows} von ${dragged} oben ins Archiv`,
     dragEntries: (count: number) => (count === 1 ? '1 Eintrag' : `${count} Einträge`),
     dropRefused: {
       here: 'Nicht hier',

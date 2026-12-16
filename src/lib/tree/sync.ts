@@ -222,6 +222,8 @@ export interface MovedToArchive {
   archived: NodeId[];
   /** The windows that stayed as they are: the archive of their list keeps fewer. */
   full: NodeId[];
+  /** How many of the entries given cannot go to the archive (`canArchive`), not yet there. */
+  others: number;
   /** Browser windows to close now: they are saved in the tree already. */
   windowIds: number[];
   /** The windows that were open: undo opens them again. */
@@ -1699,6 +1701,7 @@ export class TreeSync {
     this.freshWindows.delete(openId);
     this.tree.remove(openId);
     this.linkWindow(savedId, chromeWindowId);
+    if (openNode.keepInList) this.tree.update<WindowNode>(savedId, { keepInList: true });
   }
 
   /**
@@ -2881,7 +2884,7 @@ export class TreeSync {
       return;
     }
     this.unlinkWindow(nodeId);
-    this.tree.update<WindowNode>(nodeId, { archivedAt: this.now() });
+    this.tree.update<WindowNode>(nodeId, this.inArchiveNow());
     // Only its own list: another list's archive is trimmed when its own windows close or
     // its size shrinks (after a backup), not by a window closing elsewhere.
     this.pruneArchive([listId]);
@@ -2914,7 +2917,17 @@ export class TreeSync {
       nodeIds,
       (listId) => this.sizeOf(listId),
     );
-    const moved: MovedToArchive = { archived: go, full, windowIds: [], reopen: [], dropped: 0 };
+    const asked = new Set(
+      nodeIds.filter((id) => this.tree.get(id) && !isArchivedWindow(this.tree.get(id))),
+    );
+    const moved: MovedToArchive = {
+      archived: go,
+      full,
+      others: asked.size - go.length - full.length,
+      windowIds: [],
+      reopen: [],
+      dropped: 0,
+    };
     const lists = new Set<ListId>();
     for (const id of go) {
       const { chromeWindowId } = this.tree.require(id) as WindowNode;
@@ -2923,13 +2936,42 @@ export class TreeSync {
         moved.reopen.push(id);
       }
       this.saveWindow(id);
-      this.tree.update<WindowNode>(id, { archivedAt: this.now() });
+      this.tree.update<WindowNode>(id, this.inArchiveNow());
       lists.add(listOf(this.tree.map, id));
     }
     const surplus = this.archiveSurplus(lists, new Set(go));
     for (const id of surplus) this.tree.remove(id);
     moved.dropped = surplus.length;
     return moved;
+  }
+
+  /** The fields of a window that goes to the archive now: taken back once no longer counts. */
+  private inArchiveNow(): Partial<WindowNode> {
+    return { archivedAt: this.now(), keepInList: undefined };
+  }
+
+  /**
+   * "Move back to the list": windows leave the archive without being opened, with everything in
+   * them, and stay in the list when they are closed later (`keepInList`). Each stands where it
+   * stood on the top level of its list all along. Gives the windows that were in the archive.
+   */
+  takeFromArchive(nodeIds: readonly NodeId[]): NodeId[] {
+    const taken = [...new Set(nodeIds)].filter((id) => isArchivedWindow(this.tree.get(id)));
+    for (const id of taken) {
+      this.tree.update<WindowNode>(id, { archivedAt: undefined, keepInList: true });
+    }
+    return taken;
+  }
+
+  /**
+   * An entry of the top level goes to the end of a list ("Move to list ›", a drop on its head):
+   * last on the top level, where the lists are grouped. A window from the archive is taken back.
+   */
+  moveToListEnd(nodeId: NodeId, listId: ListId): void {
+    if (this.tree.get(nodeId)?.parentId !== ROOT_ID) return;
+    this.tree.move(nodeId, ROOT_ID);
+    this.tree.update(nodeId, { listId });
+    this.takeFromArchive([nodeId]);
   }
 
   /** Deletes the oldest archived windows beyond the archive size, in each list (or in `lists`). */
@@ -3012,6 +3054,8 @@ export class TreeSync {
         this.tree.update(nodeId, { listId: undefined });
       }
     }
+    // Dragged out of the archive, it is in the list, where it was dropped.
+    if (result) this.takeFromArchive([nodeId]);
     return result;
   }
 
@@ -3132,6 +3176,9 @@ export class TreeSync {
       this.tree.update<WindowNode>(sourceId, { name: undefined });
     }
     if (source.locked) this.tree.update<WindowNode>(targetId, { locked: true });
+    if (source.keepInList && target.archivedAt === undefined) {
+      this.tree.update<WindowNode>(targetId, { keepInList: true });
+    }
     if (source.favoriteAt !== undefined) {
       if (target.favoriteAt === undefined)
         this.tree.update<WindowNode>(targetId, { favoriteAt: source.favoriteAt });
@@ -3465,6 +3512,10 @@ export class TreeSync {
       chromeWindowId: windowId,
       closingSince: undefined,
       archivedAt: undefined,
+      // Left over in the archive by an older version, which does not know it.
+      ...(node?.type === 'window' && node.archivedAt !== undefined
+        ? { keepInList: undefined }
+        : {}),
       ...(print !== undefined ? { fromArchive: print } : {}),
     });
     this.windowNodes.set(windowId, nodeId);
@@ -3514,7 +3565,7 @@ export class TreeSync {
     this.unlinkWindow(nodeId);
     this.tree.update<WindowNode>(nodeId, {
       fromArchive: undefined,
-      ...(outcome === 'archive' ? { archivedAt: this.now() } : {}),
+      ...(outcome === 'archive' ? this.inArchiveNow() : {}),
     });
     if (outcome === 'archive') this.pruneArchive([listId]);
     return true;
@@ -3991,6 +4042,7 @@ export class TreeSync {
         'children',
         'favoriteAt',
         'archivedAt',
+        'keepInList',
         'lastFocusedAt',
         // A copy would open a second time at the browser start.
         'openAtStart',

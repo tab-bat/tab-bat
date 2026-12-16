@@ -403,6 +403,7 @@ export const SHARED_FIELDS: Record<TreeNode['type'], readonly string[]> = {
     'nextOnClose',
     'createdAt',
     'archivedAt',
+    'keepInList',
     'activeTab',
   ],
   tab: [

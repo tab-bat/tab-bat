@@ -61,6 +61,7 @@ export default defineMessages({
     closeOthersKept: 'Close the other tabs and keep them',
     /** For windows: an open one closes. Also the name of the step in the undo history. */
     moveToArchive: 'Move to the archive',
+    takeFromArchive: 'Move back to the list',
     tabByTab: 'Tab by tab ›',
     tabByTabHeading: 'Tab by tab',
     openRandomTab: 'Open a random tab',
@@ -210,6 +211,7 @@ export default defineMessages({
     closeKeepSaved: 'Schließen und behalten',
     closeOthersKept: 'Andere Tabs schließen und behalten',
     moveToArchive: 'Ins Archiv verschieben',
+    takeFromArchive: 'In die Liste zurückholen',
     tabByTab: 'Tab für Tab ›',
     tabByTabHeading: 'Tab für Tab',
     openRandomTab: 'Zufälligen Tab öffnen',

@@ -30,8 +30,10 @@ import {
   type Seal,
 } from './replica';
 import { applyEvents, Clock, type RoomEvent } from '../shared/crdt';
+import { closingOutcome } from '../tree/closing';
 import { tabsInOrder, waitingTabs } from '../tree/next-tab';
 import { queueChanges, type QueueMove } from '../tree/queue';
+import { TreeSync } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import {
   closeInBrowser,
@@ -185,6 +187,30 @@ describe('a field an older version did not know', () => {
     for (const device of [a, b]) {
       expect(device.tree.get('t2')).toMatchObject({ startTab: true, note: 'from b' });
     }
+  });
+});
+
+describe('a window taken back from the archive on one device', () => {
+  /** Two devices with window w (tabs t1, t2) in the archive. */
+  async function archived() {
+    const places = [{ id: placeId('folder'), log: new FileLog(new MemoryStore()) }];
+    const [a, b] = [new Device('a', places), new Device('b', places)];
+    const w = { id: 'w', type: 'window' as const, chromeWindowId: null, createdAt: 0 };
+    a.tree.insert({ ...w, listId: listId('s'), archivedAt: 5 }, ROOT_ID);
+    for (const id of ['t1', 't2']) a.tree.insert(tab(id), 'w');
+    await a.round();
+    await b.round();
+    new TreeSync(a.tree).takeFromArchive(['w']);
+    return { a, b };
+  }
+  const theWindow = (device: Device) => device.tree.require('w') as WindowNode;
+
+  it('stays in the list of the other one too when it is closed there', async () => {
+    const { a, b } = await archived();
+    await a.round();
+    await b.round();
+    expect(theWindow(b)).toMatchObject({ archivedAt: undefined, keepInList: true });
+    expect(closingOutcome(b.tree.map, 'w', 20, false)).toBe('keep');
   });
 });
 

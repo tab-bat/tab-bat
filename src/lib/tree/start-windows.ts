@@ -44,11 +44,12 @@ export function inMarkedSection(nodes: Nodes, id: NodeId): boolean {
 
 /**
  * Whether a window stays in the tree with all its tabs when it is closed: kept by itself
- * (`isKeptWindow`: named, a favourite, one by one only, marked "Open at start"), or in a
- * section marked "Open at start", so that it opens at the next start as the mark promises.
+ * (`isKeptWindow`: named, a favourite, one by one only, marked "Open at start"), taken back
+ * from the archive by the user (`keepInList`), or in a section marked "Open at start", so that it
+ * opens at the next start as the mark promises.
  */
 export function staysWhenClosed(nodes: Nodes, window: WindowNode): boolean {
-  return isKeptWindow(window) || inMarkedSection(nodes, window.id);
+  return isKeptWindow(window) || Boolean(window.keepInList) || inMarkedSection(nodes, window.id);
 }
 
 /**

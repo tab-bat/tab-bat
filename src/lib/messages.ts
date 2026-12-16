@@ -213,6 +213,8 @@ export type FromViewMessage =
   | { type: 'keep-from-archive'; nodeIds: NodeId[] }
   /** Windows, open or saved, go to the archive of their list ("Move to the archive"). */
   | { type: 'move-to-archive'; nodeIds: NodeId[] }
+  /** Windows leave the archive without being opened ("Move back to the list"). */
+  | { type: 'take-from-archive'; nodeIds: NodeId[] }
   /** Working through a window tab by tab: the switch, and one saved tab at random. */
   | { type: 'set-next-on-close'; nodeId: NodeId; mode: 'order' | 'random' | null }
   /** Marks windows and sections to open at a browser start, or takes the mark away. */

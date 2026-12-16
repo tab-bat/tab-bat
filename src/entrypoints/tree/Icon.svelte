@@ -41,6 +41,7 @@
       | 'private'
       | 'elsewhere'
       | 'keep'
+      | 'from-archive'
       | 'ghost'
       | 'sort'
       | 'to-active'
@@ -121,6 +122,9 @@
   {:else if name === 'keep'}
     <!-- An arrow down into a tray: keep as a saved window. -->
     <path d="M8 2.5v7M5 6.5l3 3 3-3M2.5 10.5v3h11v-3" />
+  {:else if name === 'from-archive'}
+    <!-- The other way round, an arrow up out of the tray: back from the archive. -->
+    <path d="M8 9.5v-7M5 5.5l3-3 3 3M2.5 10.5v3h11v-3" />
   {:else if name === 'ghost'}
     <!-- A small ghost: a window brought from the archive that goes back when it closes. -->
     <path d="M3.5 13.5V7a4.5 4.5 0 019 0v6.5l-1.5-1.25-1.5 1.25-1.5-1.25-1.5 1.25-1.5-1.25z" />

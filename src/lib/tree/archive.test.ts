@@ -274,7 +274,14 @@ describe('moving windows to the archive', () => {
 
     const moved = sync.moveToArchive([id]);
 
-    expect(moved).toEqual({ archived: [id], full: [], windowIds: [1], reopen: [id], dropped: 0 });
+    expect(moved).toEqual({
+      archived: [id],
+      full: [],
+      others: 0,
+      windowIds: [1],
+      reopen: [id],
+      dropped: 0,
+    });
     expect(windowOf(sync, id)).toMatchObject({
       archivedAt: 1000,
       chromeWindowId: null,

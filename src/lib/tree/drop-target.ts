@@ -5,6 +5,7 @@
  * place it may go counts instead. A whole section shows where it lands, which may be
  * another row.
  */
+import { closedToWindows } from './archive-drop';
 import { canMove, canPlaceNew, type DropPosition } from './rules';
 import { sectionLanding } from './sections';
 import { ROOT_ID, type NodeId, type TreeNode } from './types';
@@ -49,6 +50,7 @@ export function dropTargetFor(
   const draggedId = dragged[0];
   if (!nodes.has(rowId)) return undefined;
   if (draggedId === undefined || dragged.includes(rowId)) return undefined;
+  if (closedToWindows(nodes, dragged, rowId)) return undefined;
   const allowed = (p: DropPosition) => canMove(nodes, draggedId, rowId, p, { alone });
   const first = nodes.get(draggedId);
   if (first?.type === 'separator' && first.parentId === ROOT_ID && !alone) {

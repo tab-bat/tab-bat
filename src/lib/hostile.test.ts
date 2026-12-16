@@ -532,6 +532,7 @@ const FIELD_KINDS: Record<string, Record<string, readonly FieldKind[]>> = {
     maximizedBounds: ['record'],
     state: [],
     archivedAt: ['time'],
+    keepInList: ['flag'],
   },
   tab: {
     url: ['text'],

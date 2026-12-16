@@ -329,7 +329,14 @@ describe('every field comes through export and import', () => {
       ROOT_ID,
     );
     tree.insert(
-      { id: 'a', type: 'window', chromeWindowId: null, createdAt: 1, archivedAt: 12 },
+      {
+        id: 'a',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 1,
+        archivedAt: 12,
+        keepInList: true,
+      },
       ROOT_ID,
     );
     tree.insert(
