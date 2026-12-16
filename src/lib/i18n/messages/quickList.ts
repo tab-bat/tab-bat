@@ -37,14 +37,14 @@ export default defineMessages({
     /** What a click (or double-click) on a closed one-by-one window opens. */
     opensOneByOne: ({ opens, start }: OneByOneOpens, double: boolean): string => {
       const how = double ? 'Double-click or Enter' : 'Click or Enter';
-      const tabs = { pinned: 'pinned tabs', marked: 'marked tabs', both: 'pinned and marked tabs' };
-      const withStart = start ? ` and its ${tabs[start]}` : '';
+      const tabs = start === 'pinned' ? 'its pinned tabs' : 'the tabs that open with it';
+      const withStart = start ? ` and ${tabs}` : '';
       return opens === 'next'
         ? `${how}: open it with its next tab${withStart}`
         : opens === 'random'
           ? `${how}: open it with a random tab${withStart}`
           : opens === 'start' && start
-            ? `${how}: open its ${tabs[start]}`
+            ? `${how}: open ${tabs}`
             : opens === 'through'
               ? `${how}: nothing opens, you have been through all its tabs`
               : `${how}: nothing opens. Mark tabs “Open with the window” or pin them to open them with it.`;
@@ -99,18 +99,15 @@ export default defineMessages({
     showInTreeDouble: 'Klick, Rechtsklick oder Umschalt+Enter: im Baum zeigen',
     opensOneByOne: ({ opens, start }: OneByOneOpens, double: boolean): string => {
       const how = double ? 'Doppelklick oder Enter' : 'Klick oder Enter';
-      const tabs = {
-        pinned: 'angehefteten Tabs',
-        marked: 'markierten Tabs',
-        both: 'angehefteten und markierten Tabs',
-      };
-      const withStart = start ? ` und seinen ${tabs[start]}` : '';
+      const tabs =
+        start === 'pinned' ? 'seinen angehefteten Tabs' : 'den Tabs, die mit ihm aufgehen,';
+      const withStart = start ? ` und ${tabs}` : '';
       return opens === 'next'
         ? `${how}: mit dem nächsten Tab${withStart} öffnen`
         : opens === 'random'
           ? `${how}: mit einem zufälligen Tab${withStart} öffnen`
           : opens === 'start' && start
-            ? `${how}: mit seinen ${tabs[start]} öffnen`
+            ? `${how}: mit ${tabs} öffnen`
             : opens === 'through'
               ? `${how}: Nichts geht auf, alle Tabs sind durch`
               : `${how}: Nichts geht auf. Damit Tabs mit dem Fenster aufgehen, wähle in ihrem Kontextmenü „Mit dem Fenster öffnen“ oder hefte sie an.`;

@@ -6,9 +6,9 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
-- "Open with the window" in the context menu of a tab, in windows set to "Open tabs one by one only" or worked tab by tab: the tab opens with the window like a pinned one, at its own place, without being pinned. It is never the next or a random tab, and stays saved when you close it. An icon in its row shows the mark.
+- "Open with the window" in the context menu of a tab, in windows set to "Open tabs one by one only" or worked tab by tab: the tab opens with the window like a pinned one, at its own place, without being pinned. It is never the next or a random tab, and stays saved when you close it; "Clean up" never deletes it. An icon in its row shows the mark.
 - Tab by tab: a tab with a note or a favorite mark that was the window's last open tab is no longer deleted when the window opens again with the next tab; it stays saved, as everywhere else.
-- When Firefox brings back a window with only its pinned tabs at its start, beside a new tab, Tab-Bat now takes it as the saved window those pinned tabs belong to, instead of adding a second window. This needs exactly one saved window with those pinned tabs, and they were open when it closed. A window worked tab by tab opens its next tab there, and the new tab closes if it is still empty.
+- When Firefox brings back a window with only its pinned tabs at its start, beside a new tab, Tab-Bat now takes it as the saved window those pinned tabs belong to, instead of adding a second window. This needs exactly one saved window with those pinned tabs, and they were open when it closed. A window worked tab by tab opens its next tab there, one by one and tab by tab windows also their tabs marked "Open with the window", and the new tab closes if it is still empty.
 - After an update of Tab-Bat, no empty window is left behind where the Tab-Bat window was. The Tab-Bat window comes back if it was open before, also with "Open Tab-Bat when the browser starts" off; in Chrome it is the same window.
 - Settings → Advanced → Labs has numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
 

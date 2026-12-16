@@ -981,8 +981,8 @@ describe('"Open with the window"', () => {
   it('the window says which tabs it opens with', () => {
     const { tree, client } = windows();
     tree.tab('m', 'w', { startTab: true });
-    expect(labels(client, 'w')).toContain(text.openPinnedAndMarked);
+    expect(labels(client, 'w')).toContain(text.openStartTabs);
     for (const id of ['p', 'pm']) Object.assign(tree.nodes.get(id)!, { pinned: false });
-    expect(labels(client, 'w')).toContain(text.openMarked);
+    expect(labels(client, 'w')).toContain(text.openStartTabs);
   });
 });

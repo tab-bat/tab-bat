@@ -766,11 +766,9 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
               ? text.openWithNext
               : opens.opens === 'random'
                 ? text.openWithRandom
-                : opens.start === 'marked'
-                  ? text.openMarked
-                  : opens.start === 'both'
-                    ? text.openPinnedAndMarked
-                    : text.openPinned,
+                : opens.start === 'pinned'
+                  ? text.openPinned
+                  : text.openStartTabs,
           key: k.enter,
           run: () => send({ type: 'restore', nodeId }),
         });
