@@ -630,6 +630,39 @@ describe('TreeClient', () => {
     expect(background.sent).toEqual([{ type: 'save-close-others', nodeIds: ['a'] }]);
   });
 
+  it('moves windows to the archive: out of the selection, the focus on a row that stays', () => {
+    const { client, background, tree } = connectedView();
+    const work = listId('work');
+    tree.window('x', { listId: work });
+    tree.tab('x1', 'x');
+    tree.window('y');
+    tree.tab('y1', 'y');
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.lists = [
+      { id: MAIN_LIST, name: 'Main', archiveSize: 1 },
+      { id: work, name: 'Work', archiveSize: 0 },
+    ];
+    background.sent.length = 0;
+    // "Work" keeps no archive: its window is left alone.
+    expect(client.archivable(['w', 'x', 'y', 'a'])).toEqual(['w', 'y']);
+    client.selectAll(['w', 'y']);
+    client.focusId = 'a';
+    client.moveToArchive(['w', 'y']);
+    expect(background.sent).toEqual([{ type: 'move-to-archive', nodeIds: ['w', 'y'] }]);
+    expect([...client.selection]).toEqual([]);
+    // Only one finds room; the other stays and is the next row or after it.
+    expect(client.focusId).toBe('x');
+  });
+
+  it('the last window of the tree to the archive: the focus goes nowhere', () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.select('w');
+    client.moveToArchive(['w']);
+    expect(client.focusId).toBeUndefined();
+    expect([...client.selection]).toEqual([]);
+  });
+
   it('sends what the view asks for through the port', () => {
     const { client, background } = connectedView();
     client.showActive();

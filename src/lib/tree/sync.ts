@@ -1,4 +1,11 @@
-import { archiveSurplus, isFavoriteGroup, isKeptIn } from './archive';
+import {
+  archiveSurplus,
+  holdsKept,
+  intoArchive,
+  isFavoriteGroup,
+  isKeptIn,
+  keptNoLonger,
+} from './archive';
 import { closingOutcome, goingTabs } from './closing';
 import { ghostClosing, ghostPrint, isGhost, KEPT_FROM_ARCHIVE } from './ghost';
 import type { PastedItem } from './markdown';
@@ -33,6 +40,7 @@ import {
 import {
   canBeFavorite,
   isArchivedWindow,
+  isKeptInArchive,
   isOpen,
   MAIN_LIST,
   OPEN_TAB_STATES,
@@ -206,6 +214,20 @@ export interface SyncOptions {
   onHeldBack?: (windowId: number) => void;
   /** A window held back is in the tree now, as a new one or as a saved one that came back. */
   onDecided?: (windowId: number) => void;
+}
+
+/** What "Move to the archive" did (`TreeSync.moveToArchive`). */
+export interface MovedToArchive {
+  /** The windows that went to the archive. */
+  archived: NodeId[];
+  /** The windows that stayed as they are: the archive of their list keeps fewer. */
+  full: NodeId[];
+  /** Browser windows to close now: they are saved in the tree already. */
+  windowIds: number[];
+  /** The windows that were open: undo opens them again. */
+  reopen: NodeId[];
+  /** How many of the oldest windows the archive deleted to keep its size. */
+  dropped: number;
 }
 
 /** How long a held back window has to show the same tabs to be decided (`holdsBack`). */
@@ -630,6 +652,17 @@ export class TreeSync {
     this.applyMarks(settleMarks(this.tree.pendingChanges().previous, this.tree.map));
   }
 
+  /**
+   * Windows in the archive that the changes since the last save took the last name or mark
+   * from are the newest there (`keptNoLonger`), in the same step. As for the reading marks: not
+   * for what came from elsewhere (that device sends the time with it) nor for undo.
+   */
+  settleArchiveTimes(): void {
+    for (const id of keptNoLonger(this.tree.pendingChanges().previous, this.tree.map)) {
+      this.tree.update<WindowNode>(id, { archivedAt: this.now() });
+    }
+  }
+
   /** Applies changes of the reading mark (`reading-mark.ts`) and of the queue (`queue.ts`). */
   private applyMarks(changes: readonly MarkChange[]): void {
     for (const { id, ...fields } of changes) {
@@ -649,11 +682,12 @@ export class TreeSync {
 
   /**
    * An archived window that nothing is left in (its last tab dragged out or deleted) goes:
-   * it would only stand there empty. Undo brings it back with what was in it.
+   * it would only stand there empty. Undo brings it back with what was in it. One that is
+   * kept by itself (moved there with its name, for one) stays, as it does in the list.
    */
   private dropEmptyArchived(): void {
     for (const node of this.tree.childrenOf(ROOT_ID)) {
-      if (isArchivedWindow(node) && node.children.length === 0) {
+      if (isArchivedWindow(node) && node.children.length === 0 && !isKeptInArchive(node)) {
         this.tree.remove(node.id);
       }
     }
@@ -2857,13 +2891,45 @@ export class TreeSync {
    * The archived windows pruning would delete: the oldest beyond the archive size, in each
    * list (or in `lists`). What the user chose to keep is never among them (see `archive.ts`).
    */
-  archiveSurplus(lists?: Iterable<ListId>): NodeId[] {
+  archiveSurplus(lists?: Iterable<ListId>, first?: ReadonlySet<NodeId>): NodeId[] {
     return archiveSurplus(
       this.tree.all(),
       (id) => this.tree.get(id),
       (listId) => this.sizeOf(listId),
       lists === undefined ? undefined : new Set(lists),
+      first,
     );
+  }
+
+  /**
+   * "Move to the archive": windows, open or saved, go to the top of the archive of their list
+   * whole, with everything in them and their marks (a name and a star stay, and the archive
+   * never deletes such a window). Decided on the tree as it is now (`intoArchive`): the windows
+   * that find no room stay as they are. The oldest windows beyond the archive's size go, never
+   * one that was just moved there. The caller then closes `windowIds` in the browser.
+   */
+  moveToArchive(nodeIds: readonly NodeId[]): MovedToArchive {
+    const { go, full } = intoArchive(
+      (id) => this.tree.get(id),
+      nodeIds,
+      (listId) => this.sizeOf(listId),
+    );
+    const moved: MovedToArchive = { archived: go, full, windowIds: [], reopen: [], dropped: 0 };
+    const lists = new Set<ListId>();
+    for (const id of go) {
+      const { chromeWindowId } = this.tree.require(id) as WindowNode;
+      if (chromeWindowId !== null) {
+        moved.windowIds.push(chromeWindowId);
+        moved.reopen.push(id);
+      }
+      this.saveWindow(id);
+      this.tree.update<WindowNode>(id, { archivedAt: this.now() });
+      lists.add(listOf(this.tree.map, id));
+    }
+    const surplus = this.archiveSurplus(lists, new Set(go));
+    for (const id of surplus) this.tree.remove(id);
+    moved.dropped = surplus.length;
+    return moved;
   }
 
   /** Deletes the oldest archived windows beyond the archive size, in each list (or in `lists`). */
@@ -2897,7 +2963,10 @@ export class TreeSync {
       .map((id) => this.tree.get(id))
       .filter(
         (n): n is WindowNode & { archivedAt: number } =>
-          n?.type === 'window' && n.archivedAt !== undefined,
+          n?.type === 'window' &&
+          n.archivedAt !== undefined &&
+          // One the archive never deletes takes no room: taking it out would make none.
+          !holdsKept((id) => this.tree.get(id), n.id),
       )
       .sort((a, b) => a.archivedAt - b.archivedAt);
     let count = 0;
@@ -3221,6 +3290,7 @@ export class TreeSync {
   /**
    * An archived window that is named, starred or set to one by one only leaves the
    * archive: it is kept like a window closed that way (and pruning would skip it anyway).
+   * Only a mark it did not have: one moved there with its name stays when it gets another.
    */
   private leavesArchive(node: WindowNode, kept: unknown): Partial<WindowNode> {
     return kept && node.archivedAt !== undefined ? { archivedAt: undefined } : {};
@@ -3281,7 +3351,10 @@ export class TreeSync {
     const node = this.tree.get(nodeId);
     if (node?.type === 'window') {
       const name = text.trim() || undefined;
-      this.tree.update<WindowNode>(nodeId, { name, ...this.leavesArchive(node, name) });
+      this.tree.update<WindowNode>(nodeId, {
+        name,
+        ...this.leavesArchive(node, name && !node.name),
+      });
     } else if (node?.type === 'separator') {
       this.tree.update<SeparatorNode>(nodeId, { text: text.trim() || undefined });
     } else if (node?.type === 'group') {

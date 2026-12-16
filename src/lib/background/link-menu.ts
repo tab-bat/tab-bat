@@ -19,6 +19,7 @@ import { addTexts, t } from '../i18n';
 import { errorForLog } from '../diagnostics';
 import type { LinkWaiting, ToViewMessage } from '../messages';
 import { editValue, type StoredValue } from '../settings';
+import { tellView } from './browser-io';
 import {
   MENU_ROOTS,
   PAGE_MENUS_PARENT,
@@ -778,7 +779,7 @@ export function createLinkMenu(
   ): Promise<Undoable | void> {
     const entry = waiting.get(token);
     const sync = loaded();
-    if (!entry || !sync) return port.postMessage({ type: 'link', token });
+    if (!entry || !sync) return tellView(port, { type: 'link', token });
     const target = linkTarget(sync.tree.map, targetId);
     if (!target) {
       if (inView.has(token)) pickInSmallWindow(token, entry);
@@ -786,16 +787,16 @@ export function createLinkMenu(
         notify(addTexts(entry.menu).targetGone);
         waiting.set(token, withoutTarget(entry));
       }
-      return port.postMessage(view(token));
+      return tellView(port, view(token));
     }
     if (entry.nodeId !== undefined) return answerMove(token, entry.nodeId, target, given, port);
     if (!given.leave && leaves(entry.source, target.id)) {
       waiting.set(token, { ...entry, targetId: target.id });
-      return port.postMessage(view(token));
+      return tellView(port, view(token));
     }
     drop(token);
     const step = await add(entry.menu, entry.link, target);
-    port.postMessage({ type: 'link', token, added: true });
+    tellView(port, { type: 'link', token, added: true });
     return step;
   }
 
@@ -810,15 +811,15 @@ export function createLinkMenu(
     const entry = waiting.get(token)!;
     if (!state.sync.tree.get(nodeId)) {
       drop(token);
-      return port.postMessage({ type: 'link', token });
+      return tellView(port, { type: 'link', token });
     }
     if (asksMove(nodeId, target.id, given)) {
       waiting.set(token, { ...entry, targetId: target.id });
-      return port.postMessage(view(token));
+      return tellView(port, view(token));
     }
     drop(token);
     const step = await moveTo([nodeId], target.id, agreedFor(nodeId, target.id), { say: true });
-    port.postMessage({ type: 'link', token, added: true });
+    tellView(port, { type: 'link', token, added: true });
     return step;
   }
 
