@@ -132,6 +132,23 @@ describe('"Open with the window"', () => {
     );
   });
 
+  it('on a pinned tab it changes nothing but the mark, and counts once it is unpinned', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a', 'b']);
+    await t.fromView({ type: 'set-locked', nodeIds: ['w1'], locked: true });
+    await t.fromView({ type: 'set-pinned', nodeId: 'b', pinned: true });
+    const opening = () => {
+      const plan = opensWith(t.state.sync.tree.map, 'w1');
+      return plan?.kind === 'tabs' ? [plan.tabs, plan.pinned] : plan?.kind;
+    };
+    expect(opening()).toEqual([['b'], ['b']]);
+    await t.fromView({ type: 'set-start-tab', nodeIds: ['b'], on: true });
+    expect(t.state.sync.tree.get('b')).toMatchObject({ pinned: true, startTab: true });
+    expect(opening()).toEqual([['b'], ['b']]);
+    await t.fromView({ type: 'set-pinned', nodeId: 'b', pinned: false });
+    expect(opening()).toEqual([['b'], []]);
+  });
+
   it('stays with a tab moved into a window with neither mode, without effect there', async () => {
     const t = await testBackground();
     await savedWindow(t, 'w1', ['a', 'b']);

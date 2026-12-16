@@ -1114,7 +1114,10 @@
               </span>
             {/if}
             {#if client.opensWithWindow(id, flat.row.windowId)}
-              {@const title = t.treeItem.opensWithWindowTitle}
+              <!-- Beside the pin, the tooltip says what the mark is for there. -->
+              {@const title = node.pinned
+                ? t.treeItem.opensWithWindowPinnedTitle
+                : t.treeItem.opensWithWindowTitle}
               <span class="locked" role="img" aria-label={title} {title}>
                 <Icon name="with-window" />
               </span>

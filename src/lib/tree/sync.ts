@@ -4,6 +4,7 @@ import { ghostClosing, ghostPrint, isGhost, KEPT_FROM_ARCHIVE } from './ghost';
 import type { PastedItem } from './markdown';
 import { isBlankPage, isNewTabPage } from './new-tab';
 import { fitToOrder, longestIncreasing } from './fit-order';
+import { pinnedFirst } from './pinned-first';
 import { collapseChanges, type CollapseScope } from './navigation';
 import { canContain, canMove, placeAt, placeBelow, windowOf, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
@@ -2198,8 +2199,9 @@ export class TreeSync {
     }
 
     this.dropStaleGroups(windowNodeId, browserWindow);
+    const inPlace = pinnedFirst(this.tree, windowNodeId);
     this.restoreTabOrder(windowNodeId, browserWindow);
-    this.fitNesting(windowNodeId, browserWindow);
+    this.fitNesting(windowNodeId, browserWindow, inPlace);
     // Once more for the private window that took it: its tab groups and the order of its tabs.
     if (this.adoptIfFresh(windowNodeId)) this.syncWindow(read);
   }
@@ -3808,7 +3810,12 @@ export class TreeSync {
     this.movedTabs.add(tabId);
   }
 
-  private fitNesting(windowNodeId: NodeId, browserWindow: BrowserWindow): void {
+  /** `inPlace`: tabs just put where the browser has them (`pinnedFirst`), not to move again. */
+  private fitNesting(
+    windowNodeId: NodeId,
+    browserWindow: BrowserWindow,
+    inPlace: ReadonlySet<NodeId>,
+  ): void {
     const isOpenTab = (node: TreeNode) => node.type === 'tab' && node.chromeTabId !== null;
     const idsOf = (tabs: BrowserTab[]) =>
       tabs.flatMap((tab) => {
@@ -3817,6 +3824,7 @@ export class TreeSync {
       });
     const moved = new Set(idsOf(browserWindow.tabs.filter((tab) => this.movedTabs.has(tab.id))));
     for (const tab of browserWindow.tabs) this.movedTabs.delete(tab.id);
+    for (const id of inPlace) moved.delete(id);
     const loose = browserWindow.tabs.filter((tab) => tab.groupId === undefined || tab.groupId < 0);
     fitToOrder(
       this.tree,

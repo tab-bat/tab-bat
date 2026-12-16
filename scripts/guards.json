@@ -2838,5 +2838,37 @@
     "pattern": "    void bg.dropPrivateTexts();\n",
     "mutation": "",
     "tests": ["src/lib/background/private-return.test.ts"]
+  },
+  {
+    "id": "pinned-first",
+    "what": "a pinned tab opening behind others moves to the front by itself, the others keep their order",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    const inPlace = pinnedFirst(this.tree, windowNodeId);\n",
+    "mutation": "    const inPlace = new Set<NodeId>();\n",
+    "tests": ["src/lib/tree/pinned-first.test.ts"]
+  },
+  {
+    "id": "pinned-first-in-place",
+    "what": "a pinned tab just put in front is not moved again, away from its notes and past saved pinned tabs",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    for (const id of inPlace) moved.delete(id);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/pinned-first.test.ts"]
+  },
+  {
+    "id": "pinned-first-with-saved",
+    "what": "saved pinned tabs go to the front with the one that opens, so that two devices do not move them back and forth",
+    "file": "src/lib/tree/pinned-first.ts",
+    "pattern": "    const behind = nodes.slice(loose).filter((n) => isPinned(n) && !groupAbove(tree, n.id));\n",
+    "mutation": "    const behind = nodes.slice(loose).filter((n) => isPinned(n) && needsIt(n));\n",
+    "tests": ["src/lib/tree/pinned-first.test.ts"]
+  },
+  {
+    "id": "pinned-first-not-into-group",
+    "what": "a pinned tab going to the front never goes into a tab group, with what is below it",
+    "file": "src/lib/tree/pinned-first.ts",
+    "pattern": "  let branch = groupAbove(tree, looseId) ?? looseId;\n",
+    "mutation": "  let branch = looseId;\n",
+    "tests": ["src/lib/tree/pinned-first.test.ts"]
   }
 ]
