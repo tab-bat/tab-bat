@@ -576,11 +576,11 @@ describe('a record gone back to before a pack only one place got (a crash)', () 
     a.tree.insert(tab('other'), 'w');
     await partly(a, [one], both);
     expect(a.record.seq).toBe(number);
-    // Its snapshots not readable once: nothing is concluded from that.
+    // Its snapshots not readable for some rounds: nothing is concluded from that.
     const list = q.list.bind(q);
     q.list = (path) =>
       path.endsWith('/snapshots') ? Promise.reject(new Error('503')) : list(path);
-    await partly(a, both, both);
+    for (let i = 0; i < 3; i++) await partly(a, both, both);
     q.list = list;
     for (let i = 0; i < 3; i++) {
       await a.round();
