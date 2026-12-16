@@ -3,6 +3,8 @@ import type { WindowBounds } from '../screen';
 import {
   pairByPinned,
   pairByPinnedIntoPrivate,
+  isPrivateForSure,
+  mayBecome,
   pairIntoPrivate,
   pairWindows,
   tabsOnTheWay,
@@ -481,7 +483,13 @@ describe('pairIntoPrivate', () => {
     saved: MatchWindow<string>[],
     normal: MatchWindow<string>[] = [],
     minPages?: number,
-  ) => pairIntoPrivate(open, saved, normal, { minPages }).map((p) => `${p.open}=${p.saved}`);
+  ) =>
+    pairIntoPrivate(
+      open,
+      saved,
+      normal,
+      minPages === undefined ? {} : { minPages: () => minPages },
+    ).map((p) => `${p.open}=${p.saved}`);
   const lastOpen = (window: MatchWindow<string>, names: string[]) => ({
     ...window,
     lastOpen: names.map(page),
@@ -498,9 +506,19 @@ describe('pairIntoPrivate', () => {
   });
 
   it('a page without an address yet stands for one that is missing, and no more', () => {
-    const open = { key: 'o', urls: [page('a'), ''], unknown: 1 };
-    expect(into([open], [w('s', ['a', 'b'])])).toEqual(['o=s']);
-    expect(into([open], [w('s', ['a', 'b', 'c'])])).toEqual([]);
+    const open = { key: 'o', urls: [page('a'), page('b'), ''], unknown: 1 };
+    expect(into([open], [w('s', ['a', 'b', 'c'])])).toEqual(['o=s']);
+    expect(into([open], [w('s', ['a', 'b', 'c', 'd'])])).toEqual([]);
+  });
+
+  it('pages without an address yet: two known ones at least, and no other saved window fits', () => {
+    const one = { key: 'o', urls: [page('a'), '', ''], unknown: 2 };
+    const two = { key: 'o', urls: [page('a'), page('b'), ''], unknown: 1 };
+    const s = w('s', ['a', 'b', 'c']);
+    expect(into([one], [s], [], 1)).toEqual([]);
+    expect(into([two], [s], [w('n', ['a', 'b', 'q'])])).toEqual([]);
+    expect(into([two], [s, w('r', ['a', 'b', 'q'])])).toEqual([]);
+    expect(into([two], [s], [w('n', ['a', 'p', 'q'])])).toEqual(['o=s']);
   });
 
   it('a normal window that fits as well goes first, for one open window', () => {
@@ -513,16 +531,46 @@ describe('pairIntoPrivate', () => {
 
   it('one page: only where no normal window has it, and only where one is enough', () => {
     const s = w('s', ['a']);
-    expect(into([w('o', ['a'])], [s], [w('n', ['b'])])).toEqual(['o=s']);
-    expect(into([w('o', ['a'])], [s], [w('n', ['a', 'b', 'c'])])).toEqual([]);
-    expect(into([w('o', ['a'])], [s], [], 2)).toEqual([]);
-    expect(into([w('o', ['a', 'a'])], [w('s', ['a', 'a'])], [], 2)).toEqual([]);
+    expect(into([w('o', ['a'])], [s], [w('n', ['b'])], 1)).toEqual(['o=s']);
+    expect(into([w('o', ['a'])], [s], [w('n', ['a', 'b', 'c'])], 1)).toEqual([]);
+    expect(into([w('o', ['a'])], [s])).toEqual([]);
+    expect(into([w('o', ['a', 'a'])], [w('s', ['a', 'a'])])).toEqual([]);
   });
 
   it('two private windows that fit as well: the first given, each once', () => {
     const saved = [w('s', ['a', 'b']), w('r', ['a', 'b'])];
     expect(into([w('o', ['a', 'b'])], saved)).toEqual(['o=s']);
     expect(into([w('o', ['a', 'b']), w('q', ['a', 'b'])], saved)).toEqual(['o=s', 'q=r']);
+  });
+});
+
+describe('mayBecome', () => {
+  const s = w('s', ['a', 'b', 'c']);
+  it('while all it shows is in the saved window, with no more tabs than that has', () => {
+    expect(mayBecome({ urls: [page('a'), 'about:newtab'] }, s)).toBe(true);
+    expect(mayBecome({ urls: ['', page('b')], unknown: 1 }, s)).toBe(true);
+    expect(mayBecome({ urls: [page('a'), page('x')] }, s)).toBe(false);
+    expect(mayBecome({ urls: [page('a'), page('a')] }, s)).toBe(false);
+    expect(mayBecome({ urls: [page('a'), '', '', ''], unknown: 3 }, s)).toBe(false);
+    expect(mayBecome({ urls: ['about:newtab'] }, s)).toBe(false);
+  });
+});
+
+describe('isPrivateForSure', () => {
+  const s = w('s', ['a', 'b']);
+  const sure = (
+    names: string[],
+    own: MatchWindow<string>[],
+    normal: MatchWindow<string>[] = [],
+    unknown = 0,
+  ) => isPrivateForSure({ ...w('o', names), unknown }, own, normal);
+  it('once it is one, and no other saved window has its pages and more', () => {
+    expect(sure(['a', 'b'], [s])).toBe(true);
+    expect(sure(['a'], [s])).toBe(false);
+    expect(sure(['a', 'b'], [s], [w('n', ['a', 'x', 'y'])])).toBe(true);
+    expect(sure(['a', 'b'], [s], [w('n', ['a', 'b', 'c'])])).toBe(false);
+    expect(sure(['a', 'b'], [s, w('r', ['a', 'b', 'c'])])).toBe(false);
+    expect(sure(['a', 'b'], [w('r', ['a', 'b', 'c'])], [], 1)).toBe(false);
   });
 });
 

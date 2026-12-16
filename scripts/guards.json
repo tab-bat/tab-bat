@@ -2451,8 +2451,8 @@
     "id": "pinned-start-not-private-window",
     "what": "at a start, a private window never takes a saved window by its pinned tabs",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "normal.filter((w) => !used.windows.has(w.id)),",
-    "mutation": "windows.filter((w) => !used.windows.has(w.id)),",
+    "pattern": "      windows.filter((w) => !w.incognito),\n",
+    "mutation": "      windows,\n",
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
@@ -2667,7 +2667,7 @@
     "id": "private-match-one-page-elsewhere",
     "what": "a window of one page a normal saved window has is not taken into a private list",
     "file": "src/lib/tree/window-match.ts",
-    "pattern": "    if (pages.size === 1 && !o.unknown && hasPage(normal, [...pages][0]!)) continue;\n",
+    "pattern": "    if (pages.size === 1 && hasPage(normal, [...pages][0]!)) continue;\n",
     "mutation": "",
     "tests": ["src/lib/tree/window-match.test.ts"]
   },
@@ -2706,10 +2706,10 @@
   {
     "id": "private-match-new-two-pages",
     "what": "a new window that goes to one page is not taken into a private list",
-    "file": "src/lib/tree/sync.ts",
-    "pattern": "{ minPages: LAST_OPEN_MIN }",
-    "mutation": "{ minPages: 1 }",
-    "tests": ["src/lib/tree/sync.test.ts"]
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "{ minPages = () => LAST_OPEN_MIN }",
+    "mutation": "{ minPages = () => 1 }",
+    "tests": ["src/lib/tree/window-match.test.ts", "src/lib/tree/sync.test.ts"]
   },
   {
     "id": "private-match-remade",
@@ -2718,5 +2718,125 @@
     "pattern": "    if (this.mayJoin(openId, savedId)) {\n      for",
     "mutation": "    if (true) {\n      for",
     "tests": ["src/lib/tree/sync.test.ts", "src/lib/background/crossing-guard.test.ts"]
+  },
+  {
+    "id": "private-undo-keeps-open",
+    "what": "undo leaves a window open that came back under another browser id, so that it does not land in a normal list",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    return lost || (since && key !== current) ? now : undefined;",
+    "mutation": "    return undefined;",
+    "tests": ["src/lib/background/private-return.test.ts"]
+  },
+  {
+    "id": "private-hold-out-of-tree",
+    "what": "a new window that may be one of a private list stays out of the tree (the database, backups, sync) until it is decided",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (hold === 'held') return;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts", "src/lib/background/private-return.test.ts"]
+  },
+  {
+    "id": "private-hold-page-text",
+    "what": "the page search reads no page of a window held back",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    return held ? undefined : this.nodeOfTab(tabId);",
+    "mutation": "    return this.nodeOfTab(tabId);",
+    "tests": ["src/lib/background/private-return.test.ts"]
+  },
+  {
+    "id": "private-hold-tab-goes-on",
+    "what": "a tab of a new window in the tree that goes to a page is read with its window, which may be held back",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (node.url !== tab.url && this.mayHoldBack(this.windowOf(nodeId))) return false;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-hold-on-waking",
+    "what": "a new window found on waking is held back and then matched with the private lists' windows",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "this.starting !== 'session' || window.tabs.some(hasNoAddressYet)",
+    "mutation": "this.starting === undefined || window.tabs.some(hasNoAddressYet)",
+    "tests": ["src/lib/tree/sync.test.ts", "src/lib/background/private-return.test.ts"]
+  },
+  {
+    "id": "private-hold-from-last-tab",
+    "what": "a window held back is decided only a while after its last tab",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "changedAt: held?.shape === shape ? held.changedAt : now,",
+    "mutation": "changedAt: held?.changedAt ?? now,",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-hold-bigger-first",
+    "what": "a window is not taken into a private list at once while another saved window has all its pages and more",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      if (isPrivateForSure(open, own, normal)) return done('decided');",
+    "mutation": "      if (pairIntoPrivate([open], own, normal).length > 0) return done('decided');",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-start-awaits-addresses",
+    "what": "at a start, a window with tabs without an address that may be a private list's is linked with none by half",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    normal = normal.filter((w) => !this.awaitsAddresses(w));\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-unknown-two-pages",
+    "what": "with tabs without an address, one known page is not enough to take a window into a private list",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "pages.size < LAST_OPEN_MIN || fitting.length > 1",
+    "mutation": "fitting.length > 1",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "private-unknown-no-other",
+    "what": "with tabs without an address, no window is taken into a private list that another saved one fits as well",
+    "file": "src/lib/tree/window-match.ts",
+    "pattern": "pages.size < LAST_OPEN_MIN || fitting.length > 1",
+    "mutation": "pages.size < LAST_OPEN_MIN",
+    "tests": ["src/lib/tree/window-match.test.ts"]
+  },
+  {
+    "id": "private-start-one-page-at-quit",
+    "what": "at a start, one page brings back only a private list's window that \"Save all and quit\" saved right before",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    return atQuit && node?.type",
+    "mutation": "    return node?.type",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-start-one-page-not-archived",
+    "what": "at a start, one page never brings back an archived window of a private list",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": " && node.archivedAt === undefined ? 1 : LAST_OPEN_MIN",
+    "mutation": " ? 1 : LAST_OPEN_MIN",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-match-not-from-private-windows",
+    "what": "a window of a list that opens privately is not taken into a private list with normal windows",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        !this.privacy.opensPrivately(listOf(this.tree.map, id))",
+    "mutation": "        true",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-quit-kept-first",
+    "what": "\"Save all and quit\" keeps which windows it saved before the browser closes the first",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "    await saved(nodeIds);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-return.test.ts"]
+  },
+  {
+    "id": "private-return-drops-page-texts",
+    "what": "page texts read while a private list's window was in a normal list go once it is recognized",
+    "file": "src/lib/background/browser-actions/tabs.ts",
+    "pattern": "    void bg.dropPrivateTexts();\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-return.test.ts"]
   }
 ]

@@ -6,6 +6,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
+import { HOLD_SETTLE_MS } from '../../tree/sync';
 import { ROOT_ID, type NodeId } from '../../tree/types';
 import { labelListsOf, namedLabel, type NamedText } from '../../undo-label';
 import { getTreeWindowId } from '../../tree-window';
@@ -97,19 +98,49 @@ export function createTabActions(bg: Background) {
    * window") took on a saved window, this says so and makes it a step undo can take back.
    */
   function adoptedStep(): Undoable | undefined {
-    // A window of a private list that came back: said, but no step (see `takeAdoptedPrivately`).
-    const own = state.sync.takeAdoptedPrivately();
-    if (own.length > 0) {
-      log('adopted', { nodes: own, links: bg.windowLinks() });
-      const names = own.map((id) => t.background.quoted(titleOf(id))).join(', ');
-      notify(t.background.windowAdopted(names), { transient: true });
-    }
+    sayAdoptedPrivately();
     const adopted = state.sync.takeAdopted();
     if (adopted.length === 0) return undefined;
     log('adopted', { nodes: adopted, links: bg.windowLinks() });
     const names = adopted.map((id) => t.background.quoted(titleOf(id))).join(', ');
     notify(t.background.windowAdopted(names), { transient: true });
     return { label: t.background.windowsRecognized(names) };
+  }
+
+  /**
+   * Says which windows of private lists took over a new window (or their own one at a start):
+   * no step (see `takeAdoptedPrivately`). `say`: how, where no view is open yet.
+   */
+  function sayAdoptedPrivately(
+    say: (message: string) => void = (message) => notify(message, { transient: true }),
+  ): void {
+    const own = state.sync.takeAdoptedPrivately();
+    if (own.length === 0) return;
+    // In a normal list for a while when its tabs came slowly: what was read then goes.
+    void bg.dropPrivateTexts();
+    log('adopted', { nodes: own, links: bg.windowLinks() });
+    say(t.background.windowAdopted(own.map((id) => t.background.quoted(titleOf(id))).join(', ')));
+  }
+
+  /** The timers of windows held back, by browser window. */
+  const heldBackTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+  /**
+   * A new window that may be one of a private list is not in the tree yet
+   * (`TreeSync.holdsBack`): read again once its tabs had time to come, so that it is decided.
+   */
+  function lookAgainAt(windowId: number): void {
+    clearTimeout(heldBackTimers.get(windowId));
+    heldBackTimers.set(
+      windowId,
+      setTimeout(() => {
+        heldBackTimers.delete(windowId);
+        commit.enqueue(async () => {
+          await syncWindowById(windowId);
+          return adoptedStep();
+        });
+      }, HOLD_SETTLE_MS),
+    );
   }
 
   /** A new tab right after a tab and below it in the tree. */
@@ -308,6 +339,8 @@ export function createTabActions(bg: Background) {
     titleOf,
     naming,
     adoptedStep,
+    sayAdoptedPrivately,
+    lookAgainAt,
     openTabBelow,
     currentTab,
     newTabAtEnd,

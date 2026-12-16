@@ -68,7 +68,7 @@ import { PanelWindows, SIDE_PANEL_QUERY, toggleSidePanel } from '../side-panel';
 import { TreeStore } from '../storage/db';
 import { settleLists, topLevelIn } from '../tree/lists';
 import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
-import { MAIN_LIST, type TreeNode } from '../tree/types';
+import { MAIN_LIST, type NodeId, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError } from '../unknown';
 import {
   COMMANDS,
@@ -156,6 +156,12 @@ const browserSessionSeen = storage.defineItem<boolean>('session:browserSessionSe
 const saveFailedItem = storage.defineItem<number | null>('local:saveFailedAt', {
   fallback: null,
 });
+
+/**
+ * The ids of the windows "Save all and quit" saved, until the next start: those the browser
+ * may bring back itself (`TreeSync.reconcile`). Only ids, of this device.
+ */
+const savedAtQuitItem = storage.defineItem<NodeId[]>('local:savedAtQuit', { fallback: [] });
 
 /** The diagnostic log, kept across restarts of the service worker and the browser. */
 const diagnosticsItem = storage.defineItem<DiagnosticEntry[]>('local:diagnostics', {
@@ -484,6 +490,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     allRemotes,
     windowLinks,
     flushLog,
+    dropPrivateTexts: () => pageTexts.dropPrivate(),
+    keepSavedAtQuit: (nodeIds) => savedAtQuitItem.setValue([...nodeIds]),
   };
   const actions = createBrowserActions(bg);
   const privateWindows = createPrivateWindowsController(bg, actions);
@@ -772,7 +780,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   const pageTexts = createPageTexts({
     on: () => pageTextOn,
     nodes: () => (state.sync as TreeSync | undefined)?.tree.all(),
-    tabNode: (tabId) => (state.sync as TreeSync | undefined)?.nodeOfTab(tabId),
+    tabNode: (tabId) => (state.sync as TreeSync | undefined)?.nodeOfSettledTab(tabId),
     isPrivate: (node) => inPrivateList(state.sync.tree.map, (id) => listsCtl.keptPrivate(id))(node),
     extract: extractText,
   });
@@ -881,6 +889,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     const sync = new TreeSync(loaded, {
       archiveSize: DEFAULT_ARCHIVE_SIZE,
       ...listsCtl.treeOptions(),
+      onHeldBack: (windowId) => actions.lookAgainAt(windowId),
     });
     state.sync = sync;
     commit.holdPrivate(isKnown(kept) ? privateNodes : UNKNOWN);
@@ -915,6 +924,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         set: (seen) => browserSessionSeen.setValue(seen),
       },
       allWindows: () => browserWindows.allWindows(),
+      takeSavedAtQuit: async () => {
+        const ids = await savedAtQuitItem.getValue();
+        if (ids.length > 0) await savedAtQuitItem.removeValue();
+        return ids;
+      },
       log,
       backupFailed: (error) => {
         startNotices.push(t.background.backupFailed(errorText(error)));
@@ -939,6 +953,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         WINDOW_CLOSE_GRACE_MS * 2,
       );
     }
+    // To the first view that opens: none is open at a start.
+    actions.sayAdoptedPrivately((message) => startNotices.push(message));
     // Not matched: not known whether a session starts, so nothing is tidied up.
     void access.started(matched && newSession);
     // The browser's windows at its start, right after this task: marked ones open, the empty

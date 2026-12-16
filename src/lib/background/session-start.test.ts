@@ -62,6 +62,7 @@ async function start(
           },
         },
         allWindows: () => Promise.resolve([...t.browserModel.windows.values()]),
+        takeSavedAtQuit: () => Promise.resolve([]),
         log: () => undefined,
         backupFailed: () => undefined,
         matchFailed: () => undefined,

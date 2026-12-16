@@ -343,7 +343,10 @@ export function createClosingActions(
   async function saveCloseQuit(): Promise<Undoable> {
     log('save-close-quit', {});
     await flushLogInTime();
-    const reopen = await saveAndCloseAll();
+    const reopen = await saveAndCloseAll((ids) =>
+      // ignore: not kept: the next start asks for two pages of each window.
+      bg.keepSavedAtQuit(ids).catch(() => undefined),
+    );
     log('save-close-quit-closed', { windowCount: reopen.length });
     // Next in the queue: after this step's changes are written.
     commit.enqueue(async () => {
@@ -372,9 +375,12 @@ export function createClosingActions(
 
   /**
    * Closes every open window, saved (the tree window stays open, so the browser keeps
-   * running). Returns the nodes of the windows that were closed.
+   * running). Returns the nodes of the windows that were closed. `saved` gets them before the
+   * browser closes the first.
    */
-  async function saveAndCloseAll(): Promise<string[]> {
+  async function saveAndCloseAll(
+    saved: (nodeIds: readonly string[]) => Promise<void> = () => Promise.resolve(),
+  ): Promise<string[]> {
     const windowIds: number[] = [];
     const nodeIds: string[] = [];
     for (const node of state.sync.tree.childrenOf(ROOT_ID)) {
@@ -386,6 +392,7 @@ export function createClosingActions(
         state.sync.saveWindow(node.id);
       }
     }
+    await saved(nodeIds);
     await Promise.all(windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
     return nodeIds;
   }

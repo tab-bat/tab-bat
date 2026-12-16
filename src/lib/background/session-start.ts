@@ -4,7 +4,7 @@
  */
 import { errorForLog } from '../diagnostics';
 import type { BrowserWindow, TreeSync } from '../tree/sync';
-import { ROOT_ID } from '../tree/types';
+import { ROOT_ID, type NodeId } from '../tree/types';
 import type { Commit } from './commit';
 
 export interface SessionStartDeps {
@@ -13,6 +13,11 @@ export interface SessionStartDeps {
   /** Whether this browser session was seen (and matched) before; empty after a browser start. */
   sessionSeen: { get(): Promise<boolean>; set(seen: true): Promise<unknown> };
   allWindows(): Promise<BrowserWindow[]>;
+  /**
+   * The windows "Save all and quit" saved at the end of the last session, and forgets them:
+   * asked at every start, also on waking, as the browser went on running then.
+   */
+  takeSavedAtQuit(): Promise<readonly NodeId[]>;
   log(kind: string, data?: Record<string, unknown>): void;
   /** The backup at a browser start failed: said, the start goes on. */
   backupFailed(error: unknown): void;
@@ -51,7 +56,9 @@ export async function matchSession(deps: SessionStartDeps): Promise<SessionStart
     windows = await backupThenRead(deps, newSession);
     // Woken in the same session: the events that woke it come next and are taken as they
     // are; links they do not settle go a moment later.
-    sync.reconcile(windows, { newSession, waking: !newSession });
+    // ignore: not readable: none counts as saved by the quit, so two pages are asked of each.
+    const savedAtQuit = await deps.takeSavedAtQuit().catch(() => []);
+    sync.reconcile(windows, { newSession, waking: !newSession, savedAtQuit });
   } catch (error) {
     // The tree is in use from here on. Unless this is known to be the same session, its
     // links are ids of the last one, which the browser hands out again for other tabs:

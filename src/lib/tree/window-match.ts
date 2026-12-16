@@ -221,8 +221,10 @@ export interface OpenExactWindow<K> {
  * window of such a list comes back as a normal window, and unpaired its pages would land in
  * a normal list, with its sync and backups. Half the pages (`pairWindows`) are too little
  * here, as another window would get into the private list: the open window has to show
- * exactly the pages that were open when the saved one closed, or exactly all its pages. A
- * page that has no address yet may be any one of them.
+ * exactly the pages that were open when the saved one closed, or exactly all its pages, and
+ * at least `minPages` different ones (by saved window). A page that has no address yet may be
+ * any one of them, so with such pages two known ones are needed, and no other saved window
+ * may fit the same way: what is linked wrongly would overwrite the saved pages.
  *
  * Where a saved window of a normal list (`normal`) fits as exactly, that one goes first: it
  * stands for one open window, left out here. A single page says little (a start page), so a
@@ -235,22 +237,26 @@ export function pairIntoPrivate<O, S>(
   open: readonly OpenExactWindow<O>[],
   saved: readonly MatchWindow<S>[],
   normal: readonly MatchWindow<unknown>[],
-  { minPages = 1 }: { minPages?: number } = {},
+  { minPages = () => LAST_OPEN_MIN }: { minPages?: (saved: S) => number } = {},
 ): { open: O; saved: S }[] {
   const pairs: { open: O; saved: S }[] = [];
   const free = [...saved];
   const freeNormal = [...normal];
   for (const o of open) {
     const pages = new Set(telling(o.urls));
-    if (pages.size < Math.max(1, minPages)) continue;
-    const index = free.findIndex((s) => showsExactly(o, s));
+    if (pages.size === 0) continue;
+    const index = free.findIndex((s) => pages.size >= minPages(s.key) && showsExactly(o, s));
     if (index === -1) continue;
+    if (o.unknown) {
+      const fitting = [...free, ...freeNormal].filter((w) => showsExactly(o, w));
+      if (pages.size < LAST_OPEN_MIN || fitting.length > 1) continue;
+    }
     const twin = freeNormal.findIndex((n) => showsExactly(o, n));
     if (twin !== -1) {
       freeNormal.splice(twin, 1);
       continue;
     }
-    if (pages.size === 1 && !o.unknown && hasPage(normal, [...pages][0]!)) continue;
+    if (pages.size === 1 && hasPage(normal, [...pages][0]!)) continue;
     pairs.push({ open: o.key, saved: free[index]!.key });
     free.splice(index, 1);
   }
@@ -267,6 +273,40 @@ function showsExactly(open: OpenExactWindow<unknown>, saved: MatchWindow<unknown
       common(shown, pages).length === shown.length
     );
   });
+}
+
+/**
+ * Whether an open window may still become a saved one as more of its tabs come: all it shows
+ * so far is in the saved one (and something is, or a tab without an address yet), and there
+ * are no more of them than the saved one has.
+ */
+export function mayBecome(
+  open: Omit<OpenExactWindow<unknown>, 'key'>,
+  saved: Pick<MatchWindow<unknown>, 'urls'>,
+): boolean {
+  const shown = telling(open.urls);
+  const count = shown.length + (open.unknown ?? 0);
+  const pages = telling(saved.urls);
+  return count > 0 && count <= pages.length && common(shown, pages).length === shown.length;
+}
+
+/**
+ * Whether an open window is a saved one of a private list beyond doubt while its tabs may
+ * still be coming: it is one now (`pairIntoPrivate`), and no other saved window has all its
+ * pages and more.
+ */
+export function isPrivateForSure<S>(
+  open: OpenExactWindow<unknown>,
+  own: readonly MatchWindow<S>[],
+  normal: readonly MatchWindow<unknown>[],
+): boolean {
+  if (open.unknown) return false;
+  const taken = pairIntoPrivate([open], own, normal)[0]?.saved;
+  if (taken === undefined) return false;
+  const count = telling(open.urls).length;
+  return ![...own, ...normal].some(
+    (w) => w.key !== taken && mayBecome(open, w) && telling(w.urls).length > count,
+  );
 }
 
 function hasPage(windows: readonly { urls: readonly string[] }[], page: string): boolean {

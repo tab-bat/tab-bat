@@ -115,6 +115,10 @@ export interface Background {
    * browser may quit before the log's timer runs.
    */
   flushLog?: () => Promise<void>;
+  /** Drops the page texts kept for pages now in a private list (`PageTexts.dropPrivate`). */
+  dropPrivateTexts(): Promise<unknown>;
+  /** Keeps which windows "Save all and quit" saved, for the next start (`session-start.ts`). */
+  keepSavedAtQuit(nodeIds: readonly NodeId[]): Promise<void>;
 }
 
 /**
