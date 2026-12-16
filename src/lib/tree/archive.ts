@@ -1,14 +1,17 @@
 /**
- * What the archive may delete. The archive keeps the last N closed windows of each list
+ * What goes into the archive by hand ("Move to the archive") and what the archive may delete.
+ * The archive keeps the last N closed windows of each list
  * and deletes older ones by itself, so it must never take what the user chose to keep:
  * a window with a name, a star, "open tabs one by one only", a note inside, a tab
  * with a note or a star, one marked "Open with the window" where that counts, or a group with
  * a star. Pure, over a node lookup.
  */
+import { neverStored } from './private-list';
 import { opensWithWindow } from './start-tabs';
 import {
-  isKeptWindow,
+  isKeptInArchive,
   MAIN_LIST,
+  ROOT_ID,
   type ListId,
   type NodeId,
   type TreeNode,
@@ -42,11 +45,14 @@ export function isFavoriteGroup(node: TreeNode): boolean {
   return node.type === 'group' && node.favoriteAt !== undefined;
 }
 
-/** Whether a window, or something in it, was chosen to be kept: the archive never deletes it. */
+/**
+ * Whether a window, or something in it, was chosen to be kept: the archive never deletes it.
+ * By marks every device knows only, as each device prunes the archive (`isKeptInArchive`).
+ */
 export function holdsKept(get: Lookup, windowId: NodeId): boolean {
   const window = get(windowId);
   if (window?.type !== 'window') return false;
-  if (isKeptWindow(window)) return true;
+  if (isKeptInArchive(window)) return true;
   // One step after another (no recursion), so that a deep window does not overflow the stack.
   const stack = [...window.children];
   while (stack.length > 0) {
@@ -61,13 +67,15 @@ export function holdsKept(get: Lookup, windowId: NodeId): boolean {
 /**
  * The archived windows beyond the size of their list, which pruning deletes: in each list
  * (or each of `lists`), the oldest beyond its size. Kept windows neither count nor go.
- * A negative size keeps all.
+ * A negative size keeps all. `first`: windows that count as the newest whatever their time
+ * says (just moved there by hand, while the clock of another device runs ahead).
  */
 export function archiveSurplus(
   nodes: Iterable<TreeNode>,
   get: Lookup,
   sizeOf: (listId: ListId) => number,
   lists?: ReadonlySet<ListId>,
+  first: ReadonlySet<NodeId> = new Set(),
 ): NodeId[] {
   const archived = [...nodes]
     .filter(
@@ -77,7 +85,9 @@ export function archiveSurplus(
         (lists === undefined || lists.has(n.listId ?? MAIN_LIST)) &&
         !holdsKept(get, n.id),
     )
-    .sort((a, b) => b.archivedAt - a.archivedAt);
+    .sort(
+      (a, b) => Number(first.has(b.id)) - Number(first.has(a.id)) || b.archivedAt - a.archivedAt,
+    );
   const counted = new Map<ListId, number>();
   const surplus: NodeId[] = [];
   for (const node of archived) {
@@ -88,4 +98,80 @@ export function archiveSurplus(
     if (size >= 0 && count > Math.floor(size)) surplus.push(node.id);
   }
   return surplus;
+}
+
+/**
+ * Whether "Move to the archive" is offered for an entry: a window of the list, open or saved,
+ * that is not in the archive yet. Not a private window (nothing of it is kept), nor one
+ * without entries (an empty window does not stay in the archive, so its name would be gone),
+ * nor one of a list whose archive is switched off: it would delete the window.
+ */
+export function canArchive(get: Lookup, id: NodeId, sizeOf: (listId: ListId) => number): boolean {
+  const node = get(id);
+  if (node?.type !== 'window' || node.parentId !== ROOT_ID) return false;
+  if (node.archivedAt !== undefined || node.children.length === 0) return false;
+  const listId = node.listId ?? MAIN_LIST;
+  return !neverStored(listId) && sizeOf(listId) !== 0;
+}
+
+/**
+ * Which of these windows go into the archive by hand, and which stay because the archive of
+ * their list keeps fewer than were chosen (`full`): the ones beyond its size would be deleted
+ * right there. Windows the archive never deletes do not count. The order given decides, so the
+ * last ones stay. Anything that cannot go there (`canArchive`) is in neither.
+ */
+export function intoArchive(
+  get: Lookup,
+  ids: readonly NodeId[],
+  sizeOf: (listId: ListId) => number,
+): { go: NodeId[]; full: NodeId[] } {
+  const go: NodeId[] = [];
+  const full: NodeId[] = [];
+  const counted = new Map<ListId, number>();
+  for (const id of new Set(ids)) {
+    if (!canArchive(get, id, sizeOf)) continue;
+    if (holdsKept(get, id)) {
+      go.push(id);
+      continue;
+    }
+    const listId = get(id)?.listId ?? MAIN_LIST;
+    const size = sizeOf(listId);
+    const count = (counted.get(listId) ?? 0) + 1;
+    if (size >= 0 && count > Math.floor(size)) {
+      full.push(id);
+      continue;
+    }
+    counted.set(listId, count);
+    go.push(id);
+  }
+  return { go, full };
+}
+
+/**
+ * The archived windows that a step took the last thing from which had kept them (a name, a mark,
+ * the note of a tab): they count as archived now. By the time they went there they could be
+ * the oldest, and the next window closed would push them out right after a name was cleared.
+ * `step`: the changed entries as they were before it.
+ */
+export function keptNoLonger(
+  step: ReadonlyMap<NodeId, TreeNode | null>,
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+): NodeId[] {
+  const before: Lookup = (id) => (step.has(id) ? (step.get(id) ?? undefined) : nodes.get(id));
+  const after: Lookup = (id) => nodes.get(id);
+  const windows = new Set<NodeId>();
+  for (const id of step.keys()) {
+    for (const get of [before, after]) {
+      let top = get(id);
+      while (top?.parentId && top.parentId !== ROOT_ID) top = get(top.parentId);
+      if (top?.type === 'window') windows.add(top.id);
+    }
+  }
+  return [...windows].filter((id) => {
+    const then = before(id);
+    const now = after(id);
+    if (then?.type !== 'window' || now?.type !== 'window') return false;
+    if (then.archivedAt === undefined || now.archivedAt !== then.archivedAt) return false;
+    return holdsKept(before, id) && !holdsKept(after, id);
+  });
 }

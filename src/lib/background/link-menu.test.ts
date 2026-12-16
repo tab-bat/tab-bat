@@ -671,6 +671,19 @@ describe('where a link comes from', () => {
     expect(s.used()).toEqual([]);
   });
 
+  it('the small window closed meanwhile: the link is added, with its undo step', async () => {
+    const s = setup();
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    const gone = {
+      postMessage: () => {
+        throw new Error('Attempting to use a disconnected port object');
+      },
+    };
+    const step = await s.links.answer(s.windows[0]!, 'l', { leave: true }, gone);
+    expect(s.linksIn('l')).toHaveLength(1);
+    expect(step).toMatchObject({ label: 'Add link' });
+  });
+
   it('a target gone while the small window asked: asked for another, nothing added', async () => {
     const s = setup();
     await s.click('tb-link:fav:t:l', { id: 77, incognito: true });

@@ -1036,7 +1036,7 @@
                 <Icon name="one-by-one" />
               </span>
             {/if}
-            {#if node.openAtStart}
+            {#if node.openAtStart && node.archivedAt === undefined}
               {@const title = t.treeItem.openAtStartTitle}
               <span class="locked" role="img" aria-label={title} {title}>
                 <Icon name="start" />

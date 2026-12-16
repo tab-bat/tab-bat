@@ -211,6 +211,8 @@ export type FromViewMessage =
   | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }
   /** Windows opened from the archive stay in the list when closed (see `ghost.ts`). */
   | { type: 'keep-from-archive'; nodeIds: NodeId[] }
+  /** Windows, open or saved, go to the archive of their list ("Move to the archive"). */
+  | { type: 'move-to-archive'; nodeIds: NodeId[] }
   /** Working through a window tab by tab: the switch, and one saved tab at random. */
   | { type: 'set-next-on-close'; nodeId: NodeId; mode: 'order' | 'random' | null }
   /** Marks windows and sections to open at a browser start, or takes the mark away. */

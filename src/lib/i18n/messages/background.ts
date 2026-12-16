@@ -59,6 +59,28 @@ export default defineMessages({
     lock: 'Open tabs one by one only',
     unlock: 'Open as a whole again',
     keepFromArchive: 'Keep in the list',
+    /**
+     * "Move to the archive": how many windows went there, how many of the oldest the archive
+     * deleted for them, and how many stayed because no more fit into it.
+     */
+    movedToArchive: (moved: number, dropped: number, full: number) =>
+      [
+        moved === 1 ? 'Window moved to the archive.' : `${moved} windows moved to the archive.`,
+        ...(dropped === 0
+          ? []
+          : [
+              dropped === 1
+                ? 'It was full, so its oldest window was deleted.'
+                : `It was full, so its ${dropped} oldest windows were deleted.`,
+            ]),
+        ...(full === 0
+          ? []
+          : [
+              full === 1
+                ? '1 window stayed in the list because no more windows fit into the archive.'
+                : `${full} windows stayed in the list because no more windows fit into the archive.`,
+            ]),
+      ].join(' '),
     lockedWindow: (title: string) =>
       `“${title}” opens one by one only, not as a whole. To let a tab open with the window, right-click it and choose “Open with the window”, or pin it. You can also open its tabs one by one or select several.`,
     markFavorite: 'Mark as favorite',
@@ -358,6 +380,24 @@ export default defineMessages({
     lock: 'Nur einzeln öffnen',
     unlock: 'Wieder als Ganzes öffnen',
     keepFromArchive: 'In der Liste behalten',
+    movedToArchive: (moved: number, dropped: number, full: number) =>
+      [
+        moved === 1 ? 'Fenster ins Archiv verschoben.' : `${moved} Fenster ins Archiv verschoben.`,
+        ...(dropped === 0
+          ? []
+          : [
+              dropped === 1
+                ? 'Es war voll, deshalb wurde sein ältestes Fenster gelöscht.'
+                : `Es war voll, deshalb wurden seine ${dropped} ältesten Fenster gelöscht.`,
+            ]),
+        ...(full === 0
+          ? []
+          : [
+              full === 1
+                ? '1 Fenster blieb in der Liste, weil nicht mehr Fenster ins Archiv passen.'
+                : `${full} Fenster blieben in der Liste, weil nicht mehr Fenster ins Archiv passen.`,
+            ]),
+      ].join(' '),
     lockedWindow: (title: string) =>
       `„${title}“ öffnet sich nur einzeln, nicht als Ganzes. Soll ein Tab mit dem Fenster aufgehen, wähle in seinem Kontextmenü „Mit dem Fenster öffnen“ oder hefte ihn an. Du kannst die Tabs auch einzeln öffnen oder mehrere auswählen.`,
     markFavorite: 'Als Favorit markieren',
