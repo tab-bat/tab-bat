@@ -166,6 +166,7 @@ Links from a web page, the address bar or another program can be dragged into th
 ### Pinned tabs and sound
 
 - A pin marks a tab pinned in the browser; a saved pinned tab opens pinned again. "Pin tab" / "Unpin tab" in the context menu switch it, for open and saved tabs.
+- The browser keeps pinned tabs at the left. When a saved pinned tab that stands behind open tabs in the tree opens, or an open tab is pinned, it goes to the front of its window in the tree, behind the pinned tabs already there, together with saved pinned tabs that stood before it. Its notes and the saved tabs below it come along; all other entries keep their order. Pinning a saved tab does not move it.
 - A loudspeaker shows an open tab playing sound (filled, in the accent color), crossed out and faint when muted, so that many muted tabs stay calm and the one that plays stands out. A click on it, or "Mute tab" / "Unmute tab" in the context menu, switches.
 
 ### Unloaded tabs

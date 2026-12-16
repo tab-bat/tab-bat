@@ -2630,5 +2630,29 @@
     "pattern": "      if (tab.startTab && !target.startTab) marks.startTab = true;\n",
     "mutation": "",
     "tests": ["src/lib/tree/adopt.test.ts"]
+  },
+  {
+    "id": "pinned-first",
+    "what": "a pinned tab opening behind others moves to the front by itself, the others keep their order",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    const inPlace = pinnedFirst(this.tree, windowNodeId);\n",
+    "mutation": "    const inPlace = new Set<NodeId>();\n",
+    "tests": ["src/lib/tree/pinned-first.test.ts"]
+  },
+  {
+    "id": "pinned-first-in-place",
+    "what": "a pinned tab just put in front is not moved again, away from its notes and past saved pinned tabs",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    for (const id of inPlace) moved.delete(id);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/pinned-first.test.ts"]
+  },
+  {
+    "id": "pinned-first-with-saved",
+    "what": "saved pinned tabs go to the front with the one that opens, so that two devices do not move them back and forth",
+    "file": "src/lib/tree/pinned-first.ts",
+    "pattern": "    if (node.type !== 'tab' || !node.pinned) continue;\n",
+    "mutation": "    if (node.type !== 'tab' || !node.pinned || node.chromeTabId === null) continue;\n",
+    "tests": ["src/lib/tree/pinned-first.test.ts"]
   }
 ]
