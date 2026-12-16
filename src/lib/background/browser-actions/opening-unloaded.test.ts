@@ -265,6 +265,90 @@ describe('tabs marked "Open with the window", with only the active tab loading',
     expect(update).toHaveBeenCalledWith(next.chromeTabId, { active: true });
   });
 
+  /**
+   * Window s one by one only: a (marked), b (in front when it closed), p (pinned), the new tab
+   * page n, then m1 and m2 (marked) and c (not marked).
+   */
+  async function oneByOne(modes: Partial<WindowNode> = {}) {
+    const t = await marked({ locked: true, ...modes });
+    for (const id of ['m1', 'm2', 'c']) {
+      t.state.sync.tree.insert(
+        {
+          id,
+          type: 'tab',
+          chromeTabId: null,
+          url: `https://example.com/${id}`,
+          title: `Title ${id}`,
+          pinned: false,
+          active: false,
+          ...(id === 'c' ? {} : { startTab: true }),
+        },
+        's',
+      );
+    }
+    return t;
+  }
+  /** The open tabs of window s in the tree's order, `~` for unloaded. */
+  const openIn = (t: Awaited<ReturnType<typeof marked>>) =>
+    t.state.sync.tree
+      .descendantsOf('s')
+      .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId !== null)
+      .map((n) => `${n.id}${n.discarded ? '~' : ''}`);
+
+  for (const [name, firefox] of browsers) {
+    // Nothing but start tabs and the next tab opens, so with the option on all of them load.
+    for (const [what, on, asked, want] of [
+      ['the option on: its marked tabs load', true, undefined, ['a', 'b', 'p', 'm1', 'm2']],
+      ['the option off: they stay unloaded', false, undefined, ['a~', 'b', 'p', 'm1~', 'm2~']],
+      ['asked not to load: they stay unloaded', true, true, ['a~', 'b', 'p', 'm1~', 'm2~']],
+      ['asked to load all: they load', false, false, ['a', 'b', 'p', 'm1', 'm2']],
+    ] as const) {
+      it(`${name}, one by one and tab by tab, ${what}`, async () => {
+        platform.firefox = firefox;
+        await openLoadSetting.setValue('unloaded');
+        await openLoadMarkedSetting.setValue(on);
+        const t = await oneByOne({ nextOnClose: 'order' });
+        browserOpens(fakeStrip({ 9: [99] }));
+        await t.actions.restore('s', { unloaded: asked });
+        expect(openIn(t)).toEqual(want);
+      });
+    }
+
+    it(`${name}, one by one, put back as it was: marked tabs load, the others do not`, async () => {
+      platform.firefox = firefox;
+      await openLoadSetting.setValue('unloaded');
+      const asItWas = { open: new Set(['a', 'b', 'm1', 'c']), front: new Set(['b']) };
+      for (const [on, want] of [
+        [true, ['a', 'b', 'm1', 'c~']],
+        [false, ['a~', 'b', 'm1~', 'c~']],
+      ] as const) {
+        await openLoadMarkedSetting.setValue(on);
+        const t = await oneByOne();
+        browserOpens(fakeStrip({ 9: [99] }));
+        await t.actions.restore('s', { asItWas });
+        expect(openIn(t)).toEqual(want);
+      }
+    });
+
+    it(`${name}, the rest of an open window: asked not to load, or to load all`, async () => {
+      platform.firefox = firefox;
+      for (const [asked, setting] of [
+        [true, 'load'],
+        [false, 'unloaded'],
+      ] as const) {
+        await openLoadSetting.setValue(setting);
+        await openLoadMarkedSetting.setValue(asked);
+        const t = await marked({});
+        t.state.sync.tree.update<WindowNode>('w', { nextOnClose: 'order' });
+        t.state.sync.tree.update<TabNode>('x', { startTab: true });
+        browserOpens(fakeStrip({ 1: [1], 9: [99] }));
+        await t.actions.openAllTabs('w', { unloaded: asked });
+        expect(isOpen(t, 'x')).toBe(true);
+        expect(asleep(t)).toEqual(asked ? ['x'] : []);
+      }
+    });
+  }
+
   it('in a window with neither mode the mark changes nothing', async () => {
     await openLoadSetting.setValue('unloaded');
     const t = await marked({});
