@@ -44,7 +44,8 @@ function gather(
     const nodes = tree.descendantsOf(topId);
     const loose = nodes.findIndex(isLoose);
     if (loose < 0) return;
-    const behind = nodes.slice(loose).filter((n) => isPinned(n) && !isInGroup(tree, n));
+    // A saved pinned tab stays in its tab group; the browser takes it out when it opens.
+    const behind = nodes.slice(loose).filter((n) => isPinned(n) && !groupAbove(tree, n.id));
     const next = behind[0];
     if (!next || !behind.some(needsIt)) return;
     // Its own pinned tabs first in front below it: they go with it.
@@ -54,12 +55,12 @@ function gather(
   }
 }
 
-/** A saved pinned tab stays in its tab group; the browser takes it out when it opens. */
-function isInGroup(tree: Tree, node: TreeNode): boolean {
-  for (let at = node.parentId; at !== null; at = tree.require(at).parentId) {
-    if (tree.require(at).type === 'group') return true;
+/** The tab group a node is in, directly or deeper. */
+function groupAbove(tree: Tree, id: NodeId): NodeId | undefined {
+  for (let at = tree.require(id).parentId; at !== null; at = tree.require(at).parentId) {
+    if (tree.require(at).type === 'group') return at;
   }
-  return false;
+  return undefined;
 }
 
 /** Puts a pinned tab in front of a loose one, as far up as it passes no pinned tab. */
@@ -78,14 +79,15 @@ function putBefore(tree: Tree, topId: NodeId, id: NodeId, looseId: NodeId): void
   }
   staying.forEach((child, i) => tree.move(child, oldParentId!, at + 1 + i));
 
-  let parent = tree.require(tree.require(looseId).parentId!);
-  let index = parent.children.indexOf(looseId);
+  // A loose tab anywhere in a tab group: in front of the whole group, never into it.
+  let branch = groupAbove(tree, looseId) ?? looseId;
+  let parent = tree.require(tree.require(branch).parentId!);
+  let index = parent.children.indexOf(branch);
   for (;;) {
     while (index > 0 && !has(parent.children[index - 1]!, isPinned)) index--;
-    // Out of a branch, unless a pinned tab is before it there; never into a tab group.
-    const leaves = parent.type === 'group' || (index === 0 && !isPinned(parent));
-    if (parent.id === topId || !leaves) break;
-    const branch = parent.id;
+    // Out of a branch, unless a pinned tab is before it there.
+    if (parent.id === topId || index > 0 || isPinned(parent)) break;
+    branch = parent.id;
     parent = tree.require(parent.parentId!);
     index = parent.children.indexOf(branch);
   }

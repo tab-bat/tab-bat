@@ -4,9 +4,13 @@ import { TreeSync, type BrowserTab } from './sync';
 import { Tree } from './tree';
 import { ROOT_ID, type NodeId, type TabNode } from './types';
 
+/** The browser's id of the open tab group. */
+const GROUP = 5;
+
 /**
  * A window as nested lists: `['a', '-s', '*p', ['!n']]`. `-` a saved tab, `*` a pinned one
- * (`-*` a saved pinned one), `!` a note; a list holds what is below the entry before it.
+ * (`-*` a saved pinned one), `!` a note, `#` an open tab group (`-#` a saved one); a list
+ * holds what is below the entry before it.
  */
 function build(shape: unknown[]): Tree {
   const tree = Tree.empty();
@@ -20,9 +24,14 @@ function build(shape: unknown[]): Tree {
         continue;
       }
       const text = String(item);
-      last = text.replace(/^[-*!]+/, '');
+      last = text.replace(/^[-*!#]+/, '');
       if (text.startsWith('!')) {
         tree.insert({ id: last, type: 'note', text: last }, parent);
+        continue;
+      }
+      if (text.includes('#')) {
+        const chromeGroupId = text.startsWith('-') ? null : GROUP;
+        tree.insert({ id: last, type: 'group', chromeGroupId, color: 'blue' }, parent);
         continue;
       }
       tree.insert(
@@ -59,6 +68,8 @@ const openTabs = (tree: Tree) =>
 /** The tab strip with the tree's open tabs: the pinned ones at the left, as browsers keep it. */
 function stripOf(tree: Tree): BrowserTab[] {
   const open = openTabs(tree);
+  const group = tree.childrenOf('w').find((n) => n.type === 'group' && n.chromeGroupId !== null);
+  const grouped = new Set(group && tree.descendantsOf(group.id).map((n) => n.id));
   return [...open.filter((n) => n.pinned), ...open.filter((n) => !n.pinned)].map((n) => ({
     id: n.chromeTabId!,
     windowId: 1,
@@ -66,6 +77,7 @@ function stripOf(tree: Tree): BrowserTab[] {
     title: n.title,
     pinned: n.pinned,
     active: false,
+    ...(grouped.has(n.id) ? { groupId: GROUP } : {}),
   }));
 }
 
@@ -73,7 +85,10 @@ function stripOf(tree: Tree): BrowserTab[] {
 function sync(tree: Tree, strip = stripOf(tree), moved: NodeId[] = []): Tree {
   const on = new TreeSync(tree, { newId: () => 'new', now: () => 0 });
   for (const id of moved) on.tabMoved((tree.require(id) as TabNode).chromeTabId!);
-  on.syncWindow({ id: 1, tabs: strip });
+  const groups = strip.some((tab) => tab.groupId === GROUP)
+    ? [{ id: GROUP, color: 'blue' as const, collapsed: false }]
+    : [];
+  on.syncWindow({ id: 1, tabs: strip, groups });
   return tree;
 }
 
@@ -112,28 +127,29 @@ describe('a pinned tab open behind others goes to the front of its window', () =
     expect(draw(sync(build(['-*q', ['c'], '*p'])))).toEqual(['q', ['p', 'c']]);
   });
 
-  it('a saved pinned tab stays in its tab group, and none goes into an open group', () => {
-    const tree = build(['a', '*p']);
-    const group = (id: string, chromeGroupId: number | null) =>
-      tree.insert(
-        { id, type: 'group', chromeGroupId, title: id, color: 'grey', collapsed: false },
-        'w',
-        0,
-      );
-    const pin = (id: string, parent: string) =>
-      tree.insert(
-        { id, type: 'tab', chromeTabId: null, url: '', title: id, pinned: true, active: false },
-        parent,
-        0,
-      );
-    group('open', 5);
-    tree.move('a', 'open');
-    pin('q', 'open');
-    group('saved', null);
-    pin('r', 'saved');
-    tree.move('saved', 'w', 1);
-    pinnedFirst(tree, 'w');
-    expect(draw(tree)).toEqual(['p', 'open', ['q', 'a'], 'saved', ['r']]);
+  it.each<[unknown[], unknown[]]>([
+    [
+      ['#G', ['-*q', 'a'], '-#S', ['-*r'], '*p'],
+      ['p', 'G', ['q', 'a'], 'S', ['r']],
+    ],
+    [
+      ['#G', ['-*b', ['c']], '-*d', '*e'],
+      ['d', 'e', 'G', ['b', ['c']]],
+    ],
+    [
+      ['#G', ['-*b', ['c']], '*d', ['-e']],
+      ['d', ['e'], 'G', ['b', ['c']]],
+    ],
+    [
+      ['#G', ['-b', ['-*c', 'd']], '-*e', '*f'],
+      ['e', 'f', 'G', ['b', ['c', 'd']]],
+    ],
+    [
+      ['-*a', '#G', ['-*b', ['c']], '*f'],
+      ['a', 'f', 'G', ['b', ['c']]],
+    ],
+  ])('nothing goes into a tab group and nothing leaves it: %j', (before, after) => {
+    expect(draw(sync(build(before)))).toEqual(after);
   });
 
   it('stays, with nothing written, while only saved entries stand before it', () => {
@@ -183,45 +199,80 @@ function nested(parents: readonly number[], mark: (i: number) => string, below =
 }
 
 describe('every window of a few tabs', () => {
-  it('pinned tabs and the others keep their order and pinned ones their nesting; a second read changes nothing', () => {
-    const marks = ['', '-', '*', '-*'];
-    for (const parents of nestings(4)) {
-      for (let code = 0; code < 4 ** 4; code++) {
-        const shape = nested(parents, (i) => marks[Math.floor(code / 4 ** i) % 4]!);
-        const tree = build(shape);
-        const name = JSON.stringify(shape);
-        const isPinned = (id: NodeId) => (tree.require(id) as TabNode).pinned;
-        const pinnedAbove = (id: NodeId) => {
-          const above: NodeId[] = [];
-          for (let at = tree.require(id).parentId!; at !== 'w'; at = tree.require(at).parentId!) {
-            if (isPinned(at)) above.push(at);
-          }
-          return above;
-        };
-        const ids = tree.descendantsOf('w').map((n) => n.id);
-        const pinned = ids.filter(isPinned);
-        const free = ids.filter((id) => !isPinned(id) && pinnedAbove(id).length === 0);
-        const above = new Map(pinned.map((id) => [id, pinnedAbove(id)]));
+  /** Syncs the window once and again, and compares it with before. */
+  function check(shape: unknown[]): void {
+    const tree = build(shape);
+    const name = JSON.stringify(shape);
+    const inGroup = new Set(
+      tree.childrenOf('w').flatMap((n) => {
+        return n.type === 'group' ? tree.descendantsOf(n.id).map((below) => below.id) : [];
+      }),
+    );
+    const isPinned = (id: NodeId) => {
+      const node = tree.require(id);
+      return node.type === 'tab' && node.pinned;
+    };
+    const pinnedAbove = (id: NodeId) => {
+      const above: NodeId[] = [];
+      for (let at = tree.require(id).parentId!; at !== 'w'; at = tree.require(at).parentId!) {
+        if (isPinned(at)) above.push(at);
+      }
+      return above;
+    };
+    const ids = () => tree.descendantsOf('w').map((n) => n.id);
+    // In a tab group everything stays as it is (below); pinned tabs outside pass it.
+    const pinned = ids().filter((id) => isPinned(id) && !inGroup.has(id));
+    const free = ids().filter((id) => !isPinned(id) && pinnedAbove(id).length === 0);
+    const above = new Map(pinned.map((id) => [id, pinnedAbove(id)]));
+    const group = tree.get('G') ? draw(tree, 'G') : undefined;
 
-        sync(tree);
-        const after = tree.descendantsOf('w').map((n) => n.id);
-        expect(
-          openTabs(tree).map((n) => n.chromeTabId),
-          name,
-        ).toEqual(stripOf(tree).map((t) => t.id));
-        expect(after.filter(isPinned), name).toEqual(pinned);
-        expect(
-          after.filter((id) => free.includes(id)),
-          name,
-        ).toEqual(free);
-        for (const id of pinned) {
-          expect(pinnedAbove(id), name).toEqual(expect.arrayContaining(above.get(id)!));
+    sync(tree);
+    expect(
+      openTabs(tree).map((n) => n.chromeTabId),
+      name,
+    ).toEqual(stripOf(tree).map((t) => t.id));
+    const kept = (some: NodeId[]) => ids().filter((id) => some.includes(id));
+    expect(kept(pinned), name).toEqual(pinned);
+    expect(kept(free), name).toEqual(free);
+    for (const id of pinned) {
+      expect(pinnedAbove(id), name).toEqual(expect.arrayContaining(above.get(id)!));
+    }
+    if (group) expect(draw(tree, 'G'), name).toEqual(group);
+    const order = draw(tree);
+    expect(draw(sync(tree)), name).toEqual(order);
+  }
+  const marks = ['', '-', '*', '-*'];
+  const marked = (code: number) => (i: number) => marks[Math.floor(code / 4 ** i) % 4]!;
+
+  it('pinned tabs and the others keep their order and pinned ones their nesting; a second read changes nothing', () => {
+    for (const parents of nestings(4)) {
+      for (let code = 0; code < 4 ** 4; code++) check(nested(parents, marked(code)));
+    }
+  });
+
+  it('the same with a tab group in it, which keeps what it holds', () => {
+    let checked = 0;
+    for (const parents of nestings(4)) {
+      const top = parents.flatMap((parent, i) => (parent === -1 ? [i] : []));
+      for (let code = 0; code < 4 ** 4; code++) {
+        const mark = marked(code);
+        // Every run of the window's entries as the group's.
+        for (let from = 0; from < top.length; from++) {
+          for (let to = from + 1; to <= top.length; to++) {
+            const end = top[to] ?? parents.length;
+            const held = parents.map((_, i) => mark(i)).slice(top[from], end);
+            // The browser has no pinned tab in a group; one with an open tab is open.
+            if (held.includes('*')) continue;
+            const entries = nested(parents, mark);
+            const name = held.includes('') ? '#G' : '-#G';
+            const inside = entries.slice(2 * from, 2 * to);
+            check([...entries.slice(0, 2 * from), name, inside, ...entries.slice(2 * to)]);
+            checked++;
+          }
         }
-        tree.takeChanges();
-        const order = draw(tree);
-        expect(draw(sync(tree)), name).toEqual(order);
       }
     }
+    expect(checked).toBeGreaterThan(1000);
   });
 
   it('two devices with other tabs of it open agree on one order and stop writing', () => {

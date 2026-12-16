@@ -2651,8 +2651,16 @@
     "id": "pinned-first-with-saved",
     "what": "saved pinned tabs go to the front with the one that opens, so that two devices do not move them back and forth",
     "file": "src/lib/tree/pinned-first.ts",
-    "pattern": "    const behind = nodes.slice(loose).filter((n) => isPinned(n) && !isInGroup(tree, n));\n",
+    "pattern": "    const behind = nodes.slice(loose).filter((n) => isPinned(n) && !groupAbove(tree, n.id));\n",
     "mutation": "    const behind = nodes.slice(loose).filter((n) => isPinned(n) && needsIt(n));\n",
+    "tests": ["src/lib/tree/pinned-first.test.ts"]
+  },
+  {
+    "id": "pinned-first-not-into-group",
+    "what": "a pinned tab going to the front never goes into a tab group, with what is below it",
+    "file": "src/lib/tree/pinned-first.ts",
+    "pattern": "  let branch = groupAbove(tree, looseId) ?? looseId;\n",
+    "mutation": "  let branch = looseId;\n",
     "tests": ["src/lib/tree/pinned-first.test.ts"]
   }
 ]
