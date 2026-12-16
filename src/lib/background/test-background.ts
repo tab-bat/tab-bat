@@ -387,12 +387,15 @@ export async function testBackground({
     ...(flushLog ? { flushLog } : {}),
     dropPrivateTexts: () => pageReader.dropPrivate(),
     keepSavedAtQuit: (ids) => {
-      savedAtQuit.push(...ids);
+      savedAtQuit.splice(0, Infinity, ...ids);
       return Promise.resolve();
     },
   };
   const actions = createBrowserActions(bg);
-  const onHeldBack = (windowId: number) => actions.lookAgainAt(windowId);
+  const holding = {
+    onHeldBack: (windowId: number) => actions.lookAgainAt(windowId),
+    onDecided: (windowId: number) => events.windowDecided(windowId),
+  };
   const fromSession = kept ? Promise.resolve(kept.session) : stored;
   const sessionStore = {
     get: (key: string) =>
@@ -515,7 +518,7 @@ export async function testBackground({
       await store.loadNodes(),
       kept.session.privateList as TreeNode[] | undefined,
     );
-    state.sync = new TreeSync(tree, { ...listsCtl.treeOptions(), onHeldBack });
+    state.sync = new TreeSync(tree, { ...listsCtl.treeOptions(), ...holding });
     commit.holdPrivate(privateNodes);
     commit.enqueue(async () => {
       commit.lastBackupAt = await store.latestBackupTime();
@@ -535,7 +538,7 @@ export async function testBackground({
     });
     await settle();
   } else {
-    state.sync = new TreeSync(Tree.empty(), { ...listsCtl.treeOptions(), onHeldBack });
+    state.sync = new TreeSync(Tree.empty(), { ...listsCtl.treeOptions(), ...holding });
     // Not due at once when backups are not wanted with every change.
     if (backupIntervalMs > 0) commit.lastBackupAt = Date.now();
   }

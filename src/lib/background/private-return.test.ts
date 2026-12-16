@@ -12,12 +12,14 @@ import type { ListInfo } from '../tree/lists';
 import { HOLD_SETTLE_MS } from '../tree/sync';
 import { listId } from '../tree/test-tree';
 import { MAIN_LIST, ROOT_ID, type TabNode, type WindowNode } from '../tree/types';
+import { QUIT_OVER_MS } from './browser-actions/closing';
 import { WINDOW_CLOSE_GRACE_MS } from './context';
 import { persisted, testBackground } from './test-background';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
 
 const VAULT = listId('vault');
+const WORK = listId('work');
 const LISTS: ListInfo[] = [
   { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
   // A private list whose windows are normal windows.
@@ -238,7 +240,132 @@ describe('while it is not known whether a new window is one of a private list', 
   });
 });
 
+describe('what happens in the second a window is held back', () => {
+  const HOME = 'home';
+  /** A closed window of the private list with the home page, and the browser opening windows. */
+  async function withHome() {
+    const t = await testBackground({ lists: [...LISTS, { id: WORK, name: 'Work' }] });
+    await saved(t, 'w', VAULT, [HOME, 'b']);
+    vi.spyOn(browser.windows, 'create').mockImplementation((() => {
+      t.browserModel.open(5, false);
+      t.events.windowCreated({ id: 5, incognito: false });
+      t.events.tabCreated(t.browserModel.addTab(5, 50, url(HOME)));
+      return Promise.resolve({ id: 5 });
+    }) as never);
+    vi.spyOn(browser.windows, 'getLastFocused').mockRejectedValue(new Error('No window'));
+    vi.spyOn(browser.windows, 'remove').mockImplementation(((id: number) => {
+      closes(t, id);
+      return Promise.resolve();
+    }) as never);
+    return t;
+  }
+  const open = (t: Background, id: number) => windows(t).find((n) => n.chromeWindowId === id);
+
+  it('a new window Tab-Bat opens with such a page goes into its list, at its place, at once', async () => {
+    const t = await withHome();
+    await t.fromView({ type: 'new-window-in-list', listId: WORK });
+    expect(open(t, 5)?.listId).toBe(WORK);
+    await pass(t, HOLD_SETTLE_MS);
+    expect(open(t, 5)?.listId).toBe(WORK);
+
+    const after = await withHome();
+    await saved(after, 'first', MAIN_LIST, ['x']);
+    await saved(after, 'second', MAIN_LIST, ['y']);
+    await after.fromView({ type: 'new-window-after', afterId: 'first' });
+    const order = windows(after).map((n) => n.chromeWindowId ?? n.id);
+    expect(order.indexOf(5)).toBe(order.indexOf('first') + 1);
+  });
+
+  it('its focus counts: the next new window goes into its list', async () => {
+    const t = await withHome();
+    await saved(t, 'n', MAIN_LIST, ['home', 'b', 'c', 'd']);
+    opens(t, 1, ['other']);
+    t.events.focusChanged(1);
+    await t.settle();
+    await vi.advanceTimersByTimeAsync(10);
+    opens(t, 7, [HOME, 'b']);
+    t.events.tabActivated({ tabId: 71, windowId: 7 });
+    t.events.focusChanged(7);
+    await t.settle();
+    expect(windowOf(t, 'w').chromeWindowId).toBeNull();
+    const noted = vi.spyOn(t.lists, 'noteFocusedList');
+    await pass(t, HOLD_SETTLE_MS);
+    expect(windowOf(t, 'w').chromeWindowId).toBe(7);
+    expect(noted).toHaveBeenCalledWith(7);
+    opens(t, 8, ['new']);
+    await t.settle();
+    expect(open(t, 8)?.listId).toBe(VAULT);
+  });
+
+  it('"Close all" and "Close and keep" save it too', async () => {
+    const all = await withHome();
+    opens(all, 7, [HOME]);
+    await all.settle();
+    expect(open(all, 7)).toBeUndefined();
+    await all.fromView({ type: 'save-close-all' });
+    expect(all.browserModel.windows.size).toBe(0);
+    const homes = () =>
+      [...all.state.sync.tree.all()].filter((n) => n.type === 'tab' && n.url === url(HOME));
+    expect(homes()).toHaveLength(2);
+
+    const one = await withHome();
+    opens(one, 7, [HOME]);
+    await one.settle();
+    vi.spyOn(browser.windows, 'getLastFocused').mockResolvedValue({
+      id: 7,
+      incognito: false,
+      tabs: [{ id: 70, active: true }],
+    } as never);
+    one.commit.enqueue(() => one.actions.saveCloseCurrent('window'));
+    await one.settle();
+    expect(one.browserModel.windows.size).toBe(0);
+    expect(windows(one)).toHaveLength(2);
+  });
+
+  it('"Close and keep" on its first blank entry keeps the pages that came since', async () => {
+    const t = await withHome();
+    await saved(t, 'n', MAIN_LIST, [HOME, 'b', 'c', 'd']);
+    t.browserModel.open(7, false);
+    t.events.windowCreated({ id: 7, incognito: false });
+    t.events.tabCreated(t.browserModel.addTab(7, 70, 'about:newtab'));
+    await t.settle();
+    const entry = open(t, 7)!.id;
+    t.browserModel.windows.get(7)!.tabs[0]!.url = url(HOME);
+    t.events.tabUpdated(70, { url: url(HOME) }, t.browserModel.tab(70)!);
+    t.events.tabCreated(t.browserModel.addTab(7, 71, url('b')));
+    await t.settle();
+    await t.fromView({ type: 'save-close', nodeId: entry });
+    // It was the private list's window: closed there, nothing in the main list.
+    expect(
+      windows(t)
+        .map((n) => [n.id, n.chromeWindowId])
+        .sort(),
+    ).toEqual([
+      ['n', null],
+      ['w', null],
+    ]);
+  });
+});
+
 describe('"Save all and quit"', () => {
+  it('that does not end the browser is forgotten: a window stays open, or a new one opens', async () => {
+    for (const stays of [true, false]) {
+      const t = await testBackground({ lists: LISTS });
+      await saved(t, 'w', VAULT, ['a', 'b']);
+      opens(t, 1, ['a', 'b']);
+      await t.settle();
+      vi.spyOn(browser.windows, 'getAll').mockResolvedValue((stays ? [{ id: 9 }] : []) as never);
+      vi.spyOn(browser.windows, 'remove').mockResolvedValue(undefined as never);
+      await t.fromView({ type: 'save-close-quit' });
+      expect(t.savedAtQuit).toEqual(['w']);
+      await pass(t, QUIT_OVER_MS);
+      expect(t.savedAtQuit).toEqual(stays ? [] : ['w']);
+      t.events.windowCreated({ id: 8, incognito: false });
+      await t.settle();
+      expect(t.savedAtQuit).toEqual([]);
+    }
+  });
+
   it('keeps which windows it saved, before the first one closes; "Close all" does not', async () => {
     const t = await testBackground({ lists: LISTS });
     await saved(t, 'w', VAULT, ['a', 'b']);

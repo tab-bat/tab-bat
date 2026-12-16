@@ -204,6 +204,8 @@ export interface SyncOptions {
    * with `syncWindow` after `HOLD_SETTLE_MS`, so that it is decided.
    */
   onHeldBack?: (windowId: number) => void;
+  /** A window held back is in the tree now, as a new one or as a saved one that came back. */
+  onDecided?: (windowId: number) => void;
 }
 
 /** How long a held back window has to show the same tabs to be decided (`holdsBack`). */
@@ -220,6 +222,12 @@ interface HeldBack {
   atStart: boolean;
   /** To be decided now, as it is. */
   now?: boolean;
+  /** The list it goes into as a new window, chosen when it came. */
+  listId: ListId;
+  /** When it came to the front meanwhile. */
+  focusedAt?: number;
+  /** Its tabs Tab-Bat put below another meanwhile, with that other tab (`nestUnder`). */
+  nested: [tabId: number, parentTabId: number][];
 }
 
 /** Archive size that keeps every closed window. */
@@ -511,6 +519,10 @@ export class TreeSync {
   private adopted: NodeId[] = [];
   /** Browser windows held back, by their id (see `holdsBack`). */
   private readonly heldBack = new Map<number, HeldBack>();
+  /** Browser windows that were held back and are decided: not held again. */
+  private readonly decided = new Set<number>();
+  /** Browser windows Tab-Bat opened itself: what they are is known (`openedByUs`). */
+  private readonly ours = new Set<number>();
   /** The windows "Save all and quit" saved right before this session (see `onePageIsEnough`). */
   private savedAtQuit: ReadonlySet<NodeId> = new Set();
   /** The reconcile running now is the first of a new session, or the one on waking. */
@@ -548,10 +560,12 @@ export class TreeSync {
     this.privacy = options.privacy ?? listPrivacy(() => []);
     this.listForPrivateWindow = options.listForPrivateWindow ?? (() => PRIVATE_LIST);
     this.onHeldBack = options.onHeldBack;
+    this.onDecided = options.onDecided;
     this.rebuildIndexes();
   }
 
   private readonly onHeldBack: ((windowId: number) => void) | undefined;
+  private readonly onDecided: ((windowId: number) => void) | undefined;
   private readonly privacy: ListPrivacy;
   private readonly listForPrivateWindow: () => ListId;
 
@@ -866,6 +880,8 @@ export class TreeSync {
   ): void {
     if (newSession) {
       this.heldBack.clear();
+      this.decided.clear();
+      this.ours.clear();
       this.savedAtQuit = new Set(savedAtQuit);
     }
     for (const id of [...this.heldBack.keys()]) {
@@ -1083,7 +1099,7 @@ export class TreeSync {
           unknown: w.tabs.filter(hasNoAddressYet).length,
         })),
       own,
-      normal,
+      normal(),
       { minPages: (id) => this.fewestPages(id) },
     );
     for (const { open: browserWindow, saved: windowNodeId } of pairs) {
@@ -1110,7 +1126,32 @@ export class TreeSync {
       urls: window.tabs.map((t) => t.url),
       unknown: window.tabs.filter(hasNoAddressYet).length,
     };
-    return this.savedForPrivate(() => true, { closing: true }).own.some((w) => mayBecome(open, w));
+    return this.closedPrivate(open.urls).some((n) => mayBecome(open, this.toMatch(n)));
+  }
+
+  /**
+   * The closed windows of private lists whose windows are normal ones, closing ones too; with
+   * pages among `urls`, only those that have one of them. Asked with every event of a new
+   * window, so it goes by the windows' lists first and looks into few windows.
+   */
+  private closedPrivate(urls: readonly string[] = []): WindowNode[] {
+    const pages = new Set(urls.filter((url) => url !== '' && !isBlankPage(url)));
+    const ofList = new Map<ListId | undefined, boolean>();
+    const comesBack = (n: WindowNode) => {
+      const known = ofList.get(n.listId) ?? this.comesBackPrivate(n.id);
+      ofList.set(n.listId, known);
+      return known;
+    };
+    return this.tree
+      .childrenOf(ROOT_ID)
+      .filter(
+        (n): n is WindowNode =>
+          n.type === 'window' &&
+          (n.chromeWindowId === null || n.closingSince !== undefined) &&
+          comesBack(n) &&
+          (pages.size === 0 ||
+            this.tree.descendantsOf(n.id).some((t) => t.type === 'tab' && pages.has(t.url))),
+      );
   }
 
   /**
@@ -1120,8 +1161,9 @@ export class TreeSync {
    * known which saved window it is, and what is in the tree goes into the database, the
    * backups, the sync and the page search. Decided once it shows the same tabs for
    * `HOLD_SETTLE_MS` (no address missing), at the latest after `FRESH_MS`, or at once when no
-   * other saved window is possible. Only in memory: after a stop, waking reads the browser's
-   * windows anew and begins again. Gives `start` for one held since the start's matching.
+   * other saved window is possible; once decided it is not held again. Never one Tab-Bat opened
+   * itself (`openedByUs`). Only in memory: after a stop, waking reads the browser's windows
+   * anew and begins again. Gives `start` for one held since the start's matching.
    */
   private holdsBack(
     window: BrowserWindow,
@@ -1130,9 +1172,11 @@ export class TreeSync {
     const held = this.heldBack.get(window.id);
     const done = (answer: 'decided' | 'start' | 'no') => {
       this.heldBack.delete(window.id);
+      if (answer === 'decided') this.decided.add(window.id);
       return answer === 'decided' && held?.atStart ? 'start' : answer;
     };
-    if (window.incognito || this.admitting) return done('no');
+    if (window.incognito || this.admitting || this.ours.has(window.id)) return done('no');
+    if (this.decided.has(window.id)) return 'no';
     const isNew =
       nodeId === undefined
         ? // The start's matching decided on every window whose addresses it knew.
@@ -1152,6 +1196,9 @@ export class TreeSync {
       changedAt: held?.shape === shape ? held.changedAt : now,
       read: window,
       atStart: held?.atStart ?? this.starting === 'session',
+      listId: held?.listId ?? this.listForNewWindow(window.id),
+      ...(held?.focusedAt === undefined ? {} : { focusedAt: held.focusedAt }),
+      nested: held?.nested ?? [],
     };
     const unknown = window.tabs.filter(hasNoAddressYet).length;
     const settled =
@@ -1163,7 +1210,10 @@ export class TreeSync {
     if (this.starting !== 'waking') {
       const { own, normal } = this.savedForPrivate(() => true, { closing: true });
       const open = { key: window.id, urls: window.tabs.map((t) => t.url), unknown };
-      if (isPrivateForSure(open, own, normal)) return done('decided');
+      // The normal lists only where it is one at all: there may be thousands of windows.
+      if (pairIntoPrivate([open], own, []).length > 0 && isPrivateForSure(open, own, normal())) {
+        return done('decided');
+      }
     }
     this.heldBack.set(window.id, entry);
     this.onHeldBack?.(window.id);
@@ -1176,12 +1226,52 @@ export class TreeSync {
     return held ? undefined : this.nodeOfTab(tabId);
   }
 
-  /** Decides the windows held back now, as they were read last (see `holdsBack`). */
-  decideHeldBack(): void {
-    for (const held of [...this.heldBack.values()]) {
+  /** The browser windows held back now. */
+  heldBackIds(): number[] {
+    return [...this.heldBack.keys()];
+  }
+
+  /**
+   * Decides the windows held back now, as they were read last (see `holdsBack`); with
+   * `window`, only that one, as given.
+   */
+  decideHeldBack(window?: BrowserWindow): void {
+    for (const [id, held] of [...this.heldBack]) {
+      if (window && window.id !== id) continue;
       held.now = true;
-      this.syncWindow(held.read);
+      this.syncWindow(window ?? held.read);
     }
+  }
+
+  /**
+   * Tab-Bat opened this window for a purpose of its own (a new window in a list, tabs of
+   * another computer): it is no saved window that comes back, whatever it shows. Not held
+   * back, and no private list's window takes it.
+   */
+  openedByUs(windowId: number): void {
+    this.ours.add(windowId);
+  }
+
+  /** A tab left a window held back (closed, or in another window now): not read as its own. */
+  private leftHeldBack(tabIds: readonly number[], exceptWindowId?: number): void {
+    for (const [id, held] of [...this.heldBack]) {
+      if (id === exceptWindowId || !held.read.tabs.some((t) => tabIds.includes(t.id))) continue;
+      const tabs = held.read.tabs.filter((t) => !tabIds.includes(t.id));
+      if (tabs.length > 0) held.read = { ...held.read, tabs };
+      else this.heldBack.delete(id);
+    }
+  }
+
+  /** What happened to a window while it was held back, on its entry now that it has one. */
+  private afterHold(windowId: number, held: HeldBack): void {
+    const nodeId = this.windowNodes.get(windowId);
+    if (nodeId === undefined) return;
+    const { lastFocusedAt = 0 } = this.tree.require(nodeId) as WindowNode;
+    if (held.focusedAt !== undefined && held.focusedAt > lastFocusedAt) {
+      this.tree.update<WindowNode>(nodeId, { lastFocusedAt: held.focusedAt });
+    }
+    for (const [tabId, parentTabId] of held.nested) this.nestUnder(tabId, parentTabId);
+    this.onDecided?.(windowId);
   }
 
   /**
@@ -1203,12 +1293,13 @@ export class TreeSync {
   /**
    * The closed windows `pairIntoPrivate` weighs, archived ones too: those of private lists
    * whose windows are normal ones (`own`), used last first, and those of normal lists.
-   * `closing`: also windows whose close is not finished yet, by the tabs they had open.
+   * `closing`: also windows whose close is not finished yet, by the tabs they had open. The
+   * normal ones only when asked for: there may be thousands, and mostly `own` settles it.
    */
   private savedForPrivate(
     keep: (id: NodeId) => boolean,
     { closing = false }: { closing?: boolean } = {},
-  ): { own: MatchWindow<NodeId>[]; normal: MatchWindow<NodeId>[] } {
+  ): { own: MatchWindow<NodeId>[]; normal: () => MatchWindow<NodeId>[] } {
     const closed = this.tree
       .childrenOf(ROOT_ID)
       .filter(
@@ -1217,22 +1308,27 @@ export class TreeSync {
           (n.chromeWindowId === null || (closing && n.closingSince !== undefined)) &&
           keep(n.id),
       );
-    const toMatch = (n: WindowNode) => {
-      const tabs = this.tabsOf(n.id);
-      return {
-        key: n.id,
-        urls: tabs.map((t) => t.url),
-        lastOpen:
-          n.chromeWindowId === null
-            ? lastOpenUrls(tabs)
-            : tabs.filter((t) => t.chromeTabId !== null).map((t) => t.url),
-      };
-    };
     return {
-      own: usedLastFirst(closed.filter((n) => this.comesBackPrivate(n.id))).map(toMatch),
-      normal: closed
-        .filter((n) => !this.privacy.keptPrivate(listOf(this.tree.map, n.id)))
-        .map(toMatch),
+      own: usedLastFirst(closed.filter((n) => this.comesBackPrivate(n.id))).map((n) =>
+        this.toMatch(n),
+      ),
+      normal: () =>
+        closed
+          .filter((n) => !this.privacy.keptPrivate(listOf(this.tree.map, n.id)))
+          .map((n) => this.toMatch(n)),
+    };
+  }
+
+  /** A closed (or closing) window as `pairIntoPrivate` weighs it. */
+  private toMatch(n: WindowNode): MatchWindow<NodeId> {
+    const tabs = this.tabsOf(n.id);
+    return {
+      key: n.id,
+      urls: tabs.map((t) => t.url),
+      lastOpen:
+        n.chromeWindowId === null
+          ? lastOpenUrls(tabs)
+          : tabs.filter((t) => t.chromeTabId !== null).map((t) => t.url),
     };
   }
 
@@ -1252,20 +1348,25 @@ export class TreeSync {
     const open = openIds.filter(
       (id) =>
         this.isFresh(this.freshWindows, id) &&
+        !this.ours.has((this.tree.get(id) as WindowNode).chromeWindowId!) &&
         this.isUntouchedWindow(id) &&
         !this.privacy.opensPrivately(listOf(this.tree.map, id)) &&
         // Not worth a look at every saved window while it shows only blank pages.
         this.tabsOf(id).some((t) => !isBlankPage(t.url)),
     );
-    if (open.length === 0) return [];
+    const urls = open.flatMap((id) => this.tabsOf(id).map((t) => t.url));
+    if (open.length === 0 || this.closedPrivate(urls).length === 0) return [];
     const { own, normal } = this.savedForPrivate(() => true, { closing: true });
-    if (own.length === 0) return [];
-    const pairs = pairIntoPrivate(
-      open.map((id) => ({ key: id, urls: this.tabsOf(id).map((t) => t.url) })),
-      own.filter((w) => !asked || asked.has(w.key)),
-      normal,
-      minPages ? { minPages } : {},
-    ).filter((pair) => !this.mayJoin(pair.open, pair.saved));
+    const pairsWith = (others: MatchWindow<NodeId>[]) =>
+      pairIntoPrivate(
+        open.map((id) => ({ key: id, urls: this.tabsOf(id).map((t) => t.url) })),
+        own.filter((w) => !asked || asked.has(w.key)),
+        others,
+        minPages ? { minPages } : {},
+      );
+    // Windows of normal lists can only take pairs away.
+    if (pairsWith([]).length === 0) return [];
+    const pairs = pairsWith(normal()).filter((pair) => !this.mayJoin(pair.open, pair.saved));
     for (const { open: openId, saved: savedId } of pairs) {
       // Its close was not finished yet: it is the same window coming back.
       this.unlinkWindow(savedId);
@@ -1544,6 +1645,9 @@ export class TreeSync {
     if (!saved.name && openNode.name)
       this.tree.update<WindowNode>(savedId, { name: openNode.name });
     if (openNode.locked) this.tree.update<WindowNode>(savedId, { locked: true });
+    if ((openNode.lastFocusedAt ?? 0) > (saved.lastFocusedAt ?? 0)) {
+      this.tree.update<WindowNode>(savedId, { lastFocusedAt: openNode.lastFocusedAt });
+    }
     if (saved.favoriteAt === undefined && openNode.favoriteAt !== undefined)
       this.tree.update<WindowNode>(savedId, { favoriteAt: openNode.favoriteAt });
     this.updateWindowGeometry(savedId, {
@@ -2119,6 +2223,13 @@ export class TreeSync {
     if (this.closingByUs.has(read.id) || this.ownWindows.has(read.id)) return;
     const browserWindow = this.withoutClosedTabs(read);
     let windowNodeId = this.windowNodes.get(browserWindow.id);
+    if (this.heldBack.size > 0) {
+      this.leftHeldBack(
+        browserWindow.tabs.map((t) => t.id),
+        browserWindow.id,
+      );
+    }
+    const heldUntilNow = this.heldBack.get(browserWindow.id);
     const hold = this.holdsBack(browserWindow, windowNodeId);
     if (hold === 'held') return;
     if (hold === 'start' && windowNodeId === undefined) {
@@ -2140,7 +2251,7 @@ export class TreeSync {
           ? listOf(this.tree.map, openerId)
           : incognito
             ? this.listForPrivateWindow()
-            : this.listForNewWindow(browserWindow.id);
+            : (heldUntilNow?.listId ?? this.listForNewWindow(browserWindow.id));
       this.tree.insert(
         {
           id: windowNodeId,
@@ -2204,6 +2315,7 @@ export class TreeSync {
     this.fitNesting(windowNodeId, browserWindow, inPlace);
     // Once more for the private window that took it: its tab groups and the order of its tabs.
     if (this.adoptIfFresh(windowNodeId)) this.syncWindow(read);
+    if (heldUntilNow) this.afterHold(browserWindow.id, heldUntilNow);
   }
 
   /**
@@ -2456,16 +2568,16 @@ export class TreeSync {
     return (
       windowNodeId !== undefined &&
       this.isFresh(this.freshWindows, windowNodeId) &&
+      !this.settledAlready(windowNodeId) &&
       this.isUntouchedWindow(windowNodeId) &&
-      this.tree
-        .childrenOf(ROOT_ID)
-        .some(
-          (n) =>
-            n.type === 'window' &&
-            (n.chromeWindowId === null || n.closingSince !== undefined) &&
-            this.comesBackPrivate(n.id),
-        )
+      this.closedPrivate().length > 0
     );
+  }
+
+  /** Whether what a window is is settled: it was held back before, or Tab-Bat opened it. */
+  private settledAlready(windowNodeId: NodeId): boolean {
+    const id = (this.tree.get(windowNodeId) as WindowNode).chromeWindowId;
+    return id !== null && (this.decided.has(id) || this.ours.has(id));
   }
 
   tabActivated(windowId: number, tabId: number): void {
@@ -2488,6 +2600,12 @@ export class TreeSync {
    * gone takes the new tab back while it is still in the window the tab is in.
    */
   tabReplaced(addedTab: BrowserTab, removedTabId: number): void {
+    // In a window held back: the one it swaps is not there any more when that is decided.
+    for (const held of this.heldBack.values()) {
+      if (!held.read.tabs.some((t) => t.id === removedTabId)) continue;
+      const tabs = held.read.tabs.map((t) => (t.id === removedTabId ? addedTab : t));
+      held.read = { ...held.read, tabs };
+    }
     const nodeId = this.tabNodes.get(removedTabId) ?? this.letGoOf(removedTabId, addedTab);
     if (nodeId === undefined) return;
     this.linkTab(nodeId, addedTab);
@@ -2525,6 +2643,7 @@ export class TreeSync {
 
   /** The entry of a tab that is gone from the tree: kept as saved where it is kept, else removed. */
   private dropTab(tabId: number): void {
+    this.leftHeldBack([tabId]);
     const nodeId = this.tabNodes.get(tabId);
     if (nodeId === undefined) return;
     const node = this.tree.get(nodeId);
@@ -2560,6 +2679,8 @@ export class TreeSync {
     this.closingByUs.delete(windowId);
     this.ownWindows.delete(windowId);
     this.heldBack.delete(windowId);
+    this.decided.delete(windowId);
+    this.ours.delete(windowId);
     const nodeId = this.windowNodes.get(windowId);
     if (nodeId === undefined) return;
     this.tree.update<WindowNode>(nodeId, { closingSince: this.now() });
@@ -3078,6 +3199,8 @@ export class TreeSync {
 
   /** Remembers when a browser window came to the front (for the quick list). */
   windowFocused(windowId: number): void {
+    const held = this.heldBack.get(windowId);
+    if (held) held.focusedAt = this.now();
     const nodeId = this.windowNodes.get(windowId);
     if (nodeId !== undefined) this.tree.update<WindowNode>(nodeId, { lastFocusedAt: this.now() });
   }
@@ -3713,6 +3836,9 @@ export class TreeSync {
    * current one). Only within one window and group; false if that cannot be.
    */
   nestUnder(tabId: number, parentTabId: number): boolean {
+    for (const held of this.heldBack.values()) {
+      if (held.read.tabs.some((t) => t.id === tabId)) held.nested.push([tabId, parentTabId]);
+    }
     const nodeId = this.tabNodes.get(tabId);
     const parentId = this.tabNodes.get(parentTabId);
     if (nodeId === undefined || parentId === undefined || nodeId === parentId) return false;

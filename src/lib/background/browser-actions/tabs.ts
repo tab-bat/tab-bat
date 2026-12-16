@@ -6,6 +6,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
+import { windowOf } from '../../tree/rules';
 import { HOLD_SETTLE_MS } from '../../tree/sync';
 import { ROOT_ID, type NodeId } from '../../tree/types';
 import { labelListsOf, namedLabel, type NamedText } from '../../undo-label';
@@ -141,6 +142,40 @@ export function createTabActions(bg: Background) {
         });
       }, HOLD_SETTLE_MS),
     );
+  }
+
+  /**
+   * Decides the windows held back now (with `windowId`, only that one), as the browser has
+   * them: before an action of the user that is about them, so that none is passed over.
+   */
+  async function settleHeldBack(windowId?: number): Promise<void> {
+    for (const id of state.sync.heldBackIds()) {
+      if (windowId !== undefined && id !== windowId) continue;
+      // ignore: the window is gone: its own event follows.
+      const window = await read.window(id).catch(() => undefined);
+      if (window) state.sync.decideHeldBack(window);
+    }
+  }
+
+  /**
+   * The entry an action on this one is about, once its window is decided if it is held back:
+   * a saved window that came back has taken its place then.
+   */
+  async function settledEntry(nodeId: NodeId): Promise<NodeId> {
+    const node = state.sync.tree.get(nodeId);
+    const windowId = windowOf(state.sync.tree.map, nodeId)?.chromeWindowId;
+    if (!node || windowId == null || !state.sync.heldBackIds().includes(windowId)) return nodeId;
+    await settleHeldBack(windowId);
+    if (state.sync.tree.get(nodeId)) return nodeId;
+    const now =
+      node.type === 'tab' && node.chromeTabId !== null
+        ? state.sync.nodeOfTab(node.chromeTabId)
+        : [...state.sync.tree.all()].find((n) =>
+            node.type === 'group'
+              ? n.type === 'group' && n.chromeGroupId === node.chromeGroupId
+              : n.type === 'window' && n.chromeWindowId === windowId,
+          );
+    return now?.id ?? nodeId;
   }
 
   /** A new tab right after a tab and below it in the tree. */
@@ -341,6 +376,8 @@ export function createTabActions(bg: Background) {
     adoptedStep,
     sayAdoptedPrivately,
     lookAgainAt,
+    settleHeldBack,
+    settledEntry,
     openTabBelow,
     currentTab,
     newTabAtEnd,

@@ -890,6 +890,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       archiveSize: DEFAULT_ARCHIVE_SIZE,
       ...listsCtl.treeOptions(),
       onHeldBack: (windowId) => actions.lookAgainAt(windowId),
+      onDecided: (windowId) => events.windowDecided(windowId),
     });
     state.sync = sync;
     commit.holdPrivate(isKnown(kept) ? privateNodes : UNKNOWN);
@@ -926,6 +927,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       allWindows: () => browserWindows.allWindows(),
       takeSavedAtQuit: async () => {
         const ids = await savedAtQuitItem.getValue();
+        // Not cleared: they count as none, or they would count at every later start.
         if (ids.length > 0) await savedAtQuitItem.removeValue();
         return ids;
       },

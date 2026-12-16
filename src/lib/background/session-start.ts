@@ -51,13 +51,15 @@ export async function matchSession(deps: SessionStartDeps): Promise<SessionStart
   const linkedBefore = linked(sync);
   let newSession: boolean | undefined;
   let windows: BrowserWindow[];
+  // First of all, so that they are gone also when the start fails on the way: they count for
+  // this start only.
+  // ignore: not readable: none counts as saved by the quit, so two pages are asked of each.
+  const savedAtQuit = await deps.takeSavedAtQuit().catch(() => []);
   try {
     newSession = !(await deps.sessionSeen.get());
     windows = await backupThenRead(deps, newSession);
     // Woken in the same session: the events that woke it come next and are taken as they
     // are; links they do not settle go a moment later.
-    // ignore: not readable: none counts as saved by the quit, so two pages are asked of each.
-    const savedAtQuit = await deps.takeSavedAtQuit().catch(() => []);
     sync.reconcile(windows, { newSession, waking: !newSession, savedAtQuit });
   } catch (error) {
     // The tree is in use from here on. Unless this is known to be the same session, its

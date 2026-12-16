@@ -3154,11 +3154,14 @@ describe('a private list that does not open privately', () => {
   let clock = 0;
   /** The windows held back, as the caller is told. */
   let heldBack: number[] = [];
+  let decided: number[] = [];
   const withNotes = () => {
     clock = 0;
     heldBack = [];
+    decided = [];
     return new TreeSync(Tree.empty(), {
       onHeldBack: (id) => heldBack.push(id),
+      onDecided: (id) => decided.push(id),
       newId: () => `r${++idCounter}`,
       now: () => clock,
       privacy: listPrivacy(() => [
@@ -3575,6 +3578,107 @@ describe('a private list that does not open privately', () => {
       read(sync, ['a', 'b']);
       expect(linked(sync, 'w')).toBe(7);
       expect(inNormalLists(sync)).toEqual([]);
+    });
+
+    it('once decided it is not held again, by the time limit neither', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b', 'c', 'd']);
+      for (clock = 0; clock < 15_000; clock += 900) {
+        sync.syncWindow({ id: 7, tabs: [tab(7000 + clock, 7, { url: url('a') })] });
+        expect(listOfWindow(sync, 7)).toBeUndefined();
+      }
+      clock = 15_000;
+      read(sync, ['a']);
+      expect([listOfWindow(sync, 7), decided]).toEqual(['main', [7]]);
+      const before = heldBack.length;
+      read(sync, ['a', 'b']);
+      expect(sync.tabUpdated(tab(71, 7, { url: url('c') }))).toBe(true);
+      expect(heldBack).toHaveLength(before);
+      expect(inNormalLists(sync)).toHaveLength(2);
+    });
+
+    it('one Tab-Bat opened is in the tree at once, and no window of a private list takes it', () => {
+      const sync = withNotes();
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      sync.openedByUs(7);
+      read(sync, ['a']);
+      expect(listOfWindow(sync, 7)).toBe('main');
+      read(sync, ['a', 'b']);
+      expect([linked(sync, 'w'), heldBack]).toEqual([null, []]);
+    });
+
+    it('its time in front stays with it, also when its saved window takes it over', () => {
+      for (const blankFirst of [false, true]) {
+        const sync = withNotes();
+        saved(sync, 'w', 'notes', ['a', 'b']);
+        if (blankFirst) sync.syncWindow({ id: 7, tabs: [tab(70, 7, { url: 'about:newtab' })] });
+        read(sync, ['a']);
+        clock = 500;
+        sync.windowFocused(7);
+        clock = 600;
+        read(sync, ['a', 'b']);
+        expect((sync.tree.get('w') as WindowNode).lastFocusedAt).toBe(500);
+        expect(decided).toEqual([7]);
+      }
+    });
+
+    it('what happens to its tabs meanwhile holds when it is decided', () => {
+      const held = () => {
+        const sync = withNotes();
+        saved(sync, 'w', 'notes', ['a', 'b', 'c', 'd']);
+        sync.syncWindow({ id: 1, tabs: [tab(10, 1)] });
+        read(sync, ['a', 'b', 'c']);
+        return sync;
+      };
+      const titles = (sync: TreeSync, id: number) => {
+        const node = sync.tree
+          .childrenOf(ROOT_ID)
+          .find((n) => (n as WindowNode).chromeWindowId === id)!;
+        return sync.tree.descendantsOf(node.id).map((n) => (n as TabNode).chromeTabId);
+      };
+      const closed = held();
+      closed.tabRemoved(71);
+      closed.decideHeldBack();
+      expect(titles(closed, 7)).toEqual([70, 72]);
+
+      const moved = held();
+      moved.syncWindow({ id: 1, tabs: [tab(10, 1), tab(71, 1, { url: url('b') })] });
+      moved.decideHeldBack();
+      expect([titles(moved, 1), titles(moved, 7)]).toEqual([
+        [10, 71],
+        [70, 72],
+      ]);
+
+      const replaced = held();
+      replaced.tabReplaced(tab(99, 7, { url: url('b') }), 71);
+      replaced.decideHeldBack();
+      expect(titles(replaced, 7)).toEqual([70, 99, 72]);
+
+      const nested = held();
+      nested.nestUnder(72, 70);
+      nested.decideHeldBack();
+      expect(nested.tree.get(nested.nodeOfTab(72)!.id)!.parentId).toBe(nested.nodeOfTab(70)!.id);
+
+      const emptied = held();
+      for (const id of [70, 71, 72]) emptied.tabRemoved(id);
+      expect(emptied.heldBackIds()).toEqual([]);
+    });
+
+    it('it goes into the list that was in front when it came', () => {
+      let front = 'main';
+      clock = 0;
+      const sync = new TreeSync(Tree.empty(), {
+        newId: () => `r${++idCounter}`,
+        now: () => clock,
+        listForNewWindow: () => listId(front),
+        privacy: listPrivacy(() => [{ id: listId('notes'), name: 'Notes', private: true }]),
+      });
+      saved(sync, 'w', 'notes', ['a', 'b']);
+      read(sync, ['a']);
+      front = 'work';
+      clock = HOLD_SETTLE_MS;
+      read(sync, ['a']);
+      expect(listOfWindow(sync, 7)).toBe('main');
     });
 
     it('closed meanwhile: nothing is left of it', () => {

@@ -97,6 +97,18 @@ describe('the start of a browser session', () => {
     expect(links(seen.storedWhenSet!)).toEqual([]);
   });
 
+  it('what the last quit saved is taken out first, also when the start then fails', async () => {
+    for (const failing of [
+      { sessionSeen: { get: () => Promise.reject(new Error('no')), set: () => Promise.resolve() } },
+      { allWindows: () => Promise.reject(new Error('no')) },
+    ]) {
+      const t = await testBackground();
+      const takeSavedAtQuit = vi.fn(() => Promise.resolve([]));
+      await start(t, marker(), { takeSavedAtQuit, ...failing });
+      expect(takeSavedAtQuit).toHaveBeenCalledOnce();
+    }
+  });
+
   it('a failed backup is said and does not stop the start', async () => {
     const t = await testBackground();
     await lastSession(t);

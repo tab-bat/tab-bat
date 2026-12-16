@@ -490,8 +490,8 @@
     "id": "shortcut-not-private-window",
     "what": "the shortcut \"save and close\" does nothing in a private window",
     "file": "src/lib/background/browser-actions/closing.ts",
-    "pattern": "if (window?.id === undefined || window.incognito) return;\n    const node =",
-    "mutation": "if (window?.id === undefined) return;\n    const node =",
+    "pattern": "if (window?.id === undefined || window.incognito) return;\n    await settleHeldBack(window.id);\n    const node =",
+    "mutation": "if (window?.id === undefined) return;\n    await settleHeldBack(window.id);\n    const node =",
     "tests": ["src/lib/background/browser-actions/closing.test.ts"]
   },
   {
@@ -840,8 +840,8 @@
     "id": "close-others-shortcut-not-private",
     "what": "the shortcut for \"close the others\" leaves a private window alone",
     "file": "src/lib/background/browser-actions/closing.ts",
-    "pattern": "if (window?.id === undefined || window.incognito) return;\n    const keep =",
-    "mutation": "if (window?.id === undefined) return;\n    const keep =",
+    "pattern": "if (window?.id === undefined || window.incognito) return;\n    await settleHeldBack(window.id);\n    const keep =",
+    "mutation": "if (window?.id === undefined) return;\n    await settleHeldBack(window.id);\n    const keep =",
     "tests": [
       "src/lib/background/browser-actions/closing.test.ts",
       "src/lib/background/private-sink-table.test.ts"
@@ -2771,8 +2771,8 @@
     "id": "private-hold-bigger-first",
     "what": "a window is not taken into a private list at once while another saved window has all its pages and more",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "      if (isPrivateForSure(open, own, normal)) return done('decided');",
-    "mutation": "      if (pairIntoPrivate([open], own, normal).length > 0) return done('decided');",
+    "pattern": "pairIntoPrivate([open], own, []).length > 0 && isPrivateForSure(open, own, normal())",
+    "mutation": "pairIntoPrivate([open], own, normal()).length > 0",
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
@@ -2870,5 +2870,61 @@
     "pattern": "  let branch = groupAbove(tree, looseId) ?? looseId;\n",
     "mutation": "  let branch = looseId;\n",
     "tests": ["src/lib/tree/pinned-first.test.ts"]
+  },
+  {
+    "id": "private-hold-not-ours",
+    "what": "a window Tab-Bat opened itself is in the tree at once, so that it goes into the list it was opened for",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": " || this.ours.has(window.id)) return done",
+    "mutation": ") return done",
+    "tests": ["src/lib/tree/sync.test.ts", "src/lib/background/private-return.test.ts"]
+  },
+  {
+    "id": "private-match-not-ours",
+    "what": "no window of a private list takes over a window Tab-Bat opened itself",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        !this.ours.has((this.tree.get(id) as WindowNode).chromeWindowId!) &&\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-hold-once",
+    "what": "a window that was held back and is decided is not held back again",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (this.decided.has(window.id)) return 'no';\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-hold-focus-kept",
+    "what": "a window held back keeps that it came to the front, so that the next new window goes into its list",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (held) held.focusedAt = this.now();\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts", "src/lib/background/private-return.test.ts"]
+  },
+  {
+    "id": "private-hold-closed-tab-gone",
+    "what": "a tab closed or moved out of a window held back is not put back when that is decided",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      if (tabs.length > 0) held.read = { ...held.read, tabs };\n      else this.heldBack.delete(id);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-close-all-held",
+    "what": "\"Close all\" also saves and closes a window that is held back",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "    await settleHeldBack();\n    const windowIds",
+    "mutation": "    const windowIds",
+    "tests": ["src/lib/background/private-return.test.ts"]
+  },
+  {
+    "id": "private-quit-forgotten",
+    "what": "a \"Save all and quit\" that did not end the browser does not count at the next start",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "    if (open?.length !== 0) await didNotQuit();",
+    "mutation": "    void open;",
+    "tests": ["src/lib/background/private-return.test.ts"]
   }
 ]
