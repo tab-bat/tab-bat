@@ -47,8 +47,8 @@ export interface NoteWriters {
   /** The browser sessions it wrote notes in, the newest last. */
   runs: string[];
   /**
-   * The last note with its id it did not know as its own: written by another installation, or by itself right before a crash of the computer took the memory
-   * of that session along.
+   * The last note with its id it did not know as its own: written by another installation, or
+   * by itself right before a crash of the computer took the memory of that session along.
    */
   stranger?: Stranger;
 }
