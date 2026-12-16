@@ -369,7 +369,8 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     const yes = await page.waitForSelector('dialog[open] .btn-primary', { timeout: 10000 });
     assert.equal(await page.$('dialog[open] input[type="checkbox"]'), null, 'always asked');
     assert.deepEqual(await tabsOf(privateId), [privateTab], 'nothing moved before the yes');
-    await yes.click();
+    // The window may close before the click is answered.
+    await yes.click().catch(() => undefined);
     const opened = await waitFor(async () =>
       (await s.run(() => chrome.tabs.query({}))).find(
         (x) => x.windowId === officeId && x.url === tab.url,

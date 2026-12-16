@@ -2321,8 +2321,8 @@
     "id": "window-create-given-up-not-again",
     "what": "a window creation given up counts as made without being handed back: no second window is created",
     "file": "src/lib/background/browser-actions/opening.ts",
-    "pattern": "            if (late) late.gaveUp();\n            else notify(t.background.newWindowSlow);\n            return undefined;",
-    "mutation": "            if (late) late.gaveUp();\n            else notify(t.background.newWindowSlow);\n            throw new Error('timeout');",
+    "pattern": "            if (late) late.gaveUp();\n            else notify(t.background.newWindowSlow, { outcome: 'failed' });\n            return undefined;",
+    "mutation": "            if (late) late.gaveUp();\n            else notify(t.background.newWindowSlow, { outcome: 'failed' });\n            throw new Error('timeout');",
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   },
   {
@@ -2345,7 +2345,7 @@
     "id": "new-window-slow-said",
     "what": "a new window the browser does not make in time is said to take long",
     "file": "src/lib/background/browser-actions/opening.ts",
-    "pattern": "            else notify(t.background.newWindowSlow);",
+    "pattern": "            else notify(t.background.newWindowSlow, { outcome: 'failed' });",
     "mutation": "",
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   },
