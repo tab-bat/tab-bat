@@ -152,6 +152,16 @@ export interface LinkMenuDeps {
    * by the token; undefined when none is open, and the small window asks.
    */
   askInView?(token: string, menu: MenuKind): Promise<unknown>;
+  /**
+   * Closes the small window that answered for this token over this port; a view that asked
+   * instead stays open. Not waited for: one gone already is closed.
+   */
+  closeSmallWindow(port: AnswerPort, token: string): void;
+  /**
+   * Runs what an answer started, the small window being closed: a notice that no open view
+   * shows comes up in the Tab-Bat window (see `unseen-notices.ts`).
+   */
+  showingNotices<T>(work: () => Promise<T>): Promise<T>;
   /** Whether a window is private (Chrome: `incognito`); fails for one that is gone. */
   windowIncognito(windowId: number): Promise<boolean>;
   /** The browser's "no window" in `windows.onFocusChanged`. */
@@ -206,6 +216,11 @@ export interface LinkAnswer {
   reopen?: boolean;
   /** A tab moved: the user said yes to the question of the move (also into the private windows). */
   confirmed?: boolean;
+}
+
+/** The view an answer came from: the small window, or a view that asked. */
+export interface AnswerPort {
+  postMessage(message: ToViewMessage): void;
 }
 
 /** Links waiting at once at most; the oldest goes first (its window says it is gone). */
@@ -768,17 +783,18 @@ export function createLinkMenu(
    * The small window picked a target, or confirmed one (`answer`). A link that would leave a
    * private list without that yes, or a tab whose move the tree's drop would ask about, is
    * asked about instead: the background, not the window, decides that. In the queue, on the
-   * tree as it is then.
+   * tree as it is then. With nothing left to ask, the small window closes first and the link,
+   * page or tab goes in after that (`settled`), which can take seconds.
    */
   async function answer(
     token: string,
     targetId: NodeId,
     given: LinkAnswer,
-    port: { postMessage(message: ToViewMessage): void },
+    port: AnswerPort,
   ): Promise<Undoable | void> {
     const entry = waiting.get(token);
     const sync = loaded();
-    if (!entry || !sync) return port.postMessage({ type: 'link', token });
+    if (!entry || !sync) return tell(port, { type: 'link', token });
     const target = linkTarget(sync.tree.map, targetId);
     if (!target) {
       if (inView.has(token)) pickInSmallWindow(token, entry);
@@ -786,17 +802,31 @@ export function createLinkMenu(
         notify(addTexts(entry.menu).targetGone);
         waiting.set(token, withoutTarget(entry));
       }
-      return port.postMessage(view(token));
+      return tell(port, view(token));
     }
     if (entry.nodeId !== undefined) return answerMove(token, entry.nodeId, target, given, port);
     if (!given.leave && leaves(entry.source, target.id)) {
       waiting.set(token, { ...entry, targetId: target.id });
-      return port.postMessage(view(token));
+      return tell(port, view(token));
     }
+    return settled(token, port, () => add(entry.menu, entry.link, target));
+  }
+
+  /** Tells the view an answer came from; one that closed meanwhile stops nothing. */
+  function tell(port: AnswerPort, message: ToViewMessage): void {
+    try {
+      port.postMessage(message);
+    } catch {
+      // ignore: the view is gone and needs no answer; what it agreed to goes on.
+    }
+  }
+
+  /** Every question is answered: the small window closes, then the work runs. */
+  function settled<T>(token: string, port: AnswerPort, work: () => Promise<T>): Promise<T> {
     drop(token);
-    const step = await add(entry.menu, entry.link, target);
-    port.postMessage({ type: 'link', token, added: true });
-    return step;
+    tell(port, { type: 'link', token, added: true });
+    deps.closeSmallWindow(port, token);
+    return deps.showingNotices(work);
   }
 
   /** The small window's answer for a tab to move (see `answer`). */
@@ -805,21 +835,26 @@ export function createLinkMenu(
     nodeId: NodeId,
     target: LinkTarget,
     given: LinkAnswer,
-    port: { postMessage(message: ToViewMessage): void },
+    port: AnswerPort,
   ): Promise<Undoable | void> {
     const entry = waiting.get(token)!;
     if (!state.sync.tree.get(nodeId)) {
       drop(token);
-      return port.postMessage({ type: 'link', token });
+      return tell(port, { type: 'link', token });
     }
     if (asksMove(nodeId, target.id, given)) {
       waiting.set(token, { ...entry, targetId: target.id });
-      return port.postMessage(view(token));
+      return tell(port, view(token));
     }
-    drop(token);
-    const step = await moveTo([nodeId], target.id, agreedFor(nodeId, target.id), { say: true });
-    port.postMessage({ type: 'link', token, added: true });
-    return step;
+    return settled(token, port, async () => {
+      try {
+        return await moveTo([nodeId], target.id, agreedFor(nodeId, target.id), { say: true });
+      } catch (error) {
+        // The queue logs it; the user, whose small window is closed, is told.
+        notify(t.background.movingRefused);
+        throw error;
+      }
+    });
   }
 
   /** The small window closed without a target, or the user said no: nothing waits any more. */

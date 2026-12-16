@@ -124,6 +124,8 @@ function setup(start: Faults = {}) {
   const answers: (() => void)[] = [];
   const refreshed = vi.fn();
   const windows: string[] = [];
+  /** The small windows closed with an answer, and how many links were in by then. */
+  const closed: { token: string; nodes: number }[] = [];
   /** The menu each small window was opened for, by its token. */
   const windowMenus = new Map<string, string>();
   /** The questions handed to the open Tab-Bat window. */
@@ -177,6 +179,8 @@ function setup(start: Faults = {}) {
         windows.push(token);
         windowMenus.set(token, menu);
       },
+      closeSmallWindow: (_port, token) => closed.push({ token, nodes: state.sync.tree.map.size }),
+      showingNotices: (work) => work(),
       askInView: async (token, menu) => {
         if (faults.viewFails) throw new Error('view gone');
         if (!faults.view) return undefined;
@@ -249,6 +253,7 @@ function setup(start: Faults = {}) {
     links,
     items,
     windows,
+    closed,
     notices,
     logged,
     opened,
@@ -410,9 +415,13 @@ describe('a link from a private page', () => {
     await s.links.answer(token, 'l', { leave: false }, s.port);
     expect(s.linksIn('l')).toEqual([]);
     expect(s.views.at(-1)).toMatchObject({ link: { ask: { targetId: 'l' } } });
+    expect(s.closed).toEqual([]);
 
+    const nodes = s.state.sync.tree.map.size;
     await s.links.answer(token, 'l', { leave: true }, s.port);
     expect(s.linksIn('l')).toHaveLength(1);
+    // The small window closes first, then the link goes in.
+    expect(s.closed).toEqual([{ token, nodes }]);
     expect(s.views.at(-1)).toEqual({ type: 'link', token, added: true });
     // Asked once only.
     await s.links.answer(token, 'l', { leave: true }, s.port);

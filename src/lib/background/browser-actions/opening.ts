@@ -190,7 +190,7 @@ export function createOpeningActions(
     await later.finish();
     tellStaySaved(staySaved);
     await applyGroups(nodeId);
-    await browser.windows.update(node.chromeWindowId, { focused: true });
+    await ignoreGone(browser.windows.update(node.chromeWindowId, { focused: true }));
     if (opened.length === 0) return;
     return {
       ...naming(
@@ -398,8 +398,8 @@ export function createOpeningActions(
       if (plan.groupNodeId !== undefined) await applyGroups(plan.windowNodeId);
       // Unloaded, it stays where it is, behind the active tab.
       if (unload) return;
-      await browser.tabs.update(opened.tab.id, { active: true });
-      await browser.windows.update(plan.chromeWindowId, { focused: true });
+      await ignoreGone(browser.tabs.update(opened.tab.id, { active: true }));
+      await ignoreGone(browser.windows.update(plan.chromeWindowId, { focused: true }));
       return;
     }
 
@@ -546,7 +546,9 @@ export function createOpeningActions(
         windowNode.state === 'fullscreen' &&
         // ignore: unknown system: maximized instead of full screen.
         (await browser.runtime.getPlatformInfo().catch(() => undefined))?.os === 'mac';
-      await browser.windows.update(created.id, { state: fullscreen ? 'fullscreen' : 'maximized' });
+      await ignoreGone(
+        browser.windows.update(created.id, { state: fullscreen ? 'fullscreen' : 'maximized' }),
+      );
     }
     // Screen coordinates only, so that wrong positions can be traced (no titles).
     // ignore: the window is gone: logged without its place.
@@ -716,7 +718,7 @@ export function createOpeningActions(
     await later.finish();
 
     if (opened.length > 0) {
-      await browser.tabs.update((frontOpened ?? opened[0]!).id, { active: true });
+      await ignoreGone(browser.tabs.update((frontOpened ?? opened[0]!).id, { active: true }));
     }
     // Only with other tabs: the last tab would take the window along.
     if (
@@ -756,7 +758,7 @@ export function createOpeningActions(
     await later.finish();
     tellStaySaved(staySaved);
     await applyGroups(group.parentId!);
-    await browser.windows.update(chromeWindowId, { focused: true });
+    await ignoreGone(browser.windows.update(chromeWindowId, { focused: true }));
   }
 
   /** The screens as the browser sees them, for the log. */

@@ -7,7 +7,7 @@ import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
 import { windowOf } from '../../tree/rules';
 import type { NodeId, SectionColor } from '../../tree/types';
-import { ignoreGone } from '../browser-io';
+import { gone, ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
 import type { Background } from '../context';
 import type { TabActions } from './tabs';
@@ -49,7 +49,9 @@ export function createGroupActions(
       return;
     }
     const windowId = windowNode.chromeWindowId;
-    const tabs = await browser.tabs.query({ windowId });
+    const tabs = await gone(browser.tabs.query({ windowId }));
+    // The window closed meanwhile: no groups to bring in line, and the tree hears of it.
+    if (!tabs) return;
     const actual = new Map(
       tabs.flatMap((t) => (t.id === undefined ? [] : [[t.id, t.groupId ?? -1]])),
     );

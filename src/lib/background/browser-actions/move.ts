@@ -334,7 +334,7 @@ export function createMoveActions(
       const moved = result.tabIds.flatMap((tabId) => state.sync.nodeOfTab(tabId)?.id ?? []);
       await openWindowWith(result.windowNodeId, result.tabIds);
       if (state.moveIntoSaved === 'open-all') await openAllTabs(result.windowNodeId);
-      if (sourceWindowId !== undefined) await applyGroups(sourceWindowId);
+      if (sourceWindowId !== undefined) await timed('move-groups', sourceWindowId, applyGroups);
       // Undo: the window closes again, the tabs go back and open where they were.
       return {
         ...named,
@@ -366,9 +366,9 @@ export function createMoveActions(
     }
     resplitSoon();
     // Tabs moved into, out of or between groups.
-    if (destinationId !== undefined) await applyGroups(destinationId);
+    if (destinationId !== undefined) await timed('move-groups', destinationId, applyGroups);
     if (sourceWindowId !== undefined && sourceWindowId !== destinationId) {
-      await applyGroups(sourceWindowId);
+      await timed('move-groups', sourceWindowId, applyGroups);
     }
     // Into another open window: undo moves them back, open. Within the private windows no
     // step, as before: the browser keeps its order there, and the tree follows.
@@ -541,13 +541,30 @@ export function createMoveActions(
     log('open-window-with', { node: windowNodeId, tabCount: tabIds.length });
     broadcast({ type: 'window-opened', windowId: created.id });
     fitAfterAction(created.id);
+    const windowId = created.id;
     if (windowNode.state === 'maximized') {
-      await browser.windows.update(created.id, { state: 'maximized' });
+      await timed('move-maximized', windowNodeId, () =>
+        ignoreGone(browser.windows.update(windowId, { state: 'maximized' })),
+      );
     }
     if (rest.length > 0) {
-      await ignoreGone(browser.tabs.move(rest, { windowId: created.id, index: -1 }));
+      await ignoreGone(browser.tabs.move(rest, { windowId, index: -1 }));
     }
-    await applyGroups(windowNodeId);
+    await timed('move-groups', windowNodeId, applyGroups);
+  }
+
+  /**
+   * A step of a move that waits for the browser, with how long it took in the log: only the
+   * window's entry and the time.
+   */
+  async function timed(
+    kind: 'move-maximized' | 'move-groups',
+    node: NodeId,
+    step: (node: NodeId) => Promise<void>,
+  ): Promise<void> {
+    const started = Date.now();
+    await step(node);
+    log(kind, { node, ms: Date.now() - started });
   }
 
   /**

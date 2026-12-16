@@ -78,12 +78,13 @@ import {
   QUICK_LIST_COMMAND,
   QUICK_LIST_PAGE,
   showTreeWindow,
+  smallWindowTab,
   watchTreeWindowId,
 } from '../tree-window';
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
-import { browserWindows, gone } from './browser-io';
+import { browserWindows, gone, ignoreGone } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
 import { realTimer } from './time-limit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
@@ -141,6 +142,7 @@ import {
   beforeUpdate,
   upgradeCopiesOf,
 } from './update-backup';
+import { createUnseenNotices } from './unseen-notices';
 import { createViewMessages } from './view-messages';
 import { goingOnNow } from './view-greeting';
 import { createDevMenu } from './dev-menu';
@@ -398,8 +400,22 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   }
 
   function notify(message: string, options?: { transient?: boolean }): void {
-    broadcast(notice(message, options));
+    const said = notice(message, options);
+    broadcast(said);
+    unseenNotices.said(said);
   }
+
+  /** What a move says after its small window closed, with no view open that shows notices. */
+  const unseenNotices = createUnseenNotices({
+    seen: () => [...views].some((port) => isTreePageUrl(port.sender?.url)),
+    show: (notices) => {
+      for (const unseen of notices) toTreeWindow(unseen);
+      showTreeWindow().catch((error: unknown) => {
+        // The notices wait for the next time the window opens.
+        log('tree-window-error', { message: errorForLog(error) });
+      });
+    },
+  });
 
   /**
    * Messages only the tree window acts on (not the quick list in the popup). If the tree
@@ -418,7 +434,13 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   function toTreeWindow(message: ToViewMessage): void {
     const ports = [...views].filter(isTreeView);
     if (ports.length === 0) forTreeWindow.push(message);
-    for (const port of ports) port.postMessage(message);
+    for (const port of ports) {
+      try {
+        port.postMessage(message);
+      } catch {
+        // ignore: a view closing right now, as in `broadcast`: it stops nothing it is told of.
+      }
+    }
   }
 
   /** The devices using the places, once the sync runs. */
@@ -539,6 +561,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (made.done) ownWindow(made.value);
       else notify(t.background.newWindowSlow);
     },
+    closeSmallWindow: (port, token) => {
+      const tabId = smallWindowTab((port as Browser.runtime.Port).sender, token);
+      if (tabId !== undefined) void ignoreGone(browser.tabs.remove(tabId));
+    },
+    showingNotices: (work) => unseenNotices.during(work),
     // The question in the open Tab-Bat window instead (`questionView`).
     askInView: async (token, menu) => {
       const treeWindowId = await getTreeWindowId();

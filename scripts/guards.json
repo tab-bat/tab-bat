@@ -407,6 +407,33 @@
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },
   {
+    "id": "menu-answer-closes-first",
+    "what": "the small window of the browser's menus closes with the answer, before the move starts",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    deps.closeSmallWindow(port, token);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts", "src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "menu-answer-view-gone",
+    "what": "a small window gone by the answer does not stop the move or cost its undo step",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    try {\n      port.postMessage(message);\n    } catch {",
+    "mutation": "    port.postMessage(message);\n    try {\n    } catch {",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "menu-move-failed-is-said",
+    "what": "a move that fails after the small window closed is said, also with no view open",
+    "file": "src/lib/background/unseen-notices.ts",
+    "pattern": "if (held && !notice.transient && !seen()) held.push(notice);",
+    "mutation": "",
+    "tests": [
+      "src/lib/background/unseen-notices.test.ts",
+      "src/lib/background/move-to-target.test.ts"
+    ]
+  },
+  {
     "id": "move-entry-target-first",
     "what": "a move to a target gone or refused closes nothing (decided before a move between private and normal windows closes)",
     "file": "src/lib/background/browser-actions/move.ts",

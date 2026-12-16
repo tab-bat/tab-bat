@@ -22,6 +22,7 @@ import {
   type ListId,
   type NodeId,
   type TabNode,
+  type WindowNode,
 } from '../tree/types';
 import { testBackground } from './test-background';
 
@@ -749,6 +750,122 @@ describe('"Tab-Bat: Move this tab to ›" in the browser\'s menu', () => {
     expect(t.views).toContainEqual({ type: 'link', token, added: true });
   });
 
+  /** A tab of window 1 waiting in the small window, opened with "Find a target …". */
+  async function finding(t: Background): Promise<{ a: NodeId[]; token: string }> {
+    const a = await openWindow(t, 1);
+    t.links.clicked({ menuItemId: 'tb-move:find' }, { id: 11, incognito: false });
+    await t.settle();
+    return { a: a.tabs, token: t.linkWindows.at(-1)! };
+  }
+  /** A saved window that was maximized when it closed. */
+  async function savedMaximized(t: Background): Promise<void> {
+    await savedWindow(t, 's');
+    t.commit.enqueue(() => void tree(t).update<WindowNode>('s', { state: 'maximized' }));
+    await t.settle();
+  }
+
+  it('the small window closes at the pick, before the move starts', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { a, token } = await finding(t);
+    await savedMaximized(t);
+    fakeChrome(t);
+    const before = childIds(t, 's');
+    let atClose: unknown;
+    t.whenLinkWindowCloses.run = () => {
+      atClose = {
+        inTree: childIds(t, 's'),
+        created: vi.mocked(browser.windows.create).mock.calls.length,
+        told: t.views.some((m) => m.type === 'link' && m.token === token && m.added === true),
+      };
+    };
+    await t.fromView({ type: 'link-add', token, targetId: 's' });
+    expect(atClose).toEqual({ inTree: before, created: 0, told: true });
+    expect(t.linkWindowsClosed).toEqual([token]);
+    expect(childIds(t, 's')).toEqual([...before, a[0]]);
+    // How long the browser took for the steps after that: times only.
+    for (const kind of ['move-maximized', 'move-groups']) {
+      const entry = t.logged.find((one) => one.kind === kind);
+      expect(entry?.data).toEqual({ node: 's', ms: expect.any(Number) });
+    }
+  });
+
+  it('a small window gone by the answer, and a target window gone meanwhile, stop nothing: the move is one step', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { a, token } = await finding(t);
+    await savedMaximized(t);
+    fakeChrome(t);
+    vi.mocked(browser.windows.update).mockRejectedValue(new Error('No window'));
+    vi.mocked(browser.tabs.query).mockRejectedValue(new Error('No window'));
+    const port = {
+      postMessage: () => {
+        throw new Error('Attempting to use a disconnected port object');
+      },
+    };
+    t.commit.enqueue(() => t.links.answer(token, 's', { leave: false }, port));
+    await t.settle();
+    expect(childIds(t, 's')).toEqual(['s-1', a[0]]);
+    expect(t.commit.latest('undo')).toMatchObject({ close: ['s'], reopen: [a[0]] });
+  });
+
+  it('out of a private window, the opened window gone meanwhile: the move is one step all the same', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const p = await openWindow(t, 7, { incognito: true });
+    await savedMaximized(t);
+    fakeChrome(t);
+    t.state.moveIntoSaved = 'open-all';
+    vi.mocked(browser.windows.update).mockRejectedValue(new Error('No window'));
+    vi.mocked(browser.tabs.update).mockRejectedValue(new Error('No tab'));
+    await t.fromView({
+      type: 'move',
+      nodeId: p.window,
+      targetId: 's',
+      position: 'inside',
+      reopen: true,
+      leave: true,
+    });
+    expect(childIds(t, 's')).toEqual(['s-1', ...p.tabs]);
+    expect(t.commit.latest('undo')).toMatchObject({ close: ['s'], reopen: [p.window] });
+  });
+
+  it('a move that fails after the small window closed is said in the Tab-Bat window when no view is open', async () => {
+    const failed = async (open: boolean) => {
+      const t = await testBackground({ lists: LISTS });
+      const { token } = await finding(t);
+      await savedWindow(t, 's');
+      fakeChrome(t);
+      t.noticeView.open = open;
+      vi.mocked(browser.windows.create).mockRejectedValue(new Error('refused'));
+      await t.fromView({ type: 'link-add', token, targetId: 's' });
+      expect(t.linkWindowsClosed).toEqual([token]);
+      expect(notices(t)).toContain(texts.background.movingRefused);
+      return t.broughtUp;
+    };
+    expect(await failed(false)).toEqual([texts.background.movingRefused]);
+    expect(await failed(true)).toEqual([]);
+  });
+
+  it('a move that breaks off after the small window closed is said too; a move done brings nothing up', async () => {
+    const errors: unknown[] = [];
+    const t = await testBackground({ lists: LISTS, onError: (error) => errors.push(error) });
+    const { token } = await finding(t);
+    const b = await openWindow(t, 2);
+    fakeChrome(t);
+    t.noticeView.open = false;
+    const move = vi.spyOn(t.state.sync, 'move').mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    await t.fromView({ type: 'link-add', token, targetId: b.window });
+    expect(errors).toHaveLength(1);
+    expect(t.broughtUp).toEqual([texts.background.movingRefused]);
+
+    move.mockRestore();
+    t.links.clicked({ menuItemId: 'tb-move:find' }, { id: 11, incognito: false });
+    await t.settle();
+    await t.fromView({ type: 'link-add', token: t.linkWindows.at(-1)!, targetId: b.window });
+    expect(childIds(t, b.window)).toHaveLength(3);
+    expect(t.broughtUp).toHaveLength(1);
+  });
+
   it('from a private window: asked in the small window, always; moved only with the yes', async () => {
     const t = await testBackground({ lists: LISTS });
     const p = await openWindow(t, 7, { incognito: true });
@@ -767,6 +884,7 @@ describe('"Tab-Bat: Move this tab to ›" in the browser\'s menu', () => {
     // A yes to leaving only does not reopen it: asked again.
     await t.fromView({ type: 'link-add', token: token!, targetId: b.window, leave: true });
     expect(childIds(t, p.window)).toEqual(p.tabs);
+    expect(t.linkWindowsClosed).toEqual([]);
     await t.fromView({
       type: 'link-add',
       token: token!,

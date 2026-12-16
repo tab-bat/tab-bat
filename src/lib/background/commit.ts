@@ -6,7 +6,7 @@
  */
 import { errorForLog } from '../diagnostics';
 import type { BackupData } from '../backup';
-import type { ToViewMessage } from '../messages';
+import type { Notice, ToViewMessage } from '../messages';
 import { t } from '../i18n';
 import { UnsavedChanges } from '../storage/unsaved';
 import type { ParkedList, TreeStore } from '../storage/db';
@@ -160,7 +160,7 @@ export interface CommitDeps {
 }
 
 /** A notice for the views; a `transient` one only confirms something. */
-export function notice(message: string, { transient = false } = {}): ToViewMessage {
+export function notice(message: string, { transient = false } = {}): Notice {
   return { type: 'notice', message, ...(transient ? { transient } : {}) };
 }
 

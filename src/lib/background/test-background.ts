@@ -37,6 +37,7 @@ import { createPrivateWindowsController } from './private-windows-controller';
 import { matchSession } from './session-start';
 import { UNDO_SESSION_KEY } from './undo-session';
 import type { NetworkPlace } from './test-places';
+import { createUnseenNotices } from './unseen-notices';
 import { createViewMessages } from './view-messages';
 import { createLinkMenu, type MenuItem } from './link-menu';
 import { deviceId, placeId } from '../tree/test-tree';
@@ -367,6 +368,13 @@ export async function testBackground({
   });
   /** The windows "Save all and quit" saved. */
   const savedAtQuit: NodeId[] = [];
+  /** Whether a view that shows notices is open, and what came up in the Tab-Bat window if not. */
+  const noticeView = { open: true };
+  const broughtUp: string[] = [];
+  const unseenNotices = createUnseenNotices({
+    seen: () => noticeView.open,
+    show: (unseen) => broughtUp.push(...unseen.map((one) => one.message)),
+  });
   const bg: Background = {
     state,
     commit,
@@ -376,7 +384,10 @@ export async function testBackground({
       allWindows: () => Promise.resolve(structuredClone([...browserModel.windows.values()])),
     },
     log,
-    notify: (message) => views.push({ type: 'notice', message }),
+    notify: (message, options) => {
+      views.push({ type: 'notice', message });
+      unseenNotices.said({ type: 'notice', message, ...options });
+    },
     broadcast: (message) => views.push(message),
     toTreeWindow: (message) => views.push(message),
     showTreeWindow,
@@ -445,6 +456,9 @@ export async function testBackground({
    */
   const linkMenuItems = new Map<string, MenuItem>();
   const linkWindows: string[] = [];
+  /** The small windows the background closed, and what a test looks at as one closes. */
+  const linkWindowsClosed: string[] = [];
+  const whenLinkWindowCloses = { run: (): void => undefined };
   let linkTargetsUsed: unknown = [];
   const links = createLinkMenu(bg, actions, {
     menus: {
@@ -488,6 +502,11 @@ export async function testBackground({
       linkWindows.push(token);
       return Promise.resolve();
     },
+    closeSmallWindow: (_port, token) => {
+      linkWindowsClosed.push(token);
+      whenLinkWindowCloses.run();
+    },
+    showingNotices: (work) => unseenNotices.during(work),
     delayMs: 0,
   });
   const viewMessages = createViewMessages(bg, {
@@ -609,6 +628,10 @@ export async function testBackground({
     links,
     linkMenuItems,
     linkWindows,
+    linkWindowsClosed,
+    whenLinkWindowCloses,
+    noticeView,
+    broughtUp,
     linkTargetsUsed: () => linkTargetsUsed,
     settle,
     round,

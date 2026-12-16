@@ -201,7 +201,7 @@ describe('copying from elsewhere', () => {
     const shown = vi.spyOn(t.lists, 'passiveRemotes');
     shown.mockReturnValue(remotes(`list:${SECRET}`) as never);
     const before = t.state.sync.tree.map.size;
-    expect(t.actions.copyFromRemote(`list:${SECRET}`, ['rw'])).not.toHaveProperty('label');
+    expect(t.actions.copyFromRemote(`list:${SECRET}`, ['rw'])).toBeUndefined();
     expect(t.state.sync.tree.map.size).toBe(before);
     expect(JSON.stringify([...t.state.sync.tree.all()])).not.toContain('secret.example');
     expect(t.views).toContainEqual({ type: 'notice', message: texts.background.remoteCopyPrivate });
