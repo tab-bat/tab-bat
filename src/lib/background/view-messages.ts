@@ -196,6 +196,36 @@ export function createViewMessages(
     return true;
   }
 
+  /**
+   * "Move to the archive": the windows are saved in the archive in one go, then the open ones
+   * close, as one step to undo. Said to the view that asked: the rows going is no sign for a
+   * screen reader, and what the archive deleted or had no room for is not to be missed.
+   */
+  async function moveToArchive(
+    nodeIds: readonly NodeId[],
+    port: Browser.runtime.Port,
+  ): Promise<Undoable | void> {
+    // A window may be held back: its entry once it is decided.
+    const ids: NodeId[] = [];
+    for (const id of nodeIds) ids.push(await settledEntry(id));
+    const moved = state.sync.moveToArchive(ids);
+    const { archived, full, dropped } = moved;
+    if (archived.length + full.length > 0) {
+      // Counts only: nothing of the windows.
+      log('move-to-archive', {
+        windowCount: archived.length,
+        open: moved.reopen.length,
+        full: full.length,
+        dropped,
+      });
+      const text = t.background.movedToArchive(archived.length, dropped, full.length);
+      port.postMessage(notice(text, { transient: full.length === 0 }));
+    }
+    if (archived.length === 0) return;
+    await Promise.all(moved.windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
+    return { ...entriesStep(archived, t.contextMenu.moveToArchive), reopen: moved.reopen };
+  }
+
   const handlers: ViewHandlers = {
     // Answered by its arrival alone, before the queue (see the port's listener).
     ping: () => undefined,
@@ -627,6 +657,7 @@ export function createViewMessages(
       if (state.sync.keepFromArchive(message.nodeIds) === 0) return;
       return entriesStep(message.nodeIds, t.background.keepFromArchive);
     },
+    'move-to-archive': async (message, port) => moveToArchive(message.nodeIds, port),
     'set-favorite': async (message) => {
       if (state.sync.setFavorite(message.nodeIds, message.favorite) === 0) return;
       return entriesStep(

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { openOptions } from '@/lib/options-link';
   import { t } from '@/lib/i18n';
+  import { holdsKept } from '@/lib/tree/archive';
   import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE } from '@/lib/tree/sync';
   import { confirmAction } from '@/lib/ui/ask.svelte';
   import type { NodeId, WindowNode } from '@/lib/tree/types';
@@ -44,11 +45,15 @@
   const groups = $derived([{ ids: sorted }]);
   const shown = (id: NodeId) => !client.searchHides(id);
 
-  /** Deletes every archived window, after asking; undo brings them back. */
+  /**
+   * Deletes every archived window, after asking; undo brings them back. Those with something the
+   * user chose to keep are named: the archive itself would never delete them.
+   */
   async function clearArchive() {
+    const kept = windowIds.filter((id) => holdsKept((n) => client.nodes.get(n), id)).length;
     const yes = await confirmAction({
       title: t.dialogs.clearArchiveConfirm(windowIds.length),
-      text: t.dialogs.clearArchiveUndo,
+      text: t.dialogs.clearArchiveUndo(kept),
       action: t.dialogs.clearArchive,
       danger: true,
     });

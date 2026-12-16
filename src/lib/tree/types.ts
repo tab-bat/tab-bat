@@ -121,7 +121,8 @@ export interface WindowNode extends BaseNode {
   /** Last known state. A minimized window keeps the state it had before. */
   state?: WindowState;
   /**
-   * Set when an unnamed window was closed in the browser and moved to the archive.
+   * Set when a window is in the archive: an unnamed one closed in the browser, or any window
+   * the user moved there (which keeps its name and marks).
    * Archived windows are kept for a while and shown apart from the others.
    */
   archivedAt?: number;

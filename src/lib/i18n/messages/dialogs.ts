@@ -169,11 +169,17 @@ export default defineMessages({
       count === 1 ? 'keeps the last closed window' : `keeps the last ${count} closed windows`,
     settings: 'Settings',
     archiveEmptyHint:
-      'Unnamed windows closed in the browser end up here, as many as the archive keeps. Named and favorite windows stay at the top of the list.',
+      'Unnamed windows closed in the browser end up here, as many as the archive keeps. Named and favorite windows stay at the top of the list. “Move to the archive” in the context menu of a window puts any window here.',
     clearArchive: 'Clear archive',
     clearArchiveConfirm: (count: number) =>
       count === 1 ? 'Delete the archived window?' : `Delete all ${count} archived windows?`,
-    clearArchiveUndo: 'Undo (Ctrl+Z) brings them back.',
+    /** `kept`: how many of them the archive would never delete by itself. */
+    clearArchiveUndo: (kept: number) =>
+      (kept === 0
+        ? ''
+        : kept === 1
+          ? 'One of them has a name, a mark or a note. '
+          : `${kept} of them have a name, a mark or a note. `) + 'Undo (Ctrl+Z) brings them back.',
     archivePerList: 'keeps as many closed windows as set at each list',
 
     importTitle: 'Import',
@@ -409,13 +415,19 @@ export default defineMessages({
         : `behält die letzten ${count} geschlossenen Fenster`,
     settings: 'Einstellungen',
     archiveEmptyHint:
-      'Unbenannte Fenster, die im Browser geschlossen werden, landen hier, so viele, wie das Archiv behält. Benannte Fenster und Favoriten bleiben oben in der Liste.',
+      'Unbenannte Fenster, die im Browser geschlossen werden, landen hier, so viele, wie das Archiv behält. Benannte Fenster und Favoriten bleiben oben in der Liste. „Ins Archiv verschieben“ im Kontextmenü eines Fensters legt jedes Fenster hier ab.',
     clearArchive: 'Archiv leeren',
     clearArchiveConfirm: (count: number) =>
       count === 1
         ? 'Das archivierte Fenster löschen?'
         : `Alle ${count} archivierten Fenster löschen?`,
-    clearArchiveUndo: 'Rückgängig (Strg+Z) holt sie zurück.',
+    clearArchiveUndo: (kept: number) =>
+      (kept === 0
+        ? ''
+        : kept === 1
+          ? 'Eines davon hat einen Namen, eine Markierung oder eine Notiz. '
+          : `${kept} davon haben einen Namen, eine Markierung oder eine Notiz. `) +
+      'Rückgängig (Strg+Z) holt sie zurück.',
     archivePerList: 'behält so viele geschlossene Fenster, wie bei jeder Liste eingestellt',
 
     importTitle: 'Importieren',
