@@ -2451,7 +2451,7 @@
     "id": "pinned-start-not-private-window",
     "what": "at a start, a private window never takes a saved window by its pinned tabs",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "windows.filter((w) => !w.incognito && !used.windows.has(w.id)),",
+    "pattern": "normal.filter((w) => !used.windows.has(w.id)),",
     "mutation": "windows.filter((w) => !used.windows.has(w.id)),",
     "tests": ["src/lib/tree/sync.test.ts"]
   },

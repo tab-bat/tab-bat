@@ -1334,12 +1334,13 @@ export class TreeSync {
    * go; the next `syncWindow` reads them again.
    */
   private remakeOpenTabs(openId: NodeId, savedId: NodeId): void {
-    for (const { id, parentId: _parent, children: _children, ...look } of this.tabsOf(openId)) {
-      this.liftChildren(id);
-      this.removeNode(id);
+    for (const tab of this.tabsOf(openId)) {
+      this.liftChildren(tab.id);
+      this.removeNode(tab.id);
+      // `insert` sets the parent and starts it without entries below.
       const newId = this.newId();
-      this.tree.insert({ ...look, id: newId }, savedId);
-      if (look.chromeTabId !== null) this.tabNodes.set(look.chromeTabId, newId);
+      this.tree.insert({ ...tab, id: newId }, savedId);
+      if (tab.chromeTabId !== null) this.tabNodes.set(tab.chromeTabId, newId);
     }
     for (const left of this.tree.childrenOf(openId)) this.removeNode(left.id);
   }
