@@ -559,6 +559,7 @@ export async function launch({
   let id;
   try {
     cdp = await browser.target().createCDPSession();
+    workerStarts(cdp);
     // Loaded once, the extension stays in the profile; loading it again from the same path
     // keeps its id and data.
     ({ id } = await cdp.send('Extensions.loadUnpacked', {
@@ -627,6 +628,28 @@ async function connectControl(page) {
   }, 'tree-view');
 }
 
+/** Per browser connection: the service workers started so far, and who is told of the next. */
+const startsOf = new WeakMap();
+/**
+ * Keeps the starts of service workers from the first call on: `launch` calls it before it
+ * loads the extension, which ends the worker an earlier run of the profile brought along.
+ */
+function workerStarts(cdp) {
+  const connection = cdp.connection();
+  let starts = startsOf.get(connection);
+  if (!starts) {
+    starts = { started: [], listeners: new Set() };
+    startsOf.set(connection, starts);
+    const { started, listeners } = starts;
+    connection.on('Target.targetCreated', ({ targetInfo }) => {
+      if (targetInfo.type !== 'service_worker') return;
+      started.push(targetInfo);
+      for (const tell of [...listeners]) tell();
+    });
+  }
+  return starts;
+}
+
 export class Session {
   constructor(browser, cdp, id) {
     this.browser = browser;
@@ -637,11 +660,21 @@ export class Session {
     this.errors = [];
   }
 
-  /** The target id of the service worker, if it runs. */
+  isWorker(targetInfo) {
+    return targetInfo.type === 'service_worker' && targetInfo.url.startsWith(this.base);
+  }
+
+  /** The target id of the service worker, if it runs; the newest, if an old one is still listed. */
   async workerTarget() {
     const { targetInfos } = await this.cdp.send('Target.getTargets');
-    return targetInfos.find((t) => t.type === 'service_worker' && t.url.startsWith(this.base))
-      ?.targetId;
+    const ids = targetInfos.filter((t) => this.isWorker(t)).map((t) => t.targetId);
+    const newest = this.newestWorker();
+    return ids.includes(newest) ? newest : ids[0];
+  }
+
+  /** The target id of the worker started last, as Chrome reported it; undefined if none was. */
+  newestWorker() {
+    return workerStarts(this.cdp).started.findLast((t) => this.isWorker(t))?.targetId;
   }
 
   /** Whether the service worker runs right now. */
@@ -669,6 +702,11 @@ export class Session {
     }
   }
 
+  /**
+   * Chrome can still let a session attach to a worker that has just ended with an update or a
+   * reload of the extension: it never answers there, and never reports the session as closed.
+   * The sign is the next worker starting: then the function runs there (see `inWorker`).
+   */
   async inWorkerOnce(fn, args) {
     const targetId = await waitFor(() => this.workerTarget(), {
       timeout: 15000,
@@ -676,19 +714,40 @@ export class Session {
       soft: true,
     });
     if (!targetId) throw new Error('No service worker');
-    const { sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
-    const session = this.cdp.connection().session(sessionId);
+    const { listeners } = workerStarts(this.cdp);
+    let check;
+    const replaced = new Promise((_, reject) => {
+      check = () => {
+        const newest = this.newestWorker();
+        if (newest !== undefined && newest !== targetId)
+          reject(new Error('Target closed: another worker started'));
+      };
+    });
+    // ignore: the race below takes it; a worker replaced after its answer needs nothing.
+    replaced.catch(() => undefined);
+    listeners.add(check);
+    // One that started since the target was read.
+    check();
+    let sessionId;
     try {
-      const { result, exceptionDetails } = await session.send('Runtime.evaluate', {
-        expression: `(${fn})(...${JSON.stringify(args)})`,
-        awaitPromise: true,
-        returnByValue: true,
-      });
+      ({ sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true }));
+      const evaluated = this.cdp
+        .connection()
+        .session(sessionId)
+        .send('Runtime.evaluate', {
+          expression: `(${fn})(...${JSON.stringify(args)})`,
+          awaitPromise: true,
+          returnByValue: true,
+        });
+      const { result, exceptionDetails } = await Promise.race([evaluated, replaced]);
       if (exceptionDetails)
         throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
       return result.value;
     } finally {
-      await this.cdp.send('Target.detachFromTarget', { sessionId }).catch(() => undefined);
+      listeners.delete(check);
+      // ignore: a worker that ended took the session along.
+      if (sessionId)
+        await this.cdp.send('Target.detachFromTarget', { sessionId }).catch(() => undefined);
     }
   }
 
@@ -1346,6 +1405,35 @@ export function readable(text) {
     }
   }
   return out;
+}
+
+/**
+ * Scrolls a row of the tree into view and puts the focus on it, for keys to follow; found,
+ * scrolled to and focused in one step in the page. The tree's first frames draw rows further
+ * down, take them out and draw them again as new elements: an element handle from
+ * `waitForSelector` can be of a row already gone, and focusing that does nothing. Once focused,
+ * the tree must keep the row and its focus while it goes on drawing: a focus lost fails here.
+ */
+export async function focusRow(page, id) {
+  await page.waitForFunction(
+    (selector) => {
+      const row = document.querySelector(selector);
+      if (!row) return false;
+      row.scrollIntoView({ block: 'center' });
+      row.focus();
+      return true;
+    },
+    { timeout: 30000 },
+    `.tree .row[data-id="${id}"] .main`,
+  );
+  const focused = await page.evaluate(async () => {
+    for (let i = 0; i < 3; i++) {
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    }
+    const active = document.activeElement;
+    return active?.closest('.row')?.dataset.id ?? `no row: ${active?.tagName}`;
+  });
+  if (focused !== id) throw new Error(`the focus did not stay on row ${id}, it is on ${focused}`);
 }
 
 /**
