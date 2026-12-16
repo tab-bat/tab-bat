@@ -24,6 +24,8 @@ Patch versions that only polished the preceding release are grouped under one he
 - After an update of Tab-Bat, no empty window is left behind where the Tab-Bat window was. The Tab-Bat window comes back if it was open before, also with "Open Tab-Bat when the browser starts" off; in Chrome it is the same window.
 - "Find a target …" in the browser's right-click menus: the small window closes as soon as you pick a target. Before, it stayed open until the link, page or tab had arrived, which could take seconds. If a move then fails, the Tab-Bat window says so and opens for it if needed.
 - A whole private window you merge into a normal window opens its tabs again there. Into a closed window it follows "Open tabs moved into a closed window", and the same goes for a normal window merged into one that opens privately. Before, the tabs only stayed saved in that window.
+- Moving tabs between private and normal windows no longer closes the old tabs first. Before, the browser could quit in the middle of the move when they were in its last window, and a page could be lost.
+- Redo of a move that opened a closed window opens it with the moved tabs only. Before, it opened all saved tabs of that window too.
 - Settings → Advanced → Labs has numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
 
 ## 1.5.0 – 2026-12-14

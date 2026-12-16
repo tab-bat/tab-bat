@@ -394,6 +394,9 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
       {},
       name,
     );
+    // The page closes its window by itself too, a moment later: only the background's closing
+    // counts here.
+    await page.evaluate(() => (window.close = () => undefined));
     const closed = new Promise((resolve) => page.once('close', () => resolve(true)));
     // The window may close before the key is answered.
     await page.keyboard.press('Enter').catch(() => undefined);
