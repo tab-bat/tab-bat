@@ -21,6 +21,7 @@ import {
   backupOf,
   chooseByKeys,
   descendants,
+  focusRow,
   graceOver,
   headNumbers,
   headSentence,
@@ -1068,13 +1069,9 @@ test(
       );
       const original = await top();
       const tree = await s.extensionPage('tree.html');
-      const heading = await tree.waitForSelector(`.tree .row[data-id="${section}"]`, {
-        timeout: 30000,
-      });
-      await heading.evaluate((row) => row.scrollIntoView({ block: 'center' }));
       // The heading focused, then the keys only: Shift+F10 (WebDriver BiDi has no menu
       // key), ↓ and Enter.
-      await heading.click();
+      await focusRow(tree, section);
       await tree.keyboard.down('Shift');
       await tree.keyboard.press('F10');
       await tree.keyboard.up('Shift');
@@ -1096,7 +1093,7 @@ test(
         original.slice(0, original.indexOf(section)),
       );
       // The other way round, its own entry, by the keys too.
-      await heading.click();
+      await focusRow(tree, section);
       await tree.keyboard.down('Shift');
       await tree.keyboard.press('F10');
       await tree.keyboard.up('Shift');
@@ -1223,12 +1220,8 @@ test(
         ),
       );
       const tree = await s.extensionPage('tree.html');
-      const row = await tree.waitForSelector(`.tree .row[data-id="${tab.id}"] .main`, {
-        timeout: 30000,
-      });
-      await row.evaluate((r) => r.scrollIntoView({ block: 'center' }));
       // The row focused, then the keys only: Shift+F10, ↓ and Enter, as a person would.
-      await row.evaluate((r) => r.focus());
+      await focusRow(tree, tab.id);
       await tree.keyboard.down('Shift');
       await tree.keyboard.press('F10');
       await tree.keyboard.up('Shift');
