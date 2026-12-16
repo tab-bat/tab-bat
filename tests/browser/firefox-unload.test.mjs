@@ -2,7 +2,8 @@
 // Unloaded tabs in Firefox, which opens a tab unloaded at once (`discarded: true`, with a
 // title) where Chrome opens it and unloads it: a saved window opened without loading has only
 // its first tab loaded, the others unloaded with the titles of their entries, in Firefox's tab
-// strip and in the tree; "Unload tab" unloads a loaded one and the tree marks it. Skipped
+// strip and in the tree; "Unload tab" unloads a loaded one and the tree marks it. A tab marked
+// "Open with the window" loads where only the active tab is to load, unless asked not to. Skipped
 // without a test Firefox in `.browsers/` on a developer's machine; on CI that fails.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -147,6 +148,56 @@ test(
       );
       assert.deepEqual(await settled(s), []);
     });
+
+    await t.test(
+      'tabs marked "Open with the window" load with only the active tab loading',
+      async () => {
+        await s.send({
+          type: 'import',
+          data: backupOf([
+            {
+              id: 'mk',
+              name: 'Marked',
+              nextOnClose: 'order',
+              tabs: ['a', 'm', 'b'].map((n) => ({
+                id: `mk-${n}`,
+                url: pages.url(`mk-${n}`),
+                startTab: n === 'm',
+              })),
+            },
+          ]),
+        });
+        const marked = () =>
+          s.viewNodes().then((all) => all.find((n) => n.type === 'window' && n.name === 'Marked'));
+        const { id } = await waitFor(marked);
+        const unloadedOf = async () => {
+          const windowId = (await marked()).chromeWindowId;
+          if (windowId === null) return '';
+          return s.run(
+            async (of) =>
+              (await chrome.tabs.query({ windowId: of }))
+                .map((tab) => (tab.discarded ? '~' : '+'))
+                .join(''),
+            windowId,
+          );
+        };
+        const opensAs = async (message, want, what) => {
+          await s.send({ type: 'restore', nodeId: id, ...message });
+          const there = await waitFor(async () => (await unloadedOf()) === want, { soft: true });
+          assert.ok(there, `${what}: ${await unloadedOf()}`);
+          assert.deepEqual(await settled(s), []);
+          await s.send({ type: 'save-close', nodeId: id });
+          await waitFor(async () => (await marked()).chromeWindowId === null);
+        };
+        const store = (items) => s.run((all) => chrome.storage.local.set(all), items);
+        await store({ openLoad: 'unloaded' });
+        await opensAs({}, '++~', 'the marked one loads');
+        await opensAs({ unloaded: true }, '+~~', 'asked to open without loading');
+        await store({ openLoadMarked: false });
+        await opensAs({}, '+~~', 'the option off');
+        await store({ openLoad: 'load', openLoadMarked: true });
+      },
+    );
 
     assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
   },

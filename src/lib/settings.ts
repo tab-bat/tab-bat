@@ -281,6 +281,14 @@ export const openLoadSetting = storage.defineItem<OpenLoadMode>('local:openLoad'
 });
 
 /**
+ * With only the active tab loading (`unloaded` above): whether the tabs marked "Open with the
+ * window" load too, where the mark counts (see `windowLoads`). Without effect otherwise.
+ */
+export const openLoadMarkedSetting = storage.defineItem<boolean>('local:openLoadMarked', {
+  fallback: true,
+});
+
+/**
  * Open tabs moved into a saved window: the window opens with them (and, with `open-all`,
  * its other tabs too), or they close and stay saved there (`close`).
  */
@@ -549,6 +557,7 @@ const PORTABLE_ITEMS = {
   openWarningTabs: openWarningSetting,
   partialWindow: partialWindowSetting,
   openLoad: openLoadSetting,
+  openLoadMarked: openLoadMarkedSetting,
   quickSort: quickSortSetting,
   theme: themeSetting,
   themeColors: customColorsSetting,

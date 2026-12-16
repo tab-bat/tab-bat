@@ -197,7 +197,7 @@
   outline-offset: 2px;
 }
 
-.settings input[type='checkbox']:not(.pick):disabled {
+.settings input[type='checkbox']:not(.pick):is(:disabled, [aria-disabled='true']) {
   cursor: default;
   opacity: 0.5;
 }

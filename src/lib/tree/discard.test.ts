@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { hasAddress, opensUnloaded, tabsToUnload } from './discard';
+import { hasAddress, opensUnloaded, staysUnloaded, tabsToUnload, windowLoads } from './discard';
 import { TestTree } from './test-tree';
 
 /**
@@ -91,6 +91,62 @@ describe('opensUnloaded', () => {
     expect(opensUnloaded(tab('about:blank'), false)).toBe(false);
     expect(opensUnloaded(tab('file:///C:/notes.txt'), false)).toBe(false);
     expect(opensUnloaded(tab('javascript:alert(1)'), false)).toBe(false);
+  });
+});
+
+describe('windowLoads', () => {
+  it('the settings: every tab, the front one and the marked, or only the front one', () => {
+    expect(windowLoads(undefined, { openLoad: 'load', loadMarked: true })).toBe('all');
+    expect(windowLoads(undefined, { openLoad: 'load', loadMarked: false })).toBe('all');
+    expect(windowLoads(undefined, { openLoad: 'unloaded', loadMarked: true })).toBe(
+      'front-and-marked',
+    );
+    expect(windowLoads(undefined, { openLoad: 'unloaded', loadMarked: false })).toBe('front');
+  });
+
+  it('what the user asks for goes before the settings, for the marked tabs too', () => {
+    for (const openLoad of ['load', 'unloaded'] as const) {
+      for (const loadMarked of [true, false]) {
+        expect(windowLoads(true, { openLoad, loadMarked })).toBe('front');
+        expect(windowLoads(false, { openLoad, loadMarked })).toBe('all');
+      }
+    }
+  });
+});
+
+describe('staysUnloaded', () => {
+  const plain = { url: 'https://example.com/', pinned: false };
+  const marked = { ...plain, startTab: true };
+  const pinned = { ...plain, pinned: true };
+  const modes = {
+    'one by one': { locked: true },
+    'tab by tab': { nextOnClose: 'order' },
+    both: { locked: true, nextOnClose: 'random' },
+  } as const;
+
+  for (const [mode, window] of Object.entries(modes)) {
+    it(`${mode}: a marked tab loads with the front one, unless only that one is to load`, () => {
+      expect(staysUnloaded(marked, window, 'front-and-marked', false)).toBe(false);
+      expect(staysUnloaded(marked, window, 'front', false)).toBe(true);
+      expect(staysUnloaded(marked, window, 'all', false)).toBe(false);
+      expect(staysUnloaded(plain, window, 'front-and-marked', false)).toBe(true);
+    });
+  }
+
+  it('in a window with neither mode, or none, the mark does not count', () => {
+    expect(staysUnloaded(marked, {}, 'front-and-marked', false)).toBe(true);
+    expect(staysUnloaded(marked, undefined, 'front-and-marked', false)).toBe(true);
+  });
+
+  it('a pinned tab and the one in front (the next tab) load in any case', () => {
+    for (const loads of ['all', 'front', 'front-and-marked'] as const) {
+      expect(staysUnloaded(pinned, modes.both, loads, false)).toBe(false);
+      expect(staysUnloaded(plain, modes.both, loads, true)).toBe(false);
+    }
+  });
+
+  it('a choice it does not know (kept by another version) loads the tab', () => {
+    expect(staysUnloaded(plain, modes.both, 'other' as never, false)).toBe(false);
   });
 });
 

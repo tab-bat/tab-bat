@@ -567,6 +567,7 @@ const SETTING_KINDS: Record<string, readonly FieldKind[]> = {
   openWarningTabs: [],
   partialWindow: [],
   openLoad: [],
+  openLoadMarked: ['flag'],
   quickSort: [],
   theme: [],
   themeColors: ['record'],

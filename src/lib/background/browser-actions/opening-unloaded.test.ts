@@ -7,12 +7,12 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { openLoadSetting } from '../../settings';
+import { openLoadMarkedSetting, openLoadSetting } from '../../settings';
 import { fakeStrip, type FakeStrip } from '../../test/fake-strip';
 import { TreeSync } from '../../tree/sync';
 import { TestTree } from '../../tree/test-tree';
 import { Tree } from '../../tree/tree';
-import type { TabNode } from '../../tree/types';
+import type { TabNode, WindowNode } from '../../tree/types';
 import { testBackground } from '../test-background';
 
 /** Which browser the background is built for (a build-time constant in the extension). */
@@ -190,10 +190,151 @@ describe('a saved window opened without loading', () => {
     const set = vi.spyOn(browser.storage.session, 'set');
     await t.actions.restore('s', { unloaded: true });
     const records = set.mock.calls.map(
-      ([items]) => (items as Record<string, { unloaded?: boolean }>).openingWindow!,
+      ([items]) => (items as Record<string, { loads?: string }>).openingWindow!,
     );
     expect(records.length).toBeGreaterThan(0);
-    expect(records.every((record) => record.unloaded === true)).toBe(true);
+    expect(records.every((record) => record.loads === 'front')).toBe(true);
+  });
+});
+
+describe('tabs marked "Open with the window", with only the active tab loading', () => {
+  /**
+   * Window s of `background()` with a, its marked tab; b was in front when it closed. `modes`:
+   * what makes its tabs open one by one.
+   */
+  async function marked(modes: Partial<WindowNode>) {
+    const t = await background();
+    t.state.sync.tree.update<WindowNode>('s', modes);
+    t.state.sync.tree.update<TabNode>('a', { startTab: true });
+    return t;
+  }
+  const asleep = (t: Awaited<ReturnType<typeof marked>>) =>
+    ['a', 'b', 'p', 'x'].filter((id) => (t.state.sync.tree.require(id) as TabNode).discarded);
+  const isOpen = (t: Awaited<ReturnType<typeof marked>>, id: string) =>
+    (t.state.sync.tree.require(id) as TabNode).chromeTabId !== null;
+  /** Both browsers, each its own way of opening a tab unloaded. */
+  const browsers = [
+    ['Chrome', false],
+    ['Firefox', true],
+  ] as const;
+
+  for (const [name, firefox] of browsers) {
+    it(`${name}: they load, the others do not; with the option off they stay unloaded`, async () => {
+      platform.firefox = firefox;
+      await openLoadSetting.setValue('unloaded');
+      // Tab by tab but not one by one: the whole window opens, b in front.
+      for (const on of [true, false]) {
+        await openLoadMarkedSetting.setValue(on);
+        const t = await marked({ nextOnClose: 'order' });
+        t.state.sync.tree.insert(
+          {
+            id: 'c',
+            type: 'tab',
+            chromeTabId: null,
+            url: 'https://example.com/c',
+            title: 'Title c',
+            pinned: false,
+            active: false,
+          },
+          's',
+        );
+        browserOpens(fakeStrip({ 9: [99] }));
+        await t.actions.restore('s');
+        expect(asleep(t)).toEqual(on ? [] : ['a']);
+        expect(t.state.sync.tree.require('c')).toMatchObject({ discarded: true });
+      }
+    });
+
+    it(`${name}: "Open without loading" goes first`, async () => {
+      platform.firefox = firefox;
+      const t = await marked({ nextOnClose: 'order' });
+      browserOpens(fakeStrip({ 9: [99] }));
+      await t.actions.restore('s', { unloaded: true });
+      expect(asleep(t)).toEqual(['a']);
+    });
+  }
+
+  it('one by one: the marked tab loads behind the next one, which is in front', async () => {
+    await openLoadSetting.setValue('unloaded');
+    const t = await marked({ locked: true, nextOnClose: 'order' });
+    const { update, discard } = browserOpens(fakeStrip({ 9: [99] }));
+    await t.actions.restore('s');
+    expect(isOpen(t, 'a')).toBe(true);
+    expect(discard).not.toHaveBeenCalled();
+    const next = t.state.sync.tree.require('b') as TabNode;
+    expect(update).toHaveBeenCalledWith(next.chromeTabId, { active: true });
+  });
+
+  it('in a window with neither mode the mark changes nothing', async () => {
+    await openLoadSetting.setValue('unloaded');
+    const t = await marked({});
+    browserOpens(fakeStrip({ 9: [99] }));
+    await t.actions.restore('s');
+    expect(asleep(t)).toEqual(['a']);
+  });
+
+  it('the rest of an open window: the same', async () => {
+    await openLoadSetting.setValue('unloaded');
+    const t = await marked({});
+    t.state.sync.tree.update<WindowNode>('w', { nextOnClose: 'order' });
+    t.state.sync.tree.update<TabNode>('x', { startTab: true });
+    browserOpens(fakeStrip({ 1: [1], 9: [99] }));
+    await t.actions.openAllTabs('w');
+    expect(isOpen(t, 'x')).toBe(true);
+    expect(asleep(t)).toEqual([]);
+  });
+
+  it('a stop on the way: it goes on as it began, asked for or by the settings', async () => {
+    for (const [asked, want] of [
+      [undefined, []],
+      [true, ['a']],
+    ] as const) {
+      await openLoadSetting.setValue('unloaded');
+      const t = await marked({ nextOnClose: 'order' });
+      browserOpens(fakeStrip({ 9: [99] }));
+      const set = vi.spyOn(browser.storage.session, 'set');
+      await t.actions.restore('s', { unloaded: asked });
+      const record = set.mock.calls
+        .map(([items]) => items as Record<string, { tabs: string[] }>)
+        .findLast((items) => 'openingWindow' in items)!;
+      record.openingWindow!.tabs = ['p', 'a', 'b', 'n'];
+      set.mockRestore();
+      // The first background forgets its record once saved; the second gets it back below.
+      await t.settle();
+
+      // As the background finds it after a stop right after the browser made the window. The
+      // settings changed meanwhile: they do not count for an opening that has begun.
+      await openLoadSetting.setValue('load');
+      const again = await marked({ nextOnClose: 'order' });
+      // Of the tabs still to open the first comes to the front: p here, so that a does not.
+      again.state.sync.tree.move('p', 's', 0);
+      again.state.sync.tree.insert(
+        { id: 'nw', type: 'window', chromeWindowId: 9, createdAt: 0 },
+        'root',
+      );
+      again.state.sync.tree.insert(
+        {
+          id: 'first',
+          type: 'tab',
+          chromeTabId: 99,
+          url: 'https://example.com/b',
+          title: 'b',
+          pinned: false,
+          active: true,
+        },
+        'nw',
+      );
+      // Built anew from the stored tree, as on waking.
+      again.state.sync = new TreeSync(
+        Tree.fromNodes(again.state.sync.tree.all()),
+        again.lists.treeOptions(),
+      );
+      browserOpens(fakeStrip({ 9: [99] }));
+      await browser.storage.session.set(record);
+      await again.actions.resumeOpening([]);
+      expect(isOpen(again, 'a')).toBe(true);
+      expect(asleep(again)).toEqual(want);
+    }
   });
 });
 
