@@ -105,6 +105,8 @@ function setup(start: Faults = {}) {
     keptPrivate: (id: string) => id === SECRET || id === 'private',
   } as unknown as ListsController;
   const notices: string[] = [];
+  /** What each notice says of the work it comes from (`NoticeOptions.outcome`). */
+  const outcomes: (string | undefined)[] = [];
   const logged: string[] = [];
   const opened: NodeId[][] = [];
   const actions = {
@@ -137,7 +139,10 @@ function setup(start: Faults = {}) {
       commit,
       lists,
       log: (kind) => logged.push(kind),
-      notify: (text) => notices.push(text),
+      notify: (text, options) => {
+        notices.push(text);
+        outcomes.push(options?.outcome);
+      },
     },
     actions,
     {
@@ -255,6 +260,8 @@ function setup(start: Faults = {}) {
     windows,
     closed,
     notices,
+    outcomes,
+    openAddedTabs: actions.openAddedTabs,
     logged,
     opened,
     views,
@@ -691,6 +698,31 @@ describe('where a link comes from', () => {
     const step = await s.links.answer(s.windows[0]!, 'l', { leave: true }, gone);
     expect(s.linksIn('l')).toHaveLength(1);
     expect(step).toMatchObject({ label: 'Add link' });
+  });
+
+  it('a link in the tree that then cannot be opened is added, saved, with its undo step', async () => {
+    const s = setup();
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    s.openAddedTabs.mockRejectedValueOnce(new Error('broken'));
+    const step = await s.links.answer(s.windows[0]!, 'o', { leave: true }, s.port);
+    expect(s.linksIn('o')).toHaveLength(1);
+    expect(step).toMatchObject({ label: 'Add link' });
+    expect(step).not.toHaveProperty('close');
+    expect(s.notices.at(-1)).toBe('Link saved in “Office”.');
+  });
+
+  it('a link that cannot be added is said, as the small window is closed', async () => {
+    const s = setup();
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    vi.spyOn(s.state.sync, 'addLink').mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    await expect(s.links.answer(s.windows[0]!, 'o', { leave: true }, s.port)).rejects.toThrow(
+      'broken',
+    );
+    expect(s.linksIn('o')).toEqual([]);
+    expect(s.notices.at(-1)).toBe('It could not be added to Tab-Bat. Try again in a moment.');
+    expect(s.outcomes.at(-1)).toBe('failed');
   });
 
   it('a target gone while the small window asked: asked for another, nothing added', async () => {

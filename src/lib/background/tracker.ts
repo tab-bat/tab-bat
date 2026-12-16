@@ -87,7 +87,7 @@ import { createPageTexts } from './page-texts';
 import { browserWindows, gone, ignoreGone, tellView } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
 import { realTimer } from './time-limit';
-import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
+import { newState, WINDOW_CLOSE_GRACE_MS, type Background, type NoticeOptions } from './context';
 import { diagnosticsFile as diagnosticsFileOf, inPrivateList } from './diagnostics-file';
 import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context';
 import { toggleQuickList } from './quick-list';
@@ -399,17 +399,18 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
   }
 
-  function notify(message: string, options?: { transient?: boolean }): void {
+  function notify(message: string, options?: NoticeOptions): void {
     const said = notice(message, options);
     broadcast(said);
-    unseenNotices.said(said);
+    unseenNotices.said(said, options?.outcome);
   }
 
   /** What a move says after its small window closed, with no view open that shows notices. */
   const unseenNotices = createUnseenNotices({
     seen: () => [...views].some((port) => isTreePageUrl(port.sender?.url)),
-    show: (notices) => {
+    show: (notices, failed) => {
       for (const unseen of notices) toTreeWindow(unseen);
+      if (!failed) return;
       showTreeWindow().catch((error: unknown) => {
         // The notices wait for the next time the window opens.
         log('tree-window-error', { message: errorForLog(error) });

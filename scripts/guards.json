@@ -391,8 +391,8 @@
     "id": "move-across-saved-stays-saved",
     "what": "tabs moved across into a closed window stay saved there with \"Close them, the window stays closed\"",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "if (plan === undefined || (plan === 'window' && !opensClosed)) continue;",
-    "mutation": "if (plan === undefined) continue;",
+    "pattern": "if (intoClosed && state.moveIntoSaved === 'close') return false;",
+    "mutation": "",
     "tests": [
       "src/lib/background/browser-actions/move.test.ts",
       "src/lib/background/move-to-target.test.ts"
@@ -407,6 +407,57 @@
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },
   {
+    "id": "move-across-stored-before-close",
+    "what": "entries moved from private into normal windows are in the database before their old tabs close",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "if (stored) unsaved = !(await commit.saveConfirmedMove());",
+    "mutation": "",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "move-across-not-opened-stays-open",
+    "what": "a page moved into the private windows that did not open there stays open where it is",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "if (tabs.length > 0 && tabs.every(({ id }) => onlyHere(id))) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "move-across-keeps-browser-open",
+    "what": "the browser keeps a window while a move between private and normal windows closes the last one",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "    if (stays) return;\n",
+    "mutation": "    return;\n",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "undo-across-keeps-browser-open",
+    "what": "undo of a move between private and normal windows keeps the browser open too",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "    if (step.crossing) await keepBrowserOpen(openOf(step.close ?? []));\n",
+    "mutation": "",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "mid-task-save-only-confirmed-move",
+    "what": "a save in the middle of a task takes entries out of a private list only for a confirmed move",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "if (this.crossingAllowed !== 'confirmed-move') return false;",
+    "mutation": "",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "menu-notices-only-of-the-move",
+    "what": "only notices of the move itself open the Tab-Bat window after the small window closed",
+    "file": "src/lib/background/unseen-notices.ts",
+    "pattern": "if (!held || !outcome || seen()) return;",
+    "mutation": "if (!held || seen()) return;",
+    "tests": [
+      "src/lib/background/unseen-notices.test.ts",
+      "src/lib/background/move-to-target.test.ts"
+    ]
+  },
+  {
     "id": "menu-answer-closes-first",
     "what": "the small window of the browser's menus closes with the answer, before the move starts",
     "file": "src/lib/background/link-menu.ts",
@@ -418,7 +469,7 @@
     "id": "menu-move-failed-is-said",
     "what": "a move that fails after the small window closed is said, also with no view open",
     "file": "src/lib/background/unseen-notices.ts",
-    "pattern": "if (held && !notice.transient && !seen()) held.push(notice);",
+    "pattern": "      held.push(notice);\n",
     "mutation": "",
     "tests": [
       "src/lib/background/unseen-notices.test.ts",
@@ -2361,14 +2412,6 @@
     "pattern": "    const reading =\n      !asItWas && !together && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';\n",
     "mutation": "    const reading =\n      !asItWas && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';\n",
     "tests": ["src/lib/background/browser-events.test.ts"]
-  },
-  {
-    "id": "reading-mark-moved-across-no-reading",
-    "what": "tab by tab: a tab moved between private and normal windows opens again without taking the reading mark",
-    "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "      // Put back, not read: the reading mark stays where it is.\n      await restore(tab.id, { together: true });\n",
-    "mutation": "      // Put back, not read: the reading mark stays where it is.\n      await restore(tab.id);\n",
-    "tests": ["src/lib/background/browser-actions/move.test.ts"]
   },
   {
     "id": "reading-mark-tab-copy-unmarked",

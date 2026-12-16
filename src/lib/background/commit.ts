@@ -498,6 +498,27 @@ export class Commit {
     }
   }
 
+  /**
+   * Writes what the running task changed so far, in the middle of it: the entries of a move
+   * between private and normal windows, before their old tabs close. A stop after that finds
+   * them in the database. The changes stay the task's own: its step, the views and its save
+   * come as always. Only with the mark of a confirmed move (`allowCrossing`), as nothing else
+   * may take entries out of a private list. A write that fails is only logged: the task's own
+   * save tries again and says so.
+   */
+  async saveConfirmedMove(): Promise<boolean> {
+    if (this.crossingAllowed !== 'confirmed-move') return false;
+    const sync = this.sync;
+    sync.normalizeLists();
+    try {
+      await this.saveChanges(this.unsaved.withEarlier(sync.tree.changesSoFar(), sync.tree));
+      return true;
+    } catch (error) {
+      this.deps.log('save-error', { message: errorForLog(error) });
+      return false;
+    }
+  }
+
   /** Whether the session's memory is behind the private list in the tree. */
   private get sessionBehind(): boolean {
     return this.sessionStale || this.privateFilter.version !== this.sessionVersion;

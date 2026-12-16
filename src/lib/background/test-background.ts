@@ -371,9 +371,11 @@ export async function testBackground({
   /** Whether a view that shows notices is open, and what came up in the Tab-Bat window if not. */
   const noticeView = { open: true };
   const broughtUp: string[] = [];
+  const waiting: string[] = [];
   const unseenNotices = createUnseenNotices({
     seen: () => noticeView.open,
-    show: (unseen) => broughtUp.push(...unseen.map((one) => one.message)),
+    show: (unseen, failed) =>
+      (failed ? broughtUp : waiting).push(...unseen.map((one) => one.message)),
   });
   const bg: Background = {
     state,
@@ -386,7 +388,7 @@ export async function testBackground({
     log,
     notify: (message, options) => {
       views.push({ type: 'notice', message });
-      unseenNotices.said({ type: 'notice', message, ...options });
+      unseenNotices.said({ type: 'notice', message }, options?.outcome);
     },
     broadcast: (message) => views.push(message),
     toTreeWindow: (message) => views.push(message),
@@ -641,6 +643,10 @@ export async function testBackground({
     whenLinkWindowCloses,
     noticeView,
     broughtUp,
+    /** A notice, as the parts of the background say it. */
+    said: bg.notify,
+    /** Notices kept for the next time the Tab-Bat window opens. */
+    noticesWaiting: waiting,
     linkTargetsUsed: () => linkTargetsUsed,
     settle,
     round,

@@ -866,6 +866,23 @@ describe('"Tab-Bat: Move this tab to ›" in the browser\'s menu', () => {
     expect(t.broughtUp).toHaveLength(1);
   });
 
+  it('a move done whose tab group the browser refused waits for the Tab-Bat window; nothing opens it', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { a, token } = await finding(t);
+    const b = await openWindow(t, 2);
+    fakeChrome(t);
+    t.noticeView.open = false;
+    vi.spyOn(t.state.sync, 'move').mockImplementationOnce((...given) => {
+      t.said(texts.background.groupingRefused, { outcome: 'partly' });
+      t.said(texts.background.backupFailed('full'));
+      return t.state.sync.move(...given);
+    });
+    await t.fromView({ type: 'link-add', token, targetId: b.window });
+    expect(childIds(t, b.window)).toContain(a[0]);
+    expect(t.broughtUp).toEqual([]);
+    expect(t.noticesWaiting).toEqual([texts.background.groupingRefused]);
+  });
+
   it('from a private window: asked in the small window, always; moved only with the yes', async () => {
     const t = await testBackground({ lists: LISTS });
     const p = await openWindow(t, 7, { incognito: true });

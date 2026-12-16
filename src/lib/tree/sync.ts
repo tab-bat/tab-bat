@@ -3447,6 +3447,11 @@ export class TreeSync {
     this.unlinkWindow(nodeId);
   }
 
+  /** A window Tab-Bat was about to close (`saveWindow`) stays open: the tree follows it again. */
+  staysOpen(windowId: number): void {
+    this.closingByUs.delete(windowId);
+  }
+
   /**
    * Connects a saved window node to a browser window that was opened for it. With `fromArchive`
    * (the user opens it), an archived window remembers what it held: a ghost (see `ghost.ts`).

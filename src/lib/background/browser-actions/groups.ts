@@ -84,7 +84,7 @@ export function createGroupActions(
       }
     } catch (error) {
       console.warn('Tab-Bat: could not group tabs', errorForLog(error));
-      notify(t.background.groupingRefused);
+      notify(t.background.groupingRefused, { outcome: 'partly' });
     }
     // Let the tree follow wherever the browser put the tabs.
     await syncWindowById(windowId);
