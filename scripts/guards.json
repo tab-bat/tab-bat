@@ -3110,8 +3110,8 @@
     "id": "titles-tab-in-doubt",
     "what": "a tab reported before the browser answers which one it opened waits outside the tree",
     "file": "src/lib/background/title-tabs.ts",
-    "pattern": "doubt.created.push(tab);\n      return true;",
-    "mutation": "return false;",
+    "pattern": "taken.has(tab.id) || inTree(tab.id)) return undefined;",
+    "mutation": "tab.id > 0) return undefined;",
     "tests": ["src/lib/background/title-run.test.ts"]
   },
   {

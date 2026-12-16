@@ -198,6 +198,7 @@ describe('getting titles', () => {
     await pass(t, 4000);
     expect(titles()).toEqual(fetched);
     expectSaid(t, { titles: 5, total: 5 });
+    expect(t.commit.latest('undo')?.label).toMatch(/and 4 more$/);
     await t.fromView({ type: 'undo' });
     expect(titles()).toEqual(names.map(url));
     await t.fromView({ type: 'redo' });
@@ -246,6 +247,28 @@ describe('getting titles', () => {
     expectSaid(t, { titles: 1, total: 5, stopped: true });
     expect(world.opened).toHaveLength(4);
     expect(world.left()).toEqual([]);
+  });
+
+  it('tabs asked for meanwhile join the run; one already in it is done once', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 300);
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+    await pass(t, 3000);
+    expect(world.opened).toHaveLength(2);
+    expectSaid(t, { titles: 2, total: 2 });
+  });
+
+  it('closing all windows ends it, and its tabs are closed first', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    world.show.set(url('a'), { title: '', status: 'loading' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 300);
+    const closing = t.fromView({ type: 'save-close-all' });
+    await pass(t, 1000);
+    await closing;
+    expect(world.left()).toEqual([]);
+    expectSaid(t, { stopped: true });
   });
 
   it('an entry changed, moved or deleted meanwhile is left as it is', async () => {
