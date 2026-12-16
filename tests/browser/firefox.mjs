@@ -183,7 +183,9 @@ export async function launchFirefox({ profile, extension, prefs = {}, startPage 
       browser: 'firefox',
       executablePath: firefoxPath(),
       headless: true,
-      args: startPage ? [startPage] : [],
+      // With its flag: after failed starts Firefox on Windows turns its launcher process off for
+      // this path, and then drops a bare address after the arguments meant for the launcher.
+      args: startPage ? ['-url', startPage] : [],
       userDataDir: profile,
       protocolTimeout: 60000,
       env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: '1' },
