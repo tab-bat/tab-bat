@@ -372,11 +372,39 @@ export function lastShown(rows: readonly ViewRow[], end: number, from: number): 
 }
 
 /**
+ * The entries whose rows go while the dragged ones fold away (an experiment in Labs): the
+ * dragged entries and everything shown inside them. A row inside that takes the drop itself
+ * (`takes`: a place in the queue) stays, with the rows it hangs on up to the dragged one, so
+ * that its indent and tree lines still say whose it is.
+ */
+export function foldedAway(
+  rows: readonly FlatRow[],
+  dragged: ReadonlySet<NodeId>,
+  takes: (row: EntryRow) => boolean,
+): Set<NodeId> {
+  const away = new Set<NodeId>();
+  /** The rows from the dragged one down to the current one, one per level. */
+  let path: EntryRow[] = [];
+  for (const row of rows) {
+    if (row.kind === 'list-head') {
+      path = [];
+      continue;
+    }
+    path = path.filter((above) => above.level < row.level);
+    if (path.length === 0 && !dragged.has(row.id)) continue;
+    path.push(row);
+    away.add(row.id);
+    if (takes(row)) for (const { id } of path) away.delete(id);
+  }
+  return away;
+}
+
+/**
  * The rows while the dragged entries are folded away (an experiment in Labs): each dragged
- * entry keeps a row without height (`folded`), as the browser ends the drag on its row;
- * the rows inside it are left out. The others are taken from `without`, the rows made with
- * the dragged entries left out, so that their tree lines and places among the siblings are
- * as if the dragged entries were gone.
+ * entry that goes keeps a row without height (`folded`), as the browser ends the drag on its
+ * row; the rows inside it are left out. The others are taken from `without`, the rows made
+ * without those that go (`foldedAway`), so that their tree lines and places among the siblings
+ * are as if those were gone.
  */
 export function foldRows(
   rows: readonly FlatRow[],
@@ -388,12 +416,12 @@ export function foldRows(
   const folded: FlatRow[] = [];
   for (let index = 0; index < rows.length; index++) {
     const row = rows[index]!;
-    if (row.kind !== 'list-head' && dragged.has(row.id)) {
+    const stays = byKey.get(row.key);
+    if (stays) folded.push(stays);
+    else if (row.kind !== 'list-head' && dragged.has(row.id)) {
       folded.push({ ...row, folded: true });
       index = blockEnd(rows, index);
-      continue;
     }
-    folded.push(byKey.get(row.key) ?? row);
   }
   return folded;
 }

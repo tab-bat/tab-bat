@@ -237,12 +237,7 @@
     node?.type === 'tab' && !opensAsNext ? client.queuePlace(id, flat.row.windowId) : undefined,
   );
   /** Whether that mark takes the tabs being dragged: those of the same window that may wait. */
-  const queueGrows = $derived(
-    queuePlace !== undefined &&
-      !marks.dragged &&
-      client.queueDragWindow !== undefined &&
-      client.queueDragWindow === flat.row.windowId,
-  );
+  const queueGrows = $derived(client.queueDrop(id, flat.row.windowId));
   const queueAimed = $derived(queueGrows && client.queueTarget === id);
   /** A row inside an open window has the window's tint. */
   const inOpenWindow = $derived.by(() => {
@@ -445,8 +440,10 @@
     return indent;
   }
 
-  // The view's drop target is read only by the row it is at.
-  const dropPosition = $derived(marks.dropTarget ? client.dropTarget?.position : undefined);
+  // The view's drop target is read only by the row it is at; no mark while a drop goes elsewhere.
+  const dropPosition = $derived(
+    marks.dropTarget && client.dropLands ? client.dropTarget?.position : undefined,
+  );
 
   /**
    * "After" an expanded entry with children means after all of them, so the mark goes
@@ -573,7 +570,16 @@
   ): boolean {
     const draggedId = client.dragIds[0];
     if (!node) return false;
-    if (draggedId === undefined || client.dragIds.includes(id)) return false;
+    if (draggedId === undefined) return false;
+    // Inside a dragged entry nothing lands: the mark of the gap above it goes, too. The preview
+    // of an experiment stays as an empty row, as rows moving up would take this one away from
+    // under the pointer.
+    if (client.dragIds.includes(id) || flat.dimmed) {
+      if (client.dragging && !previewShown(client.drag.labs.dropPlaces)) {
+        client.dropTarget = undefined;
+      }
+      return false;
+    }
     const ratio = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
     // The experiments for finding a place apply to a drag, not to moving with Ctrl+X.
     const rules = client.dragging ? client.drag.rules : NO_AIDS;
@@ -674,7 +680,11 @@
     // spot that takes nothing; between two rows the next row sets its own (keeping 2c's hold).
     const next = related?.closest(itemTakesDrag() ? 'li.flat' : '.row');
     const away = client.dragging && client.drag.active && !next;
-    if (client.dropTarget?.id === id || away) client.dropTarget = undefined;
+    // Onto a row inside a dragged entry, the preview keeps its room (see `aim`).
+    const keeps =
+      previewShown(client.drag.labs.dropPlaces) &&
+      related?.closest('li.flat')?.querySelector('.row.dragging') != null;
+    if ((client.dropTarget?.id === id && !keeps) || away) client.dropTarget = undefined;
     if (away) client.drag.refuse(undefined);
     client.drag.leave(id);
   }
@@ -840,6 +850,7 @@
       class:current-hit={currentSearchHit}
       class:focused={marks.focused}
       class:dragging={marks.dragged || flat.dimmed}
+      class:takes-queue={queueGrows}
       class:drop-before={dropPosition === 'before'}
       class:drop-after={(dropPosition === 'after' && !dropAfterBlock) || flat.dropAfter}
       class:drop-inside={dropPosition === 'inside'}
@@ -1429,8 +1440,15 @@
   }
 
   /* What is dragged or moved: the row and everything below it (see `flat.dimmed`). */
-  .row.dragging {
+  .row.dragging:not(.takes-queue) {
     opacity: 0.5;
+  }
+
+  /* All but the place in the queue that takes the drop. As a filter, so that what has an
+     opacity of its own (the icon, the star that shows on hover) keeps it beside this one. */
+  .row.dragging.takes-queue > :not(.main),
+  .row.dragging.takes-queue > .main > :not([data-queue-place]) {
+    filter: opacity(0.5);
   }
 
   /* The drop mark; 2 px unless an experiment in Labs makes it wider (`--drop-width`). */

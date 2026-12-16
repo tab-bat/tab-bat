@@ -843,6 +843,110 @@ describe('the places in the queue of a window worked tab by tab', () => {
     expect(client.queueTarget).toBeUndefined();
   });
 
+  /**
+   * p with tabs below it: p1 (p1a third in the queue), p2 (opens next), p3 (second); q beside
+   * it, fourth.
+   */
+  function below(labs: Partial<TreeClient['drag']['labs']> = {}) {
+    const tree = new TestTree();
+    tree.window('w', { nextOnClose: 'order' });
+    tree.tab('p', 'w');
+    tree.tab('p1', 'p');
+    tree.tab('p1a', 'p1', { queueOrder: 3 });
+    tree.tab('p2', 'p', { queueOrder: 1 });
+    tree.tab('p3', 'p', { queueOrder: 2 });
+    tree.tab('p4', 'p');
+    tree.tab('q', 'w', { queueOrder: 4 });
+    const view = connectedView(tree.nodes);
+    view.client.drag.labs = { ...view.client.drag.labs, ...labs };
+    draw(view.client, 'w');
+    return view;
+  }
+  const grown = () =>
+    [...document.querySelectorAll<HTMLElement>('.row:has(.grows)')].map((one) => one.dataset.id);
+  /** The rows in the page, those folded away with a star. */
+  const drawn = () =>
+    [...document.querySelectorAll<HTMLElement>('.row')].map(
+      (one) => one.dataset.id + (one.closest('li')!.classList.contains('folded') ? '*' : ''),
+    );
+
+  it('the places of tabs below the dragged one take it, beside them nothing lands', async () => {
+    const { client, sent } = below();
+    await fireEvent.dragStart(row('p'));
+    expect(grown()).toEqual(['p1a', 'p2', 'p3', 'q']);
+    // Dimmed with it, but for the number.
+    expect(row('p3').className).toContain('dragging');
+    expect(row('p3').className).toContain('takes-queue');
+    expect(row('p4').className).not.toContain('takes-queue');
+    await aim('p3');
+    expect(mark('p3')!.textContent.trim()).toBe('Queue at place 2');
+    await fireEvent.dragOver(row('p3'), { clientY: 2 });
+    expect([client.queueTarget, client.dropTarget]).toEqual([undefined, undefined]);
+    expect(client.drag.refusal).toBe('here');
+    sent.length = 0;
+    await fireEvent.drop(row('p3'));
+    expect(sent).toEqual([]);
+    await fireEvent.dragStart(row('p'));
+    await aim('p3');
+    await fireEvent.drop(mark('p3')!);
+    expect(sent).toEqual([{ type: 'queue', nodeIds: ['p'], move: 2 }]);
+  });
+
+  it('the places of the dragged tabs themselves take nothing, also below another of them', async () => {
+    const { client } = below();
+    client.select('p');
+    client.select('p3', { toggle: true });
+    await tick();
+    await fireEvent.dragStart(row('p'));
+    expect(grown()).toEqual(['p1a', 'p2', 'q']);
+    await aim('p3');
+    expect(client.queueTarget).toBeUndefined();
+  });
+
+  it('the mark of a gap goes where the pointer comes to a row inside the dragged entry', async () => {
+    const { client } = below();
+    await fireEvent.dragStart(row('p'));
+    client.dropTarget = { id: 'q', position: 'before' };
+    await fireEvent.dragOver(row('p4'), { clientY: 2 });
+    expect(client.dropTarget).toBeUndefined();
+    // The preview of an experiment keeps its room, empty: nothing moves, nothing is promised.
+    client.drag.labs = { ...client.drag.labs, dropPlaces: 'preview' };
+    client.dropTarget = { id: 'q', position: 'before' };
+    await fireEvent.dragOver(row('q'), { clientY: 2 });
+    const ghost = () => document.querySelector('[data-drop-ghost]')!;
+    expect(ghost().className).not.toContain('empty');
+    // (Not by fireEvent: the test page's drag events do not say where the pointer goes.)
+    row('q').dispatchEvent(
+      new MouseEvent('dragleave', { bubbles: true, relatedTarget: row('p4') }),
+    );
+    await tick();
+    await fireEvent.dragOver(row('p4'), { clientY: 2 });
+    expect(ghost().className).toContain('empty');
+    // Nor does the row it stands at say that it takes it.
+    expect(document.querySelector('.drop-before')).toBeNull();
+    await aim('p3');
+    expect(ghost().className).toContain('empty');
+  });
+
+  it('folding away, the rows with a place stay, with those they hang on', async () => {
+    const { client } = below({ dropFold: true });
+    await fireEvent.dragStart(row('p'));
+    await vi.waitFor(() => expect(client.drag.folded).toBe(true));
+    await tick();
+    expect(drawn()).toEqual(['w', 'p', 'p1', 'p1a', 'p2', 'p3', 'q']);
+    client.drag.copying = true;
+    await tick();
+    expect(drawn()).toEqual(['w', 'p', 'p1', 'p1a', 'p2', 'p3', 'p4', 'q']);
+    client.drag.copying = false;
+    await fireEvent.dragEnd(row('p'));
+    expect(drawn()).toHaveLength(8);
+    // Its own place takes nothing: it folds with it.
+    await fireEvent.dragStart(row('p3'));
+    await vi.waitFor(() => expect(client.drag.folded).toBe(true));
+    await tick();
+    expect(drawn()).toEqual(['w', 'p', 'p1', 'p1a', 'p2', 'p3*', 'p4', 'q']);
+  });
+
   it('a right-click on the number opens the menu with the entries of the queue', async () => {
     const { client } = queued();
     await fireEvent.contextMenu(mark('b')!);

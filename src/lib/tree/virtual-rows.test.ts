@@ -6,6 +6,7 @@ import {
   draggedRows,
   FIRST_GUESS,
   flatRows,
+  foldedAway,
   foldRows,
   lastShown,
   GHOST_KEY,
@@ -385,7 +386,8 @@ describe('the dragged rows folded away', () => {
   const rows = flatRows(tree.nodes, groups, all, open);
   const fold = (ids: string[]) => {
     const dragged = new Set(ids);
-    const without = flatRows(tree.nodes, groups, (id) => !dragged.has(id), open);
+    const away = foldedAway(rows, dragged, () => false);
+    const without = flatRows(tree.nodes, groups, (id) => !away.has(id), open);
     return entries(foldRows(rows, without, dragged));
   };
 
@@ -421,6 +423,60 @@ describe('the dragged rows folded away', () => {
       'n1*',
     ]);
     expect(foldRows(rows, rows, new Set())).toEqual(rows);
+    expect(foldedAway(rows, new Set(), all)).toEqual(new Set());
+  });
+
+  describe('a row inside that takes the drop itself', () => {
+    /** t1 (t1a (deep (deeper), side), t1b), t2 in w1. */
+    const tree = sample();
+    tree.tab('deep', 't1a');
+    tree.tab('deeper', 'deep');
+    tree.tab('side', 't1a');
+    const rows = flatRows(tree.nodes, [{ ids: top(tree) }], all, open);
+    const fold = (ids: string[], takes: string[]) => {
+      const dragged = new Set(ids);
+      const away = foldedAway(rows, dragged, (row) => takes.includes(row.id));
+      const without = flatRows(tree.nodes, [{ ids: top(tree) }], (id) => !away.has(id), open);
+      return entries(foldRows(rows, without, dragged));
+    };
+    const drawn = (list: EntryRow[]) => list.map((row) => `${row.id}${row.folded ? '*' : ''}`);
+
+    it('stays with the rows it hangs on; those beside and below it go', () => {
+      const folded = fold(['t1'], ['deep']);
+      expect(drawn(folded)).toEqual(['w1', 't1', 't1a', 'deep', 't2', 's1', 'w2', 'n1']);
+      // At their levels, their tree lines ending where the rows beside them went.
+      expect(folded.slice(1, 4).map((row) => [row.level, row.last])).toEqual([
+        [2, false],
+        [3, true],
+        [4, true],
+      ]);
+    });
+
+    it('holds only its own dragged entry, not another one beside it or inside', () => {
+      expect(drawn(fold(['t1', 't2'], ['t1b']))).toEqual([
+        'w1',
+        't1',
+        't1b',
+        't2*',
+        's1',
+        'w2',
+        'n1',
+      ]);
+      expect(drawn(fold(['t1', 'side'], ['t1b']))).toEqual([
+        'w1',
+        't1',
+        'side*',
+        't1b',
+        't2',
+        's1',
+        'w2',
+        'n1',
+      ]);
+    });
+
+    it('a row outside the dragged ones that takes the drop changes nothing', () => {
+      expect(drawn(fold(['t1'], ['t2']))).toEqual(drawn(fold(['t1'], [])));
+    });
   });
 
   it('the last row of a block shown skips the rows folded at its end', () => {
