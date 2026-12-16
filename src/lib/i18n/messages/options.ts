@@ -120,6 +120,11 @@ export default defineMessages({
       'The other tabs show their titles but load only when you go to them. Big windows open fast and take little memory. “Open and load all tabs” is then in the context menu.',
     openUnloadedChrome:
       'In Chrome the tabs still start to load for a moment. Chrome cannot open a tab unloaded, so Tab-Bat unloads each one as soon as it has its address. This saves memory, but not the first loading.',
+    openLoadMarked: 'Also load tabs marked “Open with the window”',
+    openLoadMarkedHint:
+      'The mark works in windows whose tabs open one by one or tab by tab. Pinned tabs always load.',
+    openLoadMarkedFixed:
+      'You can change this once “Load only the active tab” is chosen. Until then, all tabs load.',
     moveIntoSavedLegend: 'Open tabs moved into a closed window',
     moveIntoSavedOpenMoved: 'Open the window with these tabs',
     moveIntoSavedOpenMovedHint: 'They stay open, and the other tabs of the window stay closed.',
@@ -1063,6 +1068,11 @@ export default defineMessages({
       'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst. Große Fenster öffnen sich dadurch schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
     openUnloadedChrome:
       'In Chrome laden die Tabs trotzdem kurz an. Chrome kann keinen Tab entladen öffnen, deshalb entlädt Tab-Bat jeden, sobald er seine Adresse hat. Das spart Arbeitsspeicher, aber nicht das erste Laden.',
+    openLoadMarked: 'Auch Tabs mit „Mit dem Fenster öffnen“ laden',
+    openLoadMarkedHint:
+      'Die Markierung wirkt in Fenstern, deren Tabs sich nur einzeln oder Tab für Tab öffnen. Angeheftete Tabs laden immer.',
+    openLoadMarkedFixed:
+      'Das kannst du ändern, sobald „Nur den aktiven Tab laden“ gewählt ist. Bis dahin laden alle Tabs.',
     moveIntoSavedLegend: 'Offene Tabs in ein geschlossenes Fenster verschieben',
     moveIntoSavedOpenMoved: 'Fenster mit diesen Tabs öffnen',
     moveIntoSavedOpenMovedHint:

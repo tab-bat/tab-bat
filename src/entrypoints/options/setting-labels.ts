@@ -49,6 +49,7 @@ const LABELS: Record<ResettableKey, Label> = {
     name: () => t.options.openLoadLegend,
     value: (mode) => (mode === 'unloaded' ? t.options.openUnloaded : t.options.openLoadAll),
   },
+  openLoadMarked: { name: () => t.options.openLoadMarked, value: yesIf },
   openWarningTabs: { name: () => t.options.openWarningLabel, value: number },
   newTabBelow: {
     name: () => t.options.newTabLegend,

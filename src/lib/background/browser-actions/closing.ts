@@ -147,7 +147,7 @@ export function createClosingActions(
       if (opens.next) nextOpenedAt.set(windowNodeId, Date.now());
       // The one for the front first, then the others behind it, each at its place.
       await restore(opens.front, { atStart: true });
-      await openAddedTabs(opens.beside);
+      await openAddedTabs(opens.beside, { withWindow: true });
       const window = state.sync.tree.get(windowNodeId);
       // None opened: the blank pages stay, so that the window keeps a tab besides its pinned.
       if (window?.type !== 'window' || window.chromeWindowId === null) continue;

@@ -82,6 +82,7 @@ const CHECKS: Record<string, Check> = {
   openWarningTabs: number(parseOpenWarning),
   partialWindow: oneOf(...PARTIAL_WINDOW_MODES),
   openLoad: oneOf(...OPEN_LOAD_MODES),
+  openLoadMarked: bool,
   quickSort,
   theme: oneOf('system', ...PRESET_IDS),
   themeColors,

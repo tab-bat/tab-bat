@@ -7,6 +7,7 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
+import { openLoadMarkedSetting, openLoadSetting } from '../settings';
 import { ROOT_ID, type TabNode, type WindowNode } from '../tree/types';
 import { testBackground } from './test-background';
 
@@ -179,6 +180,39 @@ describe('a window brought back with only its pinned tabs', () => {
       expect(t.commit.latest('undo')).toBeUndefined();
     });
   }
+
+  it('with only the active tab loading, a marked tab loads beside the next one, or not with its option off', async () => {
+    try {
+      await openLoadSetting.setValue('unloaded');
+      for (const on of [true, false]) {
+        await openLoadMarkedSetting.setValue(on);
+        const t = await testBackground();
+        fakeBrowser(t);
+        const discard = vi
+          .spyOn(browser.tabs, 'discard')
+          .mockImplementation(((id: number) => Promise.resolve(t.browserModel.tab(id))) as never);
+        discard.mockClear();
+        // Every tab, for the wait for the addresses, which asks for no window.
+        const ofWindow = vi.mocked(browser.tabs.query).getMockImplementation()!;
+        vi.spyOn(browser.tabs, 'query').mockImplementation(((query: { windowId?: number }) =>
+          query.windowId === undefined
+            ? Promise.resolve([...t.browserModel.windows.values()].flatMap((w) => w.tabs))
+            : (ofWindow as (q: object) => Promise<unknown>)(query)) as never);
+        await savedWindow(t, { nextOnClose: 'order' });
+        t.commit.enqueue(() => void t.state.sync.tree.update<TabNode>('b', { startTab: true }));
+        await t.settle();
+
+        await browserStart(t);
+
+        const marked = (node(t, 'b') as TabNode).chromeTabId;
+        expect(marked).not.toBeNull();
+        expect(discard.mock.calls).toEqual(on ? [] : [[marked]]);
+      }
+    } finally {
+      await openLoadSetting.setValue(openLoadSetting.fallback);
+      await openLoadMarkedSetting.setValue(openLoadMarkedSetting.fallback);
+    }
+  });
 
   it('not tab by tab: the new tab stays an open tab of the window', async () => {
     const t = await testBackground();
