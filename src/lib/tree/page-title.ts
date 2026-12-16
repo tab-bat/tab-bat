@@ -284,8 +284,7 @@ export function leftBehind(
   const fetched = new Set(records.map((record) => record.nodeId));
   for (const record of records) {
     const others = entries.some(
-      (node) =>
-        node.url === record.url && (!fetched.has(node.id) || node.chromeTabId !== null),
+      (node) => node.url === record.url && (!fetched.has(node.id) || node.chromeTabId !== null),
     );
     // The last one: the tab was opened at the end of its window.
     if (!others) take(free.findLast((tab) => isFree(tab) && tab.url === record.url));
