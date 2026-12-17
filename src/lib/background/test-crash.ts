@@ -31,7 +31,7 @@ export interface Disk {
 const done = <T>(request: IDBRequest<T>): Promise<T> =>
   new Promise((resolve, reject) => {
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error ?? new Error('request failed'));
+    request.onerror = () => reject(request.error!);
   });
 
 async function onDb<T>(name: string, work: (db: IDBDatabase) => Promise<T>): Promise<T> {
@@ -146,7 +146,7 @@ export async function crashable(name: string, lists: ListInfo[], places: ListPla
     content(): Record<string, Record<string, string[]>> {
       const all = new Map<string, Map<string, string[]>>();
       for (const node of bg.state.sync.tree.childrenOf(ROOT_ID)) {
-        const list = node.listId ?? 'none';
+        const list = String(node.listId);
         const windows = all.get(list) ?? new Map<string, string[]>();
         const tabs = tabsOf(node.id).map((tab) => tab.id);
         all.set(list, windows.set(node.id, tabs.sort()));
