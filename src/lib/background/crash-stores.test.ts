@@ -351,6 +351,53 @@ describe('what is no crash: a deletion goes out', () => {
     for (const device of [a, b]) expect(device.in(HOME)).toEqual(['first', 'one', 'two']);
   });
 
+  it('by an import that replaces, and by a backup put back', async () => {
+    const { a, b } = await pair();
+    const backup = await a.as(() => a.bg.lists.backupData());
+    await a.addWindow('second', HOME, ['three']);
+    await syncAll(a, b);
+    expect(b.in(HOME)).toContain('second');
+    await a.as(async () => {
+      await a.bg.fromView({ type: 'import', data: backup, replace: true, target: 'keep' });
+      await a.bg.settle();
+    });
+    await a.restart();
+    await syncAll(a, b);
+    for (const device of [a, b]) {
+      expect(device.in(HOME)).not.toContain('second');
+      expect(device.in(HOME)).toHaveLength(3);
+    }
+    // And back to the state with the second window.
+    const [last] = await a.bg.store.listBackups();
+    await a.as(async () => {
+      await a.bg.fromView({ type: 'restore-backup', id: last!.id });
+      await a.bg.settle();
+    });
+    await a.restart();
+    await syncAll(a, b);
+    expect(b.in(HOME)).toEqual(a.in(HOME));
+    expect(a.bg.logged.map((entry) => entry.kind)).not.toContain('crash-brought-back');
+  });
+
+  it('with the background stopped after the tree was saved, before the sync record was', async () => {
+    const { a, b } = await pair();
+    const before = await a.disk();
+    await b.addWindow('second', HOME, ['three']);
+    await b.edit((tree) => tree.remove('two'));
+    await b.round();
+    await a.round();
+    // The record as it was before the round: it was never stored again.
+    await a.crash(only(before, 'records'));
+    await a.edit((tree) => {
+      tree.remove('one');
+      tree.remove('three');
+    });
+    await a.restart();
+    await syncAll(a, b);
+    // "three" had only just arrived in that round: the record never knew it here, so it stays.
+    for (const device of [a, b]) expect(device.in(HOME)).toEqual(['first', 'second', 'three']);
+  });
+
   it('of a list, right before the browser closes', async () => {
     const { a, b } = await pair();
     await withOther(a);
