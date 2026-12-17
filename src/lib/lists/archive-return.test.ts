@@ -636,6 +636,81 @@ it('an archive of 600 windows cleared while four are taken out elsewhere: all fo
   }
 });
 
+describe('deletions made on purpose', () => {
+  const pause = () => new Promise((resolve) => setTimeout(resolve, 5));
+  const bothOut = async (first: Device, second: Device) => {
+    first.away = new Set(['two']);
+    second.away = new Set(['one']);
+    await first.round();
+    await pause();
+    await second.round();
+    first.away = second.away = new Set();
+    await settle(first, second);
+  };
+
+  it('a tab deleted by hand in the round that deletes its window gives way with it', async () => {
+    const [a, b] = (await devices(1)) as [Device, Device];
+    a.sync.takeFromArchive(['w']);
+    b.tree.remove('t1');
+    b.closeOne();
+    await a.round();
+    await settle(b, a);
+    for (const device of [a, b]) expect(device.outline('w')).toEqual(whole(false));
+  });
+
+  it('a tab deleted by hand in an earlier round stays deleted', async () => {
+    const [a, b] = (await devices(1)) as [Device, Device];
+    b.tree.remove('t1');
+    await b.round();
+    a.sync.takeFromArchive(['w']);
+    b.closeOne();
+    await a.round();
+    await settle(b, a);
+    for (const device of [a, b]) {
+      expect(device.tree.get('t1')).toBeUndefined();
+      expect(device.outline('g')).toEqual([
+        'g',
+        [
+          ['t2', []],
+          ['t3', []],
+        ],
+      ]);
+      expect(device.tree.get('w')).toBeDefined();
+    }
+  });
+
+  it.each(['a tab of it', 'the window itself'])(
+    'both out, %s deleted where it was taken out: gives way to a newer deletion there',
+    async (what) => {
+      const [a, b] = (await devices(2)) as [Device, Device];
+      a.sync.takeFromArchive(['w']);
+      a.away = new Set(['two']);
+      await a.round();
+      a.tree.remove(what === 'a tab of it' ? 't1' : 'w');
+      b.closeOne();
+      await bothOut(a, b);
+      for (const device of [a, b]) {
+        // The tab can come after the group, which had become the first one without it.
+        const inside = device.tree.childrenOf('w').map((node) => node.id);
+        expect(inside.sort()).toEqual(['g', 't1']);
+        expect(device.tree.childrenOf('g').map((node) => node.id)).toEqual(['t2', 't3']);
+      }
+    },
+  );
+
+  it('deleted by a device that had read that it was taken out: it stays deleted', async () => {
+    const [a, b] = (await devices(2)) as [Device, Device];
+    a.sync.takeFromArchive(['w']);
+    await settle(a, b);
+    b.tree.remove('w');
+    a.tree.update<TabNode>('t1', { title: 'other' });
+    await bothOut(a, b);
+    for (const device of [a, b]) {
+      for (const id of ['w', 'g', 't2', 't3']) expect(device.tree.get(id)).toBeUndefined();
+    }
+  });
+});
+
 describe('a deletion stays one', () => {
   const gone = (...all: Device[]) => {
     for (const device of all) {
