@@ -226,7 +226,7 @@ describe('a mixed move into a normal list', () => {
     const fake = fakeChrome(t);
     const batch = {
       type: 'batch' as const,
-      label: 'Move',
+      label: 'Moved',
       messages: [
         { type: 'move' as const, nodeId: a, targetId: 'w', position: 'after' as const },
         {
@@ -244,7 +244,7 @@ describe('a mixed move into a normal list', () => {
     expect([listNow(t, a), listNow(t, p)]).toEqual([WORK, WORK]);
     expect((await t.store.loadNodes()).some((n) => n.id === p)).toBe(true);
     // A drop of a mixed selection is one step too.
-    expect(t.commit.latest('undo')?.label).toBe('Move');
+    expect(t.commit.latest('undo')?.label).toBe('Moved');
 
     await t.fromView({ type: 'undo' });
     expect([listNow(t, a), listNow(t, p)]).toEqual([MAIN_LIST, PRIVATE_LIST]);
@@ -311,14 +311,14 @@ describe('undo out of a list made private after the step', () => {
 
   it('the views are told at once that undo now leaves it', async () => {
     const t = await movedThenPrivate();
-    expect(lastUndoState(t).undo).toMatchObject({ label: 'Move', leaves: [WORK] });
+    expect(lastUndoState(t).undo).toMatchObject({ label: 'Moved', leaves: [WORK] });
   });
 
   it('with the yes the window goes back, nothing refused, the step kept in memory only', async () => {
     const t = await movedThenPrivate();
     await t.fromView({ type: 'undo' });
     expect(listNow(t, 'w')).toBe(WORK);
-    expect(t.commit.latest('undo')?.label).toBe('Move');
+    expect(t.commit.latest('undo')?.label).toBe('Moved');
 
     await t.fromView({ type: 'undo', leave: [WORK] });
     expect(listNow(t, 'w')).toBe(MAIN_LIST);
@@ -332,7 +332,7 @@ describe('undo out of a list made private after the step', () => {
     const t = await movedThenPrivate();
     await t.fromView({ type: 'undo', leave: [VAULT] });
     expect(listNow(t, 'w')).toBe(WORK);
-    expect(t.commit.latest('undo')?.label).toBe('Move');
+    expect(t.commit.latest('undo')?.label).toBe('Moved');
     expect(lastUndoState(t).undo).toMatchObject({ leaves: [WORK] });
   });
 });

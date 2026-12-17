@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it } from 'vitest';
 import { t } from './index';
 import { LOCALES, setLocale, type Locale } from './locale';
@@ -53,4 +54,38 @@ describe.each(LOCALES)('quoted labels (%s)', (language) => {
       expect(text()).toContain(quoted(label(), MARKS[language]));
     });
   }
+});
+
+/** What names the browser's menus of Tab-Bat, outside the messages and in them. */
+const MENU_TEXTS: Record<Locale, string[]> = {
+  en: ['docs/PRIVACY.md', 'docs/store/chrome-en.md', 'docs/store/firefox-en.md'],
+  de: ['docs/PRIVACY.de.md', 'docs/store/chrome-de.md', 'docs/store/firefox-de.md'],
+};
+
+/** The entry in quotes, of either kind: "Tab-Bat: Add link to" or “Tab-Bat › Add this page to ›”. */
+const MENU_QUOTE = /["“„](Tab-Bat(?::| ›) [^"“”„]+?)(?: ›)?["“”]/g;
+
+describe.each(LOCALES)('the browser’s menus by their names (%s)', (language) => {
+  /**
+   * As the browser shows them with every menu on, the default: the one on links by its own
+   * title, the two on pages below "Tab-Bat" by their short ones (`link-menu.ts`).
+   */
+  const shown = () => [
+    t.linkMenu.root,
+    `Tab-Bat › ${t.linkMenu.page.windowTitle}`,
+    `Tab-Bat › ${t.linkMenu.move.windowTitle}`,
+  ];
+  const quotes = (text: string) => [...text.matchAll(MENU_QUOTE)].map((match) => match[1]!);
+
+  it.each(MENU_TEXTS[language])('%s names all three as the browser shows them', (path) => {
+    setLocale(language);
+    expect(new Set(quotes(readFileSync(path, 'utf8')))).toEqual(new Set(shown()));
+  });
+
+  it('the help, the hints and the news name them so too', () => {
+    setLocale(language);
+    const texts = JSON.stringify([t.help, t.linkMenu, t.news.milestones]);
+    // Without JSON's own quotes: they would take the titles themselves for a mention.
+    expect(new Set(quotes(texts.replaceAll('"', '\n')))).toEqual(new Set(shown()));
+  });
 });
