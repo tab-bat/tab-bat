@@ -4,10 +4,18 @@
  * one event per entry, the taking out one for the window only, so by time alone the window
  * would stay without its tabs, or go with them.
  *
- * Taken out means that the mark `archivedAt` is another one than the device that deletes it
- * knew: cleared, or newer (opened and closed into the archive again). Three places to see it:
+ * Three changes elsewhere win over the deletion, each not known to the device that deletes:
  *
- * - the device that took it out meets the deletion before its change went out (`keepTakenOut`);
+ * - the mark `archivedAt` is another one: cleared, or newer (opened and closed into the
+ *   archive again);
+ * - the window holds something kept now (`holdsKept`: a star, a note), which the archive never
+ *   deletes;
+ * - an entry was moved out of the window: that entry stays, with what is in it.
+ *
+ * And three places to see it:
+ *
+ * - the device that made the change meets the deletion before its change went out
+ *   (`keepTakenOut`);
  * - the device that deleted it meets the change before its deletion went out (`letBackIn`);
  * - both went out before either was read (two storage locations, two rounds at once): the
  *   device that deleted it remembers what it deleted from the archive (`PrunedWindow`), and
@@ -16,17 +24,18 @@
  * All of it goes out as ordinary changes of the entries, newer than the deletion, so a device
  * of an older version takes it like any other. Pure.
  */
-import { own, type DeviceId } from '../guards';
+import { own } from '../guards';
 import {
   applyEvents,
+  fieldsIn,
   isAlive,
-  memberOf,
   type Clock,
   type Hlc,
   type Projection,
   type RoomEvent,
   type RoomState,
 } from '../shared/crdt';
+import { holdsKept } from '../tree/archive';
 import { ROOT_ID, type NodeId, type TreeNode } from '../tree/types';
 
 /** A window this device deleted from the archive, as far as needed to take that back. */
@@ -34,16 +43,24 @@ export interface PrunedWindow {
   id: NodeId;
   /** Its mark when it was deleted: another one now says that it was taken out elsewhere. */
   archivedAt: number;
-  /** The first and the last deletion of that exchange: what went with the window. */
+  /** Whether it held something kept when it was deleted (by hand: the archive skips those). */
+  kept?: true;
+  /** What was deleted with it and is not there again yet, itself included. */
+  ids: NodeId[];
+  /** The first and the last deletion of that exchange. */
   from: Hlc;
   to: Hlc;
 }
 
-/** How many such windows a list's record remembers, the newest. */
-export const MAX_PRUNED = 200;
+/**
+ * How many deleted entries a list's record remembers, of the newest exchanges. One exchange is
+ * never cut: an archive of any size can be cleared at once.
+ */
+export const MAX_PRUNED_ENTRIES = 10_000;
 
 type Known = ReadonlyMap<NodeId, Projection>;
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
+type Lookup = (id: NodeId) => TreeNode | undefined;
 
 /** The archive mark of an entry as last agreed; undefined: no window in the archive. */
 function markOf(projection: Projection | undefined): number | undefined {
@@ -56,21 +73,45 @@ function markOf(projection: Projection | undefined): number | undefined {
 const markIn = (state: RoomState, id: NodeId): unknown =>
   own(state.get(id)?.fields ?? {}, 'archivedAt')?.value ?? undefined;
 
-/** The windows known as archived for which `wanted` holds, each with everything known in it. */
-function knownWindows(known: Known, wanted: (id: NodeId, mark: number) => boolean) {
-  const found = new Map<NodeId, NodeId[]>();
-  for (const [id, projection] of known) {
-    const mark = markOf(projection);
-    if (mark !== undefined && wanted(id, mark)) found.set(id, [id]);
-  }
-  if (found.size === 0) return found;
+/** The ids by the parent that `parentOf` gives them. */
+function childrenBy(ids: Iterable<NodeId>, parentOf: (id: NodeId) => NodeId | undefined) {
   const below = new Map<NodeId, NodeId[]>();
-  for (const [id, { place }] of known) {
-    const children = below.get(place.parent);
+  for (const id of ids) {
+    const parent = parentOf(id);
+    if (parent === undefined) continue;
+    const children = below.get(parent);
     if (children) children.push(id);
-    else below.set(place.parent, [id]);
+    else below.set(parent, [id]);
   }
-  for (const ids of found.values()) {
+  return below;
+}
+
+/** A window known as in the archive, as last agreed. */
+interface KnownWindow {
+  id: NodeId;
+  archivedAt: number;
+  /** Everything known in it, itself first. */
+  ids: NodeId[];
+  kept: () => boolean;
+}
+
+/** The windows known as in the archive for which `wanted` holds. */
+function knownWindows(known: Known, wanted: (id: NodeId) => boolean): KnownWindow[] {
+  const found = [...known].flatMap(([id, projection]) => {
+    const archivedAt = markOf(projection);
+    return archivedAt !== undefined && wanted(id) ? [{ id, archivedAt }] : [];
+  });
+  if (found.length === 0) return [];
+  const below = childrenBy(known.keys(), (id) => known.get(id)!.place.parent);
+  const get: Lookup = (id) => {
+    const projection = known.get(id);
+    if (!projection) return undefined;
+    // As a node has them: a field that is not set is missing there, not null.
+    const fields = Object.entries(projection.fields).filter(([, value]) => value !== null);
+    return { ...Object.fromEntries(fields), id, children: below.get(id) ?? [] } as never;
+  };
+  return found.map((window) => {
+    const ids = [window.id];
     const seen = new Set(ids);
     // `ids` grows while it is walked: parents before what is in them.
     for (const id of ids) {
@@ -80,8 +121,42 @@ function knownWindows(known: Known, wanted: (id: NodeId, mark: number) => boolea
         ids.push(child);
       }
     }
+    return { ...window, ids, kept: () => holdsKept(get, window.id) };
+  });
+}
+
+/**
+ * The entries of the state as nodes by the places last set, those only for which `there`
+ * holds. The children are looked up once, when the first is asked for.
+ */
+function nodesIn(state: RoomState): (there: (id: NodeId) => boolean) => Lookup {
+  let below: Map<NodeId, NodeId[]> | undefined;
+  return (there) => (id) => {
+    const entry = state.get(id);
+    if (!entry || !there(id)) return undefined;
+    below ??= childrenBy(state.keys(), (each) => state.get(each)?.place?.value.parent);
+    return { ...fieldsIn(entry), id, children: below.get(id) ?? [] } as never;
+  };
+}
+
+/**
+ * Whether an entry of the state is outside a window by the places last set, in something that
+ * is there (`there`) all the way up to the top level.
+ */
+function movedOut(
+  state: RoomState,
+  entry: NodeId,
+  window: NodeId,
+  there: (id: NodeId) => boolean,
+): boolean {
+  const seen = new Set<NodeId>();
+  let at: NodeId | undefined = entry;
+  while (at !== undefined && at !== ROOT_ID) {
+    if (at === window || seen.has(at) || !there(at)) return false;
+    seen.add(at);
+    at = state.get(at)?.place?.value.parent;
   }
-  return found;
+  return at === ROOT_ID;
 }
 
 /** A change of an entry that changes nothing but that it is there again. */
@@ -101,8 +176,9 @@ function topOf(nodes: Nodes, id: NodeId): NodeId {
 }
 
 /**
- * On the device that took a window out, or something out of it: what the shared state has as
- * deleted along with the window is there again, before that deletion is taken into the tree.
+ * On the device that took a window out, put something kept into it or moved something out of
+ * it: what the shared state has as deleted along with the window is there again, before that
+ * deletion is taken into the tree.
  */
 export function keepTakenOut(
   state: RoomState,
@@ -112,17 +188,20 @@ export function keepTakenOut(
   clock: Clock,
 ): RoomEvent[] {
   const deleted = knownWindows(known, (id) => state.has(id) && !isAlive(state, id));
-  if (deleted.size === 0) return [];
+  if (deleted.length === 0) return [];
   const nodes = view();
   const closing = new Set(pending);
   const events: RoomEvent[] = [];
-  for (const [window, ids] of deleted) {
-    const here = nodes.get(window);
-    const takenOut = here?.type === 'window' && here.archivedAt !== markOf(known.get(window));
-    for (const id of ids) {
+  for (const window of deleted) {
+    const here = nodes.get(window.id);
+    const stays =
+      here?.type === 'window' &&
+      (here.archivedAt !== window.archivedAt ||
+        (holdsKept((id) => nodes.get(id), window.id) && !window.kept()));
+    for (const id of window.ids) {
       const node = nodes.get(id);
       if (!node || closing.has(id) || isAlive(state, id)) continue;
-      if (takenOut || topOf(nodes, id) !== window) events.push(thereAgain(id, node.type, clock));
+      if (stays || topOf(nodes, id) !== window.id) events.push(thereAgain(id, node.type, clock));
     }
   }
   applyEvents(state, events);
@@ -130,48 +209,71 @@ export function keepTakenOut(
 }
 
 /**
- * On the device that deleted a window from its archive: taken out elsewhere meanwhile, it and
- * what was in it is no longer known here, so that it is not sent as deleted and comes in as
- * new. `isHere`: in the tree, in whatever list. Gives whether there was one.
+ * On the device that deleted a window from its archive: what stays, as it was changed elsewhere
+ * meanwhile, is no longer known here, so that it is not sent as deleted and comes in as new.
+ * `isHere`: in the tree, in whatever list. Gives whether there was any.
  */
 export function letBackIn(
   state: RoomState,
   known: Map<NodeId, Projection>,
   isHere: (id: NodeId) => boolean,
 ): boolean {
-  const back = knownWindows(
-    known,
-    (id, mark) => !isHere(id) && isAlive(state, id) && markIn(state, id) !== mark,
-  );
-  for (const ids of back.values()) for (const id of ids) if (!isHere(id)) known.delete(id);
-  return back.size > 0;
+  const there = (id: NodeId) => isAlive(state, id);
+  const get = nodesIn(state)(there);
+  let any = false;
+  for (const window of knownWindows(known, (id) => !isHere(id))) {
+    const stays =
+      there(window.id) &&
+      (markIn(state, window.id) !== window.archivedAt ||
+        (holdsKept(get, window.id) && !window.kept()));
+    for (const id of window.ids) {
+      if (isHere(id) || !there(id)) continue;
+      if (!stays && !movedOut(state, id, window.id, there)) continue;
+      known.delete(id);
+      any = true;
+    }
+  }
+  return any;
 }
 
 /** The windows about to be sent as deleted from the archive: known there, and nowhere here. */
-export function leavingArchive(known: Known, isHere: (id: NodeId) => boolean) {
-  return [...known].flatMap(([id, projection]) => {
-    const archivedAt = markOf(projection);
-    return archivedAt !== undefined && !isHere(id) ? [{ id, archivedAt }] : [];
-  });
+export function leavingArchive(
+  known: Known,
+  isHere: (id: NodeId) => boolean,
+): Omit<PrunedWindow, 'from' | 'to'>[] {
+  return knownWindows(known, (id) => !isHere(id)).map(({ id, archivedAt, ids, kept }) => ({
+    id,
+    archivedAt,
+    ...(kept() ? { kept: true as const } : {}),
+    ids: ids.filter((each) => !isHere(each)),
+  }));
 }
 
 /** Remembers windows deleted from the archive with the events that say so. */
 export function rememberPruned(
   pruned: readonly PrunedWindow[],
-  windows: readonly { id: NodeId; archivedAt: number }[],
+  windows: readonly Omit<PrunedWindow, 'from' | 'to'>[],
   events: readonly RoomEvent[],
 ): PrunedWindow[] {
   const times = events.filter((event) => event.deleted).map((event) => event.hlc);
   const [from, to] = [times[0], times.at(-1)];
   if (from === undefined || to === undefined) return [...pruned];
-  const added = windows.map((window) => ({ ...window, from, to }));
-  return [...pruned, ...added].slice(-MAX_PRUNED);
+  const all = [...pruned, ...windows.map((window) => ({ ...window, from, to }))];
+  let first = all.length;
+  let count = 0;
+  while (first > 0) {
+    const window = all[first - 1]!;
+    count += window.ids.length;
+    if (count > MAX_PRUNED_ENTRIES && window.from !== from) break;
+    first--;
+  }
+  return all.slice(first);
 }
 
 /**
- * On the device that deleted windows from its archive and sent that: one whose mark is another
- * one now was taken out elsewhere. What went with it here is there again, except what another
- * device deleted later. Gives the events and what is still to be remembered.
+ * On the device that deleted windows from its archive and sent that: what stays, as it was
+ * changed elsewhere meanwhile, is there again, except what was deleted once more since. Gives
+ * the events and what is still to be remembered.
  */
 export function takeBackDeletions(
   state: RoomState,
@@ -179,22 +281,35 @@ export function takeBackDeletions(
   clock: Clock,
 ): { events: RoomEvent[]; pruned: PrunedWindow[] } {
   const events: RoomEvent[] = [];
-  const left = pruned.filter(({ id, archivedAt, from, to }) => {
-    // Also while the window is here again without what was in it: a change of its place
-    // brings back the window alone.
-    if (markIn(state, id) === archivedAt) return true;
-    const member: DeviceId | string = memberOf(from);
-    const deletedWithIt = (entry: NodeId): boolean => {
-      const at = state.get(entry)?.deleted;
-      return at !== undefined && at >= from && at <= to && memberOf(at) === member;
-    };
-    // Deleted by another device after it was taken out: that deletion counts.
-    if (!isAlive(state, id) && !deletedWithIt(id)) return true;
-    for (const [entry, { fields }] of state) {
-      if (isAlive(state, entry) || !deletedWithIt(entry)) continue;
-      if (isIn(state, entry, id)) events.push(thereAgain(entry, fields.type?.value, clock));
+  const nodes = nodesIn(state);
+  const left = pruned.flatMap((window) => {
+    const { id, archivedAt, from, to } = window;
+    // Deleted by that exchange, and nothing since: times of this device's own, so no other
+    // deletion lies between them but one it did not know.
+    const own = from.slice(from.indexOf(':', 14));
+    const gone = new Set(
+      window.ids.filter((each) => {
+        const at = state.get(each)?.deleted;
+        if (at === undefined || isAlive(state, each)) return false;
+        return at >= from && at <= to && at.endsWith(own);
+      }),
+    );
+    if (gone.size === 0) return [];
+    const there = (each: NodeId) => isAlive(state, each) || gone.has(each);
+    // Also while the window is here again without what was in it: a change of its place brings
+    // back the window alone. Deleted by another device since, it waits: that deletion counts.
+    const stays =
+      there(id) &&
+      (markIn(state, id) !== archivedAt || (!window.kept && holdsKept(nodes(there), id)));
+    const back = [...gone].filter(
+      (each) => movedOut(state, each, id, there) || (stays && isIn(state, each, id)),
+    );
+    if (back.length === 0) return [window];
+    for (const each of back) {
+      events.push(thereAgain(each, state.get(each)?.fields.type?.value, clock));
+      gone.delete(each);
     }
-    return false;
+    return gone.size > 0 ? [{ ...window, ids: [...gone] }] : [];
   });
   applyEvents(state, events);
   return { events, pruned: left };

@@ -9,7 +9,7 @@ import { TreeSync } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import { ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
 import { applyEvents, Clock, emptyState, materialize } from '../shared/crdt';
-import { MAX_PRUNED, rememberPruned, takeBackDeletions } from './archive-return';
+import { MAX_PRUNED_ENTRIES, rememberPruned, takeBackDeletions } from './archive-return';
 import { FileLog, MemoryStore } from './event-log';
 import {
   clockFor,
@@ -238,7 +238,7 @@ describe('taken out of the archive here, deleted from it there', () => {
       { node: 'w', hlc: at(4, 'c'), deleted: true },
       { node: 'w', hlc: at(2, 'a'), fields: { archivedAt: null } },
     ]);
-    const pruned = [{ id: 'w', archivedAt: 5, from: at(2, 'b'), to: at(3, 'b') }];
+    const pruned = [{ id: 'w', archivedAt: 5, ids: ['w', 't1'], from: at(2, 'b'), to: at(3, 'b') }];
     const clock = new Clock('b');
     expect(takeBackDeletions(state, pruned, clock)).toEqual({ events: [], pruned });
     applyEvents(state, [{ node: 'w', hlc: at(5, 'c'), fields: { type: 'window' } }]);
@@ -434,17 +434,22 @@ describe('a deletion stays one', () => {
   });
 });
 
-it('a list remembers the windows deleted from its archive last, not all', () => {
-  const event = { node: 'x', hlc: '0000000000001:0000:a', deleted: true as const };
-  const many = Array.from({ length: MAX_PRUNED + 5 }, (_, i) => ({ id: `w${i}`, archivedAt: i }));
-  const kept = rememberPruned([], many, [event]);
-  expect(kept).toHaveLength(MAX_PRUNED);
-  expect(kept.at(-1)).toEqual({
-    id: `w${MAX_PRUNED + 4}`,
-    archivedAt: MAX_PRUNED + 4,
-    from: event.hlc,
-    to: event.hlc,
-  });
+it('a list remembers the deletions of the newest exchanges, and never cuts one', () => {
+  const at = (second: number) => `${String(second).padStart(13, '0')}:0000:a`;
+  const windows = (name: string, count: number, size: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      id: `${name}${i}`,
+      archivedAt: i,
+      ids: Array.from({ length: size }, (__, k) => `${name}${i}-${k}`),
+    }));
+  const gone = (second: number) => [{ node: 'x', hlc: at(second), deleted: true as const }];
+  // Everything of one exchange, however large.
+  const large = rememberPruned([], windows('a', 30, 1000), gone(1));
+  expect(large).toHaveLength(30);
+  // The next one takes the place of the older.
+  const next = rememberPruned(large, windows('b', 2, 1000), gone(2));
+  expect(next.filter(({ from }) => from === at(1))).toHaveLength(MAX_PRUNED_ENTRIES / 1000 - 2);
+  expect(next.slice(-2).map(({ id }) => id)).toEqual(['b0', 'b1']);
 });
 
 it('the archive keeps its size: one that is back in it counts, the next closing deletes the oldest', async () => {
