@@ -3641,6 +3641,46 @@
     "tests": ["src/lib/background/crash-stores.test.ts"]
   },
   {
+    "id": "archive-out-keeps-entries",
+    "what": "a window taken out of the archive here keeps its tabs when its deletion arrives",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "if (takenOut || topOf(nodes, id) !== window) events.push(",
+    "mutation": "if (false) events.push(",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-out-let-back-in",
+    "what": "a window taken out of the archive elsewhere is not sent as deleted from the archive here",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "back = letBackIn(record.state, record.known, isHere);",
+    "mutation": "",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-out-takes-deletion-back",
+    "what": "a deletion from the archive that went out is taken back when the window was taken out elsewhere",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "record.pruned = rememberPruned(record.pruned ?? [], leaving, events);",
+    "mutation": "",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-deletion-stays",
+    "what": "a deletion from the archive stays one as long as no one took the window out",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "    if (markIn(state, id) === archivedAt) return true;",
+    "mutation": "",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-later-deletion-counts",
+    "what": "a window deleted after it was taken out of the archive stays deleted",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "    if (!isAlive(state, id) && !deletedWithIt(id)) return true;",
+    "mutation": "",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
     "id": "crash-agreement-with-tree",
     "what": "the number of an agreement is saved with the changes it stands for, before the sync record",
     "file": "src/lib/background/commit.ts",
