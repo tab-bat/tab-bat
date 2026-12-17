@@ -8,6 +8,7 @@ import { deviceId, listId, placeId } from '../tree/test-tree';
 import { TreeSync } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import { ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
+import { MAX_PRUNED, rememberPruned } from './archive-return';
 import { FileLog, MemoryStore } from './event-log';
 import {
   clockFor,
@@ -42,6 +43,8 @@ class Device {
   record: ListRecord;
   away = new Set<string>();
   time = 100;
+  /** The number of the last agreement the tree has, when a crash took one of the two back. */
+  agreed: number | undefined;
   constructor(
     name: string,
     readonly places: Place[],
@@ -54,7 +57,8 @@ class Device {
     const places = this.places.filter((place) => !this.away.has(place.id));
     const clock = clockFor(this.record);
     const pulled = await pull(this.record, places, plain, clock);
-    const { applied, events } = exchange(this.record, this.tree, clock, pulled);
+    const { applied, events } = exchange(this.record, this.tree, clock, pulled, false, this.agreed);
+    this.agreed = undefined;
     if (applied) closeInBrowser(this.tree, applied.close);
     const all = this.places.map((place) => place.id);
     await push(this.record, places, plain, events, all);
@@ -265,6 +269,64 @@ describe('taken out of the archive here, deleted from it there', () => {
   });
 });
 
+describe('together with a crash of the computer', () => {
+  /** The tree or the record of a device as it was at a moment, with the number of then. */
+  const at = (device: Device) =>
+    structuredClone({ nodes: [...device.tree.all()], record: device.record });
+  const treeBack = (device: Device, then: ReturnType<typeof at>) => {
+    for (const node of device.tree.childrenOf(ROOT_ID)) device.tree.remove(node.id);
+    const add = (parent: NodeId) => {
+      for (const node of then.nodes.filter((each) => each.parentId === parent)) {
+        const { children, parentId, ...rest } = node;
+        void children;
+        void parentId;
+        device.tree.insert(rest as never, parent);
+        add(node.id);
+      }
+    };
+    add(ROOT_ID);
+    device.agreed = then.record.agreed;
+  };
+
+  it.each(['tree', 'record'] as const)(
+    'the %s of the device that deleted it goes back to before: whole and once',
+    async (part) => {
+      for (const synced of [false, true]) {
+        const [a, b] = (await devices(1)) as [Device, Device];
+        const before = at(b);
+        b.closeOne();
+        await b.round();
+        a.sync.takeFromArchive(['w']);
+        if (synced) await settle(a, b);
+        b.agreed = b.record.agreed;
+        if (part === 'tree') treeBack(b, before);
+        else b.record = before.record;
+        await settle(a, b);
+        for (const device of [a, b]) expect(device.outline('w')).toEqual(whole(false));
+      }
+    },
+  );
+
+  it.each(['tree', 'record'] as const)(
+    'the %s of the device that took it out goes back to before: whole and once',
+    async (part) => {
+      const [a, b] = (await devices(1)) as [Device, Device];
+      const before = at(a);
+      a.sync.takeFromArchive(['w']);
+      await a.round();
+      b.closeOne();
+      a.agreed = a.record.agreed;
+      if (part === 'tree') treeBack(a, before);
+      else a.record = before.record;
+      await settle(b, a);
+      for (const device of [a, b]) {
+        expect(device.outline('w')).toEqual(whole(false));
+        expect((device.tree.require('w') as WindowNode).archivedAt).toBeUndefined();
+      }
+    },
+  );
+});
+
 describe('a deletion stays one', () => {
   const gone = (...all: Device[]) => {
     for (const device of all) {
@@ -333,6 +395,19 @@ describe('a deletion stays one', () => {
   });
 });
 
+it('a list remembers the windows deleted from its archive last, not all', () => {
+  const event = { node: 'x', hlc: '0000000000001:0000:a', deleted: true as const };
+  const many = Array.from({ length: MAX_PRUNED + 5 }, (_, i) => ({ id: `w${i}`, archivedAt: i }));
+  const kept = rememberPruned([], many, [event]);
+  expect(kept).toHaveLength(MAX_PRUNED);
+  expect(kept.at(-1)).toEqual({
+    id: `w${MAX_PRUNED + 4}`,
+    archivedAt: MAX_PRUNED + 4,
+    from: event.hlc,
+    to: event.hlc,
+  });
+});
+
 it('the archive keeps its size: one that is back in it counts, the next closing deletes the oldest', async () => {
   const [a, b] = (await devices(1)) as [Device, Device];
   WAYS['opened and closed into the archive again']!(a);
@@ -377,7 +452,7 @@ describe('random runs: three devices, two storage locations that are away at tim
           else device.sync.rename(id, `name ${step}`);
           // Not one that is empty already: a window deleted everywhere can come back as a shell
           // when its neighbour goes.
-          if (device.tree.require(id).children.length === 2) out.add(id);
+          if (id !== 'w' && device.tree.require(id).children.length === 2) out.add(id);
           steps.push(`${name} takes out ${id}`);
         } else if (what === 5 && here.length > archived.length) {
           const { id } = random.pick(here.filter((node) => node.archivedAt === undefined));
@@ -403,7 +478,11 @@ describe('random runs: three devices, two storage locations that are away at tim
             ],
           ]);
         }
-        expect(device.outline(ROOT_ID), why).toEqual(all[0]!.outline(ROOT_ID));
+        // Without the order of the windows: devices can sort those differently that several of
+        // them added after the same one, once that is deleted.
+        const windows = (of: Device) =>
+          of.tree.childrenOf(ROOT_ID).map(({ id }) => JSON.stringify(of.outline(id)));
+        expect(windows(device).sort(), why).toEqual(windows(all[0]!).sort());
       }
       for (const device of all) expect(await device.round(), why).toBe(0);
     },

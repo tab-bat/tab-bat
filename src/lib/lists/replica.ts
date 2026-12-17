@@ -658,7 +658,7 @@ export function exchange(
     events.push(...keepTakenOut(record.state, record.known, view, record.pending, clock));
   }
   if (record.pruned) {
-    const taken = takeBackDeletions(record.state, record.pruned, isHere, clock);
+    const taken = takeBackDeletions(record.state, record.pruned, clock);
     if (taken.events.length > 0) back = true;
     events.push(...taken.events);
     if (taken.pruned.length > 0) record.pruned = taken.pruned;

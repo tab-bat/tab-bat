@@ -176,13 +176,12 @@ export function rememberPruned(
 export function takeBackDeletions(
   state: RoomState,
   pruned: readonly PrunedWindow[],
-  isHere: (id: NodeId) => boolean,
   clock: Clock,
 ): { events: RoomEvent[]; pruned: PrunedWindow[] } {
   const events: RoomEvent[] = [];
   const left = pruned.filter(({ id, archivedAt, from, to }) => {
-    // Here again some other way (an undo, a tree from before the deletion).
-    if (isHere(id)) return false;
+    // Also while the window is here again without what was in it: a change of its place
+    // brings back the window alone.
     if (markIn(state, id) === archivedAt) return true;
     const member: DeviceId | string = memberOf(from);
     const deletedWithIt = (entry: NodeId): boolean => {
