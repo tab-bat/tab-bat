@@ -13,6 +13,7 @@ import { toBrowserTab } from './browser-read';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
 import { createFrontTabs } from './front-tabs';
+import { keepReopened } from './keep-reopened';
 import { holdsUnpin, UNPIN_WAIT_MS, unpinApplies } from './unpin';
 import {
   browserSession,
@@ -65,6 +66,7 @@ export function createBrowserEvents(
     whenKnown(() => {
       if (!isPrivate(windowId)) log(kind, data);
     });
+  keepReopened(state.reopened, session);
   /** The tab in front of each window, also as it was before the background slept. */
   const fronts = createFrontTabs(session);
 
@@ -78,6 +80,7 @@ export function createBrowserEvents(
         index: tab.index,
         openerTab: tab.openerTabId,
       });
+    if (!tab.incognito) state.reopened.tabCreated(tab);
     // The browser says so before it brings the new tab to the front.
     const from =
       state.openingAtEnd || state.mirroring || state.openingSaved > 0
@@ -90,6 +93,7 @@ export function createBrowserEvents(
   }
 
   function tabUpdated(tabId: number, changeInfo: Browser.tabs.OnUpdatedInfo, tab: Tab): void {
+    if (!tab.incognito) state.reopened.tabUpdated(tab);
     // Private pages are never read for the search. Asked in the queue, after what came
     // before: the tab's entry is in the tree then, and its list says whether it is read
     // (never a tab of a private list). The reading itself does not hold the queue up.
@@ -127,7 +131,10 @@ export function createBrowserEvents(
         state.sync.tabUntracked(tabId);
       } else if (
         changeInfo.groupId !== undefined ||
-        !state.sync.tabUpdated(held ? { ...browserTab, pinned: true } : browserTab)
+        !state.sync.tabUpdated(held ? { ...browserTab, pinned: true } : browserTab) ||
+        // It may be a window the browser brings back: its address, its pin and its place come
+        // one after the other (Firefox).
+        (!held && state.sync.mayBeReopened(tabId))
       ) {
         await actions.syncWindowById(tab.windowId);
       }
@@ -326,6 +333,7 @@ export function createBrowserEvents(
   function windowCreated(window: { id?: number; incognito: boolean }): void {
     // A window after "Save all and quit": the browser goes on.
     void actions.didNotQuit();
+    if (window.id !== undefined && !window.incognito) state.reopened.windowCreated(window.id);
     privateWindows.windowCreated(window);
   }
 
