@@ -3,10 +3,10 @@
  * settled on a title of its own, and whether the page shown is still the one asked for. The
  * background opens the page for a moment (`title-run.ts`); everything decided about it is here.
  */
+import { isAddressTitle } from './address-title';
 import { BROWSER_WARNING_TITLES } from './browser-warning-titles';
 import { isWebUrl } from './openable';
 import { listOf } from './lists';
-import { isAddressTitle } from './sync';
 import type { ListId, NodeId, TabNode, TreeNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
