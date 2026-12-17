@@ -67,6 +67,9 @@ volumes:
   there).
 - Each image carries a signed record of how GitHub built it from this repository:
   `gh attestation verify oci://ghcr.io/tab-bat/tab-bat-server:1 --repo tab-bat/tab-bat`.
+  An image is signed before it gets its version. If the check finds no record for an image,
+  do not run it, and report it (see [SECURITY.md](../SECURITY.md)). The record of `1.3.0`
+  names a later commit than the one it was built from; `1.3.1` and newer are right.
 
 To build it yourself instead: `docker build -t tab-bat-server .` in this folder, then
 `tab-bat-server` in place of the image name, or `build: .` in place of `image:` in the

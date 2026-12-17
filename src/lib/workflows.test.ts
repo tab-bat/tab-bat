@@ -313,16 +313,50 @@ describe('runBodies', () => {
 
 describe('the server image workflow', () => {
   const text = read('server-image.yml');
+  const job = steps(block(text, '  image'));
+  /** The lines of the step with this name. */
+  const step = (name: string) => {
+    const from = job.indexOf(`      - name: ${name}`);
+    expect(from, name).toBeGreaterThanOrEqual(0);
+    const next = job.slice(from + 1).findIndex((line) => line.startsWith('      - '));
+    return job.slice(from, next < 0 ? undefined : from + 1 + next);
+  };
+  const BUILDS = "        if: steps.published.outputs.skip == 'false'";
 
-  it('signs a published version that carries no attestation, without pushing it again', () => {
-    expect(text).toContain('gh attestation verify');
-    expect(text).toContain("if: steps.sign.outputs.needed == 'true'");
-    // The push stays behind "published already?" alone.
-    const push = text.slice(
-      text.indexOf('name: Build and push'),
-      text.indexOf('name: Which image'),
-    );
-    expect(push).toContain("if: steps.published.outputs.skip == 'false'");
+  it('signs only the image the same run built and pushed', () => {
+    expect(text.match(/uses: actions\/attest/g)).toHaveLength(1);
+    const sign = step('Sign the build');
+    expect(sign.join('\n')).toContain('uses: actions/attest-build-provenance@');
+    expect(sign).toContain('          subject-digest: ${{ steps.push.outputs.digest }}');
+    expect(sign).toContain(BUILDS);
+  });
+
+  it('pushes by digest, and gives the version its tag only after the signing', () => {
+    const push = step('Build and push');
+    expect(push).toContain('        id: push');
+    expect(push).toContain(BUILDS);
+    expect(push.join('\n')).toMatch(/outputs: type=image,.*push-by-digest=true,.*push=true/);
+    expect(push.some((line) => /^ {10}(tags|push):/.test(line))).toBe(false);
+
+    const order = ['Build and push', 'Sign the build', 'Tag the version', 'Move the tags'];
+    const at = order.map((name) => job.findIndex((line) => line.includes(`- name: ${name}`)));
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(step('Tag the version')).toContain(BUILDS);
+    // Every look at the registry and every tag goes through the tested script.
+    expect(runBodies(text).join('\n')).not.toMatch(/imagetools|docker (push|tag|buildx)/);
+  });
+
+  it('goes on after no failure', () => {
+    expect(job.join('\n')).not.toMatch(/continue-on-error|always\(\)|failure\(\)|cancelled\(\)/);
+  });
+
+  it('builds only the commit the run belongs to, which the provenance names', () => {
+    const on = block(text, 'on');
+    expect(on).toContain('  workflow_dispatch:');
+    expect(on.join('\n')).not.toContain('inputs');
+    expect(text).not.toContain('inputs.');
+    expect(job.filter((line) => line.includes('uses: actions/checkout@'))).toHaveLength(1);
+    expect(job.some((line) => /^\s+ref:/.test(line))).toBe(false);
   });
 });
 
