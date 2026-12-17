@@ -32,7 +32,7 @@ export const markOf = (profile: ShownProfile): IconMark => ({
  * The drawing's version: a stored icon of another version is drawn again. Raised with every
  * change to how the mark is drawn (`profile-icon.test.ts` holds a fingerprint of it).
  */
-export const ICON_DRAWING_VERSION = 2;
+export const ICON_DRAWING_VERSION = 3;
 
 /** The toolbar icon with the mark, drawn by a page: the pixels (RGBA, base64) of each size. */
 export interface StoredIcon {

@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync } from 'node:fs
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { NO_LOOKUPS, QUIET_CHROME } from './quiet-browser.mjs';
 
 const browsersDir = resolve('.browsers');
 const chromeDir = resolve(browsersDir, 'chrome');
@@ -139,6 +140,8 @@ for (const lang of ['de', 'en']) {
       `--lang=${lang}`,
       `--user-data-dir=${profile}`,
       '--no-first-run',
+      ...QUIET_CHROME,
+      NO_LOOKUPS,
       '--hide-scrollbars',
       '--enable-unsafe-extension-debugging',
       `--load-extension=${extensionDir}`,

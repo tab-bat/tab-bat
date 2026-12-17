@@ -4,6 +4,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import {
   BROWSER_SMOKE,
   browserTestPlan,
+  coversOf,
   needsServer,
   needsWebsite,
   readsFiles,
@@ -236,7 +237,25 @@ describe('needsServer and needsWebsite', () => {
     expect(needsServer(['server/src/app.ts'])).toBe(true);
     expect(needsServer(['CHANGELOG.md'])).toBe(true);
     expect(needsServer(['src/lib/test/hostile.ts'])).toBe(true);
+    expect(needsServer(['LICENSE'])).toBe(true);
+    expect(needsServer(['NOTICE'])).toBe(true);
     expect(needsServer(['src/lib/tree/sort.ts', 'docs/FEATURES.md'])).toBe(false);
+  });
+
+  it('the server: every file outside its folder that its tests name', () => {
+    // Its own package.json and lockfile have the same names as the repository's.
+    const own = ['package.json', 'package-lock.json'];
+    const tracked = (folder: string) =>
+      execFileSync('git', ['ls-files', '--', folder], { encoding: 'utf8' })
+        .split('\n')
+        .filter(Boolean);
+    const files = new Set(tracked('.'));
+    const named = tracked('server/test')
+      .flatMap((test) => [...readFileSync(test, 'utf8').matchAll(/'([^'\n]+)'/g)])
+      .map((match) => (match[1] as string).replace(/^(\.\.\/)+/, ''))
+      .filter((name) => files.has(name) && !own.includes(name));
+    expect(named).toEqual(expect.arrayContaining(['CHANGELOG.md', 'LICENSE', 'NOTICE']));
+    expect(named.filter((path) => !needsServer([path]))).toEqual([]);
   });
 
   it('the website: the texts it shows, as for its job in CI', () => {
@@ -281,6 +300,7 @@ describe('browserTestPlan', () => {
     for (const path of [
       'tests/browser/lib.mjs',
       'scripts/test-browser.mjs',
+      'scripts/quiet-browser.mjs',
       'wxt.config.ts',
       'package-lock.json',
     ]) {
@@ -319,19 +339,41 @@ describe('browserTestPlan', () => {
     expect(picked(['src/lib/undone.ts'])).not.toContain('tests/browser/undo.test.mjs');
   });
 
-  it('adds the event tests for the background, and the sync tests for sync', () => {
-    expect(picked(['src/lib/background/tracker.ts'])).toEqual([
-      'tests/browser/events.test.mjs',
-      'tests/browser/firefox-tree-events.test.mjs',
-      'tests/browser/firefox.test.mjs',
-      'tests/browser/tree-events.test.mjs',
-    ]);
-    expect(picked(['src/lib/shared/crdt.ts'])).toEqual([
-      'tests/browser/firefox-sync.test.mjs',
-      'tests/browser/firefox.test.mjs',
-      'tests/browser/sync.test.mjs',
-      'tests/browser/tree-events.test.mjs',
-    ]);
+  describe('a test that says what it covers', () => {
+    const covering = [
+      ...sources.filter(({ path }) => !path.endsWith('/sync.test.mjs')),
+      {
+        path: 'tests/browser/sync.test.mjs',
+        source: '// covers: src/lib/sync/, src/lib/shared/\n// covers: src/lib/messages.ts\n',
+      },
+    ];
+    const pickedBy = (changed: string) => [...browserTestPlan([changed], covering).files];
+
+    it('is picked by those files and folders, and the Firefox test that goes with it', () => {
+      for (const changed of ['src/lib/shared/crdt.ts', 'src/lib/messages.ts']) {
+        expect(pickedBy(changed)).toEqual([
+          ['tests/browser/firefox-sync.test.mjs', `covers ${changed}`],
+          ['tests/browser/firefox.test.mjs', 'smoke run'],
+          ['tests/browser/sync.test.mjs', `covers ${changed}`],
+          ['tests/browser/tree-events.test.mjs', 'smoke run'],
+        ]);
+      }
+    });
+
+    it('is not picked by its name any more', () => {
+      expect(pickedBy('src/lib/tree/sync.ts').map(([file]) => file)).toEqual(BROWSER_SMOKE);
+    });
+
+    it('a Firefox test with a line of its own keeps to it', () => {
+      const firefox = {
+        path: 'tests/browser/firefox-sync.test.mjs',
+        source: '// covers: src/lib/permissions.ts\n',
+      };
+      expect(coversOf(firefox, [...covering, firefox])).toEqual(['src/lib/permissions.ts']);
+      expect(coversOf({ path: 'tests/browser/firefox-alone.test.mjs', source: '' }, [])).toEqual(
+        [],
+      );
+    });
   });
 
   it('adds the tests that hold a removed text', () => {
@@ -344,13 +386,75 @@ describe('browserTestPlan', () => {
     ]);
   });
 
-  it('the smoke run and the areas name browser tests that exist', () => {
-    const real = readdirSync('tests/browser').map((f) => `tests/browser/${f}`);
-    for (const file of BROWSER_SMOKE) expect(real).toContain(file);
-    const plan = browserTestPlan(
-      ['src/lib/background/tracker.ts', 'src/lib/sync/round.ts', 'src/lib/shared/crdt.ts'],
-      real.map((path) => ({ path, source: '' })),
-    );
-    expect(plan.files.size).toBe(BROWSER_SMOKE.length + 4);
+  describe('the browser tests of the repository', () => {
+    const real: TestFile[] = readdirSync('tests/browser')
+      .filter((file) => file.endsWith('.test.mjs'))
+      .map((file) => `tests/browser/${file}`)
+      .map((path) => ({ path, source: readFileSync(path, 'utf8') }));
+    const tracked = execFileSync('git', ['ls-files', '--', 'src', 'public', 'assets'], {
+      encoding: 'utf8',
+    })
+      .split('\n')
+      .filter(Boolean);
+    /** What a change to one file of the extension runs, per file (but the runner's own rules, which run all). */
+    const plans = tracked
+      .map((path) => ({ path, plan: browserTestPlan([path], real) }))
+      .filter(({ plan }) => !plan.all && plan.files.size > 0)
+      .map(({ path, plan }) => ({ path, files: [...plan.files.keys()] }));
+
+    it('the smoke run names tests that exist', () => {
+      for (const file of BROWSER_SMOKE) expect(real.map(({ path }) => path)).toContain(file);
+    });
+
+    it('each is picked by a file of the extension', () => {
+      // A test picked by none would only run in the full checks: say what it is about in its
+      // head, `// covers: src/lib/…` (see `coversOf`).
+      const picked = new Set(plans.flatMap(({ files }) => files));
+      expect(real.map(({ path }) => path).filter((path) => !picked.has(path))).toEqual([]);
+    });
+
+    it('what they say they cover exists and is built into the extension', () => {
+      const wrong = real.flatMap((test) =>
+        coversOf(test, real)
+          .filter(
+            (path) =>
+              !plans.some((plan) =>
+                path.endsWith('/') ? plan.path.startsWith(path) : plan.path === path,
+              ),
+          )
+          .map((path) => `${test.path}: ${path}`),
+      );
+      expect(wrong).toEqual([]);
+    });
+
+    it('a change to one file runs a small part of them', () => {
+      // About 6 s each with several at once: more than this would cost minutes for every
+      // change. Then name narrower files, or leave the test to the full checks.
+      const many = plans.filter(({ files }) => files.length > real.length / 5);
+      expect(many.map(({ path, files }) => `${path}: ${files.length}`)).toEqual([]);
+    });
+
+    it('a fix that came with a browser test runs it when the fixed file changes again', () => {
+      const runs = (path: string) =>
+        plans.find((plan) => plan.path === path)?.files.map((file) => topic(file));
+      const topic = (file: string) => file.slice('tests/browser/'.length, -'.test.mjs'.length);
+      expect(runs('src/lib/background/unpin.ts')).toEqual(
+        expect.arrayContaining(['events', 'pinned-close', 'firefox-pinned-close']),
+      );
+      expect(runs('src/lib/background/link-menu.ts')).toEqual(
+        expect.arrayContaining(['link-menu', 'page-menu', 'firefox-menus']),
+      );
+      expect(runs('src/lib/background/time-limit.ts')).toContain('opening');
+      expect(runs('src/lib/tree/overview.ts')).toContain('tree-head');
+      expect(runs('src/lib/tree/closing.ts')).toContain('new-tab-closing');
+      expect(runs('src/lib/tree/sync.ts')).toEqual(
+        expect.arrayContaining(['events', 'open-window', 'restart', 'firefox-menus']),
+      );
+      // Two devices against a storage location: not what `tree/sync.ts` is about.
+      expect(runs('src/lib/tree/sync.ts')).not.toContain('sync');
+      expect(runs('src/lib/shared/crdt.ts')).toEqual(
+        expect.arrayContaining(['sync', 'firefox-sync']),
+      );
+    });
   });
 });

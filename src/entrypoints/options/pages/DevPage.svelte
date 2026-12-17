@@ -368,10 +368,10 @@
           {#each rows as row (row.place)}
             <tr>
               <th scope="row">{t.devMenu.placeNames[row.place]}</th>
-              <td>{time(row.lastSync)}</td>
-              <td>{time(row.lastBackup)}</td>
-              <td>{time(row.failedAt)}</td>
-              <td>
+              <td data-no-search>{time(row.lastSync)}</td>
+              <td data-no-search>{time(row.lastBackup)}</td>
+              <td data-no-search>{time(row.failedAt)}</td>
+              <td data-no-search>
                 {row.error ? explainError(row.error) : t.devMenu.never}
                 {#if row.liveRefused}<br />{t.devMenu.liveRefused}{/if}
               </td>
@@ -413,7 +413,7 @@
     <button type="button" class="btn" onclick={saveLog}>{t.devMenu.saveLog}</button>
   </div>
   {#if inside}
-    <div class="table">
+    <div class="table" data-no-search>
       <table class="lists">
         <thead>
           <tr>

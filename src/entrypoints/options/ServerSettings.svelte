@@ -39,6 +39,8 @@
   import ListsArriveHint from './parts/ListsArriveHint.svelte';
   import { when } from './time';
   import { forgetName, onForgotten, sendForget } from './forget-place';
+  import { follow } from './follow';
+  import { whenShown } from './shown.svelte';
 
   let {
     level = 3,
@@ -78,7 +80,7 @@
     settings = value;
   }
   void serverSetting.getValue().then(showStored);
-  serverSetting.watch(showStored);
+  follow(serverSetting, showStored);
   /** Switched on: set up and not switched off (0.37.2). */
   const on = $derived(Boolean(settings.server) && settings.server?.enabled !== false);
   /** Ticks now and then: a round marked as running is not believed for ever. */
@@ -88,7 +90,7 @@
     return () => clearInterval(timer);
   });
   void syncStatusSetting.getValue().then((value) => (status = value));
-  syncStatusSetting.watch((value) => {
+  follow(syncStatusSetting, (value) => {
     status = value;
     now = Date.now();
   });
@@ -97,15 +99,28 @@
    * not decided, so it does not show for a moment on a device that has its key.
    */
   let localRead = $state(false);
-  void Promise.all([syncSetting.getValue(), loadSyncKey()]).then(([value, key]) => {
-    encryption = value.encryption;
-    hasKey = Boolean(key);
-    localRead = true;
+  /**
+   * Whether the section is open: the search across the settings has it in the page while it is
+   * shut, which reads no key and asks no server.
+   */
+  let isOpen = $state(false);
+  const readLocal = () =>
+    void Promise.all([syncSetting.getValue(), loadSyncKey()]).then(([value, key]) => {
+      encryption = value.encryption;
+      hasKey = Boolean(key);
+      localRead = true;
+    });
+  whenShown(() => {
+    isOpen = true;
+    readLocal();
+    return () => (isOpen = false);
   });
-  syncSetting.watch((value) => (encryption = value.encryption));
+  follow(syncSetting, (value) => (encryption = value.encryption));
   const loadHasKey = () => void loadSyncKey().then((key) => (hasKey = Boolean(key)));
   // Taking settings over may bring a key; it is saved before the settings are.
-  syncSetting.watch(loadHasKey);
+  follow(syncSetting, () => {
+    if (isOpen) loadHasKey();
+  });
 
   let url = $state('');
   let token = $state('');
@@ -269,7 +284,7 @@
   /** Read once the page knows the server is on, so that a reload asks the same. */
   let keyStateAsked = false;
   $effect(() => {
-    if (!on || !localRead || keyStateAsked || !settings.server) return;
+    if (!isOpen || !on || !localRead || keyStateAsked || !settings.server) return;
     keyStateAsked = true;
     void readKeyState(settings.server.url, settings.server.token).then(
       (known) => (keyState ??= known),

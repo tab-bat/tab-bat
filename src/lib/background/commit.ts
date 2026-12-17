@@ -400,7 +400,7 @@ export class Commit {
    * Runs tasks strictly one after another, then saves and broadcasts their changes.
    * A task that returns an `Undoable` becomes a step that `undo` can take back.
    */
-  enqueue(task: Task): void {
+  enqueue(task: Task, answers?: string): void {
     this.queue = this.queue
       .then(
         this.watched(async () => {
@@ -413,7 +413,7 @@ export class Commit {
               this.deps.log('task-error', { message: errorForLog(error) });
               return undefined;
             });
-          await this.flush(undoable ?? undefined);
+          await this.flush(undoable ?? undefined, { answers });
         }),
       )
       .catch((error: unknown) => this.failed(error));
@@ -782,11 +782,12 @@ export class Commit {
 
   /**
    * Saves what the last task changed, as a step if it is one, and makes a backup when due.
-   * `fromElsewhere`: the changes came from another device (`inQueueSaved`).
+   * `fromElsewhere`: the changes came from another device (`inQueueSaved`). `answers`: they
+   * were asked for by this message of a view, which the patch names (`SentByView`).
    */
   async flush(
     undoable?: Undoable,
-    { fromElsewhere = false }: { fromElsewhere?: boolean } = {},
+    { fromElsewhere = false, answers }: { fromElsewhere?: boolean; answers?: string } = {},
   ): Promise<void> {
     const sync = this.sync;
     // Tab by tab: a reading mark this step took away moves on, in the same step. Not for
@@ -862,7 +863,12 @@ export class Commit {
       this.saveFailed(error);
     }
     if (undoable) this.tell(this.undoState());
-    this.tell({ type: 'patch', upserts: changes.upserts, deletes: changes.deletes });
+    this.tell({
+      type: 'patch',
+      upserts: changes.upserts,
+      deletes: changes.deletes,
+      ...(answers !== undefined ? { answers } : {}),
+    });
     if (!ok) return;
     await this.savedOk();
     // After the save: a step goes there only once its changes are in the database.

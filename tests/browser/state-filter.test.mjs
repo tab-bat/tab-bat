@@ -14,9 +14,11 @@ import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+  activeTold,
   backupOf,
   extensionCopy,
   launch,
+  noteActive,
   pageServer,
   removeTempDirs,
   sleep,
@@ -164,13 +166,13 @@ test(
       await (await tree.$$('.state-items [role="menuitemradio"]'))[2].click();
       assert.ok(await waitFor(async () => (await button()) === 'Filter by state: Only saved'));
       const later = (await s.nodes()).find((n) => n.title === 'Later one');
+      await noteActive(tree);
       await s.send({ type: 'restore', nodeId: later.id });
       assert.ok(
         await waitFor(async () => (await s.nodes()).find((n) => n.id === later.id)?.chromeTabId),
         'the saved tab opened',
       );
-      // Time for the browser to report it as the active tab and for the view to follow it.
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await activeTold(tree, later.id);
       assert.equal(await button(), 'Filter by state: Only saved', 'the filter stays on');
       const rows = await shown();
       assert.ok(

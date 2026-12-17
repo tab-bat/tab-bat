@@ -6,6 +6,7 @@
 // is held by the unit tests (`pinned-start.test.ts`). Firefox quits as its menu does (`quit()`
 // in firefox.mjs), so that it keeps the last session. Skipped without a test Firefox on a
 // developer's machine; on CI that fails.
+// covers: src/lib/background/browser-start.ts, src/lib/tree/window-match.ts, src/lib/tree/sync.ts
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { backupOf, pageServer, removeTempDirs, sleep, waitFor } from './lib.mjs';

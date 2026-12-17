@@ -29,7 +29,8 @@ export type ToViewMessage =
   /** The side panel closes itself (the shortcut, in a Chrome without `sidePanel.close`). */
   | { type: 'close-panel' }
   | { type: 'snapshot'; nodes: TreeNode[] }
-  | { type: 'patch'; upserts: TreeNode[]; deletes: NodeId[] }
+  /** Changes of the tree; `answers`: the `ask` of the view's message that made them. */
+  | { type: 'patch'; upserts: TreeNode[]; deletes: NodeId[]; answers?: string }
   /**
    * The background is through with the view's oldest message: done and saved, or said why
    * not. One for each that `answeredWithDone` names, in their order.
@@ -424,6 +425,12 @@ export type FromViewMessage =
       /** Out of a private list into another: the user agreed (see privateListsLeft). */
       leave?: boolean;
     };
+
+/**
+ * A view's message as it is sent. With `ask` (made up by the view, for one message), the patch
+ * with what the message changed says so (`answers`): the view tells its own change from others.
+ */
+export type SentByView = FromViewMessage & { ask?: string };
 
 /** What the settings page asks the background about sync. */
 export type SettingsSyncMessage =

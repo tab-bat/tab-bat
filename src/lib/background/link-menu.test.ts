@@ -71,6 +71,9 @@ interface Faults {
   viewFails?: boolean;
   /** Each entry the browser is given waits for this first (a build that takes its time). */
   createGate?: Promise<void>;
+  /** The session's memory and the browser's menu, as a background before this one left them. */
+  before?: { session: Map<string, unknown>; items: Map<string, MenuItem> };
+  sessionFails?: boolean;
 }
 
 /** The open view that asks in these tests, as `askInView` gives it. */
@@ -119,7 +122,7 @@ function setup(start: Faults = {}) {
       return list;
     }),
   };
-  const items = new Map<string, MenuItem>();
+  const items = start.before?.items ?? new Map<string, MenuItem>();
   /** How often the menu was built again in the browser, and its setting read. */
   const counts = { rebuilt: 0, read: 0, asked: 0 };
   /** Answers about windows held back (`slowWindows`), to let go in any order. */
@@ -132,6 +135,8 @@ function setup(start: Faults = {}) {
   const windowMenus = new Map<string, string>();
   /** The questions handed to the open Tab-Bat window. */
   const inView: { token: string; menu: string }[] = [];
+  /** The windows brought to the front after a question in the view. */
+  const toFront: number[] = [];
   let used: unknown = [];
   const links = createLinkMenu(
     {
@@ -186,6 +191,7 @@ function setup(start: Faults = {}) {
       },
       closeSmallWindow: (_port, token) => closed.push({ token, nodes: state.sync.tree.map.size }),
       showingNotices: (work) => work(),
+      toFront: (windowId) => toFront.push(windowId),
       askInView: async (token, menu) => {
         if (faults.viewFails) throw new Error('view gone');
         if (!faults.view) return undefined;
@@ -206,6 +212,22 @@ function setup(start: Faults = {}) {
         );
       },
       noWindow: NO_WINDOW,
+      ...(start.before
+        ? {
+            session: {
+              get: async (key: string) => {
+                if (faults.sessionFails) throw new Error('session unreadable');
+                return { [key]: start.before!.session.get(key) };
+              },
+              set: async (values: Record<string, unknown>) => {
+                if (faults.sessionFails) throw new Error('session full');
+                for (const [key, value] of Object.entries(values)) {
+                  start.before!.session.set(key, value);
+                }
+              },
+            },
+          }
+        : {}),
       delayMs: start.delayMs ?? 0,
       ...(faults.label
         ? {
@@ -231,10 +253,7 @@ function setup(start: Faults = {}) {
     tree()
       .childrenOf(id)
       .filter((node): node is TabNode => node.type === 'tab' && node.url === LINK);
-  const click = async (
-    menuItemId: string,
-    tab: { id?: number; incognito: boolean } = { id: 10, incognito: false },
-  ) => {
+  const click = async (menuItemId: string, tab: LinkSourceTab = { id: 10, incognito: false }) => {
     links.clicked({ menuItemId, linkUrl: LINK, linkText: 'A story' }, tab);
     await settle();
   };
@@ -273,6 +292,7 @@ function setup(start: Faults = {}) {
     pagesIn,
     windowMenus,
     inView,
+    toFront,
     used: () => used,
     labelAsked,
     faults,
@@ -281,6 +301,55 @@ function setup(start: Faults = {}) {
     answers,
   };
 }
+
+describe('the link menu after the background slept (Chrome keeps it)', () => {
+  const slept = () => ({
+    session: new Map<string, unknown>(),
+    items: new Map<string, MenuItem>(),
+  });
+
+  it('a woken background leaves the menu alone while it is still right', async () => {
+    const before = slept();
+    expect(await setup({ before }).links.build()).toBe(true);
+    const entries = [...before.items.keys()];
+    const woken = setup({ before });
+    expect(await woken.links.build()).toBe(false);
+    expect(woken.counts.rebuilt).toBe(0);
+    expect([...before.items.keys()]).toEqual(entries);
+    // A change is built as ever, and is what the next one compares with.
+    woken.state.sync.rename('o', 'Bureau');
+    expect(await woken.links.build()).toBe(true);
+    expect(await setup({ before }).links.build()).toBe(true);
+  });
+
+  it('keeps no title of the menu, only a digest', async () => {
+    const before = slept();
+    await setup({ before }).links.build();
+    expect([...before.session.values()]).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)]);
+  });
+
+  it('stopped halfway through a build, the next background builds it anew', async () => {
+    const before = slept();
+    await setup({ before }).links.build();
+    const stopped = setup({ before, createGate: new Promise(() => undefined) });
+    stopped.state.sync.rename('o', 'Bureau');
+    void stopped.links.build();
+    await stopped.settle();
+    expect(before.items.size).toBe(0);
+    // The tree is as the menu was before that build.
+    expect(await setup({ before }).links.build()).toBe(true);
+    expect(before.items.size).toBeGreaterThan(0);
+  });
+
+  it('a build that fails, or a session that cannot be read or written: built anew', async () => {
+    const before = slept();
+    await setup({ before, createFails: true }).links.build();
+    expect(await setup({ before }).links.build()).toBe(true);
+    const full = setup({ before, sessionFails: true });
+    expect(await full.links.build()).toBe(true);
+    expect(full.items.size).toBeGreaterThan(0);
+  });
+});
 
 describe('the link menu', () => {
   it('is built from the tree, and taken away when it is turned off', async () => {
@@ -1291,6 +1360,36 @@ describe('the question in an open view of Tab-Bat', () => {
     expect(told.link?.ask).toBeUndefined();
     expect(s.windows).toEqual([token]);
     expect(s.notices).toHaveLength(1);
+  });
+
+  it('after the answer, a yes or a no, the window the menu was used in is in front again', async () => {
+    const s = setup({ view: true });
+    const tab = { id: 77, windowId: 50, incognito: true };
+    await s.click('tb-link:open:t:o', tab);
+    // Not answered yet: the background asks again.
+    await s.links.answer(s.inView[0]!.token, 'o', { leave: false }, s.port);
+    expect(s.toFront).toEqual([]);
+    await s.links.answer(s.inView[0]!.token, 'o', { leave: true }, s.port);
+    expect(s.toFront).toEqual([50]);
+    await s.click('tb-link:open:t:o', tab);
+    s.links.cancel(s.inView[1]!.token);
+    expect(s.toFront).toEqual([50, 50]);
+  });
+
+  it('only after the last question of the view; never for the small window or a view that closed', async () => {
+    const s = setup({ view: true });
+    const tab = { id: 77, windowId: 50, incognito: true };
+    await s.click('tb-link:open:t:o', tab);
+    await s.click('tb-link:fav:t:l', tab);
+    s.links.cancel(s.inView[0]!.token);
+    expect(s.toFront).toEqual([]);
+    s.links.cancel(s.inView[1]!.token);
+    expect(s.toFront).toEqual([50]);
+    await s.click('tb-link:open:t:o', tab);
+    s.links.viewClosed(VIEW);
+    await s.click('tb-link:find', tab);
+    s.links.cancel(s.windows[0]!);
+    expect(s.toFront).toEqual([50]);
   });
 
   it('"Move this tab to" asks there too', async () => {

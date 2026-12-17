@@ -411,6 +411,7 @@
       <li>{t.help.searchPageTextText}</li>
       <li>{@render rich(t.help.omniboxItem)}</li>
       <li>{@render rich(t.help.helpSearchItem)}</li>
+      <li>{@render rich(t.help.settingsSearchItem)}</li>
     </ul>
   </section>
 

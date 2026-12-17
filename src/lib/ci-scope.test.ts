@@ -249,6 +249,8 @@ describe('what the website scope skips reads nothing of the website', () => {
       // Runs the website's own checks among the release checks on the maintainer's machine;
       // no CI job runs it.
       'scripts/check-release.mjs',
+      // Its test: files of a small repository it makes itself.
+      'src/lib/check-release.test.ts',
     ]);
     // Lines that only name a file of the website, as data of a test: what it may read is
     // checked line by line, not left out as a whole.

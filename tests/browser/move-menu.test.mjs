@@ -12,6 +12,7 @@ import {
   extensionCopy,
   launch,
   pageServer,
+  pastGrace,
   removeTempDirs,
   settled,
   sleep,
@@ -184,7 +185,7 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     };
     const afterMove = await waitFor(lastUndoIsAlone);
     assert.ok(afterMove, 'the move is the last step');
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await pastGrace();
     assert.deepEqual(await undoSteps(), afterMove, 'no step "Window closed" came');
     await s.send({ type: 'undo' });
     const back = await waitFor(async () => {
@@ -208,7 +209,7 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     );
     const afterRedo = await waitFor(lastUndoIsAlone);
     assert.ok(afterRedo, 'the redone move is the last step');
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await pastGrace();
     assert.deepEqual(await undoSteps(), afterRedo, 'no step "Window closed" after the redo');
     await s.send({ type: 'undo' });
     assert.ok(

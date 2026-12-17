@@ -411,25 +411,32 @@ describe('TreeSync', () => {
     ]);
   });
 
-  it('after the background slept, a tab still blank for a saved page keeps waiting for it', () => {
-    const clock = { now: 0 };
-    const sync = new TreeSync(Tree.empty(), {
+  /** A background woken with what the one before it had stored: its tree, nothing else. */
+  const woken = (asleep: TreeSync, clock: { now: number }) =>
+    new TreeSync(Tree.fromNodes([...asleep.tree.all()].map((node) => ({ ...node }))), {
       newId: () => `n${++idCounter}`,
       now: () => clock.now,
     });
-    sync.reconcile([win(1, [10, 11])]);
-    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
-    sync.rename(windowNode.id, 'Kept');
-    sync.saveWindow(windowNode.id);
-    sync.windowRemoved(1);
-    sync.finishPendingClosings();
-    const [first, second] = sync.tree.childrenOf(windowNode.id) as TabNode[];
-    sync.linkWindow(windowNode.id, 2);
-    // Linked as a woken background has them: the links, not what awaited its address.
-    sync.linkTab(first!.id, tab(20, 2, { url: 'https://example.com/10' }));
-    sync.linkTab(second!.id, tab(21, 2, { url: 'https://example.com/11' }));
+
+  it('after the background slept, a tab still blank for a saved page keeps waiting for it', () => {
+    const clock = { now: 0 };
+    const asleep = new TreeSync(Tree.empty(), {
+      newId: () => `n${++idCounter}`,
+      now: () => clock.now,
+    });
+    asleep.reconcile([win(1, [10, 11])]);
+    const windowNode = asleep.tree.childrenOf(ROOT_ID)[0]!;
+    asleep.rename(windowNode.id, 'Kept');
+    asleep.saveWindow(windowNode.id);
+    asleep.windowRemoved(1);
+    asleep.finishPendingClosings();
+    const [first, second] = asleep.tree.childrenOf(windowNode.id) as TabNode[];
+    asleep.linkWindow(windowNode.id, 2);
     const blank = tab(20, 2, { url: 'about:blank', title: '' });
     const shown = tab(21, 2, { url: 'https://example.com/11' });
+    asleep.linkOpened(first!.id, blank);
+    asleep.linkOpened(second!.id, shown);
+    const sync = woken(asleep, clock);
     sync.reconcile([{ id: 2, tabs: [blank, shown] }], { waking: true });
     sync.syncWindow({ id: 2, tabs: [blank, shown] });
     expect(sync.tree.require(first!.id)).toMatchObject({ url: 'https://example.com/10' });
@@ -439,6 +446,96 @@ describe('TreeSync', () => {
     clock.now += 16_000;
     sync.tabUpdated(tab(20, 2, { url: 'about:blank', title: '' }));
     expect(sync.tree.require(first!.id)).toMatchObject({ url: 'about:blank' });
+  });
+
+  it('a tab that went blank while the background slept: its entry follows it', () => {
+    const clock = { now: 0 };
+    const asleep = new TreeSync(Tree.empty(), {
+      newId: () => `n${++idCounter}`,
+      now: () => clock.now,
+    });
+    asleep.reconcile([win(1, [10, 11, 12])]);
+    const [byHand, opened, never] = asleep.tree.childrenOf(
+      asleep.tree.childrenOf(ROOT_ID)[0]!.id,
+    ) as TabNode[];
+    // One Tab-Bat opened, which has shown its page since, and one that has not yet.
+    asleep.saveTab(opened!.id);
+    asleep.saveTab(never!.id);
+    asleep.linkOpened(opened!.id, tab(21, 1, { url: 'about:blank', title: '' }));
+    asleep.tabUpdated(tab(21, 1, { url: 'https://example.com/11' }));
+    asleep.linkOpened(never!.id, tab(22, 1, { url: 'about:blank', title: '' }));
+    const sync = woken(asleep, clock);
+    const blank = [10, 21, 22].map((id) => tab(id, 1, { url: 'about:blank', title: '' }));
+    sync.reconcile([{ id: 1, tabs: blank }], { waking: true });
+    expect(sync.tree.require(byHand!.id)).toMatchObject({ url: 'about:blank' });
+    expect(sync.tree.require(opened!.id)).toMatchObject({ url: 'about:blank' });
+    expect(sync.tree.require(never!.id)).toMatchObject({ url: 'https://example.com/12' });
+    // Once that one showed its page too, it waits no more, also not after the next sleep.
+    sync.tabUpdated(tab(22, 1, { url: 'https://example.com/12' }));
+    const again = woken(sync, clock);
+    again.reconcile([{ id: 1, tabs: blank }], { waking: true });
+    expect(again.tree.require(never!.id)).toMatchObject({ url: 'about:blank' });
+  });
+
+  it('a page that came while the background slept ends the wait', () => {
+    const clock = { now: 0 };
+    const asleep = new TreeSync(Tree.empty(), {
+      newId: () => `n${++idCounter}`,
+      now: () => clock.now,
+    });
+    asleep.reconcile([win(1, [10])]);
+    const entry = asleep.tree.childrenOf(asleep.tree.childrenOf(ROOT_ID)[0]!.id)[0] as TabNode;
+    asleep.saveTab(entry.id);
+    asleep.linkOpened(entry.id, tab(20, 1, { url: 'about:blank', title: '' }));
+    const sync = woken(asleep, clock);
+    sync.reconcile([win(1, [20])], { waking: true });
+    clock.now += 16_000;
+    sync.tabUpdated(tab(20, 1, { url: 'about:blank', title: '' }));
+    expect(sync.tree.require(entry.id)).toMatchObject({ url: 'about:blank' });
+  });
+
+  it('a step undone after the page came does not bring the wait back', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11])]);
+    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
+    const entry = sync.tree.childrenOf(windowNode.id)[0] as TabNode;
+    sync.saveTab(entry.id);
+    sync.linkOpened(entry.id, tab(20, 1, { url: 'about:blank', title: '' }));
+    sync.tree.takeChanges();
+    sync.move(entry.id, sync.nodeOfTab(11)!.id, 'after');
+    const { previous } = sync.tree.takeChanges();
+    expect(previous.get(entry.id)).toMatchObject({ awaitsPage: true });
+    sync.tabUpdated(tab(20, 1, { url: 'https://example.com/10' }));
+    sync.undo(previous);
+    expect((sync.tree.require(entry.id) as TabNode).awaitsPage).toBeUndefined();
+  });
+
+  it('a change taken back: a tab still blank waits for its page again', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11])]);
+    const entry = sync.tree.childrenOf(sync.tree.childrenOf(ROOT_ID)[0]!.id)[0] as TabNode;
+    sync.saveTab(entry.id);
+    const blank = tab(20, 1, { url: 'about:blank', title: '' });
+    sync.linkOpened(entry.id, blank);
+    const before = new Map(sync.tree.map);
+    sync.saveTab(entry.id);
+    sync.takeChangeBack(before, { saved: false });
+    sync.tabUpdated(blank);
+    expect(sync.tree.require(entry.id)).toMatchObject({
+      url: 'https://example.com/10',
+      awaitsPage: true,
+    });
+  });
+
+  it('a tab closed before its page came waits no more: its entry is saved without the mark', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11])]);
+    const entry = sync.tree.childrenOf(sync.tree.childrenOf(ROOT_ID)[0]!.id)[0] as TabNode;
+    sync.saveTab(entry.id);
+    sync.linkOpened(entry.id, tab(20, 1, { url: 'about:blank', title: '' }));
+    expect(sync.tree.require(entry.id)).toMatchObject({ awaitsPage: true });
+    sync.saveTab(entry.id);
+    expect((sync.tree.require(entry.id) as TabNode).awaitsPage).toBeUndefined();
   });
 
   it('an entry removed while its tab was blank does not wait when it comes back', () => {
@@ -615,20 +712,20 @@ describe('TreeSync', () => {
 
   it('after the background slept, a tab still blank keeps waiting however long its page takes', () => {
     const clock = { now: 0 };
-    const sync = new TreeSync(Tree.empty(), {
+    const asleep = new TreeSync(Tree.empty(), {
       newId: () => `n${++idCounter}`,
       now: () => clock.now,
     });
-    sync.reconcile([win(1, [10])]);
-    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
-    sync.windowRemoved(1);
-    sync.finishPendingClosings();
-    sync.tree.update<WindowNode>(windowNode.id, { archivedAt: undefined });
-    const entry = sync.tree.childrenOf(windowNode.id)[0] as TabNode;
-    sync.linkWindow(windowNode.id, 2);
-    // Linked as a woken background has them: the links, not what awaited its address.
-    sync.linkTab(entry.id, tab(20, 2, { url: 'https://example.com/10' }));
+    asleep.reconcile([win(1, [10])]);
+    const windowNode = asleep.tree.childrenOf(ROOT_ID)[0]!;
+    asleep.windowRemoved(1);
+    asleep.finishPendingClosings();
+    asleep.tree.update<WindowNode>(windowNode.id, { archivedAt: undefined });
+    const entry = asleep.tree.childrenOf(windowNode.id)[0] as TabNode;
+    asleep.linkWindow(windowNode.id, 2);
     const blank = tab(20, 2, { url: 'about:blank', title: 'New Tab' });
+    asleep.linkOpened(entry.id, blank);
+    const sync = woken(asleep, clock);
     sync.reconcile([{ id: 2, tabs: [blank] }], { waking: true });
     clock.now += 60_000;
     sync.syncWindow({ id: 2, tabs: [blank] });

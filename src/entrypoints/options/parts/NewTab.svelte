@@ -9,11 +9,12 @@
   import { boundKeys, readBoundKeys } from './command-keys.svelte';
   import ShortcutsLink from './ShortcutsLink.svelte';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** Where Ctrl+T puts the new tab. */
   let newTabBelow = $state(newTabBelowSetting.fallback);
   void newTabBelowSetting.getValue().then((on) => (newTabBelow = on));
-  newTabBelowSetting.watch((on) => (newTabBelow = on));
+  follow(newTabBelowSetting, (on) => (newTabBelow = on));
   // The key of "new tab, the other way" as bound here: Chrome leaves Alt+Shift+T unset.
   readBoundKeys();
   const newTabOtherKey = $derived(

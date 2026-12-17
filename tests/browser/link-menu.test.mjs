@@ -7,14 +7,20 @@
 // and a click is dispatched to the worker's own `contextMenus.onClicked` listeners. Chrome
 // cannot read its menu's titles back: the worker's `contextMenus.create` is wrapped to note
 // them (and `remove` to count how often the menu is built again).
+// covers: src/lib/background/link-menu.ts, src/lib/tree/link-targets.ts
+// covers: src/entrypoints/quicklist/LinkWindow.svelte, src/entrypoints/tree/LinkQuestion.svelte
+// covers: src/entrypoints/tree/link-ask.ts, src/entrypoints/options/parts/LinkMenu.svelte
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   extensionCopy,
   launch,
+  linkAnswer,
   pageServer,
+  questionOver,
   removeTempDirs,
   settled,
+  sleep,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -58,9 +64,9 @@ const click = (menuItemId, linkUrl, tab) =>
 const noteMenu = () =>
   s.inWorker(() => {
     if (self.menuNotes) return;
-    const notes = { titles: {}, rebuilt: 0 };
-    self.menuNotes = notes;
+    // First: a worker just starting may not have it yet, and `inWorker` then tries again.
     const api = chrome.contextMenus;
+    const notes = { titles: {}, rebuilt: 0 };
     const create = api.create.bind(api);
     const remove = api.remove.bind(api);
     api.create = (item, callback) => {
@@ -74,6 +80,7 @@ const noteMenu = () =>
       }
       return remove(id, callback);
     };
+    self.menuNotes = notes;
   });
 /** The titles of the menu's targets, and how often it was built again so far. */
 const menuNotes = () =>
@@ -84,6 +91,34 @@ const menuNotes = () =>
     all: self.menuNotes.titles,
     rebuilt: self.menuNotes.rebuilt,
   }));
+
+test('a woken background leaves the menu as it is', { timeout: 60000 }, async () => {
+  const url = pages.url('wakes');
+  const windowId = await s.run(
+    (address) => chrome.windows.create({ url: address, focused: false }).then((w) => w.id),
+    url,
+  );
+  const node = await waitFor(async () =>
+    (await s.nodes()).find((n) => n.type === 'window' && n.chromeWindowId === windowId),
+  );
+  const entry = `tb-link:open:t:${node.id}`;
+  assert.ok(await waitFor(() => hasEntry(entry)), 'the window in the menu');
+  const page = (await s.browser.pages()).find((p) => p.url() === url);
+  await s.closeViews();
+  // The last build waits a second after the last change.
+  await sleep(2000);
+  assert.ok(await s.stopWorker(), 'the background is stopped');
+  // The same page again wakes it, and changes nothing the menu shows.
+  await page.reload();
+  assert.ok(await waitFor(() => s.workerRunning()), 'awake again');
+  await noteMenu();
+  // A fixed wait: the start builds the menu a second after it is done, if at all.
+  await sleep(3000);
+  assert.equal((await menuNotes()).rebuilt, 0, 'not built again');
+  assert.equal(await hasEntry(entry), true, 'still there');
+  await s.run((id) => chrome.windows.remove(id), windowId);
+  assert.ok(await waitFor(async () => !(await hasEntry(entry))), 'and it follows the tree');
+});
 
 /** The small windows opened so far, by their address. */
 const asked = new Set();
@@ -272,6 +307,8 @@ test('the question in the open Tab-Bat window', { timeout: 120000 }, async (t) =
       .targets()
       .filter((x) => x.type() === 'page' && x.url().includes('quicklist.html?link=')).length;
   const before = smallWindows();
+  /** Whether the private window the menu was used in is the one in front. */
+  const pageInFront = () => s.run((id) => chrome.windows.get(id).then((w) => w.focused), privateId);
   // Opened as its shortcut does.
   await s.inWorker(() => chrome.commands.onCommand.dispatch('open-tree'));
   const treeTarget = await s.browser.waitForTarget(
@@ -318,6 +355,7 @@ test('the question in the open Tab-Bat window', { timeout: 120000 }, async (t) =
     await add.click();
     assert.ok(await waitFor(async () => (await withUrl(url)).length === 1), 'added after the yes');
     assert.equal((await withUrl(url))[0].parentId, office.id);
+    assert.ok(await waitFor(pageInFront), 'the window of the page is in front again');
     await tree.setViewport(null);
   });
 
@@ -331,6 +369,7 @@ test('the question in the open Tab-Bat window', { timeout: 120000 }, async (t) =
     await new Promise((resolve) => setTimeout(resolve, 1000));
     assert.deepEqual(await withUrl(url), []);
     assert.equal(smallWindows(), before, 'no small window');
+    assert.ok(await pageInFront(), 'the window of the page is in front again');
   });
 
   await t.test('a view closed while it asks: no, its yes later adds nothing', async () => {
@@ -351,19 +390,15 @@ test('the question in the open Tab-Bat window', { timeout: 120000 }, async (t) =
     const token = await asking;
     assert.equal(typeof token, 'string');
     await tree.evaluate(() => window.__asking.disconnect());
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await questionOver(tree, token);
     // The yes it would have sent, from another view: nothing waits under the token any more.
-    await tree.evaluate(
-      (tokenAsked, targetId) => {
-        const port = chrome.runtime.connect({ name: 'tree-view' });
-        port.postMessage({ type: 'link-add', token: tokenAsked, targetId, leave: true });
-        setTimeout(() => port.disconnect(), 1000);
-      },
+    const answer = await linkAnswer(tree, {
+      type: 'link-add',
       token,
-      office.id,
-    );
-    // Asserts that nothing comes.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+      targetId: office.id,
+      leave: true,
+    });
+    assert.deepEqual(answer, { type: 'link', token }, 'handled, and nothing added');
     assert.deepEqual(await withUrl(url), [], 'not added');
     assert.equal(smallWindows(), before, 'no small window');
     await tree.close();

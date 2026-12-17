@@ -11,6 +11,7 @@
   import { when } from '../time';
   import { giveDownloadsBack } from '../reset';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** A backup into the download folder now and then; asks for the right to it. */
   let downloadBackup = $state<'off' | 'daily' | 'weekly'>('off');
@@ -19,14 +20,14 @@
   let downloadBackupLast = $state<number | null>(null);
   let downloadBackupError = $state<string | null>(null);
   void downloadBackupLastSetting.getValue().then((value) => (downloadBackupLast = value));
-  downloadBackupLastSetting.watch((value) => (downloadBackupLast = value));
+  follow(downloadBackupLastSetting, (value) => (downloadBackupLast = value));
   void downloadBackupErrorSetting.getValue().then((value) => (downloadBackupError = value));
-  downloadBackupErrorSetting.watch((value) => (downloadBackupError = value));
+  follow(downloadBackupErrorSetting, (value) => (downloadBackupError = value));
   void downloadBackupSetting.getValue().then((value) => (downloadBackup = value));
   void downloadBackupKeepSetting.getValue().then((value) => (downloadBackupKeep = value));
   // Set back elsewhere (a reset of the section): the page follows.
-  downloadBackupSetting.watch((value) => (downloadBackup = value));
-  downloadBackupKeepSetting.watch((value) => (downloadBackupKeep = value));
+  follow(downloadBackupSetting, (value) => (downloadBackup = value));
+  follow(downloadBackupKeepSetting, (value) => (downloadBackupKeep = value));
 
   /** Switched on: the browser asks for the right to downloads, in this very click. */
   async function chooseDownloadBackup(select: HTMLSelectElement) {
@@ -67,7 +68,7 @@
 </label>
 {#if downloadBackup !== 'off'}
   <!-- The last one, and why it failed if it did. -->
-  <p class="hint" class:error={downloadBackupError !== null}>
+  <p class="hint" class:error={downloadBackupError !== null} data-no-search>
     {downloadBackupError !== null
       ? t.options.downloadBackupError(downloadBackupError)
       : downloadBackupLast

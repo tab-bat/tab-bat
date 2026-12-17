@@ -54,6 +54,7 @@ function themeColors(id: string) {
     text,
     saved: get('--text-saved'),
     accent,
+    accentText: mix(accent, ACCENT_TEXT, text),
     danger: get('--danger'),
     favorite: get('--favorite'),
     raised: mix(text, 0.05, bg),
@@ -79,6 +80,10 @@ function themeColors(id: string) {
 /** How much of the text colour the frame of a window from the archive has (`--ghost-line`). */
 const GHOST_LINE =
   Number(/--ghost-line: color-mix\(in srgb, var\(--text\) (\d+)%/.exec(css)![1]) / 100;
+
+/** How much of the accent small text in it has (`--accent-text`). */
+const ACCENT_TEXT =
+  Number(/--accent-text: color-mix\(in srgb, var\(--accent\) (\d+)%/.exec(css)![1]) / 100;
 
 /** How much of the accent the faint drop places have (app.css `--drop-faint`). */
 const FAINT =
@@ -120,6 +125,16 @@ describe('contrast in every theme', () => {
         ['danger on bg', c.danger, c.bg, 4.5],
         ['danger on raised', c.danger, c.raised, 4.5],
         ['danger on hover', c.danger, c.hover, 4.5],
+        // Words in the accent: the reading mark and the queue in a row, a mark under the
+        // pointer, "Now" in the history of undo. Their frame and icon have the accent itself.
+        ['accent text on bg', c.accentText, c.bg, 4.5],
+        ['accent text on raised', c.accentText, c.raised, 4.5],
+        ['accent text on open', c.accentText, c.open, 4.5],
+        ['accent text on hover', c.accentText, c.hover, 4.5],
+        ['accent text on selected', c.accentText, c.selected, 4.5],
+        ['accent text on selected in open', c.accentText, c.selectedInOpen, 4.5],
+        ['accent on hover', c.accent, c.hover, 3],
+        ['accent on selected in open', c.accent, c.selectedInOpen, 3],
         // The dashed frame and mark of a window opened from the archive, on its open tint.
         ['ghost line on bg', c.ghostLine, c.bg, 3],
         ['ghost line on open', c.ghostLine, c.open, 3],

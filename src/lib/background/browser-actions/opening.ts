@@ -59,6 +59,11 @@ interface OpeningWindow {
   front?: NodeId;
   /** A tab opened on its own, read tab by tab: it takes the reading mark (`restore`). */
   reading?: boolean;
+  /**
+   * When Tab-Bat gave up waiting for the browser window (`WINDOW_CREATE_MS`). It may still
+   * come, also after the background stopped: kept until it came or a start has looked for it.
+   */
+  givenUpAt?: number;
 }
 
 /**
@@ -71,6 +76,13 @@ interface LateWindow {
 }
 
 const OPENING_SESSION_KEY = 'openingWindow';
+/** The windows given up on that may still come, each an `OpeningWindow` with `givenUpAt`. */
+const GIVEN_UP_SESSION_KEY = 'openingsGivenUp';
+/**
+ * How long after Tab-Bat gave up on a window a start still looks for it. Later, a window with
+ * a page of it is more likely one the user opened.
+ */
+const LATE_WINDOW_MS = 120_000;
 /** How long Chrome may take to know a new tab's address before it is unloaded; then it loads. */
 const ADDRESS_WAIT_MS = 5000;
 
@@ -280,16 +292,56 @@ export function createOpeningActions(
     return items?.[OPENING_SESSION_KEY] as OpeningWindow | undefined;
   }
 
+  /** The windows given up on that may still come, as kept in the session. */
+  async function keptGivenUp(): Promise<OpeningWindow[]> {
+    // ignore: unknown counts as none: the tree keeps both windows, nothing is lost.
+    const items = await browser.storage.session?.get(GIVEN_UP_SESSION_KEY).catch(() => undefined);
+    const kept: unknown = items?.[GIVEN_UP_SESSION_KEY];
+    return Array.isArray(kept) ? (kept as OpeningWindow[]) : [];
+  }
+
+  /** Whether a start still looks for a window given up on (`LATE_WINDOW_MS`). */
+  const mayStillCome = ({ givenUpAt = 0 }: OpeningWindow) =>
+    Math.abs(Date.now() - givenUpAt) <= LATE_WINDOW_MS;
+
+  /**
+   * Tab-Bat gave up on the window being opened: kept beside the others that may still come, so
+   * that the next window opened does not take its record. False if that failed.
+   */
+  async function rememberGivenUp(opening: OpeningWindow): Promise<boolean> {
+    const others = (await keptGivenUp()).filter(
+      (other) => other.windowNodeId !== opening.windowNodeId && mayStillCome(other),
+    );
+    try {
+      await browser.storage.session?.set({
+        [GIVEN_UP_SESSION_KEY]: [...others, { ...opening, givenUpAt: Date.now() }],
+      });
+      await browser.storage.session?.remove(OPENING_SESSION_KEY);
+      return true;
+    } catch (error) {
+      log('opening-record-error', { message: errorKind(error) });
+      return false;
+    }
+  }
+
   /**
    * Forgets the window being opened once the tree's links to it are saved: in a task of its
    * own, which runs after the current one's changes are written, and only once they are in
    * the database (a failed save waits for the next one that works). Forgotten before, a stop
    * would leave the opened window to come back as a new one, with every tab twice. Not if
-   * another opening took its place meanwhile.
+   * another opening took its place meanwhile. Its record as one given up on goes too.
    */
   function forgetOpeningLater(windowNodeId: NodeId): void {
     commit.enqueue(() =>
       commit.whenSaved(async () => {
+        const givenUp = await keptGivenUp();
+        const others = givenUp.filter((other) => other.windowNodeId !== windowNodeId);
+        if (others.length < givenUp.length) {
+          // ignore: kept: the next start finds the saved window open, or looks once more.
+          await browser.storage.session
+            ?.set({ [GIVEN_UP_SESSION_KEY]: others })
+            .catch(() => undefined);
+        }
         if ((await keptOpening())?.windowNodeId !== windowNodeId) return;
         // ignore: kept: the next start finds the window it names already linked.
         await browser.storage.session?.remove(OPENING_SESSION_KEY).catch(() => undefined);
@@ -301,17 +353,27 @@ export function createOpeningActions(
    * On waking: a saved window the background was opening when it stopped is linked to
    * the browser window it opened in (see `TreeSync.resumeOpening`), and its remaining tabs
    * open. `newWindowIds`: browser windows the tree did not know before waking. Runs in the
-   * start's task, after `reconcile`.
+   * start's task, after `reconcile`. Those given up on are looked for too, once.
    */
   async function resumeOpening(newWindowIds: readonly number[]): Promise<void> {
-    const kept = await keptOpening();
-    if (!kept) return;
+    const opening = await keptOpening();
+    if (opening) await resumeOne(opening, newWindowIds);
+    for (const kept of await keptGivenUp()) {
+      if (mayStillCome(kept)) await resumeOne(kept, newWindowIds);
+      else forgetOpeningLater(kept.windowNodeId);
+    }
+  }
+
+  /** Takes over the browser window of one saved window, if it is there (see `resumeOpening`). */
+  async function resumeOne(kept: OpeningWindow, newWindowIds: readonly number[]): Promise<void> {
     try {
       const resumed = state.sync.resumeOpening(kept.windowNodeId, {
         windowId: kept.windowId,
         emptyTabId: kept.emptyTabId,
         firstTabId: kept.firstTabId,
         newWindowIds,
+        // The user may have opened a window of their own meanwhile: an empty one is theirs.
+        pageNeeded: kept.givenUpAt !== undefined,
       });
       log('resume-opening', {
         node: kept.windowNodeId,
@@ -346,7 +408,8 @@ export function createOpeningActions(
     withFirstTab: boolean,
   ): void {
     const windowId = window?.id;
-    if (windowId === undefined) return;
+    // None made after all: nothing to wait for any more.
+    if (windowId === undefined) return forgetOpeningLater(opening.windowNodeId);
     const firstTabId = window?.tabs?.[0]?.id;
     commit.enqueue(async () => {
       await syncWindowById(windowId);
@@ -357,7 +420,7 @@ export function createOpeningActions(
         ...(withFirstTab && firstTabId !== undefined ? { firstTabId } : {}),
       };
       if (!(await rememberOpening(record))) return;
-      await resumeOpening([]);
+      await resumeOne(record, []);
     });
   }
 
@@ -482,10 +545,14 @@ export function createOpeningActions(
     // Not opened at all when it cannot be remembered: the window stays saved.
     if (!(await rememberOpening(opening)))
       return notify(t.background.windowNotRemembered, { outcome: 'failed' });
+    let gaveUp = false;
     try {
-      await openSavedWindow(plan, opening);
+      gaveUp = await openSavedWindow(plan, opening);
     } finally {
-      forgetOpeningLater(opening.windowNodeId);
+      // Given up, the window may still come: if the background stops before the answer, the
+      // next start finds it by this, instead of as a new window beside the saved one.
+      const waits = gaveUp && (await rememberGivenUp(opening));
+      if (!waits) forgetOpeningLater(opening.windowNodeId);
     }
   }
 
@@ -531,11 +598,14 @@ export function createOpeningActions(
     await openWindowWith({ kind: 'window', windowNodeId: windowId, tabs }, loads, again.front);
   }
 
-  /** Opens a saved window with the planned tabs (see `restore`). */
+  /**
+   * Opens a saved window with the planned tabs (see `restore`). Gives whether it gave up
+   * waiting for the browser's window, which may still come.
+   */
   async function openSavedWindow(
     plan: Extract<RestorePlan, { kind: 'window' }>,
     opening: OpeningWindow,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const windowNode = state.sync.tree.require(plan.windowNodeId) as WindowNode;
     // Open on another member of the room too: it will be mirrored.
     const elsewhere = state.openOnOthers.get(plan.windowNodeId);
@@ -548,7 +618,7 @@ export function createOpeningActions(
     // The browser did not answer in time: the window counts as not opened, its entries stay
     // saved; if it answers after all, the window it made is taken over (`openedLate`).
     let gaveUp = false;
-    const notOpened = () =>
+    const notOpened = () => {
       notify(
         gaveUp
           ? t.background.windowSlow
@@ -557,6 +627,8 @@ export function createOpeningActions(
             : t.background.windowNotOpened,
         { outcome: 'failed' },
       );
+      return gaveUp;
+    };
     const waited = (withFirstTab: boolean): LateWindow => ({
       gaveUp: () => (gaveUp = true),
       answered: (window) => openedLate(opening, window, withFirstTab),
@@ -639,6 +711,7 @@ export function createOpeningActions(
         reading: opening.reading === true,
       },
     );
+    return false;
   }
 
   /**

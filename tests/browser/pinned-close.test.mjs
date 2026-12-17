@@ -3,6 +3,8 @@
 // closes and when the tab alone closes (`pinned: false` in `tabs.onUpdated`, then
 // `tabs.onRemoved`). A saved entry keeps its pin; unpinning by hand still unpins (Firefox:
 // `firefox-pinned-close.test.mjs`).
+// covers: src/lib/background/unpin.ts, src/lib/background/browser-events.ts
+// covers: src/lib/tree/closing.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -10,9 +12,9 @@ import {
   extensionCopy,
   launch,
   pageServer,
+  pastUnpin,
   removeTempDirs,
   settled,
-  sleep,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -70,9 +72,9 @@ async function entries(windowNodeId) {
   return descendants(await s.viewNodes(), windowNodeId).filter((n) => n.type === 'tab');
 }
 
-/** Past the wait for an unpin (`UNPIN_WAIT_MS`) and what follows it. */
+/** Past the wait for an unpin and what follows it. */
 async function pastUnpinWait() {
-  await sleep(1000);
+  await pastUnpin();
   await settled(s, 15000);
 }
 

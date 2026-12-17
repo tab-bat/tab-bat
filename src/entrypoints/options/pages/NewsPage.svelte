@@ -23,7 +23,7 @@
 
 <p class="intro">{t.options.newsIntro}</p>
 {#if everyNews.length > 0}
-  <div class="news">
+  <div class="news" data-no-search>
     <NewsList
       milestones={everyNews}
       onHelp={(part) => void openHelp(part)}

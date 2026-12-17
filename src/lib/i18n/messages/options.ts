@@ -454,8 +454,11 @@ export default defineMessages({
     profileShowHint:
       'For more than one browser profile with Tab-Bat, so that you can tell their Tab-Bat windows apart. If you switch this on without a name, Tab-Bat fills in the name of this device, if it has one. The name goes into the title of the Tab-Bat window. A strip in the color with the name sits at the top of the Tab-Bat window and the side panel (Firefox: sidebar), and the first letter in the color marks the toolbar icon and the icon of the Tab-Bat page. Name and color are not synced. Switched off, they are kept.',
     profileName: 'Name',
-    profileNameHint: 'Without a name, nothing of it is shown.',
+    profileNameHint:
+      'Without a name, nothing of it is shown. A name that starts with a letter is the easiest to read on the icons; an emoji is hard to make out there.',
     profileColor: 'Color',
+    profileColorHint:
+      'The icons have the color as it is here. The strip has a darker shade of it in a light theme and a lighter one in a dark theme.',
     profileColors: {
       blue: 'Blue',
       green: 'Green',
@@ -674,6 +677,8 @@ export default defineMessages({
     listKeyEntered: 'Key saved. The list appears with the next sync.',
     listMore: 'More …',
     listMoveUp: 'Move up',
+    /** The same for the search in the settings, which names no list. */
+    listStatusSearch: 'How each list is loaded on this device',
     listStatusLabel: (name: string) => `How “${name}” is loaded on this device`,
     listRenameAction: 'Rename',
     listArchiveLegend: 'Archive: how many closed windows this list keeps',
@@ -1403,8 +1408,11 @@ export default defineMessages({
     profileShowHint:
       'Für mehrere Browser-Profile mit Tab-Bat, damit du ihre Tab-Bat-Fenster auseinanderhältst. Schaltest du es ohne Namen ein, trägt Tab-Bat den Namen dieses Geräts ein, falls es einen hat. Der Name steht im Titel des Tab-Bat-Fensters. Ein Streifen in der Farbe mit dem Namen steht oben im Tab-Bat-Fenster und in der Seitenleiste, und der erste Buchstabe in der Farbe markiert das Symbol in der Symbolleiste und das Symbol der Tab-Bat-Seite. Name und Farbe werden nicht abgeglichen. Schaltest du es aus, bleiben sie erhalten.',
     profileName: 'Name',
-    profileNameHint: 'Ohne Namen zeigt Tab-Bat nichts davon.',
+    profileNameHint:
+      'Ohne Namen zeigt Tab-Bat nichts davon. Auf den Symbolen liest sich ein Name am besten, der mit einem Buchstaben anfängt. Ein Emoji ist dort kaum zu erkennen.',
     profileColor: 'Farbe',
+    profileColorHint:
+      'Die Symbole haben die Farbe so wie hier. Der Streifen ist dunkler, wenn Tab-Bat helle Farben hat, und heller, wenn es dunkle hat.',
     profileColors: {
       blue: 'Blau',
       green: 'Grün',
@@ -1625,6 +1633,7 @@ export default defineMessages({
     listKeyEntered: 'Schlüssel gespeichert. Die Liste erscheint mit dem nächsten Abgleich.',
     listMore: 'Mehr …',
     listMoveUp: 'Nach oben',
+    listStatusSearch: 'Wie jede Liste auf diesem Gerät geladen ist',
     listStatusLabel: (name: string) => `Wie „${name}“ auf diesem Gerät geladen ist`,
     listRenameAction: 'Umbenennen',
     listArchiveLegend: 'Archiv: wie viele geschlossene Fenster diese Liste behält',

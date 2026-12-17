@@ -144,11 +144,17 @@ export function unitTestPlan(
   return { all: false, why: '', related: related.sort(), tests: [...picked].sort() };
 }
 
-/** Whether the server's type check and tests run: its files, the changelog its version tests read, or the shared hostile values its tests import. */
+/**
+ * Whether the server's type check and tests run: its files, what its tests read outside its
+ * folder (the changelog for its version, the licence files it has copies of), or the shared
+ * hostile values they import. `changed-checks.test.ts` reads the server's tests for others.
+ */
 export function needsServer(changed: readonly string[]): boolean {
   return changed.some(
     (path) =>
-      path.startsWith('server/') || path === 'CHANGELOG.md' || path.startsWith('src/lib/test/'),
+      path.startsWith('server/') ||
+      ['CHANGELOG.md', 'LICENSE', 'NOTICE'].includes(path) ||
+      path.startsWith('src/lib/test/'),
   );
 }
 
@@ -176,6 +182,7 @@ function runsAllBrowserTests(path: string): boolean {
     (path.startsWith('tests/browser/') && !path.endsWith('.test.mjs')) ||
     [
       'scripts/test-browser.mjs',
+      'scripts/quiet-browser.mjs',
       'src/lib/browser-tests.ts',
       'wxt.config.ts',
       'package.json',
@@ -190,15 +197,20 @@ export const BROWSER_SMOKE = [
   'tests/browser/tree-events.test.mjs',
 ];
 
-/** Browser tests for areas whose bugs only show with real browser events (RELEASING, step 1). */
-const AREAS: { folder: string; files: string[] }[] = [
-  {
-    folder: 'src/lib/background/',
-    files: ['events', 'tree-events', 'firefox-tree-events'],
-  },
-  { folder: 'src/lib/sync/', files: ['sync', 'firefox-sync'] },
-  { folder: 'src/lib/shared/', files: ['sync', 'firefox-sync'] },
-];
+/**
+ * What a browser test says it is about: its lines `// covers: <path>, <path>`, files or
+ * folders (ending in `/`) the extension is built from. A Firefox test without such a line
+ * (`firefox-pinned-close`) takes that of the Chrome test it goes with (`pinned-close`).
+ */
+export function coversOf(test: TestFile, tests: readonly TestFile[]): string[] {
+  const said = [...test.source.matchAll(/^\/\/ covers: (.+)$/gm)].flatMap((line) =>
+    (line[1] as string).split(',').map((path) => path.trim()),
+  );
+  if (said.length > 0 || !baseName(test.path).startsWith('firefox-')) return said;
+  const path = test.path.replace('/firefox-', '/');
+  const chrome = tests.find((other) => other.path === path);
+  return chrome ? coversOf(chrome, tests) : [];
+}
 
 /** A file's topic: its name without folder and endings, in kebab case (`ContextMenu` → `context-menu`). */
 function topicOf(path: string): string {
@@ -224,10 +236,16 @@ export interface BrowserTestPlan {
  * - A helper of the browser tests, the script that runs them, the build's configuration or
  *   the packages: all.
  * - Otherwise a smoke run in Chrome and Firefox (`BROWSER_SMOKE`), each changed browser test,
- *   the tests named after a changed file (`sort-windows.ts` → `sort-windows.test.mjs` and
- *   `firefox-sort-windows.test.mjs`; a name that starts with the other's and a hyphen counts
- *   too), for the background and sync the tests of their events (`AREAS`), and the tests
+ *   the tests that say they cover a changed file or its folder (`coversOf`), and the tests
  *   that hold one of the removed texts (`removedTexts`).
+ * - A test that says nothing is picked by its name (`sort-windows.ts` →
+ *   `sort-windows.test.mjs` and `firefox-sort-windows.test.mjs`; a name that starts with the
+ *   other's and a hyphen counts too). One that says what it covers is not: names of one word
+ *   meet by accident (`tree/sync.ts`, the tree against the browser, and `sync.test.mjs`, two
+ *   devices).
+ *
+ * `changed-checks.test.ts` fails when no file of the extension picks a browser test, and
+ * when one file picks too many.
  *
  * Imports are not followed: the browser tests use the built extension. The full checks run
  * every file.
@@ -255,18 +273,19 @@ export function browserTestPlan(
   for (const path of relevant) {
     if (path.startsWith('tests/browser/')) continue;
     const topic = topicOf(path);
-    for (const file of files) {
-      const test = topicOf(file).replace(/^firefox-/, '');
+    for (const test of tests) {
+      const covers = coversOf(test, tests);
+      if (covers.length > 0) {
+        if (covers.some((c) => (c.endsWith('/') ? path.startsWith(c) : path === c)))
+          pick(test.path, `covers ${path}`);
+        continue;
+      }
+      const name = topicOf(test.path).replace(/^firefox-/, '');
       if (
         topic !== '' &&
-        (test === topic || topic.startsWith(`${test}-`) || test.startsWith(`${topic}-`))
+        (name === topic || topic.startsWith(`${name}-`) || name.startsWith(`${topic}-`))
       )
-        pick(file, `named after ${path}`);
-    }
-    for (const area of AREAS) {
-      if (!path.startsWith(area.folder)) continue;
-      for (const name of area.files)
-        pick(`tests/browser/${name}.test.mjs`, `events of ${area.folder}`);
+        pick(test.path, `named after ${path}`);
     }
   }
   for (const test of tests) {

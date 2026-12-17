@@ -6,7 +6,7 @@
 import { browser } from 'wxt/browser';
 import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
-import { placeForOpening, workAreas } from '../../screen';
+import { placeForOpening, workAreas, type WindowBounds } from '../../screen';
 import { listAt, listOf } from '../../tree/lists';
 import { openBefore } from '../../tree/open-window';
 import { neverStored, privateListsLeft, type MoveIntoList } from '../../tree/private-list';
@@ -87,17 +87,49 @@ export function createMoveActions(
     const list = lead === undefined ? undefined : listOf(state.sync.tree.map, lead);
     const moving = nodeIds.filter((id) => listOf(state.sync.tree.map, id) === list);
     const named = naming(moving, t.background.movedToNewWindow, t.background.moveToNewWindow);
+    const before = new Map(state.sync.tree.map);
     const result = state.sync.newWindowWith(moving);
     if (!result) return;
-    if (result.openTabIds.length === 0) return named;
     const [first, ...rest] = result.openTabIds;
-    const created = await createWindowAt(undefined, { tabId: first });
+    if (first === undefined) return named;
+    const created = await windowForTab(undefined, first, () =>
+      // Nothing moved: no window made in the tree either.
+      state.sync.takeChangeBack(before, { saved: false }),
+    );
     if (created?.id === undefined) return;
     state.sync.linkWindow(result.windowNodeId, created.id);
     if (rest.length > 0) {
       await ignoreGone(browser.tabs.move(rest, { windowId: created.id, index: -1 }));
     }
     await applyGroups(result.windowNodeId);
+  }
+
+  /**
+   * A browser window made with an open tab, which moves into it. Without one (refused, not
+   * handed back, or not made in time) that is said, `failed` takes back what the caller did for
+   * it, and the tree follows the browser again: the tabs are where they were, or already in a
+   * window it made all the same.
+   */
+  async function windowForTab(
+    place: WindowBounds | undefined,
+    tabId: number,
+    failed: () => void = () => undefined,
+  ): ReturnType<typeof createWindowAt> {
+    let slow = false;
+    // One that comes late has the tab: its events bring it into the tree.
+    const late = { gaveUp: () => void (slow = true), answered: () => undefined };
+    // ignore: refused: said below, and the tree reads the windows again.
+    const created = await createWindowAt(place, { tabId }, { late }).catch(() => undefined);
+    if (created?.id !== undefined) return created;
+    notify(slow ? t.background.newWindowSlow : t.background.movingRefused, { outcome: 'failed' });
+    failed();
+    for (const window of await read.allWindows()) state.sync.syncWindow(window);
+    // A window that has its tabs again is not emptied by the move: closed later, it is a
+    // window closed as any, with its own step.
+    for (const [windowId, id] of state.movedAway) {
+      if (openTabIdsOf(id).length > 0) state.movedAway.delete(windowId);
+    }
+    return undefined;
   }
 
   /**
@@ -384,10 +416,10 @@ export function createMoveActions(
     listId: ListId,
   ): Promise<AcrossUndo> {
     const ids = entries.map((entry) => entry.id);
-    const map = state.sync.tree.map;
+    await keepSplits(ids);
+    const map = new Map(state.sync.tree.map);
     const sources = [...new Set(ids.flatMap((id) => windowOf(map, id)?.id ?? []))];
     const wereOpen = ids.flatMap((id) => openTabsOf(id).map((tab) => tab.id));
-    await keepSplits(ids);
     const crossing = entries.filter((entry) => entry.reopen);
     // The move the user agreed to (the handler checked `reopen`), saved tabs too: as in
     // `moveAcross`, the mark does not depend on what is open.
@@ -430,7 +462,26 @@ export function createMoveActions(
               state.movedAway.set(source.chromeWindowId, id);
             }
           }
-          await openWindowWith(windowNodeId, result.tabIds);
+          await openWindowWith(windowNodeId, result.tabIds, () => {
+            // Back whole, each at its place, with what hangs below it: those that move as they
+            // are. The others are saved here by now, and open in the window below.
+            const back = entries.filter((entry) => !entry.reopen && state.sync.tree.get(entry.id));
+            const places = back.map(({ id }) => {
+              const parentId = map.get(id)!.parentId!;
+              return { id, parentId, index: map.get(parentId)!.children.indexOf(id) };
+            });
+            for (const { id, parentId, index } of places.sort((a, b) => a.index - b.index)) {
+              state.sync.tree.move(id, parentId, index);
+            }
+          });
+          // No window came, and everything went back: none is left empty here.
+          const window = state.sync.tree.get(windowNodeId);
+          if (window?.type !== 'window') return false;
+          if (window.chromeWindowId === null && window.children.length === 0) {
+            state.sync.deleteNode(windowNodeId);
+            state.sync.tree.forgetUnchanged();
+            return false;
+          }
         }
         if (!keepOpen) return false;
         // Those that change between private and normal windows open in it.
@@ -503,6 +554,7 @@ export function createMoveActions(
     const sourceWindowId = windowOf(state.sync.tree.map, nodeId)?.id;
     const openMoved = openTabNodes(nodeId);
     await keepSplits([nodeId]);
+    const before = new Map(state.sync.tree.map);
     const result = state.sync.move(nodeId, targetId, position, {
       alone,
       keepOpen: state.moveIntoSaved !== 'close',
@@ -521,7 +573,11 @@ export function createMoveActions(
     if (result.kind === 'open-window') {
       emptiedBy(sourceWindowId);
       const moved = result.tabIds.flatMap((tabId) => state.sync.nodeOfTab(tabId)?.id ?? []);
-      await openWindowWith(result.windowNodeId, result.tabIds);
+      const opened = await openWindowWith(result.windowNodeId, result.tabIds, () =>
+        // Nothing moved: what hangs below the tabs, and a window merged, are as they were.
+        state.sync.takeChangeBack(before, { saved: false }),
+      );
+      if (!opened) return;
       if (state.moveIntoSaved === 'open-all') await openAllTabs(result.windowNodeId);
       if (sourceWindowId !== undefined) await timed('move-groups', sourceWindowId, applyGroups);
       // Undo: the window closes again, the tabs go back and open where they were.
@@ -711,21 +767,21 @@ export function createMoveActions(
 
   /**
    * Opens a saved window with open tabs moved into it, which stay open as they are (not
-   * loaded again); its other tabs stay closed.
+   * loaded again); its other tabs stay closed. Gives whether it opened; if not, `failed` takes
+   * the move in the tree back (see `windowForTab`).
    */
-  async function openWindowWith(windowNodeId: NodeId, tabIds: number[]): Promise<void> {
+  async function openWindowWith(
+    windowNodeId: NodeId,
+    tabIds: number[],
+    failed?: () => void,
+  ): Promise<boolean> {
     const windowNode = state.sync.tree.get(windowNodeId);
     const [first, ...rest] = tabIds;
-    if (windowNode?.type !== 'window' || first === undefined) return;
+    if (windowNode?.type !== 'window' || first === undefined) return false;
     const areas = await workAreas();
     const place = areas ? placeForOpening(windowNode, areas) : windowNode.bounds;
-    // ignore: refused: said below, and the tree reads the windows again.
-    const created = await createWindowAt(place, { tabId: first }).catch(() => undefined);
-    if (created?.id === undefined) {
-      notify(t.background.movingRefused, { outcome: 'failed' });
-      for (const window of await read.allWindows()) state.sync.syncWindow(window);
-      return;
-    }
+    const created = await windowForTab(place, first, failed);
+    if (created?.id === undefined) return false;
     state.sync.linkWindow(windowNodeId, created.id);
     log('open-window-with', { node: windowNodeId, tabCount: tabIds.length });
     broadcast({ type: 'window-opened', windowId: created.id });
@@ -740,6 +796,7 @@ export function createMoveActions(
       await ignoreGone(browser.tabs.move(rest, { windowId, index: -1 }));
     }
     await timed('move-groups', windowNodeId, applyGroups);
+    return true;
   }
 
   /**

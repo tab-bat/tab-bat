@@ -1,6 +1,6 @@
 /* global chrome -- code run in the extension pages and its worker */
-// Findings of review 6 where browser events meet: a tab that showed the Tab-Bat window's page
-// and goes back to a page, "New tab below" in a private window that was open when the
+// Findings of reviews where browser events meet: a tab that showed the Tab-Bat window's page
+// and goes back to a page, a tab that goes to a blank page while the background sleeps, "New tab below" in a private window that was open when the
 // background woke, and a window set to "Open tabs one by one only" opened privately or from
 // a read-only list (its pinned tabs pinned, its next tab in front).
 import { after, before, test } from 'node:test';
@@ -56,6 +56,39 @@ test(
       { timeout: 6000 },
     );
     assert.ok(node, 'in the tree again within seconds');
+    await s.run((id) => chrome.windows.remove(id), windowId);
+  },
+);
+
+test(
+  'a tab that goes to a blank page while the background sleeps is blank in the tree too',
+  { timeout: 60000 },
+  async () => {
+    const url = pages.url('then-blank');
+    const windowId = await s.run(
+      (urls) => chrome.windows.create({ url: urls, focused: false }).then((w) => w.id),
+      [pages.url('stays'), url],
+    );
+    const tab = await waitFor(async () => (await tabsOf(windowId)).find((t) => t.url === url));
+    const entry = await waitFor(async () =>
+      (await s.viewNodes()).find((n) => n.chromeTabId === tab.id && n.url === url),
+    );
+    assert.ok(entry, 'the tab in the tree');
+    const page = (await s.browser.pages()).find((p) => p.url() === url);
+    await s.closeViews();
+    // A fixed wait: the background takes in that the views went before it stops.
+    await sleep(300);
+    assert.ok(await s.stopWorker(), 'the background is stopped');
+    // The navigation wakes it.
+    await page.goto('about:blank');
+    assert.ok(await waitFor(() => s.workerRunning(), { timeout: 20000 }), 'awake again');
+    const followed = await waitFor(
+      async () =>
+        (await s.viewNodes()).find((n) => n.id === entry.id && n.url === 'about:blank') !==
+        undefined,
+      { timeout: 10000 },
+    );
+    assert.ok(followed, 'the entry follows its tab');
     await s.run((id) => chrome.windows.remove(id), windowId);
   },
 );

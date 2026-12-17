@@ -5,6 +5,7 @@
   import { isFirefox } from '@/lib/platform';
   import { openLoadMarkedSetting, openLoadSetting, type OpenLoadMode } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** A saved window opens with every tab loaded, or only its active one. */
   let openLoad = $state<OpenLoadMode>(openLoadSetting.fallback);
@@ -18,8 +19,8 @@
       loaded = true;
     },
   );
-  openLoadSetting.watch((mode) => (openLoad = mode));
-  openLoadMarkedSetting.watch((on) => (marked = on));
+  follow(openLoadSetting, (mode) => (openLoad = mode));
+  follow(openLoadMarkedSetting, (on) => (marked = on));
   const fixed = $derived(openLoad !== 'unloaded');
   const uid = $props.id();
 </script>

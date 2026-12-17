@@ -3,11 +3,12 @@
   import { t } from '@/lib/i18n';
   import { MOTION_CHOICES, motionSetting, type MotionChoice } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** How long animations take. */
   let motion = $state<MotionChoice>(motionSetting.fallback);
   void motionSetting.getValue().then((value) => (motion = value));
-  motionSetting.watch((value) => (motion = value));
+  follow(motionSetting, (value) => (motion = value));
 </script>
 
 <label class="field">

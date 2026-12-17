@@ -9,11 +9,12 @@
   import { DOCK_MODES, dockModeSetting, type DockMode } from '@/lib/settings';
   import DockImage from '../DockImage.svelte';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** Whether Tab-Bat and the browser windows sit side by side. */
   let dockMode = $state<DockMode>('off');
   void dockModeSetting.getValue().then((value) => (dockMode = value));
-  dockModeSetting.watch((value) => (dockMode = value));
+  follow(dockModeSetting, (value) => (dockMode = value));
 </script>
 
 <p class="intro">{t.options.dockIntro}</p>

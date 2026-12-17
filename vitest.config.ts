@@ -4,6 +4,12 @@ import { defineConfig } from 'vitest/config';
 import { WxtVitest } from 'wxt/testing/vitest-plugin';
 import { COVERAGE_EXCLUDE } from './src/lib/coverage-check.ts';
 
+/**
+ * `vitest related <files>`: only the tests that import these files (the targeted checks). Read
+ * from the command line, so that nothing left set in a shell turns the floors off elsewhere.
+ */
+const SOME_TESTS = process.argv[2] === 'related';
+
 /** Component tests: `.svelte` files rendered into a page made by happy-dom (decision 0018). */
 const COMPONENT_TESTS = 'src/**/*.component.test.ts';
 
@@ -46,9 +52,8 @@ export default defineConfig({
       exclude: COVERAGE_EXCLUDE,
       reporter: ['text-summary', 'json'],
       // Floors per folder, a little under the numbers of today; raise them when those rise.
-      // Not for a run of only some tests (the targeted checks, TAB_BAT_SOME_TESTS): the
-      // folders' numbers then come from those tests alone.
-      thresholds: process.env.TAB_BAT_SOME_TESTS
+      // Not for a run of only some tests: the folders' numbers then come from those tests alone.
+      thresholds: SOME_TESTS
         ? {}
         : {
             'src/lib/{tree,lists,shared,storage,import}/**': { lines: 95, branches: 85 },

@@ -6,11 +6,16 @@ import 'fake-indexeddb/auto';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
+import { t } from '@/lib/i18n';
 import { serverSetting, syncSetting, syncStatusSetting } from '@/lib/settings';
 import { exportRaw, generateKey, makeKeyCheck } from '@/lib/sync/format';
 import { clearSyncKey, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
+import { requestStorageJoin } from '@/lib/sync/storage-join';
 import { asking } from '@/lib/ui/ask.svelte';
+import { searchedTexts } from '@/test/searched-texts';
 import SyncSettings from './SyncSettings.svelte';
+
+vi.mock('@/lib/sync/storage-join', { spy: true });
 
 beforeEach(() => {
   fakeBrowser.reset();
@@ -191,6 +196,38 @@ describe('connecting the Tab-Bat server', () => {
       within(section).getByText(/already used by other devices and is encrypted/),
     ).toBeTruthy();
     expect(await within(section).findByRole('button', { name: 'Use this key' })).toBeTruthy();
+  });
+});
+
+describe('asking another device for the key', () => {
+  it('compares the code with that device by name, which the search of the settings leaves out', async () => {
+    location.hash = '#sync-webdav';
+    vi.spyOn(fakeBrowser.permissions, 'request').mockResolvedValue(true as never);
+    const check = JSON.stringify(await makeKeyCheck((await generateKey()).key, 'code'));
+    vi.stubGlobal('fetch', (_url: string, init?: RequestInit) =>
+      Promise.resolve(
+        init?.method === 'PROPFIND'
+          ? new Response('<d:multistatus xmlns:d="DAV:"></d:multistatus>', { status: 207 })
+          : new Response(check),
+      ),
+    );
+    vi.mocked(requestStorageJoin).mockResolvedValue({
+      path: 'join/1',
+      createdAt: Date.now(),
+      offer: { pub: '', name: 'Surprise laptop' },
+      code: '123 456',
+    } as never);
+    const { unmount } = render(SyncSettings, { level: 2 });
+    await fireEvent.input(field('WebDAV address'), { target: { value: 'https://dav.example/' } });
+    const section = document.getElementById('sync-webdav')!;
+    await fireEvent.click(within(section).getByRole('button', { name: 'Save and connect' }));
+    await fireEvent.click(await within(section).findByRole('button', { name: t.options.joinAsk }));
+    await screen.findByText(/Surprise laptop/);
+    expect(searchedTexts()).toContain(t.options.syncUrl);
+    expect(searchedTexts()).not.toMatch(/Surprise|123 456/);
+    await fireEvent.click(within(section).getByRole('button', { name: t.common.cancel }));
+    unmount();
+    vi.unstubAllGlobals();
   });
 });
 

@@ -24,6 +24,7 @@
   import Section from './Section.svelte';
   import SettingsChanges from './SettingsChanges.svelte';
   import { when } from './time';
+  import { follow } from './follow';
 
   /**
    * Settings from another device that a sync round did not take in by itself (decision
@@ -45,8 +46,8 @@
   }
   void load();
   // A round brought one, the user changed a setting here, or a choice was made elsewhere.
-  settingsWaiting.watch(() => void load());
-  settingsTimes.watch(() => void load());
+  follow(settingsWaiting, () => void load());
+  follow(settingsTimes, () => void load());
 
   /** Whether the browser holds this access (an error counts as not). */
   const holds = (request: AccessRequest) =>

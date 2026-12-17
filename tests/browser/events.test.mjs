@@ -3,6 +3,7 @@
 // onAttached), a tab into a window of its own, a move in Tab-Bat, a window with many tabs
 // closed (onRemoved for each tab, then the window), many tabs closed at once. After each
 // step the stored tree must match `windows.getAll`.
+// covers: src/lib/background/, src/lib/tree/sync.ts, src/lib/tree/window-match.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

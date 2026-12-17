@@ -3,14 +3,15 @@
   import { t } from '@/lib/i18n';
   import { badgeSyncSetting, badgeTabsSetting } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** What the badge on the toolbar icon shows: a "!" for the sync, the number of open tabs. */
   let showSync = $state(badgeSyncSetting.fallback);
   let showTabs = $state(badgeTabsSetting.fallback);
   void badgeSyncSetting.getValue().then((on) => (showSync = on));
-  badgeSyncSetting.watch((on) => (showSync = on));
+  follow(badgeSyncSetting, (on) => (showSync = on));
   void badgeTabsSetting.getValue().then((on) => (showTabs = on));
-  badgeTabsSetting.watch((on) => (showTabs = on));
+  follow(badgeTabsSetting, (on) => (showTabs = on));
 </script>
 
 <label>

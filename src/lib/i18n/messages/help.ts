@@ -331,6 +331,13 @@ export default defineMessages({
       kbd('Esc'),
       ' clears the field.',
     ] as HelpPart[],
+    settingsSearchItem: [
+      'In the settings, the field at the top left searches all pages for names, options and hints. The arrow keys move through the matches, ',
+      kbd('Enter'),
+      ' opens the setting on its page, and ',
+      kbd('Esc'),
+      ' clears the field.',
+    ] as HelpPart[],
     searchHeading: 'Search',
     searchText: [
       kbd('Ctrl'),
@@ -699,6 +706,13 @@ export default defineMessages({
       '+',
       kbd('Enter'),
       ' zurück), und ',
+      kbd('Esc'),
+      ' leert das Feld.',
+    ],
+    settingsSearchItem: [
+      'In den Einstellungen sucht das Feld links oben auf allen Seiten nach Namen, Optionen und Hinweisen. Die Pfeiltasten gehen durch die Treffer, ',
+      kbd('Enter'),
+      ' öffnet die Einstellung auf ihrer Seite, und ',
       kbd('Esc'),
       ' leert das Feld.',
     ],

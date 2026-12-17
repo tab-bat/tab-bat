@@ -7,6 +7,7 @@ import {
   outermost,
   rangeBetween,
   rowAfterLeaving,
+  rowStillShown,
   tabStopRow,
   visibleOrder,
 } from './selection';
@@ -204,5 +205,18 @@ describe('rowAfterLeaving', () => {
 
   it('starts at the top when the window is not shown itself', () => {
     expect(next(['hidden'], 'hidden')).toBe('w1');
+  });
+});
+
+describe('rowStillShown', () => {
+  it('is the nearest row after it that still shows, else the nearest before it', () => {
+    expect(rowStillShown(['w', 'a', 'b', 'c'], ['w', 'c'], 'a')).toBe('c');
+    expect(rowStillShown(['w', 'a', 'b', 'c'], ['w', 'a'], 'b')).toBe('a');
+  });
+
+  it('is never the row itself, and none when nothing is left', () => {
+    expect(rowStillShown(['w', 'a'], ['w', 'a'], 'a')).toBe('w');
+    expect(rowStillShown(['a'], [], 'a')).toBeUndefined();
+    expect(rowStillShown(['w', 'a'], ['w', 'a'], 'gone')).toBe('w');
   });
 });

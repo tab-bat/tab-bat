@@ -18,6 +18,7 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import {
+  activeTold,
   backupOf,
   chooseByKeys,
   descendants,
@@ -26,6 +27,7 @@ import {
   headNumbers,
   headSentence,
   headSeen,
+  noteActive,
   pageServer,
   pastTogether,
   readable,
@@ -972,17 +974,19 @@ test(
           );
           await syntheticDrag(tree);
           // Three tabs one after the other in a window drawn near the top.
-          const [a, b, c] = await tree.evaluate(() => {
-            const rows = [...document.querySelectorAll('.tree .row[data-id]')];
-            const title = (row) => row.textContent.trim();
-            for (let i = 0; i + 3 < rows.length; i++) {
-              if (/^Firefox \d+-0/.test(title(rows[i]))) {
-                return [1, 2, 3].map((k) => rows[i + k].dataset.id);
+          // Three tabs in view: the list may still be drawing its rows for its height.
+          const [a, b, c] = await waitFor(() =>
+            tree.evaluate(() => {
+              const rows = [...document.querySelectorAll('.tree .row[data-id]')];
+              const title = (row) => row.textContent.trim();
+              for (let i = 0; i + 3 < rows.length; i++) {
+                if (/^Firefox \d+-0/.test(title(rows[i]))) {
+                  return [1, 2, 3].map((k) => rows[i + k].dataset.id);
+                }
               }
-            }
-            return [];
-          });
-          assert.ok(a && b && c, 'three tabs in view');
+              return undefined;
+            }),
+          );
           const titleOf = async (id) => (await s.nodes()).find((node) => node.id === id).title;
           const after = `After ›${await titleOf(b)}‹`;
           // The top of the third is the gap below the second: one mark, and the label says so.
@@ -1082,17 +1086,19 @@ test(
               return own.call(this, element, x, y);
             };
           });
-          const [a, b, c] = await tree.evaluate(() => {
-            const rows = [...document.querySelectorAll('.tree .row[data-id]')];
-            const title = (row) => row.textContent.trim();
-            for (let i = 0; i + 3 < rows.length; i++) {
-              if (/^Firefox \d+-0/.test(title(rows[i]))) {
-                return [1, 2, 3].map((k) => rows[i + k].dataset.id);
+          // Three tabs in view: the list may still be drawing its rows for its height.
+          const [a, b, c] = await waitFor(() =>
+            tree.evaluate(() => {
+              const rows = [...document.querySelectorAll('.tree .row[data-id]')];
+              const title = (row) => row.textContent.trim();
+              for (let i = 0; i + 3 < rows.length; i++) {
+                if (/^Firefox \d+-0/.test(title(rows[i]))) {
+                  return [1, 2, 3].map((k) => rows[i + k].dataset.id);
+                }
               }
-            }
-            return [];
-          });
-          assert.ok(a && b && c, 'three tabs in view');
+              return undefined;
+            }),
+          );
           const nodes = await s.nodes();
           const titleOf = (id) => nodes.find((node) => node.id === id).title;
           const windowId = nodes.find((node) => node.id === a).parentId;
@@ -1349,13 +1355,13 @@ test(
         tree.$eval('.state-filter > button', (button) => button.getAttribute('aria-label'));
       assert.ok(await waitFor(async () => (await label()) === 'Filter by state: Only saved'));
       const saved = (await s.nodes()).find((n) => n.title === 'Firefox 1-0');
+      await noteActive(tree);
       await s.send({ type: 'restore', nodeId: saved.id });
       assert.ok(
         await waitFor(async () => (await s.nodes()).find((n) => n.id === saved.id)?.chromeTabId),
         'the saved tab opened',
       );
-      // Time for the browser to report it as the active tab and for the view to follow it.
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await activeTold(tree, saved.id);
       assert.equal(await label(), 'Filter by state: Only saved', 'following leaves the filter on');
       assert.equal(await tree.$(`.row[data-id="${saved.id}"]`), null, 'the opened tab is hidden');
       await tree.focus('.search input');
@@ -1414,6 +1420,17 @@ test(
         ),
         'and in the browser',
       );
+      // The keyboard goes on from the moved row, and the move is said.
+      const after = () =>
+        tree.evaluate(() => ({
+          row: document.activeElement.closest('.row')?.dataset.id,
+          said: document.querySelector('.floating [role="status"] span')?.textContent,
+        }));
+      await waitFor(async () => (await after()).row === tab.id, { soft: true });
+      assert.deepEqual(await after(), {
+        row: tab.id,
+        said: 'Tab moved to “Picked target”.',
+      });
       await tree.close();
       for (const id of [targetWindowId, pickedWindowId]) {
         await s.run((windowId) => chrome.windows.remove(windowId).catch(() => undefined), id);

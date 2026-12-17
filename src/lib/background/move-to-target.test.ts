@@ -278,6 +278,26 @@ describe('"Move ›" to a target in the tree', () => {
     expect(t.commit.undoState().undo).toHaveLength(1);
   });
 
+  it('is said to the view that asked: what moved and where; a private list is not named', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const a = await openWindow(t, 1, { tabs: 4 });
+    await savedWindow(t, 's');
+    t.commit.enqueue(() => void tree(t).update('s', { name: 'Work' } as Partial<WindowNode>));
+    const vault = await openWindow(t, 3, { list: VAULT });
+    fakeChrome(t);
+    const said = async (nodeIds: NodeId[], targetId: NodeId) => {
+      t.views.length = 0;
+      await t.fromView({ type: 'move-to-target', nodeIds, targetId });
+      return notices(t);
+    };
+    const { moved, movedHere, movedWhat } = texts.linkMenu.move;
+    expect(await said([a.tabs[0]!], 's')).toEqual([moved(movedWhat(1, false), 'Work')]);
+    expect(await said([a.tabs[1]!, a.tabs[2]!], 's')).toEqual([moved(movedWhat(2, false), 'Work')]);
+    // Already in that window: put at its end, no move.
+    expect(await said([a.tabs[0]!], 's')).toEqual([]);
+    expect(await said([a.tabs[3]!], vault.window)).toEqual([movedHere(movedWhat(1, false))]);
+  });
+
   it('into a closed window: it opens with the tab, or keeps it saved, saved before it closes', async () => {
     const t = await testBackground({ lists: LISTS });
     const a = await openWindow(t, 1);
