@@ -26,6 +26,7 @@ import {
  * - `stamp`: a time in milliseconds, a whole number from 0 to `MAX_STAMP`.
  * - `time`: a time as the browser gives it, also with a fraction, from 0 to `MAX_STAMP`.
  * - `count`: a pack number or a count, a whole number from 0 to `MAX_PACK_NUMBER`.
+ * - `no-limit`: -1, where a number may also say that there is no limit.
  * - `order`: a place among others, also with a fraction or below 0, within `MAX_QUEUE_ORDER`.
  * - `flag`: true or false.
  * - `null`: the field may be null.
@@ -42,6 +43,7 @@ export type FieldKind =
   | 'stamp'
   | 'time'
   | 'count'
+  | 'no-limit'
   | 'order'
   | 'flag'
   | 'null'
@@ -133,7 +135,7 @@ export const HOSTILE: readonly Hostile[] = [
   { name: 'NaN', value: NaN, fair: [] },
   { name: 'Infinity', value: Infinity, fair: [] },
   { name: '-Infinity', value: -Infinity, fair: [] },
-  { name: 'negative', value: -1, fair: ['order'] },
+  { name: 'negative', value: -1, fair: ['order', 'no-limit'] },
   { name: 'fraction', value: 1.5, fair: ['time', 'order'] },
   { name: 'pack number one too high', value: MAX_PACK_NUMBER + 1, fair: ['stamp', 'time'] },
   { name: 'stamp one too far ahead', value: MAX_STAMP + 1, fair: [] },

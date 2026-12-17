@@ -105,7 +105,7 @@
     "id": "saved-means-saved",
     "what": "inQueueSaved says saved only when nothing is unsaved",
     "file": "src/lib/background/commit.ts",
-    "pattern": "saved = !this.saveFailing && this.unsaved.size === 0;",
+    "pattern": "saved = !this.saveFailing && this.unsaved.size === 0 && this.agreedUnsaved.size === 0;",
     "mutation": "saved = true;",
     "tests": ["src/lib/background/commit.test.ts", "src/lib/background/list-sync-saving.test.ts"]
   },
@@ -244,8 +244,8 @@
     "id": "exchange-drops-foreign",
     "what": "the shared state of a list loses entries the tree has elsewhere",
     "file": "src/lib/lists/replica.ts",
-    "pattern": "foreign = withoutForeign(shared, tree, record.listId);",
-    "mutation": "foreign = 0;",
+    "pattern": "const out = withoutForeign(shared, tree, record.listId);",
+    "mutation": "const out: ReadonlySet<NodeId> = new Set();",
     "tests": ["src/lib/lists/replica.test.ts", "src/lib/lists/list-tree.test.ts"]
   },
   {
