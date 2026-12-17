@@ -43,7 +43,6 @@ import {
 import {
   canBeFavorite,
   isArchivedWindow,
-  isKeptInArchive,
   isOpen,
   MAIN_LIST,
   OPEN_TAB_STATES,

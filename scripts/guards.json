@@ -743,9 +743,9 @@
   {
     "id": "archive-kept-empty-stays",
     "what": "a window in the archive with a name or mark stays when its last entry is taken out",
-    "file": "src/lib/tree/sync.ts",
-    "pattern": "isArchivedWindow(node) && node.children.length === 0 && !isKeptInArchive(node)",
-    "mutation": "isArchivedWindow(node) && node.children.length === 0",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": "      node.children.length === 0 &&\n      !isKeptInArchive(node)\n",
+    "mutation": "      node.children.length === 0\n",
     "tests": ["src/lib/tree/archive.test.ts"]
   },
   {
