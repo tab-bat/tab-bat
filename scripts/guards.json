@@ -1824,9 +1824,17 @@
     "id": "menu-private-asks-first",
     "what": "a link or page from a private window clicked to a normal target in the browser's menu waits for the yes (in the small window or an open view)",
     "file": "src/lib/background/link-menu.ts",
-    "pattern": "      if (leaves(source, target.id)) return wait({ menu, link, source, targetId: target.id });",
+    "pattern": "      if (leaves(source, target.id)) {\n        return wait({ menu, link, source, from, targetId: target.id });\n      }",
     "mutation": "",
     "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "menu-moved-private-unnamed",
+    "what": "the notice of a move to a target in a private list or window does not name it",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "      const named = !bg.lists.keptPrivate(listOf(map, targetId));",
+    "mutation": "      const named = true;",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
   },
   {
     "id": "menu-private-picked-asks-first",

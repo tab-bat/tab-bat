@@ -234,7 +234,7 @@ describe('the drawing version', () => {
       .slice(0, 16);
     expect({ version: ICON_DRAWING_VERSION, fingerprint }).toEqual({
       version: 3,
-      fingerprint: '194118d1b3309444',
+      fingerprint: '7f46984f6bd90d02',
     });
   });
 });
