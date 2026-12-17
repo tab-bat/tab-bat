@@ -416,10 +416,10 @@ export function createMoveActions(
     listId: ListId,
   ): Promise<AcrossUndo> {
     const ids = entries.map((entry) => entry.id);
-    const map = state.sync.tree.map;
+    await keepSplits(ids);
+    const map = new Map(state.sync.tree.map);
     const sources = [...new Set(ids.flatMap((id) => windowOf(map, id)?.id ?? []))];
     const wereOpen = ids.flatMap((id) => openTabsOf(id).map((tab) => tab.id));
-    await keepSplits(ids);
     const crossing = entries.filter((entry) => entry.reopen);
     // The move the user agreed to (the handler checked `reopen`), saved tabs too: as in
     // `moveAcross`, the mark does not depend on what is open.
@@ -462,8 +462,19 @@ export function createMoveActions(
               state.movedAway.set(source.chromeWindowId, id);
             }
           }
-          await openWindowWith(windowNodeId, result.tabIds);
-          // No window came, and the tabs went back to theirs: none is left empty here.
+          await openWindowWith(windowNodeId, result.tabIds, () => {
+            // Back whole, each at its place, with what hangs below it: those that move as they
+            // are. The others are saved here by now, and open in the window below.
+            const back = entries.filter((entry) => !entry.reopen && state.sync.tree.get(entry.id));
+            const places = back.map(({ id }) => {
+              const parentId = map.get(id)!.parentId!;
+              return { id, parentId, index: map.get(parentId)!.children.indexOf(id) };
+            });
+            for (const { id, parentId, index } of places.sort((a, b) => a.index - b.index)) {
+              state.sync.tree.move(id, parentId, index);
+            }
+          });
+          // No window came, and everything went back: none is left empty here.
           const window = state.sync.tree.get(windowNodeId);
           if (window?.type !== 'window') return false;
           if (window.chromeWindowId === null && window.children.length === 0) {
@@ -543,6 +554,7 @@ export function createMoveActions(
     const sourceWindowId = windowOf(state.sync.tree.map, nodeId)?.id;
     const openMoved = openTabNodes(nodeId);
     await keepSplits([nodeId]);
+    const before = new Map(state.sync.tree.map);
     const result = state.sync.move(nodeId, targetId, position, {
       alone,
       keepOpen: state.moveIntoSaved !== 'close',
@@ -561,7 +573,11 @@ export function createMoveActions(
     if (result.kind === 'open-window') {
       emptiedBy(sourceWindowId);
       const moved = result.tabIds.flatMap((tabId) => state.sync.nodeOfTab(tabId)?.id ?? []);
-      await openWindowWith(result.windowNodeId, result.tabIds);
+      const opened = await openWindowWith(result.windowNodeId, result.tabIds, () =>
+        // Nothing moved: what hangs below the tabs, and a window merged, are as they were.
+        state.sync.takeChangeBack(before, { saved: false }),
+      );
+      if (!opened) return;
       if (state.moveIntoSaved === 'open-all') await openAllTabs(result.windowNodeId);
       if (sourceWindowId !== undefined) await timed('move-groups', sourceWindowId, applyGroups);
       // Undo: the window closes again, the tabs go back and open where they were.
@@ -751,16 +767,21 @@ export function createMoveActions(
 
   /**
    * Opens a saved window with open tabs moved into it, which stay open as they are (not
-   * loaded again); its other tabs stay closed.
+   * loaded again); its other tabs stay closed. Gives whether it opened; if not, `failed` takes
+   * the move in the tree back (see `windowForTab`).
    */
-  async function openWindowWith(windowNodeId: NodeId, tabIds: number[]): Promise<void> {
+  async function openWindowWith(
+    windowNodeId: NodeId,
+    tabIds: number[],
+    failed?: () => void,
+  ): Promise<boolean> {
     const windowNode = state.sync.tree.get(windowNodeId);
     const [first, ...rest] = tabIds;
-    if (windowNode?.type !== 'window' || first === undefined) return;
+    if (windowNode?.type !== 'window' || first === undefined) return false;
     const areas = await workAreas();
     const place = areas ? placeForOpening(windowNode, areas) : windowNode.bounds;
-    const created = await windowForTab(place, first);
-    if (created?.id === undefined) return;
+    const created = await windowForTab(place, first, failed);
+    if (created?.id === undefined) return false;
     state.sync.linkWindow(windowNodeId, created.id);
     log('open-window-with', { node: windowNodeId, tabCount: tabIds.length });
     broadcast({ type: 'window-opened', windowId: created.id });
@@ -775,6 +796,7 @@ export function createMoveActions(
       await ignoreGone(browser.tabs.move(rest, { windowId, index: -1 }));
     }
     await timed('move-groups', windowNodeId, applyGroups);
+    return true;
   }
 
   /**
