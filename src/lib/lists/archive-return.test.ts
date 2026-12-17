@@ -223,6 +223,20 @@ describe('taken out of the archive here, deleted from it there', () => {
     expect(b.outline('w')).toEqual(whole(false));
   });
 
+  it('deleted by a third device too, which reads both before it sends anything', async () => {
+    const [a, b, c] = (await devices(2, ['a', 'b', 'c'])) as [Device, Device, Device];
+    a.away = new Set(['two']);
+    b.away = new Set(['one']);
+    a.sync.takeFromArchive(['w']);
+    for (const device of [b, c]) device.tree.remove('w');
+    await b.round();
+    await a.round();
+    a.away = b.away = new Set();
+    await c.round();
+    await settle(a, b, c);
+    for (const device of [a, b, c]) expect(device.outline('w')).toEqual(whole(false));
+  });
+
   it('deleted later by a third device as well: what was in it waits for the window', () => {
     const at = (second: number, member: string) =>
       `${String(second).padStart(13, '0')}:0000:${member}`;
@@ -719,6 +733,8 @@ describe('random runs: three devices, two storage locations that are away at tim
           }
         } else if (what === 5 && here.length > archived.length) {
           const { id } = random.pick(here.filter((node) => node.archivedAt === undefined));
+          // With what it still has here, also what another one moved out of it meanwhile.
+          for (const tabId of device.tree.require(id).children) moved.delete(tabId);
           device.tree.remove(id);
           out.delete(id);
           for (const [tabId, to] of moved) if (to === id) moved.delete(tabId);

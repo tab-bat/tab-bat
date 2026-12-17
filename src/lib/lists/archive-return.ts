@@ -228,8 +228,10 @@ export function letBackIn(
       (markIn(state, window.id) !== window.archivedAt ||
         (holdsKept(get, window.id) && !window.kept()));
     for (const id of window.ids) {
-      if (isHere(id) || !there(id)) continue;
-      if (!stays && !movedOut(state, id, window.id, there)) continue;
+      if (isHere(id)) continue;
+      // What a third device deleted with the window goes too, not only what is there: sent as
+      // deleted once more, it would be newer than the deletion that device takes back.
+      if (!stays && !(there(id) && movedOut(state, id, window.id, there))) continue;
       known.delete(id);
       any = true;
     }
