@@ -32,6 +32,7 @@ import {
   keepTakenOut,
   leavingArchive,
   letBackIn,
+  rememberAgain,
   rememberPruned,
   takeBackDeletions,
   type PrunedWindow,
@@ -623,6 +624,7 @@ export function exchange(
 ): Exchanged {
   let applied: Applied | undefined;
   let foreign = 0;
+  const isHere = (id: NodeId) => tree.get(id) !== undefined;
   const agreed = record.agreed ?? 0;
   const before = { known: record.known, inPlace: changesInPlace(record) };
   // Agreed by an older version: what it did not know may be in the state by now, from a device
@@ -643,10 +645,11 @@ export function exchange(
   } else if (treeAgreed > agreed && record.known.size > 0) {
     // The record went back to before the tree: what the tree took in since is in the state
     // again by now (read from the places) and is no change made here.
+    const pruned = rememberAgain(record, isHere);
+    if (pruned.length > 0) record.pruned = pruned;
     const shared = materialize(record.state);
     if (agreeWhereSame(listView(tree, record.listId), shared, record.known)) changedInPlace(record);
   }
-  const isHere = (id: NodeId) => tree.get(id) !== undefined;
   // A record that never met the tree knows nothing yet: what the tree has is no change of it.
   const met = record.known.size > 0;
   const events: RoomEvent[] = [];
@@ -660,6 +663,14 @@ export function exchange(
   if (record.pruned) {
     const taken = takeBackDeletions(record.state, record.pruned, clock);
     if (taken.events.length > 0) back = true;
+    // Here all the same, from a tree that went back to before the deletion: it is as old as
+    // that, and takes what was changed elsewhere instead of going out as new.
+    for (const { node: id } of taken.events) {
+      const node = tree.get(id);
+      if (!node || record.known.has(id)) continue;
+      const siblings = node.parentId === null ? [] : (tree.get(node.parentId)?.children ?? []);
+      record.known.set(id, project(node, siblings));
+    }
     events.push(...taken.events);
     if (taken.pruned.length > 0) record.pruned = taken.pruned;
     else delete record.pruned;

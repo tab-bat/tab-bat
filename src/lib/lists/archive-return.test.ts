@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { closeInBrowser, seeded, seeds, TIMEOUT } from '../test/nothing-lost';
 import { deviceId, listId, placeId } from '../tree/test-tree';
+import { holdsKept } from '../tree/archive';
 import { TreeSync } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import { ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
@@ -347,6 +348,32 @@ describe('together with a crash of the computer', () => {
   );
 
   it.each(['tree', 'record'] as const)(
+    'both out, then the %s of the deleting device goes back: whole and once',
+    async (part) => {
+      for (const when of ['before', 'after'] as const) {
+        const [a, b] = (await devices(2)) as [Device, Device];
+        const before = at(b);
+        a.sync.takeFromArchive(['w']);
+        b.closeOne();
+        a.away = new Set(['two']);
+        b.away = new Set(['one']);
+        await a.round();
+        await b.round();
+        a.away = b.away = new Set();
+        if (when === 'after') await settle(a, b);
+        b.agreed = b.record.agreed;
+        if (part === 'tree') treeBack(b, before);
+        else b.record = before.record;
+        await settle(a, b);
+        for (const device of [a, b]) {
+          expect(device.outline('w')).toEqual(whole(false));
+          expect((device.tree.require('w') as WindowNode).archivedAt).toBeUndefined();
+        }
+      }
+    },
+  );
+
+  it.each(['tree', 'record'] as const)(
     'the %s of the device that took it out goes back to before: whole and once',
     async (part) => {
       const [a, b] = (await devices(1)) as [Device, Device];
@@ -364,6 +391,178 @@ describe('together with a crash of the computer', () => {
       }
     },
   );
+});
+
+describe('changed in the archive here, deleted from it there, in every order', () => {
+  const orders = Object.keys(ORDERS).flatMap((order) =>
+    [1, 2]
+      .filter((count) => count === 2 || (!order.includes('own') && !order.includes('same')))
+      .flatMap((count) => [true, false].map((outFirst) => ({ order, count, outFirst }))),
+  );
+  /** Both change w, sync in that order, and settle. */
+  async function run(
+    { order, count, outFirst }: (typeof orders)[number],
+    change: (device: Device) => void,
+    remove: (device: Device) => void = (device) => device.closeOne(),
+  ) {
+    const [a, b] = (await devices(count)) as [Device, Device];
+    for (const id of ['beside', 'too']) a.window(id);
+    await settle(a, b);
+    change(a);
+    remove(b);
+    await ORDERS[order]!(a, b);
+    await settle(...(outFirst ? [a, b] : [b, a]));
+    expect([await a.round(), await b.round(), await a.round()]).toEqual([0, 0, 0]);
+    expect(b.outline(ROOT_ID)).toBeDefined();
+    return [a, b] as const;
+  }
+  const inBeside = (device: Device) =>
+    device.tree
+      .childrenOf('beside')
+      .map((node) => node.id)
+      .sort();
+
+  it.each(orders)('a tab dragged out of it ($order, $count, $outFirst)', async (how) => {
+    for (const device of await run(how, (a) => a.tree.move('t1', 'beside'))) {
+      expect(inBeside(device)).toEqual(['beside-t', 't1']);
+      // The group can be there without its tabs, as its neighbour went.
+      for (const id of ['w', 't2', 't3']) expect(device.tree.get(id)).toBeUndefined();
+    }
+  });
+
+  it.each(orders)('a group dragged out of it ($order, $count, $outFirst)', async (how) => {
+    for (const device of await run(how, (a) => a.tree.move('g', 'beside'))) {
+      expect(device.outline('g')).toEqual([
+        'g',
+        [
+          ['t2', []],
+          ['t3', []],
+        ],
+      ]);
+      expect(inBeside(device)).toEqual(['beside-t', 'g']);
+      expect(device.tree.get('t1')).toBeUndefined();
+    }
+  });
+
+  it.each(orders)(
+    'taken out, and a tab of it dragged on ($order, $count, $outFirst)',
+    async (how) => {
+      const all = await run(how, (a) => {
+        a.sync.takeFromArchive(['w']);
+        a.tree.move('t1', 'beside');
+      });
+      for (const device of all) {
+        expect(inBeside(device)).toEqual(['beside-t', 't1']);
+        expect(device.outline('w')).toEqual([
+          'w',
+          [
+            [
+              'g',
+              [
+                ['t2', []],
+                ['t3', []],
+              ],
+            ],
+          ],
+        ]);
+      }
+    },
+  );
+
+  const keeps: Record<string, (device: Device) => void> = {
+    'a star on a tab': (d) => void d.sync.setFavorite(['t2'], true),
+    'a note on a tab': (d) => void d.tree.update<TabNode>('t1', { note: 'keep' }),
+    'a note beside the tabs': (d) =>
+      void d.tree.insert({ id: 'n', type: 'note', text: 'keep' }, 'w'),
+  };
+  it.each(orders.flatMap((how) => Object.keys(keeps).map((keep) => ({ ...how, keep }))))(
+    '$keep put into it ($order, $count, $outFirst)',
+    async ({ keep, ...how }) => {
+      for (const device of await run(how, keeps[keep]!)) {
+        expect(device.outline('w')).toEqual(whole(keep.includes('beside')));
+        expect(holdsKept((id) => device.tree.get(id), 'w')).toBe(true);
+      }
+    },
+  );
+
+  it.each(orders)('a tab only renamed keeps nothing ($order, $count, $outFirst)', async (how) => {
+    for (const device of await run(how, (a) => a.tree.update<TabNode>('t1', { title: 'other' }))) {
+      expect(device.tree.get('g')).toBeUndefined();
+      expect(device.tree.get('t2')).toBeUndefined();
+    }
+  });
+
+  it.each(orders)(
+    'one more star in a window kept already ($order, $count, $outFirst)',
+    async (how) => {
+      const [a, b] = (await devices(how.count)) as [Device, Device];
+      a.sync.setFavorite(['t2'], true);
+      await settle(a, b);
+      a.tree.update<TabNode>('t1', { title: 'other' });
+      b.tree.remove('w');
+      await ORDERS[how.order]!(a, b);
+      await settle(...(how.outFirst ? [a, b] : [b, a]));
+      for (const device of [a, b]) expect(device.tree.get('g')).toBeUndefined();
+    },
+  );
+
+  it.each(orders)(
+    'closed on both devices, deleted on one ($order, $count, $outFirst)',
+    async (how) => {
+      const all = await run(
+        how,
+        (a) => WAYS['opened and closed into the archive again']!(a),
+        (b) => {
+          b.sync.linkWindow('w', 7, { fromArchive: true });
+          b.tree.update<WindowNode>('w', { chromeWindowId: null, archivedAt: 50 });
+          b.closeOne();
+        },
+      );
+      for (const device of all) {
+        expect(device.outline('w')).toEqual(whole(false));
+        // One over its size until the next window closes.
+        expect(archivedOn(device)).toEqual(['newer', 'w']);
+      }
+      const [a, b] = all;
+      b.time = 20_000;
+      b.closeOne('last');
+      await settle(a, b);
+      for (const device of all) expect(archivedOn(device)).toEqual(['last']);
+    },
+  );
+});
+
+const archivedOn = (device: Device) =>
+  device.tree
+    .childrenOf(ROOT_ID)
+    .flatMap((node) => (node.type === 'window' && node.archivedAt !== undefined ? [node.id] : []))
+    .sort();
+
+it('an archive of 600 windows cleared while four are taken out elsewhere: all four are whole', async () => {
+  const [a, b] = (await devices(2)) as [Device, Device];
+  for (let i = 0; i < 600; i++) a.window(`m${i}`, 10 + i, [`m${i}-1`, `m${i}-2`]);
+  await settle(a, b);
+  a.away = new Set(['two']);
+  b.away = new Set(['one']);
+  const out = ['m0', 'm200', 'm400', 'm599'];
+  a.sync.takeFromArchive(out);
+  for (const id of archivedOn(b)) b.tree.remove(id);
+  await a.round();
+  await b.round();
+  a.away = b.away = new Set();
+  await settle(a, b);
+  for (const device of [a, b]) {
+    expect(archivedOn(device)).toEqual([]);
+    for (const id of out) {
+      expect(device.outline(id)).toEqual([
+        id,
+        [
+          [`${id}-1`, []],
+          [`${id}-2`, []],
+        ],
+      ]);
+    }
+  }
 });
 
 describe('a deletion stays one', () => {
@@ -462,10 +661,7 @@ it('the archive keeps its size: one that is back in it counts, the next closing 
   b.closeOne('last');
   await settle(a, b);
   for (const device of [a, b]) {
-    const archived = device.tree
-      .childrenOf(ROOT_ID)
-      .filter((node) => node.type === 'window' && node.archivedAt !== undefined);
-    expect(archived.map((node) => node.id)).toEqual(['last']);
+    expect(archivedOn(device)).toEqual(['last']);
   }
 });
 
@@ -477,6 +673,10 @@ describe('random runs: three devices, two storage locations that are away at tim
       const all = await devices(2, ['a', 'b', 'c']);
       /** Taken out, and in no one's archive or bin since. */
       const out = new Set<string>();
+      /** Tabs moved out of the archive, and the window they went to. */
+      const moved = new Map<NodeId, NodeId>();
+      /** Tabs moved or deleted on their own: not in their window any more. */
+      const touched = new Set<NodeId>();
       const steps: string[] = [];
       for (let step = 1; step <= 60; step++) {
         const device = random.pick(all);
@@ -498,10 +698,30 @@ describe('random runs: three devices, two storage locations that are away at tim
           // when its neighbour goes.
           if (id !== 'w' && device.tree.require(id).children.length === 2) out.add(id);
           steps.push(`${name} takes out ${id}`);
+        } else if (what === 9 && here.length > 1) {
+          // Also single tabs go, out of the archive and within it.
+          const from = random.pick(here);
+          const [first] = from.children.filter((id) => device.tree.get(id)?.type === 'tab');
+          const to = here.find((node) => node.archivedAt === undefined && node.id !== from.id);
+          out.delete(from.id);
+          if (first === undefined) continue;
+          touched.add(first);
+          if (to && random.chance(0.7)) {
+            device.tree.move(first, to.id);
+            out.delete(to.id);
+            steps.push(`${name} moves ${first} to ${to.id}`);
+            if (from.archivedAt !== undefined || moved.has(first)) moved.set(first, to.id);
+          } else {
+            device.tree.remove(first);
+            moved.delete(first);
+            steps.push(`${name} deletes ${first}`);
+            await settleAll(all);
+          }
         } else if (what === 5 && here.length > archived.length) {
           const { id } = random.pick(here.filter((node) => node.archivedAt === undefined));
           device.tree.remove(id);
           out.delete(id);
+          for (const [tabId, to] of moved) if (to === id) moved.delete(tabId);
           steps.push(`${name} deletes ${id}`);
           await settleAll(all);
         } else {
@@ -514,13 +734,14 @@ describe('random runs: three devices, two storage locations that are away at tim
       const why = steps.join('\n');
       for (const device of all) {
         for (const id of out) {
-          expect(device.outline(id), `${id} on ${device.record.member}\n${why}`).toEqual([
-            id,
-            [
-              [`${id}-1`, []],
-              [`${id}-2`, []],
-            ],
-          ]);
+          const tabs = [`${id}-1`, `${id}-2`].filter((each) => !touched.has(each));
+          const here = device.tree.childrenOf(id).map((node) => node.id);
+          expect(here, `${id} on ${device.record.member}\n${why}`).toEqual(
+            expect.arrayContaining(tabs),
+          );
+        }
+        for (const id of moved.keys()) {
+          expect(device.tree.get(id), `${id} on ${device.record.member}\n${why}`).toBeDefined();
         }
         // Without the order of the windows: devices can sort those differently that several of
         // them added after the same one, once that is deleted.

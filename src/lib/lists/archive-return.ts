@@ -29,6 +29,7 @@ import {
   applyEvents,
   fieldsIn,
   isAlive,
+  memberOf,
   type Clock,
   type Hlc,
   type Projection,
@@ -271,6 +272,31 @@ export function rememberPruned(
 }
 
 /**
+ * The same for a record that went back to before the deletion (a crash of the computer): known
+ * in it, nowhere in the tree, and deleted in the state by this device, as its own packs say.
+ */
+export function rememberAgain(
+  record: {
+    state: RoomState;
+    known: Known;
+    member: string;
+    pruned?: PrunedWindow[];
+  },
+  isHere: (id: NodeId) => boolean,
+): PrunedWindow[] {
+  return leavingArchive(record.known, isHere).reduce((pruned, window) => {
+    const events = window.ids.flatMap((node): RoomEvent[] => {
+      const hlc = record.state.get(node)?.deleted;
+      return hlc !== undefined && memberOf(hlc) === record.member
+        ? [{ node, hlc, deleted: true }]
+        : [];
+    });
+    events.sort((a, b) => (a.hlc < b.hlc ? -1 : 1));
+    return rememberPruned(pruned, [window], events);
+  }, record.pruned ?? []);
+}
+
+/**
  * On the device that deleted windows from its archive and sent that: what stays, as it was
  * changed elsewhere meanwhile, is there again, except what was deleted once more since. Gives
  * the events and what is still to be remembered.
@@ -286,12 +312,12 @@ export function takeBackDeletions(
     const { id, archivedAt, from, to } = window;
     // Deleted by that exchange, and nothing since: times of this device's own, so no other
     // deletion lies between them but one it did not know.
-    const own = from.slice(from.indexOf(':', 14));
+    const member = memberOf(from);
     const gone = new Set(
       window.ids.filter((each) => {
         const at = state.get(each)?.deleted;
         if (at === undefined || isAlive(state, each)) return false;
-        return at >= from && at <= to && at.endsWith(own);
+        return at >= from && at <= to && memberOf(at) === member;
       }),
     );
     if (gone.size === 0) return [];
