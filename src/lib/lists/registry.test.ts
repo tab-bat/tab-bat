@@ -215,6 +215,31 @@ describe('deleting safely', () => {
     expect(merged.asked).toEqual([{ listId: 'a', deletedAt: 7, deletedBy: 'Laptop · Chrome' }]);
   });
 
+  it('imported or restored here, seen by no round yet: it comes back, also against a clock ahead', () => {
+    const merged = mergeLists(
+      [{ id: listId('a'), name: 'A' }],
+      new Map([meta(listId('a'), '', 500, 500)]),
+      new Set(),
+      100,
+      { inUse: () => true },
+    );
+    expect(merged.deleteHere).toEqual([]);
+    expect(merged.asked).toEqual([]);
+    expect(merged.lists).toEqual([{ id: listId('a'), name: 'A', updatedAt: 501 }]);
+    expect(merged.write).toEqual(merged.lists);
+    expect(merged.back).toEqual([{ listId: 'a', deletedAt: 500 }]);
+  });
+
+  it('deleted here, its description from a clock ahead: the deletion is newer', () => {
+    const { write } = mergeLists(
+      [],
+      new Map([meta(listId('a'), 'A', 500)]),
+      new Set([listId('a')]),
+      100,
+    );
+    expect(write).toEqual([{ id: listId('a'), name: 'A', updatedAt: 501, deletedAt: 501 }]);
+  });
+
   it('kept after the deletion: it comes back for everyone', () => {
     const merged = mergeLists(
       [{ id: listId('a'), name: 'A', updatedAt: 9 }],

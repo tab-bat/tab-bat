@@ -929,6 +929,34 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       deps.log('list-public-unproven', { count: merged.keptPrivate.length });
     }
     deps.onDeletionAsks?.(merged.asked);
+    // Restored or imported after its deletion: noted before anything says that it is back, so
+    // that a stop in between does not bring the entries of before beside the restored ones.
+    for (const { listId, deletedAt } of merged.back) {
+      const list = local.find((l) => l.id === listId)!;
+      // Kept here after the deletion instead: its entries are the ones it had. An imported one
+      // renamed at once has a time too, but this device has agreed to nothing of it.
+      const isNew =
+        list.updatedAt === undefined ||
+        (deps.statusOf(listId) === 'active' &&
+          !deps.agreed?.of(listId) &&
+          !(await records.load(listId)));
+      if (!isNew) continue;
+      try {
+        const restored = await record(listId, member, places);
+        // Never from now on: stamped by a clock ahead of this one, the deletion would take what
+        // is added to the list later.
+        restored.restoredOver = Math.min(deletedAt, now - 1);
+        await store(restored);
+        deps.log('list-restored', { list: listId });
+      } catch (error) {
+        // Not noted (a place not read, say): the list waits as it is, for the next round.
+        records.drop(listId);
+        unsure.add(listId);
+        merged.write = merged.write.filter((meta) => meta.id !== listId);
+        merged.lists = merged.lists.map((l) => (l.id === listId ? list : l));
+        deps.log('list-error', { list: listId, message: errorKind(error) });
+      }
+    }
     // Held with the time that locked each, before the list of them the settings show. A list
     // deleted here while locked stays locked while its record is here: its deletion waits until
     // the list opens here (made public again), and is never written over the private description.

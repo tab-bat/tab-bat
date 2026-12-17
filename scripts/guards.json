@@ -4071,5 +4071,45 @@
     "pattern": "if (waits && this.noAnswer !== undefined && whenLate(message) === undefined) {",
     "mutation": "if (false) {",
     "tests": ["src/entrypoints/tree/tree-client.test.ts"]
+  },
+  {
+    "id": "restored-list-stays",
+    "what": "a list restored or imported after its deletion went out is not deleted again",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "list.updatedAt ?? keptAfter(now, Math.max(there.deletedAt, there.updatedAt))",
+    "mutation": "list.updatedAt ?? 0",
+    "tests": ["src/lib/background/restored-list.test.ts"]
+  },
+  {
+    "id": "restored-list-once",
+    "what": "the entries a list had when it was deleted do not come back beside the restored ones",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (record.restoredOver !== undefined) {",
+    "mutation": "if (false as boolean) {",
+    "tests": ["src/lib/background/restored-list.test.ts"]
+  },
+  {
+    "id": "restored-list-changed-since",
+    "what": "what another device changed after the list was deleted is not taken away by its restore",
+    "file": "src/lib/lists/restored.ts",
+    "pattern": "isHere(id) || Number(state.get(id)?.changed?.split(':')[0]) > deletedAt;",
+    "mutation": "isHere(id);",
+    "tests": ["src/lib/background/restored-list.test.ts"]
+  },
+  {
+    "id": "restored-list-added-later",
+    "what": "what is added to a restored list is kept, also if the deletion came from a clock ahead",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "restored.restoredOver = Math.min(deletedAt, now - 1);",
+    "mutation": "restored.restoredOver = deletedAt;",
+    "tests": ["src/lib/background/restored-list.test.ts"]
+  },
+  {
+    "id": "restored-list-kept-whole",
+    "what": "a list kept for all devices after a deletion keeps the entries it had",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!isNew) continue;",
+    "mutation": "",
+    "tests": ["src/lib/background/restored-list.test.ts"]
   }
 ]

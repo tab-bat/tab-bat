@@ -1,0 +1,343 @@
+/**
+ * A list restored from a backup, or imported, after it was deleted: it stays, reaches the
+ * other devices, and holds what was restored and nothing twice, whatever was deleted or
+ * synced in between. On several devices with the real background.
+ */
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import type { BackupData } from '../backup';
+import { generateKey } from '../sync/format';
+import { keyStore } from '../sync/keystore';
+import { listId } from '../tree/test-tree';
+import { ROOT_ID, type ListId, type TabNode, type WindowNode } from '../tree/types';
+import { countedPlace } from './test-background';
+import { crashable, only, syncAll, type Crashable } from './test-crash';
+
+const HOME = listId('home');
+const info = (id: ListId, name: string) => ({ id, name, archiveSize: 50, updatedAt: 1 });
+const SAVED_AT = 1_700_000_000_000;
+
+beforeEach(() => {
+  fakeBrowser.reset();
+  vi.restoreAllMocks();
+});
+
+async function load(device: Crashable, id: ListId = HOME) {
+  await device.as(async () => {
+    await device.bg.lists.chooseStatus(id, 'active');
+    await device.bg.commit.inQueueAsync(() => device.bg.lists.applyListStatus());
+  });
+}
+
+const deleteList = (device: Crashable, id: ListId = HOME) =>
+  device.as(() => device.bg.commit.inQueueAsync(() => device.bg.lists.deleteList(id)));
+
+/** As "Add backup" and an import with "keep" do it. */
+const restore = (device: Crashable, data: BackupData, target: ListId | 'keep' = 'keep') =>
+  device.as(async () => {
+    const done = await device.bg.commit.inQueueAsync(() =>
+      device.bg.actions.addFromBackup(() => structuredClone(data), target),
+    );
+    expect(done).toBe(true);
+    await device.bg.settle();
+  });
+
+/** A list's windows in order, each with its time and its tabs in order; ids left out. */
+const shape = (device: Crashable, id: ListId = HOME) =>
+  device
+    .tree()
+    .childrenOf(ROOT_ID)
+    .filter((node): node is WindowNode => node.type === 'window' && node.listId === id)
+    .map((window) => [
+      window.name,
+      window.createdAt,
+      device
+        .tree()
+        .childrenOf(window.id)
+        .map((tab) => (tab as TabNode).title),
+    ]);
+
+const BOTH = [
+  ['first', SAVED_AT, ['one', 'two']],
+  ['second', SAVED_AT, ['three']],
+];
+
+/** Devices with "home" loaded on all of them, synced, and a backup of it. */
+async function devices(names: string[], { secret = false } = {}) {
+  const places = [countedPlace()];
+  const all: Crashable[] = [];
+  const { key } = await generateKey();
+  // The import opens what is sealed in a backup with the keys of the browser's own store.
+  if (secret) await keyStore().saveListKey(HOME, key);
+  for (const name of names) {
+    const own = info(listId(`own-${name}`), name);
+    const home = { ...info(HOME, 'Home'), ...(secret ? { private: true } : {}) };
+    const device = await crashable(name, name === names[0] ? [own, home] : [own], places);
+    if (secret) await keyStore(device.kept.name).saveListKey(HOME, key);
+    all.push(device);
+  }
+  const [a, ...others] = all as [Crashable, ...Crashable[]];
+  await a.addWindow('first', HOME, ['one', 'two']);
+  await a.addWindow('second', HOME, ['three']);
+  await a.edit((tree) => {
+    for (const id of ['first', 'second']) tree.update<WindowNode>(id, { createdAt: SAVED_AT });
+  });
+  await syncAll(...all);
+  for (const other of others) await load(other);
+  await syncAll(...all);
+  for (const device of all) expect(shape(device)).toEqual(BOTH);
+  const backup = await a.as(async () => structuredClone(await a.bg.lists.backupData()));
+  return { all, places, backup };
+}
+
+function expectQuiet(...all: Crashable[]) {
+  for (const device of all) expect(device.errors).toEqual([]);
+}
+
+describe('a list restored after its deletion', () => {
+  it('stays when the deletion went out before, and arrives on the other device', async () => {
+    const { all, backup } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    await deleteList(a);
+    await syncAll(a, b);
+    expect(b.lists()).not.toContain(HOME);
+
+    await restore(a, backup);
+    await syncAll(a, b);
+    expect(shape(a)).toEqual(BOTH);
+    expect(b.lists()).toContain(HOME);
+    await load(b);
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(shape(device)).toEqual(BOTH);
+    expectQuiet(a, b);
+  });
+
+  it('stays when the deletion had not gone out yet', async () => {
+    const { all, backup } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    await deleteList(a);
+    await restore(a, backup);
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(shape(device)).toEqual(BOTH);
+    expectQuiet(a, b);
+  });
+
+  it('restored on the device that only followed the deletion, and named anew at once', async () => {
+    const { all, backup } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    await deleteList(a);
+    await syncAll(a, b);
+    await restore(b, backup);
+    await b.as(() => b.bg.lists.applyEdit({ kind: 'rename', listId: HOME, name: 'Again' }));
+    await syncAll(a, b);
+    await load(a);
+    await syncAll(a, b);
+    for (const device of [a, b]) {
+      expect(shape(device)).toEqual(BOTH);
+      expect(device.bg.lists.listName(HOME)).toBe('Again');
+    }
+  });
+
+  it('a device that was away takes it over whole, without the entries of before', async () => {
+    const { all, backup } = await devices(['a', 'b', 'c']);
+    const [a, b, c] = all as [Crashable, Crashable, Crashable];
+    await deleteList(a);
+    await syncAll(a, b);
+    await restore(a, backup);
+    await syncAll(a, b);
+    await syncAll(c, a, b);
+    for (const device of [a, c]) expect(shape(device)).toEqual(BOTH);
+    expectQuiet(a, b, c);
+  });
+
+  it('what a device that was away changed meanwhile is not lost', async () => {
+    const { all, backup } = await devices(['a', 'c']);
+    const [a, c] = all as [Crashable, Crashable];
+    await deleteList(a);
+    await syncAll(a);
+    await restore(a, backup);
+    await syncAll(a);
+    await c.edit((tree) => void tree.update<TabNode>('three', { title: 'changed on c' }));
+    await syncAll(c, a);
+    for (const device of [a, c]) {
+      expect((device.tree().get('three') as TabNode).title).toBe('changed on c');
+      expect(shape(device)).toEqual(BOTH);
+    }
+  });
+
+  it('imported twice, it is there once', async () => {
+    const { all, backup } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    await deleteList(a);
+    await syncAll(a, b);
+    await restore(a, backup);
+    await restore(a, backup);
+    await syncAll(a, b);
+    await restore(a, backup);
+    await syncAll(a, b);
+    expect(shape(a)).toEqual(BOTH);
+  });
+
+  it('deleted again later on the other device, it goes; restored again, it is back', async () => {
+    const { all, backup } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    await deleteList(a);
+    await syncAll(a, b);
+    await restore(b, backup);
+    await syncAll(b, a);
+    await load(a);
+    await syncAll(a, b);
+    await deleteList(a);
+    // Used on B a moment ago: asked there, as for any deletion, and then deleted there too.
+    await syncAll(a, b);
+    expect(b.lists()).toContain(HOME);
+    await deleteList(b);
+    await syncAll(b, a);
+    for (const device of [a, b]) expect(device.lists()).not.toContain(HOME);
+    await restore(a, backup);
+    await syncAll(a, b);
+    expect(shape(a)).toEqual(BOTH);
+  });
+
+  it('wins over a deletion by a device whose clock is ahead', async () => {
+    const { all, backup } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 60_000);
+    await deleteList(b);
+    await b.round();
+    clock.mockReturnValue(now + 1000);
+    await deleteList(a);
+    await a.round();
+    await restore(a, backup);
+    await syncAll(a, b);
+    expect(shape(a)).toEqual(BOTH);
+    // What is added on the other device before that time comes stays.
+    await load(b);
+    await syncAll(b, a);
+    await b.addWindow('added', HOME, ['later']);
+    await syncAll(b, a);
+    for (const device of [a, b])
+      expect(device.in(HOME)).toEqual(expect.arrayContaining(['added', 'later']));
+    await b.edit((tree) => tree.remove('added'));
+    await deleteList(b);
+    await syncAll(b);
+    // And is deleted again by a clock behind the time it got.
+    await deleteList(a);
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.lists()).not.toContain(HOME);
+  });
+
+  it('a private list too, its key here', async () => {
+    const { all, backup } = await devices(['a', 'b'], { secret: true });
+    const [a, b] = all as [Crashable, Crashable];
+    await deleteList(a);
+    await syncAll(a, b);
+    await restore(a, backup);
+    await syncAll(a, b);
+    expect(shape(a)).toEqual(BOTH);
+    expect(a.bg.lists.keptPrivate(HOME)).toBe(true);
+    await load(b);
+    await syncAll(a, b);
+    expect(shape(b)).toEqual(BOTH);
+  });
+
+  it('the storage location fails as it is noted: the list waits, the next round brings it', async () => {
+    const { all, places, backup } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    await deleteList(a);
+    await syncAll(a, b);
+    await restore(a, backup);
+    vi.spyOn(places[0]!.log, 'lastSeq').mockRejectedValueOnce(new Error('503'));
+    await a.round();
+    expect(shape(a)).toEqual(BOTH);
+    await syncAll(a, b);
+    expect(shape(a)).toEqual(BOTH);
+  });
+
+  it('a crash right after the restore does not bring the entries of before beside it', async () => {
+    const { all, backup } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    await deleteList(a);
+    await syncAll(a, b);
+    await restore(a, backup);
+    const before = await a.disk();
+    await a.round();
+    await a.crash(only(before, 'records'));
+    await syncAll(a, b);
+    expect(shape(a)).toEqual(BOTH);
+  });
+});
+
+describe('what was not affected', () => {
+  it('entries deleted in a list that stayed: restored, they stay and arrive once', async () => {
+    const { all, backup } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    await a.edit((tree) => {
+      tree.remove('first');
+      tree.remove('second');
+    });
+    await syncAll(a, b);
+    expect(shape(b)).toEqual([]);
+    await restore(a, backup);
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(shape(device)).toEqual(BOTH);
+  });
+
+  it('a deletion undone after it went out', async () => {
+    const { all } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    await a.as(() => a.bg.fromView({ type: 'delete', nodeId: 'first' }));
+    await syncAll(a, b);
+    expect(shape(b)).toEqual([BOTH[1]]);
+    await a.as(() => a.bg.fromView({ type: 'undo' }));
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(shape(device)).toEqual(BOTH);
+  });
+
+  it('a list never deleted keeps its name and its entries when it is imported', async () => {
+    const { all, backup } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    await b.as(() => b.bg.lists.applyEdit({ kind: 'rename', listId: HOME, name: 'Newer' }));
+    await b.addWindow('third', HOME, ['four']);
+    await syncAll(b, a);
+    await restore(a, backup);
+    await syncAll(a, b);
+    for (const device of [a, b]) {
+      expect(device.bg.lists.listName(HOME)).toBe('Newer');
+      expect(device.in(HOME)).toEqual(['first', 'four', 'one', 'second', 'third', 'three', 'two']);
+    }
+  });
+
+  it('kept for all devices after a deletion: with the entries it had', async () => {
+    const { all } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    await b.addWindow('third', HOME, ['four']);
+    await syncAll(b, a);
+    await deleteList(a);
+    await syncAll(a, b);
+    await b.as(() => b.bg.lists.handleMessage({ type: 'lists-keep-deleted', listId: HOME }));
+    await syncAll(b, a);
+    await load(a);
+    await syncAll(a, b);
+    for (const device of [a, b]) {
+      expect(device.in(HOME)).toEqual(['first', 'four', 'one', 'second', 'third', 'three', 'two']);
+    }
+  });
+
+  it('not loaded here and renamed after its deletion: it comes back with the entries it had', async () => {
+    const { all, places } = await devices(['a']);
+    const [a] = all as [Crashable];
+    const b = await crashable('b', [info(listId('own-b'), 'b')], places);
+    await syncAll(b, a);
+    expect(b.bg.lists.statusOf(HOME)).toBe('unloaded');
+    await deleteList(a);
+    await syncAll(a);
+    await b.as(() => b.bg.lists.applyEdit({ kind: 'rename', listId: HOME, name: 'Mine' }));
+    await syncAll(b, a);
+    await load(b);
+    await syncAll(b, a);
+    expect(b.in(HOME)).toEqual(['first', 'one', 'second', 'three', 'two']);
+  });
+});

@@ -202,6 +202,8 @@ export interface Merged {
    * the private description goes out again.
    */
   keptPrivate: ListId[];
+  /** Lists here again after their deletion, with its time: their description goes out again. */
+  back: { listId: ListId; deletedAt: number }[];
 }
 
 /** Private lists in the places this device cannot open. */
@@ -293,6 +295,7 @@ export function mergeLists(
   const arrived: ListId[] = [];
   const asked: DeletionAsk[] = [];
   const keptPrivate: ListId[] = [];
+  const back: Merged['back'] = [];
   const localIds = new Set(local.map((list) => list.id));
   for (const list of local) {
     // Unsure, or an id that is no list id (it never goes out): kept as it is.
@@ -326,10 +329,15 @@ export function mergeLists(
       continue;
     }
     if (there?.deletedAt !== undefined) {
-      if ((list.updatedAt ?? 0) > there.deletedAt) {
-        // Kept here after the deletion: the list comes back, for everyone.
-        write.push({ id: list.id, name: list.name, updatedAt: list.updatedAt!, ...extras(list) });
-        lists.push(list);
+      // Without a time: made by an import (or a restore) that no round has seen yet. The user
+      // wants it, whatever the clocks say.
+      const updatedAt =
+        list.updatedAt ?? keptAfter(now, Math.max(there.deletedAt, there.updatedAt));
+      if (updatedAt > there.deletedAt) {
+        // Kept or restored here after the deletion: the list comes back, for everyone.
+        write.push({ id: list.id, name: list.name, updatedAt, ...extras(list) });
+        lists.push(list.updatedAt === undefined ? { ...list, updatedAt } : list);
+        back.push({ listId: list.id, deletedAt: there.deletedAt });
       } else if (unopened.inUse?.(list.id)) {
         // In doubt, keep: still used here, so the user decides.
         lists.push(list);
@@ -369,8 +377,9 @@ export function mergeLists(
       // It was here and is gone: deleted here.
       write.push({
         ...there,
-        deletedAt: now,
-        updatedAt: now,
+        // Newer than the description it deletes, also one stamped by a clock ahead of this one.
+        deletedAt: stampAfter(now, there.updatedAt),
+        updatedAt: stampAfter(now, there.updatedAt),
         ...(unopened.device ? { deletedBy: unopened.device } : {}),
       });
       continue;
@@ -378,7 +387,7 @@ export function mergeLists(
     lists.push({ id, name: there.name, updatedAt: there.updatedAt, ...extras(there) });
     arrived.push(id);
   }
-  return { lists, write, deleteHere, locked, arrived, asked, keptPrivate };
+  return { lists, write, deleteHere, locked, arrived, asked, keptPrivate, back };
 }
 
 /**

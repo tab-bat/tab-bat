@@ -40,6 +40,7 @@ import {
   type PrunedWindow,
 } from './archive-return';
 import { bringBack } from './bring-back';
+import { goneWithList } from './restored';
 import { listTree, listView, mergeList, withoutForeign } from './list-tree';
 import { SyncError } from '../sync/format';
 import type { SyncTarget } from '../settings';
@@ -122,6 +123,12 @@ export interface ListRecord {
    * device at the same time is there again, whole (see `archive-return.ts`).
    */
   pruned?: PrunedWindow[];
+  /**
+   * The list was restored or imported here after its deletion at this time (never later than
+   * the restore): what the storage locations hold of it from before goes (`goneWithList`).
+   * Kept, as a location away now may bring more of it later.
+   */
+  restoredOver?: number;
 }
 
 export function newListRecord(listId: ListId, member: DeviceId): ListRecord {
@@ -713,6 +720,12 @@ export function exchange(
   // that never met the tree (it knows nothing yet): there the tree is not a change made here.
   if (met) events.push(...ownChanges());
   if (pulled || record.fresh || updated || back) {
+    if (record.restoredOver !== undefined) {
+      const view = listView(tree, record.listId);
+      const gone = goneWithList(record.state, record.restoredOver, (id) => view.has(id), clock);
+      if (applyEvents(record.state, gone)) changedInPlace(record);
+      events.push(...gone);
+    }
     const shared: Map<NodeId, SharedNode> = materialize(record.state);
     // Only this list's entries: what the tree has in another list stays there.
     const out = withoutForeign(shared, tree, record.listId);
