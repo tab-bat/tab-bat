@@ -76,7 +76,7 @@
 </script>
 
 {#if devices.length > 0}
-  <ul class="devices">
+  <ul class="devices" data-no-search>
     {#each devices as device (device.member)}
       <!-- Id and version on hovering, for looking into a sync problem. -->
       <li

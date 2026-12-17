@@ -106,7 +106,7 @@
 
 <div class="overview">
   <h3>{t.options.backupOverview}</h3>
-  <ul>
+  <ul data-no-search>
     {#each lines as line (line.kind)}
       <li class:failed={line.failed}>
         <span class="where">{placeName(line)}</span>

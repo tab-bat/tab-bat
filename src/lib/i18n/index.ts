@@ -16,6 +16,7 @@ import options from './messages/options';
 import placeholder from './messages/placeholder';
 import privateWindows from './messages/privateWindows';
 import quickList from './messages/quickList';
+import settingsSearch from './messages/settingsSearch';
 import setup from './messages/setup';
 import shortcuts from './messages/shortcuts';
 import tree from './messages/tree';
@@ -39,6 +40,7 @@ const parts = {
   placeholder,
   privateWindows,
   quickList,
+  settingsSearch,
   setup,
   shortcuts,
   tree,

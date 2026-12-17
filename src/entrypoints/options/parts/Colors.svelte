@@ -60,6 +60,7 @@
   {@const colors = colorsOf(preset, customColors)}
   <span
     class="swatch"
+    data-no-search
     style:background={colors.bg}
     style:color={colors.text}
     style:border-color={colors.saved}

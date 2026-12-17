@@ -21,7 +21,7 @@
   };
 </script>
 
-<ul class="changes">
+<ul class="changes" data-no-search>
   {#each changes as change (change.key)}
     {@const warning = changeWarning(change.key, change.from, change.to)}
     <li>

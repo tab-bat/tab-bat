@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte';
   import { appVersion, isDevBuild } from '@/lib/version';
   import { storageProblem } from '@/lib/backup-overview';
   import { devMenuShown, versionClick, type ClickRun } from '@/lib/dev-menu';
@@ -9,6 +10,10 @@
   import { syncView } from './marks/sync-view.svelte';
   import { pageOf, PAGES, type Page } from './pages';
   import { savedNote } from './parts/save.svelte';
+  import { focusSetting } from './search/read-settings';
+  import SearchField from './search/SearchField.svelte';
+  import SearchMatches from './search/SearchMatches.svelte';
+  import { provideSearch } from './search/settings-search.svelte';
   import { setupAgain } from './setup-again';
   import SettingsPage from './pages/SettingsPage.svelte';
   import DataPage from './pages/DataPage.svelte';
@@ -42,6 +47,39 @@
     window.addEventListener('hashchange', follow);
     return () => window.removeEventListener('hashchange', follow);
   });
+
+  // The search across all pages: while something is typed, its matches show in their place.
+  const search = provideSearch();
+  let content: HTMLElement;
+  $effect(() => {
+    if (!search.searching) return;
+    // Read once the sections have their content in the page, and again when that changes: a
+    // part reads its setting first, a storage location comes or goes.
+    const read = () => search.read(content);
+    read();
+    const observer = new MutationObserver(read);
+    observer.observe(content, { childList: true, characterData: true, subtree: true });
+    return () => observer.disconnect();
+  });
+  // A link to a page or a section, also from elsewhere, shows it instead of the matches.
+  $effect(() => {
+    const leave = () => search.type('');
+    window.addEventListener('hashchange', leave);
+    return () => window.removeEventListener('hashchange', leave);
+  });
+
+  /** Shows the page of a match with its section open, and gives it the focus. */
+  async function choose(index: number) {
+    const setting = search.matches[index]?.setting;
+    if (!setting) return;
+    search.open(setting);
+    page = setting.page;
+    if (pageOf(location.hash, devShown) !== page) location.hash = page;
+    search.type('');
+    await tick();
+    focusSetting(setting.element);
+  }
+
   const pageName = (id: Page) => (id === 'developer' ? t.devMenu.page : t.options.pages[id]);
 
   /** Seven clicks on the version in a row (or Enter on it) open the developer menu. */
@@ -90,50 +128,57 @@
   </header>
 
   <div class="pages">
-    <nav aria-label={t.options.pagesLabel}>
-      {#each PAGES.filter((id) => id !== 'developer' || devShown) as id (id)}
-        {#if id === 'shortcuts'}<hr />{/if}
-        <a
-          href={`#${id}`}
-          class:current={page === id}
-          aria-current={page === id ? 'page' : undefined}
-        >
-          {pageName(id)}
-          {#if id === 'data' && problem}
-            <span class="dot" title={t.options.pageProblem}></span>
-            <span class="visually-hidden">{t.options.pageProblem}</span>
-          {/if}
-        </a>
-      {/each}
-    </nav>
+    <div class="side">
+      <SearchField {search} onChoose={(index) => void choose(index)} />
+      <nav aria-label={t.options.pagesLabel}>
+        {#each PAGES.filter((id) => id !== 'developer' || devShown) as id (id)}
+          {#if id === 'shortcuts'}<hr />{/if}
+          <a
+            href={`#${id}`}
+            class:current={page === id}
+            aria-current={page === id ? 'page' : undefined}
+            onclick={() => search.type('')}
+          >
+            {pageName(id)}
+            {#if id === 'data' && problem}
+              <span class="dot" title={t.options.pageProblem}></span>
+              <span class="visually-hidden">{t.options.pageProblem}</span>
+            {/if}
+          </a>
+        {/each}
+      </nav>
+    </div>
 
     <div class="content">
-      <div class="page" data-page="settings" hidden={page !== 'settings'}>
-        <h2 class="page-title">{t.options.pages.settings}</h2>
-        <SettingsPage />
-      </div>
-      <div class="page" data-page="data" hidden={page !== 'data'}>
-        <h2 class="page-title">{t.options.pages.data}</h2>
-        <DataPage />
-      </div>
-      <div class="page" data-page="advanced" hidden={page !== 'advanced'}>
-        <h2 class="page-title">{t.options.pages.advanced}</h2>
-        <AdvancedPage />
-      </div>
-      <div class="page" data-page="shortcuts" hidden={page !== 'shortcuts'}>
-        <h2 class="page-title">{t.options.pages.shortcuts}</h2>
-        <ShortcutsPage />
-      </div>
-      <div class="page" data-page="news" hidden={page !== 'news'}>
-        <h2 class="page-title">{t.options.pages.news}</h2>
-        <NewsPage />
-      </div>
-      {#if devShown}
-        <div class="page" data-page="developer" hidden={page !== 'developer'}>
-          <h2 class="page-title">{t.devMenu.page}</h2>
-          <DevPage />
+      <SearchMatches {search} onChoose={(index) => void choose(index)} />
+      <div bind:this={content} hidden={search.searching}>
+        <div class="page" data-page="settings" hidden={page !== 'settings'}>
+          <h2 class="page-title">{t.options.pages.settings}</h2>
+          <SettingsPage />
         </div>
-      {/if}
+        <div class="page" data-page="data" hidden={page !== 'data'}>
+          <h2 class="page-title">{t.options.pages.data}</h2>
+          <DataPage />
+        </div>
+        <div class="page" data-page="advanced" hidden={page !== 'advanced'}>
+          <h2 class="page-title">{t.options.pages.advanced}</h2>
+          <AdvancedPage />
+        </div>
+        <div class="page" data-page="shortcuts" hidden={page !== 'shortcuts'}>
+          <h2 class="page-title">{t.options.pages.shortcuts}</h2>
+          <ShortcutsPage />
+        </div>
+        <div class="page" data-page="news" hidden={page !== 'news'}>
+          <h2 class="page-title">{t.options.pages.news}</h2>
+          <NewsPage />
+        </div>
+        {#if devShown}
+          <div class="page" data-page="developer" hidden={page !== 'developer'}>
+            <h2 class="page-title">{t.devMenu.page}</h2>
+            <DevPage />
+          </div>
+        {/if}
+      </div>
     </div>
   </div>
 </main>
@@ -208,13 +253,19 @@
     gap: 2rem;
   }
 
-  nav {
+  .side {
     position: sticky;
     top: 1rem;
     display: flex;
     flex-direction: column;
-    gap: 0.2rem;
+    gap: 0.6rem;
     align-self: start;
+  }
+
+  nav {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
   }
 
   nav hr {
@@ -280,8 +331,11 @@
       gap: 1rem;
     }
 
-    nav {
+    .side {
       position: static;
+    }
+
+    nav {
       flex-flow: row wrap;
     }
 

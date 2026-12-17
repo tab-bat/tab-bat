@@ -694,6 +694,38 @@
   async function moveUp(list: ListInfo) {
     await edit({ kind: 'move-up', listId: list.id }).catch(fail);
   }
+
+  // --- For the search in the settings -------------------------------------------------
+
+  /** What "More …" of a list shows for it as it is now (a test compares it with the panel). */
+  const behindMore = (list: ListInfo): string[] => [
+    t.options.listRename,
+    t.options.listMoveUp,
+    t.options.listArchiveLegend,
+    ...(list.private ? [t.options.listOpenPrivately, t.options.listShowKey] : []),
+    ...(keyCanChange(list.id)
+      ? list.private
+        ? [t.options.listNewKey, t.options.listMakePublic]
+        : [t.options.listMakePrivate]
+      : []),
+    t.options.listHide,
+    ...(list.private && lists.length > 1 ? [t.options.listLeave] : []),
+    t.options.listDelete,
+  ];
+  /**
+   * The search leads to "More …" of the first list that has an entry there, not to every
+   * list's: by list, the names only it has so far.
+   */
+  const searchNames = $derived.by(() => {
+    const named: string[] = [];
+    return new Map(
+      shown.map((list) => {
+        const names = behindMore(list).filter((name) => !named.includes(name));
+        named.push(...names);
+        return [list.id, names.join('\n')];
+      }),
+    );
+  });
 </script>
 
 <Section id="lists" title={t.options.lists}>
@@ -706,7 +738,7 @@
       </button>
     </p>
   {/if}
-  <ul class="lists">
+  <ul class="lists" data-no-search>
     {#each shown as list (list.id)}
       {@const index = lists.indexOf(list)}
       <li class="row" class:open={privateOpen === list.id}>
@@ -714,6 +746,7 @@
           <input
             type="radio"
             name="default-list"
+            data-search-names={list.id === shown[0]?.id ? t.options.listDefault : undefined}
             checked={defaultList === list.id}
             disabled={statusOf(list.id) !== 'active'}
             onchange={() => void defaultListSetting.setValue(list.id)}
@@ -738,6 +771,9 @@
         </span>
         <select
           aria-label={t.options.listStatusLabel(label(list))}
+          data-search-names={list.id === shown[0]?.id
+            ? t.options.listStatusLabel(label(list))
+            : undefined}
           value={statusOf(list.id)}
           onchange={(event) => {
             const select = event.currentTarget;
@@ -755,6 +791,7 @@
           type="button"
           class="btn"
           aria-expanded={privateOpen === list.id}
+          data-search-names={searchNames.get(list.id)}
           onclick={() => {
             privateOpen = privateOpen === list.id ? undefined : list.id;
             keyShown = undefined;
@@ -1010,7 +1047,7 @@
     <p class="hint cleanup-waiting">{cleanupGone}</p>
   {/if}
   {#each incoming as join (join.id)}
-    <div class="question" role="group" aria-live="polite">
+    <div class="question" role="group" aria-live="polite" data-no-search>
       <p>{t.options.listJoinAsks(`${join.name} · ${join.browser}`, listLabel(join.listId))}</p>
       {#if join.code}
         <p>{t.options.listJoinCompare} <code class="compare">{join.code}</code></p>
@@ -1049,6 +1086,7 @@
     <label class="field">
       {t.options.listDefaultPrivate}
       <select
+        data-no-search
         value={privateTargets.some((l) => l.id === defaultPrivate) ? defaultPrivate : 'private'}
         onchange={(event) => {
           const value = event.currentTarget.value;
@@ -1067,7 +1105,7 @@
   {#if tucked.length > 0}
     <details class="tucked">
       <summary>{t.options.listsHidden(tucked.length)}</summary>
-      <ul class="lists">
+      <ul class="lists" data-no-search>
         {#each tucked as list (list.id)}
           <li>
             <strong>
@@ -1091,7 +1129,7 @@
   {/if}
   <p class="hint">{t.options.listsHint}</p>
   {#if asking}
-    <div class="question" role="group" aria-live="polite">
+    <div class="question" role="group" aria-live="polite" data-no-search>
       <p>{t.options.listOpenQuestion(label(asking.list), asking.open)}</p>
       <div class="buttons">
         <button class="btn" type="button" onclick={() => void answer(true)}>
@@ -1141,7 +1179,7 @@
   </div>
   <!-- This device's own request to join, right where it was made. -->
   {#each outgoing as join (join.id)}
-    <div class="question">
+    <div class="question" data-no-search>
       <p class:message={join.failed !== undefined} class:error={join.failed !== undefined}>
         {#if join.failed}
           {explainError(join.failed)}

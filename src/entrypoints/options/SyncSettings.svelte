@@ -1221,7 +1221,7 @@
     {#if active}
       {#if joins.length > 0}
         <h4>{t.options.joinRequests}</h4>
-        <ul class="machines">
+        <ul class="machines" data-no-search>
           {#each joins as join (join.path)}
             <li>
               <div class="machine">
