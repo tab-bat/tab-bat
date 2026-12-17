@@ -3283,6 +3283,38 @@
     "tests": ["src/lib/background/crash-stores.test.ts"]
   },
   {
+    "id": "crash-number-outlives-deletion",
+    "what": "a deleted list keeps the number of its last agreement until its sync record is gone",
+    "file": "src/lib/storage/db.ts",
+    "pattern": "    void tx.objectStore('marks').put(true, DELETED_MARK + id);",
+    "mutation": "    void tx.objectStore('marks').put(true, DELETED_MARK + id);\n    void tx.objectStore('marks').delete(AGREED_MARK + id);",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-damaged-record-left-out",
+    "what": "a damaged sync record stops neither the start nor the other lists",
+    "file": "src/lib/lists/bring-back.ts",
+    "pattern": "      materialize(record.state);\n      sharedOf(record.known);",
+    "mutation": "",
+    "tests": ["src/lib/background/crash-stores.test.ts", "src/lib/lists/bring-back.test.ts"]
+  },
+  {
+    "id": "crash-number-with-record",
+    "what": "the number beside a sync record is written with it",
+    "file": "src/lib/lists/record-store.ts",
+    "pattern": "else void tx.objectStore(AGREED).put(record.agreed, record.listId);",
+    "mutation": "",
+    "tests": ["src/lib/background/crash-stores.test.ts", "src/lib/lists/record-store.test.ts"]
+  },
+  {
+    "id": "crash-agreement-on-disk",
+    "what": "a write with a new agreement is on the disk before the sync record follows",
+    "file": "src/lib/storage/db.ts",
+    "pattern": "agreed ? { durability: 'strict' } : {}",
+    "mutation": "{}",
+    "tests": ["src/lib/storage/db.test.ts"]
+  },
+  {
     "id": "crash-agreement-with-tree",
     "what": "the number of an agreement is saved with the changes it stands for, before the sync record",
     "file": "src/lib/background/commit.ts",
