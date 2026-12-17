@@ -3668,8 +3668,8 @@
     "id": "archive-deletion-stays",
     "what": "a deletion from the archive stays one as long as nothing in the window was changed to stay",
     "file": "src/lib/lists/archive-return.ts",
-    "pattern": "(markIn(state, id) !== archivedAt || (!window.kept && holdsKept(nodes(there), id)))",
-    "mutation": "true",
+    "pattern": "((markIn(state, id) !== archivedAt && elsewhere(marked)) ||",
+    "mutation": "(true ||",
     "tests": ["src/lib/lists/archive-return.test.ts"]
   },
   {
@@ -3684,16 +3684,16 @@
     "id": "archive-moved-out-comes-back",
     "what": "a tab moved out of an archived window stays when the window is deleted elsewhere",
     "file": "src/lib/lists/archive-return.ts",
-    "pattern": "movedOut(state, each, id, there) || (stays",
-    "mutation": "(stays",
+    "pattern": "(movedOut(state, each, id, there) && elsewhere(placeLeading(state, each, ids))) ||",
+    "mutation": "",
     "tests": ["src/lib/lists/archive-return.test.ts"]
   },
   {
     "id": "archive-kept-comes-back",
     "what": "a window that got a star or a note stays when it is deleted from the archive elsewhere",
     "file": "src/lib/lists/archive-return.ts",
-    "pattern": " || (!window.kept && holdsKept(nodes(there), id))",
-    "mutation": "",
+    "pattern": "(!window.kept && holdsKept(nodes(there, counts), id)));",
+    "mutation": "false);",
     "tests": ["src/lib/lists/archive-return.test.ts"]
   },
   {
@@ -3718,6 +3718,38 @@
     "file": "src/lib/lists/replica.ts",
     "pattern": "if (treeAgreed > agreed) events.push(...sayThereAgain(record.state, letIn, clock));",
     "mutation": "",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-own-mark",
+    "what": "a window this device took out and deleted itself stays deleted after a crash",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "markIn(state, id) !== archivedAt && elsewhere(marked)",
+    "mutation": "markIn(state, id) !== archivedAt",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-own-place",
+    "what": "what this device moved out of an archived window and deleted itself stays deleted after a crash",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "movedOut(state, each, id, there) && elsewhere(placeLeading(state, each, ids))",
+    "mutation": "movedOut(state, each, id, there)",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-own-star",
+    "what": "a window this device put a star into and deleted itself stays deleted after a crash",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "holdsKept(nodes(there, counts), id)",
+    "mutation": "holdsKept(nodes(there), id)",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-memory-damaged",
+    "what": "a damaged memory of deletions from the archive does not stop the list",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "const sound = soundPruned(record.pruned);",
+    "mutation": "const sound = record.pruned;",
     "tests": ["src/lib/lists/archive-return.test.ts"]
   },
   {

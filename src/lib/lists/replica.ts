@@ -35,6 +35,7 @@ import {
   rememberAgain,
   rememberPruned,
   sayThereAgain,
+  soundPruned,
   takeBackDeletions,
   type PrunedWindow,
 } from './archive-return';
@@ -639,6 +640,11 @@ export function exchange(
   }
   // Moved here from another list, whose turn came after this one's: it is out of that now.
   if (record.leftOut?.some((id) => !tree.get(id))) record.fresh = true;
+  if (record.pruned !== undefined) {
+    const sound = soundPruned(record.pruned);
+    if (sound.length > 0) record.pruned = sound;
+    else delete record.pruned;
+  }
   if (treeAgreed < agreed) {
     // The tree went back to before this record (the start did not bring it back: the record
     // was not readable then, the list not loaded): what it lacks was lost, not deleted.

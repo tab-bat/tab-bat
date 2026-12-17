@@ -130,13 +130,22 @@ function knownWindows(known: Known, wanted: (id: NodeId) => boolean): KnownWindo
  * The entries of the state as nodes by the places last set, those only for which `there`
  * holds. The children are looked up once, when the first is asked for.
  */
-function nodesIn(state: RoomState): (there: (id: NodeId) => boolean) => Lookup {
+function nodesIn(
+  state: RoomState,
+): (
+  there: (id: NodeId) => boolean,
+  counts?: (id: NodeId, field: string, hlc: Hlc) => boolean,
+) => Lookup {
   let below: Map<NodeId, NodeId[]> | undefined;
-  return (there) => (id) => {
+  return (there, counts) => (id) => {
     const entry = state.get(id);
     if (!entry || !there(id)) return undefined;
     below ??= childrenBy(state.keys(), (each) => state.get(each)?.place?.value.parent);
-    return { ...fieldsIn(entry), id, children: below.get(id) ?? [] } as never;
+    const fields = counts
+      ? Object.entries(entry.fields).filter(([field, { hlc }]) => counts(id, field, hlc))
+      : undefined;
+    const seen = fields ? { ...entry, fields: Object.fromEntries(fields) } : entry;
+    return { ...fieldsIn(seen), id, children: below.get(id) ?? [] } as never;
   };
 }
 
@@ -158,6 +167,21 @@ function movedOut(
     at = state.get(at)?.place?.value.parent;
   }
   return at === ROOT_ID;
+}
+
+/**
+ * The place that takes an entry out of what was deleted together (`ids`): its own, or that of
+ * what it is in, whichever is the first to lead to something else.
+ */
+function placeLeading(state: RoomState, entry: NodeId, ids: ReadonlySet<NodeId>): Hlc | undefined {
+  const seen = new Set<NodeId>();
+  let at = entry;
+  for (;;) {
+    const place = state.get(at)?.place;
+    if (!place || !ids.has(place.value.parent) || seen.has(at)) return place?.hlc;
+    seen.add(at);
+    at = place.value.parent;
+  }
 }
 
 /** A change of an entry that changes nothing but that it is there again. */
@@ -249,6 +273,21 @@ export function sayThereAgain(state: RoomState, ids: NodeId[], clock: Clock): Ro
   return events;
 }
 
+/**
+ * What a stored record remembers, without what does not have the form expected here (written by
+ * another version, damaged): the list must go on syncing with it.
+ */
+export function soundPruned(stored: unknown): PrunedWindow[] {
+  if (!Array.isArray(stored)) return [];
+  const text = (value: unknown) => typeof value === 'string';
+  return stored.filter((each: Partial<Record<keyof PrunedWindow, unknown>> | null) => {
+    if (typeof each !== 'object' || each === null) return false;
+    const { id, archivedAt, ids, from, to } = each;
+    if (!text(id) || !text(from) || !text(to) || typeof archivedAt !== 'number') return false;
+    return Array.isArray(ids) && ids.every(text);
+  });
+}
+
 /** The windows about to be sent as deleted from the archive: known there, and nowhere here. */
 export function leavingArchive(
   known: Known,
@@ -310,8 +349,10 @@ export function rememberAgain(
 
 /**
  * On the device that deleted windows from its archive and sent that: what stays, as it was
- * changed elsewhere meanwhile, is there again, except what was deleted once more since. Gives
- * the events and what is still to be remembered.
+ * changed elsewhere meanwhile, is there again, except what was deleted once more since. A change
+ * this device made itself before that deletion does not count: it knew of it, also when its
+ * record went back to before both (a crash). Gives the events and what is still to be
+ * remembered.
  */
 export function takeBackDeletions(
   state: RoomState,
@@ -334,13 +375,22 @@ export function takeBackDeletions(
     );
     if (gone.size === 0) return [];
     const there = (each: NodeId) => isAlive(state, each) || gone.has(each);
+    const elsewhere = (hlc: Hlc | undefined) =>
+      hlc === undefined || hlc > to || memberOf(hlc) !== member;
+    const ids = new Set(window.ids);
+    const counts = (each: NodeId, field: string, hlc: Hlc) =>
+      field === 'type' || !ids.has(each) || elsewhere(hlc);
+    const marked = own(state.get(id)?.fields ?? {}, 'archivedAt')?.hlc;
     // Also while the window is here again without what was in it: a change of its place brings
     // back the window alone. Deleted by another device since, it waits: that deletion counts.
     const stays =
       there(id) &&
-      (markIn(state, id) !== archivedAt || (!window.kept && holdsKept(nodes(there), id)));
+      ((markIn(state, id) !== archivedAt && elsewhere(marked)) ||
+        (!window.kept && holdsKept(nodes(there, counts), id)));
     const back = [...gone].filter(
-      (each) => movedOut(state, each, id, there) || (stays && isIn(state, each, id)),
+      (each) =>
+        (movedOut(state, each, id, there) && elsewhere(placeLeading(state, each, ids))) ||
+        (stays && isIn(state, each, id)),
     );
     if (back.length === 0) return [window];
     events.push(...sayThereAgain(state, back, clock));

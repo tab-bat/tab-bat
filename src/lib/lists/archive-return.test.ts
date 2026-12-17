@@ -418,6 +418,96 @@ describe('together with a crash of the computer', () => {
     },
   );
 
+  /** What one device does on its own, in steps, each synced: then all of w is gone for good. */
+  const ALONE: Record<string, ((device: Device) => void)[]> = {
+    'a window taken out and deleted': [
+      (d) => void d.sync.takeFromArchive(['w']),
+      (d) => d.tree.remove('w'),
+    ],
+    'a window opened, closed and pruned later': [
+      WAYS['opened and closed into the archive again']!,
+      (d) => d.tree.remove('w'),
+    ],
+    'a tab dragged out and deleted, then the window pruned': [
+      (d) => d.tree.move('t1', 'beside'),
+      (d) => d.tree.remove('t1'),
+      (d) => d.closeOne(),
+    ],
+    'a group dragged out and deleted, then the window pruned': [
+      (d) => d.tree.move('g', 'beside'),
+      (d) => d.tree.remove('g'),
+      (d) => d.closeOne(),
+    ],
+    'a star put on a tab, the window deleted': [
+      (d) => void d.sync.setFavorite(['t2'], true),
+      (d) => d.tree.remove('w'),
+    ],
+    'a note put on a tab, the window deleted': [
+      (d) => void d.tree.update<TabNode>('t1', { note: 'keep' }),
+      (d) => d.tree.remove('w'),
+    ],
+    'a note put beside the tabs, the window deleted': [
+      (d) => void d.tree.insert({ id: 'n', type: 'note', text: 'keep' }, 'w'),
+      (d) => d.tree.remove('w'),
+    ],
+  };
+  it.each(Object.keys(ALONE).flatMap((what) => [1, 2].map((count) => ({ what, count }))))(
+    '$what by one device, then its record goes back: all stays deleted ($count)',
+    async (how) => {
+      const [a, b] = (await devices(how.count)) as [Device, Device];
+      b.window('beside');
+      await settle(a, b);
+      const before = at(b);
+      for (const step of ALONE[how.what]!) {
+        step(b);
+        await b.round();
+        await a.round();
+        await new Promise((resolve) => setTimeout(resolve, 2));
+      }
+      b.agreed = b.record.agreed;
+      b.record = before.record;
+      await settle(b, a);
+      for (const device of [a, b]) {
+        for (const id of ['w', 't1', 'g', 't2', 't3', 'n'])
+          expect(device.tree.get(id), id).toBeUndefined();
+        expect(device.outline('beside')).toEqual(['beside', [['beside-t', []]]]);
+      }
+    },
+  );
+
+  it('taken out elsewhere, read here and deleted, then the record goes back: it comes back', async () => {
+    const [a, b] = (await devices(1)) as [Device, Device];
+    const before = at(b);
+    a.sync.takeFromArchive(['w']);
+    await settle(a, b);
+    b.tree.remove('w');
+    await settle(b, a);
+    expect(a.tree.get('w')).toBeUndefined();
+    b.agreed = b.record.agreed;
+    b.record = before.record;
+    await settle(b, a);
+    // The old record does not say that the change was known here: keeping wins.
+    for (const device of [a, b]) expect(device.outline('w')).toEqual(whole(false));
+  });
+
+  it('a star put on one tab there and on another one here, then the record goes back', async () => {
+    const [a, b] = (await devices(2)) as [Device, Device];
+    const before = at(b);
+    b.sync.setFavorite(['t2'], true);
+    await b.round();
+    a.sync.setFavorite(['t1'], true);
+    b.tree.remove('w');
+    a.away = new Set(['two']);
+    b.away = new Set(['one']);
+    await a.round();
+    await b.round();
+    a.away = b.away = new Set();
+    b.agreed = b.record.agreed;
+    b.record = before.record;
+    await settle(b, a);
+    for (const device of [a, b]) expect(device.outline('w')).toEqual(whole(false));
+  });
+
   it('both out, the record of the deleting device back, its numbers missing in one location', async () => {
     const [a, b] = (await devices(2)) as [Device, Device];
     const before = at(b);
@@ -777,6 +867,33 @@ describe('a deletion stays one', () => {
       ]);
     }
   });
+});
+
+it.each<[string, unknown]>([
+  ['no ids', { id: 'x', archivedAt: 5, from: '1', to: '2' }],
+  ['ids of another kind', { id: 'x', archivedAt: 5, ids: [1], from: '1', to: '2' }],
+  ['no times', { id: 'x', archivedAt: 5, ids: ['x'] }],
+  ['no mark', { id: 'x', ids: ['x'], from: '1', to: '2' }],
+  ['nothing', null],
+  ['a text', 'x'],
+])('a memory with an entry that has %s does not stop the list', async (_what, bad) => {
+  for (const stored of [(good: unknown[]) => [bad, ...good], () => bad]) {
+    const [a, b] = (await devices(2)) as [Device, Device];
+    b.closeOne();
+    a.sync.takeFromArchive(['w']);
+    a.away = new Set(['two']);
+    b.away = new Set(['one']);
+    await a.round();
+    await b.round();
+    a.away = b.away = new Set();
+    b.record.pruned = stored(b.record.pruned!) as never;
+    b.window('more');
+    await settle(b, a);
+    expect(a.outline('more')).toEqual(['more', [['more-t', []]]]);
+    expect(b.record.pruned).toBeUndefined();
+    // What is sound in it still counts.
+    if (Array.isArray(stored([]))) expect(a.outline('w')).toEqual(whole(false));
+  }
 });
 
 it('a list remembers the deletions of the newest exchanges, and never cuts one', () => {
