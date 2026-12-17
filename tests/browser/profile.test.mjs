@@ -9,7 +9,7 @@
 // Windows' taskbar takes that icon needs a look at a real screen.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extensionCopy, launch, removeTempDirs, sleep, tempDir, waitFor } from './lib.mjs';
+import { extensionCopy, launch, removeTempDirs, tempDir, waitFor } from './lib.mjs';
 
 let s;
 let tree;
@@ -83,8 +83,7 @@ test(
       assert.equal(before.icon, '/icon/32.png');
       assert.equal(before.strip, null);
       assert.equal((await s.storage(['profile'])).profile, undefined);
-      // Asserting that nothing happens: a moment for a write that should not come.
-      await sleep(500);
+      // A write that comes later would be the first one below: they go one after another.
       assert.deepEqual(await iconWrites(), []);
     });
 
@@ -97,7 +96,8 @@ test(
       assert.equal(shown.strip, 'Profile: Work');
       assert.equal(shown.stripColor, shown.theme === 'dark' ? RED.dark : RED.light);
       await waitFor(async () => (await iconWrites())[0]?.done !== undefined);
-      const [write] = await iconWrites();
+      const [write, ...others] = await iconWrites();
+      assert.deepEqual(others, [], 'the only write so far: none came while it was off');
       assert.equal(write.done, true);
       assert.deepEqual(write.sizes, ['16', '32']);
       assert.deepEqual(write.mark, RED.icon, 'the mark in the corner is in the icon color');

@@ -7,12 +7,17 @@
 // and a click is dispatched to the worker's own `contextMenus.onClicked` listeners. Chrome
 // cannot read its menu's titles back: the worker's `contextMenus.create` is wrapped to note
 // them (and `remove` to count how often the menu is built again).
+// covers: src/lib/background/link-menu.ts, src/lib/tree/link-targets.ts
+// covers: src/entrypoints/quicklist/LinkWindow.svelte, src/entrypoints/tree/LinkQuestion.svelte
+// covers: src/entrypoints/tree/link-ask.ts, src/entrypoints/options/parts/LinkMenu.svelte
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   extensionCopy,
   launch,
+  linkAnswer,
   pageServer,
+  questionOver,
   removeTempDirs,
   settled,
   tempDir,
@@ -351,19 +356,15 @@ test('the question in the open Tab-Bat window', { timeout: 120000 }, async (t) =
     const token = await asking;
     assert.equal(typeof token, 'string');
     await tree.evaluate(() => window.__asking.disconnect());
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await questionOver(tree, token);
     // The yes it would have sent, from another view: nothing waits under the token any more.
-    await tree.evaluate(
-      (tokenAsked, targetId) => {
-        const port = chrome.runtime.connect({ name: 'tree-view' });
-        port.postMessage({ type: 'link-add', token: tokenAsked, targetId, leave: true });
-        setTimeout(() => port.disconnect(), 1000);
-      },
+    const answer = await linkAnswer(tree, {
+      type: 'link-add',
       token,
-      office.id,
-    );
-    // Asserts that nothing comes.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+      targetId: office.id,
+      leave: true,
+    });
+    assert.deepEqual(answer, { type: 'link', token }, 'handled, and nothing added');
     assert.deepEqual(await withUrl(url), [], 'not added');
     assert.equal(smallWindows(), before, 'no small window');
     await tree.close();

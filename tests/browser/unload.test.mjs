@@ -6,6 +6,8 @@
 // unloaded before its page brought its title. The tabs of a larger window wait together for
 // their addresses: their pages are asked for at the same time, not one after the other. Tabs
 // marked "Open with the window" load with only the active tab loading, unless asked not to.
+// covers: src/lib/tree/discard.ts, src/lib/background/browser-actions/opening.ts
+// covers: src/entrypoints/options/parts/OpenLoad.svelte
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';

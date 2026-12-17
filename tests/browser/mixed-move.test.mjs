@@ -4,6 +4,8 @@
 // user's yes). Only the private window closes and opens again, in a normal window; the normal
 // one stays open, the same window. Undo is one step: the normal window goes back and stays
 // open, the other closes and opens again in a private window, and nothing of it is stored.
+// covers: src/lib/background/browser-actions/move.ts, src/lib/background/browser-actions/undo.ts
+// covers: src/lib/tree/private-list.ts, src/entrypoints/tree/ConfirmAcross.svelte
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extensionCopy, launch, pageServer, removeTempDirs, tempDir, waitFor } from './lib.mjs';

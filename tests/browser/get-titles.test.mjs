@@ -3,6 +3,8 @@
 // one page that leads elsewhere, stopping, no answer, undo; the tabs opened for it never enter
 // the tree and are closed again, also after the background stopped in between; one the user
 // goes to becomes an ordinary tab. (What each case does in detail: `title-run.test.ts`.)
+// covers: src/lib/background/title-run.ts, src/lib/background/title-tabs.ts
+// covers: src/lib/tree/page-title.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extensionCopy, launch, removeTempDirs, sleep, tempDir, waitFor } from './lib.mjs';

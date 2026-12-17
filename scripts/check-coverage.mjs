@@ -9,12 +9,17 @@
 //   node scripts/check-coverage.mjs --strict-baseline     also fail when the baseline is behind
 //   node scripts/check-coverage.mjs --only-changed        after a run of only some tests (the
 //                                                         targeted checks): judges the changed
-//                                                         files and their baseline entries only
+//                                                         files and their baseline entries; of
+//                                                         the others it names those that rose for
+//                                                         sure and says which it cannot judge
+//   node scripts/check-coverage.mjs --report <file>       the extension's report, if not that of
+//                                                         `npm run coverage`
 //
-// On a release or hotfix branch (CI and `npm run check:release` pass --strict-baseline) a
-// baseline whose numbers rose by more than BASELINE_SLACK fails the check, so that it does
-// not fall behind until the release; a smaller rise may be the difference between Windows
-// and Linux, which a baseline written on the other system cannot take away.
+// On a release or hotfix branch (CI and `npm run check:release` pass --strict-baseline), and
+// in the targeted checks of any branch, a baseline whose numbers rose by more than
+// BASELINE_SLACK fails the check, so that it does not fall behind until the release; a
+// smaller rise may be the difference between Windows and Linux, which a baseline written on
+// the other system cannot take away.
 //
 // The baseline never falls: --update-baseline takes risen numbers, drops files that reached
 // the mark and adds files below it, but keeps the old number where one fell. A file of the
@@ -30,11 +35,11 @@ import {
   nextBaseline,
   parseBaseline,
   parseDiff,
+  partialRise,
   risenFiles,
 } from '../src/lib/coverage-check.ts';
 
 const BASELINE = 'coverage-baseline.json';
-const CLIENT_REPORT = 'coverage/coverage-final.json';
 const SERVER_REPORT = 'server/coverage/lcov.info';
 
 const git = (...args) =>
@@ -44,6 +49,8 @@ function argument(name) {
   const at = process.argv.indexOf(name);
   return at >= 0 ? process.argv[at + 1] : undefined;
 }
+
+const CLIENT_REPORT = argument('--report') ?? 'coverage/coverage-final.json';
 
 const root = git('rev-parse', '--show-toplevel');
 process.chdir(root);
@@ -92,15 +99,35 @@ if (base) {
 }
 
 // After a run of only some tests, the numbers of the files no change touched say nothing.
+const whole = baseline;
 if (onlyChanged) baseline = baselineOfChanges(baseline, changes);
+const others = Object.fromEntries(
+  Object.entries(whole).filter(([path]) => !Object.hasOwn(baseline, path)),
+);
+const partial = partialRise(coverage, others);
 const problems = coverageProblems(coverage, changes, baseline, existsSync);
-const risen = risenFiles(coverage, baseline);
+const risen = [...risenFiles(coverage, baseline), ...partial.risen];
 if (process.argv.includes('--strict-baseline')) {
-  for (const path of risenFiles(coverage, baseline, BASELINE_SLACK)) {
+  const serverToo = [...changes.keys()].some((path) => path.startsWith('server/'))
+    ? ' and `npm test` in server/'
+    : '';
+  const raised = onlyChanged
+    ? `run \`npm run coverage\`${serverToo}, then \`node scripts/check-coverage.mjs --base ${base} --update-baseline\`, and commit ${BASELINE}`
+    : 'run with --update-baseline and commit it';
+  for (const path of [...risenFiles(coverage, baseline, BASELINE_SLACK), ...partial.risen]) {
     problems.push(
-      `${path}: coverage rose above ${BASELINE} by more than ${BASELINE_SLACK} point(s); run with --update-baseline and commit it`,
+      `${path}: coverage rose above ${BASELINE} by more than ${BASELINE_SLACK} point(s); ${raised}`,
     );
   }
+}
+if (onlyChanged) {
+  console.log(
+    `NOT CHECKED: the coverage floors per folder${
+      partial.open.length > 0
+        ? `, and whether coverage rose or fell in ${partial.open.length} unchanged file(s) of ${BASELINE} (CI fails on a rise): ${partial.open.join(', ')}`
+        : ''
+    }`,
+  );
 }
 if (risen.length > 0 && problems.length === 0) {
   console.log(

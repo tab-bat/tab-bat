@@ -9,6 +9,8 @@
 // Not in the test profile: Tab-Bat gives back at the start what no setting needs yet.
 // The access is asked for as Tab-Bat asks for it, without the servers' ports: Firefox lists an
 // origin with a port as granted but lets no request through with it (the last test below).
+// covers: src/lib/permissions.ts, src/lib/sync/webdav.ts, src/lib/sync/sync-state.ts
+// covers: src/entrypoints/options/SyncSettings.svelte
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';

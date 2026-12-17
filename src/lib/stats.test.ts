@@ -9,6 +9,7 @@ import {
   codeStats,
   compareVersions,
   countLines,
+  coversAll,
   coverageTotals,
   decisionCount,
   filesBelowMark,
@@ -264,13 +265,25 @@ describe('coverage', () => {
   };
 
   it('sums lines and branch arms over all files', () => {
-    expect(coverageTotals(fromIstanbul(report, '/repo'))).toEqual({ lines: 60, branches: 75 });
+    const tracked = ['src/lib/a.ts', 'src/lib/b.ts', 'src/lib/a.test.ts', 'docs/FEATURES.md'];
+    expect(coverageTotals(fromIstanbul(report, '/repo'), tracked)).toEqual({
+      lines: 60,
+      branches: 75,
+    });
     const server = fromLcov(
       'SF:src/a.ts\nDA:1,1\nDA:2,0\nBRDA:1,0,0,1\nend_of_record\n',
       'server/',
     );
-    expect(coverageTotals(server)).toEqual({ lines: 50, branches: 100 });
-    expect(coverageTotals(new Map())).toBeNull();
+    expect(coverageTotals(server, ['server/src/a.ts'])).toEqual({ lines: 50, branches: 100 });
+    expect(coverageTotals(new Map(), [])).toBeNull();
+  });
+
+  it('has no number for a report of only some of the files', () => {
+    const files = fromIstanbul(report, '/repo');
+    const tracked = ['src/lib/a.ts', 'src/lib/b.ts', 'src/lib/c.ts'];
+    expect(coversAll(files, tracked)).toBe(false);
+    expect(coverageTotals(files, tracked)).toBeNull();
+    expect(coversAll(files, tracked.slice(0, 2))).toBe(true);
   });
 
   it('counts the logic files below the mark, not the helpers', () => {

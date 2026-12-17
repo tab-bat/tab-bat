@@ -2,12 +2,15 @@
 // A window opened from the archive: one tab of an archived window opened from the tree, the
 // mark in its row, and closing it sends the window back to the archive whole; a click on the
 // mark keeps it in the list instead.
+// covers: src/lib/tree/archive.ts, src/lib/tree/closing.ts, src/lib/tree/ghost.ts
+// covers: src/lib/tree/sync.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   descendants,
   extensionCopy,
   graceOver,
+  inArchive,
   launch,
   pageServer,
   removeTempDirs,
@@ -83,13 +86,7 @@ async function archivedWindow(prefix, { group = false } = {}) {
     (n) => n.type === 'window' && n.chromeWindowId === windowId,
   ).id;
   await s.run((id) => chrome.windows.remove(id), windowId);
-  const archived = await waitFor(
-    async () => {
-      const node = (await s.nodes()).find((n) => n.id === nodeId);
-      return node?.archivedAt ? node : undefined;
-    },
-    { timeout: 10000 },
-  );
+  const archived = await inArchive(s, nodeId);
   return { nodeId, urls, archivedAt: archived.archivedAt };
 }
 

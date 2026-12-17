@@ -226,6 +226,21 @@ export async function titleSteps(t, s, tree, pages) {
  * once, and the keyboard on "Stop" as a run ends by itself.
  */
 export async function wrongPageSteps(t, s, tree, pages) {
+  await t.test('the test browser looks up no name: every one is unknown to it', async () => {
+    const reached = (url) =>
+      s.run(
+        (u) =>
+          fetch(u, { mode: 'no-cors' }).then(
+            () => true,
+            () => false,
+          ),
+        url,
+      );
+    assert.ok(await reached(pages.url('reached')), 'a page on this computer is there');
+    // A name that exists: with a lookup, the page would come.
+    assert.equal(await reached('https://example.com/'), false);
+  });
+
   await t.test('a warning, an error and an interim page give no title', async () => {
     const unknown = 'http://xn--mnchen-3ya.invalid/';
     const paths = [pages.distrusted, unknown, 'missing-1', 'check-1'];

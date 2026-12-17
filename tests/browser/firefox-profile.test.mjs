@@ -5,7 +5,7 @@
 // color kept. The toolbar icon has no getter: the background page's `action.setIcon` is watched.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { removeTempDirs, sleep, waitFor } from './lib.mjs';
+import { removeTempDirs, waitFor } from './lib.mjs';
 import {
   firefoxExtensionCopy,
   firefoxProfile,
@@ -67,8 +67,7 @@ test('Firefox: this profile, off, on and off again', { timeout: 120000, skip }, 
     assert.match(plain.title, /^Tab-Bat \S/);
     assert.equal(plain.icon, '/icon/32.png');
     assert.equal(plain.strip, null);
-    // Asserting that nothing happens: a moment for a write that should not come.
-    await sleep(500);
+    // A write that comes later would be the first one below: they go one after another.
     assert.deepEqual(await iconWrites(), []);
   });
 

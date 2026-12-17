@@ -2,6 +2,7 @@
 // "Close the other tabs and keep them": the other tabs of the window close in the browser and
 // stay saved in their places, a pinned one comes back pinned when it is opened, and one undo
 // brings them all back open.
+// covers: src/lib/background/browser-actions/closing.ts, src/lib/tree/tree-actions.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

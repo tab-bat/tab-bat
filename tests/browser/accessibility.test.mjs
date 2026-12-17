@@ -7,6 +7,11 @@
 // itself on Ctrl+F; small windows keep the setup's buttons in view; the settings page "What
 // is new" has a heading per version and its links are reached by keys; no settings page
 // scrolls sideways at 320 px.
+// covers: src/entrypoints/tree/Cleanup.svelte, src/entrypoints/tree/ContextMenu.svelte
+// covers: src/entrypoints/tree/Help.svelte, src/entrypoints/tree/Setup.svelte
+// covers: src/entrypoints/tree/keyboard.ts, src/entrypoints/options/App.svelte
+// covers: src/entrypoints/options/pages/NewsPage.svelte, src/entrypoints/options/settings.css
+// covers: src/lib/ui/menu-place.ts, src/lib/ui/focus.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

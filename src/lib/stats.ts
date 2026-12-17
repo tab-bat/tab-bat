@@ -321,9 +321,23 @@ export function browserTestFiles(files: readonly string[]): {
 // ---------------------------------------------------------------------------------------
 // Coverage
 
-/** Lines and branches covered over all files of a report. */
-export function coverageTotals(files: ReadonlyMap<string, FileCoverage>): Percentages | null {
-  if (files.size === 0) return null;
+/**
+ * Whether a coverage report has every logic file of `tracked`: one of a run for only some files
+ * says nothing about the whole. A report names also the files no test ran.
+ */
+export function coversAll(
+  files: ReadonlyMap<string, FileCoverage>,
+  tracked: readonly string[],
+): boolean {
+  return files.size > 0 && tracked.filter(inScope).every((path) => files.has(path));
+}
+
+/** Lines and branches covered over all files of a report; missing without a report of all `tracked`. */
+export function coverageTotals(
+  files: ReadonlyMap<string, FileCoverage>,
+  tracked: readonly string[],
+): Percentages | null {
+  if (!coversAll(files, tracked)) return null;
   let lines = 0;
   let linesCovered = 0;
   let arms = 0;

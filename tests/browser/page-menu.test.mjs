@@ -8,6 +8,7 @@
 // dispatched to the worker's own `contextMenus.onClicked` listeners with the tab as Chrome
 // gives it. Chrome cannot read its menu's entries back: the worker's `contextMenus.create` is
 // wrapped to note them.
+// covers: src/lib/background/link-menu.ts, src/lib/tree/link-targets.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';

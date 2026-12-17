@@ -30,6 +30,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
+import { NO_LOOKUPS, QUIET_CHROME } from '../../scripts/quiet-browser.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 /** The build under test; `TAB_BAT_BUILD` points to another one (an older version, to compare). */
@@ -458,6 +459,40 @@ export async function graceOver(session, nodeId, timeout = 15000) {
 }
 
 /**
+ * Waits until a closed window is in the archive, and returns its entry. The error says where
+ * it stands instead: its entry with what is in it, the windows in the archive, and the last
+ * entries of the log (structure and the browser's ids only).
+ */
+export async function inArchive(session, nodeId, timeout = 10000) {
+  const archived = await waitFor(
+    async () => {
+      const node = (await session.nodes()).find((n) => n.id === nodeId);
+      return node?.archivedAt ? node : undefined;
+    },
+    { timeout, soft: true },
+  );
+  if (archived) return archived;
+  const nodes = await session.nodes();
+  const short = ({ id, type, listId, children, ...n }) => ({
+    id,
+    type,
+    ...(type === 'window' ? { listId, children: children.length } : {}),
+    chromeId: n.chromeWindowId ?? n.chromeGroupId ?? n.chromeTabId ?? null,
+    closingSince: n.closingSince,
+    archivedAt: n.archivedAt,
+    fromArchive: n.fromArchive && true,
+  });
+  const window = nodes.find((n) => n.id === nodeId);
+  const lines = [
+    `window ${nodeId} not in the archive within ${timeout} ms (now ${Date.now()})`,
+    window ? JSON.stringify([window, ...descendants(nodes, nodeId)].map(short)) : 'it is gone',
+    `in the archive: ${JSON.stringify(nodes.filter((n) => n.archivedAt).map(short))}`,
+    ...(await session.diagnostics()).slice(-25).map((entry) => JSON.stringify(entry).slice(0, 400)),
+  ];
+  throw new Error(lines.join('\n'));
+}
+
+/**
  * Waits until the background has handled the tab `tabId` was created, and everything its
  * event queued (the read of its window among it): the event is in the log, and a request
  * sent after that is answered after it (the views' requests and the browser's events go
@@ -473,19 +508,92 @@ export async function tabEventDone(session, tabId) {
   await session.diagnostics();
 }
 
-/**
- * The moment after a next tab opened in which tabs closed count as closed together and open
- * only one (`NEXT_TOGETHER_MS`), read from the source so that the tests follow when it changes.
- */
-const NEXT_TOGETHER_MS = (() => {
-  const source = readFileSync(
-    join(ROOT, 'src/lib/background/browser-actions/next-plan.ts'),
-    'utf8',
+/** A number the product waits for, read from its source, so that the tests follow when it changes. */
+function numberIn(file, name) {
+  const found = new RegExp(`export const ${name} = ([\\d_]+);`).exec(
+    readFileSync(join(ROOT, file), 'utf8'),
   );
-  const found = /export const NEXT_TOGETHER_MS = (\d+);/.exec(source);
-  if (!found) throw new Error('NEXT_TOGETHER_MS not found in next-plan.ts');
-  return Number(found[1]);
-})();
+  if (!found) throw new Error(`${name} not found in ${file}`);
+  return Number(found[1].replaceAll('_', ''));
+}
+
+/** The moment after a next tab opened in which tabs closed count as closed together and open only one. */
+const NEXT_TOGETHER_MS = numberIn(
+  'src/lib/background/browser-actions/next-plan.ts',
+  'NEXT_TOGETHER_MS',
+);
+/** The grace after which a window closed in the browser becomes a step ("Window closed"). */
+const WINDOW_CLOSE_GRACE_MS = numberIn('src/lib/background/context.ts', 'WINDOW_CLOSE_GRACE_MS');
+/** How long an unpin is held back, in case the tab closes. */
+const UNPIN_WAIT_MS = numberIn('src/lib/background/unpin.ts', 'UNPIN_WAIT_MS');
+
+/**
+ * Past the grace of a window closed just now, with room, for asserting that its close did not
+ * become a step of its own. Where the close does get finished, `graceOver` waits for that.
+ */
+export const pastGrace = () => sleep(WINDOW_CLOSE_GRACE_MS + 1000);
+
+/** Past the wait for an unpin, with room, for asserting what a close left pinned. */
+export const pastUnpin = () => sleep(UNPIN_WAIT_MS + 900);
+
+/**
+ * Sends the background a message about a question from the browser's menu (`link-ask`,
+ * `link-add`) from a connection of its own in an extension page, and returns what it answers
+ * there: `link` while something waits under the token, `added` once it went in, neither when
+ * nothing waits any more. The answer is the sign that the message was handled.
+ */
+export async function linkAnswer(page, message) {
+  return page.evaluate(
+    (m) =>
+      new Promise((resolve, reject) => {
+        const port = chrome.runtime.connect({ name: 'tree-view' });
+        const timer = setTimeout(() => {
+          port.disconnect();
+          reject(new Error(`no answer to ${m.type}`));
+        }, 10000);
+        port.onMessage.addListener((answer) => {
+          if (answer.type !== 'link' || answer.token !== m.token) return;
+          clearTimeout(timer);
+          port.disconnect();
+          resolve(answer);
+        });
+        port.postMessage(m);
+      }),
+    message,
+  );
+}
+
+/** Waits until nothing waits for an answer under this token any more (see `linkAnswer`). */
+export async function questionOver(page, token) {
+  await waitFor(async () => !(await linkAnswer(page, { type: 'link-ask', token })).link);
+}
+
+/**
+ * Notes in a page with the tree which entry the background says is the active tab, from now
+ * on; `activeTold` waits for one. The connection is made after the view's own, so the view has
+ * been told before it.
+ */
+export async function noteActive(page) {
+  await page.evaluate(() => {
+    window.__activeTold = undefined;
+    const port = chrome.runtime.connect({ name: 'tree-view' });
+    port.onMessage.addListener((m) => {
+      if (m.type === 'active-tab') window.__activeTold = m.nodeId;
+    });
+  });
+}
+
+/**
+ * Waits until the view in this page was told that `nodeId` is the active tab, and has drawn
+ * what follows from it (`noteActive` before): the sign before asserting what following the
+ * active tab leaves as it is.
+ */
+export async function activeTold(page, nodeId) {
+  await waitFor(() => page.evaluate((id) => window.__activeTold === id, nodeId));
+  await page.evaluate(
+    () => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn, 50))),
+  );
+}
 
 /**
  * Waits until the moment after the last next tab opened (`next-tab` in the log) is over in
@@ -549,6 +657,8 @@ export async function launch({
       '--disable-search-engine-choice-screen',
       '--enable-unsafe-extension-debugging',
       '--lang=de',
+      ...QUIET_CHROME,
+      NO_LOOKUPS,
       // GitHub's Ubuntu runners do not allow Chrome's sandbox (user namespaces); only there.
       ...(process.env.CI ? ['--no-sandbox'] : []),
       ...(restore ? ['--restore-last-session'] : []),

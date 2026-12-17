@@ -4,6 +4,8 @@
 // local folder. Changes, renaming and deleting arrive; a device that dies after writing a
 // pack and before saving its record does not overwrite that pack with the next; a
 // list parked in the middle of a round deletes nothing elsewhere.
+// covers: src/lib/sync/store.ts, src/lib/sync/webdav.ts, src/lib/sync/local-folder.ts
+// covers: src/lib/sync/format.ts, src/lib/background/sync-round.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

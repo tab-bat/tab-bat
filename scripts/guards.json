@@ -3841,6 +3841,38 @@
     "tests": ["src/lib/lists/replica.test.ts"]
   },
   {
+    "id": "target-group-needs-its-window",
+    "what": "\"Add link to\" and \"Move ›\": a group in a window that is not offered (one of a list kept private) is not offered either",
+    "file": "src/lib/tree/link-targets.ts",
+    "pattern": "return window !== undefined && options.offered(window);",
+    "mutation": "return window !== undefined;",
+    "tests": ["src/lib/tree/link-targets.test.ts"]
+  },
+  {
+    "id": "reading-mark-start-tab-ignored",
+    "what": "tab by tab: a reading mark on a pinned tab or one that opens with the window does not count, so the next tab follows the one being read",
+    "file": "src/lib/tree/next-tab.ts",
+    "pattern": "tab.readingMark === true && !isStartTab(tab, window)",
+    "mutation": "tab.readingMark === true",
+    "tests": ["src/lib/tree/reading-mark.test.ts"]
+  },
+  {
+    "id": "toolbar-icon-older-look-dropped",
+    "what": "a toolbar icon drawn for an older name or color of the profile is not stored over the one shown now",
+    "file": "src/lib/profile-page.ts",
+    "pattern": "if (mine === drawing) await deps.write(",
+    "mutation": "await deps.write(",
+    "tests": ["src/lib/profile-page.test.ts"]
+  },
+  {
+    "id": "torn-read-group-taken-as-gone",
+    "what": "a window read while it closes, its tabs still naming a group that is gone already, keeps the group's link and goes to the archive whole",
+    "file": "src/lib/background/browser-read.ts",
+    "pattern": "named.every((id) => id < 0 || known.has(id)) ? own : undefined",
+    "mutation": "own",
+    "tests": ["src/lib/background/browser-read.test.ts"]
+  },
+  {
     "id": "server-image-found-unsigned",
     "what": "a server image found under its version without a valid signature stops the run",
     "file": "src/lib/server-image.ts",

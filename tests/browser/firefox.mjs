@@ -35,6 +35,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { join } from 'node:path';
+import { QUIET_FIREFOX } from '../../scripts/quiet-browser.mjs';
 import { ROOT, Session, tempDir, waitFor } from './lib.mjs';
 
 const GECKO_ID = 'tab-bat@tab-bat';
@@ -194,6 +195,7 @@ export async function launchFirefox({ profile, extension, prefs = {}, startPage 
         'extensions.webextensions.keepStorageOnUninstall': true,
         'extensions.webextensions.keepUuidOnUninstall': true,
         'intl.locale.requested': 'de',
+        ...QUIET_FIREFOX,
         ...prefs,
       },
     }),

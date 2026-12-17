@@ -7,6 +7,8 @@
 // The access to the server and the consent to send "browsing activity" are asked for in one
 // click, as the settings do when connecting, and granted without the prompt
 // (`GRANT_WITHOUT_PROMPT`, see firefox.mjs).
+// covers: src/lib/sync/, src/lib/shared/, src/lib/background/sync-engine.ts
+// covers: src/lib/background/sync-round.ts, src/lib/background/list-sync.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

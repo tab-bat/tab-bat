@@ -39,6 +39,7 @@ import {
   caughtGuards,
   codeStats,
   countLines,
+  coversAll,
   coverageTotals,
   decisionCount,
   filesBelowMark,
@@ -208,11 +209,18 @@ const istanbul = json('coverage/coverage-final.json');
 const extensionFiles = istanbul === undefined ? new Map() : fromIstanbul(istanbul, root);
 const lcov = report('server/coverage/lcov.info');
 const serverCoverage = lcov === undefined ? new Map() : fromLcov(lcov, 'server/');
+const present = files.filter((file) => existsSync(at(file)));
+const clientFiles = present.filter((file) => !file.startsWith('server/'));
+const serverSources = present.filter((file) => file.startsWith('server/'));
+if (extensionFiles.size > 0 && !coversAll(extensionFiles, clientFiles))
+  missing.push("the extension's coverage (its report has only some files: npm run coverage)");
+if (serverCoverage.size > 0 && !coversAll(serverCoverage, serverSources))
+  missing.push("the server's coverage (its report has only some files: npm test in server/)");
 const coverage = {
-  extension: coverageTotals(extensionFiles),
-  server: coverageTotals(serverCoverage),
+  extension: coverageTotals(extensionFiles, clientFiles),
+  server: coverageTotals(serverCoverage, serverSources),
   filesBelowMark:
-    extensionFiles.size > 0 && serverCoverage.size > 0
+    coversAll(extensionFiles, clientFiles) && coversAll(serverCoverage, serverSources)
       ? filesBelowMark(new Map([...extensionFiles, ...serverCoverage]))
       : null,
 };
