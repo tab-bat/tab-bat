@@ -212,16 +212,16 @@ export function keepTakenOut(
 /**
  * On the device that deleted a window from its archive: what stays, as it was changed elsewhere
  * meanwhile, is no longer known here, so that it is not sent as deleted and comes in as new.
- * `isHere`: in the tree, in whatever list. Gives whether there was any.
+ * `isHere`: in the tree, in whatever list. Gives the entries that come in.
  */
 export function letBackIn(
   state: RoomState,
   known: Map<NodeId, Projection>,
   isHere: (id: NodeId) => boolean,
-): boolean {
+): NodeId[] {
   const there = (id: NodeId) => isAlive(state, id);
   const get = nodesIn(state)(there);
-  let any = false;
+  const back: NodeId[] = [];
   for (const window of knownWindows(known, (id) => !isHere(id))) {
     const stays =
       there(window.id) &&
@@ -233,10 +233,20 @@ export function letBackIn(
       // deleted once more, it would be newer than the deletion that device takes back.
       if (!stays && !(there(id) && movedOut(state, id, window.id, there))) continue;
       known.delete(id);
-      any = true;
+      if (there(id)) back.push(id);
     }
   }
-  return any;
+  return back;
+}
+
+/**
+ * Says of entries that they are there again: for a device whose record went back to before it
+ * sent their deletion, which it may still have to read in another storage location.
+ */
+export function sayThereAgain(state: RoomState, ids: NodeId[], clock: Clock): RoomEvent[] {
+  const events = ids.map((id) => thereAgain(id, state.get(id)?.fields.type?.value, clock));
+  applyEvents(state, events);
+  return events;
 }
 
 /** The windows about to be sent as deleted from the archive: known there, and nowhere here. */
@@ -333,13 +343,10 @@ export function takeBackDeletions(
       (each) => movedOut(state, each, id, there) || (stays && isIn(state, each, id)),
     );
     if (back.length === 0) return [window];
-    for (const each of back) {
-      events.push(thereAgain(each, state.get(each)?.fields.type?.value, clock));
-      gone.delete(each);
-    }
+    events.push(...sayThereAgain(state, back, clock));
+    for (const each of back) gone.delete(each);
     return gone.size > 0 ? [{ ...window, ids: [...gone] }] : [];
   });
-  applyEvents(state, events);
   return { events, pruned: left };
 }
 

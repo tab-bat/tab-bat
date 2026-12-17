@@ -34,6 +34,7 @@ import {
   letBackIn,
   rememberAgain,
   rememberPruned,
+  sayThereAgain,
   takeBackDeletions,
   type PrunedWindow,
 } from './archive-return';
@@ -656,7 +657,9 @@ export function exchange(
   /** A window deleted here is back, as it was taken out of the archive elsewhere. */
   let back = false;
   if (met) {
-    back = letBackIn(record.state, record.known, isHere);
+    const letIn = letBackIn(record.state, record.known, isHere);
+    back = letIn.length > 0;
+    if (treeAgreed > agreed) events.push(...sayThereAgain(record.state, letIn, clock));
     const view = () => listView(tree, record.listId);
     events.push(...keepTakenOut(record.state, record.known, view, record.pending, clock));
   }

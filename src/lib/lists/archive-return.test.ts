@@ -387,6 +387,32 @@ describe('together with a crash of the computer', () => {
     },
   );
 
+  it('both out, the record of the deleting device back, its numbers missing in one location', async () => {
+    const [a, b] = (await devices(2)) as [Device, Device];
+    const before = at(b);
+    a.sync.takeFromArchive(['w']);
+    b.closeOne();
+    a.away = new Set(['two']);
+    b.away = new Set(['one']);
+    await a.round();
+    await b.round();
+    // Its packs are in location two only; it goes on in location one, with those numbers unused
+    // there, and reads them back later.
+    b.agreed = b.record.agreed;
+    b.record = before.record;
+    b.window('more');
+    // Later than what it sent before: its clock does not know of that any more.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    b.away = new Set(['two']);
+    await b.round();
+    a.away = b.away = new Set();
+    await settle(b, a);
+    for (const device of [a, b]) {
+      expect(device.outline('w')).toEqual(whole(false));
+      expect(device.outline('more')).toEqual(['more', [['more-t', []]]]);
+    }
+  });
+
   it.each(['tree', 'record'] as const)(
     'the %s of the device that took it out goes back to before: whole and once',
     async (part) => {
