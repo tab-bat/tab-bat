@@ -62,7 +62,25 @@ Several devices change the same list, often offline, through storage locations t
 - An incoming setting is stored value first, time last, and only if its time is still later than the time here, read after every stamp that waits to be written. Setting back to the defaults writes all chosen settings in one step.
 - A list's record is written only when it changed: the record store (`keptRecords`) leaves an edit unwritten when the record is the object last stored and unchanged since, told by the `Map`s of `state` and `known` and a count of changes made to them in place (`changedInPlace`), the pack objects, and the JSON text of the rest. Code that changes `state` or `known` in place must call `changedInPlace`; every unit test checks each edit left unwritten against the stored record (`src/test/setup.ts`). The order of the writes stays (sealed pack stored before it goes out, `sent` after).
 
+### After a crash of the computer: stores of different age
+
+2026-12-17 (#372). The tree, the lists' sync records and the settings are three stores (two databases and `storage.local`). After a crash of the computer each may be older than the others: Firefox, and Chrome with its SQLite storage, keep every database in a file of its own. What is missing in one store was then lost, not deleted.
+
+- Each list has a number for the last agreement between the tree and its record. `exchange` raises it when it changed the record. The tree's database stores it in the same write as the tree (`marks`, `agreed:<list>`), and the record holds it too (`ListRecord.agreed`). The tree is saved first, so in normal life, also after a stop or a failed save at any point, the tree's number is never the smaller one. Ordinary saves carry no number.
+- The tree's number is smaller: the tree went back. Its lists are brought to what the record agreed to (`bringBack`), at the start of a browser session before the windows are read (`crash-recovery.ts`), else in the next `exchange`. Nothing missing goes out as deleted. An entry the record did not agree to goes only if another device deleted it and it is not open. So what was deleted here in the lost stretch may come back, on every device.
+- The record's number is smaller: the record went back. What the tree and the state read from the storage locations have alike counts as agreed (`agreeWhereSame`), and is not stamped anew.
+- No number on either side (the update from 1.5) is no crash, and changes nothing.
+- The tree's database keeps a copy of the lists (`marks`, `lists`), written before every change of the settings. A start puts both together (`lists-at-start.ts`): a list only one of them has stays, the newer description counts, and between two as new as each other the private one.
+- A list missing here counts as deleted here only with a mark from its deletion (`deleted:<list>`), which stays until the deletion is out. Without the mark it was lost and arrives again. Before, it was deleted on every device.
+- Entries of a list nothing describes are never put into another list ([0008](0008-lists.md)).
+- What a crash can still take: changes that were in no sync record yet, so without a storage location everything in the lost stretch. Nothing can tell that they are missing.
+- Entries that moved between lists: an entry left out because the tree has it in another list is remembered (`leftOut`), and taken in once it has left that one. Before, a list that had its turn before the old one stayed without the entry.
+
 ## Rejected alternatives
+
+- A number raised with every save of the tree: it would write into both databases for every change, and the record would be behind after every ordinary stop, which is no crash.
+- Trusting the order of the two writes, or only `durability: 'strict'`: the order in which writes are confirmed is not the order in which they reach the disk, and even a strict write is no guarantee on every disk.
+- Asking after a crash which missing entries were deleted: the user cannot know, and keeping loses nothing.
 
 - One shared file per list: lost updates.
 - Move algorithms and fractional indexing from the literature, conflict copies for notes, or an edit time per field in the tree: more than the merge needs; field-level last-writer-wins is enough.
