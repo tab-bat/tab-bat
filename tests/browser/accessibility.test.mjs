@@ -6,11 +6,14 @@
 // the context menu and its lists of choices stay inside the window; the help searches
 // itself on Ctrl+F; small windows keep the setup's buttons in view; the settings page "What
 // is new" has a heading per version and its links are reached by keys; no settings page
-// scrolls sideways at 320 px.
+// scrolls sideways at 320 px; what a row's menu does by keys leaves the focus in the tree.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  backupOf,
+  chooseByKeys,
   extensionCopy,
+  focusRow,
   launch,
   pageServer,
   removeTempDirs,
@@ -23,6 +26,8 @@ import {
 let pages;
 let s;
 let tree;
+
+const savedTab = (id) => ({ id, url: `https://${id}.example.com/`, title: id });
 
 before(async () => {
   pages = await pageServer();
@@ -389,6 +394,109 @@ test(
     } finally {
       await panel.close();
       await s.setStorage({ language: 'en' });
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+// The menu of a row by keys only: the row moves or goes, and the keyboard (and a screen reader)
+// stays in the tree instead of on the page as a whole.
+test(
+  'the menu of a row by keys: the focus stays in the tree, a move to a target is said',
+  { timeout: 120000 },
+  async () => {
+    const view = await s.browser.newPage();
+    view.on('pageerror', (error) => s.errors.push(`view: ${error.message}`));
+    await view.setViewport({ width: 500, height: 700 });
+    await view.goto(`${s.base}/tree.html`);
+    await view.bringToFront();
+    const imported = backupOf([
+      { id: 'from', name: 'From', tabs: ['m1', 'm2', 'm3', 'm4', 'm5'].map(savedTab) },
+      // Between the two, so that the target is out of view.
+      {
+        id: 'between',
+        name: 'Between',
+        tabs: Array.from({ length: 60 }, (_, i) => savedTab(`b${i}`)),
+      },
+      { id: 'goal', name: 'Goal', tabs: ['g1'].map(savedTab) },
+    ]);
+    for (const node of imported.nodes) if (node.id === 'goal') node.favoriteAt = 1;
+    await s.send({ type: 'import', data: imported });
+    const titled = async (title) => (await s.nodes()).find((n) => n.title === title);
+    const named = async (name) => (await s.nodes()).find((n) => n.name === name);
+    const goal = await waitFor(() => named('Goal'));
+    const at = () =>
+      view.evaluate(() => {
+        const active = document.activeElement;
+        const box = active.getBoundingClientRect();
+        const row = active.closest('.row');
+        return {
+          row: row?.querySelector('.title')?.textContent.trim() ?? active.tagName,
+          inView: box.top >= 0 && box.bottom <= window.innerHeight,
+        };
+      });
+    const onRow = async (title, message) => {
+      await waitFor(async () => (await at()).row === title, { soft: true });
+      assert.deepEqual(await at(), { row: title, inView: true }, message);
+    };
+    const openMenu = async () => {
+      await view.keyboard.down('Shift');
+      await view.keyboard.press('F10');
+      await view.keyboard.up('Shift');
+      await view.waitForSelector('.context-menu [role="menuitem"]');
+    };
+    const first = 'With a click (instead of dragging)';
+    const move = async (choice) => {
+      await openMenu();
+      await chooseByKeys(view, { entry: 'Move ›', first, choice });
+    };
+    try {
+      // To a target far below: the row comes into view there, with the focus.
+      await focusRow(view, (await titled('m1')).id);
+      await move('★ Goal (1)');
+      await waitFor(async () => (await titled('m1')).parentId === goal.id);
+      await onRow('m1', 'moved to the target: on the moved row');
+      assert.equal(
+        await view.$eval('.floating [role="status"] span', (e) => e.textContent),
+        'Tab moved to “Goal”.',
+      );
+      await focusRow(view, (await titled('m2')).id);
+      await move('To the bottom');
+      const last = (await titled('m2')).id;
+      await waitFor(async () => (await named('From')).children.at(-1) === last);
+      await onRow('m2', 'to the bottom: on the moved row');
+      // Deleted: the row after it, as after the Delete key.
+      await focusRow(view, (await titled('m3')).id);
+      await openMenu();
+      // "Delete" is the menu's last entry.
+      await view.keyboard.press('End');
+      assert.match(await view.evaluate(() => document.activeElement.textContent), /Delete/);
+      await view.keyboard.press('Enter');
+      await waitFor(async () => (await titled('m3')) === undefined);
+      await onRow('m4', 'deleted: on the next row');
+
+      // "Find a target …", left with Esc: back on the row; picked: on the moved row.
+      await move('Find a target …');
+      await view.waitForSelector('.quick-overlay input:focus');
+      const dialog = await view.$eval('.quick-overlay', (overlay) => ({
+        role: overlay.getAttribute('role'),
+        name: document.getElementById(overlay.getAttribute('aria-labelledby'))?.textContent,
+      }));
+      assert.deepEqual(dialog, { role: 'dialog', name: 'Where should the entry go?' });
+      await view.keyboard.press('Escape');
+      await view.waitForFunction(() => !document.querySelector('.quick-overlay'));
+      await onRow('m4', 'Esc in the quick list: back on the row');
+      await move('Find a target …');
+      await view.waitForSelector('.quick-overlay input:focus');
+      await view.keyboard.type('Goal');
+      await view.waitForFunction(
+        () => document.querySelectorAll('.quick-overlay [role="option"]').length === 1,
+      );
+      await view.keyboard.press('Enter');
+      await waitFor(async () => (await titled('m4')).parentId === goal.id);
+      await onRow('m4', 'picked: on the moved row');
+    } finally {
+      await view.close();
     }
     assert.deepEqual(s.errors, []);
   },
