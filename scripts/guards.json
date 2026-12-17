@@ -3641,6 +3641,118 @@
     "tests": ["src/lib/background/crash-stores.test.ts"]
   },
   {
+    "id": "archive-out-keeps-entries",
+    "what": "a window taken out of the archive here keeps its tabs when its deletion arrives",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "if (stays || topOf(nodes, id) !== window.id) events.push(",
+    "mutation": "if (false) events.push(",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-out-let-back-in",
+    "what": "a window taken out of the archive elsewhere is not sent as deleted from the archive here",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "const letIn = letBackIn(record.state, record.known, isHere);",
+    "mutation": "const letIn: NodeId[] = [];",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-out-takes-deletion-back",
+    "what": "a deletion from the archive that went out is taken back when the window was taken out elsewhere",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "record.pruned = rememberPruned(record.pruned ?? [], leaving, events);",
+    "mutation": "",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-deletion-stays",
+    "what": "a deletion from the archive stays one as long as nothing in the window was changed to stay",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "((markIn(state, id) !== archivedAt && elsewhere(marked)) ||",
+    "mutation": "(true ||",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-later-deletion-counts",
+    "what": "a window deleted by another device too comes back only once that deletion is taken back",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "      there(id) &&\n",
+    "mutation": "      ",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-moved-out-comes-back",
+    "what": "a tab moved out of an archived window stays when the window is deleted elsewhere",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "(movedOut(state, each, id, there) && elsewhere(placeLeading(state, each, ids))) ||",
+    "mutation": "",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-kept-comes-back",
+    "what": "a window that got a star or a note stays when it is deleted from the archive elsewhere",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "(!window.kept && holdsKept(nodes(there, counts), id)));",
+    "mutation": "false);",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-large-not-cut",
+    "what": "what one exchange deleted from an archive is remembered whole",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "count > MAX_PRUNED_ENTRIES && window.from !== from",
+    "mutation": "count > MAX_PRUNED_ENTRIES",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-deleted-once",
+    "what": "what a third device deleted from the archive is not deleted once more",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "      if (isHere(id)) continue;\n",
+    "mutation": "      if (isHere(id) || !there(id)) continue;\n",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-record-back-says-so",
+    "what": "a device whose record went back says that what it lets in is there again",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (treeAgreed > agreed) events.push(...sayThereAgain(record.state, letIn, clock));",
+    "mutation": "",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-own-mark",
+    "what": "a window this device took out and deleted itself stays deleted after a crash",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "markIn(state, id) !== archivedAt && elsewhere(marked)",
+    "mutation": "markIn(state, id) !== archivedAt",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-own-place",
+    "what": "what this device moved out of an archived window and deleted itself stays deleted after a crash",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "movedOut(state, each, id, there) && elsewhere(placeLeading(state, each, ids))",
+    "mutation": "movedOut(state, each, id, there)",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-own-star",
+    "what": "a window this device put a star into and deleted itself stays deleted after a crash",
+    "file": "src/lib/lists/archive-return.ts",
+    "pattern": "holdsKept(nodes(there, counts), id)",
+    "mutation": "holdsKept(nodes(there), id)",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-memory-damaged",
+    "what": "a damaged memory of deletions from the archive does not stop the list",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "const sound = soundPruned(record.pruned);",
+    "mutation": "const sound = record.pruned;",
+    "tests": ["src/lib/lists/archive-return.test.ts"]
+  },
+  {
     "id": "crash-agreement-with-tree",
     "what": "the number of an agreement is saved with the changes it stands for, before the sync record",
     "file": "src/lib/background/commit.ts",

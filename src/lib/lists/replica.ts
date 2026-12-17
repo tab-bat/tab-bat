@@ -28,6 +28,17 @@ import type { Tree } from '../tree/tree';
 import { topLevelIn } from '../tree/lists';
 import { isOpen, type ListId, type NodeId } from '../tree/types';
 import { PackTaken, type EventLog, type LogCursor, type Pack } from './event-log';
+import {
+  keepTakenOut,
+  leavingArchive,
+  letBackIn,
+  rememberAgain,
+  rememberPruned,
+  sayThereAgain,
+  soundPruned,
+  takeBackDeletions,
+  type PrunedWindow,
+} from './archive-return';
 import { bringBack } from './bring-back';
 import { listTree, listView, mergeList, withoutForeign } from './list-tree';
 import { SyncError } from '../sync/format';
@@ -106,6 +117,11 @@ export interface ListRecord {
    * what it lacks was not deleted. Missing: from before this number (the update from 1.5).
    */
   agreed?: number;
+  /**
+   * The windows this device deleted from the archive last: one taken out of it on another
+   * device at the same time is there again, whole (see `archive-return.ts`).
+   */
+  pruned?: PrunedWindow[];
 }
 
 export function newListRecord(listId: ListId, member: DeviceId): ListRecord {
@@ -610,6 +626,7 @@ export function exchange(
 ): Exchanged {
   let applied: Applied | undefined;
   let foreign = 0;
+  const isHere = (id: NodeId) => tree.get(id) !== undefined;
   const agreed = record.agreed ?? 0;
   const before = { known: record.known, inPlace: changesInPlace(record) };
   // Agreed by an older version: what it did not know may be in the state by now, from a device
@@ -623,6 +640,11 @@ export function exchange(
   }
   // Moved here from another list, whose turn came after this one's: it is out of that now.
   if (record.leftOut?.some((id) => !tree.get(id))) record.fresh = true;
+  if (record.pruned !== undefined) {
+    const sound = soundPruned(record.pruned);
+    if (sound.length > 0) record.pruned = sound;
+    else delete record.pruned;
+  }
   if (treeAgreed < agreed) {
     // The tree went back to before this record (the start did not bring it back: the record
     // was not readable then, the list not loaded): what it lacks was lost, not deleted.
@@ -630,9 +652,39 @@ export function exchange(
   } else if (treeAgreed > agreed && record.known.size > 0) {
     // The record went back to before the tree: what the tree took in since is in the state
     // again by now (read from the places) and is no change made here.
+    const pruned = rememberAgain(record, isHere);
+    if (pruned.length > 0) record.pruned = pruned;
     const shared = materialize(record.state);
     if (agreeWhereSame(listView(tree, record.listId), shared, record.known)) changedInPlace(record);
   }
+  // A record that never met the tree knows nothing yet: what the tree has is no change of it.
+  const met = record.known.size > 0;
+  const events: RoomEvent[] = [];
+  /** A window deleted here is back, as it was taken out of the archive elsewhere. */
+  let back = false;
+  if (met) {
+    const letIn = letBackIn(record.state, record.known, isHere);
+    back = letIn.length > 0;
+    if (treeAgreed > agreed) events.push(...sayThereAgain(record.state, letIn, clock));
+    const view = () => listView(tree, record.listId);
+    events.push(...keepTakenOut(record.state, record.known, view, record.pending, clock));
+  }
+  if (record.pruned) {
+    const taken = takeBackDeletions(record.state, record.pruned, clock);
+    if (taken.events.length > 0) back = true;
+    // Here all the same, from a tree that went back to before the deletion: it is as old as
+    // that, and takes what was changed elsewhere instead of going out as new.
+    for (const { node: id } of taken.events) {
+      const node = tree.get(id);
+      if (!node || record.known.has(id)) continue;
+      const siblings = node.parentId === null ? [] : (tree.get(node.parentId)?.children ?? []);
+      record.known.set(id, project(node, siblings));
+    }
+    events.push(...taken.events);
+    if (taken.pruned.length > 0) record.pruned = taken.pruned;
+    else delete record.pruned;
+  }
+  if (back || events.length > 0) changedInPlace(record);
   /** What is different here, as events with times of now, into the state. */
   const ownChanges = (): RoomEvent[] => {
     const view = listView(tree, record.listId);
@@ -646,7 +698,9 @@ export function exchange(
       if (!sameProjection(record.known.get(id), projected)) changedInPlace(record);
       record.known.set(id, projected);
     }
+    const leaving = leavingArchive(record.known, isHere);
     const events = diffEvents(view, record.known, clock);
+    if (leaving.length > 0) record.pruned = rememberPruned(record.pruned ?? [], leaving, events);
     if (events.length > 0) {
       applyEvents(record.state, events);
       changedInPlace(record);
@@ -657,8 +711,8 @@ export function exchange(
   // changed here and changed elsewhere is decided by time, field by field, like any other:
   // a change made here, newer than one from elsewhere, is not lost to it. Not for a record
   // that never met the tree (it knows nothing yet): there the tree is not a change made here.
-  const events = record.known.size > 0 ? ownChanges() : [];
-  if (pulled || record.fresh || updated) {
+  if (met) events.push(...ownChanges());
+  if (pulled || record.fresh || updated || back) {
     const shared: Map<NodeId, SharedNode> = materialize(record.state);
     // Only this list's entries: what the tree has in another list stays there.
     const out = withoutForeign(shared, tree, record.listId);
@@ -678,14 +732,14 @@ export function exchange(
   const waiting = new Set(record.pending);
   let living: Map<NodeId, SharedNode> | undefined;
   /** Whether the shared state has it now: brought back elsewhere by a later change. */
-  const back = (id: NodeId) => (living ??= materialize(record.state)).has(id);
+  const alive = (id: NodeId) => (living ??= materialize(record.state)).has(id);
   record.pending = record.pending.filter((id) => {
     if (!mine.has(id)) return false;
     const node = tree.get(id);
     if (!node) return false;
     if (isOpen(node)) return true;
     // Brought back elsewhere while it waited: it stays, as the shared state has it.
-    if (back(id)) return false;
+    if (alive(id)) return false;
     // Something put below it here while it waited (new, or moved in) is not removed with it:
     // the entry stays, and goes out again as new here (it was taken as agreed while it waited).
     if (tree.descendantsOf(id).some((below) => !waiting.has(below.id))) {
