@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createBackup } from '../backup';
 import { Tree } from '../tree/tree';
 import { parkList, unparkList } from '../tree/lists';
@@ -375,13 +375,37 @@ describe('what the database says about the lists', () => {
     expect((await store.loadMarks()).deleted).toEqual(new Set());
   });
 
-  it('a deleted list: its parked entries and its agreement go, the mark stays', async () => {
+  it('only a write with an agreement waits for the disk', async () => {
+    const store = await open();
+    const asked: (string | undefined)[] = [];
+    const { transaction } = IDBDatabase.prototype;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+      this: IDBDatabase,
+      names,
+      mode,
+      options,
+    ) {
+      if (mode === 'readwrite') asked.push(options?.durability);
+      return transaction.call(this, names, mode, options);
+    });
+    await store.save({ ...none, upserts: [...Tree.empty().all()] });
+    await store.save(none, new Map([[A, 1]]));
+    await store.saveWithParked(none, undefined, undefined);
+    await store.saveWithParked(none, undefined, undefined, new Map([[A, 2]]));
+    spy.mockRestore();
+    expect(asked).toEqual([undefined, 'strict', undefined, 'strict']);
+  });
+
+  it('a deleted list: its parked entries go; its number only with the mark, at the end', async () => {
     const store = await open();
     await store.save(none, new Map([[A, 3]]));
     await store.putParked({ listId: A, top: [], nodes: [] });
     await store.dropDeletedList(A);
     expect(await store.loadParked()).toEqual([]);
     const { agreed, deleted } = await store.loadMarks();
-    expect([agreed, deleted]).toEqual([new Map(), new Set([A])]);
+    expect([agreed, deleted]).toEqual([new Map([[A, 3]]), new Set([A])]);
+    await store.dropDeleted(A);
+    const after = await store.loadMarks();
+    expect([after.agreed, after.deleted]).toEqual([new Map(), new Set()]);
   });
 });

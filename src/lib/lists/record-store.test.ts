@@ -1,4 +1,5 @@
 import 'fake-indexeddb/auto';
+import { openDB } from 'idb';
 import { describe, expect, it } from 'vitest';
 import { FileLog, MemoryStore } from './event-log';
 import { keptRecords, recordDb, type RecordDb } from './record-store';
@@ -230,5 +231,37 @@ describe('the records with their copies in memory', () => {
       records.edit(listId('z'), bump),
     ]);
     expect((await database.load(listId('z')))?.seq).toBe(3);
+  });
+});
+
+describe('the number of the last agreement, on its own', () => {
+  const id = listId('numbers');
+  const record = (agreed?: number) => ({
+    ...newListRecord(id, deviceId('me')),
+    ...(agreed === undefined ? {} : { agreed }),
+  });
+
+  it('goes with the record, and is no list of its own', async () => {
+    const database = recordDb(`numbers-${Math.random()}`);
+    expect(await database.agreed(id)).toBeUndefined();
+    await database.save(record(3));
+    expect([await database.agreed(id), await database.ids()]).toEqual([3, [id]]);
+    await database.save(record());
+    expect(await database.agreed(id)).toBeUndefined();
+    await database.save(record(4));
+    await database.forget(id);
+    expect([await database.agreed(id), await database.ids()]).toEqual([undefined, []]);
+  });
+
+  it('is not there for a record of an older version, which stays', async () => {
+    const name = `older-${Math.random()}`;
+    const old = await openDB(`tab-bat-lists-${name}`, 1, {
+      upgrade: (db) => void db.createObjectStore('records'),
+    });
+    await old.put('records', record(), id);
+    old.close();
+    const database = recordDb(name);
+    expect(await database.agreed(id)).toBeUndefined();
+    expect((await database.load(id))?.listId).toBe(id);
   });
 });

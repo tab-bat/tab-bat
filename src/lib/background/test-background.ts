@@ -375,6 +375,7 @@ export async function testBackground({
             forget: (id) => (listSync ?? recordStore(namespace)).forget(id),
             ids: () => recordStore(namespace).ids(),
             load: (id) => (listSync ?? recordStore(namespace)).load(id),
+            agreed: (id) => recordStore(namespace).agreed(id),
           },
         }
       : {}),
@@ -636,6 +637,9 @@ export async function testBackground({
     state,
     commit,
     lists: listsCtl,
+    get listSync() {
+      return listSync;
+    },
     events,
     actions,
     privateWindows,

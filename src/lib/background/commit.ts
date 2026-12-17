@@ -294,7 +294,7 @@ export class Commit {
     this.agreedUnsaved.add(listId);
   }
 
-  /** A list deleted here agrees with nothing any more. */
+  /** A list deleted here whose sync record is gone agrees with nothing any more. */
   forgetAgreed(listId: ListId): void {
     this.agreed.delete(listId);
     this.agreedUnsaved.delete(listId);

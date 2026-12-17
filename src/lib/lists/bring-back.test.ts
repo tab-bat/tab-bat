@@ -66,10 +66,13 @@ describe('a list of the tree brought to what its record agreed to', () => {
 
 describe('every list behind its record', () => {
   const none = () => false;
+  const never = (id: ListId, error: unknown) => {
+    throw new Error(`${id} failed`, { cause: error });
+  };
   it('an entry that had moved goes into the list that has it, once', () => {
     const later = treeOf({ w1: [B, 't1'], w2: [A] });
     const tree = treeOf({ w1: [A, 't1'], w2: [A] });
-    bringBackAll(tree, [recordOf(later, A), recordOf(later, B)], none);
+    bringBackAll(tree, [recordOf(later, A), recordOf(later, B)], none, never);
     expect([inList(tree, A), inList(tree, B)]).toEqual([['w2'], ['t1', 'w1']]);
   });
 
@@ -77,14 +80,25 @@ describe('every list behind its record', () => {
     const later = treeOf({ w1: [B, 't1'] });
     const record = recordOf(later, B);
     const hidden = treeOf({ w1: [A, 't1'] });
-    expect(bringBackAll(hidden, [record], (id) => id === A)).toEqual([]);
+    expect(bringBackAll(hidden, [record], (id) => id === A, never)).toEqual([]);
     expect([inList(hidden, A), inList(hidden, B)]).toEqual([['t1', 'w1'], []]);
     const windows = treeOf({ w1: [PRIVATE_LIST, 't1'] });
     // Not into a private list either: what was in the private windows is stored nowhere.
-    bringBackAll(windows, [record], (id) => id !== A);
+    bringBackAll(windows, [record], (id) => id !== A, never);
     expect([inList(windows, PRIVATE_LIST), inList(windows, B)]).toEqual([['t1', 'w1'], []]);
     // From one private list into another, it goes.
-    bringBackAll(hidden, [record], () => true);
+    bringBackAll(hidden, [record], () => true, never);
     expect(inList(hidden, B)).toEqual(['t1', 'w1']);
+  });
+
+  it('a damaged record is told and left out, the other lists come back', () => {
+    const later = treeOf({ w1: [A, 't1'], w2: [B, 't2'] });
+    const damaged = recordOf(later, A);
+    delete (damaged as Partial<ListRecord>).known;
+    const tree = treeOf({ w1: [A] });
+    const failed: ListId[] = [];
+    bringBackAll(tree, [damaged, recordOf(later, B)], none, (id) => failed.push(id));
+    expect(failed).toEqual([A]);
+    expect([inList(tree, A), inList(tree, B)]).toEqual([['w1'], ['t2', 'w2']]);
   });
 });

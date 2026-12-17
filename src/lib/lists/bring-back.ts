@@ -8,7 +8,7 @@
  * next `exchange`'s.
  */
 import { applyShared } from '../shared/apply';
-import { memberOf, projections, sharedOf, type SharedNode } from '../shared/crdt';
+import { materialize, memberOf, projections, sharedOf, type SharedNode } from '../shared/crdt';
 import { listOf } from '../tree/lists';
 import type { Tree } from '../tree/tree';
 import { neverStored } from '../tree/private-list';
@@ -49,18 +49,33 @@ export function bringBack(tree: Tree, record: ListRecord): NodeId[] {
  * has in its list while the tree still has them in another: they had moved, and go there with
  * all that only this device knows of them. Never out of the private windows, nor out of a
  * private list into a normal one: those stay where they are.
+ *
+ * A record that cannot be used (damaged) is told to `failed` and left out: the tree has its
+ * list as it was, and the others come back all the same.
  */
 export function bringBackAll(
   tree: Tree,
   behind: readonly ListRecord[],
   isPrivate: (listId: ListId) => boolean,
+  failed: (listId: ListId, error: unknown) => void,
 ): NodeId[] {
   const mayLeave = (from: ListId, to: ListId) =>
     from !== to && !neverStored(from) && (!isPrivate(from) || isPrivate(to));
   // Twice: what hangs below an entry goes along with it, and may belong to a list that had
   // its turn already.
+  const usable = behind.filter((record) => {
+    try {
+      // Read through once, before anything moves because of it.
+      materialize(record.state);
+      sharedOf(record.known);
+      return true;
+    } catch (error) {
+      failed(record.listId, error);
+      return false;
+    }
+  });
   for (let turn = 0; turn < 2; turn++) {
-    for (const { listId, known } of behind) {
+    for (const { listId, known } of usable) {
       for (const id of known.keys()) {
         if (!tree.get(id) || !mayLeave(listOf(tree.map, id), listId)) continue;
         if (tree.require(id).parentId !== ROOT_ID) tree.move(id, ROOT_ID);
@@ -68,5 +83,12 @@ export function bringBackAll(
       }
     }
   }
-  return behind.flatMap((record) => bringBack(tree, record));
+  return usable.flatMap((record) => {
+    try {
+      return bringBack(tree, record);
+    } catch (error) {
+      failed(record.listId, error);
+      return [];
+    }
+  });
 }

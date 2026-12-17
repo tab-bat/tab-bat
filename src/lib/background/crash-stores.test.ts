@@ -65,6 +65,7 @@ const withOther = (a: Crashable) => a.as(() => a.bg.lists.editLists((now) => [..
 const deleteList = (a: Crashable, id: ListId) =>
   a.as(() => a.bg.commit.inQueueAsync(() => a.bg.lists.deleteList(id)));
 
+const kinds = (device: Crashable) => device.bg.logged.map((entry) => entry.kind);
 const title = (device: Crashable, id: string) =>
   (device.tree().get(id) as TabNode | undefined)?.title;
 const rename = (device: Crashable, id: string, to: string) =>
@@ -242,6 +243,31 @@ describe('the tree gone back to before the sync record', () => {
         );
       });
 
+    it('a damaged sync record leaves its list to the sync; the windows are matched', async () => {
+      const { a, b } = await pair();
+      await withOther(a);
+      await open(a, 'first', 5, ['one', 'two']);
+      await syncAll(a, b);
+      const before = await a.disk();
+      await a.addWindow('second', HOME, ['three']);
+      await a.addWindow('x', OTHER, ['x1']);
+      await syncAll(a, b);
+      const { records } = await a.disk();
+      const [, damaged] = records.records!.find(([id]) => id === HOME)!;
+      delete (damaged as Partial<ListRecord>).known;
+      restored(a, [['one', 'two']]);
+      await a.crash({ ...only(before, 'tree'), records });
+      expect(a.errors).toEqual([]);
+      expect((a.tree().require('first') as WindowNode).chromeWindowId).toBe(900);
+      expect((a.tree().require('two') as TabNode).chromeTabId).toBe(9001);
+      expect(a.in(HOME)).toEqual(['first', 'one', 'two']);
+      expect(a.in(OTHER)).toEqual(['x', 'x1']);
+      expect(a.bg.logged).toContainEqual({
+        kind: 'crash-record-unread',
+        data: { list: HOME, message: 'TypeError' },
+      });
+    });
+
     it('each is one window of the tree, with its tabs once', async () => {
       const { a, b } = await pair();
       await open(a, 'first', 5, ['one', 'two']);
@@ -312,6 +338,7 @@ describe('what is no crash: a deletion goes out', () => {
     const disk = await a.disk();
     disk.tree.marks = [];
     for (const [, record] of disk.records.records!) delete (record as ListRecord).agreed;
+    disk.records.agreed = [];
     await a.crash(disk);
     expect(a.in(HOME)).toEqual(['first', 'one', 'two']);
     const packs = () =>
@@ -421,6 +448,200 @@ describe('what is no crash: a deletion goes out', () => {
     await syncAll(a, b);
     for (const device of [a, b]) expect(device.lists()).not.toContain(OTHER);
   });
+});
+
+describe('what is no crash: a list back before its deletion is out', () => {
+  /** The list "other" with a window of two tabs, loaded on both devices. */
+  async function withEntries(places = [countedPlace()]) {
+    const { a, b } = await pair(places);
+    await withOther(a);
+    await a.addWindow('x', OTHER, ['x1', 'x2']);
+    await syncAll(a, b);
+    await load(b, OTHER);
+    await syncAll(a, b);
+    return { a, b, places };
+  }
+  /** Deletes the list; gives what puts the backup made right before back. */
+  async function deleted(a: Crashable): Promise<() => Promise<void>> {
+    await deleteList(a, OTHER);
+    // By its id: a browser start makes a newer one.
+    const [before] = await a.bg.store.listBackups();
+    return () =>
+      a.as(async () => {
+        await a.bg.fromView({ type: 'restore-backup', id: before!.id });
+        await a.bg.settle();
+      });
+  }
+  /** One window with its two tabs on both devices, and no crash seen. */
+  async function once(a: Crashable, b: Crashable) {
+    expect(a.in(OTHER)).toHaveLength(3);
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.in(OTHER)).toHaveLength(3);
+    expect(kinds(a)).not.toContain('crash-brought-back');
+  }
+
+  it('from the backup made right before', async () => {
+    const { a, b } = await withEntries();
+    const restore = await deleted(a);
+    await restore();
+    await once(a, b);
+  });
+
+  it('with one of two storage locations away at the deletion', async () => {
+    const two = { ...countedPlace(), id: placeId('two') };
+    const { a, b } = await withEntries([countedPlace(), two]);
+    two.store.failing = true;
+    const restore = await deleted(a);
+    await a.round();
+    await restore();
+    two.store.failing = false;
+    await syncAll(a, b);
+    expect(a.in(OTHER)).toHaveLength(3);
+    expect(b.in(OTHER).length).toBeLessThanOrEqual(3);
+    expect(kinds(a)).not.toContain('crash-brought-back');
+  });
+
+  it.each(['restart', 'wake'] as const)('after a %s in between', async (how) => {
+    const { a, b } = await withEntries();
+    const restore = await deleted(a);
+    await a[how]();
+    await restore();
+    await once(a, b);
+    await a.restart();
+    await once(a, b);
+  });
+
+  it('from an older backup: a window made later does not come along', async () => {
+    const { a, b, places } = await withEntries();
+    const data = await a.as(() => a.bg.lists.backupData());
+    await a.addWindow('late', OTHER, ['l1']);
+    await syncAll(a, b);
+    places[0]!.store.failing = true;
+    await deleteList(a, OTHER);
+    await a.round();
+    await a.as(async () => {
+      await a.bg.fromView({ type: 'import', data, target: 'keep' });
+      await a.bg.settle();
+    });
+    places[0]!.store.failing = false;
+    // The import adds its other list's window again, as any import does.
+    expect(a.in(OTHER)).toHaveLength(3);
+    await once(a, b);
+  });
+});
+
+describe('in normal life the number of the tree is never the smaller one', () => {
+  /** Every record's number is at most the tree's; a smaller one there counts as a crash. */
+  async function expectNoneBehind(device: Crashable) {
+    const { tree, records } = await device.disk();
+    const marks = new Map(tree.marks as [string, unknown][]);
+    const behind = (records.agreed as [ListId, number][]).filter(
+      ([id, agreed]) => Number(marks.get(`agreed:${id}`) ?? 0) < agreed,
+    );
+    expect(behind).toEqual([]);
+  }
+  const say = (device: Crashable, message: Parameters<Crashable['bg']['fromView']>[0]) =>
+    device.as(async () => {
+      const answer = await device.bg.fromView(message);
+      await device.bg.settle();
+      return answer;
+    });
+
+  type Step = (a: Crashable, b: Crashable) => Promise<unknown>;
+  const steps: Record<string, Step[]> = {
+    'a list unloaded, changed elsewhere and loaded again': [
+      (a) => load(a, SECRET, 'unloaded'),
+      (_a, b) => rename(b, 's1', 'changed on B'),
+      (a) => load(a, SECRET),
+    ],
+    'a list read only and loaded again': [
+      (a) => load(a, SECRET, 'passive'),
+      (a) => load(a, SECRET),
+    ],
+    'a list made public and private again': [
+      (a) => a.as(() => a.bg.lists.makePrivate(SECRET, false)),
+      (a) => a.as(() => a.bg.lists.makePrivate(SECRET, true)),
+    ],
+    'a list made private': [(a) => a.as(() => a.bg.lists.makePrivate(HOME, true))],
+    'a private list left and joined again': [
+      async (a) => {
+        const key = await keyStore(a.kept.name).loadListKey(SECRET);
+        await a.as(() => a.bg.lists.leaveList(SECRET));
+        await a.round();
+        await keyStore(a.kept.name).saveListKey(SECRET, key!);
+      },
+      (a) => load(a, SECRET),
+    ],
+    'a list deleted on the other device': [(_a, b) => deleteList(b, SECRET)],
+    'a list deleted here': [(a) => deleteList(a, SECRET)],
+    'a storage location removed and added again': [
+      (a) => a.as(() => a.bg.listSync!.forgetPlaces([countedPlace().id])),
+    ],
+    'a backup put back': [
+      (a) => a.as(() => a.bg.commit.backup()),
+      async (a) => say(a, { type: 'restore-backup', id: (await a.bg.store.listBackups())[0]!.id }),
+    ],
+    'a backup imported, its lists kept and into one list': [
+      async (a) =>
+        say(a, { type: 'import', data: await a.as(() => a.bg.lists.backupData()), target: 'keep' }),
+      async (a) =>
+        say(a, { type: 'import', data: await a.as(() => a.bg.lists.backupData()), target: HOME }),
+    ],
+    'the browser closed and the background stopped': [(a) => a.restart(), (a) => a.wake()],
+  };
+
+  it.each(Object.entries(steps))('%s', async (_name, run) => {
+    const { a, b } = await pair();
+    await withSecret(a, b);
+    await a.addWindow('diary', SECRET, ['s1', 's2']);
+    await syncAll(a, b);
+    for (const step of run) {
+      await step(a, b);
+      for (const device of [a, b]) await expectNoneBehind(device);
+      const there = a.content();
+      await a.restart();
+      expect(a.content()).toEqual(there);
+      await syncAll(a, b);
+      for (const device of [a, b]) {
+        await expectNoneBehind(device);
+        expect(kinds(device)).not.toContain('crash-brought-back');
+        expect(device.errors).toEqual([]);
+      }
+    }
+    // Nothing twice on one device that the other has once.
+    const tabs = (device: Crashable) =>
+      [...device.tree().all()].filter((node) => node.type === 'tab').length;
+    expect(tabs(b)).toBeLessThanOrEqual(tabs(a));
+  });
+});
+
+it('a sync record is written only once the tree with its number is', async () => {
+  const { a, b } = await pair();
+  await b.addWindow('second', HOME, ['three']);
+  await b.round();
+  const numbers = async () => {
+    const { tree, records } = await a.disk();
+    return {
+      tree: tree.marks!.find(([key]) => key === `agreed:${HOME}`)![1] as number,
+      record: records.agreed!.find(([key]) => key === HOME)![1] as number,
+    };
+  };
+  const { save } = a.bg.store;
+  const start = await numbers();
+  const seen: { tree: number; record: number }[] = [];
+  vi.spyOn(a.bg.store, 'save').mockImplementation(async (changes, agreed) => {
+    if (!agreed) return save.call(a.bg.store, changes);
+    // Slow to reach the disk: nothing of the record may be there before.
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    seen.push(await numbers());
+    await save.call(a.bg.store, changes, agreed);
+    seen.push(await numbers());
+  });
+  await a.round();
+  expect(seen[0]).toEqual(start);
+  expect(seen[1]).toEqual({ tree: start.tree + 1, record: start.record });
+  const end = await numbers();
+  expect(end.record).toBe(end.tree);
 });
 
 describe('the sync record gone back to before the tree', () => {

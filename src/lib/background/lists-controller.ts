@@ -184,7 +184,7 @@ export interface ListsDeps {
   store: () => TreeStore;
   settings?: ListSettings;
   keys?: Pick<KeyStore, 'loadListKey' | 'saveListKey' | 'clearListKey' | 'addPendingListKey'>;
-  records?: Pick<RecordStore, 'forget' | 'ids' | 'load'>;
+  records?: Pick<RecordStore, 'forget' | 'ids' | 'load' | 'agreed'>;
   log: (kind: string, data?: Record<string, unknown>) => void;
   now?: () => number;
   /** Something for the other devices: the sync takes it soon. */
@@ -454,16 +454,26 @@ export class ListsController {
     return this.deleting.has(id) || this.deleted.has(id);
   }
 
+  /** The number of the last agreement in a list's sync record; undefined: none. */
+  recordAgreed(id: ListId): Promise<number | undefined> {
+    return this.records.agreed(id);
+  }
+
   /** A list's sync record as it is now. */
   loadRecord(id: ListId): Promise<ListRecord | undefined> {
     return this.records.load(id);
   }
 
-  /** A list's deletion is in every storage location, or never goes out: its mark goes. */
+  /**
+   * A list's deletion is in every storage location, or never goes out, and its sync record is
+   * gone: its mark goes, and the number of its last agreement. Not for a list that is here
+   * again: there the number stays, and a higher one than a new record's does no harm.
+   */
   async deletionDone(id: ListId): Promise<void> {
     if (!this.deleted.has(id)) return;
     await this.deps.store().dropDeleted(id);
     this.deleted.delete(id);
+    this.deps.commit.forgetAgreed(id);
   }
 
   /** What the tree's sync asks of the lists. */
@@ -916,7 +926,6 @@ export class ListsController {
       this.defaultList = target;
     }
     await this.deps.store().dropDeletedList(listId);
-    this.deps.commit.forgetAgreed(listId);
     this.deleted.add(listId);
     this.deleting.delete(listId);
   }
