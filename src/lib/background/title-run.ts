@@ -314,8 +314,9 @@ export function createTitleRun(
           now.title === before.title &&
           now.parentId === before.parentId &&
           now.listId === before.listId;
+        if (!same) return resolve(false);
         // Stopped for an undo that came before this task: it makes no new step.
-        if (!same || own.forUndo) return resolve(false);
+        if (own.forUndo) return resolve(false);
         own.title = title;
         const icon = favIconUrl ?? (node as TabNode).favIconUrl;
         if (title === now.title && icon === (node as TabNode).favIconUrl) return resolve(true);

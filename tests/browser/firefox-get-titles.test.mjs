@@ -12,7 +12,15 @@ import {
   launchFirefox,
   requireFirefox,
 } from './firefox.mjs';
-import { importBare, openPages, takesOver, titlePages, titlesOf, titleSteps } from './titles.mjs';
+import {
+  importBare,
+  openPages,
+  takesOver,
+  titlePages,
+  titlesOf,
+  titleSteps,
+  wrongPageSteps,
+} from './titles.mjs';
 
 let pages;
 let s;
@@ -25,7 +33,7 @@ after(async () => {
 
 test(
   'Firefox: titles fetched from their pages',
-  { timeout: 240000, skip: firefoxSkip() },
+  { timeout: 300000, skip: firefoxSkip() },
   async (t) => {
     requireFirefox();
     pages = await titlePages();
@@ -39,6 +47,7 @@ test(
     await tree.waitForSelector('.tree');
 
     await titleSteps(t, s, tree, pages);
+    await wrongPageSteps(t, s, tree, pages);
     await t.test('a tab the user goes to stays', () => takesOver(s, tree, pages));
 
     await t.test('Firefox quits in between: the tabs close, none is an entry', async () => {

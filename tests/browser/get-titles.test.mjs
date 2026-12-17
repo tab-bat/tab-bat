@@ -5,7 +5,7 @@
 // goes to becomes an ordinary tab. (What each case does in detail: `title-run.test.ts`.)
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { extensionCopy, launch, removeTempDirs, tempDir, waitFor } from './lib.mjs';
+import { extensionCopy, launch, removeTempDirs, sleep, tempDir, waitFor } from './lib.mjs';
 import {
   chooseInMenu,
   importBare,
@@ -14,11 +14,14 @@ import {
   titlePages,
   titlesOf,
   titleSteps,
+  wrongPageSteps,
 } from './titles.mjs';
 
 let pages;
 let s;
 let tree;
+const profile = tempDir('profile');
+const extension = extensionCopy();
 
 async function openTree() {
   tree = await s.browser.newPage();
@@ -30,7 +33,7 @@ async function openTree() {
 
 before(async () => {
   pages = await titlePages();
-  s = await launch({ profile: tempDir('profile'), extension: extensionCopy() });
+  s = await launch({ profile, extension });
   await s.control();
   await s.setStorage({ language: 'en' });
   await openTree();
@@ -43,6 +46,7 @@ after(async () => {
 
 test('titles fetched from their pages', async (t) => {
   await titleSteps(t, s, tree, pages);
+  await wrongPageSteps(t, s, tree, pages);
 
   await t.test('a tab the user goes to stays', () => takesOver(s, tree, pages));
 
@@ -63,6 +67,31 @@ test('titles fetched from their pages', async (t) => {
       await s.run(() => chrome.storage.local.get('titleTabs').then((all) => all.titleTabs?.length)),
       0,
       'nothing is noted down any more',
+    );
+  });
+
+  await t.test('Chrome quits in between and starts with the last session: the same', async () => {
+    const cut = await importBare(s, pages, 'Quit', ['h', 'untitled-1', 'untitled-2']);
+    await s.send({ type: 'get-titles', nodeIds: [cut.id], missing: true });
+    await waitFor(async () => (await titlesOf(s, cut.tabs))[0] === 'Page h');
+    // Loaded, and waited for as they have no title: Chrome opens them again.
+    await waitFor(
+      async () => pages.visits.filter((path) => path.startsWith('untitled')).length === 2,
+    );
+    await sleep(1000);
+    assert.deepEqual(s.errors, []);
+    await s.close();
+    s = await launch({ profile, extension, restore: true });
+    await waitFor(async () => (await titlesOf(s, cut.tabs))[0] === 'Page h');
+    const gone = await waitFor(async () => (await openPages(s, pages)).length === 0, {
+      soft: true,
+    });
+    assert.ok(gone, `the tabs left are closed (open: ${await openPages(s, pages)})`);
+    const open = (await s.nodes()).filter((n) => n.type === 'tab' && n.chromeTabId !== null);
+    assert.deepEqual(
+      open.filter((n) => n.url.startsWith(pages.base)).map((n) => n.url),
+      [],
+      'none is an entry',
     );
   });
 

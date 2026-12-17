@@ -3161,5 +3161,45 @@
     "pattern": "if (!others) take",
     "mutation": "take",
     "tests": ["src/lib/tree/page-title.test.ts"]
+  },
+  {
+    "id": "titles-warning-page",
+    "what": "the title of a browser's warning page, an interim or an error page is never saved as the page's",
+    "file": "src/lib/tree/page-title.ts",
+    "pattern": "title.trim() === '' || knownNoTitle(title)",
+    "mutation": "title.trim() === ''",
+    "tests": ["src/lib/tree/page-title.test.ts", "src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-good-one-stays",
+    "what": "a good title gives way only to another that stays for long",
+    "file": "src/lib/tree/page-title.ts",
+    "pattern": "!own || (replaces && still < wait)",
+    "mutation": "!own",
+    "tests": ["src/lib/tree/page-title.test.ts"]
+  },
+  {
+    "id": "titles-end-on-closing-all",
+    "what": "closing all windows, also by shortcut, ends getting titles and closes its tabs first",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "await bg.endTitles();",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-end-on-undo",
+    "what": "a title fetched when undo ends the run is not written, so redo stays",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "if (own.forUndo) return resolve(false);",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-many-ask",
+    "what": "many pages are opened for their titles only after a yes",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "count < TITLES_ASK",
+    "mutation": "count >= 0",
+    "tests": ["src/lib/background/title-run.test.ts"]
   }
 ]
