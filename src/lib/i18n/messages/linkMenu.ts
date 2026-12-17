@@ -52,8 +52,11 @@ export default defineMessages({
       root: 'Tab-Bat: Move this tab to',
       windowTitle: 'Move this tab to',
       step: 'Move',
-      moved: (target: string) => `Tab moved to “${target}”.`,
-      movedHere: 'Tab moved.',
+      /** What moved, for `moved` and `movedHere`: tabs and tab groups, with what is below them. */
+      movedWhat: (count: number, group: boolean) =>
+        count === 1 ? (group ? 'Tab group' : 'Tab') : `${count} entries`,
+      moved: (what: string, target: string) => `${what} moved to “${target}”.`,
+      movedHere: (what: string) => `${what} moved.`,
       notInTree: 'Tab-Bat does not know this tab yet. Try again in a moment.',
       targetGone: 'That target is no longer there. Pick another one.',
       pickHeading: 'Where should the tab go?',
@@ -125,8 +128,10 @@ export default defineMessages({
       root: 'Tab-Bat: Diesen Tab verschieben nach',
       windowTitle: 'Diesen Tab verschieben nach',
       step: 'Verschieben',
-      moved: (target: string) => `Tab nach „${target}“ verschoben.`,
-      movedHere: 'Tab verschoben.',
+      movedWhat: (count: number, group: boolean) =>
+        count === 1 ? (group ? 'Tabgruppe' : 'Tab') : `${count} Einträge`,
+      moved: (what: string, target: string) => `${what} nach „${target}“ verschoben.`,
+      movedHere: (what: string) => `${what} verschoben.`,
       notInTree: 'Tab-Bat kennt diesen Tab noch nicht. Versuche es gleich noch einmal.',
       targetGone: 'Dieses Ziel gibt es nicht mehr. Wähle ein anderes.',
       pickHeading: 'Wohin soll der Tab?',

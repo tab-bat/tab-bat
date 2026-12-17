@@ -528,8 +528,8 @@
     "id": "move-pick-reads-first",
     "what": "the target picked in \"Find a target …\" gets the entries the quick list was opened for",
     "file": "src/entrypoints/tree/tree-client.svelte.ts",
-    "pattern": "const ids = this.movePicking;\n    this.movePicking = undefined;",
-    "mutation": "this.movePicking = undefined;\n    const ids = this.movePicking;",
+    "pattern": "    this.pickTarget?.(targetId);\n    this.pickTarget = undefined;",
+    "mutation": "    this.pickTarget = undefined;\n    this.pickTarget?.(targetId);",
     "tests": ["src/entrypoints/tree/move-find-target.component.test.ts"]
   },
   {
@@ -1824,9 +1824,49 @@
     "id": "menu-private-asks-first",
     "what": "a link or page from a private window clicked to a normal target in the browser's menu waits for the yes (in the small window or an open view)",
     "file": "src/lib/background/link-menu.ts",
-    "pattern": "      if (leaves(source, target.id)) return wait({ menu, link, source, targetId: target.id });",
+    "pattern": "      if (leaves(source, target.id)) {\n        return wait({ menu, link, source, from, targetId: target.id });\n      }",
     "mutation": "",
     "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "menu-moved-private-unnamed",
+    "what": "the notice of a move to a target in a private list or window does not name it",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "      const named = !bg.lists.keptPrivate(listOf(map, targetId));",
+    "mutation": "      const named = true;",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "menu-focus-own-change",
+    "what": "after an entry of the menu only its own move or delete selects the next row, never a change from elsewhere",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "    if (!awaited || answers !== awaited.ask) return undefined;",
+    "mutation": "    if (!awaited) return undefined;",
+    "tests": ["src/entrypoints/tree/move-find-target.component.test.ts"]
+  },
+  {
+    "id": "menu-focus-waits-short",
+    "what": "a move or delete chosen in the menu that comes late or after a scroll selects no other row",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "    if (Date.now() > awaited.until || scrolledSince(awaited.at, here)) return undefined;\n",
+    "mutation": "",
+    "tests": ["src/entrypoints/tree/move-find-target.component.test.ts"]
+  },
+  {
+    "id": "menu-focus-user-went-on",
+    "what": "once the user goes on, the change asked for in the menu selects no other row",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "  goOn(): void {\n    this.awaited = undefined;",
+    "mutation": "  goOn(): void {",
+    "tests": ["src/entrypoints/tree/move-find-target.component.test.ts"]
+  },
+  {
+    "id": "patch-names-its-ask",
+    "what": "the patch of a view's message names it, so that the view tells its own change from others",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "await this.flush(undoable ?? undefined, { answers });",
+    "mutation": "await this.flush(undoable ?? undefined);",
+    "tests": ["src/lib/background/commit.test.ts"]
   },
   {
     "id": "menu-private-picked-asks-first",
@@ -2753,8 +2793,8 @@
     "id": "profile-name-bounded",
     "what": "a stored profile name is cut to its longest length",
     "file": "src/lib/profile.ts",
-    "pattern": "return Array.from(one).slice(0, MAX_PROFILE_NAME_LENGTH).join('').trim();",
-    "mutation": "return one;",
+    "pattern": "    if (cut.length + char.length > MAX_PROFILE_NAME_LENGTH) break;\n",
+    "mutation": "",
     "tests": ["src/lib/profile.test.ts"]
   },
   {

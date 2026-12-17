@@ -200,6 +200,20 @@ describe('Commit: every change in the database', () => {
     expect(logged.some((entry) => entry.kind === 'task-error')).toBe(true);
   });
 
+  it('names the message of a view that asked for a change in its patch, and in no other', async () => {
+    const { commit, sync, messages } = await setup();
+    const add = (id: string) => () =>
+      void sync.insertNode({ id, type: 'note', text: id }, ROOT_ID, 0);
+    commit.enqueue(add('n1'), 'the ask');
+    commit.enqueue(add('n2'));
+    await commit.settled();
+    const patches = messages.flatMap((m) => (m.type === 'patch' ? [m] : []));
+    expect(patches.map((m) => [m.upserts.some((n) => n.id === 'n1'), m.answers])).toEqual([
+      [true, 'the ask'],
+      [false, undefined],
+    ]);
+  });
+
   it('tells the sync after saving', async () => {
     const { sync, run, saved } = await setup();
     await run(() => {

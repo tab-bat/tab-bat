@@ -86,6 +86,16 @@ export async function ignoreGone(promise: Promise<unknown>): Promise<void> {
 }
 
 /**
+ * Brings a window the user came from to the front again. One minimized meanwhile stays so, as
+ * the focus would open it; one that is gone is left.
+ */
+export async function bringBack(windowId: number): Promise<void> {
+  const window = await gone(browser.windows.get(windowId));
+  if (!window || window.state === 'minimized') return;
+  await ignoreGone(browser.windows.update(windowId, { focused: true }));
+}
+
+/**
  * A call on a tab or window that may be gone meanwhile (closed by the user, or by the browser
  * as it quits): what it gives, or undefined if the browser refuses it. Closing, moving or
  * changing something that is already gone is not an error; nothing is to be done for it, and

@@ -182,6 +182,21 @@ export function rowAfterLeaving(
   return order.slice(at + 1).find(stays) ?? order.slice(0, Math.max(at, 0)).findLast(stays);
 }
 
+/**
+ * The row the keyboard goes on from when the row `from` is not shown any more: the nearest one
+ * after it, else before it, of the rows as they were (`before`) that still shows (`now`).
+ */
+export function rowStillShown(
+  before: readonly NodeId[],
+  now: readonly NodeId[],
+  from: NodeId,
+): NodeId | undefined {
+  const shown = new Set(now);
+  const stays = (id: NodeId) => id !== from && shown.has(id);
+  const at = before.indexOf(from);
+  return before.slice(at + 1).find(stays) ?? before.slice(0, Math.max(at, 0)).findLast(stays);
+}
+
 /** Sorts ids by their position in `order`; ids that are not in it come last. */
 export function inOrder(order: NodeId[], ids: Iterable<NodeId>): NodeId[] {
   const position = new Map(order.map((id, index) => [id, index]));

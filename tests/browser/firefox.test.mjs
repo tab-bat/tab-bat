@@ -1420,6 +1420,17 @@ test(
         ),
         'and in the browser',
       );
+      // The keyboard goes on from the moved row, and the move is said.
+      const after = () =>
+        tree.evaluate(() => ({
+          row: document.activeElement.closest('.row')?.dataset.id,
+          said: document.querySelector('.floating [role="status"] span')?.textContent,
+        }));
+      await waitFor(async () => (await after()).row === tab.id, { soft: true });
+      assert.deepEqual(await after(), {
+        row: tab.id,
+        said: 'Tab moved to “Picked target”.',
+      });
       await tree.close();
       for (const id of [targetWindowId, pickedWindowId]) {
         await s.run((windowId) => chrome.windows.remove(windowId).catch(() => undefined), id);

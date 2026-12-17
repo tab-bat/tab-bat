@@ -159,6 +159,11 @@ export interface LinkMenuDeps {
    */
   askInView?(token: string, menu: MenuKind): Promise<unknown>;
   /**
+   * Brings a browser window to the front: the one the menu was used in, once the Tab-Bat window,
+   * which came to the front to ask (`askInView`), has its answer. One gone meanwhile is left.
+   */
+  toFront?(windowId: number): void;
+  /**
    * Closes the small window that answered for this token over this port; a view that asked
    * instead stays open. Not waited for: one gone already is closed.
    */
@@ -203,6 +208,7 @@ export interface LinkClick {
  */
 export interface LinkSourceTab {
   id?: number;
+  windowId?: number;
   incognito: boolean;
   url?: string;
   title?: string;
@@ -217,6 +223,8 @@ interface Waiting {
   link: MenuLink;
   /** The list of the page it is on; undefined: a normal page Tab-Bat does not know. */
   source: ListId | undefined;
+  /** The browser window the menu was used in. */
+  from: number | undefined;
   nodeId?: NodeId;
   targetId?: NodeId;
 }
@@ -277,6 +285,19 @@ export function createLinkMenu(
   const waiting = new Map<string, Waiting>();
   /** The questions an open view asks instead of the small window: token → that view. */
   const inView = new Map<string, unknown>();
+
+  /**
+   * The question a view asked is answered: the window the menu was used in comes to the front
+   * again, as the browser gives the focus back when the small window closes. Not while the same
+   * view has another question to ask.
+   */
+  function backToPage(token: string): void {
+    const view = inView.get(token);
+    const from = waiting.get(token)?.from;
+    if (view === undefined || from === undefined) return;
+    for (const [other, asking] of inView) if (other !== token && asking === view) return;
+    deps.toFront?.(from);
+  }
 
   /** Nothing waits under a token any more, in the small window or in a view. */
   function drop(token: string): void {
@@ -545,14 +566,17 @@ export function createLinkMenu(
           : menuLink(click.linkUrl, click.linkText ?? (await label));
       if (!link) return notify(addTexts(menu).notWeb);
       const source = sourceOf(tab);
-      if ('find' in asked) return wait({ menu, link, source });
+      const from = tab?.windowId;
+      if ('find' in asked) return wait({ menu, link, source, from });
       const target = linkTarget(sync.tree.map, asked.targetId);
       if (!target) {
         // The menu was older than the tree: another target, in the small window.
         changed();
-        return wait({ menu, link, source });
+        return wait({ menu, link, source, from });
       }
-      if (leaves(source, target.id)) return wait({ menu, link, source, targetId: target.id });
+      if (leaves(source, target.id)) {
+        return wait({ menu, link, source, from, targetId: target.id });
+      }
       return add(menu, link, target);
     });
   }
@@ -577,6 +601,7 @@ export function createLinkMenu(
         menu: 'move',
         link,
         source: listOf(sync.tree.map, node.id),
+        from: tab?.windowId,
         nodeId: node.id,
       };
       if ('find' in asked) return wait(waiting);
@@ -588,7 +613,7 @@ export function createLinkMenu(
       if (asksMove(node.id, target.id, { leave: false })) {
         return wait({ ...waiting, targetId: target.id });
       }
-      return moveTo([node.id], target.id, agreedFor(node.id, target.id), { say: true });
+      return moveTo([node.id], target.id, agreedFor(node.id, target.id), sayMoved);
     });
   }
 
@@ -664,6 +689,7 @@ export function createLinkMenu(
       menu: entry.menu,
       link: entry.link,
       source: entry.source,
+      from: entry.from,
       ...(entry.nodeId !== undefined ? { nodeId: entry.nodeId } : {}),
     };
   }
@@ -718,6 +744,9 @@ export function createLinkMenu(
     };
   }
 
+  /** Says a move from the browser's menu: in every view that shows notices. */
+  const sayMoved = (text: string) => notify(text, { transient: true });
+
   /**
    * Moves tabs and tab groups to the end of a target, as dropping them there does
    * (`moveEntry` each, into the target): open ones into a closed window as "Open tabs moved
@@ -725,14 +754,15 @@ export function createLinkMenu(
    * tree and "Move this tab to" in the browser's menu. Out of a private list only with
    * `leave`, between private and normal windows only with `reopen`, as for a drop. One step to
    * undo if every part can be undone. A target the entries reached becomes one of the targets
-   * used last, unless its list is kept private; `say` names it in a notice (the browser's
-   * menu), again only if it is not kept private.
+   * used last, unless its list is kept private; `say` gets the notice that names it (for the
+   * browser's menu in every view, for the tree in the one that asked), again only if it is not
+   * kept private.
    */
   async function moveTo(
     ids: readonly NodeId[],
     targetId: NodeId,
     agreed: MoveAgreed,
-    { say = false }: { say?: boolean } = {},
+    say: (text: string) => void,
   ): Promise<Undoable | void> {
     const before = linkTarget(state.sync.tree.map, targetId);
     if (!before) return notify(t.linkMenu.move.targetGone, { outcome: 'failed' });
@@ -764,12 +794,15 @@ export function createLinkMenu(
     });
     const asSet = intoClosed && state.moveIntoSaved === 'close';
     if (asSet || wereOpen.length === 0 || arrived.length > 0) remember(targetId);
-    if (say && !within && (asSet || arrived.length === wereOpen.length)) {
+    if (!within && (asSet || arrived.length === wereOpen.length)) {
       const named = !bg.lists.keptPrivate(listOf(map, targetId));
       const text = t.linkMenu.move;
-      notify(
-        named ? text.moved(targetLabel(map, target, t.treeItem.unnamedGroup)) : text.movedHere,
-        { transient: true },
+      const there = moving.filter((id) => isAtTarget(map, id, targetId));
+      const what = text.movedWhat(there.length, map.get(there[0]!)?.type === 'group');
+      say(
+        named
+          ? text.moved(what, targetLabel(map, target, t.treeItem.unnamedGroup))
+          : text.movedHere(what),
       );
     }
     // A part that cannot be undone keeps the move from being a step, as in a batch.
@@ -870,6 +903,7 @@ export function createLinkMenu(
     failed: string,
     work: () => Promise<T>,
   ): Promise<T> {
+    backToPage(token);
     drop(token);
     tellView(port, { type: 'link', token, added: true });
     deps.closeSmallWindow(port, token);
@@ -901,12 +935,13 @@ export function createLinkMenu(
       return tellView(port, view(token));
     }
     return settled(token, port, t.background.movingRefused, () =>
-      moveTo([nodeId], target.id, agreedFor(nodeId, target.id), { say: true }),
+      moveTo([nodeId], target.id, agreedFor(nodeId, target.id), sayMoved),
     );
   }
 
   /** The small window closed without a target, or the user said no: nothing waits any more. */
   function cancel(token: string): void {
+    backToPage(token);
     drop(token);
   }
 

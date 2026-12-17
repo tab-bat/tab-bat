@@ -132,9 +132,9 @@ describe('cleanProfileName', () => {
   });
 
   it('never cuts a character in half', () => {
-    const name = cleanProfileName('😀'.repeat(MAX_PROFILE_NAME_LENGTH + 5));
-    expect(Array.from(name)).toHaveLength(MAX_PROFILE_NAME_LENGTH);
-    expect(name.endsWith('😀')).toBe(true);
+    const name = cleanProfileName(`x${'😀'.repeat(MAX_PROFILE_NAME_LENGTH)}`);
+    // As long as the name field lets one be, which counts an emoji as two.
+    expect(name).toBe(`x${'😀'.repeat(MAX_PROFILE_NAME_LENGTH / 2 - 1)}`);
   });
 });
 

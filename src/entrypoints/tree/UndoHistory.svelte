@@ -317,7 +317,7 @@
     align-items: center;
     gap: 0.5rem;
     margin: 0.2rem 0.6rem 0.2rem calc(var(--line) - 4px);
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 0.8em;
     font-weight: 600;
   }
@@ -335,6 +335,16 @@
     flex: 1;
     border-top: 2px solid var(--accent);
     content: '';
+  }
+
+  /* The filled dots, as the arrow's head above. */
+  @media (forced-colors: active) {
+    .past [data-next]::before,
+    .now::before {
+      forced-color-adjust: none;
+      border-color: CanvasText;
+      background: CanvasText;
+    }
   }
 
   /* A note below the steps, apart from them; it wraps within the width the steps take. */

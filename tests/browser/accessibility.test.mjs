@@ -6,7 +6,8 @@
 // the context menu and its lists of choices stay inside the window; the help searches
 // itself on Ctrl+F; small windows keep the setup's buttons in view; the settings page "What
 // is new" has a heading per version and its links are reached by keys; no settings page
-// scrolls sideways at 320 px.
+// scrolls sideways at 320 px; what a row's menu does by keys leaves the focus in the tree;
+// in forced colors what is on or selected shows.
 // covers: src/entrypoints/tree/Cleanup.svelte, src/entrypoints/tree/ContextMenu.svelte
 // covers: src/entrypoints/tree/Help.svelte, src/entrypoints/tree/Setup.svelte
 // covers: src/entrypoints/tree/keyboard.ts, src/entrypoints/options/App.svelte
@@ -15,7 +16,10 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  backupOf,
+  chooseByKeys,
   extensionCopy,
+  focusRow,
   launch,
   pageServer,
   removeTempDirs,
@@ -28,6 +32,23 @@ import {
 let pages;
 let s;
 let tree;
+
+/** Scrolls until a row with this title is in the page (only rows near the view are); its id. */
+const findRow = (view, title) =>
+  waitFor(async () => {
+    const found = await view.evaluate((wanted) => {
+      const title = [...document.querySelectorAll('.tree .row .title')].find(
+        (element) => element.textContent.trim() === wanted,
+      );
+      if (title) return title.closest('.row').dataset.id;
+      const end = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      window.scrollTo(0, end ? 0 : window.scrollY + window.innerHeight / 2);
+      return undefined;
+    }, title);
+    return found;
+  });
+
+const savedTab = (id) => ({ id, url: `https://${id}.example.com/`, title: id });
 
 before(async () => {
   pages = await pageServer();
@@ -399,6 +420,111 @@ test(
   },
 );
 
+// The menu of a row by keys only: the row moves or goes, and the keyboard (and a screen reader)
+// stays in the tree instead of on the page as a whole.
+test(
+  'the menu of a row by keys: the focus stays in the tree, a move to a target is said',
+  { timeout: 120000 },
+  async () => {
+    const view = await s.browser.newPage();
+    view.on('pageerror', (error) => s.errors.push(`view: ${error.message}`));
+    await view.setViewport({ width: 500, height: 700 });
+    await view.goto(`${s.base}/tree.html`);
+    await view.bringToFront();
+    const imported = backupOf([
+      { id: 'from', name: 'From', tabs: ['m1', 'm2', 'm3', 'm4', 'm5'].map(savedTab) },
+      // Between the two, so that the target is out of view.
+      {
+        id: 'between',
+        name: 'Between',
+        tabs: Array.from({ length: 60 }, (_, i) => savedTab(`b${i}`)),
+      },
+      { id: 'goal', name: 'Goal', tabs: ['g1'].map(savedTab) },
+    ]);
+    for (const node of imported.nodes) if (node.id === 'goal') node.favoriteAt = 1;
+    await s.send({ type: 'import', data: imported });
+    const titled = async (title) => (await s.nodes()).find((n) => n.title === title);
+    const named = async (name) => (await s.nodes()).find((n) => n.name === name);
+    const goal = await waitFor(() => named('Goal'));
+    const at = () =>
+      view.evaluate(() => {
+        const active = document.activeElement;
+        const box = active.getBoundingClientRect();
+        const row = active.closest('.row');
+        return {
+          row: row?.querySelector('.title')?.textContent.trim() ?? active.tagName,
+          inView: box.top >= 0 && box.bottom <= window.innerHeight,
+        };
+      });
+    const onRow = async (title, message) => {
+      await waitFor(async () => (await at()).row === title, { soft: true });
+      assert.deepEqual(await at(), { row: title, inView: true }, message);
+    };
+    const openMenu = async () => {
+      await view.keyboard.down('Shift');
+      await view.keyboard.press('F10');
+      await view.keyboard.up('Shift');
+      await view.waitForSelector('.context-menu [role="menuitem"]');
+    };
+    const first = 'With a click (instead of dragging)';
+    const move = async (choice) => {
+      await openMenu();
+      await chooseByKeys(view, { entry: 'Move ›', first, choice });
+    };
+    try {
+      // To a target far below: the row comes into view there, with the focus.
+      await focusRow(view, (await titled('m1')).id);
+      await move('★ Goal (1)');
+      await waitFor(async () => (await titled('m1')).parentId === goal.id);
+      await onRow('m1', 'moved to the target: on the moved row');
+      assert.equal(
+        await view.$eval('.floating [role="status"] span', (e) => e.textContent),
+        'Tab moved to “Goal”.',
+      );
+      // Back up: the tree draws only the rows near the view.
+      await view.evaluate(() => window.scrollTo(0, 0));
+      await focusRow(view, (await titled('m2')).id);
+      await move('To the bottom');
+      const last = (await titled('m2')).id;
+      await waitFor(async () => (await named('From')).children.at(-1) === last);
+      await onRow('m2', 'to the bottom: on the moved row');
+      // Deleted: the row after it, as after the Delete key.
+      await focusRow(view, (await titled('m3')).id);
+      await openMenu();
+      // "Delete" is the menu's last entry.
+      await view.keyboard.press('End');
+      assert.match(await view.evaluate(() => document.activeElement.textContent), /Delete/);
+      await view.keyboard.press('Enter');
+      await waitFor(async () => (await titled('m3')) === undefined);
+      await onRow('m4', 'deleted: on the next row');
+
+      // "Find a target …", left with Esc: back on the row; picked: on the moved row.
+      await move('Find a target …');
+      await view.waitForSelector('.quick-overlay input:focus');
+      const dialog = await view.$eval('.quick-overlay', (overlay) => ({
+        role: overlay.getAttribute('role'),
+        name: document.getElementById(overlay.getAttribute('aria-labelledby'))?.textContent,
+      }));
+      assert.deepEqual(dialog, { role: 'dialog', name: 'Where should the entry go?' });
+      await view.keyboard.press('Escape');
+      await view.waitForFunction(() => !document.querySelector('.quick-overlay'));
+      await onRow('m4', 'Esc in the quick list: back on the row');
+      await move('Find a target …');
+      await view.waitForSelector('.quick-overlay input:focus');
+      await view.keyboard.type('Goal');
+      await view.waitForFunction(
+        () => document.querySelectorAll('.quick-overlay [role="option"]').length === 1,
+      );
+      await view.keyboard.press('Enter');
+      await waitFor(async () => (await titled('m4')).parentId === goal.id);
+      await onRow('m4', 'picked: on the moved row');
+    } finally {
+      await view.close();
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
 test('small windows: nothing to scroll sideways, the setup keeps Next in view', async () => {
   await tree.setViewport({ width: 320, height: 600 });
   const sideways = await tree.evaluate(
@@ -544,6 +670,212 @@ test(
       }
     } finally {
       await s.setStorage({ language: 'en' });
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'a change from elsewhere after an entry of the menu takes no other row',
+  { timeout: 120000 },
+  async () => {
+    const view = await s.browser.newPage();
+    view.on('pageerror', (error) => s.errors.push(`view: ${error.message}`));
+    await view.setViewport({ width: 500, height: 500 });
+    await view.goto(`${s.base}/tree.html`);
+    await view.bringToFront();
+    const tabs = Array.from({ length: 40 }, (_, i) => savedTab(`e${i}`));
+    await s.send({ type: 'import', data: backupOf([{ id: 'else', name: 'Elsewhere', tabs }]) });
+    const look = () =>
+      view.evaluate(() => ({
+        focus: document.activeElement.closest('.row')?.dataset.id ?? document.activeElement.tagName,
+        selected: [...document.querySelectorAll('.row.selected')].map((row) => row.dataset.id),
+        y: window.scrollY,
+      }));
+    const openMenu = async () => {
+      await view.keyboard.down('Shift');
+      await view.keyboard.press('F10');
+      await view.keyboard.up('Shift');
+      await view.waitForSelector('.context-menu [role="menuitem"]');
+    };
+    try {
+      for (const scrolled of [true, false]) {
+        const id = await findRow(view, scrolled ? 'e1' : 'e2');
+        await focusRow(view, id);
+        await openMenu();
+        await view.evaluate(() => {
+          [...document.querySelectorAll('.context-menu [role="menuitem"]')]
+            .find((entry) => entry.textContent.includes('Copy address'))
+            .focus();
+        });
+        await view.keyboard.press('Enter');
+        await view.waitForFunction(() => !document.querySelector('.context-menu'));
+        if (scrolled) await view.evaluate(() => window.scrollBy(0, 60));
+        const { y } = await look();
+        // As another device or view does it: this view did not ask.
+        await s.send({ type: 'delete', nodeId: id });
+        assert.ok(
+          await view.waitForFunction(
+            (gone) => !document.querySelector(`.row[data-id="${gone}"]`),
+            {},
+            id,
+          ),
+        );
+        // Asserts that nothing comes.
+        await sleep(300);
+        assert.deepEqual(await look(), { focus: 'BODY', selected: [], y });
+      }
+    } finally {
+      await view.close();
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  '"Find a target …" with a question: after Cancel and after Yes the focus is on the row',
+  { timeout: 120000 },
+  async () => {
+    const url = pages.url('private-picked');
+    const privateId = await s.run(
+      (address) => chrome.windows.create({ url: address, incognito: true }).then((w) => w.id),
+      url,
+    );
+    const goal = backupOf([{ id: 'into', name: 'Question goal', tabs: [savedTab('q1')] }]);
+    await s.send({ type: 'import', data: goal });
+    const view = await s.browser.newPage();
+    view.on('pageerror', (error) => s.errors.push(`view: ${error.message}`));
+    await view.setViewport({ width: 500, height: 700 });
+    await view.goto(`${s.base}/tree.html`);
+    await view.bringToFront();
+    // Not in the database, as everything of a private window: from the view.
+    const id = await findRow(view, 'private-picked');
+    const focused = () =>
+      view.evaluate(() => document.activeElement.closest('.row')?.dataset.id ?? 'no row');
+    const pick = async () => {
+      await view.keyboard.down('Shift');
+      await view.keyboard.press('F10');
+      await view.keyboard.up('Shift');
+      await view.waitForSelector('.context-menu [role="menuitem"]');
+      const first = 'With a click (instead of dragging)';
+      await chooseByKeys(view, { entry: 'Move ›', first, choice: 'Find a target …' });
+      await view.waitForSelector('.quick-overlay input:focus');
+      await view.keyboard.type('Question goal');
+      await view.waitForFunction(
+        () => document.querySelectorAll('.quick-overlay [role="option"]').length === 1,
+      );
+      await view.keyboard.press('Enter');
+      await view.waitForSelector('dialog[open]');
+    };
+    try {
+      await focusRow(view, id);
+      await pick();
+      await view.keyboard.press('Escape');
+      await view.waitForFunction(() => !document.querySelector('dialog[open]'));
+      await waitFor(async () => (await focused()) === id, { soft: true });
+      assert.equal(await focused(), id, 'after Cancel');
+      await pick();
+      // The question's last button is its yes.
+      await view.$$eval('dialog[open] button', (buttons) => buttons.at(-1).focus());
+      await view.keyboard.press('Enter');
+      await view.waitForFunction(() => !document.querySelector('dialog[open]'));
+      assert.notEqual(await focused(), 'no row', 'after Yes');
+      const into = (await s.nodes()).find((n) => n.name === 'Question goal').id;
+      const moved = await waitFor(async () => {
+        const now = (await s.nodes()).find((n) => n.url === url);
+        return now?.parentId === into && now;
+      });
+      await waitFor(async () => (await focused()) === moved.id, { soft: true });
+      assert.equal(await focused(), moved.id, 'on the moved row');
+    } finally {
+      await view.close();
+      await s.run((w) => chrome.windows.remove(w).catch(() => undefined), privateId);
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'in forced colors a switch that is on, selected rows and the entry of the quick list show',
+  { timeout: 120000 },
+  async () => {
+    const forced = (page, value) =>
+      page.emulateMediaFeatures([{ name: 'forced-colors', value: value ? 'active' : 'none' }]);
+    // The headless emulation keeps much of the page's own colors, so what is checked is the
+    // rule: the system's colors, kept as they are (`forced-color-adjust`).
+    const look = (page, selector, pseudo) =>
+      page.$eval(
+        selector,
+        (element, part) => {
+          const probe = document.createElement('span');
+          probe.style.cssText =
+            'forced-color-adjust: none; background: Highlight; color: HighlightText';
+          document.body.append(probe);
+          const { backgroundColor, color } = getComputedStyle(probe);
+          probe.remove();
+          const style = getComputedStyle(element, part);
+          if (style.forcedColorAdjust !== 'none') return 'plain';
+          if (style.backgroundColor === backgroundColor) return 'selection';
+          return style.backgroundColor === color ? 'text of a selection' : 'plain';
+        },
+        pseudo,
+      );
+    /** The parts of a row whose text does not have the color of a selection's text. */
+    const unread = (page, selector) =>
+      page.$$eval(`${selector}, ${selector} *:not(input)`, (elements) => {
+        const probe = document.createElement('span');
+        probe.style.cssText = 'forced-color-adjust: none; color: HighlightText';
+        document.body.append(probe);
+        const { color } = getComputedStyle(probe);
+        probe.remove();
+        return elements
+          .filter((element) => getComputedStyle(element).color !== color)
+          .map((element) => element.outerHTML.slice(0, 80));
+      });
+
+    const options = await s.browser.newPage();
+    try {
+      await forced(options, true);
+      // A section with switches of both kinds; only open sections have theirs in the page.
+      await options.goto(`${s.base}/options.html#new-tabs`);
+      const box = '.settings input[type="checkbox"]:not(.pick)';
+      await options.waitForSelector(`${box}:checked`);
+      await options.waitForSelector(`${box}:not(:checked)`);
+      assert.ok(await options.evaluate(() => matchMedia('(forced-colors: active)').matches));
+      assert.equal(await look(options, `${box}:checked`), 'selection', 'on');
+      assert.equal(await look(options, `${box}:checked`, '::before'), 'text of a selection');
+      assert.equal(await look(options, `${box}:not(:checked)`), 'plain', 'off');
+      assert.equal(await look(options, 'nav a.current'), 'selection', 'the page shown');
+      assert.equal(await look(options, 'nav a:not(.current)'), 'plain');
+    } finally {
+      await options.close();
+    }
+
+    await tree.bringToFront();
+    await forced(tree, true);
+    try {
+      await tree.goto(`${s.base}/tree.html`);
+      const rows = '.tree .row[data-id]';
+      await tree.waitForSelector(rows);
+      const id = await tree.$eval(rows, (row) => row.dataset.id);
+      await focusRow(tree, id);
+      await tree.keyboard.down('Shift');
+      await tree.keyboard.press('ArrowDown');
+      await tree.keyboard.up('Shift');
+      await tree.waitForFunction(() => document.querySelectorAll('.row.selected').length > 1);
+      await tree.mouse.move(0, 0);
+      assert.equal(await look(tree, '.row.selected'), 'selection', 'a selected row');
+      assert.equal(await look(tree, `${rows}:not(.selected)`), 'plain');
+      assert.deepEqual(await unread(tree, '.row.selected'), []);
+
+      // The quick list in Tab-Bat's small window, the same list as in the tree's.
+      await tree.goto(`${s.base}/quicklist.html`);
+      await tree.waitForSelector('.entry.highlighted');
+      assert.equal(await look(tree, '.entry.highlighted'), 'selection', 'the quick list');
+      assert.equal(await look(tree, '.entry:not(.highlighted)'), 'plain');
+      assert.deepEqual(await unread(tree, '.entry.highlighted'), []);
+    } finally {
+      await forced(tree, false);
     }
     assert.deepEqual(s.errors, []);
   },

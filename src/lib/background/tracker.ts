@@ -14,6 +14,7 @@ import {
   TREE_VIEW_PORT,
   type DevMenuMessage,
   type FromViewMessage,
+  type SentByView,
   type SettingsSyncMessage,
   type ToViewMessage,
 } from '../messages';
@@ -85,7 +86,7 @@ import {
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
-import { browserWindows, gone, ignoreGone, tellView } from './browser-io';
+import { bringBack, browserWindows, gone, ignoreGone, tellView } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
 import { bringBackAfterCrash } from './crash-recovery';
 import { realTimer } from './time-limit';
@@ -595,6 +596,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (tabId !== undefined) void ignoreGone(browser.tabs.remove(tabId));
     },
     showingNotices: (work) => unseenNotices.during(work),
+    toFront: (windowId) => void bringBack(windowId),
     // The question in the open Tab-Bat window instead (`questionView`).
     askInView: async (token, menu) => {
       const treeWindowId = await getTreeWindowId();
@@ -1350,7 +1352,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       // Its questions from the browser's menu count as no, after what it sent before.
       enqueue(() => linkMenu.viewClosed(port));
     });
-    port.onMessage.addListener((message: FromViewMessage) => {
+    port.onMessage.addListener(({ ask, ...sent }: SentByView) => {
+      const message = sent as FromViewMessage;
       if (message.type === 'panel-window') {
         panelWindows.announce(port, message.windowId, port.sender?.tab !== undefined);
         return;
@@ -1358,10 +1361,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       // Receiving the message is all a ping is for.
       if (message.type === 'ping') return;
       log('view', describeMessage(message as unknown as Record<string, unknown>));
-      enqueue(() =>
-        viewMessages.askBeforeOpening(message, port)
-          ? undefined
-          : viewMessages.handleViewMessage(message, port),
+      enqueue(
+        () =>
+          viewMessages.askBeforeOpening(message, port)
+            ? undefined
+            : viewMessages.handleViewMessage(message, port),
+        ask,
       );
     });
     enqueue(async () => {

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, tick, untrack } from 'svelte';
   import { freshRequest, helpRequestSetting } from '@/lib/help-links';
   import { appVersion } from '@/lib/version';
   import { freshSearch, searchRequestSetting } from '@/lib/omnibox';
@@ -153,6 +153,30 @@
     });
   });
 
+  /** What had the focus when the quick list opened over the tree. */
+  let beforeQuickList: Element | null = null;
+  const quickListShown = $derived(client.quickListOpen || client.movePicking !== undefined);
+  // Before it is drawn or taken out: it takes the focus when it opens, and its field has it
+  // until it closes.
+  $effect.pre(() => {
+    if (!quickListShown) return;
+    beforeQuickList = document.activeElement;
+    return () => void tick().then(leaveQuickList);
+  });
+
+  /**
+   * The quick list closed: the focus goes back to what had it, unless it went elsewhere on
+   * purpose (to the row of the window picked). Opened from an entry of a row's menu, which is
+   * gone, it goes to that row.
+   */
+  function leaveQuickList() {
+    if (destroyed || document.activeElement !== document.body) return;
+    const before = beforeQuickList;
+    if (before === document.body) return;
+    if (before instanceof HTMLElement && before.isConnected) before.focus({ preventScroll: true });
+    else client.focusRow(client.focusId, { show: client.showFocus });
+  }
+
   function focusSearch() {
     searchInput.focus();
     searchInput.select();
@@ -181,6 +205,7 @@
       contextMenuOpen: client.contextMenu !== undefined,
       moving: client.moveIds.length > 0,
     });
+    if (route === 'tree') client.goOn();
     if (route === 'search') {
       event.preventDefault();
       focusSearch();
@@ -246,6 +271,7 @@
   let lassoMoved = $state(false);
 
   function onMainPointerDown(event: PointerEvent) {
+    client.goOn();
     if (event.button !== 0 || client.moveIds.length > 0) return;
     if ((event.target as Element).closest('.row, button, input, label, a, select')) return;
     event.preventDefault();
@@ -405,6 +431,7 @@
   onblur={() => {
     shiftHeld = false;
     releaseScroll();
+    client.goOn();
   }}
   onpaste={onPaste}
   ondragover={keepPage}
@@ -724,9 +751,9 @@
 {#if client.movePicking}
   {@const moving = client.movePicking}
   <!-- "Find a target …" of "Move ›": the quick list picks where the entries go. -->
-  <div class="quick-overlay">
+  <div class="quick-overlay" role="dialog" aria-labelledby="pick-heading">
     <div class="pick-head">
-      <h2>{t.contextMenu.moveFindHeading(moving.length)}</h2>
+      <h2 id="pick-heading">{t.contextMenu.moveFindHeading(moving.length)}</h2>
     </div>
     <QuickList
       {client}
@@ -739,7 +766,7 @@
     />
   </div>
 {:else if client.quickListOpen}
-  <div class="quick-overlay">
+  <div class="quick-overlay" role="dialog" aria-label={t.quickList.title}>
     <QuickList
       {client}
       currentWindowId={client.currentWindowId}

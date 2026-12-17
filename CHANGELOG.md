@@ -47,9 +47,15 @@ Patch versions that only polished the preceding release are grouped under one he
 - Settings → Advanced → Labs has numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
 - A tab that goes to a blank page while Tab-Bat's background sleeps shows as blank in the tree. Before, it kept its old page there, and was saved as that page when you closed it.
 - "Move to new window", and moving open tabs into another list or a closed window, leave the tree as it was when the browser does not open the window, and say so. Before, an empty window could stay behind, and saved tabs below an open one were left apart from it.
-- A saved window that the browser opens only long after you asked for it comes up twice less often, as the saved window and as a new one beside it, when Tab-Bat's background stopped in between. It can still happen while the new window is blank, in Firefox until the website answers.
+- A saved window that the browser opens only long after you asked for it shows up in the tree twice (as the saved window and as a new one beside it) less often when Tab-Bat's background stopped in between. It can still happen while the new window is blank, in Firefox until the website answers.
 - In Chrome, the right-click menus of Tab-Bat are no longer built again each time its background wakes up, so a right-click at that moment does not find them half built.
 - The settings have a search: the field at the top left finds sections and settings on all pages by name, option or hint, also by a few other words ("dark" finds the colors). Enter or a click opens the setting on its page, the arrow keys move through the matches, and Esc clears the field.
+- With the keyboard, the focus stays in the tree after an entry of the context menu that moves or deletes: on the moved row, or on the next one after a delete. Before, it was lost: a screen reader was back at the top of the page, and Tab started there. Esc in "Find a target …" brings it back to the row, too.
+- "Move ›" into another window says where the tab went ("Tab moved to “Work”."), also to screen readers.
+- In forced colors (Windows' contrast themes) you can see which switches in the settings are on, which rows are selected, which entry the quick list is on and where a dragged tab lands.
+- "Opens next", the numbers of the queue and "Now" in the undo history are easier to read, above all on a selected row.
+- This profile: wide letters such as "Щ" stay inside the colored square of the icons. The settings say that the strip is darker or lighter than the color you pick, and the name field takes no more than the 40 characters that are kept.
+- When the Tab-Bat window asked about a link, page or tab from the browser's right-click menu, the window you came from is in front again after your answer.
 
 ## 1.5.0 – 2026-12-14
 

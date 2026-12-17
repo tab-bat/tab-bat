@@ -15,6 +15,7 @@ import {
   TREE_VIEW_PORT,
   type ConfirmableMessage,
   type FromViewMessage,
+  type SentByView,
   type ToViewMessage,
   type LinkWaiting,
 } from '@/lib/messages';
@@ -124,6 +125,7 @@ import {
 import { canArchive, intoArchive } from '@/lib/tree/archive';
 import { archiveDrop } from '@/lib/tree/archive-drop';
 import { targetMoves } from '@/lib/tree/link-targets';
+import { scrolledSince, type ScrollSpot } from '@/lib/ui/menu-keys';
 import { askText } from '@/lib/ui/ask.svelte';
 import {
   clearQueueChanges,
@@ -136,7 +138,7 @@ import {
   type ShownQueue,
 } from '@/lib/tree/queue';
 import { opensWithWindow } from '@/lib/tree/start-tabs';
-import { inArchive, rowAfterLeaving, visibleOrder } from '@/lib/tree/selection';
+import { inArchive, rowAfterLeaving, rowStillShown, visibleOrder } from '@/lib/tree/selection';
 import {
   isArchivedWindow,
   PRIVATE_LIST,
@@ -678,7 +680,7 @@ export class TreeClient {
       copy,
       ...(always ? { always } : {}),
       ...(subject !== undefined ? { subject } : {}),
-      run: () => run(answer),
+      run: this.asNow(() => run(answer)),
       ...(cancel ? { cancel } : {}),
     };
   }
@@ -915,7 +917,21 @@ export class TreeClient {
     this.panelFollow(message);
     if (message.type === 'queue' || message.type === 'clear-queue') this.sayOnceQueued(message);
     // A plain copy: Firefox cannot send the proxies of reactive state (`$state`).
-    this.port?.postMessage($state.snapshot(message));
+    this.port?.postMessage({ ...$state.snapshot(message), ...this.askFor(message) } as SentByView);
+  }
+
+  /** The `ask` of a move or delete from an entry of the menu chosen with the keys. */
+  private askFor(message: FromViewMessage): Pick<SentByView, 'ask'> {
+    if (this.actsOn === undefined || !movesOrDeletes(message)) return {};
+    const ask = crypto.randomUUID();
+    this.awaited = {
+      ask,
+      id: this.actsOn,
+      order: this.order,
+      at: { x: window.scrollX, y: window.scrollY },
+      until: Date.now() + FOLLOWED_MS,
+    };
+    return { ask };
   }
 
   /** Several messages as one step that undo takes back as a whole. */
@@ -1156,7 +1172,89 @@ export class TreeClient {
     if (id === undefined) return;
     this.focusId = id;
     this.showFocus = show;
-    queueMicrotask(() => focusClear(rowElement(id)?.querySelector<HTMLElement>('.main')));
+    queueMicrotask(() => focusClear(mainOf(rowElement(id))));
+  }
+
+  /** The row an entry of the menu chosen with the keys acts on, while it runs (`byKeys`). */
+  private actsOn: NodeId | undefined;
+
+  /**
+   * The move or delete sent from an entry of the menu chosen with the keys: its `ask`, the row it
+   * was chosen on, the rows and the scroll position as they were, and until when its change
+   * still counts as just asked for. Until the user goes on (`goOn`).
+   */
+  private awaited:
+    | { ask: string; id: NodeId; order: readonly NodeId[]; at: ScrollSpot; until: number }
+    | undefined;
+
+  /**
+   * Runs an entry of the context menu chosen with the keys on the row `id`: what it sends that
+   * moves or deletes is told from other changes, and the keyboard follows it (`keepFocus`).
+   */
+  byKeys(id: NodeId | undefined, run: () => void): void {
+    const before = this.actsOn;
+    this.actsOn = id;
+    try {
+      run();
+    } finally {
+      this.actsOn = before;
+    }
+  }
+
+  /**
+   * Runs `run` later, after a question or a pick, as part of the entry of the menu that led to it.
+   */
+  private asNow<A extends unknown[]>(run: (...args: A) => void): (...args: A) => void {
+    const id = this.actsOn;
+    return id === undefined ? run : (...args) => this.byKeys(id, () => run(...args));
+  }
+
+  /** The user goes on elsewhere: the keyboard does not follow the change any more. */
+  goOn(): void {
+    this.awaited = undefined;
+  }
+
+  /** The move or delete a patch `answers`, if the keyboard still waits for it; once. */
+  private takeAwaited(answers: string | undefined): NodeId[] | undefined {
+    const awaited = this.awaited;
+    if (!awaited || answers !== awaited.ask) return undefined;
+    this.awaited = undefined;
+    const here = { x: window.scrollX, y: window.scrollY };
+    if (Date.now() > awaited.until || scrolledSince(awaited.at, here)) return undefined;
+    return [awaited.id, ...awaited.order];
+  }
+
+  /**
+   * The tree changed while the row `id` had the browser's focus. A row that moves is taken out of
+   * the page and put back, which leaves the focus on the page: it goes back to the row, without
+   * moving the view. `acted`: the change is the move or delete just asked for with the keys in
+   * the menu of a row (the first of these), with the rows as they were. Then the row comes into
+   * view; if it is not shown any more (deleted, or moved out of sight), the keyboard goes on from
+   * the row after it, as after the Delete key. A row that went for any other reason is not
+   * replaced: the next key must not act on a row the user did not choose.
+   */
+  private keepFocus(id: NodeId, acted: readonly NodeId[] | undefined): void {
+    if (document.activeElement !== document.body) return;
+    if (this.focusId !== undefined && this.focusId !== id) return;
+    const [from, ...before] = acted ?? [];
+    const followed = from === id;
+    if (this.order.includes(id)) {
+      if (followed) this.focusRow(id);
+      else this.giveFocusBack(id);
+      return;
+    }
+    if (!followed) return;
+    const next = rowStillShown(before, this.order, id);
+    if (next === undefined) return;
+    this.select(next);
+    this.focusRow(next);
+  }
+
+  /** The browser's focus back on a row: the view stays where it is, and the row's mark as it was. */
+  private giveFocusBack(id: NodeId): void {
+    const show = this.showFocus;
+    mainOf(rowElement(id))?.focus({ preventScroll: true });
+    this.showFocus = show;
   }
 
   /**
@@ -1979,16 +2077,23 @@ export class TreeClient {
     this.contextMenu = undefined;
     this.quickListOpen = false;
     this.movePicking = [...ids];
+    this.pickTarget = this.asNow((targetId: NodeId) => this.moveToTarget(ids, targetId));
   }
+
+  /** Moves what "Find a target …" was opened for to the target picked. */
+  private pickTarget: ((targetId: NodeId) => void) | undefined;
 
   /**
    * The target picked in the quick list of "Find a target …": the entries it was opened for go
-   * there (`moveToTarget`), and the quick list closes. Read before it is cleared.
+   * there (`moveToTarget`), and the quick list closes. The focus is on the row again before a
+   * question opens, whose dialog gives it back to what had it.
    */
   pickMoveTarget(targetId: NodeId): void {
-    const ids = this.movePicking;
+    if (this.movePicking === undefined) return;
     this.movePicking = undefined;
-    if (ids) this.moveToTarget(ids, targetId);
+    if (this.focusId !== undefined) this.giveFocusBack(this.focusId);
+    this.pickTarget?.(targetId);
+    this.pickTarget = undefined;
   }
 
   /** Copies nodes next to or into a target as saved entries (Ctrl+drag). */
@@ -2142,7 +2247,7 @@ export class TreeClient {
         break;
       }
       case 'patch':
-        this.take(message.upserts, message.deletes);
+        this.take(message.upserts, message.deletes, message.answers);
         this.revealWaitingActive();
         break;
       case 'notice':
@@ -2286,7 +2391,13 @@ export class TreeClient {
    * (no rename is sent for it, and the focus does not go back to it), its context menu and
    * the search's current match.
    */
-  private take(upserts: readonly TreeNode[], deletes: readonly NodeId[]): void {
+  private take(upserts: readonly TreeNode[], deletes: readonly NodeId[], answers?: string): void {
+    const acted = this.takeAwaited(answers);
+    const focused = document.activeElement;
+    const focusedId = focused?.matches('.row > .main')
+      ? focused.closest<HTMLElement>('.row')?.dataset.id
+      : undefined;
+    if (focusedId !== undefined) void tick().then(() => this.keepFocus(focusedId, acted));
     this.#nodes = withChanges(this.#nodes, upserts, deletes);
     this.sayQueued();
     this.followFocus();
@@ -2296,6 +2407,26 @@ export class TreeClient {
     if (gone(this.renamingId)) this.renamingId = undefined;
     if (gone(this.contextMenu?.nodeId)) this.contextMenu = undefined;
     if (gone(this.currentHit)) this.currentHit = undefined;
+  }
+}
+
+/** How long after it was asked for in the menu the keyboard follows a move or delete. */
+const FOLLOWED_MS = 5000;
+
+/** Whether a message moves or deletes entries (or asks for it among others, as one step). */
+function movesOrDeletes(message: FromViewMessage): boolean {
+  switch (message.type) {
+    case 'delete':
+    case 'move':
+    case 'move-to-target':
+    case 'new-window':
+      return true;
+    case 'move-to-list':
+      return message.copy !== true;
+    case 'batch':
+      return message.messages.some(movesOrDeletes);
+    default:
+      return false;
   }
 }
 
@@ -2342,6 +2473,9 @@ function materialize(id: string): boolean {
 function findRow(id: NodeId): HTMLElement | null {
   return document.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`);
 }
+
+/** The part of a row that takes the focus. */
+const mainOf = (row: HTMLElement | null) => row?.querySelector<HTMLElement>('.main');
 
 /** The row of an entry in the page; the virtual tree puts it there first if needed. */
 function rowElement(id: NodeId): HTMLElement | null {
