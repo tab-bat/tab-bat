@@ -754,11 +754,15 @@ export function createViewMessages(
         reopen: message.reopen,
         leave: message.leave,
       }),
-    'move-to-target': async (message) =>
-      links.moveTo(message.nodeIds, message.targetId, {
-        reopen: message.reopen === true,
-        leave: message.leave === true,
-      }),
+    // Said to the view that asked: where the entries went is no sign for a screen reader, and
+    // their rows are gone from where the user was.
+    'move-to-target': async (message, port) =>
+      links.moveTo(
+        message.nodeIds,
+        message.targetId,
+        { reopen: message.reopen === true, leave: message.leave === true },
+        (text) => tellView(port, notice(text, { transient: true })),
+      ),
     'new-window-in-list': async (message) => {
       // A private window goes into the private list by itself.
       if (neverStored(message.listId)) {

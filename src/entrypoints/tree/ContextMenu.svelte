@@ -131,10 +131,16 @@
   const uid = $props.id();
   const headingId = `${uid}-heading`;
 
-  function choose(item: MenuItem) {
+  /** `byKeys`: with Enter or Space (or a screen reader), not with the mouse. */
+  function choose(item: MenuItem, byKeys = false) {
     // Greyed: reachable by the keys, so that its reason is read, but it does nothing.
     if (item.disabled) return;
-    if (!item.stay) close();
+    if (!item.stay) {
+      // The focus goes back to the row (menuKeys); from there the keyboard goes on, also when
+      // the entry moves or deletes the row.
+      if (byKeys && target?.listId === undefined) client.actedByKeys();
+      close();
+    }
     const before = choosing;
     item.run();
     if (item.stay && choosing !== before) {
@@ -274,7 +280,7 @@
             class:danger={item.danger}
             aria-disabled={item.disabled ? 'true' : undefined}
             aria-describedby={hintId}
-            onclick={() => choose(item)}
+            onclick={(event) => choose(item, event.detail === 0)}
           >
             <span class="label">
               {#if item.color}<span class="swatch" style:background="var(--color-{item.color})"

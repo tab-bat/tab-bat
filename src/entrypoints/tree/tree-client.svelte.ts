@@ -136,7 +136,7 @@ import {
   type ShownQueue,
 } from '@/lib/tree/queue';
 import { opensWithWindow } from '@/lib/tree/start-tabs';
-import { inArchive, rowAfterLeaving, visibleOrder } from '@/lib/tree/selection';
+import { inArchive, rowAfterLeaving, rowStillShown, visibleOrder } from '@/lib/tree/selection';
 import {
   isArchivedWindow,
   PRIVATE_LIST,
@@ -1156,7 +1156,52 @@ export class TreeClient {
     if (id === undefined) return;
     this.focusId = id;
     this.showFocus = show;
-    queueMicrotask(() => focusClear(rowElement(id)?.querySelector<HTMLElement>('.main')));
+    queueMicrotask(() => focusClear(mainOf(rowElement(id))));
+  }
+
+  /**
+   * What an entry of the context menu chosen with the keys was chosen on: the row, and the rows
+   * as they were. Until the user goes on (`goOn`).
+   */
+  private menuActed: { id: NodeId; order: readonly NodeId[] } | undefined;
+
+  /** An entry of the context menu of the current row was chosen with the keys. */
+  actedByKeys(): void {
+    const id = this.focusId;
+    this.menuActed = id === undefined ? undefined : { id, order: this.order };
+  }
+
+  /** The user goes on in the tree: what the last entry of the menu changes is seen by now. */
+  goOn(): void {
+    this.menuActed = undefined;
+  }
+
+  /**
+   * The tree changed while the row `id` had the browser's focus. A row that moves is taken out of
+   * the page and put back, which leaves the focus on the page: it goes back to the row. After an
+   * entry of the menu chosen with the keys, the row comes into view; if it is not shown any more
+   * (deleted, or moved out of sight), the keyboard goes on from the row after it, as after the
+   * Delete key. A row that went for another reason is not replaced: the next key must not act
+   * on a row the user did not choose.
+   */
+  private keepFocus(id: NodeId): void {
+    if (document.activeElement !== document.body) return;
+    if (this.focusId !== undefined && this.focusId !== id) return;
+    const acted = this.menuActed?.id === id ? this.menuActed : undefined;
+    if (this.order.includes(id)) {
+      if (acted) return this.focusRow(id);
+      const show = this.showFocus;
+      mainOf(findRow(id))?.focus({ preventScroll: true });
+      // Given back, not reached with the keys: the mark is as it was.
+      this.showFocus = show;
+      return;
+    }
+    if (!acted) return;
+    this.menuActed = undefined;
+    const next = rowStillShown(acted.order, this.order, id);
+    if (next === undefined) return;
+    this.select(next);
+    this.focusRow(next);
   }
 
   /**
@@ -2287,6 +2332,11 @@ export class TreeClient {
    * the search's current match.
    */
   private take(upserts: readonly TreeNode[], deletes: readonly NodeId[]): void {
+    const focused = document.activeElement;
+    const focusedId = focused?.matches('.row > .main')
+      ? focused.closest<HTMLElement>('.row')?.dataset.id
+      : undefined;
+    if (focusedId !== undefined) void tick().then(() => this.keepFocus(focusedId));
     this.#nodes = withChanges(this.#nodes, upserts, deletes);
     this.sayQueued();
     this.followFocus();
@@ -2342,6 +2392,9 @@ function materialize(id: string): boolean {
 function findRow(id: NodeId): HTMLElement | null {
   return document.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`);
 }
+
+/** The part of a row that takes the focus. */
+const mainOf = (row: HTMLElement | null) => row?.querySelector<HTMLElement>('.main');
 
 /** The row of an entry in the page; the virtual tree puts it there first if needed. */
 function rowElement(id: NodeId): HTMLElement | null {
