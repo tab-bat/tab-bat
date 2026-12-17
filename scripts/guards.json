@@ -3727,5 +3727,29 @@
     "pattern": "parsed.includes(undefined) ? UNKNOWN : false",
     "mutation": "false",
     "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "server-image-found-unsigned",
+    "what": "a server image found under its version without a valid signature stops the run",
+    "file": "src/lib/server-image.ts",
+    "pattern": "await checkSigned(deps, about, digest);",
+    "mutation": "",
+    "tests": ["src/lib/server-image.test.ts"]
+  },
+  {
+    "id": "server-image-tag-signed",
+    "what": "a server image gets its version only with a provenance that names its commit",
+    "file": "src/lib/server-image.ts",
+    "pattern": "await checkSigned(deps, about, digest, commit);",
+    "mutation": "",
+    "tests": ["src/lib/server-image.test.ts"]
+  },
+  {
+    "id": "server-image-unknown-registry",
+    "what": "a registry that does not answer is not taken for one without the version",
+    "file": "src/lib/server-image.ts",
+    "pattern": "if (stderr.trim().endsWith(`${ref}: not found`)) return undefined;",
+    "mutation": "return undefined;",
+    "tests": ["src/lib/server-image.test.ts"]
   }
 ]

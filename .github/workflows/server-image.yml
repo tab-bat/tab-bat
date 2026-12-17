@@ -3,19 +3,23 @@
 # server/package.json, the server's own semantic version, raised only when the server changed: a
 # release that left the server alone finds that version published already and builds nothing. A
 # version is never pushed twice. The tags of the major and minor version and `latest` move to
-# the newest version they cover, never back. By hand (Actions → Server image → Run workflow) for a release tag that exists,
-# for example to publish the image of an earlier release, or for main when the server's
-# version there is meant to be published before the next release (the first image, 1.0.0).
+# the newest version they cover, never back.
+#
+# The order is build, push, sign, tag: the image is pushed by its digest alone, signed, and only
+# then gets its version's tag. A run that stops before that leaves no version, and the next one
+# builds and signs anew. An image found under a version's tag without a valid signature stops the
+# run: nothing is signed that this run did not build (src/lib/server-image.ts).
+#
+# By hand (Actions → Server image → Run workflow) on `main`, when the server's version there is
+# meant to be published before the next release, or on a release tag ("Use workflow from"). The
+# signed provenance names the commit the run belongs to, so a run builds only that commit: there
+# is no input for another one.
 name: Server image
 
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
-    inputs:
-      tag:
-        description: 'Release tag to build from (v1.0.0), or main'
-        required: true
 
 permissions:
   contents: read
@@ -42,23 +46,22 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          ref: ${{ inputs.tag || github.ref }}
+          node-version: 26
 
       - name: Version
         id: version
-        env:
-          TAG: ${{ inputs.tag || github.ref_name }}
         run: |
-          case "$TAG" in v[0-9]* | main) ;; *) echo "::error::Not a release tag or main: $TAG"; exit 1 ;; esac
+          case "$GITHUB_REF" in
+            refs/tags/v[0-9]* | refs/heads/main) ;;
+            *) echo "::error::Not a release tag or main: $GITHUB_REF"; exit 1 ;;
+          esac
           version=$(node -p "require('./server/package.json').version")
           if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
             echo "::error::server/package.json has no plain version: $version"; exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "minor=${version%.*}" >> "$GITHUB_OUTPUT"
-          echo "major=${version%%.*}" >> "$GITHUB_OUTPUT"
-          # The commit of the tag; started by hand, github.sha is the default branch instead.
           echo "revision=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -67,18 +70,13 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
 
-      # A version is pushed once.
+      # A version is pushed once. One that is there without a valid signature fails here.
       - name: Published already?
         id: published
         env:
           VERSION: ${{ steps.version.outputs.version }}
-        run: |
-          if docker buildx imagetools inspect "$IMAGE:$VERSION" > /dev/null 2>&1; then
-            echo "::notice::$IMAGE:$VERSION is published already: this release did not change the server."
-            echo "skip=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "skip=false" >> "$GITHUB_OUTPUT"
-          fi
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/server-image.mjs published
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
         if: steps.published.outputs.skip == 'false'
@@ -107,7 +105,8 @@ jobs:
           docker logs tbs
           exit 1
 
-      # Both architectures: amd64 for servers and PCs, arm64 for NAS and Raspberry Pi.
+      # Both architectures: amd64 for servers and PCs, arm64 for NAS and Raspberry Pi. By digest,
+      # without a tag: nobody gets this image by a name before it is signed.
       - name: Build and push
         id: push
         if: steps.published.outputs.skip == 'false'
@@ -115,9 +114,8 @@ jobs:
         with:
           context: server
           platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ env.IMAGE }}:${{ steps.version.outputs.version }}
-          # Here and not in the Dockerfile, so that an image of an earlier release has them too.
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          # Here and not in the Dockerfile, as the version and the commit are known only here.
           # The source links the package to this repository on GitHub.
           labels: |
             org.opencontainers.image.title=Tab-Bat server
@@ -127,67 +125,29 @@ jobs:
             org.opencontainers.image.version=${{ steps.version.outputs.version }}
             org.opencontainers.image.revision=${{ steps.version.outputs.revision }}
 
-      # What to sign: the image just pushed or, when the version was there already, that version
-      # if it carries no signed build provenance. Signing is a step of its own (Sigstore answers
-      # 500 now and then), so a version pushed whose signing failed would otherwise stay unsigned:
-      # a second run finds it published and builds nothing. This signs the image that is there,
-      # without a build and without a push.
-      - name: Which image needs signing?
-        id: sign
-        env:
-          VERSION: ${{ steps.version.outputs.version }}
-          PUSHED: ${{ steps.published.outputs.skip == 'false' }}
-          DIGEST: ${{ steps.push.outputs.digest }}
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          if [ "$PUSHED" != 'true' ]; then
-            DIGEST=$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{ .Manifest.Digest }}')
-          fi
-          if [ -z "$DIGEST" ]; then
-            echo "::error::No digest for $IMAGE:$VERSION."
-            exit 1
-          fi
-          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
-          if [ "$PUSHED" = 'true' ]; then
-            echo "needed=true" >> "$GITHUB_OUTPUT"
-          elif gh attestation verify "oci://$IMAGE@$DIGEST" --repo "$REPOSITORY" > /dev/null 2>&1; then
-            echo "::notice::$IMAGE:$VERSION is signed already."
-            echo "needed=false" >> "$GITHUB_OUTPUT"
-          else
-            echo "::notice::$IMAGE:$VERSION has no signed build provenance: signing it now."
-            echo "needed=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        if: steps.sign.outputs.needed == 'true'
+      # Only the image this run has just built and pushed. Sigstore answers 500 now and then: then
+      # the run stops here without a version, and "Re-run failed jobs" builds and signs again.
+      - name: Sign the build
+        if: steps.published.outputs.skip == 'false'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ steps.sign.outputs.digest }}
+          subject-digest: ${{ steps.push.outputs.digest }}
           push-to-registry: true
 
-      # The tags that follow a line of versions (1.0, 1, latest) point to the newest version they
-      # cover: moved to this version unless they name a newer one already, so that publishing an
-      # older release by hand takes none of them back. Runs also when the version was there
-      # already, so that a tag added later reaches the versions published before it.
+      - name: Tag the version
+        if: steps.published.outputs.skip == 'false'
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          REVISION: ${{ steps.version.outputs.revision }}
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/server-image.mjs tag
+
+      # 1.0, 1 and latest point to the newest version they cover. Runs also when the version was
+      # there already, so that a tag added later, or left behind by a run that stopped, gets there.
       - name: Move the tags of the major and minor version and latest
         env:
           VERSION: ${{ steps.version.outputs.version }}
-          MINOR: ${{ steps.version.outputs.minor }}
-          MAJOR: ${{ steps.version.outputs.major }}
-        run: |
-          for tag in "$MINOR" "$MAJOR" latest; do
-            current=$(docker buildx imagetools inspect "$IMAGE:$tag" \
-              --format '{{ index (index .Image "linux/amd64").Config.Labels "org.opencontainers.image.version" }}' 2>/dev/null || true)
-            if [ "$current" = "$VERSION" ]; then
-              echo "$tag is $VERSION already"
-              continue
-            fi
-            newest=$(printf '%s\n%s\n' "$current" "$VERSION" | sed '/^$/d' | sort -V | tail -n 1)
-            if [ "$newest" != "$VERSION" ]; then
-              echo "::notice::$tag stays at $current, which is newer than $VERSION."
-              continue
-            fi
-            docker buildx imagetools create --tag "$IMAGE:$tag" "$IMAGE:$VERSION"
-            echo "$tag now points to $VERSION (was ${current:-not there})"
-          done
+          DIGEST: ${{ steps.push.outputs.digest || steps.published.outputs.digest }}
+        run: node scripts/server-image.mjs move
