@@ -191,8 +191,8 @@ describe('a field an older version did not know', () => {
 });
 
 describe('a window taken back from the archive on one device', () => {
-  /** Two devices with window w (tabs t1, t2) in the archive. */
-  async function archived() {
+  /** Two devices with window w (tabs t1, t2) in the archive, taken back on the first one. */
+  async function archived(takenBack = true) {
     const places = [{ id: placeId('folder'), log: new FileLog(new MemoryStore()) }];
     const [a, b] = [new Device('a', places), new Device('b', places)];
     const w = { id: 'w', type: 'window' as const, chromeWindowId: null, createdAt: 0 };
@@ -200,7 +200,7 @@ describe('a window taken back from the archive on one device', () => {
     for (const id of ['t1', 't2']) a.tree.insert(tab(id), 'w');
     await a.round();
     await b.round();
-    new TreeSync(a.tree).takeFromArchive(['w']);
+    if (takenBack) new TreeSync(a.tree).takeFromArchive(['w']);
     return { a, b };
   }
   const theWindow = (device: Device) => device.tree.require('w') as WindowNode;
@@ -210,6 +210,19 @@ describe('a window taken back from the archive on one device', () => {
     await a.round();
     await b.round();
     expect(theWindow(b)).toMatchObject({ archivedAt: undefined, keepInList: true });
+    expect(closingOutcome(b.tree.map, 'w', 20, false)).toBe('keep');
+  });
+
+  it('so does one opened from the archive with “Keep in the list”, also where it is open too', async () => {
+    const { a, b } = await archived(false);
+    const [onA, onB] = [new TreeSync(a.tree), new TreeSync(b.tree)];
+    onA.linkWindow('w', 5, { fromArchive: true });
+    onB.linkWindow('w', 7, { fromArchive: true });
+    expect(onB.isGhost('w')).toBe(true);
+    onA.keepFromArchive(['w']);
+    for (const device of [a, b, a, b]) await device.round();
+    expect(theWindow(b)).toMatchObject({ archivedAt: undefined, keepInList: true });
+    expect(onB.isGhost('w')).toBe(false);
     expect(closingOutcome(b.tree.map, 'w', 20, false)).toBe('keep');
   });
 });

@@ -14,7 +14,9 @@ Patch versions that only polished the preceding release are grouped under one he
 - Windows can be dragged into the archive, onto its heading or anywhere in it, also while it is collapsed or empty: they go to its top, as with "Move to the archive". Ctrl+X on a window, then Enter, Ctrl+V or a click in the archive does the same. Sections, notes and tabs dragged along stay where they are, and Tab-Bat says so.
 - "Move back to the list", an icon on each window in the archive and an entry in its context menu, also for several selected ones, takes it out of the archive without opening it, as one undo step. It then stays in the list when you open and close it later, on all your devices.
 - Dragging a window out of the archive puts it where you drop it. Before, it stayed in the archive.
-- A named window opened from the archive goes back there when you close it, with its name. "Keep in the list" keeps it in the list instead. A named window worked tab by tab, and any window marked "Open at start", stays in the list when you close it, also when you opened it from the archive.
+- A named window opened from the archive goes back there when you close it, with its name. "Keep in the list" keeps it in the list instead.
+- "Keep in the list" on a window opened from the archive now holds for good and on all your devices, like "Move back to the list". Before, it held only for the next time you closed the window, on this device.
+- A named window worked tab by tab, and any window marked "Open at start", stays in the list when you close it, also when you opened it from the archive.
 - "Open at start" set on a window opened from the archive now works: the window opens at the next start. Before, it went back to the archive first.
 - Taking the name or the last mark from a window in the archive makes it the newest there, so it is not the next to go.
 - "Clear archive" says how many of the windows have a name, a mark or a note before it deletes them.

@@ -2612,14 +2612,13 @@ export class TreeSync {
   }
 
   /**
-   * Turns an open group and its tabs into saved ones. The caller then closes the tabs. "Close
-   * and keep" counts as "Keep in the list" for a window opened from the archive, as `saveTab`.
+   * Turns an open group and its tabs into saved ones. The caller then closes the tabs. A window
+   * opened from the archive is kept when it closes next, as with `saveTab`.
    */
   saveGroup(nodeId: NodeId): number[] {
     const node = this.tree.get(nodeId);
     if (node?.type !== 'group') return [];
-    const windowId = this.windowOf(nodeId);
-    if (windowId !== undefined && this.isGhost(windowId)) this.keepFromArchive([windowId]);
+    this.keepNextClosing(nodeId);
     const tabIds: number[] = [];
     for (const n of this.tree.descendantsOf(nodeId)) {
       if (n.type === 'tab' && n.chromeTabId !== null) {
@@ -3127,8 +3126,8 @@ export class TreeSync {
     const result = this.moveWithin(nodeId, targetId, position, { alone, keepOpen });
     // On the top level, an entry belongs to the list it landed in.
     const node = this.tree.get(nodeId);
-    // A window the user moved is one to keep: no longer a ghost (see `ghost.ts`). One the
-    // user kept stays kept.
+    // A window the user moved is one to keep: no longer a ghost (see `ghost.ts`). One with a tab
+    // closed and kept stays whole when it closes, also after a move.
     if (
       result &&
       node?.type === 'window' &&
@@ -3560,13 +3559,23 @@ export class TreeSync {
   }
 
   /**
-   * Turns an open tab into a saved one. The caller then closes it in the browser. "Close and
-   * keep" counts as "Keep in the list" for a window opened from the archive.
+   * Turns an open tab into a saved one. The caller then closes it in the browser. A window
+   * opened from the archive is kept when it closes next (`keepNextClosing`).
    */
   saveTab(nodeId: NodeId): void {
-    const windowId = this.windowOf(nodeId);
-    if (windowId !== undefined && this.isGhost(windowId)) this.keepFromArchive([windowId]);
+    this.keepNextClosing(nodeId);
     this.unlinkTab(nodeId);
+  }
+
+  /**
+   * "Close and keep" on something in a window opened from the archive: the window is no ghost
+   * any more and stays whole when it closes next (`KEPT_FROM_ARCHIVE`). Then it is a saved
+   * window like any other, as after "Close and keep" on the window itself (`saveWindow`).
+   */
+  private keepNextClosing(nodeId: NodeId): void {
+    const windowId = this.windowOf(nodeId);
+    if (windowId === undefined || !this.isGhost(windowId)) return;
+    this.tree.update<WindowNode>(windowId, { fromArchive: KEPT_FROM_ARCHIVE });
   }
 
   /** Turns an open window and its tabs into saved ones. The caller then closes the window. */
@@ -3616,21 +3625,16 @@ export class TreeSync {
   }
 
   /**
-   * "Keep in the list": windows opened from the archive stop being ghosts and, when they
-   * close, stay whole as saved windows, like named ones (`KEPT_FROM_ARCHIVE`). Returns how
-   * many changed.
+   * "Keep in the list": windows opened from the archive stop being ghosts and stay whole as
+   * saved windows whenever they close, on every device, like those taken back without opening
+   * them (`keepInList`, see `takeFromArchive`). Returns how many changed.
    */
   keepFromArchive(nodeIds: readonly NodeId[]): number {
     let changed = 0;
     for (const id of nodeIds) {
       const node = this.tree.get(id);
-      if (
-        node?.type !== 'window' ||
-        node.fromArchive === undefined ||
-        node.fromArchive === KEPT_FROM_ARCHIVE
-      )
-        continue;
-      this.tree.update<WindowNode>(id, { fromArchive: KEPT_FROM_ARCHIVE });
+      if (node?.type !== 'window' || node.fromArchive === undefined) continue;
+      this.tree.update<WindowNode>(id, { fromArchive: undefined, keepInList: true });
       changed++;
     }
     return changed;
@@ -3638,7 +3642,7 @@ export class TreeSync {
 
   /**
    * A ghost that is no longer open goes back to the archive whole, at its top, with its tabs
-   * as saved entries; one the user kept stays whole as a saved window (see `ghostClosing`).
+   * as saved entries; one with a tab closed and kept stays whole as a saved window (see `ghostClosing`).
    * Any other window with a print that is no longer open forgets it. Returns whether the
    * window has been dealt with.
    */

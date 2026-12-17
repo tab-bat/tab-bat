@@ -754,6 +754,30 @@
     "tests": ["src/entrypoints/tree/tree-selection.test.ts"]
   },
   {
+    "id": "ghost-kept-for-good",
+    "what": "\"Keep in the list\" on a window from the archive holds for good, not only for its next close",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "{ fromArchive: undefined, keepInList: true }",
+    "mutation": "{ fromArchive: KEPT_FROM_ARCHIVE }",
+    "tests": ["src/lib/tree/ghost.test.ts"]
+  },
+  {
+    "id": "ghost-kept-elsewhere",
+    "what": "a window from the archive that is kept on another device does not go back to the archive when it is closed here",
+    "file": "src/lib/tree/ghost.ts",
+    "pattern": "  if (window.keepInList) return false;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/ghost.test.ts"]
+  },
+  {
+    "id": "ghost-kept-next-closing",
+    "what": "a window marked as kept by 1.5, or with a tab closed and kept, stays whole when it closes next",
+    "file": "src/lib/tree/ghost.ts",
+    "pattern": "  if (window.fromArchive === KEPT_FROM_ARCHIVE) return 'keep';\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/ghost.test.ts"]
+  },
+  {
     "id": "archive-back-import",
     "what": "an import gives a window here back that it was taken back from the archive, so that closing it does not archive it",
     "file": "src/lib/backup.ts",
