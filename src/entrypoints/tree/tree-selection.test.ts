@@ -156,6 +156,19 @@ describe('moving without dragging', () => {
     expect(moveTargetAtFocus(nodes, ['w'], 'gone')).toBeUndefined();
   });
 
+  it('a window has no place next to or in a window of the archive; a tab has one in it', () => {
+    const tree = new TestTree();
+    tree.window('w');
+    tree.tab('a', 'w');
+    tree.window('old', { archivedAt: 1 });
+    tree.tab('o', 'old');
+    for (const id of ['old', 'o']) {
+      expect(moveTargetAtFocus(tree.nodes, ['w'], id)).toBeUndefined();
+    }
+    expect(moveTargetAtFocus(tree.nodes, ['a'], 'old')).toEqual({ id: 'old', position: 'inside' });
+    expect(moveTargetAtFocus(tree.nodes, ['old'], 'a')).toEqual({ id: 'w', position: 'after' });
+  });
+
   it('the top entry of a row (the one `topLevelOf` of the lists)', () => {
     const nodes = sample();
     expect(topLevelOf(nodes, 'd')?.id).toBe('w');

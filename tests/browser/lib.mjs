@@ -1575,6 +1575,15 @@ export async function syntheticDrag(page) {
         const rect = element.getBoundingClientRect();
         fire(element, 'dragover', rect.left + 20, rect.top + rect.height / 2);
       },
+      /** A drop on an element, also one that something else covers. */
+      dropElement(selector) {
+        const element = document.querySelector(selector);
+        const rect = element.getBoundingClientRect();
+        for (const type of ['dragover', 'drop']) {
+          fire(element, type, rect.left + 20, rect.top + rect.height / 2);
+        }
+        if (source?.isConnected) fire(source, 'dragend', 0, 0);
+      },
       drop(id, ratio, dx = 60) {
         const row = rowOf(id);
         // As the browser does: the place is taken at the drop's own point first.

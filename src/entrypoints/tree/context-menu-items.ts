@@ -108,6 +108,7 @@ export type MenuClient = Omit<
     | 'closeOthers'
     | 'archivable'
     | 'moveToArchive'
+    | 'takeFromArchive'
     | 'delete'
     | 'isOpen'
     | 'selectedFor'
@@ -272,6 +273,13 @@ function queueItems(client: MenuClient, ids: readonly NodeId[]): Item[][] {
   ];
 }
 
+/** "Move back to the list" for the windows of the archive among these entries. */
+function fromArchiveItems(client: MenuClient, ids: NodeId[]): Item[] {
+  const windows = ids.filter((id) => isArchivedWindow(client.nodes.get(id)));
+  if (windows.length === 0) return [];
+  return [{ label: t.contextMenu.takeFromArchive, run: () => client.takeFromArchive(windows) }];
+}
+
 /** "Move to the archive" for the windows among these entries that can go there. */
 function archiveItems(client: MenuClient, ids: NodeId[]): Item[] {
   const windows = client.archivable(ids);
@@ -341,8 +349,11 @@ const moveEntry = (o: MenuOptions): Item => ({
 /** Moving with a click instead of dragging, or to the start or end of the level. */
 function moveItems(client: MenuClient, ids: NodeId[], k: Keys): Item[] {
   const text = t.contextMenu;
+  const byClick = { label: text.moveByClick, key: k.move, run: () => client.startMoving(ids) };
+  // The archive is sorted by time: no start or end to go to.
+  if (ids.every((id) => isArchivedWindow(client.nodes.get(id)))) return [byClick];
   return [
-    { label: text.moveByClick, key: k.move, run: () => client.startMoving(ids) },
+    byClick,
     { label: text.moveToStart, key: k.toStart, run: () => client.moveToEdge(ids, 'start') },
     { label: text.moveToEnd, key: k.toEnd, run: () => client.moveToEdge(ids, 'end') },
   ];
@@ -587,6 +598,7 @@ function selectionGroups(
       run: () => client.keepFromArchive(ghosts.map((w) => w.id)),
     });
   }
+  properties.unshift(...fromArchiveItems(client, ids));
   if (windows.length > 0) {
     const allLocked = windows.every((w) => w.locked);
     properties.push({
@@ -930,6 +942,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         run: () => client.keepFromArchive([nodeId]),
       });
     }
+    properties.unshift(...fromArchiveItems(client, [nodeId]));
     // Tab by tab: rarely used, so behind one entry.
     properties.push({
       label: text.tabByTab,

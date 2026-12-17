@@ -223,7 +223,7 @@ export function createViewMessages(
     const ids: NodeId[] = [];
     for (const id of nodeIds) ids.push(await settledEntry(id));
     const moved = state.sync.moveToArchive(ids);
-    const { archived, full, dropped } = moved;
+    const { archived, full, others, dropped } = moved;
     // First the windows: what is said comes last, when nothing can be left half done any more.
     await Promise.all(moved.windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
     if (archived.length + full.length > 0) {
@@ -232,9 +232,10 @@ export function createViewMessages(
         windowCount: archived.length,
         open: moved.reopen.length,
         full: full.length,
+        others,
         dropped,
       });
-      const text = t.background.movedToArchive(archived.length, dropped, full.length);
+      const text = t.background.movedToArchive(archived.length, dropped, full.length, others);
       tellView(port, notice(text, { transient: full.length === 0 }));
     }
     if (archived.length === 0) return;
@@ -679,6 +680,18 @@ export function createViewMessages(
       return entriesStep(message.nodeIds, t.background.keepFromArchive);
     },
     'move-to-archive': async (message, port) => moveToArchive(message.nodeIds, port),
+    'take-from-archive': (message, port) => {
+      const taken = state.sync.takeFromArchive(message.nodeIds);
+      if (taken.length === 0) return;
+      // Counts only: nothing of the windows.
+      log('take-from-archive', { windowCount: taken.length });
+      // Said to the view that asked: rows going are no sign for a screen reader.
+      tellView(
+        port,
+        notice(t.background.takenFromArchive(taken.length, message.folded), { transient: true }),
+      );
+      return entriesStep(taken, t.contextMenu.takeFromArchive);
+    },
     'set-favorite': async (message) => {
       if (state.sync.setFavorite(message.nodeIds, message.favorite) === 0) return;
       return entriesStep(
@@ -811,11 +824,7 @@ export function createViewMessages(
         message.listId,
       );
       // At the end of that list: last on the top level, then grouped in.
-      const toEnd = (id: NodeId) => {
-        if (state.sync.tree.get(id)?.parentId !== ROOT_ID) return;
-        state.sync.tree.move(id, ROOT_ID);
-        state.sync.tree.update(id, { listId: message.listId });
-      };
+      const toEnd = (id: NodeId) => state.sync.moveToListEnd(id, message.listId);
       const across: AcrossUndo[] = [];
       for (const entry of moves) {
         if (entry.reopen) across.push(await moveAcross(entry.id, () => toEnd(entry.id)));

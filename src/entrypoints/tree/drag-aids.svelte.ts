@@ -47,6 +47,8 @@ export class DragAids {
   refusal = $state<Refusal | undefined>();
   /** Over a list's head: the entries would go to the end of that list. */
   overList = $state<ListId | undefined>();
+  /** Over the archive with windows that go there. */
+  overArchive = $state(false);
   /**
    * The block shown as the one the entries would land in (experiment 8): it follows the
    * target only after the pointer stayed on a new one for a moment (`aimBlock`).
@@ -113,6 +115,7 @@ export class DragAids {
     this.hoverId = id;
     this.refusal = undefined;
     this.overList = undefined;
+    this.overArchive = false;
     clearTimeout(this.#restTimer);
     this.#restTimer = undefined;
     const wait = OPEN_ON_REST_MS[this.labs.dropOpen];
@@ -195,6 +198,7 @@ export class DragAids {
     this.point = undefined;
     this.refusal = undefined;
     this.overList = undefined;
+    this.overArchive = false;
     this.#scrolling = undefined;
   }
 

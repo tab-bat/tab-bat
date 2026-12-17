@@ -1307,6 +1307,19 @@
             <Icon name="rename" />
           </button>
         {/if}
+        {#if node.type === 'window' && node.archivedAt !== undefined}
+          <!-- Where an open window has "Close and keep": an archived one is closed. -->
+          <button
+            tabindex="-1"
+            type="button"
+            class="action"
+            title={t.contextMenu.takeFromArchive}
+            aria-label={t.contextMenu.takeFromArchive}
+            onclick={() => client.takeFromArchive([id])}
+          >
+            <Icon name="from-archive" />
+          </button>
+        {/if}
         {#if keeps}
           <button
             tabindex="-1"

@@ -225,6 +225,89 @@ describe('"Move to the archive"', () => {
     expect([node(t, 'other'), archived(t, 'trip')]).toEqual([undefined, true]);
   });
 
+  it('dragged there with a section: the window goes, and that the section stays is said', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'a');
+    await savedWindow(t, 'there', { archivedAt: 7 });
+    t.commit.enqueue(() => {
+      t.state.sync.tree.insert({ id: 's', type: 'separator', text: 'Section' }, ROOT_ID);
+    });
+    await t.fromView({ type: 'move-to-archive', nodeIds: ['a', 's', 'there'] });
+    expect(archived(t, 'a')).toBe(true);
+    expect(t.state.sync.tree.get('s')).toBeDefined();
+    expect(lastNotice(t)?.message).toBe(said(1, 0, 0, 1));
+  });
+
+  it('taken back: in the list without being opened, said, one step for all of them', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'a', { archivedAt: 1 });
+    await savedWindow(t, 'secret', { archivedAt: 2, listId: VAULT });
+    await savedWindow(t, 'saved');
+    await t.fromView({ type: 'take-from-archive', nodeIds: ['a', 'secret', 'saved', 'gone'] });
+    for (const id of ['a', 'secret']) {
+      expect(node(t, id)).toMatchObject({ chromeWindowId: null, keepInList: true });
+      expect(archived(t, id)).toBe(false);
+    }
+    expect(node(t, 'secret')).toMatchObject({ listId: VAULT });
+    expect(node(t, 'saved')?.keepInList).toBeUndefined();
+    expect(lastNotice(t)).toMatchObject({
+      message: texts.background.takenFromArchive(2),
+      transient: true,
+    });
+    await t.fromView({ type: 'undo' });
+    await t.fromView({
+      type: 'take-from-archive',
+      nodeIds: ['a', 'secret'],
+      folded: { count: 1, name: 'Reading' },
+    });
+    expect(lastNotice(t)?.message).toBe(
+      '2 windows moved back to the list. 1 of them is under “Reading” (collapsed).',
+    );
+    await t.fromView({ type: 'undo' });
+    expect(node(t, 'a')).toMatchObject({ archivedAt: 1 });
+    expect(node(t, 'a')?.keepInList).toBeUndefined();
+    expect(archived(t, 'secret')).toBe(true);
+
+    const before = t.commit.latest('undo');
+    await t.fromView({ type: 'take-from-archive', nodeIds: ['saved'] });
+    expect(t.commit.latest('undo')).toEqual(before);
+  });
+
+  it('dragged out: where it was dropped, also in another list and on a list’s head', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await savedWindow(t, 'a');
+    await savedWindow(t, 'b');
+    await savedWindow(t, 'v', { listId: VAULT });
+    await savedWindow(t, 'old', { archivedAt: 1 });
+    const order = () =>
+      t.state.sync.tree.childrenOf(ROOT_ID).flatMap((n) => (n.listId === VAULT ? [] : [n.id]));
+    const move = (targetId: NodeId) =>
+      t.fromView({ type: 'move', nodeId: 'old', targetId, position: 'after' });
+    await move('a');
+    expect(order()).toEqual(['a', 'old', 'b']);
+    expect(node(t, 'old')).toMatchObject({ keepInList: true, listId: MAIN_LIST });
+    expect(archived(t, 'old')).toBe(false);
+    await t.fromView({ type: 'undo' });
+    expect(archived(t, 'old')).toBe(true);
+
+    await move('v');
+    expect(node(t, 'old')).toMatchObject({ keepInList: true, listId: VAULT });
+    expect(archived(t, 'old')).toBe(false);
+    // Out of a private list only with the user's yes.
+    await t.fromView({ type: 'undo', leave: [VAULT] });
+
+    await t.fromView({ type: 'move-to-list', nodeIds: ['old'], listId: MAIN_LIST });
+    expect(order()).toEqual(['a', 'b', 'old']);
+    expect(node(t, 'old')?.keepInList).toBe(true);
+    expect(archived(t, 'old')).toBe(false);
+    await t.fromView({ type: 'undo' });
+
+    // The other way round, a place between the archive's windows is refused.
+    await t.fromView({ type: 'move', nodeId: 'b', targetId: 'old', position: 'before' });
+    expect(archived(t, 'b')).toBe(false);
+    expect(order()).toEqual(['a', 'b', 'old']);
+  });
+
   it('nothing that can go there: no step and not a word', async () => {
     const t = await testBackground({ lists: [{ id: MAIN_LIST, name: 'Main', archiveSize: 0 }] });
     await savedWindow(t, 'a');

@@ -124,9 +124,7 @@ test(
       const windowId = await openOneTab(nodeId);
       const mark = await tree.waitForSelector(`.row[data-id="${nodeId}"] .ghost-mark`);
       await mark.click();
-      await waitFor(
-        async () => (await s.nodes()).find((n) => n.id === nodeId).fromArchive === 'kept',
-      );
+      await waitFor(async () => (await s.nodes()).find((n) => n.id === nodeId).keepInList === true);
       await tree.waitForSelector(`.row[data-id="${nodeId}"] .ghost-mark`, { hidden: true });
 
       await s.run((id) => chrome.windows.remove(id), windowId);
@@ -153,6 +151,22 @@ test(
         ),
         'nothing of it in the archive',
       );
+      // For good: opened again from the list and closed, it stays there again.
+      await s.send({ type: 'restore', nodeId: tabsIn(nodes, nodeId)[1].id });
+      const again = await waitFor(async () => {
+        const now = await s.nodes();
+        const linked = tabsIn(now, nodeId)[1].chromeTabId !== null;
+        return linked ? now.find((n) => n.id === nodeId).chromeWindowId : undefined;
+      });
+      await s.run((id) => chrome.windows.remove(id), again);
+      await waitFor(
+        async () => (await s.nodes()).find((x) => x.id === nodeId)?.chromeWindowId === null,
+        { timeout: 10000 },
+      );
+      await graceOver(s, nodeId);
+      const later = await s.nodes();
+      assert.equal(later.find((n) => n.id === nodeId).archivedAt, undefined, 'stays again');
+      assert.equal(tabsIn(later, nodeId).length, 3, 'with all its tabs again');
     });
 
     await tree.close();

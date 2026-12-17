@@ -617,6 +617,11 @@ function mergeDuplicates(
       name: existing.name ?? imported.name,
       favoriteAt: existing.favoriteAt ?? imported.favoriteAt,
       locked: existing.locked || imported.locked || undefined,
+      // Taken back from the archive, as the file has it. In the archive it keeps nothing.
+      keepInList:
+        (existing.archivedAt === undefined &&
+          (existing.keepInList || (imported.archivedAt === undefined && imported.keepInList))) ||
+        undefined,
       bounds: existing.bounds ?? imported.bounds,
       maximizedBounds: existing.maximizedBounds ?? imported.maximizedBounds,
       state: existing.state ?? imported.state,

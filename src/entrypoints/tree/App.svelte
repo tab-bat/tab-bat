@@ -33,7 +33,7 @@
   import TreeOverview from './TreeOverview.svelte';
   import UndoHistory from './UndoHistory.svelte';
   import VirtualTree from './VirtualTree.svelte';
-  import { handleTreeKey, listHeadAt, ownsPaste, routeKey } from './keyboard';
+  import { handleTreeKey, listHeadAt, onArchiveHead, ownsPaste, routeKey } from './keyboard';
   import { keepClearOfNotice, TreeClient } from './tree-client.svelte';
   import { ContainerOffer } from './container-offer';
   import { ArrivedNote } from './arrived-note';
@@ -203,10 +203,11 @@
     if (ownsPaste(event.target as Element | null, dialogOpen())) return;
     if (client.moveIds.length > 0) {
       // While moving: Ctrl+V puts the entries next to the focus, as Enter does; on a list's
-      // head (also of an empty list), at the end of that list.
+      // head (also of an empty list), at the end of that list; on the archive's, there.
       event.preventDefault();
       const listId = listHeadAt(event.target as Element | null);
       if (listId !== undefined) client.finishMovingIntoList(listId);
+      else if (onArchiveHead(event.target as Element | null)) client.finishMovingIntoArchive();
       else client.finishMoving('focus');
       return;
     }

@@ -6,6 +6,7 @@
  * pointer, the scrolling at the edge and the wait before a collapsed entry opens. Without
  * any of them (`NO_AIDS`), a place is what `dropTargetFor` says, as before.
  */
+import { closedToWindows } from './archive-drop';
 import { autoWindowLabel, tabsOf, type WindowLabelMode } from './labels';
 import { dropTargetFor, type DropTarget, type DropZones } from './drop-target';
 import { canMove, type DropPosition } from './rules';
@@ -242,6 +243,7 @@ export function rowPlaces(
 ): RowPlaces {
   const draggedId = dragged[0];
   if (draggedId === undefined || dragged.includes(rowId) || !nodes.has(rowId)) return NONE;
+  if (closedToWindows(nodes, dragged, rowId)) return NONE;
   const allowed = (position: DropPosition) => canMove(nodes, draggedId, rowId, position, { alone });
   return { before: allowed('before'), inside: allowed('inside'), after: allowed('after') };
 }

@@ -4,6 +4,7 @@
  * pure functions next to it.
  */
 import { SvelteSet } from 'svelte/reactivity';
+import { closedToWindows } from '@/lib/tree/archive-drop';
 import { topLevelOf } from '@/lib/tree/lists';
 import { canMove, windowOf, type DropPosition } from '@/lib/tree/rules';
 import { eachSelected, inOrder, outermost, rangeBetween, tabStopRow } from '@/lib/tree/selection';
@@ -30,7 +31,8 @@ export function splitPartners(nodes: Nodes, id: NodeId): NodeId[] {
 
 /**
  * Where entries on the move go from the keyboard (Enter, Ctrl+V): after the focused row,
- * else into it, else after its top-level entry; nothing when the focus is one of them.
+ * else into it, else after its top-level entry; nothing when the focus is one of them, nor
+ * next to or into a row of the archive for windows (`TreeClient.finishMoving`).
  */
 export function moveTargetAtFocus(
   nodes: Nodes,
@@ -39,6 +41,7 @@ export function moveTargetAtFocus(
 ): { id: NodeId; position: DropPosition } | undefined {
   const first = moveIds[0];
   if (focus === undefined || first === undefined || moveIds.includes(focus)) return undefined;
+  if (closedToWindows(nodes, moveIds, focus)) return undefined;
   for (const [id, position] of [
     [focus, 'after'],
     [focus, 'inside'],

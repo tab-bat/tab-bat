@@ -305,6 +305,33 @@ describe('menuFor', () => {
     expect(labels(client(['there', 'private']), 'there')).not.toContain(text.moveToArchive);
   });
 
+  it('“Move back to the list” for the windows in the archive, also among several; no edge to go to', () => {
+    const tree = new TestTree();
+    tree.window('saved');
+    tree.window('there', { archivedAt: 1 });
+    tree.window('too', { archivedAt: 2 });
+    for (const id of ['saved', 'there', 'too']) tree.tab(`${id}-1`, id);
+    const taken: NodeId[][] = [];
+    const client = (selected: NodeId[] = []) =>
+      new Proxy(stubClient(tree.nodes, selected), {
+        get: (target, key: string) =>
+          key === 'takeFromArchive' ? (ids: NodeId[]) => taken.push(ids) : target[key as never],
+      }) as MenuClient;
+    const run = (menu: MenuClient, id: NodeId) =>
+      menuFor(menu, { nodeId: id }, options())
+        .flat()
+        .find((item) => item.label === text.takeFromArchive)!
+        .run();
+    run(client(), 'there');
+    run(client(['saved', 'there', 'too']), 'saved');
+    expect(taken).toEqual([['there'], ['there', 'too']]);
+    for (const id of ['saved', 'there-1']) {
+      expect(labels(client(), id)).not.toContain(text.takeFromArchive);
+    }
+    expect(labels(client(), 'saved', 'move')).toContain(text.moveToEnd);
+    expect(labels(client(), 'there', 'move')).not.toContain(text.moveToEnd);
+  });
+
   it('a partly open window offers opening all its tabs', () => {
     const tree = new TestTree();
     tree.window('w', { chromeWindowId: 1 });

@@ -920,7 +920,7 @@ export default defineMessages({
       dropLevel:
         'Below the last entry inside an expanded one, moving the pointer to the left puts the entries one or more levels up. The mark starts at that level.',
       dropGreyed:
-        'While you drag, spots that take nothing are grayed out, such as the archive’s heading and read-only lists.',
+        'While you drag, spots that take nothing are grayed out, such as read-only lists and, for anything but windows, the archive’s heading.',
       dropBlock:
         'Shows the window or entry the entries would land in. It changes only once the pointer stays on a new one for a moment, so that it does not flicker while you move on. 8.1 tints it softly, 8.2 draws a bar at its indent along its rows, 8.3 both with a lighter tint.',
       dropChip:
@@ -1870,7 +1870,7 @@ export default defineMessages({
       dropLevel:
         'Unter dem letzten Eintrag in einem aufgeklappten Eintrag setzt der Zeiger weiter links die Einträge eine oder mehrere Ebenen höher. Die Markierung beginnt auf dieser Ebene.',
       dropGreyed:
-        'Beim Ziehen sind Stellen ausgegraut, die nichts aufnehmen, etwa die Überschrift des Archivs und lesende Listen.',
+        'Beim Ziehen sind Stellen ausgegraut, die nichts aufnehmen, etwa lesende Listen und, außer für Fenster, die Überschrift des Archivs.',
       dropBlock:
         'Zeigt das Fenster oder den Eintrag, in dem die Einträge landen würden. Er wechselt erst, wenn der Zeiger einen Moment auf einem neuen bleibt, damit beim Weiterziehen nichts flackert. 8.1 färbt ihn weich ein, 8.2 zeichnet einen Balken an seiner Einrückung entlang seiner Zeilen, 8.3 beides mit leichterer Färbung.',
       dropChip:

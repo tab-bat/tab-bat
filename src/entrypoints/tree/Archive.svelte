@@ -4,6 +4,7 @@
   import { holdsKept } from '@/lib/tree/archive';
   import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE } from '@/lib/tree/sync';
   import { confirmAction } from '@/lib/ui/ask.svelte';
+  import { isMac } from '@/lib/platform';
   import type { NodeId, WindowNode } from '@/lib/tree/types';
   import Icon from './Icon.svelte';
   import VirtualTree from './VirtualTree.svelte';
@@ -46,6 +47,85 @@
   const shown = (id: NodeId) => !client.searchHides(id);
 
   /**
+   * Windows dragged (or moved with Ctrl+X) over any part of the archive go to its top: it is one
+   * place, so its rows are not asked (the events are taken on their way down). The line above the
+   * first row marks it, and the heading, which stays in view and is all there is of a collapsed or
+   * empty archive. Tabs and the rest find their places at the rows as everywhere.
+   */
+  let over = $state(false);
+  const marked = $derived(over && client.archiveTakes);
+  // Also when the drag ends elsewhere or by Escape: the next one starts unmarked.
+  $effect(() => {
+    if (client.dragIds.length === 0) over = false;
+  });
+
+  /** The pointer is over the archive. Whether the archive takes part at all (`archiveDrop`). */
+  function aim(event: MouseEvent): boolean {
+    if (client.archiveDrop === undefined) return false;
+    event.stopPropagation();
+    const copying = client.dragging && (isMac ? event.altKey : event.ctrlKey);
+    over = client.archiveTakes && !copying;
+    const first = over && open ? sorted.find((id) => shown(id)) : undefined;
+    if (client.dropTarget?.id !== first || client.dropTarget?.position !== 'before') {
+      client.dropTarget = first === undefined ? undefined : { id: first, position: 'before' };
+    }
+    if (client.dragging) {
+      client.drag.refuse(over ? undefined : 'archive');
+      client.drag.overArchive = over;
+    }
+    return true;
+  }
+
+  function leave() {
+    over = false;
+    client.dropTarget = undefined;
+    client.drag.refuse(undefined);
+    client.drag.overArchive = false;
+  }
+
+  function onDragOver(event: DragEvent) {
+    if (!aim(event) || !over) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+  }
+
+  function onDragLeave(event: DragEvent) {
+    if (client.archiveDrop === undefined) return;
+    event.stopPropagation();
+    const section = event.currentTarget as HTMLElement;
+    if (!section.contains(event.relatedTarget as Node | null)) leave();
+  }
+
+  function onDrop(event: DragEvent) {
+    if (!aim(event)) return;
+    event.preventDefault();
+    const ids = client.dragIds;
+    const takes = over;
+    leave();
+    client.dragIds = [];
+    client.drag.reset();
+    if (takes) client.moveToArchive(ids);
+  }
+
+  /** While moving without dragging: the mark follows the pointer, and a click places them. */
+  function onMovePointer(event: PointerEvent) {
+    if (client.moveIds.length > 0) aim(event);
+  }
+
+  function onClickWhileMoving(event: MouseEvent) {
+    if (client.moveIds.length === 0 || client.archiveDrop === undefined) return;
+    const target = event.target as Element;
+    // The arrow of a row still folds, and the archive's own buttons stay what they are; its
+    // heading too, where it takes nothing.
+    if (target.closest('.row .toggle, .link, .clear')) return;
+    if (!client.archiveTakes && target.closest('.header')) return;
+    event.preventDefault();
+    event.stopPropagation();
+    over = false;
+    if (client.archiveTakes) client.finishMovingIntoArchive();
+  }
+
+  /**
    * Deletes every archived window, after asking; undo brings them back. Those with something the
    * user chose to keep are named: the archive itself would never delete them.
    */
@@ -79,11 +159,23 @@
 </script>
 
 {#if !searching || windowIds.length > 0}
-  <section class="archive" style:--archive-top="{top}px">
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <section
+    class="archive"
+    style:--archive-top="{top}px"
+    ondragovercapture={onDragOver}
+    ondragleavecapture={onDragLeave}
+    ondropcapture={onDrop}
+    onpointermovecapture={onMovePointer}
+    onpointerleave={() => client.moveIds.length > 0 && over && leave()}
+    onclickcapture={onClickWhileMoving}
+  >
     <!-- Ctrl+A here selects the archive first (see keyboard.ts). -->
     <!-- svelte-ignore a11y_no_static_element_interactions -->
     <div
       class="header"
+      class:drop={marked}
+      class:takes={client.archiveTakes}
       data-archive-head
       ondragover={() => client.dragging && client.drag.refuse('archive')}
       ondragleave={() => client.dragging && client.drag.refuse(undefined)}
@@ -132,8 +224,15 @@
 {/if}
 
 <style>
-  /* Nothing dragged may land on the heading: grayed out while dragging (Labs). */
-  :global(main.drop-greyed) .header {
+  /* Marked as a list's head is: a line in the drop colour, not grey alone. */
+  .header.drop .toggle {
+    outline: var(--drop-width, 2px) solid var(--drop);
+    outline-offset: calc(-1 * var(--drop-width, 2px));
+    background: var(--row-hover);
+  }
+
+  /* What is dragged may not land on the heading: grayed out while dragging (Labs). */
+  :global(main.drop-greyed) .header:not(.takes) {
     opacity: 0.38;
     filter: grayscale(1);
   }

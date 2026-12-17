@@ -50,6 +50,7 @@ import {
 } from '@/lib/settings';
 import { tick } from 'svelte';
 import {
+  foldedAway,
   jumpTarget,
   panelStart,
   revealPlan,
@@ -121,6 +122,7 @@ import {
   worksThrough,
 } from '@/lib/tree/tree-actions';
 import { canArchive, intoArchive } from '@/lib/tree/archive';
+import { archiveDrop } from '@/lib/tree/archive-drop';
 import { targetMoves } from '@/lib/tree/link-targets';
 import { askText } from '@/lib/ui/ask.svelte';
 import {
@@ -134,8 +136,9 @@ import {
   type ShownQueue,
 } from '@/lib/tree/queue';
 import { opensWithWindow } from '@/lib/tree/start-tabs';
-import { rowAfterLeaving, visibleOrder } from '@/lib/tree/selection';
+import { inArchive, rowAfterLeaving, visibleOrder } from '@/lib/tree/selection';
 import {
+  isArchivedWindow,
   PRIVATE_LIST,
   ROOT_ID,
   type ListId,
@@ -1504,6 +1507,62 @@ export class TreeClient {
     return ids.filter((id) => canArchive((n) => this.nodes.get(n), id, this.archiveSizeOf));
   }
 
+  /** The windows among the dragged entries that the archive takes (see `archive-drop.ts`). */
+  readonly archiveDrop: readonly NodeId[] | undefined = $derived(
+    this.dragIds.length === 0
+      ? undefined
+      : archiveDrop(this.nodes, this.dragIds, this.archiveSizeOf),
+  );
+  /** Whether the archive takes any of the dragged entries. */
+  get archiveTakes(): boolean {
+    return (this.archiveDrop?.length ?? 0) > 0;
+  }
+
+  /** The window the focus follows out of the archive, and the row of the list if it is not shown. */
+  private focusFollows: { id: NodeId; else: NodeId | undefined } | undefined;
+
+  /**
+   * "Move back to the list": windows leave the archive without being opened. The keyboard goes
+   * on in the archive, where the user is, from a row that stays; with none left, from its heading.
+   * While searching the archive goes with its last match: then from the window itself, which the
+   * list shows now, or from the nearest row there.
+   */
+  takeFromArchive(ids: readonly NodeId[]): void {
+    const taken = ids.filter((id) => isArchivedWindow(this.nodes.get(id)));
+    if (taken.length === 0) return;
+    const folded = foldedAway(this.nodes, taken, this.hiddenLists, (listId) => {
+      const list = this.shownLists.find((one) => one.id === listId);
+      return list ? this.listLabel(list) : '';
+    });
+    this.send({ type: 'take-from-archive', nodeIds: taken, ...(folded ? { folded } : {}) });
+    const focused = this.focusId === undefined ? undefined : topLevelOf(this.nodes, this.focusId);
+    const from = focused && taken.includes(focused.id) ? focused.id : taken[0]!;
+    const next = rowAfterLeaving(this.nodes, this.order, taken, from, { archive: true });
+    this.clearSelection();
+    if (next !== undefined) return this.focusRow(next, { show: this.showFocus });
+    this.focusId = undefined;
+    if (this.filter !== undefined) {
+      this.focusFollows = { id: from, else: rowAfterLeaving(this.nodes, this.order, taken, from) };
+      return;
+    }
+    queueMicrotask(() =>
+      document.querySelector<HTMLElement>('[data-archive-head] button')?.focus(),
+    );
+  }
+
+  /** After each change of the tree: the window is in the list now, and its row gets the focus. */
+  private followFocus(): void {
+    const follows = this.focusFollows;
+    if (!follows || isArchivedWindow(this.nodes.get(follows.id))) return;
+    this.focusFollows = undefined;
+    // The user went on elsewhere meanwhile.
+    if (this.focusId !== undefined) return;
+    const show = this.showFocus;
+    void tick().then(() => {
+      this.focusRow(this.order.includes(follows.id) ? follows.id : follows.else, { show });
+    });
+  }
+
   /**
    * Windows go to the archive. They leave the selection, and the keyboard goes on from a row
    * that stays: a key pressed next must not act on windows out of sight in the archive. Those
@@ -1701,8 +1760,10 @@ export class TreeClient {
 
   /** Moves entries to the start or the end of their level (a window: of the list). */
   moveToEdge(ids: NodeId[], edge: 'start' | 'end'): void {
-    const target = edgeTarget(this.nodes, ids, edge);
-    if (target) this.moveMany(ids, target.targetId, target.position);
+    // Windows in the archive have no place there: they stay.
+    const moving = ids.filter((id) => !isArchivedWindow(this.nodes.get(id)));
+    const target = edgeTarget(this.nodes, moving, edge);
+    if (target) this.moveMany(moving, target.targetId, target.position);
   }
 
   /** Whether flattening the hierarchy below a node changes anything. */
@@ -1745,8 +1806,9 @@ export class TreeClient {
     if (ids.length === 0) return;
     this.contextMenu = undefined;
     this.picked.startMoving(ids);
-    // With the lists' heads shown, a head is a place too (for an empty list the only one).
-    this.showNotice(t.tree.moveModeNotice(ids.length, this.showListHeads), {
+    // With the lists' heads shown, a head is a place too (for an empty list the only one), and
+    // so is the archive's heading for windows.
+    this.showNotice(t.tree.moveModeNotice(ids.length, this.showListHeads, this.archiveTakes), {
       action: { label: t.tree.moveModeCancel, run: () => this.cancelMoving() },
     });
   }
@@ -1761,6 +1823,10 @@ export class TreeClient {
    * the focused row, else into it, else after its window).
    */
   finishMoving(where: 'mark' | 'focus' = 'mark'): void {
+    // With the focus in the archive, windows go to its top, whatever the row.
+    if (where === 'focus' && this.archiveTakes && this.focusId !== undefined) {
+      if (inArchive(this.nodes, this.focusId)) return this.finishMovingIntoArchive();
+    }
     const target = this.picked.moveTarget(where);
     const ids = this.moveIds;
     this.cancelMoving();
@@ -1775,6 +1841,17 @@ export class TreeClient {
     const ids = this.moveIds;
     this.cancelMoving();
     if (ids.length > 0) this.moveToList(ids, listId);
+  }
+
+  /**
+   * The moving windows go to the archive (a click in it, Enter or Ctrl+V with the focus there), as
+   * dropping them on it does. Nothing where it takes none of them.
+   */
+  finishMovingIntoArchive(): void {
+    const ids = this.moveIds;
+    const takes = this.archiveTakes;
+    this.cancelMoving();
+    if (takes) this.moveToArchive(ids);
   }
 
   /** Collapses or expands all windows or all sections, as one undo step. */
@@ -2212,6 +2289,7 @@ export class TreeClient {
   private take(upserts: readonly TreeNode[], deletes: readonly NodeId[]): void {
     this.#nodes = withChanges(this.#nodes, upserts, deletes);
     this.sayQueued();
+    this.followFocus();
     if (deletes.length === 0) return;
     for (const id of deletes) this.picked.forget(id);
     const gone = (id: NodeId | undefined) => id !== undefined && deletes.includes(id);
