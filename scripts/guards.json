@@ -410,8 +410,8 @@
     "id": "move-across-stored-before-close",
     "what": "entries moved from private into normal windows are in the database before their old tabs close",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "if (stored) unsaved = !(await commit.saveConfirmedMove());",
-    "mutation": "",
+    "pattern": "saved = await commit.saveConfirmedMove();",
+    "mutation": "saved = true;",
     "tests": ["src/lib/background/move-across-order.test.ts"]
   },
   {
