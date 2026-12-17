@@ -3634,6 +3634,13 @@ export class TreeSync {
     }
     this.tree.restore(changed, lists);
     this.rebuildIndexes();
+    // A tab linked again that had shown no page yet waits for it again: the next blank report
+    // would be taken for its page.
+    for (const [id, node] of changed) {
+      if (node?.type === 'tab' && node.awaitsPage && !this.awaitingAddress.has(id)) {
+        this.awaitingAddress.set(id, null);
+      }
+    }
     if (!saved) this.tree.forgetUnchanged();
   }
 

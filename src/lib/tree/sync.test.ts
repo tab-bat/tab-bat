@@ -494,6 +494,39 @@ describe('TreeSync', () => {
     expect(sync.tree.require(entry.id)).toMatchObject({ url: 'about:blank' });
   });
 
+  it('a step undone after the page came does not bring the wait back', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11])]);
+    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
+    const entry = sync.tree.childrenOf(windowNode.id)[0] as TabNode;
+    sync.saveTab(entry.id);
+    sync.linkOpened(entry.id, tab(20, 1, { url: 'about:blank', title: '' }));
+    sync.tree.takeChanges();
+    sync.move(entry.id, sync.nodeOfTab(11)!.id, 'after');
+    const { previous } = sync.tree.takeChanges();
+    expect(previous.get(entry.id)).toMatchObject({ awaitsPage: true });
+    sync.tabUpdated(tab(20, 1, { url: 'https://example.com/10' }));
+    sync.undo(previous);
+    expect((sync.tree.require(entry.id) as TabNode).awaitsPage).toBeUndefined();
+  });
+
+  it('a change taken back: a tab still blank waits for its page again', () => {
+    const sync = newSync();
+    sync.reconcile([win(1, [10, 11])]);
+    const entry = sync.tree.childrenOf(sync.tree.childrenOf(ROOT_ID)[0]!.id)[0] as TabNode;
+    sync.saveTab(entry.id);
+    const blank = tab(20, 1, { url: 'about:blank', title: '' });
+    sync.linkOpened(entry.id, blank);
+    const before = new Map(sync.tree.map);
+    sync.saveTab(entry.id);
+    sync.takeChangeBack(before, { saved: false });
+    sync.tabUpdated(blank);
+    expect(sync.tree.require(entry.id)).toMatchObject({
+      url: 'https://example.com/10',
+      awaitsPage: true,
+    });
+  });
+
   it('a tab closed before its page came waits no more: its entry is saved without the mark', () => {
     const sync = newSync();
     sync.reconcile([win(1, [10, 11])]);
