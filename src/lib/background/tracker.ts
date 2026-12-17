@@ -150,7 +150,7 @@ import { createUnseenNotices } from './unseen-notices';
 import { createTitleRun } from './title-run';
 import { createTitleTabs } from './title-tabs';
 import { createViewMessages } from './view-messages';
-import { goingOnNow } from './view-greeting';
+import { goingOnNow, noTreeMessage } from './view-greeting';
 import { createDevMenu } from './dev-menu';
 import { isDevMenuMessage } from '../dev-menu';
 import { isDeviceId, newDeviceId, type DeviceId } from '../guards';
@@ -931,6 +931,31 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       throw error;
     }
     state.store = store;
+    let sync: TreeSync;
+    try {
+      sync = await treeAtStart(store);
+    } catch (error) {
+      // The database opened, but no tree came of it (a read that failed): said, as the views
+      // have nothing else to show.
+      log('start-error', { message: errorForLog(error) });
+      startNotices.push(t.background.startFailed(errorText(error)));
+      throw error;
+    }
+    try {
+      await startWith(store, sync);
+    } catch (error) {
+      // The tree is matched (or unlinked) by now: the views work, but what follows (the sync
+      // among it) may not run. Said, with a next step.
+      startNotices.push(t.background.startFailed(errorText(error)));
+      throw error;
+    }
+  });
+  // The toolbar icon follows the profile once the start's work is done (or failed): a task
+  // that only starts following, so the start never waits for the icon.
+  enqueue(() => followToolbarIcon(toolbarIcon, log));
+
+  /** The tree from the database and the session's memory, in use from here on. */
+  async function treeAtStart(store: TreeStore): Promise<TreeSync> {
     if (await saveMarker.atStart()) {
       lostBefore = true;
       startNotices.push(t.background.saveLostBefore);
@@ -966,18 +991,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     commit.holdPrivate(isKnown(kept) ? privateNodes : UNKNOWN);
     // The open tabs, counted once the tree is there (and again with each change).
     toolbarBadge.treeChanged();
-    try {
-      await startWith(store, sync);
-    } catch (error) {
-      // The tree is matched (or unlinked) by now: the views work, but what follows (the sync
-      // among it) may not run. Said, with a next step.
-      startNotices.push(t.background.startFailed(errorText(error)));
-      throw error;
-    }
-  });
-  // The toolbar icon follows the profile once the start's work is done (or failed): a task
-  // that only starts following, so the start never waits for the icon.
-  enqueue(() => followToolbarIcon(toolbarIcon, log));
+    return sync;
+  }
 
   /** The start once the tree is in use: matched with the browser, then the lists and the sync. */
   async function startWith(store: TreeStore, sync: TreeSync): Promise<void> {
@@ -1373,11 +1388,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (answeredWithDone(message)) enqueue(() => tellView(port, { type: 'done' }));
     });
     enqueue(async () => {
-      // Not started (the database did not open): only what went wrong.
+      // Not started (the database did not open, or no tree came of it): only what went wrong.
       if (!(state.sync as TreeSync | undefined)) {
-        for (const message of startNotices) {
-          port.postMessage({ type: 'no-tree', message } satisfies ToViewMessage);
-        }
+        port.postMessage(noTreeMessage(startNotices));
         return;
       }
       const snapshot: ToViewMessage = { type: 'snapshot', nodes: [...state.sync.tree.all()] };

@@ -409,6 +409,8 @@ export default defineMessages({
       '“Also search the text of pages” is on, but the browser does not allow Tab-Bat to read pages right now, so no new page text is kept. Allow it again under Settings → Search. What was already read stays.',
     startFailed: (reason: string) =>
       `Tab-Bat did not start completely (${reason}). Restart the browser. If it happens again, save the diagnostic log (menu ⋯) and send it along.`,
+    noTree:
+      'Tab-Bat did not start, so there is no tree to show. Restart the browser. If it happens again, save the diagnostic log (menu ⋯) and send it along.',
     backupFailed: (reason: string) =>
       `The automatic backup failed (${reason}). Tab-Bat tries again in 10 minutes.`,
     backupFailedNothingDeleted: (reason: string) =>
@@ -773,6 +775,8 @@ export default defineMessages({
       '„Auch im Text der Seiten suchen“ ist an, aber der Browser erlaubt Tab-Bat gerade nicht, Seiten zu lesen. Deshalb kommt kein neuer Seitentext dazu. Erlaube es wieder unter Einstellungen → Suche. Was schon gelesen ist, bleibt.',
     startFailed: (reason: string) =>
       `Tab-Bat ist nicht vollständig gestartet (${reason}). Starte den Browser neu. Tritt es wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.`,
+    noTree:
+      'Tab-Bat ist nicht gestartet, deshalb gibt es keinen Baum zu zeigen. Starte den Browser neu. Tritt es wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.',
     backupFailed: (reason: string) =>
       `Das automatische Backup ist fehlgeschlagen (${reason}). Tab-Bat versucht es in 10 Minuten wieder.`,
     backupFailedNothingDeleted: (reason: string) =>

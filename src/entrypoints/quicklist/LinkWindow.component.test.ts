@@ -18,12 +18,13 @@ const TOKEN = 'link-test-token';
 /** The small window behind a fake background that sent a tree with one window. */
 async function linkWindow(menu: 'link' | 'page' | 'move' = 'link') {
   const listeners: ((message: ToViewMessage) => void)[] = [];
+  const disconnects: (() => void)[] = [];
   const sent: FromViewMessage[] = [];
   const port = {
     name: 'tree-view',
     postMessage: (message: FromViewMessage) => sent.push(message),
     onMessage: { addListener: (l: (message: ToViewMessage) => void) => listeners.push(l) },
-    onDisconnect: { addListener: () => undefined },
+    onDisconnect: { addListener: (l: () => void) => disconnects.push(l) },
     disconnect: () => undefined,
   };
   vi.spyOn(browser.runtime, 'connect').mockReturnValue(port as unknown as Browser.runtime.Port);
@@ -38,7 +39,11 @@ async function linkWindow(menu: 'link' | 'page' | 'move' = 'link') {
   tree.tab('pt', 'p', { chromeTabId: 71 });
   tell({ type: 'snapshot', nodes: [...tree.nodes.values()] });
   await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: TOKEN }));
-  return { sent, tell };
+  /** The background stops: the connection ends. */
+  const disconnect = () => {
+    for (const listener of disconnects.splice(0)) listener();
+  };
+  return { sent, tell, disconnect };
 }
 
 beforeEach(async () => {
@@ -148,5 +153,26 @@ describe('the small window for "Move this tab to"', () => {
     await tick();
     expect(sent.filter((m) => m.type === 'link-add')).toEqual([]);
     expect(sent).toContainEqual({ type: 'link-cancel', token: TOKEN });
+  });
+});
+
+describe('the small window when the background stops', () => {
+  it('says at once that the link no longer waits, and offers no target to pick', async () => {
+    const { tell, disconnect } = await linkWindow();
+    tell({
+      type: 'link',
+      token: TOKEN,
+      link: { url: 'https://news.example/story', title: 'A story' },
+    });
+    await vi.waitFor(() =>
+      expect(document.querySelector('h1')?.textContent).toBe('Where should the link go?'),
+    );
+    disconnect();
+    await tick();
+    expect(document.querySelector('.message')?.textContent?.trim()).toBe(
+      'This link is no longer waiting. Right-click it again in the page.',
+    );
+    expect(document.querySelector('h1')).toBe(null);
+    expect(document.querySelector('.actions button')?.textContent?.trim()).toBe('Close');
   });
 });

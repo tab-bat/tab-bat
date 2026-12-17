@@ -1,7 +1,9 @@
 /**
  * What a view that connects is told beside the tree (out of the tracker, so that it can be
- * tested): what goes on right now and reaches the views otherwise only when it changes.
+ * tested): what goes on right now and reaches the views otherwise only when it changes; and,
+ * without a tree, why there is none.
  */
+import { t } from '../i18n';
 import type { ToViewMessage } from '../messages';
 import { nextOpenings } from '../tree/next-tab';
 import type { NodeId } from '../tree/types';
@@ -39,4 +41,16 @@ export function goingOnNow({
   }
   if (titles) messages.push({ type: 'title-progress', ...titles });
   return messages;
+}
+
+/**
+ * What a view is told when the start gave no tree: every text the start had, as one message,
+ * the one that stopped it first (it is pushed last). Never nothing: without a text the view
+ * would wait and then say the background does not answer, which it does.
+ */
+export function noTreeMessage(startNotices: readonly string[]): ToViewMessage {
+  const last = startNotices.at(-1);
+  const message =
+    last === undefined ? t.background.noTree : [last, ...startNotices.slice(0, -1)].join(' ');
+  return { type: 'no-tree', message };
 }

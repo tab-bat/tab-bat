@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { t } from '../i18n';
 import type { RemoteTree } from './sync-engine';
-import { goingOnNow } from './view-greeting';
+import { goingOnNow, noTreeMessage } from './view-greeting';
 
 const nothing = { remotes: [], openOnOthers: new Map(), nextOpening: new Map() };
 
@@ -32,5 +33,19 @@ describe('what a view that connects is told beside the tree', () => {
       { type: 'remotes', remotes: [remote] },
       { type: 'presence', open: { s: ['Laptop'] } },
     ]);
+  });
+});
+
+describe('what a view is told when the start gave no tree', () => {
+  it('one message with every text of the start, the one that stopped it first', () => {
+    const failed = t.background.startFailed('read failed');
+    expect(noTreeMessage([t.background.saveLostBefore, failed])).toEqual({
+      type: 'no-tree',
+      message: `${failed} ${t.background.saveLostBefore}`,
+    });
+  });
+
+  it('a text of its own when the start left none', () => {
+    expect(noTreeMessage([])).toEqual({ type: 'no-tree', message: t.background.noTree });
   });
 });

@@ -26,15 +26,28 @@
   client.watchLists();
 
   let askedFor = false;
+  /** The connection the link was asked for over: the background holds it only for that one. */
+  let askedOn = $state<number | undefined>();
   $effect(() => {
     if (client.loaded && !askedFor) {
       askedFor = true;
+      askedOn = client.connection;
       client.send({ type: 'link-ask', token });
     }
   });
 
   const waiting = $derived(client.linkWaiting?.token === token ? client.linkWaiting : undefined);
   const link = $derived(waiting?.link);
+  /**
+   * The connection it was asked over ended: the background stopped and forgot the link. Said at
+   * once, as a pick now would go nowhere, without a word.
+   */
+  const lost = $derived(
+    askedOn !== undefined &&
+      !waiting?.added &&
+      (!client.connected || client.connection !== askedOn),
+  );
+  const gone = $derived(lost || (waiting !== undefined && !link && !waiting.added));
   let finished = false;
   let closing: ReturnType<typeof setTimeout> | undefined;
   // Nothing runs after the window's content is gone (as at the end of a test).
@@ -77,13 +90,9 @@
 <div class="window">
   <!-- Always there, so that screen readers hear it when it is filled. -->
   <p class="message" role="status">
-    {client.noAnswer !== undefined
-      ? t.linkMenu.noAnswer
-      : waiting && !link && !waiting.added
-        ? texts.gone
-        : ''}
+    {gone ? texts.gone : client.noAnswer !== undefined ? t.linkMenu.noAnswer : ''}
   </p>
-  {#if waiting && !link && !waiting.added}
+  {#if gone}
     <div class="actions">
       <button type="button" class="btn" onclick={() => close(false)}>{t.linkMenu.close}</button>
     </div>

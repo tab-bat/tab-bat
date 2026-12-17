@@ -57,6 +57,8 @@ Patch versions that only polished the preceding release are grouped under one he
 - "Opens next", the numbers of the queue and "Now" in the undo history are easier to read, above all on a selected row.
 - This profile: wide letters such as "Щ" stay inside the colored square of the icons. The settings say that the strip is darker or lighter than the color you pick, and the name field takes no more than the 40 characters that are kept.
 - When the Tab-Bat window asked about a link, page or tab from the browser's right-click menu, the window you came from is in front again after your answer.
+- When Tab-Bat cannot read its tree at the start, its windows say so with the reason, also with every other message from that start. Before, they could wait and then say that Tab-Bat does not answer.
+- If Tab-Bat stops in the background while its small window for a link, page or tab waits for a target, the window now says at once that the item no longer waits. Before, a target picked in that moment did nothing.
 
 ## 1.5.0 – 2026-12-14
 
