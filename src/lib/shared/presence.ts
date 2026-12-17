@@ -33,14 +33,16 @@ export interface Presence {
    * notes of older versions.
    */
   run?: string;
-  /** When that session wrote its first note. */
-  runSince?: number;
+  /** For how long that session wrote notes, at least (`noteWritten`). */
+  lasted?: number;
 }
 
 /** This browser session as its notes name it, with where and when it wrote them. */
 export interface NoteRun {
   id: string;
-  since: number;
+  /** When it wrote its last note, and for how long it wrote them, at least. */
+  at?: number;
+  lasted: number;
   /** Per place: the time of the last note it wrote there. */
   wrote: Record<string, number>;
 }
@@ -66,8 +68,9 @@ export interface NoteWriters {
 /** A crash loses the newest sessions only: a few are enough to know one again. */
 const RUNS_KEPT = 5;
 /**
- * A session that wrote notes for this long is on the disk: a crash of the computer takes back
- * what was written in its last moments (the systems write it out within a minute or so).
+ * A session that wrote notes for this long is taken to be on the disk: a crash of the computer
+ * takes back what was written in its last moments. How long these are is an assumption (about
+ * a minute, nothing promises it); this leaves ample room.
  */
 export const SETTLED_MS = 10 * 60_000;
 /** A second strange note within this time is no second crash, but another installation. */
@@ -77,6 +80,15 @@ export const STRANGER_MS = 30 * 24 * 60 * 60 * 1000;
 export function withRun(writers: NoteWriters, run: string): NoteWriters {
   if (writers.runs.at(-1) === run) return writers;
   return { ...writers, runs: [...writers.runs, run].slice(-RUNS_KEPT) };
+}
+
+/**
+ * The session as it writes a note at `now`. Between two notes no more than their usual
+ * distance counts: the clock put right in between is no long session.
+ */
+export function noteWritten(run: NoteRun, now: number): NoteRun {
+  const since = Math.min(Math.max(now - (run.at ?? now), 0), PRESENCE_AGAIN_MS);
+  return { ...run, at: now, lasted: run.lasted + since };
 }
 
 /**
@@ -112,8 +124,8 @@ export function judgeOwnNotes(
     .filter((note) => !known || note.run !== known.run || note.seenAt > known.seenAt)
     .sort((a, b) => b.seenAt - a.seenAt)[0];
   if (!strange) return { verdict: 'own' };
-  const { seenAt, runSince = seenAt } = strange;
-  if (seenAt - runSince >= SETTLED_MS) return { verdict: 'shared' };
+  const { seenAt, lasted = 0 } = strange;
+  if (lasted >= SETTLED_MS) return { verdict: 'shared' };
   if (known && now - known.at < STRANGER_MS) return { verdict: 'shared' };
   return {
     verdict: 'stranger',

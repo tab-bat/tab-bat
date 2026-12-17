@@ -3142,7 +3142,7 @@
     "id": "own-number-tidied-not-skipped",
     "what": "an own number missing in a place is not passed over when a snapshot there covers it",
     "file": "src/lib/lists/replica.ts",
-    "pattern": "if (covered === false) {",
+    "pattern": "if (covered === false || waitedEnough) {",
     "mutation": "if (true) {",
     "tests": ["src/lib/lists/replica.test.ts"]
   },
@@ -3150,8 +3150,8 @@
     "id": "own-number-snapshots-unread",
     "what": "snapshots that cannot be read are not taken for none when passing over an own number",
     "file": "src/lib/lists/replica.ts",
-    "pattern": "if (covered === false) {",
-    "mutation": "if (covered !== true) {",
+    "pattern": "if (covered === false || waitedEnough) {",
+    "mutation": "if (covered !== true || waitedEnough) {",
     "tests": ["src/lib/lists/replica.test.ts"]
   },
   {
@@ -3168,6 +3168,22 @@
     "file": "src/lib/lists/replica.ts",
     "pattern": "if (first <= (record.ownBefore ?? 0)) throw new PackTaken(first);",
     "mutation": "",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "unwritable-place-not-emptied",
+    "what": "a place that can be read but not written gets one whole state, not one per round",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (wholeAt === undefined || (record.sent[place] ?? 0) >= wholeAt) return false;",
+    "mutation": "return false;",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "cut-off-snapshot-unknown",
+    "what": "a snapshot that does not parse is not taken for none when passing over an own number",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "parsed.includes(undefined) ? UNKNOWN : false",
+    "mutation": "false",
     "tests": ["src/lib/lists/replica.test.ts"]
   }
 ]

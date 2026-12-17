@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { applyEvents, Clock, diffEvents, emptyState, materialize } from './crdt';
 import {
   judgeOwnNotes,
+  noteWritten,
   openElsewhere,
   PRESENCE_AGAIN_MS,
   PRESENCE_FRESH_MS,
@@ -157,7 +158,7 @@ describe('the windows a note names as open', () => {
 });
 
 describe('judgeOwnNotes', () => {
-  const at = (seenAt: number, run?: string, runSince = seenAt, place = 'p') => ({
+  const at = (seenAt: number, run?: string, lasted = 0, place = 'p') => ({
     place,
     note: {
       name: 'A',
@@ -165,11 +166,11 @@ describe('judgeOwnNotes', () => {
       app: '',
       seenAt,
       open: [],
-      ...(run ? { run, runSince } : {}),
+      ...(run ? { run, lasted } : {}),
     },
   });
   const runs = ['r1', 'r2'];
-  const run = (wrote: Record<string, number> = {}): NoteRun => ({ id: 'now', since: 5, wrote });
+  const run = (wrote: Record<string, number> = {}): NoteRun => ({ id: 'now', lasted: 0, wrote });
   const judge = (
     notes: ReturnType<typeof at>[],
     {
@@ -199,13 +200,21 @@ describe('judgeOwnNotes', () => {
   });
 
   it('from a long session it does not know: shared at once, no crash loses that', () => {
-    const since = 1000;
-    expect(judge([at(since + SETTLED_MS, 'x', since)]).verdict).toBe('shared');
-    expect(judge([at(since + SETTLED_MS - 1, 'x', since)]).verdict).toBe('stranger');
+    expect(judge([at(20, 'x', SETTLED_MS)]).verdict).toBe('shared');
+    expect(judge([at(20, 'x', SETTLED_MS - 1)]).verdict).toBe('stranger');
+  });
+
+  it('how long a session wrote: by its notes, a clock put right in between counts little', () => {
+    const times = (...all: number[]) =>
+      all.reduce<NoteRun>((now, time) => noteWritten(now, time), run()).lasted;
+    expect(times(1000)).toBe(0);
+    expect(times(0, PRESENCE_AGAIN_MS, 2 * PRESENCE_AGAIN_MS)).toBe(SETTLED_MS);
+    expect(times(0, 100 * PRESENCE_AGAIN_MS)).toBe(PRESENCE_AGAIN_MS);
+    expect(times(100 * PRESENCE_AGAIN_MS, 0, 1000)).toBe(1000);
   });
 
   it('a strange one is noted once, the newest of all places; the same again says nothing', () => {
-    const notes = [at(20, 'x'), at(30, 'x', 30, 'q')];
+    const notes = [at(20, 'x'), at(30, 'x', 0, 'q')];
     const stranger = { run: 'x', seenAt: 30, at: 100 };
     expect(judge(notes)).toEqual({ verdict: 'stranger', stranger });
     expect(judge(notes, { stranger, now: 200 }).verdict).toBe('own');

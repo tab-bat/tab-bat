@@ -82,6 +82,7 @@ import {
 import type { ListStatus } from '../settings';
 import {
   judgeOwnNotes,
+  noteWritten,
   openForNote,
   presenceDue,
   readersOf,
@@ -1472,10 +1473,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   }
 
   /** This browser session as its notes name it, made once. */
-  async function noteRun(now: number): Promise<NoteRun> {
+  async function noteRun(): Promise<NoteRun> {
     const known = await noteRunItem.getValue();
     if (known) return known;
-    const run: NoteRun = { id: crypto.randomUUID(), since: now, wrote: {} };
+    const run: NoteRun = { id: crypto.randomUUID(), lasted: 0, wrote: {} };
     await noteRunItem.setValue(run);
     return run;
   }
@@ -1548,7 +1549,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       );
     });
     const now = Date.now();
-    const run = await noteRun(now);
+    const run = await noteRun();
     if (await sharedId(places, key, self.id, run, now)) {
       await lastWriteSetting.setValue(null);
       // The places this session wrote to hold the other one's note from now on.
@@ -1559,6 +1560,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const active = lists.filter((l) => deps.statusOf(l.id) === 'active').map((l) => l.id);
     const reads = [...reading];
     if (presenceDue(written, { open, name: self.name, lists: active, reads }, now)) {
+      const session = noteWritten(run, now);
       const note: Presence = {
         name: self.name,
         browser: self.browser,
@@ -1568,7 +1570,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         lists: active,
         reads,
         run: run.id,
-        runSince: run.since,
+        lasted: session.lasted,
       };
       const text = await sealText(key, JSON.stringify(note), `presence|${self.id}`);
       // Noted before it is written: stopped in between (an update, a place that
@@ -1591,7 +1593,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           placeError(place.id, error);
         }
       }
-      await noteRunItem.setValue({ ...run, wrote });
+      await noteRunItem.setValue({ ...session, wrote });
       // Refused everywhere: not counted as written, so the next round tries again instead of
       // waiting for the interval.
       if (stored) written = { open, seenAt: now, name: self.name, lists: active, reads };
