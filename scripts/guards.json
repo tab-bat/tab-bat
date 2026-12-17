@@ -2187,7 +2187,7 @@
     "id": "late-window-found-after-a-stop",
     "what": "a saved window Tab-Bat gave up waiting for, made after the background stopped, is taken over by the next start: not there twice",
     "file": "src/lib/background/browser-actions/opening.ts",
-    "pattern": "      const waits = gaveUp && (await rememberOpening({ ...opening, givenUpAt: Date.now() }));\n",
+    "pattern": "      const waits = gaveUp && (await rememberGivenUp(opening));\n",
     "mutation": "      const waits = false;\n",
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   },
@@ -2197,6 +2197,46 @@
     "file": "src/lib/tree/sync.ts",
     "pattern": "      if (pageNeeded && !inside.some(isPage)) return false;\n",
     "mutation": "",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "undone-step-keeps-no-old-wait",
+    "what": "a step undone after a tab showed its page does not bring back the mark that it waits for one",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "  'awaitsPage',\n] as const satisfies",
+    "mutation": "] as const satisfies",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "taken-back-tab-waits-again",
+    "what": "a tab still blank, linked again by a change taken back, keeps the address of its entry",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        this.awaitingAddress.set(id, null);\n      }\n    }\n    if (!saved)",
+    "mutation": "      }\n    }\n    if (!saved)",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "move-not-made-keeps-below",
+    "what": "a move into a saved window the browser does not open leaves everything where it was, also saved tabs below the open ones",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "        state.sync.takeChangeBack(before, { saved: false }),\n      );\n      if (!opened)",
+    "mutation": "        undefined,\n      );\n      if (!opened)",
+    "tests": ["src/lib/background/browser-actions/move.test.ts"]
+  },
+  {
+    "id": "list-move-not-made-keeps-below",
+    "what": "a move into another list for which no window opens leaves saved tabs below the open ones where they were",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "              state.sync.tree.move(id, parentId, index);\n",
+    "mutation": "              void [id, parentId, index];\n",
+    "tests": ["src/lib/background/browser-actions/move.test.ts"]
+  },
+  {
+    "id": "several-late-windows-kept",
+    "what": "the record of a window given up on outlives the next one given up on",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "[...others, { ...opening, givenUpAt: Date.now() }]",
+    "mutation": "[{ ...opening, givenUpAt: Date.now() }]",
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   },
   {
