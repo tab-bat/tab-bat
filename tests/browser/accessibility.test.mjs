@@ -6,7 +6,8 @@
 // the context menu and its lists of choices stay inside the window; the help searches
 // itself on Ctrl+F; small windows keep the setup's buttons in view; the settings page "What
 // is new" has a heading per version and its links are reached by keys; no settings page
-// scrolls sideways at 320 px; what a row's menu does by keys leaves the focus in the tree.
+// scrolls sideways at 320 px; what a row's menu does by keys leaves the focus in the tree;
+// in forced colors what is on or selected shows.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -460,6 +461,8 @@ test(
         await view.$eval('.floating [role="status"] span', (e) => e.textContent),
         'Tab moved to “Goal”.',
       );
+      // Back up: the tree draws only the rows near the view.
+      await view.evaluate(() => window.scrollTo(0, 0));
       await focusRow(view, (await titled('m2')).id);
       await move('To the bottom');
       const last = (await titled('m2')).id;
@@ -647,6 +650,92 @@ test(
       }
     } finally {
       await s.setStorage({ language: 'en' });
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'in forced colors a switch that is on, selected rows and the entry of the quick list show',
+  { timeout: 120000 },
+  async () => {
+    const forced = (page, value) =>
+      page.emulateMediaFeatures([{ name: 'forced-colors', value: value ? 'active' : 'none' }]);
+    // The headless emulation keeps much of the page's own colors, so what is checked is the
+    // rule: the system's colors, kept as they are (`forced-color-adjust`).
+    const look = (page, selector, pseudo) =>
+      page.$eval(
+        selector,
+        (element, part) => {
+          const probe = document.createElement('span');
+          probe.style.cssText =
+            'forced-color-adjust: none; background: Highlight; color: HighlightText';
+          document.body.append(probe);
+          const { backgroundColor, color } = getComputedStyle(probe);
+          probe.remove();
+          const style = getComputedStyle(element, part);
+          if (style.forcedColorAdjust !== 'none') return 'plain';
+          if (style.backgroundColor === backgroundColor) return 'selection';
+          return style.backgroundColor === color ? 'text of a selection' : 'plain';
+        },
+        pseudo,
+      );
+    /** The parts of a row whose text does not have the color of a selection's text. */
+    const unread = (page, selector) =>
+      page.$$eval(`${selector}, ${selector} *:not(input)`, (elements) => {
+        const probe = document.createElement('span');
+        probe.style.cssText = 'forced-color-adjust: none; color: HighlightText';
+        document.body.append(probe);
+        const { color } = getComputedStyle(probe);
+        probe.remove();
+        return elements
+          .filter((element) => getComputedStyle(element).color !== color)
+          .map((element) => element.outerHTML.slice(0, 80));
+      });
+
+    const options = await s.browser.newPage();
+    try {
+      await forced(options, true);
+      // A section with switches of both kinds; only open sections have theirs in the page.
+      await options.goto(`${s.base}/options.html#new-tabs`);
+      const box = '.settings input[type="checkbox"]:not(.pick)';
+      await options.waitForSelector(`${box}:checked`);
+      await options.waitForSelector(`${box}:not(:checked)`);
+      assert.ok(await options.evaluate(() => matchMedia('(forced-colors: active)').matches));
+      assert.equal(await look(options, `${box}:checked`), 'selection', 'on');
+      assert.equal(await look(options, `${box}:checked`, '::before'), 'text of a selection');
+      assert.equal(await look(options, `${box}:not(:checked)`), 'plain', 'off');
+      assert.equal(await look(options, 'nav a.current'), 'selection', 'the page shown');
+      assert.equal(await look(options, 'nav a:not(.current)'), 'plain');
+    } finally {
+      await options.close();
+    }
+
+    await tree.bringToFront();
+    await forced(tree, true);
+    try {
+      await tree.goto(`${s.base}/tree.html`);
+      const rows = '.tree .row[data-id]';
+      await tree.waitForSelector(rows);
+      const id = await tree.$eval(rows, (row) => row.dataset.id);
+      await focusRow(tree, id);
+      await tree.keyboard.down('Shift');
+      await tree.keyboard.press('ArrowDown');
+      await tree.keyboard.up('Shift');
+      await tree.waitForFunction(() => document.querySelectorAll('.row.selected').length > 1);
+      await tree.mouse.move(0, 0);
+      assert.equal(await look(tree, '.row.selected'), 'selection', 'a selected row');
+      assert.equal(await look(tree, `${rows}:not(.selected)`), 'plain');
+      assert.deepEqual(await unread(tree, '.row.selected'), []);
+
+      // The quick list in Tab-Bat's small window, the same list as in the tree's.
+      await tree.goto(`${s.base}/quicklist.html`);
+      await tree.waitForSelector('.entry.highlighted');
+      assert.equal(await look(tree, '.entry.highlighted'), 'selection', 'the quick list');
+      assert.equal(await look(tree, '.entry:not(.highlighted)'), 'plain');
+      assert.deepEqual(await unread(tree, '.entry.highlighted'), []);
+    } finally {
+      await forced(tree, false);
     }
     assert.deepEqual(s.errors, []);
   },

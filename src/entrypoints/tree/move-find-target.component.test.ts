@@ -115,9 +115,12 @@ describe('the focus after an entry of the menu', () => {
       main('a').focus();
       if (detail !== undefined) {
         await fireEvent.contextMenu(document.querySelector('.row[data-id="a"]')!);
-        await fireEvent.click(screen.getByRole('menuitem', { name: t.contextMenu.closeAndDelete }), {
-          detail,
-        });
+        await fireEvent.click(
+          screen.getByRole('menuitem', { name: t.contextMenu.closeAndDelete }),
+          {
+            detail,
+          },
+        );
         await tick();
         expect(focusedRow()).toBe('a');
       }

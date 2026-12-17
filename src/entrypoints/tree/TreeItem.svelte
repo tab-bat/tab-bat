@@ -1587,6 +1587,56 @@
     }
   }
 
+  /* Forced colors drop backgrounds and shadows: the same places, drawn in the system's colors.
+     Selected rows are in app.css, with those of the other lists. */
+  @media (forced-colors: active) {
+    .row.hit:not(.current-hit, .focused) {
+      outline: 1px dashed Highlight;
+      outline-offset: -1px;
+    }
+
+    .row.menu-target {
+      outline: 2px dashed Highlight;
+      outline-offset: -2px;
+    }
+
+    .row.drop-before::before,
+    .row.drop-after::before {
+      forced-color-adjust: none;
+      position: absolute;
+      right: 0;
+      left: 0;
+      z-index: 2;
+      height: var(--drop-width, 2px);
+      background: CanvasText;
+      content: '';
+      pointer-events: none;
+    }
+
+    .row.drop-before::before {
+      top: 0;
+    }
+
+    .row.drop-after::before {
+      bottom: 0;
+    }
+
+    :global(main:is(.drop-lines, .drop-preview)) .row:is(.drop-before, .drop-after)::before {
+      content: none;
+    }
+
+    :global(main.drop-lines) .drop-line,
+    :global(main.drop-lines) .drop-line::before,
+    .block-bar {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+
+    .block-tint {
+      border-inline-start: 3px solid CanvasText;
+    }
+  }
+
   /*
    * Dragged and folded away (experiment 10): no height, nothing to see or hit, but still in
    * the page, as the browser ends the drag on this row.

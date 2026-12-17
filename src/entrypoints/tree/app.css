@@ -314,3 +314,31 @@ body {
   min-width: 0;
   text-overflow: ellipsis;
 }
+
+/*
+ * Forced colors (the contrast themes of Windows) drop every background and shadow, so what is
+ * shown by one of them alone looks like all the rest. What is selected, in the tree, in the
+ * other devices' windows and in the quick list, has the system's colors of a selection: the
+ * whole row with all in it, over the colors the parts have by themselves. A field to type in
+ * keeps its own.
+ */
+@media (forced-colors: active) {
+  :is(.row.selected, .entry.highlighted),
+  :is(.row.selected, .entry.highlighted) :not(input, textarea, select) {
+    forced-color-adjust: none;
+    border-color: HighlightText !important;
+    background-color: Highlight !important;
+    color: HighlightText !important;
+  }
+
+  /* The focus on a selected row: a line inside its ground. */
+  .row.selected {
+    outline-color: HighlightText !important;
+  }
+
+  /* The entry of a menu under the pointer. */
+  [role^='menuitem']:hover:not(:disabled, [aria-disabled='true']) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}

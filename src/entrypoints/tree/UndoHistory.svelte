@@ -337,6 +337,16 @@
     content: '';
   }
 
+  /* The filled dots, as the arrow's head above. */
+  @media (forced-colors: active) {
+    .past [data-next]::before,
+    .now::before {
+      forced-color-adjust: none;
+      border-color: CanvasText;
+      background: CanvasText;
+    }
+  }
+
   /* A note below the steps, apart from them; it wraps within the width the steps take. */
   .kept {
     contain: inline-size;

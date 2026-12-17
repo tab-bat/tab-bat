@@ -293,4 +293,19 @@
       box-shadow: inset 0 -3px 0 var(--accent);
     }
   }
+
+  /* Forced colors drop the background and the bar of the page shown, and the dot. */
+  @media (forced-colors: active) {
+    nav a.current {
+      forced-color-adjust: none;
+      background: Highlight;
+      color: HighlightText;
+      box-shadow: none;
+    }
+
+    .dot {
+      forced-color-adjust: none;
+      background: currentColor;
+    }
+  }
 </style>
