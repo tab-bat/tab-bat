@@ -10,6 +10,7 @@ import {
   descendants,
   extensionCopy,
   graceOver,
+  inArchive,
   launch,
   pageServer,
   removeTempDirs,
@@ -85,13 +86,7 @@ async function archivedWindow(prefix, { group = false } = {}) {
     (n) => n.type === 'window' && n.chromeWindowId === windowId,
   ).id;
   await s.run((id) => chrome.windows.remove(id), windowId);
-  const archived = await waitFor(
-    async () => {
-      const node = (await s.nodes()).find((n) => n.id === nodeId);
-      return node?.archivedAt ? node : undefined;
-    },
-    { timeout: 10000 },
-  );
+  const archived = await inArchive(s, nodeId);
   return { nodeId, urls, archivedAt: archived.archivedAt };
 }
 

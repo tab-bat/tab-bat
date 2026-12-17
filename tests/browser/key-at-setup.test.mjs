@@ -148,14 +148,7 @@ test(
       async () => {
         const page = await settingsAt(b, 'server');
         await connectServer(page);
-        const asked = await waitFor(
-          async () => {
-            const text = await textOf(page, '#server-message');
-            return text.includes('already used by other devices') ? text : undefined;
-          },
-          { timeout: 15000 },
-        );
-        assert.ok(asked, 'says that the server is in use');
+        const asked = await serverSays(page, 'already used by other devices');
         assert.ok(asked.includes(SHOW_KEY_PATH), asked);
         // No new key for a server in use, and the field for its key has the focus.
         assert.equal(await page.$('#server ::-p-text(Make a new key)'), null);
@@ -257,15 +250,25 @@ test(
 /** The server's key box when it asks for a passphrase (the token field is a password too). */
 const SERVER_PASSPHRASE = '#server input[autocomplete="current-password"]';
 
-/** Waits for the server section's message to contain `part`; returns the message. */
-const serverSays = (page, part, timeout = 15000) =>
-  waitFor(
-    async () => {
-      const text = await textOf(page, '#server-message');
-      return text.includes(part) ? text : undefined;
-    },
-    { timeout },
-  );
+/**
+ * Waits for the server section's message to contain `part`; returns the message. Long enough
+ * for a machine running other test files too (15 s once were not); the error says what stood
+ * there instead.
+ */
+async function serverSays(page, part, timeout = 45000) {
+  let text;
+  try {
+    return await waitFor(
+      async () => {
+        text = await textOf(page, '#server-message');
+        return text.includes(part) ? text : undefined;
+      },
+      { timeout },
+    );
+  } catch (error) {
+    throw new Error(`the server section says "${text}", not "${part}"`, { cause: error });
+  }
+}
 
 test(
   'a server used with a passphrase, and the other locations follow its key',
