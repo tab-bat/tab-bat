@@ -223,6 +223,35 @@ describe('taken out of the archive here, deleted from it there', () => {
     expect(b.outline('w')).toEqual(whole(false));
   });
 
+  // The deleting device takes its deletion back later, which would hide it: it stays away.
+  it('the deletion read first, the deleting device never back: whole and open at once', async () => {
+    const [a, b, c] = (await devices(1, ['a', 'b', 'c'])) as [Device, Device, Device];
+    b.closeOne();
+    await b.round();
+    WAYS['opened']!(a);
+    a.tree.update<TabNode>('t1', { chromeTabId: 50 });
+    await a.round();
+    expect(a.tree.require('w')).toMatchObject({ chromeWindowId: 5 });
+    expect(a.tree.require('t1')).toMatchObject({ chromeTabId: 50 });
+    await settle(c, a);
+    for (const device of [a, c]) expect(device.outline('w')).toEqual(whole(false));
+  });
+
+  it('a group moved out, the deletion read first, the deleting device never back: whole', async () => {
+    const [a, b, c] = (await devices(1, ['a', 'b', 'c'])) as [Device, Device, Device];
+    a.window('beside');
+    await settle(a, b, c);
+    b.closeOne();
+    await b.round();
+    a.tree.move('g', 'beside');
+    await settle(a, c);
+    for (const device of [a, c]) {
+      expect(device.tree.get('g')?.parentId).toBe('beside');
+      expect(device.tree.childrenOf('g').map((node) => node.id)).toEqual(['t2', 't3']);
+      expect(device.tree.get('w')).toBeUndefined();
+    }
+  });
+
   it('deleted by a third device too, which reads both before it sends anything', async () => {
     const [a, b, c] = (await devices(2, ['a', 'b', 'c'])) as [Device, Device, Device];
     a.away = new Set(['two']);
@@ -230,6 +259,8 @@ describe('taken out of the archive here, deleted from it there', () => {
     a.sync.takeFromArchive(['w']);
     for (const device of [b, c]) device.tree.remove('w');
     await b.round();
+    // Taken out later than deleted, not in the same millisecond: the window is there, its tabs not.
+    await new Promise((resolve) => setTimeout(resolve, 5));
     await a.round();
     a.away = b.away = new Set();
     await c.round();
