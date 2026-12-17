@@ -1837,6 +1837,38 @@
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },
   {
+    "id": "menu-focus-own-change",
+    "what": "after an entry of the menu only its own move or delete selects the next row, never a change from elsewhere",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "    if (!awaited || answers !== awaited.ask) return undefined;",
+    "mutation": "    if (!awaited) return undefined;",
+    "tests": ["src/entrypoints/tree/move-find-target.component.test.ts"]
+  },
+  {
+    "id": "menu-focus-waits-short",
+    "what": "a move or delete chosen in the menu that comes late or after a scroll selects no other row",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "    if (Date.now() > awaited.until || scrolledSince(awaited.at, here)) return undefined;\n",
+    "mutation": "",
+    "tests": ["src/entrypoints/tree/move-find-target.component.test.ts"]
+  },
+  {
+    "id": "menu-focus-user-went-on",
+    "what": "once the user goes on, the change asked for in the menu selects no other row",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "  goOn(): void {\n    this.awaited = undefined;",
+    "mutation": "  goOn(): void {",
+    "tests": ["src/entrypoints/tree/move-find-target.component.test.ts"]
+  },
+  {
+    "id": "patch-names-its-ask",
+    "what": "the patch of a view's message names it, so that the view tells its own change from others",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "await this.flush(undoable ?? undefined, { answers });",
+    "mutation": "await this.flush(undoable ?? undefined);",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
     "id": "menu-private-picked-asks-first",
     "what": "a link or page from a private window picked in the small window goes to a normal target only with the yes",
     "file": "src/lib/background/link-menu.ts",

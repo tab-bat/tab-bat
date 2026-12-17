@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { isFirefox } from '../platform';
 import {
+  bringBack,
   canOpenPrivately,
   gone,
   ignoreGone,
@@ -76,6 +77,24 @@ describe("reading the browser's groups and windows", () => {
     expect(await readWindow(7)).toBeUndefined();
     vi.spyOn(browser.windows, 'get').mockRejectedValueOnce(new Error('No window with id: 8'));
     expect(await readWindow(8)).toBeUndefined();
+  });
+});
+
+describe('bringing a window back to the front', () => {
+  afterEach(() => vi.restoreAllMocks());
+  const update = () => vi.spyOn(browser.windows, 'update').mockResolvedValue({} as never);
+
+  it('focuses it; one minimized or gone meanwhile is left', async () => {
+    const updated = update();
+    const get = vi.spyOn(browser.windows, 'get');
+    get.mockResolvedValueOnce({ id: 7, state: 'normal' } as never);
+    await bringBack(7);
+    expect(updated.mock.calls).toEqual([[7, { focused: true }]]);
+    get.mockResolvedValueOnce({ id: 7, state: 'minimized' } as never);
+    await bringBack(7);
+    get.mockRejectedValueOnce(new Error('No window with id: 7'));
+    await bringBack(7);
+    expect(updated).toHaveBeenCalledTimes(1);
   });
 });
 

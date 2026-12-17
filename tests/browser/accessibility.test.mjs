@@ -28,6 +28,21 @@ let pages;
 let s;
 let tree;
 
+/** Scrolls until a row with this title is in the page (only rows near the view are); its id. */
+const findRow = (view, title) =>
+  waitFor(async () => {
+    const found = await view.evaluate((wanted) => {
+      const title = [...document.querySelectorAll('.tree .row .title')].find(
+        (element) => element.textContent.trim() === wanted,
+      );
+      if (title) return title.closest('.row').dataset.id;
+      const end = window.scrollY + window.innerHeight >= document.documentElement.scrollHeight - 2;
+      window.scrollTo(0, end ? 0 : window.scrollY + window.innerHeight / 2);
+      return undefined;
+    }, title);
+    return found;
+  });
+
 const savedTab = (id) => ({ id, url: `https://${id}.example.com/`, title: id });
 
 before(async () => {
@@ -650,6 +665,126 @@ test(
       }
     } finally {
       await s.setStorage({ language: 'en' });
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'a change from elsewhere after an entry of the menu takes no other row',
+  { timeout: 120000 },
+  async () => {
+    const view = await s.browser.newPage();
+    view.on('pageerror', (error) => s.errors.push(`view: ${error.message}`));
+    await view.setViewport({ width: 500, height: 500 });
+    await view.goto(`${s.base}/tree.html`);
+    await view.bringToFront();
+    const tabs = Array.from({ length: 40 }, (_, i) => savedTab(`e${i}`));
+    await s.send({ type: 'import', data: backupOf([{ id: 'else', name: 'Elsewhere', tabs }]) });
+    const look = () =>
+      view.evaluate(() => ({
+        focus: document.activeElement.closest('.row')?.dataset.id ?? document.activeElement.tagName,
+        selected: [...document.querySelectorAll('.row.selected')].map((row) => row.dataset.id),
+        y: window.scrollY,
+      }));
+    const openMenu = async () => {
+      await view.keyboard.down('Shift');
+      await view.keyboard.press('F10');
+      await view.keyboard.up('Shift');
+      await view.waitForSelector('.context-menu [role="menuitem"]');
+    };
+    try {
+      for (const scrolled of [true, false]) {
+        const id = await findRow(view, scrolled ? 'e1' : 'e2');
+        await focusRow(view, id);
+        await openMenu();
+        await view.evaluate(() => {
+          [...document.querySelectorAll('.context-menu [role="menuitem"]')]
+            .find((entry) => entry.textContent.includes('Copy address'))
+            .focus();
+        });
+        await view.keyboard.press('Enter');
+        await view.waitForFunction(() => !document.querySelector('.context-menu'));
+        if (scrolled) await view.evaluate(() => window.scrollBy(0, 60));
+        const { y } = await look();
+        // As another device or view does it: this view did not ask.
+        await s.send({ type: 'delete', nodeId: id });
+        assert.ok(
+          await view.waitForFunction(
+            (gone) => !document.querySelector(`.row[data-id="${gone}"]`),
+            {},
+            id,
+          ),
+        );
+        // Asserts that nothing comes.
+        await sleep(300);
+        assert.deepEqual(await look(), { focus: 'BODY', selected: [], y });
+      }
+    } finally {
+      await view.close();
+    }
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  '"Find a target …" with a question: after Cancel and after Yes the focus is on the row',
+  { timeout: 120000 },
+  async () => {
+    const url = pages.url('private-picked');
+    const privateId = await s.run(
+      (address) => chrome.windows.create({ url: address, incognito: true }).then((w) => w.id),
+      url,
+    );
+    const goal = backupOf([{ id: 'into', name: 'Question goal', tabs: [savedTab('q1')] }]);
+    await s.send({ type: 'import', data: goal });
+    const view = await s.browser.newPage();
+    view.on('pageerror', (error) => s.errors.push(`view: ${error.message}`));
+    await view.setViewport({ width: 500, height: 700 });
+    await view.goto(`${s.base}/tree.html`);
+    await view.bringToFront();
+    // Not in the database, as everything of a private window: from the view.
+    const id = await findRow(view, 'private-picked');
+    const focused = () =>
+      view.evaluate(() => document.activeElement.closest('.row')?.dataset.id ?? 'no row');
+    const pick = async () => {
+      await view.keyboard.down('Shift');
+      await view.keyboard.press('F10');
+      await view.keyboard.up('Shift');
+      await view.waitForSelector('.context-menu [role="menuitem"]');
+      const first = 'With a click (instead of dragging)';
+      await chooseByKeys(view, { entry: 'Move ›', first, choice: 'Find a target …' });
+      await view.waitForSelector('.quick-overlay input:focus');
+      await view.keyboard.type('Question goal');
+      await view.waitForFunction(
+        () => document.querySelectorAll('.quick-overlay [role="option"]').length === 1,
+      );
+      await view.keyboard.press('Enter');
+      await view.waitForSelector('dialog[open]');
+    };
+    try {
+      await focusRow(view, id);
+      await pick();
+      await view.keyboard.press('Escape');
+      await view.waitForFunction(() => !document.querySelector('dialog[open]'));
+      await waitFor(async () => (await focused()) === id, { soft: true });
+      assert.equal(await focused(), id, 'after Cancel');
+      await pick();
+      // The question's last button is its yes.
+      await view.$$eval('dialog[open] button', (buttons) => buttons.at(-1).focus());
+      await view.keyboard.press('Enter');
+      await view.waitForFunction(() => !document.querySelector('dialog[open]'));
+      assert.notEqual(await focused(), 'no row', 'after Yes');
+      const into = (await s.nodes()).find((n) => n.name === 'Question goal').id;
+      const moved = await waitFor(async () => {
+        const now = (await s.nodes()).find((n) => n.url === url);
+        return now?.parentId === into && now;
+      });
+      await waitFor(async () => (await focused()) === moved.id, { soft: true });
+      assert.equal(await focused(), moved.id, 'on the moved row');
+    } finally {
+      await view.close();
+      await s.run((w) => chrome.windows.remove(w).catch(() => undefined), privateId);
     }
     assert.deepEqual(s.errors, []);
   },

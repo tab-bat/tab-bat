@@ -49,7 +49,7 @@ describe('markSvg', () => {
   it('draws a letter wider or deeper than a Latin capital smaller, inside the ring', () => {
     const size = (letter: string) =>
       /font-size="(\d+)"/.exec(markSvg(32, { ...markOf(work), letter }))?.[1];
-    for (const letter of ['漢', '👍🏽', '⭐', 'Щ', 'Ц', 'ش', 'Ǆ', 'Ç', 'Ş']) {
+    for (const letter of ['漢', '👍🏽', '⭐', 'Щ', 'Ц', 'ش', 'Ǆ', 'Ç', 'Ş', 'Q', '@', '&']) {
       expect([letter, size(letter)]).toEqual([letter, '12']);
     }
     for (const letter of ['W', 'Ä', 'Ž', '7', 'Ω', 'Ж', 'Я']) {
@@ -234,7 +234,7 @@ describe('the drawing version', () => {
       .slice(0, 16);
     expect({ version: ICON_DRAWING_VERSION, fingerprint }).toEqual({
       version: 3,
-      fingerprint: '7f46984f6bd90d02',
+      fingerprint: 'e3f33992db8f7cc6',
     });
   });
 });

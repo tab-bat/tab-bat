@@ -1240,7 +1240,7 @@
   }
 
   .new-here {
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 0.85em;
   }
 

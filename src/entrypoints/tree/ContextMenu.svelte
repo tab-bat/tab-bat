@@ -135,14 +135,13 @@
   function choose(item: MenuItem, byKeys = false) {
     // Greyed: reachable by the keys, so that its reason is read, but it does nothing.
     if (item.disabled) return;
-    if (!item.stay) {
-      // The focus goes back to the row (menuKeys); from there the keyboard goes on, also when
-      // the entry moves or deletes the row.
-      if (byKeys && target?.listId === undefined) client.actedByKeys();
-      close();
-    }
+    // The focus goes back to the row (menuKeys); from there the keyboard goes on, also when
+    // the entry moves or deletes the row.
+    const keys = byKeys && !item.stay && target?.listId === undefined;
+    if (!item.stay) close();
     const before = choosing;
-    item.run();
+    if (keys) client.byKeys(client.focusId, item.run);
+    else item.run();
     if (item.stay && choosing !== before) {
       void focusAfterSwitch(item.label === t.contextMenu.back, item.label);
     }

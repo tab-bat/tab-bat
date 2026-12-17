@@ -26,14 +26,14 @@ export function markShape(iconSize: number): { size: number; ring: number; font:
   };
 }
 
-/** The letters about as wide and deep as a Latin capital: Latin, Greek and Cyrillic ones … */
-const PLAIN_LETTER = /^[\u0020-\u024f\u0370-\u042f]$/u;
+/** The characters no wider or deeper than most Latin capitals: digits and letters, not "Q" … */
+const PLAIN_LETTER = /^[0-9A-PR-Z\u00c0-\u024f\u0370-\u042f]$/u;
 /** … but not two letters in one (Ǆ, ǈ, ǋ, ǲ), nor those with a tail, here and as an accent below. */
 const WITH_TAIL = /[\u0323-\u0328\u01c4-\u01cc\u01f1-\u01f3\u040f\u0414\u0426\u0429]/u;
 
 /**
- * Whether a letter is likely wider or deeper than a Latin capital (an emoji, a CJK or Arabic
- * character, "Щ"): drawn smaller then, so that it stays inside the ring. Judged by its code
+ * Whether a letter is likely wider or deeper than most Latin capitals (an emoji, a CJK or
+ * Arabic character, "Щ", "Q", "@"): drawn smaller then, so that it stays inside the ring. Judged by its code
  * point, as nothing is measured.
  */
 const largeLetter = (letter: string): boolean =>

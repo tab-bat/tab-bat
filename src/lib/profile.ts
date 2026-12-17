@@ -105,14 +105,20 @@ const isControl = (char: string): boolean => {
 
 /**
  * A name as it is shown: control characters (line breaks, tabs) as spaces, spaces run
- * together and trimmed, at most `MAX_PROFILE_NAME_LENGTH` characters (never half of one).
+ * together and trimmed, at most `MAX_PROFILE_NAME_LENGTH` long, never with half a character.
+ * Counted as the name field counts (`maxlength`): an emoji is two.
  */
 export function cleanProfileName(name: string): string {
   const one = Array.from(name, (char) => (isControl(char) ? ' ' : char))
     .join('')
     .replace(/\s+/g, ' ')
     .trim();
-  return Array.from(one).slice(0, MAX_PROFILE_NAME_LENGTH).join('').trim();
+  let cut = '';
+  for (const char of one) {
+    if (cut.length + char.length > MAX_PROFILE_NAME_LENGTH) break;
+    cut += char;
+  }
+  return cut.trim();
 }
 
 /**

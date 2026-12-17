@@ -431,6 +431,7 @@
   onblur={() => {
     shiftHeld = false;
     releaseScroll();
+    client.goOn();
   }}
   onpaste={onPaste}
   ondragover={keepPage}
@@ -438,10 +439,7 @@
   onpointerdowncapture={holdScrollFrom}
   onpointerup={releaseScroll}
   ondragend={releaseScroll}
-  onwheel={() => {
-    releaseScroll();
-    client.goOn();
-  }}
+  onwheel={releaseScroll}
   onscroll={keepHeldScroll}
 />
 
