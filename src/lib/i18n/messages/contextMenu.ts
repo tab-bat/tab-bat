@@ -227,7 +227,7 @@ export default defineMessages({
     queueFirst: 'Als nächsten öffnen',
     queueUp: 'Eins nach vorn',
     queueDown: 'Eins nach hinten',
-    queueToPlace: 'An Platz …',
+    queueToPlace: 'Auf Platz …',
     queueLast: 'Ans Ende',
     leaveQueue: 'Aus der Warteschlange nehmen',
     clearQueue: 'Warteschlange leeren',

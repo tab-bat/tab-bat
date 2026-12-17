@@ -46,7 +46,7 @@ DATENSCHUTZ
 
 Ohne Speicherort bleibt alles im Browser. Mit einem gehen deine Listen nur an den Speicherort, den du eingerichtet hast, standardmäßig Ende-zu-Ende-verschlüsselt. Nichts geht an den Entwickler, und es gibt keine Analyse.
 
-Wenn du WebDAV oder einen Tab-Bat-Server verbindest, fragt Firefox nach „Surf-Aktivität“. Bei Tab-Bat sind das die Adressen und Titel deiner Tabs, und sie gehen nur an deinen eigenen Speicherort, nie an den Entwickler. Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst kann der Baum das Symbol eines Tabs von dessen Website laden. „Fehlende Titel holen“ öffnet die Seiten gespeicherter Tabs kurz, nur wenn du es auswählst. Mehr dazu: https://tab-bat.com/de/datenschutz/
+Wenn du WebDAV oder einen Tab-Bat-Server verbindest, fragt Firefox nach „Surf-Aktivität“. Bei Tab-Bat sind das die Adressen und Titel deiner Tabs, und sie gehen nur an deinen eigenen Speicherort, nie an den Entwickler. Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst kann der Baum das Symbol eines Tabs von dessen Website laden. „Fehlende Titel holen“ öffnet die Seiten gespeicherter Tabs kurz, nur wenn du es auswählst, und die Websites sehen einen Besuch. Mehr dazu: https://tab-bat.com/de/datenschutz/
 
 BERECHTIGUNGEN
 

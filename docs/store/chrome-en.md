@@ -46,7 +46,7 @@ PRIVACY
 
 Without a storage location, everything stays in the browser. With one, your lists go only to the place you set up, end-to-end encrypted by default. Nothing goes to the developer, and there are no analytics.
 
-There is no account, no server of the developer, no tracking and no advertising. Like the browser itself, the tree may load a tab's icon from the tab's website. "Get missing titles" opens the pages of saved tabs for a moment, only when you choose it. What is stored where, and what a storage location can still see: https://tab-bat.com/en/privacy/
+There is no account, no server of the developer, no tracking and no advertising. Like the browser itself, the tree may load a tab's icon from the tab's website. "Get missing titles" opens the pages of saved tabs for a moment, only when you choose it, and the websites see a visit. What is stored where, and what a storage location can still see: https://tab-bat.com/en/privacy/
 
 PERMISSIONS
 
@@ -93,7 +93,7 @@ One block per permission of the Chrome manifest (`permissions`, `optional_permis
 #### `tabs`
 
 ```text
-Reads the open windows and tabs (address, title, icon) to show them in the tree, and opens, moves and closes them when the user asks. The windows the user closes are kept, named ones for good, the others in the archive for a while, so that they can be opened again. This is the core of the extension. When the user chooses "Get missing titles" or "Get title again", the page of each of these saved tabs opens for a moment in the background, its title and icon are taken, and it closes again. Never by itself, and never for private windows or private lists.
+Reads the open windows and tabs (address, title, icon) to show them in the tree, and opens, moves and closes them when the user asks. The windows the user closes are kept, named ones for good, the others in the archive for a while, so that they can be opened again. This is the core of the extension. When the user chooses "Get missing titles" or "Get title again", the page of each saved tab concerned opens for a moment in the background, its title and icon are taken, and it closes again. Never by itself, and never for private windows or private lists.
 ```
 
 #### `tabGroups`

@@ -27,7 +27,7 @@ A tab you move out of a private window into a normal window (by dragging it, wit
 
 ## What leaves the browser
 
-Only what you set up or choose:
+What you set up or choose, and the icons of tabs:
 
 - **A storage location** (in Chrome a local folder synced by your cloud's program, WebDAV, or a Tab-Bat server you run yourself): your lists, device notes, one backup per device per day and, if you choose, your settings. By default all of it is compressed and encrypted on the device before it is written, with a key only your devices have (AES-GCM; a generated key or a passphrase). If you choose "None" under "Encryption" when you set it up, the storage location can read everything.
 - **Files you save:** exports, settings files, the backup into the download folder (off by default), bookmark files and the diagnostic log go where you save them. Exports keep private lists encrypted with their own key. A settings file encrypts the access to storage locations with your password, and the copy of a private list you leave can be sealed with a passphrase. Everything else in these files is not encrypted.

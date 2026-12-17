@@ -370,7 +370,7 @@ export default defineMessages({
     entriesCopied: (count: number) => (count === 1 ? 'Kopiert.' : `${count} Einträge kopiert.`),
     codeCopied: (count: number) =>
       `Mit Struktur kopiert (${count === 1 ? '1 Eintrag' : `${count} Einträge`}). Fügst du sie in Tab-Bat ein, kommen sie mit Fenstern, Unter-Tabs und Notizen zurück. Wer den kopierten Text hat, sieht die Adressen.`,
-    queuePlaceTitle: 'An Platz verschieben',
+    queuePlaceTitle: 'Auf Platz verschieben',
     queuePlaceLabel: (count: number) => `Platz in der Warteschlange (1 bis ${count})`,
     queuePlaceAction: 'Verschieben',
     queuePlaceNoNumber: 'Das ist kein Platz: Gib eine ganze Zahl ein.',

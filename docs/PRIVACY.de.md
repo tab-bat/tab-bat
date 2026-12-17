@@ -27,7 +27,7 @@ Auch einen Tab, den du aus einem privaten Fenster in ein normales Fenster versch
 
 ## Was den Browser verlässt
 
-Nur, was du einrichtest oder auswählst:
+Was du einrichtest oder auswählst, und die Symbole von Tabs:
 
 - **Ein Speicherort** (in Chrome ein lokaler Ordner, den das Programm deiner Cloud abgleicht, WebDAV oder ein Tab-Bat-Server, den du selbst betreibst): deine Listen, Gerätenotizen, ein Backup je Gerät und Tag und, wenn du willst, deine Einstellungen. Standardmäßig wird all das auf dem Gerät komprimiert und verschlüsselt, bevor es geschrieben wird, mit einem Schlüssel, den nur deine Geräte haben (AES-GCM; ein erzeugter Schlüssel oder eine Passphrase). Wählst du beim Einrichten unter „Verschlüsselung“ die Möglichkeit „Keine“, kann der Speicherort alles lesen.
 - **Dateien, die du speicherst:** Exporte, Einstellungsdateien, das Backup in den Download-Ordner (standardmäßig aus), Lesezeichen-Dateien und das Diagnose-Protokoll landen dort, wo du sie speicherst. Exporte halten private Listen mit deren eigenem Schlüssel verschlüsselt. Eine Einstellungsdatei verschlüsselt den Zugang zu Speicherorten mit deinem Passwort, und die Kopie einer privaten Liste, die du verlässt, kann mit einer Passphrase versiegelt werden. Alles andere in diesen Dateien ist nicht verschlüsselt.
