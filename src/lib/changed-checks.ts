@@ -182,6 +182,7 @@ function runsAllBrowserTests(path: string): boolean {
     (path.startsWith('tests/browser/') && !path.endsWith('.test.mjs')) ||
     [
       'scripts/test-browser.mjs',
+      'scripts/quiet-browser.mjs',
       'src/lib/browser-tests.ts',
       'wxt.config.ts',
       'package.json',

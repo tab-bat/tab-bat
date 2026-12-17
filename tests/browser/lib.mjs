@@ -30,6 +30,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
+import { NO_LOOKUPS, QUIET_CHROME } from '../../scripts/quiet-browser.mjs';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 /** The build under test; `TAB_BAT_BUILD` points to another one (an older version, to compare). */
@@ -656,6 +657,8 @@ export async function launch({
       '--disable-search-engine-choice-screen',
       '--enable-unsafe-extension-debugging',
       '--lang=de',
+      ...QUIET_CHROME,
+      NO_LOOKUPS,
       // GitHub's Ubuntu runners do not allow Chrome's sandbox (user namespaces); only there.
       ...(process.env.CI ? ['--no-sandbox'] : []),
       ...(restore ? ['--restore-last-session'] : []),

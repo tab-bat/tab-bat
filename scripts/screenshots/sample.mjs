@@ -7,6 +7,7 @@ import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import puppeteer from 'puppeteer-core';
+import { QUIET_CHROME } from '../quiet-browser.mjs';
 
 const browsersDir = resolve('.browsers');
 const chromeDir = resolve(browsersDir, 'chrome');
@@ -423,6 +424,7 @@ export async function takePictures(chrome, lang, plan) {
       '--hide-scrollbars',
       '--screen-info={0,0 1600x1000}',
       '--no-first-run',
+      ...QUIET_CHROME,
       '--enable-unsafe-extension-debugging',
       `--load-extension=${extensionDir}`,
       `--disable-extensions-except=${extensionDir}`,

@@ -300,6 +300,7 @@ describe('browserTestPlan', () => {
     for (const path of [
       'tests/browser/lib.mjs',
       'scripts/test-browser.mjs',
+      'scripts/quiet-browser.mjs',
       'wxt.config.ts',
       'package-lock.json',
     ]) {
