@@ -59,13 +59,17 @@
     gap: 0.2rem;
     align-items: center;
     padding: 0 0.35rem;
-    border: 1px solid currentColor;
+    border: 1px solid var(--accent);
     border-radius: 999px;
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 0.75rem;
     line-height: 1.35;
     white-space: nowrap;
     cursor: default;
+  }
+
+  .reading-mark > :global(svg) {
+    color: var(--accent);
   }
 
   /* A place in the queue: as wide as high at least, digits of one width. */
@@ -91,7 +95,6 @@
   }
 
   .aimed {
-    border-color: var(--accent);
     background: var(--accent);
     color: var(--on-accent);
   }
@@ -116,6 +119,10 @@
     .reading-mark {
       border-color: CanvasText;
       color: CanvasText;
+    }
+
+    .reading-mark > :global(svg) {
+      color: inherit;
     }
 
     .aimed {

@@ -1734,7 +1734,7 @@
 
   .ghost-mark:not(.closing-mark):hover {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   li.flat.in-open-window .toggle {

@@ -26,31 +26,38 @@ export function markShape(iconSize: number): { size: number; ring: number; font:
   };
 }
 
+/** The letters about as wide and deep as a Latin capital: Latin, Greek and Cyrillic ones … */
+const PLAIN_LETTER = /^[\u0020-\u024f\u0370-\u042f]$/u;
+/** … but not two letters in one (Ǆ, ǈ, ǋ, ǲ), nor those with a tail, here and as an accent below. */
+const WITH_TAIL = /[\u01c4-\u01cc\u01f1-\u01f3\u040f\u0414\u0426\u0429\u0323-\u0328]/u;
+
 /**
- * Whether a letter is likely wider than a Latin capital (an emoji, a CJK character): drawn
- * smaller then, so that it stays inside the ring. Judged by its code point, as nothing is
- * measured.
+ * Whether a letter is likely wider or deeper than a Latin capital (an emoji, a CJK or Arabic
+ * character, "Щ"): drawn smaller then, so that it stays inside the ring. Judged by its code
+ * point, as nothing is measured.
  */
-const wideLetter = (letter: string): boolean =>
-  [...letter].length > 1 || (letter.codePointAt(0) ?? 0) >= 0x2e80;
+const largeLetter = (letter: string): boolean =>
+  !PLAIN_LETTER.test(letter) || WITH_TAIL.test(letter.normalize('NFD'));
 
 const xmlText = (text: string): string =>
   text.replace(/[&<>"']/g, (char) => `&#${char.codePointAt(0)};`);
 
 /**
  * The mark at an icon size as an SVG of the icon's size: the white ring, the colored square
- * and the letter, centered by the browser (`text-anchor`, `dominant-baseline`).
+ * and the letter, centered by the browser (`text-anchor`, `dominant-baseline`) and cut at the
+ * square's edges, whatever the system's font makes of it.
  */
 export function markSvg(iconSize: number, mark: IconMark): string {
   const { size, ring, font } = markShape(iconSize);
   const radius = Math.round(size / 4);
   const inner = size - 2 * ring;
-  const px = wideLetter(mark.letter) ? Math.floor(inner * 0.7) : font;
+  const px = largeLetter(mark.letter) ? Math.floor(inner * 0.8) : font;
   return [
     `<svg xmlns="http://www.w3.org/2000/svg" width="${iconSize}" height="${iconSize}" viewBox="0 0 ${iconSize} ${iconSize}">`,
     `<rect x="0" y="0" width="${size}" height="${size}" rx="${radius}" fill="${xmlText(MARK_RING)}"/>`,
     `<rect x="${ring}" y="${ring}" width="${inner}" height="${inner}" rx="${Math.max(0, radius - ring)}" fill="${xmlText(mark.fill)}"/>`,
-    `<text x="${size / 2}" y="${size / 2}" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif" font-weight="bold" font-size="${px}" fill="${xmlText(mark.on)}">${xmlText(mark.letter)}</text>`,
+    `<clipPath id="square"><rect x="${ring}" y="${ring}" width="${inner}" height="${inner}"/></clipPath>`,
+    `<text clip-path="url(#square)" x="${size / 2}" y="${size / 2}" text-anchor="middle" dominant-baseline="central" font-family="system-ui, sans-serif" font-weight="bold" font-size="${px}" fill="${xmlText(mark.on)}">${xmlText(mark.letter)}</text>`,
     '</svg>',
   ].join('');
 }

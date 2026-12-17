@@ -24,6 +24,8 @@
   /* The slot where the dragged entries would land (Labs), and its text. */
   --drop-slot: color-mix(in srgb, var(--accent) 14%, transparent);
   --drop-slot-text: color-mix(in srgb, var(--accent) 70%, var(--text));
+  /* The accent as the color of small text, readable on a row under the pointer or selected. */
+  --accent-text: color-mix(in srgb, var(--accent) 60%, var(--text));
   --focus-ring: var(--accent);
   /* Selected rows and the keyboard focus. */
   --selected-bg: color-mix(in srgb, var(--accent) 18%, transparent);

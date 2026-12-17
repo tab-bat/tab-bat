@@ -317,7 +317,7 @@
     align-items: center;
     gap: 0.5rem;
     margin: 0.2rem 0.6rem 0.2rem calc(var(--line) - 4px);
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 0.8em;
     font-weight: 600;
   }

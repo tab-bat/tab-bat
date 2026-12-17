@@ -1,6 +1,7 @@
 <script lang="ts">
   import DefaultHint from '../marks/DefaultHint.svelte';
   import { t } from '@/lib/i18n';
+  import { MAX_PROFILE_NAME_LENGTH } from '@/lib/limits';
   import {
     cleanProfileName,
     PROFILE_COLORS,
@@ -42,8 +43,11 @@
     void change((now) => ({ ...now, show, name: show && !now.name ? suggested : now.name }));
   }
 
-  function rename(name: string) {
-    const cleaned = cleanProfileName(name);
+  function rename(field: HTMLInputElement) {
+    const cleaned = cleanProfileName(field.value);
+    // The name as it is stored, also when only spaces at its ends went: `profile` is the same
+    // then, and would not write the field again.
+    field.value = cleaned;
     profile = { ...profile, name: cleaned };
     void change((now) => ({ ...now, name: cleaned }));
   }
@@ -69,8 +73,9 @@
   <input
     type="text"
     placeholder={deviceName}
+    maxlength={MAX_PROFILE_NAME_LENGTH}
     value={profile.name}
-    onchange={(event) => rename(event.currentTarget.value)}
+    onchange={(event) => rename(event.currentTarget)}
   />
   <span class="hint">{t.options.profileNameHint}</span>
 </label>
@@ -92,6 +97,7 @@
       </label>
     {/each}
   </div>
+  <span class="hint">{t.options.profileColorHint}</span>
 </fieldset>
 
 <style>
