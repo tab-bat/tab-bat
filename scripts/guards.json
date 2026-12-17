@@ -4071,5 +4071,45 @@
     "pattern": "if (waits && this.noAnswer !== undefined && whenLate(message) === undefined) {",
     "mutation": "if (false) {",
     "tests": ["src/entrypoints/tree/tree-client.test.ts"]
+  },
+  {
+    "id": "titles-window-not-read",
+    "what": "a private window opened for titles is in no read of the windows, so it never enters the tree",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "(await read.allWindows()).filter((window) => !hidesWindow(window))",
+    "mutation": "(await read.allWindows())",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-window-closed-not-told",
+    "what": "the close of a private window opened for titles reaches neither the tree nor the log",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    if (titleTabs.windowRemoved(windowId)) return;",
+    "mutation": "    titleTabs.windowRemoved(windowId);",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-window-no-focus",
+    "what": "a private window opened for titles takes no focus in the tree",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    if (titleTabs.focused(windowId)) return;",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-private-in-session",
+    "what": "the tabs of a private window opened for titles are noted in the session's memory only, never in storage.local",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "stored.set(all.filter((record) => !record.inPrivate))",
+    "mutation": "stored.set(all)",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "next-tab-waits-for-window",
+    "what": "tab by tab: the next tab waits for the close of a window that tabs opened for titles keep open",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "titleTabs.inWindow(windowId) ? watchClose(windowId) : undefined",
+    "mutation": "false ? watchClose(windowId) : undefined",
+    "tests": ["src/lib/background/browser-events.test.ts"]
   }
 ]

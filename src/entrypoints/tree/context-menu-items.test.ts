@@ -155,6 +155,22 @@ describe('getting titles in the menu', () => {
     expect(picked(['named', 'other'])).not.toContain(text.getMissingTitles);
   });
 
+  it('a selection with saved tabs: their titles again, whatever titles they have', () => {
+    const nodes = tree();
+    const sent: unknown[] = [];
+    const picked = (ids: NodeId[]) => {
+      const client = stubClient(nodes, ids, lists);
+      (client as { send: (m: unknown) => void }).send = (message) => sent.push(message);
+      return menuFor(client, { nodeId: ids[0]! }, options()).flat();
+    };
+    const again = (ids: NodeId[]) => picked(ids).find((item) => item.label === text.getTitles);
+    // Only the saved tabs among them, not those in a window chosen with them.
+    again(['named', 'other', 'full'])!.run();
+    expect(sent).toEqual([{ type: 'get-titles', nodeIds: ['named', 'other'] }]);
+    expect(again(['open', 'hidden'])).toBeUndefined();
+    expect(again(['w', 'full'])).toBeUndefined();
+  });
+
   it('asks the background for these entries', () => {
     const sent: unknown[] = [];
     const client = stubClient(tree(), [], lists);

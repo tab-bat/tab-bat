@@ -188,6 +188,31 @@ describe('a window that works through its tabs', () => {
     expect(t.state.nextOpening.size).toBe(0);
   });
 
+  it('a tab opened for a title keeps the window open a while: it opens again once it closed', async () => {
+    const t = await testBackground();
+    const { createdWindows } = fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, { 10: 'https://example.com/a' });
+    await nextOnClose(t, w, 'next');
+    // The tab of a title run sits at the end of the window, hidden from the tree.
+    const titleTab = await t.titleTabs.open('next', { url: 'https://example.com/t', windowId: 1 });
+    expect(titleTab).toBeDefined();
+    expect(t.state.sync.nodeOfTab(titleTab!)).toBeUndefined();
+    closeTab(t, 1, 10, false);
+    // The browser closes the window only once that tab is gone too, later than before.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    closeTab(t, 1, titleTab!, true);
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await vi.waitFor(async () => {
+      await t.settle();
+      expect(createdWindows).toHaveLength(1);
+    });
+    expect(t.logged.some((entry) => entry.kind === 'next-tab-skip')).toBe(false);
+    expect(t.logged.some((entry) => entry.kind === 'next-tab')).toBe(true);
+    expect((t.state.sync.tree.get('next') as TabNode).chromeTabId).not.toBeNull();
+  });
+
   it('its last open tab closed with no saved tab left: the views are told of nothing opening', async () => {
     const t = await testBackground();
     fakeChrome(t);

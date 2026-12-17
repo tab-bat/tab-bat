@@ -9,7 +9,7 @@
  * Nothing here is stored or logged: the row under the pointer is only an id, and the label's
  * text (which may name a private entry) is made where it is shown.
  */
-import { LAB_IDS, labsOf, type Labs } from '@/lib/labs';
+import { DRAG_LAB_IDS, labsOf, type Labs } from '@/lib/labs';
 import { labsSetting } from '@/lib/settings';
 import { isMac } from '@/lib/platform';
 import {
@@ -79,7 +79,7 @@ export class DragAids {
    * spot that takes nothing clears the mark and the label (as before, without them, the mark
    * stays on another row only for a whole section).
    */
-  readonly active: boolean = $derived(LAB_IDS.some((id) => this.labs[id] !== DEFAULTS[id]));
+  readonly active: boolean = $derived(DRAG_LAB_IDS.some((id) => this.labs[id] !== DEFAULTS[id]));
 
   #restTimer: ReturnType<typeof setTimeout> | undefined;
   #blockTimer: ReturnType<typeof setTimeout> | undefined;

@@ -8,6 +8,7 @@ import {
   lookAtPage,
   NO_PAGE_MS,
   NO_TITLE_MS,
+  pageArrived,
   samePage,
   showsOnlyAddress,
   TITLE_SETTLE_AGAIN_MS,
@@ -355,5 +356,50 @@ describe('leftBehind', () => {
         expect(leftBehind([record({ tabId: 9 })], [tab(9, more)], alone, session)).toEqual([]);
       }
     }
+  });
+
+  it('in a private window opened for titles: by id in the same session, also in front', () => {
+    const inPrivate = record({ tabId: 9, windowId: 4, inPrivate: true });
+    const there = tab(9, { windowId: 4, incognito: true, active: true });
+    expect(leftBehind([inPrivate], [there], alone, same)).toEqual([9]);
+    // Never a tab of the user's private windows: one the tree knows, another id, after a start.
+    expect(leftBehind([inPrivate], [tab(5, { incognito: true })], nodes, same)).toEqual([]);
+    expect(leftBehind([inPrivate], [{ ...there, id: 8 }], alone, same)).toEqual([]);
+    expect(leftBehind([inPrivate], [there], alone, next)).toEqual([]);
+  });
+
+  it('a private window stopped while it opened: its only tab, at the address', () => {
+    const opening = record({ windowId: -1, inPrivate: true });
+    const only = tab(9, { windowId: 4, incognito: true, active: true });
+    expect(leftBehind([opening], [only], alone, same)).toEqual([9]);
+    // A private window with more tabs is the user's.
+    const other = tab(10, { windowId: 4, incognito: true, url: 'https://example.com/other' });
+    expect(leftBehind([opening], [only, other], alone, same)).toEqual([]);
+    // A normal tab at the address is not taken for it.
+    expect(leftBehind([opening], [tab(9, { windowId: 4 })], alone, same)).toEqual([]);
+  });
+});
+
+describe('pageArrived', () => {
+  const next = 'https://example.com/next';
+  it('a new tab: at once', () => {
+    expect(pageArrived(next, undefined, { url: 'about:blank' }, false)).toBe(true);
+  });
+
+  it('a tab sent on: only once a load started, at the address asked for or another', () => {
+    // Firefox: the page before, still done loading, after the tab was sent on.
+    expect(pageArrived(next, PAGE, { url: PAGE }, false)).toBe(false);
+    expect(pageArrived(next, PAGE, { url: next }, false)).toBe(false);
+    // Chrome: the page before's address while the next one loads.
+    expect(pageArrived(next, PAGE, { url: PAGE }, true)).toBe(false);
+    expect(pageArrived(next, PAGE, { url: next }, true)).toBe(true);
+    expect(pageArrived(next, PAGE, { url: 'https://www.example.com/next/' }, true)).toBe(true);
+    // Led elsewhere: looked at, and found to be elsewhere.
+    expect(pageArrived(next, PAGE, { url: 'https://example.com/login' }, true)).toBe(true);
+  });
+
+  it('the same address as the page before: once a load started', () => {
+    expect(pageArrived(PAGE, PAGE, { url: PAGE }, false)).toBe(false);
+    expect(pageArrived(PAGE, PAGE, { url: PAGE }, true)).toBe(true);
   });
 });

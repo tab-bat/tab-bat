@@ -415,8 +415,14 @@ export async function testBackground({
           return Promise.resolve();
         },
       },
+      // Named further down; used only once the background runs.
+      session: {
+        get: (key) => sessionStore.get(key),
+        set: (items) => sessionStore.set(items),
+      },
       asUsual: {
         created: (tab, from) => events.tabCreated(tab, from),
+        windowCreated: (window) => events.windowCreated(window),
         activated: (info) => events.tabActivated(info),
         read: (windowId) =>
           commit.enqueue(async () => {
@@ -468,7 +474,9 @@ export async function testBackground({
       fromSession.then((all) => (Object.hasOwn(all, key) ? { [key]: all[key] } : {})),
     set: keepInSession,
   };
-  const privateWindows = createPrivateWindowsController(bg, actions, sessionStore);
+  const privateWindows = createPrivateWindowsController(bg, actions, sessionStore, (id) =>
+    titleTabs.hasWindow(id),
+  );
   privateWindowsRef.current = privateWindows;
   // The page search as the tracker wires it, switched on; `pageTexts` notes every page
   // whose text would be asked of the browser. Nothing is stored: the browser gives none.
@@ -565,10 +573,14 @@ export async function testBackground({
     showingNotices: (work) => unseenNotices.during(work),
     delayMs: 0,
   });
+  /** How the pages for titles open (Labs), and whether Tab-Bat may use private windows. */
+  const titleWay = { parallel: false, privateWindow: false, privateAllowed: true };
   const titles = createTitleRun(bg, {
     actions,
     tabs: titleTabs,
     treeWindowId: () => Promise.resolve(null),
+    way: () => titleWay,
+    privateAllowed: () => Promise.resolve(titleWay.privateAllowed),
   });
   const viewMessages = createViewMessages(bg, {
     titles,
@@ -729,6 +741,7 @@ export async function testBackground({
     titles,
     titleTabs,
     titleRecords,
+    titleWay,
     settle,
     round,
     /** How many lists the start found by their entries only. */

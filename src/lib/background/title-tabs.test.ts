@@ -44,7 +44,7 @@ function setUp(before: unknown = []) {
     },
   } as unknown as Background['state'];
   const kept = { now: before, fails: false };
-  const asUsual = { created: vi.fn(), activated: vi.fn(), read: vi.fn() };
+  const asUsual = { created: vi.fn(), windowCreated: vi.fn(), activated: vi.fn(), read: vi.fn() };
   const world = {
     open,
     add,

@@ -38,6 +38,8 @@ export function createPrivateWindowsController(
   bg: Background,
   actions: Actions,
   session: SessionStore | undefined = browserSession,
+  /** Windows that are none of the user's: the private windows opened to get titles. */
+  hidden: (windowId: number) => boolean = () => false,
 ) {
   const { state, log, notify, toTreeWindow, lists: listsCtl } = bg;
   const { refuseLocked, createWindowAt, addFromBackup } = actions;
@@ -163,7 +165,9 @@ export function createPrivateWindowsController(
       // ignore: windows unknown: those already noted stay private.
       const all = await browser.windows.getAll().catch(() => []);
       for (const window of all) {
-        if (window.incognito && window.id !== undefined) notePrivate(window.id);
+        if (window.incognito && window.id !== undefined && !hidden(window.id)) {
+          notePrivate(window.id);
+        }
       }
     })();
     return refreshed;

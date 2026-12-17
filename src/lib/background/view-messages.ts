@@ -70,7 +70,7 @@ export interface ViewMessageDeps {
   /** "Add link to" in the browser's menu, and its small window. */
   links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo'>;
   /** Getting titles of saved tabs from their pages. */
-  titles: Pick<TitleRun, 'start' | 'stop' | 'stopForUndo' | 'count'>;
+  titles: Pick<TitleRun, 'start' | 'stop' | 'stopForUndo' | 'count' | 'fillsClosedList'>;
 }
 
 /**
@@ -197,7 +197,8 @@ export function createViewMessages(
     if (!isConfirmable(message)) return false;
     if (message.type === 'get-titles') {
       const count = titles.count(message.nodeIds, { missing: message.missing === true });
-      if (message.confirmed || count < TITLES_ASK) return false;
+      // Asked only where each page leaves an entry in the browser's recently closed tabs.
+      if (message.confirmed || count < TITLES_ASK || !titles.fillsClosedList()) return false;
       log('confirm-titles', { count });
       tellView(port, { type: 'confirm-open', count, request: message });
       return true;

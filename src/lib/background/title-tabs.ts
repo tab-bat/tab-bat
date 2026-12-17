@@ -12,6 +12,10 @@
  *   from then on: an ordinary tab, never closed by Tab-Bat.
  * - Which tabs are open is kept on this device before they open (`records`), so that the next
  *   start finds those a stop left behind (`leftBehind`).
+ * - A private window opened for titles (`openWindow`) is Tab-Bat's as a whole: it and all its
+ *   tabs stay out of the tree (also out of the private list there), the log and the reads,
+ *   and nothing in it is ever the user's. While it opens, every private window and tab the
+ *   tree does not know is in doubt, as above.
  */
 import { browser, type Browser } from 'wxt/browser';
 import { errorKind } from '../diagnostics';
@@ -20,6 +24,7 @@ import type { TreeSync } from '../tree/sync';
 import type { NodeId } from '../tree/types';
 import { gone } from './browser-io';
 import type { Background, WindowReader } from './context';
+import type { SessionStore } from './private-windows-controller';
 import { inTime, realTimer } from './time-limit';
 
 type Tab = Browser.tabs.Tab;
@@ -40,6 +45,9 @@ export const IN_FRONT_MS = 150;
 /** A tab of the window closed this shortly before: the browser chose the next one, not the user. */
 export const CLOSED_BEFORE_MS = 500;
 
+/** The key in the session's memory for the tabs in private windows opened for titles. */
+const PRIVATE_KEY = 'titleTabsPrivate';
+
 /** What has become of a tab: still ours, the user's now, or gone. */
 export type TitleTabState = 'ours' | 'taken' | 'gone';
 
@@ -49,10 +57,17 @@ export interface TitleTabsDeps {
     get(): Promise<unknown>;
     set(records: TitleTabRecord[]): Promise<unknown>;
   };
+  /**
+   * Where those in a private window opened for titles are kept instead: the session's memory,
+   * which the browser empties as it quits, as private windows never come back.
+   */
+  session?: SessionStore;
   /** Handles an event as an ordinary tab's after all. */
   asUsual: {
     /** `from`: the tab it was opened from, as it was when its event came. */
     created(tab: Tab, from: number | undefined): void;
+    /** A window that was in doubt while a private window opened, and is not ours. */
+    windowCreated(window: { id?: number; incognito: boolean }): void;
     activated(info: { tabId: number; windowId: number }): void;
     /** Reads a window once more, for a tab that was in doubt and is not ours. */
     read(windowId: number): void;
@@ -62,11 +77,15 @@ export interface TitleTabsDeps {
 }
 
 interface Opening {
+  /** -1 for a private window being opened: then any private window is in doubt. */
   windowId: number;
+  inPrivate: boolean;
   url: string;
-  /** The tabs left out meanwhile, with their events. */
-  doubted: Set<number>;
+  /** The tabs left out meanwhile, with their windows, and their events. */
+  doubted: Map<number, number>;
   created: { tab: Tab; from: number | undefined }[];
+  /** Private windows left out meanwhile. */
+  windows: { id?: number; incognito: boolean }[];
   /** The browser did not answer in time: only a tab at this address stays in doubt. */
   late: boolean;
 }
@@ -76,12 +95,13 @@ export function parseRecords(value: unknown): TitleTabRecord[] {
   if (!Array.isArray(value)) return [];
   return (value as unknown[]).filter((item): item is TitleTabRecord => {
     if (typeof item !== 'object' || item === null) return false;
-    const { nodeId, url, windowId, tabId } = item as Record<string, unknown>;
+    const { nodeId, url, windowId, tabId, inPrivate } = item as Record<string, unknown>;
     return (
       typeof nodeId === 'string' &&
       typeof url === 'string' &&
       Number.isSafeInteger(windowId) &&
-      (tabId === undefined || Number.isSafeInteger(tabId))
+      (tabId === undefined || Number.isSafeInteger(tabId)) &&
+      (inPrivate === undefined || inPrivate === true)
     );
   });
 }
@@ -92,6 +112,7 @@ export function createTitleTabs(
   bg: Pick<Background, 'state' | 'log' | 'timer'>,
   {
     records: stored,
+    session,
     asUsual,
     now = Date.now,
     sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
@@ -108,6 +129,10 @@ export function createTitleTabs(
   const wentWithWindow = new Set<number>();
   const opening = new Set<Opening>();
   const records = new Set<TitleTabRecord>();
+  /** The private windows opened for titles: theirs as a whole. */
+  const windows = new Set<number>();
+  /** How many loads each tab of ours started, for `pageArrived`. */
+  const loads = new Map<number, number>();
   /** When the window's tab in front may have closed or left last, so that the browser chose another. */
   const closedAt = new Map<number, number>();
   /** Ours that came to the front, by window. */
@@ -118,7 +143,13 @@ export function createTitleTabs(
   let writes: Promise<unknown> = Promise.resolve();
   /** Writes the records as they are when its turn comes; fails if they cannot be written. */
   function keep(): Promise<void> {
-    const write = writes.then(() => stored.set([...records].map((record) => ({ ...record }))));
+    const write = writes.then(() => {
+      const all = [...records].map((record) => ({ ...record }));
+      return Promise.all([
+        stored.set(all.filter((record) => !record.inPrivate)),
+        session?.set({ [PRIVATE_KEY]: all.filter((record) => record.inPrivate) }),
+      ]);
+    });
     // ignore: this write's own caller hears of it; the next one writes everything anew.
     writes = write.catch(() => undefined);
     return write.then(() => undefined);
@@ -132,35 +163,65 @@ export function createTitleTabs(
   const inTree = (tabId: number) =>
     (state.sync as TreeSync | undefined)?.nodeOfTab(tabId) !== undefined;
 
+  type SeenTab = {
+    id?: number;
+    windowId: number;
+    url?: string;
+    active?: boolean;
+    incognito?: boolean;
+  };
+
   /** The tab being opened that this one may be. */
-  function doubtOf(tab: { id?: number; windowId: number; url?: string; active?: boolean }) {
+  function doubtOf(tab: SeenTab) {
     if (tab.id === undefined || taken.has(tab.id) || inTree(tab.id)) return undefined;
-    return [...opening].find(
-      (one) => one.windowId === tab.windowId && (!one.late || (tab.url === one.url && !tab.active)),
-    );
+    return [...opening].find((one) => {
+      const here = one.inPrivate ? tab.incognito === true : one.windowId === tab.windowId;
+      return here && (!one.late || (tab.url === one.url && !tab.active));
+    });
   }
 
+  /** The private window being opened that this window may be. */
+  const windowDoubt = (window: { incognito?: boolean }) =>
+    window.incognito === true ? [...opening].find((one) => one.inPrivate && !one.late) : undefined;
+
   /** Whether a tab is, or may be, one of these: not for the tree now. */
-  function hides(tab: { id?: number; windowId: number; url?: string; active?: boolean }): boolean {
+  function hides(tab: SeenTab): boolean {
     if (tab.id === undefined) return false;
-    if (ours.has(tab.id)) return true;
+    if (ours.has(tab.id) || windows.has(tab.windowId)) return true;
     const doubt = doubtOf(tab);
-    doubt?.doubted.add(tab.id);
+    doubt?.doubted.set(tab.id, tab.windowId);
     return doubt !== undefined;
   }
 
-  /** The browser's windows without these tabs. */
+  /** Whether a window is, or may be, a private window opened for titles: not for the tree. */
+  function hidesWindow(window: { id?: number; incognito?: boolean }): boolean {
+    if (window.id === undefined) return false;
+    if (windows.has(window.id)) return true;
+    const doubt = windowDoubt(window);
+    // Read again once it is known whose it is.
+    if (doubt && !doubt.windows.some((one) => one.id === window.id)) {
+      doubt.windows.push({ id: window.id, incognito: true });
+    }
+    return doubt !== undefined;
+  }
+
+  /** The browser's windows without these tabs, and without the private windows opened for titles. */
   function reader(read: WindowReader): WindowReader {
-    const without = <W extends { id: number; tabs: { id: number }[] }>(window: W): W => {
-      const tabs = window.tabs.filter((tab) => !hides({ ...tab, windowId: window.id }));
+    const without = <W extends { id: number; incognito?: boolean; tabs: { id: number }[] }>(
+      window: W,
+    ): W => {
+      const tabs = window.tabs.filter(
+        (tab) => !hides({ ...tab, windowId: window.id, incognito: window.incognito }),
+      );
       return tabs.length === window.tabs.length ? window : { ...window, tabs };
     };
     return {
       window: async (windowId) => {
         const window = await read.window(windowId);
-        return window && without(window);
+        return window && !hidesWindow(window) ? without(window) : undefined;
       },
-      allWindows: async () => (await read.allWindows()).map(without),
+      allWindows: async () =>
+        (await read.allWindows()).filter((window) => !hidesWindow(window)).map(without),
     };
   }
 
@@ -168,12 +229,19 @@ export function createTitleTabs(
     const record = ours.get(tabId);
     ours.delete(tabId);
     popups.delete(tabId);
+    loads.delete(tabId);
     if (record && records.delete(record)) keepLater();
   }
 
   /** The answer is there: the tabs that were only in doubt are handled as usual. */
   function settle(one: Opening): void {
     if (!opening.delete(one)) return;
+    const again = new Set<number>();
+    for (const window of one.windows) {
+      if (window.id === undefined || windows.has(window.id)) continue;
+      asUsual.windowCreated(window);
+      again.add(window.id);
+    }
     for (const { tab, from } of one.created) {
       if (tab.id === undefined || ours.has(tab.id)) continue;
       asUsual.created(tab, from);
@@ -183,7 +251,10 @@ export function createTitleTabs(
     }
     // Left out of a read without an event of its own (moved here from another window, say).
     const told = new Set(one.created.map(({ tab }) => tab.id));
-    if ([...one.doubted].some((id) => !ours.has(id) && !told.has(id))) asUsual.read(one.windowId);
+    for (const [id, windowId] of one.doubted) {
+      if (!ours.has(id) && !told.has(id) && !windows.has(windowId)) again.add(windowId);
+    }
+    for (const windowId of again) asUsual.read(windowId);
   }
 
   /**
@@ -196,7 +267,13 @@ export function createTitleTabs(
     properties: { url: string; windowId: number; cookieStoreId?: string },
   ): Promise<number | undefined> {
     const { url, windowId, cookieStoreId } = properties;
-    const record: TitleTabRecord = { nodeId, url, windowId };
+    const inOurWindow = windows.has(windowId);
+    const record: TitleTabRecord = {
+      nodeId,
+      url,
+      windowId,
+      ...(inOurWindow ? { inPrivate: true } : {}),
+    };
     records.add(record);
     const drop = () => {
       if (records.delete(record)) keepLater();
@@ -208,8 +285,17 @@ export function createTitleTabs(
       drop();
       return undefined;
     }
-    const one: Opening = { windowId, url, doubted: new Set(), created: [], late: false };
-    opening.add(one);
+    const one: Opening = {
+      windowId,
+      inPrivate: false,
+      url,
+      doubted: new Map(),
+      created: [],
+      windows: [],
+      late: false,
+    };
+    // In a private window of ours every tab is ours: nothing there is in doubt.
+    if (!inOurWindow) opening.add(one);
     const create = (container?: string) =>
       browser.tabs.create({
         windowId,
@@ -271,6 +357,123 @@ export function createTitleTabs(
     }
   }
 
+  /**
+   * Opens a private window, minimized, with a muted tab at this address: Tab-Bat's as a whole
+   * until it closes. Undefined when the browser refuses it or does not answer, or when it could
+   * not be noted down first. Only where Tab-Bat may use private windows. Not in a task of the
+   * queue.
+   */
+  async function openWindow(
+    nodeId: NodeId,
+    url: string,
+  ): Promise<{ tabId: number; windowId: number } | undefined> {
+    const record: TitleTabRecord = { nodeId, url, windowId: -1, inPrivate: true };
+    records.add(record);
+    const drop = () => {
+      if (records.delete(record)) keepLater();
+    };
+    try {
+      await keep();
+    } catch (error) {
+      log('title-record-error', { kind: errorKind(error) });
+      drop();
+      return undefined;
+    }
+    const one: Opening = {
+      windowId: -1,
+      inPrivate: true,
+      url,
+      doubted: new Map(),
+      created: [],
+      windows: [],
+      late: false,
+    };
+    opening.add(one);
+    const properties = { incognito: true, state: 'minimized', url } as const;
+    // Asked not to take the focus; a browser that does not know that refuses it.
+    const work = browser.windows
+      .create({ ...properties, focused: false })
+      .catch(() => browser.windows.create(properties));
+    /** Ours, with its tab, from the moment the browser names it. */
+    const take = (window: Browser.windows.Window | undefined): number | undefined => {
+      const tabId = window?.tabs?.[0]?.id;
+      if (window?.id !== undefined) {
+        windows.add(window.id);
+        record.windowId = window.id;
+        if (tabId !== undefined) {
+          record.tabId = tabId;
+          ours.set(tabId, record);
+        }
+        keepLater();
+      }
+      settle(one);
+      return tabId;
+    };
+    work.catch(() => {
+      settle(one);
+      drop();
+    });
+    try {
+      const made = await inTime(work, TITLE_TAB_CREATE_MS, {
+        timer,
+        late: (window) => {
+          take(window);
+          if (window?.id !== undefined) void removeWindow(window.id);
+        },
+      });
+      if (!made.done) {
+        log('title-window-timeout', { ms: TITLE_TAB_CREATE_MS });
+        one.late = true;
+        timer(() => {
+          settle(one);
+          drop();
+        }, TITLE_TAB_LATE_MS);
+        return undefined;
+      }
+      const tabId = take(made.value);
+      const windowId = made.value?.id;
+      if (windowId === undefined || tabId === undefined) {
+        if (windowId !== undefined) await removeWindow(windowId);
+        drop();
+        return undefined;
+      }
+      await gone(browser.tabs.update(tabId, { muted: true }));
+      return { tabId, windowId };
+    } catch (error) {
+      // ignore: refused (private windows switched off by a policy, say): said by the run.
+      log('title-window-refused', { kind: errorKind(error) });
+      return undefined;
+    }
+  }
+
+  /** Closes a private window opened for titles, with all its tabs. */
+  async function removeWindow(windowId: number): Promise<void> {
+    if (!windows.has(windowId)) return;
+    for (const [tabId, record] of ours) {
+      if (record?.windowId === windowId) wentWithWindow.delete(tabId);
+    }
+    await gone(browser.windows.remove(windowId));
+  }
+
+  /**
+   * Sends a tab of ours to the page of another entry: it keeps being ours. False when the
+   * browser refuses it, or when it could not be noted down first.
+   */
+  async function navigate(tabId: number, nodeId: NodeId, url: string): Promise<boolean> {
+    const record = ours.get(tabId);
+    if (!record || popups.has(tabId)) return false;
+    record.nodeId = nodeId;
+    record.url = url;
+    try {
+      await keep();
+    } catch (error) {
+      log('title-record-error', { kind: errorKind(error) });
+      return false;
+    }
+    if (!ours.has(tabId)) return false;
+    return (await gone(browser.tabs.update(tabId, { url }))) !== undefined;
+  }
+
   function stateOf(tabId: number): TitleTabState {
     if (ours.has(tabId)) return 'ours';
     return taken.has(tabId) ? 'taken' : 'gone';
@@ -300,8 +503,8 @@ export function createTitleTabs(
     if (!ours.has(tabId)) return;
     if (!popups.has(tabId)) {
       const tab = await gone(browser.tabs.get(tabId));
-      // In front, and its event not here yet: decided as by the event.
-      if (tab?.active) await decide(tabId, tab.windowId);
+      // In front, and its event not here yet: decided as by the event (not in a window of ours).
+      if (tab?.active && !windows.has(tab.windowId)) await decide(tabId, tab.windowId);
       if (!ours.has(tabId)) return;
     }
     await gone(browser.tabs.remove(tabId));
@@ -361,11 +564,25 @@ export function createTitleTabs(
 
   return {
     hides,
+    hidesWindow,
     reader,
     open,
+    openWindow,
+    removeWindow,
+    navigate,
     close,
     stateOf,
     at,
+
+    /** How many loads a tab of ours started so far (`pageArrived`). */
+    loads: (tabId: number): number => loads.get(tabId) ?? 0,
+
+    /** Whether a private window opened for titles is open. */
+    hasWindow: (windowId: number): boolean => windows.has(windowId),
+
+    /** Whether a tab of ours is in this window: it closes only once they are gone. */
+    inWindow: (windowId: number): boolean =>
+      [...ours.values()].some((record) => record?.windowId === windowId),
 
     /** Whether a tab that is gone went as its window closed, which says nothing about its page. */
     wentWithWindow: (tabId: number): boolean => wentWithWindow.delete(tabId),
@@ -382,8 +599,14 @@ export function createTitleTabs(
      * browser session.
      */
     async atStart(sameSession: () => Promise<boolean>): Promise<boolean> {
-      // ignore: not readable: what was left behind comes into the tree as a tab.
-      const before = parseRecords(await stored.get().catch(() => []));
+      const before = [
+        // ignore: not readable: what was left behind comes into the tree as a tab.
+        ...parseRecords(await stored.get().catch(() => [])),
+        ...parseRecords(
+          // ignore: not readable: what was left behind comes into the tree's private windows.
+          (await session?.get(PRIVATE_KEY).catch(() => undefined))?.[PRIVATE_KEY],
+        ).filter((record) => record.inPrivate),
+      ];
       if (before.length === 0) return false;
       const same = await sameSession();
       const tabs = await inTime(
@@ -395,17 +618,29 @@ export function createTitleTabs(
       // Not known: the records stay for the next start.
       if (!tabs.done || !tabs.value) return false;
       const left = leftBehind(before, tabs.value, state.sync.tree.all(), { sameSession: same });
-      log('title-tabs-left', { records: before.length, tabs: left });
+      const privateIds = new Set(tabs.value.flatMap((tab) => (tab.incognito ? [tab.id] : [])));
+      // Nothing of a private window in the log, not even its tabs' ids.
+      log('title-tabs-left', {
+        records: before.length,
+        tabs: left.filter((id) => !privateIds.has(id)),
+      });
+      const leftWindows = new Set<number>();
       // Each keeps a record until it is gone: a stop before that tries again.
       for (const tab of tabs.value) {
         if (tab.id === undefined || !left.includes(tab.id)) continue;
         const url = tab.url || tab.pendingUrl || '';
         const nodeId = (before.find((record) => record.url === url) ?? before[0]!).nodeId;
-        const record = { nodeId, url, windowId: tab.windowId, tabId: tab.id };
+        const record: TitleTabRecord = { nodeId, url, windowId: tab.windowId, tabId: tab.id };
         records.add(record);
         ours.set(tab.id, record);
-        void close(tab.id);
+        if (tab.incognito) {
+          // Its private window is Tab-Bat's: hidden as a whole, and closed with all its tabs.
+          record.inPrivate = true;
+          windows.add(tab.windowId);
+          leftWindows.add(tab.windowId);
+        } else void close(tab.id);
       }
+      for (const windowId of leftWindows) void removeWindow(windowId);
       keepLater();
       return same;
     },
@@ -419,19 +654,26 @@ export function createTitleTabs(
       if (tab.openerTabId !== undefined && ours.has(tab.openerTabId)) {
         ours.set(tab.id, undefined);
         popups.add(tab.id);
-        log('title-tab-popup', { tab: tab.id });
+        // Not even its id in the log for one in a private window.
+        if (!windows.has(tab.windowId)) log('title-tab-popup', { tab: tab.id });
         void close(tab.id);
         return true;
       }
+      // Anything else in a private window of ours: one being opened for a page, which is ours
+      // once the browser answers; it goes with the window in any case.
+      if (windows.has(tab.windowId)) return true;
       const doubt = doubtOf({ ...tab, url: tab.url || tab.pendingUrl });
       if (!doubt) return false;
-      doubt.doubted.add(tab.id);
+      doubt.doubted.set(tab.id, tab.windowId);
       doubt.created.push({ tab, from });
       return true;
     },
 
     updated(tabId: number, change: Browser.tabs.OnUpdatedInfo, tab: Tab): boolean {
-      if (!ours.has(tabId)) return false;
+      if (!ours.has(tabId)) return windows.has(tab.windowId);
+      if (change.status === 'loading') loads.set(tabId, (loads.get(tabId) ?? 0) + 1);
+      // Nothing in a private window of ours is the user's.
+      if (windows.has(tab.windowId)) return true;
       const byUser =
         change.pinned === true ||
         (change.groupId !== undefined && change.groupId !== -1) ||
@@ -445,6 +687,7 @@ export function createTitleTabs(
       { windowId, isWindowClosing }: { windowId: number; isWindowClosing: boolean },
     ): boolean {
       taken.delete(tabId);
+      if (windows.has(windowId) && !ours.has(tabId)) return true;
       // One of ours that was not in front makes the browser choose no other.
       if (!ours.has(tabId) || inFront.get(windowId) === tabId) closedAt.set(windowId, now());
       if (!ours.has(tabId)) return false;
@@ -461,7 +704,8 @@ export function createTitleTabs(
       return true;
     },
 
-    moved: (tabId: number): boolean => ours.has(tabId),
+    moved: (tabId: number, windowId?: number): boolean =>
+      ours.has(tabId) || (windowId !== undefined && windows.has(windowId)),
 
     /** A tab left for another window: the browser brings another one to the front here. */
     detached(_tabId: number, { oldWindowId }: { oldWindowId: number }): void {
@@ -478,6 +722,8 @@ export function createTitleTabs(
     },
 
     activated({ tabId, windowId }: { tabId: number; windowId: number }): boolean {
+      // In a private window of ours the browser picks among ours: nothing to decide.
+      if (windows.has(windowId)) return true;
       if (!ours.has(tabId)) {
         inFront.delete(windowId);
         return false;
@@ -501,9 +747,33 @@ export function createTitleTabs(
       return true;
     },
 
-    windowRemoved(windowId: number): void {
+    /** True when the window was a private window opened for titles, or in doubt as one. */
+    windowCreated(window: { id?: number; incognito: boolean }): boolean {
+      if (window.id === undefined) return false;
+      if (windows.has(window.id)) return true;
+      const doubt = windowDoubt(window);
+      if (!doubt) return false;
+      const known = doubt.windows.findIndex((one) => one.id === window.id);
+      if (known >= 0) doubt.windows.splice(known, 1, window);
+      else doubt.windows.push(window);
+      return true;
+    },
+
+    /** True when the window gets no focus in the tree: a private window opened for titles. */
+    focused: (windowId: number): boolean => windows.has(windowId),
+
+    /** True when the window was a private window opened for titles, or in doubt as one. */
+    windowRemoved(windowId: number): boolean {
       closedAt.delete(windowId);
       inFront.delete(windowId);
+      let doubted = false;
+      for (const one of opening) {
+        const at = one.windows.findIndex((window) => window.id === windowId);
+        if (at < 0) continue;
+        one.windows.splice(at, 1);
+        doubted = true;
+      }
+      return windows.delete(windowId) || doubted;
     },
   };
 }

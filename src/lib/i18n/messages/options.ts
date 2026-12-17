@@ -905,6 +905,8 @@ export default defineMessages({
       dropBlock: '8 – Target block',
       dropChip: '9 – Compact drag image',
       dropFold: '10 – Dragged rows fold away',
+      titlesParallel: 'Get titles: several pages at once',
+      titlesPrivate: 'Get titles: in a private window',
     } satisfies Record<LabId, string>,
     labsHints: {
       dropPlaces:
@@ -932,7 +934,13 @@ export default defineMessages({
         'The picture at the pointer is a small chip with the icon and title, or the number for several entries, instead of the whole row.',
       dropFold:
         'While you drag, the dragged rows and everything inside them leave the list, so that their gap closes. They come back if you cancel. Tabs whose place in the queue can take the dragged ones stay, with the tabs they are below. Not while copying with Ctrl.',
+      titlesParallel:
+        '“Get missing titles” and “Get titles again” open up to three pages at once, each in a tab of its own. That is faster, but each page then stays in the browser’s list of recently closed tabs. Otherwise one tab goes through the pages one after another and leaves one entry there.',
+      titlesPrivate:
+        'The pages for titles open in a minimized private window. They do not go into the browser’s history or its recently closed tabs. A page that needs a login gives no title there, as private windows have none of your logins.',
     } satisfies Record<LabId, string>,
+    labsPrivateNotAllowed:
+      'Off: Tab-Bat is not allowed in private windows. Allow it in the browser’s extension details to use this.',
     labsOptions: {
       dropPlaces: {
         off: '1.0 Off',
@@ -1859,6 +1867,8 @@ export default defineMessages({
       dropBlock: '8 – Zielblock',
       dropChip: '9 – Kompaktes Ziehbild',
       dropFold: '10 – Gezogene Zeilen klappen weg',
+      titlesParallel: 'Titel holen: mehrere Seiten gleichzeitig',
+      titlesPrivate: 'Titel holen: in einem privaten Fenster',
     },
     labsHints: {
       dropPlaces:
@@ -1886,7 +1896,13 @@ export default defineMessages({
         'Am Zeiger hängt ein kleines Schild mit Symbol und Titel, bei mehreren Einträgen ihre Anzahl, statt der ganzen Zeile.',
       dropFold:
         'Beim Ziehen verschwinden die gezogenen Zeilen samt allem darin aus der Liste, ihre Lücke schließt sich. Brichst du ab, kommen sie zurück. Tabs, auf deren Platz in der Warteschlange du ziehen kannst, bleiben stehen, samt den Tabs, unter denen sie hängen. Nicht beim Kopieren mit Strg.',
+      titlesParallel:
+        '„Fehlende Titel holen“ und „Titel neu holen“ öffnen bis zu drei Seiten gleichzeitig, jede in einem eigenen Tab. Das geht schneller, dafür bleibt jede Seite in der Liste der zuletzt geschlossenen Tabs des Browsers. Sonst geht ein einziger Tab die Seiten nacheinander durch und hinterlässt dort einen Eintrag.',
+      titlesPrivate:
+        'Die Seiten für die Titel öffnen sich in einem minimierten privaten Fenster. Sie kommen nicht in die Chronik des Browsers und nicht in seine zuletzt geschlossenen Tabs. Eine Seite, die eine Anmeldung braucht, liefert dort keinen Titel, denn private Fenster kennen keine deiner Anmeldungen.',
     },
+    labsPrivateNotAllowed:
+      'Aus: Tab-Bat ist in privaten Fenstern nicht erlaubt. Erlaube es dafür in den Details der Erweiterung im Browser.',
     labsOptions: {
       dropPlaces: {
         off: '1.0 Aus',

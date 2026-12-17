@@ -31,6 +31,17 @@ function pages(t: Background) {
     /** Holds back the answer to `tabs.create`. */
     answer: Promise.resolve() as Promise<void>,
     eventBeforeAnswer: true,
+    /** The tabs sent on to another page, with the address. */
+    sent: [] as [number, string][],
+    /**
+     * A tab sent on shows the page before, done loading, for this long (as Firefox reports it),
+     * and only then starts the next page.
+     */
+    navigateAfter: 0,
+    /** The private windows opened for titles. */
+    privateWindows: [] as number[],
+    /** Refuses to open a private window. */
+    refusePrivate: false,
     raw(id: number): Tab | undefined {
       const tab = model.tab(id);
       if (!tab) return undefined;
@@ -42,6 +53,12 @@ function pages(t: Background) {
       if (!tab) return;
       model.removeTab(id);
       t.events.tabRemoved(id, { windowId: tab.windowId, isWindowClosing });
+      // A private window goes with its last tab, as in the browser.
+      const window = model.windows.get(tab.windowId);
+      if (window?.incognito && window.tabs.length === 0) {
+        model.windows.delete(tab.windowId);
+        t.events.windowRemoved(tab.windowId);
+      }
     },
     front(id: number) {
       const { windowId } = model.tab(id)!;
@@ -75,9 +92,42 @@ function pages(t: Background) {
     for (const id of [ids].flat()) world.close(id);
     return Promise.resolve();
   };
-  const update = (id: number, change: { active?: boolean }) => {
+  const update = (id: number, change: { active?: boolean; url?: string }) => {
     if (change.active) world.front(id);
+    const { url } = change;
+    if (url !== undefined) {
+      if (!model.tab(id)) return Promise.reject(new Error('No tab with id'));
+      world.sent.push([id, url]);
+      const go = () => {
+        const raw = [...model.windows.values()].flatMap((w) => w.tabs).find((x) => x.id === id);
+        if (!raw) return;
+        raw.url = url;
+        t.events.tabUpdated(id, { status: 'loading', url }, world.raw(id)!);
+      };
+      if (world.navigateAfter > 0) setTimeout(go, world.navigateAfter);
+      else go();
+    }
     return get(id);
+  };
+  let nextWindow = 50;
+  const createWindow = async (properties: Browser.windows.CreateData) => {
+    if (world.refusePrivate) throw new Error('Private windows are not allowed');
+    expect(properties).toMatchObject({ incognito: true, state: 'minimized' });
+    const windowId = nextWindow++;
+    model.open(windowId, true);
+    const id = next++;
+    const tab = model.addTab(windowId, id, properties.url as string);
+    world.opened.push(id);
+    world.privateWindows.push(windowId);
+    t.events.windowCreated({ id: windowId, incognito: true });
+    t.events.tabCreated(tab);
+    await world.answer;
+    return { id: windowId, incognito: true, type: 'normal', tabs: [tab] };
+  };
+  const removeWindow = (windowId: number) => {
+    for (const tab of [...(model.windows.get(windowId)?.tabs ?? [])]) world.close(tab.id, true);
+    if (model.windows.delete(windowId)) t.events.windowRemoved(windowId);
+    return Promise.resolve();
   };
   const windows = () =>
     [...model.windows.values()].map(({ id, incognito }) => ({ id, incognito, type: 'normal' }));
@@ -90,6 +140,8 @@ function pages(t: Background) {
     Promise.resolve(windows())) as never);
   vi.spyOn(browser.windows, 'getLastFocused').mockImplementation((() =>
     Promise.resolve(windows().at(-1))) as never);
+  vi.spyOn(browser.windows, 'create').mockImplementation(createWindow as never);
+  vi.spyOn(browser.windows, 'remove').mockImplementation(removeWindow as never);
   return world;
 }
 
@@ -151,7 +203,7 @@ function expectSaid(
 ) {
   const nothing = {
     ...{ titles: 0, elsewhere: 0, none: 0, left: 0 },
-    ...{ stopped: false, noWindow: false, title: '' },
+    ...{ stopped: false, noWindow: false, privateRefused: false, title: '' },
   };
   expect(notices(t)).toEqual([texts.background.titlesDone({ ...nothing, total: 1, ...done })]);
 }
@@ -210,16 +262,17 @@ describe('getting titles', () => {
       world.show.set(url(id), { url: url(id), title: shows[n]!, status: 'complete' }),
     );
     await t.fromView({ type: 'get-titles', nodeIds: names });
-    await pass(t, 20_000);
+    await pass(t, 25_000);
     expect(names.map((id) => titleOf(t, id))).toEqual(names.map((id) => `Good ${id}`));
     expectSaid(t, { titles: 1, none: 3, total: 4 });
     // The title was right already: nothing to undo.
     expect(t.commit.latest('undo')).toBeUndefined();
   });
 
-  it('several: a few at a time, all of them one step to undo', async () => {
+  it('several, with "parallel": a few at a time, all of them one step to undo', async () => {
     const names = ['a', 'b', 'c', 'd', 'e'];
     const { t, world } = await setUp(names);
+    t.titleWay.parallel = true;
     const titles = () => names.map((name) => titleOf(t, name));
     const fetched = names.map((name) => `Title ${name}`);
     await t.fromView({ type: 'get-titles', nodeIds: ['w'], missing: true });
@@ -258,14 +311,15 @@ describe('getting titles', () => {
     await t.fromView({ type: 'get-titles', nodeIds: ['w'], missing: true });
     await pass(t, 14_000);
     expect(notices(t)).toEqual([]);
-    await pass(t, 3000);
+    await pass(t, 6000);
     expect(['a', 'b', 'c'].map((id) => titleOf(t, id))).toEqual([url('a'), url('b'), 'Title c']);
     expectSaid(t, { titles: 1, elsewhere: 1, none: 1, total: 3 });
     expect(world.left()).toEqual([]);
   });
 
-  it('stopped: the titles there stay, the tabs close, the rest is not opened', async () => {
+  it('stopped, with "parallel": the titles there stay, the tabs close, the rest is not opened', async () => {
     const { t, world } = await setUp(['a', 'b', 'c', 'd', 'e']);
+    t.titleWay.parallel = true;
     for (const name of ['b', 'c', 'd']) {
       world.show.set(url(name), { title: '', status: 'loading' });
     }
@@ -285,7 +339,8 @@ describe('getting titles', () => {
     await pass(t, 300);
     await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
     await pass(t, 3000);
-    expect(world.opened).toHaveLength(2);
+    expect(world.opened).toHaveLength(1);
+    expect(world.sent).toEqual([[100, url('b')]]);
     expectSaid(t, { titles: 2, total: 2 });
   });
 
@@ -391,9 +446,10 @@ describe('getting titles', () => {
     expectSaid(t, { noWindow: true });
   });
 
-  it('many are asked about first, with how many pages would open', async () => {
+  it('many are asked about first with "parallel", with how many pages would open', async () => {
     const names = Array.from({ length: TITLES_ASK }, (_, n) => `p${n}`);
     const { t, world } = await setUp(names);
+    t.titleWay.parallel = true;
     const request = { type: 'get-titles' as const, nodeIds: ['w'], missing: true };
     await t.fromView(request);
     await pass(t, 500);
@@ -409,6 +465,7 @@ describe('getting titles', () => {
   it('a few are not asked about', async () => {
     const names = Array.from({ length: TITLES_ASK - 1 }, (_, n) => `p${n}`);
     const { t, world } = await setUp(names);
+    t.titleWay.parallel = true;
     await t.fromView({ type: 'get-titles', nodeIds: ['w'], missing: true });
     await pass(t, 500);
     expect(world.opened).toHaveLength(TITLES_AT_ONCE);
@@ -418,6 +475,8 @@ describe('getting titles', () => {
 
   it('an entry changed, moved or deleted meanwhile is left as it is', async () => {
     const { t } = await setUp(['a', 'b', 'c']);
+    // All three pages open before the changes.
+    t.titleWay.parallel = true;
     await savedWindow(t, 'other', ['x']);
     await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b', 'c'] });
     await pass(t, 300);
@@ -586,5 +645,246 @@ describe('the tab opened for a title', () => {
     expect(world.left()).toEqual([]);
     expect(again.browserModel.tab(1)).toBeDefined();
     expect(entries(again)).toEqual([url('a'), url('mine')]);
+  });
+});
+
+describe('one tab for all pages of a run', () => {
+  it('goes from page to page, one after another, and closes at the end', async () => {
+    const names = ['a', 'b', 'c'];
+    const { t, world } = await setUp(names);
+    await t.fromView({ type: 'get-titles', nodeIds: ['w'], missing: true });
+    await pass(t, 500);
+    expect(world.left()).toEqual([100]);
+    await pass(t, 5000);
+    expect(names.map((name) => titleOf(t, name))).toEqual(names.map((name) => `Title ${name}`));
+    expect(world.opened).toEqual([100]);
+    expect(world.sent).toEqual([
+      [100, url('b')],
+      [100, url('c')],
+    ]);
+    expect(world.left()).toEqual([]);
+    expect(t.titleRecords.now).toEqual([]);
+    expectSaid(t, { titles: 3, total: 3 });
+  });
+
+  it('a title counts only once the tab shows the page asked for', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    // The page before stays there, done loading, for a while after the tab was sent on.
+    world.navigateAfter = 2000;
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+    await pass(t, 6000);
+    expect([titleOf(t, 'a'), titleOf(t, 'b')]).toEqual(['Title a', 'Title b']);
+    expectSaid(t, { titles: 2, total: 2 });
+  });
+
+  it('a tab that never leaves the page before gives no title', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    world.navigateAfter = 60_000;
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+    await pass(t, 20_000);
+    expect([titleOf(t, 'a'), titleOf(t, 'b')]).toEqual(['Title a', url('b')]);
+    expectSaid(t, { titles: 1, none: 1, total: 2 });
+    expect(world.left()).toEqual([]);
+  });
+
+  it('the user takes the tab: the next page opens in a new one', async () => {
+    const { t, world } = await setUp(['a', 'b', 'c']);
+    world.show.set(url('a'), { url: url('a'), title: '', status: 'loading' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+    await pass(t, 300);
+    world.front(100);
+    await pass(t, 3000);
+    expect(world.opened).toEqual([100, 101]);
+    expect(world.left()).toEqual([100]);
+    expect(titleOf(t, 'b')).toBe('Title b');
+    expectSaid(t, { titles: 1, left: 1, total: 2 });
+  });
+
+  it('a page in another container opens in a tab of its own', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    vi.spyOn(browser.permissions, 'contains').mockResolvedValue(true as never);
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<TabNode>('b', { container: 'firefox-container-1' });
+    });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+    await pass(t, 4000);
+    expect(world.sent).toEqual([]);
+    expect(world.opened).toHaveLength(2);
+    expect(world.left()).toEqual([]);
+  });
+
+  it('many are not asked about: the run leaves one closed tab', async () => {
+    const names = Array.from({ length: TITLES_ASK }, (_, n) => `p${n}`);
+    const { t, world } = await setUp(names);
+    await t.fromView({ type: 'get-titles', nodeIds: ['w'], missing: true });
+    await pass(t, 500);
+    expect(world.opened).toEqual([100]);
+    await t.fromView({ type: 'stop-titles' });
+    await pass(t, 1000);
+    expect(world.left()).toEqual([]);
+  });
+});
+
+describe('in a private window (Labs)', () => {
+  /** What the tree, the log and the views have of the private window and its tabs. */
+  function traces(t: Background, world: ReturnType<typeof pages>) {
+    const ids = new Set([...world.privateWindows, ...world.opened]);
+    const nodes = [...t.state.sync.tree.all()].filter(
+      (node) =>
+        (node.type === 'window' && ids.has(node.chromeWindowId ?? -1)) ||
+        (node.type === 'tab' && ids.has(node.chromeTabId ?? -1)),
+    );
+    const logged = t.logged.filter((entry) =>
+      JSON.stringify(entry.data ?? {})
+        .match(/\d+/g)
+        ?.some((n) => ids.has(Number(n))),
+    );
+    return { nodes, logged: logged.map((entry) => entry.kind) };
+  }
+
+  it('the pages open in a minimized private window, and nothing of it reaches the tree', async () => {
+    const names = ['a', 'b'];
+    const { t, world } = await setUp(names);
+    t.titleWay.privateWindow = true;
+    const before = entries(t);
+    await t.fromView({ type: 'get-titles', nodeIds: ['w'], missing: true });
+    await pass(t, 500);
+    expect(world.privateWindows).toHaveLength(1);
+    expect(browser.tabs.create).not.toHaveBeenCalled();
+    expect(traces(t, world)).toEqual({ nodes: [], logged: [] });
+    // The tree reads the windows: the private one is not among them.
+    const windowId = world.privateWindows[0]!;
+    const read = t.titleTabs.reader({
+      window: (id) => Promise.resolve(structuredClone(t.browserModel.windows.get(id))),
+      allWindows: () => Promise.resolve(structuredClone([...t.browserModel.windows.values()])),
+    });
+    expect((await read.allWindows()).map((w) => w.id)).toEqual([1]);
+    expect(await read.window(windowId)).toBeUndefined();
+    // It takes no focus in the tree.
+    t.events.focusChanged(windowId);
+    expect(t.state.focusedWindowId).not.toBe(windowId);
+    await pass(t, 4000);
+    expect(names.map((name) => titleOf(t, name))).toEqual(names.map((name) => `Title ${name}`));
+    expect(world.sent).toEqual([[100, url('b')]]);
+    expect(t.browserModel.windows.has(windowId)).toBe(false);
+    expect(entries(t)).toEqual(before);
+    expect(traces(t, world)).toEqual({ nodes: [], logged: [] });
+    expect(t.titleRecords.now).toEqual([]);
+    expectSaid(t, { titles: 2, total: 2 });
+  });
+
+  it('with "parallel": a few tabs at once in the one private window', async () => {
+    const names = ['a', 'b', 'c', 'd'];
+    const { t, world } = await setUp(names);
+    Object.assign(t.titleWay, { privateWindow: true, parallel: true });
+    await t.fromView({ type: 'get-titles', nodeIds: ['w'], missing: true });
+    await pass(t, 500);
+    expect(world.privateWindows).toHaveLength(1);
+    expect(world.opened).toHaveLength(TITLES_AT_ONCE);
+    const [windowId] = world.privateWindows;
+    for (const id of world.left()) expect(t.browserModel.tab(id)?.windowId).toBe(windowId);
+    await pass(t, 4000);
+    expect(names.map((name) => titleOf(t, name))).toEqual(names.map((name) => `Title ${name}`));
+    expect(world.left()).toEqual([]);
+    expect(traces(t, world)).toEqual({ nodes: [], logged: [] });
+  });
+
+  it('a page there that opens another tab: closed, and not in the tree', async () => {
+    const { t, world } = await setUp(['a']);
+    t.titleWay.privateWindow = true;
+    world.show.set(url('a'), { url: url('a'), title: '', status: 'loading' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 300);
+    const windowId = world.privateWindows[0]!;
+    const popup = { ...t.browserModel.addTab(windowId, 60, url('popup')), openerTabId: 100 };
+    t.events.tabCreated(popup);
+    // Another tab there goes with the window.
+    t.events.tabCreated(t.browserModel.addTab(windowId, 61, url('other')));
+    await pass(t, 300);
+    expect(t.browserModel.tab(60)).toBeUndefined();
+    expect(t.state.sync.nodeOfTab(61)).toBeUndefined();
+    world.show.delete(url('a'));
+    await pass(t, 2500);
+    expect(t.browserModel.windows.has(windowId)).toBe(false);
+    expect(traces(t, world).nodes).toEqual([]);
+    expect(t.logged.some((entry) => entry.kind === 'title-tab-popup')).toBe(false);
+  });
+
+  it('where Tab-Bat may not use private windows, the pages open as without it', async () => {
+    const { t, world } = await setUp(['a']);
+    Object.assign(t.titleWay, { privateWindow: true, privateAllowed: false });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 2500);
+    expect(world.privateWindows).toEqual([]);
+    expect(t.browserModel.tab(100)).toBeUndefined();
+    expect(titleOf(t, 'a')).toBe('Title a');
+  });
+
+  it('the browser refuses the private window: the run ends and says so', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    t.titleWay.privateWindow = true;
+    world.refusePrivate = true;
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+    await pass(t, 1000);
+    expect(world.opened).toEqual([]);
+    expectSaid(t, { none: 1, total: 2, privateRefused: true });
+  });
+
+  it('the user closes the last of their windows: the run ends and its window closes', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    t.titleWay.privateWindow = true;
+    world.show.set(url('a'), { url: url('a'), title: '', status: 'loading' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+    await pass(t, 300);
+    world.close(1, true);
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await t.titles.windowGone();
+    await pass(t, 500);
+    expect(t.browserModel.windows.size).toBe(0);
+    expectSaid(t, { total: 2, stopped: true });
+  });
+
+  it('a private window of the user’s opened meanwhile comes into the tree after it', async () => {
+    const { t, world } = await setUp(['a']);
+    t.titleWay.privateWindow = true;
+    let answer = () => {};
+    world.answer = new Promise((resolve) => (answer = resolve));
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 100);
+    t.browserModel.open(7, true);
+    t.events.windowCreated({ id: 7, incognito: true });
+    t.events.tabCreated(t.browserModel.addTab(7, 70, url('mine-private')));
+    await pass(t, 100);
+    expect(t.state.sync.nodeOfTab(70)).toBeUndefined();
+    answer();
+    await pass(t, 300);
+    expect(t.state.sync.nodeOfTab(70)).toBeDefined();
+    expect(traces(t, world).nodes).toEqual([]);
+  });
+
+  it('a stop in between: the next start closes the window, and nothing enters the tree', async () => {
+    const kept = persisted('titles-private', [{ id: MAIN_LIST, name: 'Main', archiveSize: 50 }]);
+    const { t, world } = await setUp(['a'], kept);
+    t.titleWay.privateWindow = true;
+    world.show.set(url('a'), { url: url('a'), title: '', status: 'loading' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 300);
+    const windowId = world.privateWindows[0]!;
+    // Kept in the session's memory, which the browser empties as it quits.
+    expect(kept.titleTabs.now).toEqual([]);
+    expect(kept.session.titleTabsPrivate).toEqual([
+      { nodeId: 'a', url: url('a'), windowId, tabId: 100, inPrivate: true },
+    ]);
+    vi.clearAllTimers();
+    const again = await testBackground({ persisted: kept });
+    await pass(again, 500);
+    expect(again.browserModel.windows.has(windowId)).toBe(false);
+    expect(entries(again)).toEqual([url('a'), url('mine')]);
+    expect(
+      [...again.state.sync.tree.all()].some(
+        (node) => node.type === 'window' && node.chromeWindowId === windowId,
+      ),
+    ).toBe(false);
   });
 });
