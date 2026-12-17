@@ -19,10 +19,11 @@ export function createUndoActions(
     applyGroups,
     restore,
     moveBack,
+    keepBrowserOpen,
   }: Pick<ClosingActions, 'saveAndClose'> &
     Pick<GroupActions, 'applyGroups'> &
     Pick<OpeningActions, 'restore'> &
-    Pick<MoveActions, 'moveBack'>,
+    Pick<MoveActions, 'moveBack' | 'keepBrowserOpen'>,
 ) {
   const { state, commit, log, notify, broadcast } = bg;
 
@@ -53,7 +54,11 @@ export function createUndoActions(
       return 'refused';
     }
     // Close what the step opened first; otherwise the tabs would be found again as new ones.
-    for (const nodeId of step.close ?? []) await saveAndClose(nodeId);
+    // Between private and normal windows the entries then open in another window: until it is
+    // there, the browser must not be left without one.
+    if (step.crossing) await keepBrowserOpen(openOf(step.close ?? []));
+    const movesOn = step.crossing !== undefined;
+    for (const nodeId of step.close ?? []) await saveAndClose(nodeId, { movesOn });
     // Without the label, which names tabs and windows. The entries of private windows by the
     // list the step remembers: one deleted then is not in the tree to tell when logging.
     const shown = (id: NodeId) =>
@@ -86,7 +91,8 @@ export function createUndoActions(
     state.sync.reconcile(await bg.read.allWindows());
     // As they were before: a one-by-one window opens with the tabs open then, not as a click
     // opens it.
-    const asItWas = openBefore(step.previous.values());
+    // Redo opens what the step had open, not the other saved tabs of a window it opened.
+    const asItWas = { ...openBefore(step.previous.values()), exact: kind === 'redo' };
     for (const nodeId of [...(step.reopen ?? []), ...refused]) {
       await restore(nodeId, { asItWas });
     }
@@ -98,6 +104,15 @@ export function createUndoActions(
       close: step.reopen,
       ...(step.moveBack ? { moveBack: step.moveBack } : {}),
       kind,
+    };
+  }
+
+  /** The browser's tabs and windows entries are open as. */
+  function openOf(ids: readonly NodeId[]): { tabIds: number[]; windowIds: number[] } {
+    const nodes = ids.map((id) => state.sync.tree.get(id));
+    return {
+      tabIds: nodes.flatMap((n) => (n?.type === 'tab' ? (n.chromeTabId ?? []) : [])),
+      windowIds: nodes.flatMap((n) => (n?.type === 'window' ? (n.chromeWindowId ?? []) : [])),
     };
   }
 

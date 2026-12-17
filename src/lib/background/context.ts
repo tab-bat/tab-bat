@@ -96,13 +96,23 @@ export interface WindowReader {
   allWindows(): Promise<BrowserWindow[]>;
 }
 
+export interface NoticeOptions {
+  /** It only confirms something. */
+  transient?: boolean;
+  /**
+   * Said of what the queue's task does right now, which did not work or only in part: after a
+   * move whose small window is closed, it must be seen (see `unseen-notices.ts`).
+   */
+  outcome?: 'failed' | 'partly';
+}
+
 export interface Background {
   state: BackgroundState;
   commit: Commit;
   lists: ListsController;
   read: WindowReader;
   log(kind: string, data?: Record<string, unknown>): void;
-  notify(message: string, options?: { transient?: boolean }): void;
+  notify(message: string, options?: NoticeOptions): void;
   broadcast(message: ToViewMessage): void;
   /** For the tree window only; waits for it while it opens. */
   toTreeWindow(message: ToViewMessage): void;

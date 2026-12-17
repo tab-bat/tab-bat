@@ -230,14 +230,30 @@ export class Tree {
     return { previous: new Map(this.previous), lists: new Map(this.previousLists) };
   }
 
-  /** Returns and resets everything that changed since the last call. */
-  takeChanges(): TreeChanges {
-    const changes: TreeChanges = {
+  /** Everything that changed since the last `takeChanges`, without taking it. */
+  changesSoFar(): TreeChanges {
+    return {
       upserts: [...this.upserted].map((id) => this.require(id)),
       deletes: [...this.deleted],
       previous: new Map(this.previous),
       lists: new Map(this.previousLists),
     };
+  }
+
+  /** What was changed and put back since the last `takeChanges` counts as not changed. */
+  forgetUnchanged(): void {
+    for (const [id, before] of [...this.previous]) {
+      if (JSON.stringify(this.nodes.get(id) ?? null) !== JSON.stringify(before)) continue;
+      this.previous.delete(id);
+      this.previousLists.delete(id);
+      this.upserted.delete(id);
+      this.deleted.delete(id);
+    }
+  }
+
+  /** Returns and resets everything that changed since the last call. */
+  takeChanges(): TreeChanges {
+    const changes = this.changesSoFar();
     this.upserted.clear();
     this.deleted.clear();
     this.previous.clear();

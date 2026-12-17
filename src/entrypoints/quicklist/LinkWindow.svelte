@@ -40,7 +40,10 @@
   // Nothing runs after the window's content is gone (as at the end of a test).
   onDestroy(() => clearTimeout(closing));
 
-  /** Done: the link went in, or the user does not want it. */
+  /**
+   * Done: the link goes in, or the user does not want it. With an answer the background closes
+   * this window itself (a timer here can be held back while the window is covered).
+   */
   function close(cancel: boolean): void {
     if (finished) return;
     finished = true;

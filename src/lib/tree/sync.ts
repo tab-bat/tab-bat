@@ -3537,6 +3537,61 @@ export class TreeSync {
     this.unlinkWindow(nodeId);
   }
 
+  /** A window Tab-Bat was about to close (`saveWindow`) stays open: the tree follows it again. */
+  staysOpen(windowId: number): void {
+    this.closingByUs.delete(windowId);
+  }
+
+  /**
+   * Takes a change of the running task back: every entry is again as `before` had it, also
+   * linked to its browser tab or window (the caller knows those are still open). Unless the
+   * change was `saved` meanwhile, it leaves nothing to save and no step.
+   */
+  takeChangeBack(before: ReadonlyMap<NodeId, TreeNode>, { saved }: { saved: boolean }): void {
+    const now = this.tree.map;
+    const changed = new Map<NodeId, TreeNode | null>();
+    for (const [id, node] of before) if (now.get(id) !== node) changed.set(id, node);
+    for (const id of now.keys()) if (!before.has(id)) changed.set(id, null);
+    const lists = new Map<NodeId, ListId>();
+    for (const [id, node] of changed) {
+      if (node && id !== ROOT_ID) lists.set(id, listOf(before, id));
+    }
+    this.tree.restore(changed, lists);
+    this.rebuildIndexes();
+    if (!saved) this.tree.forgetUnchanged();
+  }
+
+  /**
+   * Open tabs whose entries moved away stay open in their browser window after all: the
+   * entries come back into it. A window without an entry by now gets a new one, in the list
+   * the tabs were in (`before`), never in another.
+   */
+  takeTabsBack(
+    read: BrowserWindow,
+    entries: readonly { id: NodeId; tabId: number }[],
+    before: ReadonlyMap<NodeId, TreeNode>,
+  ): void {
+    const here = entries.flatMap(({ id, tabId }) => {
+      const tab = read.tabs.find((one) => one.id === tabId);
+      return tab ? [{ id, tab }] : [];
+    });
+    const [first] = here;
+    if (!first) return this.syncWindow(read);
+    if (!this.windowNodes.has(read.id)) {
+      const id = this.newId();
+      const listId = listOf(before, first.id);
+      const createdAt = this.now();
+      this.tree.insert(
+        { id, type: 'window', chromeWindowId: read.id, createdAt, listId },
+        ROOT_ID,
+        newWindowIndex(this.tree.map, listId, this.listOrder()),
+      );
+      this.windowNodes.set(read.id, id);
+    }
+    for (const { id, tab } of here) this.linkTab(id, tab);
+    this.syncWindow(read);
+  }
+
   /**
    * Connects a saved window node to a browser window that was opened for it. With `fromArchive`
    * (the user opens it), an archived window remembers what it held: a ghost (see `ghost.ts`).

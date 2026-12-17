@@ -76,7 +76,7 @@ export type ToViewMessage =
   /**
    * A link from the browser's menu waiting in Tab-Bat's small window (`token`): to pick a
    * target for, or with `ask` to confirm one first. Without `link`, nothing waits (any more);
-   * `added`: it went in, the window closes. The answer to `link-ask` and `link-add`, to the
+   * `added`: every question is answered and it goes in now, the window closes. The answer to `link-ask` and `link-add`, to the
    * view that sent it (the small window, or a view asking a `link-question`).
    */
   | { type: 'link'; token: string; link?: LinkWaiting; added?: boolean }
@@ -99,6 +99,9 @@ export interface LinkWaiting {
   /** The target to confirm before the link leaves the private page's list. */
   ask?: { targetId: NodeId; label: string };
 }
+
+/** What the views show as a notice; a `transient` one only confirms something. */
+export type Notice = Extract<ToViewMessage, { type: 'notice' }>;
 
 /** Messages from a tree view to the background script. */
 export type FromViewMessage =

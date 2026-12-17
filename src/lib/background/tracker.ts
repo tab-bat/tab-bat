@@ -78,15 +78,16 @@ import {
   QUICK_LIST_COMMAND,
   QUICK_LIST_PAGE,
   showTreeWindow,
+  smallWindowTab,
   watchTreeWindowId,
 } from '../tree-window';
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
-import { browserWindows, gone, tellView } from './browser-io';
+import { browserWindows, gone, ignoreGone, tellView } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
 import { realTimer } from './time-limit';
-import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
+import { newState, WINDOW_CLOSE_GRACE_MS, type Background, type NoticeOptions } from './context';
 import { diagnosticsFile as diagnosticsFileOf, inPrivateList } from './diagnostics-file';
 import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context';
 import { toggleQuickList } from './quick-list';
@@ -141,6 +142,7 @@ import {
   beforeUpdate,
   upgradeCopiesOf,
 } from './update-backup';
+import { createUnseenNotices } from './unseen-notices';
 import { createViewMessages } from './view-messages';
 import { goingOnNow } from './view-greeting';
 import { createDevMenu } from './dev-menu';
@@ -397,9 +399,24 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
   }
 
-  function notify(message: string, options?: { transient?: boolean }): void {
-    broadcast(notice(message, options));
+  function notify(message: string, options?: NoticeOptions): void {
+    const said = notice(message, options);
+    broadcast(said);
+    unseenNotices.said(said, options?.outcome);
   }
+
+  /** What a move says after its small window closed, with no view open that shows notices. */
+  const unseenNotices = createUnseenNotices({
+    seen: () => [...views].some((port) => isTreePageUrl(port.sender?.url)),
+    show: (notices, failed) => {
+      for (const unseen of notices) toTreeWindow(unseen);
+      if (!failed) return;
+      showTreeWindow().catch((error: unknown) => {
+        // The notices wait for the next time the window opens.
+        log('tree-window-error', { message: errorForLog(error) });
+      });
+    },
+  });
 
   /**
    * Messages only the tree window acts on (not the quick list in the popup). If the tree
@@ -539,6 +556,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (made.done) ownWindow(made.value);
       else notify(t.background.newWindowSlow);
     },
+    closeSmallWindow: (port, token) => {
+      const tabId = smallWindowTab((port as Browser.runtime.Port).sender, token);
+      if (tabId !== undefined) void ignoreGone(browser.tabs.remove(tabId));
+    },
+    showingNotices: (work) => unseenNotices.during(work),
     // The question in the open Tab-Bat window instead (`questionView`).
     askInView: async (token, menu) => {
       const treeWindowId = await getTreeWindowId();

@@ -6,7 +6,7 @@
  */
 import { errorForLog } from '../diagnostics';
 import type { BackupData } from '../backup';
-import type { ToViewMessage } from '../messages';
+import type { Notice, ToViewMessage } from '../messages';
 import { t } from '../i18n';
 import { UnsavedChanges } from '../storage/unsaved';
 import type { ParkedList, TreeStore } from '../storage/db';
@@ -161,7 +161,7 @@ export interface CommitDeps {
 }
 
 /** A notice for the views; a `transient` one only confirms something. */
-export function notice(message: string, { transient = false } = {}): ToViewMessage {
+export function notice(message: string, { transient = false } = {}): Notice {
   return { type: 'notice', message, ...(transient ? { transient } : {}) };
 }
 
@@ -495,6 +495,27 @@ export class Commit {
     } finally {
       // The private list does not wait for the database: it is never in it.
       await this.keepPrivateInSession();
+    }
+  }
+
+  /**
+   * Writes what the running task changed so far, in the middle of it: the entries of a move
+   * between private and normal windows, before their old tabs close. A stop after that finds
+   * them in the database. The changes stay the task's own: its step, the views and its save
+   * come as always. Only with the mark of a confirmed move (`allowCrossing`), as nothing else
+   * may take entries out of a private list. A write that fails is only logged: the task's own
+   * save tries again and says so.
+   */
+  async saveConfirmedMove(): Promise<boolean> {
+    if (this.crossingAllowed !== 'confirmed-move') return false;
+    const sync = this.sync;
+    sync.normalizeLists();
+    try {
+      await this.saveChanges(this.unsaved.withEarlier(sync.tree.changesSoFar(), sync.tree));
+      return true;
+    } catch (error) {
+      this.deps.log('save-error', { message: errorForLog(error) });
+      return false;
     }
   }
 

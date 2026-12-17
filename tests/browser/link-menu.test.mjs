@@ -215,7 +215,8 @@ test('add link to', { timeout: 180000 }, async (t) => {
     });
     assert.deepEqual(await withUrl(url), [], 'nothing added before the yes');
     assert.match(await add.evaluate((b) => b.textContent.trim()), /^(Add link|Link hinzufügen)$/);
-    await add.click();
+    // The small window may close before the input is answered; what counts is the link.
+    await add.click().catch(() => undefined);
     assert.ok(await waitFor(async () => (await withUrl(url)).length === 1), 'added after the yes');
     assert.equal((await withUrl(url))[0].parentId, office.id);
     await s.run((id) => chrome.windows.remove(id), privateId);
@@ -241,7 +242,8 @@ test('add link to', { timeout: 180000 }, async (t) => {
     assert.equal(line, 'normal');
     assert.equal(await page.$eval('.window > [role="status"]', (p) => p.textContent), '');
     await search.type('Office');
-    await page.keyboard.press('Enter');
+    // The small window may close before the input is answered; what counts is the link.
+    await page.keyboard.press('Enter').catch(() => undefined);
     assert.ok(await waitFor(async () => (await withUrl(url)).length === 1), 'added');
     assert.equal((await withUrl(url))[0].parentId, office.id);
   });
@@ -385,7 +387,8 @@ test('the question in the open Tab-Bat window', { timeout: 120000 }, async (t) =
       timeout: 10000,
     });
     assert.deepEqual(await withUrl(url), []);
-    await add.click();
+    // The small window may close before the input is answered; what counts is the link.
+    await add.click().catch(() => undefined);
     assert.ok(await waitFor(async () => (await withUrl(url)).length === 1), 'added after the yes');
   });
 

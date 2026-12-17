@@ -114,6 +114,8 @@ export function openingTabs(opening: WindowOpening | undefined): NodeId[] {
 export interface OpenBefore {
   open: ReadonlySet<NodeId>;
   front: ReadonlySet<NodeId>;
+  /** Any window opens with just these, not only a one-by-one window (redo). */
+  exact?: boolean;
 }
 
 /** The tabs open, and in front, among nodes as they were (an undo step's `previous`). */
@@ -129,10 +131,10 @@ export function openBefore(nodes: Iterable<TreeNode | null>): OpenBefore {
 }
 
 /**
- * A closed one-by-one window put back as it was: its saved tabs that were open before (in
+ * A closed one-by-one window (with `exact`, any closed window) put back as it was: its saved tabs that were open before (in
  * the window's order), and the one of them that was in front. Putting a window back is not
  * opening it, so `opensWith` (its start tabs and next tab) does not decide here. Undefined when
- * it is no closed one-by-one window or none of its saved tabs was open: then it opens as a
+ * it is no such window or none of its saved tabs was open: then it opens as a
  * click does.
  */
 export function opensAsItWas(
@@ -141,7 +143,8 @@ export function opensAsItWas(
   before: OpenBefore,
 ): { tabs: NodeId[]; front?: NodeId } | undefined {
   const window = nodes.get(windowId);
-  if (window?.type !== 'window' || !window.locked || window.chromeWindowId !== null) {
+  if (window?.type !== 'window' || window.chromeWindowId !== null) return undefined;
+  if (!window.locked && !before.exact) {
     return undefined;
   }
   const tabs = tabsInOrder(nodes, windowId)
