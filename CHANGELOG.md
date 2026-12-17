@@ -41,6 +41,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - Undo and redo of a move between private and normal windows work in both directions. Before, taking tabs out of the private windows again did nothing, even after you confirmed it, and no earlier step could be undone either.
 - Moving tabs into a private window closes only those that opened there. The others stay open where they were, with a notice; if none opens, nothing changes.
 - "Get missing titles" in the context menu of a window, a tab group or a selection gets the titles of saved tabs that show only their address, and "Get title again" gets that of a single saved tab. Tab-Bat opens each page for a moment as a muted tab in the background and closes it again, so the website is visited and the page is in the browser's history. If the page leads to another address or shows only an error, a warning or "Just a moment...", the tab keeps its title and Tab-Bat says so. From 25 pages on it asks first. You can stop it, and one undo takes back all titles. It is not offered for private windows and private lists.
+- Undo steps without a name of their own now say what was done, such as “Moved” or “Deleted”, like those with a name. Before, they were called “Move” or “Delete”.
 - Settings → Advanced → Labs has numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
 
 ## 1.5.0 – 2026-12-14
