@@ -40,7 +40,7 @@ import {
   type PrunedWindow,
 } from './archive-return';
 import { bringBack } from './bring-back';
-import { goneWithList } from './restored';
+import { goneWithList, type Restored } from './restored';
 import { listTree, listView, mergeList, withoutForeign } from './list-tree';
 import { SyncError } from '../sync/format';
 import type { SyncTarget } from '../settings';
@@ -124,11 +124,11 @@ export interface ListRecord {
    */
   pruned?: PrunedWindow[];
   /**
-   * The list was restored or imported here after its deletion at this time (never later than
-   * the restore): what the storage locations hold of it from before goes (`goneWithList`).
-   * Kept, as a location away now may bring more of it later.
+   * The list was imported here after its deletion (`before`: its time, never later than the
+   * import), the entries of the file under these ids: what the storage locations hold of
+   * them from before goes (`goneWithList`), at the first exchange that takes the state in.
    */
-  restoredOver?: number;
+  restored?: Restored;
 }
 
 export function newListRecord(listId: ListId, member: DeviceId): ListRecord {
@@ -720,11 +720,13 @@ export function exchange(
   // that never met the tree (it knows nothing yet): there the tree is not a change made here.
   if (met) events.push(...ownChanges());
   if (pulled || record.fresh || updated || back) {
-    if (record.restoredOver !== undefined) {
+    if (record.restored !== undefined) {
       const view = listView(tree, record.listId);
-      const gone = goneWithList(record.state, record.restoredOver, (id) => view.has(id), clock);
-      if (applyEvents(record.state, gone)) changedInPlace(record);
+      const gone = goneWithList(record.state, record.restored, (id) => view.has(id), clock);
+      applyEvents(record.state, gone);
       events.push(...gone);
+      delete record.restored;
+      changedInPlace(record);
     }
     const shared: Map<NodeId, SharedNode> = materialize(record.state);
     // Only this list's entries: what the tree has in another list stays there.

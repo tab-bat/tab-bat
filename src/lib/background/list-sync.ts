@@ -931,21 +931,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     deps.onDeletionAsks?.(merged.asked);
     // Restored or imported after its deletion: noted before anything says that it is back, so
     // that a stop in between does not bring the entries of before beside the restored ones.
-    for (const { listId, deletedAt } of merged.back) {
+    for (const { listId, deletedAt, ids } of merged.back) {
       const list = local.find((l) => l.id === listId)!;
-      // Kept here after the deletion instead: its entries are the ones it had. An imported one
-      // renamed at once has a time too, but this device has agreed to nothing of it.
-      const isNew =
-        list.updatedAt === undefined ||
-        (deps.statusOf(listId) === 'active' &&
-          !deps.agreed?.of(listId) &&
-          !(await records.load(listId)));
-      if (!isNew) continue;
       try {
         const restored = await record(listId, member, places);
         // Never from now on: stamped by a clock ahead of this one, the deletion would take what
         // is added to the list later.
-        restored.restoredOver = Math.min(deletedAt, now - 1);
+        restored.restored = { before: Math.min(deletedAt, now - 1), ids };
         await store(restored);
         deps.log('list-restored', { list: listId });
       } catch (error) {

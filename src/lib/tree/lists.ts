@@ -28,12 +28,30 @@ export function withoutReserved(lists: readonly ListInfo[]): ListInfo[] {
   return lists.filter((list) => list.id !== PRIVATE_LIST && list.id !== ROOT_ID);
 }
 
+/**
+ * A list without the mark of its import (`restoredFrom`): as a round leaves it once it decided
+ * on it, and as it goes into a backup.
+ */
+export function settled(list: ListInfo): ListInfo {
+  if (list.restoredFrom === undefined) return list;
+  const rest = { ...list };
+  delete rest.restoredFrom;
+  return rest;
+}
+
 /** A list: its id and name. What holds per computer (loaded or not) is kept elsewhere. */
 export interface ListInfo {
   id: ListId;
   name: string;
   /** When its name (or other properties) last changed, to agree across devices. */
   updatedAt?: number;
+  /**
+   * Made here by an import (a restore of a backup) and not out yet: the ids its entries had
+   * in the file. Device-only, until the next round: a deletion mark found for the list then
+   * counts for less than the import, and what the list held under these ids goes
+   * (`src/lib/lists/restored.ts`).
+   */
+  restoredFrom?: NodeId[];
   /** How many closed windows its archive keeps; missing: the setting for all. */
   archiveSize?: number;
   /**

@@ -2,7 +2,7 @@
  * Where imported entries go, by the list they were in. Pure, so that the rule
  * "private never into a normal list" is tested apart from the background.
  */
-import { isListId, newListId, type ListId } from '../tree/types';
+import { isListId, MAIN_LIST, newListId, ROOT_ID, type ListId, type NodeId } from '../tree/types';
 
 /**
  * A list id as a backup file names it. In a file it is only a label for the entries that
@@ -77,4 +77,25 @@ export function planImportLists(input: ImportListInput): ImportListPlan {
     }
   }
   return { create, into };
+}
+
+/** The ids of a file's entries in one of its lists, at every level. */
+export function entriesOf(
+  nodes: readonly { id: NodeId; parentId: NodeId | null; listId?: ListId; children: NodeId[] }[],
+  list: ListId,
+): NodeId[] {
+  const byId = new Map(nodes.map((node) => [node.id, node]));
+  const ids = nodes
+    .filter((node) => node.parentId === ROOT_ID && (node.listId ?? MAIN_LIST) === list)
+    .map((node) => node.id);
+  // Grows while it is walked: any depth, without recursion; each id once.
+  const seen = new Set(ids);
+  for (const id of ids) {
+    for (const child of byId.get(id)?.children ?? []) {
+      if (seen.has(child)) continue;
+      seen.add(child);
+      ids.push(child);
+    }
+  }
+  return ids;
 }

@@ -215,9 +215,9 @@ describe('deleting safely', () => {
     expect(merged.asked).toEqual([{ listId: 'a', deletedAt: 7, deletedBy: 'Laptop · Chrome' }]);
   });
 
-  it('imported or restored here, seen by no round yet: it comes back, also against a clock ahead', () => {
+  it('imported here, seen by no round yet: it comes back, also renamed and against a clock ahead', () => {
     const merged = mergeLists(
-      [{ id: listId('a'), name: 'A' }],
+      [{ id: listId('a'), name: 'A', updatedAt: 90, restoredFrom: ['w'] }],
       new Map([meta(listId('a'), '', 500, 500)]),
       new Set(),
       100,
@@ -227,7 +227,26 @@ describe('deleting safely', () => {
     expect(merged.asked).toEqual([]);
     expect(merged.lists).toEqual([{ id: listId('a'), name: 'A', updatedAt: 501 }]);
     expect(merged.write).toEqual(merged.lists);
-    expect(merged.back).toEqual([{ listId: 'a', deletedAt: 500 }]);
+    expect(merged.back).toEqual([{ listId: 'a', deletedAt: 500, ids: ['w'] }]);
+  });
+
+  it('without the mark of an import, no time is no reason to win over a deletion', () => {
+    const merged = mergeLists(
+      [{ id: listId('a'), name: 'Recovered list' }],
+      new Map([meta(listId('a'), '', 500, 500)]),
+      new Set([listId('a')]),
+      100,
+    );
+    expect(merged.deleteHere).toEqual(['a']);
+    expect(merged.back).toEqual([]);
+  });
+
+  it('the mark of an import goes once a round decided on the list, and stays while it is unsure', () => {
+    const list = { id: listId('a'), name: 'A', updatedAt: 9, restoredFrom: ['w'] };
+    const alive = mergeLists([list], new Map([meta(listId('a'), 'A', 7)]), new Set(), 100);
+    expect(alive.lists).toEqual([{ id: listId('a'), name: 'A', updatedAt: 9 }]);
+    const unsure = mergeLists([list], new Map(), new Set(), 100, { unsure: new Set([list.id]) });
+    expect(unsure.lists).toEqual([list]);
   });
 
   it('deleted here, its description from a clock ahead: the deletion is newer', () => {

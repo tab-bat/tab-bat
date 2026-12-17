@@ -9,7 +9,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { BackupData } from '../backup';
 import { generateKey } from '../sync/format';
 import { keyStore } from '../sync/keystore';
-import { listId } from '../tree/test-tree';
+import { listId, placeId } from '../tree/test-tree';
 import { ROOT_ID, type ListId, type TabNode, type WindowNode } from '../tree/types';
 import { countedPlace } from './test-background';
 import { crashable, only, syncAll, type Crashable } from './test-crash';
@@ -64,8 +64,11 @@ const BOTH = [
 ];
 
 /** Devices with "home" loaded on all of them, synced, and a backup of it. */
-async function devices(names: string[], { secret = false } = {}) {
-  const places = [countedPlace()];
+async function devices(names: string[], { secret = false, places: count = 1 } = {}) {
+  const places = Array.from({ length: count }, (_, i) => ({
+    ...countedPlace(),
+    ...(i > 0 ? { id: placeId(`place-${i}`) } : {}),
+  }));
   const all: Crashable[] = [];
   const { key } = await generateKey();
   // The import opens what is sealed in a backup with the keys of the browser's own store.
@@ -188,6 +191,7 @@ describe('a list restored after its deletion', () => {
     await syncAll(b, a);
     await load(a);
     await syncAll(a, b);
+    const later = await b.as(async () => structuredClone(await b.bg.lists.backupData()));
     await deleteList(a);
     // Used on B a moment ago: asked there, as for any deletion, and then deleted there too.
     await syncAll(a, b);
@@ -195,7 +199,8 @@ describe('a list restored after its deletion', () => {
     await deleteList(b);
     await syncAll(b, a);
     for (const device of [a, b]) expect(device.lists()).not.toContain(HOME);
-    await restore(a, backup);
+    // A backup of B made before that deletion: the copies the first restore made.
+    await restore(a, later);
     await syncAll(a, b);
     expect(shape(a)).toEqual(BOTH);
   });
@@ -339,5 +344,85 @@ describe('what was not affected', () => {
     await load(b);
     await syncAll(b, a);
     expect(b.in(HOME)).toEqual(['first', 'one', 'second', 'three', 'two']);
+  });
+});
+
+describe('what another device added while it was away', () => {
+  /** C adds a window offline; its round seals it but the place does not get it yet. */
+  async function addedAway(names: string[], options: { secret?: boolean; places?: number } = {}) {
+    const set = await devices(names, options);
+    const c = set.all.at(-1)!;
+    await c.addWindow('away', HOME, ['mine']);
+    const refused = set.places.map((place) =>
+      vi.spyOn(place.store, 'put').mockRejectedValue(new Error('offline')),
+    );
+    await c.round();
+    // Sealed into its record, with the time of then: it goes out when C is back.
+    expect((await c.bg.lists.loadRecord(HOME))!.packs.length).toBeGreaterThan(0);
+    for (const spy of refused) spy.mockRestore();
+    return { ...set, c };
+  }
+
+  /** A deletes the list and restores it; C comes back before the restore, or after it. */
+  async function deleteRestoreReturn(
+    a: Crashable,
+    others: Crashable[],
+    c: Crashable,
+    backup: BackupData,
+    back: 'before' | 'after' = 'before',
+  ) {
+    await deleteList(a);
+    await syncAll(a, ...others);
+    if (back === 'before') await c.round();
+    await restore(a, backup);
+    await syncAll(a, ...others);
+    await syncAll(c, a, ...others);
+    for (const device of [a, c]) {
+      expect(device.in(HOME)).toEqual(expect.arrayContaining(['away', 'mine']));
+      expect(shape(device)).toEqual(expect.arrayContaining(BOTH));
+      expect(shape(device)).toHaveLength(3);
+    }
+  }
+
+  it('stays when C comes back before the restore, or after it', async () => {
+    for (const back of ['before', 'after'] as const) {
+      const { all, c, backup } = await addedAway(['a', 'c']);
+      await deleteRestoreReturn(all[0]!, [], c, backup, back);
+    }
+  });
+
+  it('stays when C was asked about the deletion meanwhile', async () => {
+    const { all, c, backup } = await addedAway(['a', 'c']);
+    const a = all[0]!;
+    await deleteList(a);
+    await syncAll(a);
+    await c.round();
+    expect(c.lists()).toContain(HOME);
+    await restore(a, backup);
+    await syncAll(a, c);
+    for (const device of [a, c])
+      expect(device.in(HOME)).toEqual(expect.arrayContaining(['away', 'mine']));
+    expect(shape(a)).toHaveLength(3);
+  });
+
+  it('stays when B kept the list for all devices', async () => {
+    const { all, c, backup } = await addedAway(['a', 'b', 'c']);
+    const [a, b] = all as [Crashable, Crashable];
+    await b.edit((tree) => void tree.update<TabNode>('one', { title: 'used on b' }));
+    await deleteList(a);
+    await syncAll(a, b);
+    await b.as(() => b.bg.lists.handleMessage({ type: 'lists-keep-deleted', listId: HOME }));
+    await syncAll(b, a);
+    await deleteRestoreReturn(a, [b], c, backup);
+  });
+
+  it('stays with two storage locations', async () => {
+    const { all, c, backup } = await addedAway(['a', 'c'], { places: 2 });
+    await deleteRestoreReturn(all[0]!, [], c, backup);
+  });
+
+  it('stays in a private list', async () => {
+    const { all, c, backup } = await addedAway(['a', 'c'], { secret: true });
+    await deleteRestoreReturn(all[0]!, [], c, backup);
   });
 });

@@ -17,7 +17,7 @@ import { fileListId } from './lists/import-lists';
 import { ID_FIELDS } from './tree/field-checks';
 import { newWindowIndex } from './tree/sections';
 import type { NewNode, Tree } from './tree/tree';
-import type { ListInfo } from './tree/lists';
+import { settled, type ListInfo } from './tree/lists';
 import { neverStored } from './tree/private-list';
 import { staysWhenClosed } from './tree/start-windows';
 import {
@@ -115,7 +115,8 @@ export function createBackup(
     version: BACKUP_VERSION,
     createdAt: now,
     nodes: inTreeOrder([...nodes]),
-    ...(lists ? { lists } : {}),
+    // Without what only this device needs until its next round.
+    ...(lists ? { lists: lists.map(settled) } : {}),
   };
 }
 
