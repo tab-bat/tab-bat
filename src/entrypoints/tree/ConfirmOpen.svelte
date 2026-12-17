@@ -4,11 +4,14 @@
 
   /**
    * Asks before many tabs open at once. Shown when the background answers a request
-   * with `confirm-open`; the tree window and the quick list popup both use it.
+   * with `confirm-open`; the tree window and the quick list popup both use it. The same before
+   * the titles of many tabs are fetched.
    */
   let { client, onDone }: { client: TreeClient; onDone?: () => void } = $props();
 
   let dialog = $state<HTMLDialogElement>();
+
+  const titles = $derived(client.confirmOpen?.request.type === 'get-titles');
 
   $effect(() => {
     if (client.confirmOpen && dialog && !dialog.open) dialog.showModal();
@@ -23,14 +26,17 @@
 
 <dialog aria-labelledby="confirmopen-title" bind:this={dialog} oncancel={() => answer(false)}>
   {#if client.confirmOpen}
-    <h2 id="confirmopen-title">{t.dialogs.confirmOpenTitle(client.confirmOpen.count)}</h2>
-    <p>{t.dialogs.confirmOpenText}</p>
+    {@const { count } = client.confirmOpen}
+    <h2 id="confirmopen-title">
+      {titles ? t.dialogs.confirmTitlesTitle(count) : t.dialogs.confirmOpenTitle(count)}
+    </h2>
+    <p>{titles ? t.dialogs.confirmTitlesText : t.dialogs.confirmOpenText}</p>
     <div class="actions">
       <button class="btn" type="button" onclick={() => answer(false)}>{t.common.cancel}</button>
       <!-- The dialog opens on its answer: nothing is lost. -->
       <!-- svelte-ignore a11y_autofocus -->
       <button type="button" class="btn btn-primary" autofocus onclick={() => answer(true)}>
-        {t.dialogs.confirmOpenButton}
+        {titles ? t.dialogs.confirmTitlesButton : t.dialogs.confirmOpenButton}
       </button>
     </div>
   {/if}

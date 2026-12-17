@@ -135,7 +135,9 @@ test(
       const nodeId = await waitFor(async () => {
         const nodes = await s.nodes();
         const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === first);
-        return window && nodes.some((n) => n.parentId === window.id) ? window.id : undefined;
+        // Its page is there: a window still on about:blank goes when it closes.
+        const loaded = window && nodes.some((n) => n.parentId === window.id && n.url === url);
+        return loaded ? window.id : undefined;
       });
       const archived = async () => {
         const node = (await s.nodes()).find((n) => n.id === nodeId);
@@ -1416,6 +1418,12 @@ test(
       for (const id of [targetWindowId, pickedWindowId]) {
         await s.run((windowId) => chrome.windows.remove(windowId).catch(() => undefined), id);
       }
+      // Closed in the tree too, a moment later: the next step counts the open windows.
+      await waitFor(async () =>
+        (await s.viewNodes()).every(
+          (n) => n.chromeWindowId !== targetWindowId && n.chromeWindowId !== pickedWindowId,
+        ),
+      );
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
 

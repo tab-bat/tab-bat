@@ -13,7 +13,7 @@ import type { LocationKind } from './sync/location-backups';
 import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
-import type { CollapseScope } from './tree/navigation';
+import type { CollapseScope, FoldedAway } from './tree/navigation';
 import type { SortWindowsBy } from './tree/sort-windows';
 import type { NextOpening } from './tree/next-tab';
 import type { QueueMove } from './tree/queue';
@@ -45,6 +45,8 @@ export type ToViewMessage =
   | { type: 'presence'; open: Record<NodeId, string[]> }
   /** Windows that went with their last open tab and open again in a moment, with their next tab. */
   | { type: 'next-opening'; windows: NextOpening[] }
+  /** Getting titles of saved tabs goes on: how many of how many; without numbers it is over. */
+  | { type: 'title-progress'; done?: number; total?: number }
   /** A window was opened for a saved one (a side panel may follow it there). */
   | { type: 'window-opened'; windowId: number }
   | {
@@ -76,7 +78,7 @@ export type ToViewMessage =
   /**
    * A link from the browser's menu waiting in Tab-Bat's small window (`token`): to pick a
    * target for, or with `ask` to confirm one first. Without `link`, nothing waits (any more);
-   * `added`: it went in, the window closes. The answer to `link-ask` and `link-add`, to the
+   * `added`: every question is answered and it goes in now, the window closes. The answer to `link-ask` and `link-add`, to the
    * view that sent it (the small window, or a view asking a `link-question`).
    */
   | { type: 'link'; token: string; link?: LinkWaiting; added?: boolean }
@@ -99,6 +101,9 @@ export interface LinkWaiting {
   /** The target to confirm before the link leaves the private page's list. */
   ask?: { targetId: NodeId; label: string };
 }
+
+/** What the views show as a notice; a `transient` one only confirms something. */
+export type Notice = Extract<ToViewMessage, { type: 'notice' }>;
 
 /** Messages from a tree view to the background script. */
 export type FromViewMessage =
@@ -213,6 +218,11 @@ export type FromViewMessage =
   | { type: 'keep-from-archive'; nodeIds: NodeId[] }
   /** Windows, open or saved, go to the archive of their list ("Move to the archive"). */
   | { type: 'move-to-archive'; nodeIds: NodeId[] }
+  /**
+   * Windows leave the archive without being opened ("Move back to the list"). `folded`: those the
+   * view does not show in the list, for the notice only, as only the view knows its folded lists.
+   */
+  | { type: 'take-from-archive'; nodeIds: NodeId[]; folded?: FoldedAway }
   /** Working through a window tab by tab: the switch, and one saved tab at random. */
   | { type: 'set-next-on-close'; nodeId: NodeId; mode: 'order' | 'random' | null }
   /** Marks windows and sections to open at a browser start, or takes the mark away. */
@@ -234,6 +244,13 @@ export type FromViewMessage =
    * of their windows.
    */
   | { type: 'unload'; nodeIds: NodeId[]; others?: boolean }
+  /**
+   * Gets the titles of saved tabs from their pages (`title-run.ts`): of these tabs, or with
+   * `missing` of those in and among these entries that show only their address.
+   */
+  | { type: 'get-titles'; nodeIds: NodeId[]; missing?: boolean; confirmed?: boolean }
+  /** Stops getting titles; those already there stay. */
+  | { type: 'stop-titles' }
   /** Mutes an open tab, or lets it sound again. */
   | { type: 'set-muted'; nodeId: NodeId; muted: boolean }
   /** Pins a tab or lets it go: in the browser if open, else for when it opens. */
@@ -520,7 +537,13 @@ export type SettingsAnswer<T> = { ok: true; value: T } | { ok: false; error: str
  * The requests the background may ask about before opening many tabs; after "open"
  * the view sends the same request again, confirmed. One list for both sides.
  */
-export const CONFIRMABLE = ['restore', 'open-all-tabs', 'open-private', 'batch'] as const;
+export const CONFIRMABLE = [
+  'restore',
+  'open-all-tabs',
+  'open-private',
+  'get-titles',
+  'batch',
+] as const;
 export type ConfirmableMessage = Extract<FromViewMessage, { type: (typeof CONFIRMABLE)[number] }>;
 export function isConfirmable(message: FromViewMessage): message is ConfirmableMessage {
   return (CONFIRMABLE as readonly string[]).includes(message.type);

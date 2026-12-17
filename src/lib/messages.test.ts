@@ -7,6 +7,7 @@ describe('asking before opening many tabs', () => {
       { type: 'restore', nodeId: 'a' },
       { type: 'open-all-tabs', nodeId: 'a' },
       { type: 'open-private', nodeIds: ['a', 'b'] },
+      { type: 'get-titles', nodeIds: ['a'], missing: true },
       { type: 'batch', label: 'x', messages: [] },
     ];
     expect(requests.map((r) => r.type)).toEqual([...CONFIRMABLE]);

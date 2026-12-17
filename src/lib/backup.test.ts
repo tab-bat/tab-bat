@@ -329,7 +329,14 @@ describe('every field comes through export and import', () => {
       ROOT_ID,
     );
     tree.insert(
-      { id: 'a', type: 'window', chromeWindowId: null, createdAt: 1, archivedAt: 12 },
+      {
+        id: 'a',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 1,
+        archivedAt: 12,
+        keepInList: true,
+      },
       ROOT_ID,
     );
     tree.insert(
@@ -638,6 +645,19 @@ describe('a window that is there already', () => {
     here.update<WindowNode>('w', { favoriteAt: 9 });
     importBackup(here, createBackup(file.all(), 1), newId);
     expect(here.get('w')).toMatchObject({ favoriteAt: 9, locked: true });
+  });
+
+  it('gets back that it was taken back from the archive, unless it is in the archive here', () => {
+    const file = window();
+    file.update<WindowNode>('w', { keepInList: true });
+    const into = (archivedAt?: number) => {
+      const here = window();
+      here.update<WindowNode>('w', { archivedAt });
+      expect(importBackup(here, createBackup(file.all(), 1), newId).merged).toBe(1);
+      return (here.get('w') as WindowNode).keepInList;
+    };
+    expect(into()).toBe(true);
+    expect(into(5)).toBeUndefined();
   });
 
   it('a window copied in keeps its favourite and its lock', () => {

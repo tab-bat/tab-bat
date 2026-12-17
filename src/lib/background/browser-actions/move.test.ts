@@ -274,7 +274,7 @@ describe('moving between private and normal windows', () => {
     expect(t.logged.filter((e) => e.kind === 'restore').map((e) => e.data?.node)).toEqual(['v']);
   });
 
-  it('open tabs close saved and open again where they went; saved ones stay saved', async () => {
+  it('open tabs open where they went, then close; saved ones stay saved', async () => {
     const t = await withTree((tree) => {
       sample(tree);
       tree.tab('below', 'a', { chromeTabId: 6 });
@@ -283,9 +283,8 @@ describe('moving between private and normal windows', () => {
     fakeStrip({ 1: [1, 6, 2, 3, 4], 2: [5] });
     await t.actions.moveAcross('a', () => t.state.sync.move('a', 'x', 'after'));
     expect(remove).toHaveBeenCalledWith([1, 6]);
-    expect(t.logged.filter((e) => e.kind === 'restore').map((e) => e.data?.node)).toEqual([
-      'a',
-      'below',
+    expect(t.logged.filter((e) => e.kind === 'open-moved').map((e) => e.data)).toEqual([
+      { node: 'v', tabCount: 2 },
     ]);
     // Into a saved window with "Close them, the window stays closed": they stay saved there.
     const s = await withTree(sample);
@@ -295,7 +294,7 @@ describe('moving between private and normal windows', () => {
     const create = makesWindows(9);
     await s.actions.moveAcross('a', () => s.state.sync.move('a', 'st', 'after'));
     expect(s.state.sync.tree.get('a')).toMatchObject({ parentId: 's', chromeTabId: null });
-    expect(s.logged.filter((e) => e.kind === 'restore')).toEqual([]);
+    expect(s.logged.filter((e) => e.kind === 'open-moved')).toEqual([]);
     expect(create).not.toHaveBeenCalled();
     expect(s.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: null });
     const u = await withTree(sample);
@@ -325,7 +324,6 @@ describe('moving between private and normal windows', () => {
     vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
     vi.spyOn(browser.windows, 'update').mockResolvedValue({} as never);
     await t.actions.moveAcross('a', () => t.state.sync.move('a', 'x', 'after'));
-    expect(t.logged.filter((e) => e.kind === 'restore').map((e) => e.data?.node)).toEqual(['a']);
     expect(t.state.sync.tree.get('a')).toMatchObject({ parentId: 'v' });
     expect(t.state.sync.tree.get('a')).not.toMatchObject({ chromeTabId: null });
     expect(t.state.sync.tree.get('a')).not.toMatchObject({ readingMark: true });

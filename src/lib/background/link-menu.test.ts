@@ -105,6 +105,8 @@ function setup(start: Faults = {}) {
     keptPrivate: (id: string) => id === SECRET || id === 'private',
   } as unknown as ListsController;
   const notices: string[] = [];
+  /** What each notice says of the work it comes from (`NoticeOptions.outcome`). */
+  const outcomes: (string | undefined)[] = [];
   const logged: string[] = [];
   const opened: NodeId[][] = [];
   const actions = {
@@ -124,6 +126,8 @@ function setup(start: Faults = {}) {
   const answers: (() => void)[] = [];
   const refreshed = vi.fn();
   const windows: string[] = [];
+  /** The small windows closed with an answer, and how many links were in by then. */
+  const closed: { token: string; nodes: number }[] = [];
   /** The menu each small window was opened for, by its token. */
   const windowMenus = new Map<string, string>();
   /** The questions handed to the open Tab-Bat window. */
@@ -135,7 +139,10 @@ function setup(start: Faults = {}) {
       commit,
       lists,
       log: (kind) => logged.push(kind),
-      notify: (text) => notices.push(text),
+      notify: (text, options) => {
+        notices.push(text);
+        outcomes.push(options?.outcome);
+      },
     },
     actions,
     {
@@ -177,6 +184,8 @@ function setup(start: Faults = {}) {
         windows.push(token);
         windowMenus.set(token, menu);
       },
+      closeSmallWindow: (_port, token) => closed.push({ token, nodes: state.sync.tree.map.size }),
+      showingNotices: (work) => work(),
       askInView: async (token, menu) => {
         if (faults.viewFails) throw new Error('view gone');
         if (!faults.view) return undefined;
@@ -249,7 +258,10 @@ function setup(start: Faults = {}) {
     links,
     items,
     windows,
+    closed,
     notices,
+    outcomes,
+    openAddedTabs: actions.openAddedTabs,
     logged,
     opened,
     views,
@@ -410,9 +422,13 @@ describe('a link from a private page', () => {
     await s.links.answer(token, 'l', { leave: false }, s.port);
     expect(s.linksIn('l')).toEqual([]);
     expect(s.views.at(-1)).toMatchObject({ link: { ask: { targetId: 'l' } } });
+    expect(s.closed).toEqual([]);
 
+    const nodes = s.state.sync.tree.map.size;
     await s.links.answer(token, 'l', { leave: true }, s.port);
     expect(s.linksIn('l')).toHaveLength(1);
+    // The small window closes first, then the link goes in.
+    expect(s.closed).toEqual([{ token, nodes }]);
     expect(s.views.at(-1)).toEqual({ type: 'link', token, added: true });
     // Asked once only.
     await s.links.answer(token, 'l', { leave: true }, s.port);
@@ -682,6 +698,31 @@ describe('where a link comes from', () => {
     const step = await s.links.answer(s.windows[0]!, 'l', { leave: true }, gone);
     expect(s.linksIn('l')).toHaveLength(1);
     expect(step).toMatchObject({ label: 'Add link' });
+  });
+
+  it('a link in the tree that then cannot be opened is added, saved, with its undo step', async () => {
+    const s = setup();
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    s.openAddedTabs.mockRejectedValueOnce(new Error('broken'));
+    const step = await s.links.answer(s.windows[0]!, 'o', { leave: true }, s.port);
+    expect(s.linksIn('o')).toHaveLength(1);
+    expect(step).toMatchObject({ label: 'Add link' });
+    expect(step).not.toHaveProperty('close');
+    expect(s.notices.at(-1)).toBe('Link saved in “Office”.');
+  });
+
+  it('a link that cannot be added is said, as the small window is closed', async () => {
+    const s = setup();
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    vi.spyOn(s.state.sync, 'addLink').mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    await expect(s.links.answer(s.windows[0]!, 'o', { leave: true }, s.port)).rejects.toThrow(
+      'broken',
+    );
+    expect(s.linksIn('o')).toEqual([]);
+    expect(s.notices.at(-1)).toBe('It could not be added to Tab-Bat. Try again in a moment.');
+    expect(s.outcomes.at(-1)).toBe('failed');
   });
 
   it('a target gone while the small window asked: asked for another, nothing added', async () => {

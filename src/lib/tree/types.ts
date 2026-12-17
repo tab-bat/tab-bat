@@ -127,6 +127,13 @@ export interface WindowNode extends BaseNode {
    */
   archivedAt?: number;
   /**
+   * The user took the window back from the archive without opening it, or chose "Keep in the
+   * list" for one opened from there: it stays in the list when it is closed, like a named one, on every device (`staysWhenClosed`). So shared and backed up,
+   * not of this device like `fromArchive`: closed on another device, it would go to the archive
+   * there, which could delete it. Gone once it is in the archive again: there it keeps nothing.
+   */
+  keepInList?: boolean;
+  /**
    * Set when the browser reported the window as closed. Whether that was the user or the
    * browser shutting down is only clear a moment later, see `TreeSync.windowRemoved`.
    */

@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { defineConfig, type WxtViteConfig } from 'wxt';
 import {
+  COPIED,
   LICENSE_FILES,
   packageOfModule,
   thirdPartyLicenses,
@@ -136,7 +137,10 @@ export default defineConfig({
     // Every package carries Tab-Bat's licence, the terms for name and icon, and the
     // notices of the bundled code (checked after zipping by scripts/check-package-zip.mjs).
     'build:publicAssets': (_wxt, files) => {
-      const notices = [...bundledFrom.values()].map(readNotice);
+      const copied = COPIED.map(({ name, version, license, file }) => {
+        return { name, version, license, text: readFileSync(resolve(file), 'utf8') };
+      });
+      const notices = [...[...bundledFrom.values()].map(readNotice), ...copied];
       for (const file of LICENSE_FILES) {
         files.push(
           file === 'THIRD-PARTY-LICENSES.txt'

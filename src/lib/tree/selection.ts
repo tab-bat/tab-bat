@@ -162,19 +162,21 @@ export function eachSelected(nodes: Nodes, ids: Iterable<NodeId>): NodeId[] {
 /**
  * The row the keyboard goes on from when windows leave the list (to the archive): the first
  * one below the window `from` that stays, else the last one above it. Never a row in the
- * archive, where a key pressed next would act on an entry that only just went there.
+ * archive, where a key pressed next would act on an entry that only just went there. When they
+ * leave the archive (`archive`), the same there, never a row of the list.
  */
 export function rowAfterLeaving(
   nodes: Nodes,
   order: readonly NodeId[],
   leaving: readonly NodeId[],
   from: NodeId,
+  { archive = false }: { archive?: boolean } = {},
 ): NodeId | undefined {
   const gone = new Set(leaving);
   const stays = (id: NodeId) => {
     let top = nodes.get(id);
     while (top && top.parentId !== null && top.parentId !== ROOT_ID) top = nodes.get(top.parentId);
-    return top !== undefined && !gone.has(top.id) && !isArchivedWindow(top);
+    return top !== undefined && !gone.has(top.id) && isArchivedWindow(top) === archive;
   };
   const at = order.indexOf(from);
   return order.slice(at + 1).find(stays) ?? order.slice(0, Math.max(at, 0)).findLast(stays);

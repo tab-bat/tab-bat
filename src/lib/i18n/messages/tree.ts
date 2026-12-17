@@ -44,6 +44,11 @@ export default defineMessages({
     searchLabel: 'Search tabs and windows',
     matches: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
     closeNotice: 'Close notice',
+    gettingTitles: (done: number, total: number) =>
+      total === 1 ? 'Getting the title …' : `Getting titles: ${done} of ${total}`,
+    stopTitles: 'Stop',
+    titlesRunning: (total: number) =>
+      total === 1 ? 'Getting the title' : `Getting the titles of ${total} tabs`,
     settingsWaiting: (count: number) =>
       count === 1
         ? 'A setting from another device is waiting for you. Tab-Bat did not take it over by itself.'
@@ -122,8 +127,9 @@ export default defineMessages({
     remoteDamaged: 'cannot be read',
     noJumpBack: 'No jump to go back from yet.',
     noLastOpen: 'Which tabs were open last is not known for this window.',
-    moveModeNotice: (count: number, heads: boolean) =>
-      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put ${count === 1 ? 'it' : 'them'}, or choose a row${heads ? ' or a list’s head' : ''} and press Enter. Esc cancels.`,
+    /** `heads`: the lists' heads are shown; `archive`: the archive takes some of the entries. */
+    moveModeNotice: (count: number, heads: boolean, archive: boolean) =>
+      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put ${count === 1 ? 'it' : 'them'}, or choose a row${heads ? (archive ? ', a list’s head' : ' or a list’s head') : ''}${archive ? ' or the archive’s heading' : ''} and press Enter. Esc cancels.`,
     moveModeCancel: 'Cancel',
     noActiveTab: 'No active tab known.',
     noOpenWindows: 'No open windows.',
@@ -171,6 +177,11 @@ export default defineMessages({
       last: (name: string) => `Below ›${name}‹, last`,
     },
     dropIntoList: (name: string) => `To the end of ›${name}‹`,
+    /** Only windows go to the archive: how many of the dragged entries. */
+    dropIntoArchive: (windows: number, dragged: number) =>
+      windows === dragged
+        ? 'To the top of the archive'
+        : `${windows} of ${dragged} to the top of the archive`,
     /** Several dragged entries of mixed kinds, on the compact drag image (Labs). */
     dragEntries: (count: number) => (count === 1 ? '1 entry' : `${count} entries`),
     dropRefused: {
@@ -225,6 +236,11 @@ export default defineMessages({
     searchLabel: 'Tabs und Fenster durchsuchen',
     matches: (count: number) => `${count} Treffer`,
     closeNotice: 'Hinweis schließen',
+    gettingTitles: (done: number, total: number) =>
+      total === 1 ? 'Der Titel wird geholt …' : `Titel werden geholt: ${done} von ${total}`,
+    stopTitles: 'Abbrechen',
+    titlesRunning: (total: number) =>
+      total === 1 ? 'Der Titel wird geholt' : `Die Titel von ${total} Tabs werden geholt`,
     settingsWaiting: (count: number) =>
       count === 1
         ? 'Eine Einstellung von einem anderen Gerät wartet auf dich. Tab-Bat hat sie nicht von selbst übernommen.'
@@ -307,8 +323,8 @@ export default defineMessages({
     remoteDamaged: 'nicht lesbar',
     noJumpBack: 'Noch kein Sprung zum Zurückgehen.',
     noLastOpen: 'Für dieses Fenster ist nicht bekannt, welche Tabs zuletzt offen waren.',
-    moveModeNotice: (count: number, heads: boolean) =>
-      `${count === 1 ? '1 Eintrag' : `${count} Einträge`} verschieben: dorthin klicken, wo ${count === 1 ? 'er' : 'sie'} hin ${count === 1 ? 'soll' : 'sollen'}, oder eine Zeile${heads ? ' oder den Kopf einer Liste' : ''} wählen und Enter drücken. Esc bricht ab.`,
+    moveModeNotice: (count: number, heads: boolean, archive: boolean) =>
+      `${count === 1 ? '1 Eintrag' : `${count} Einträge`} verschieben: dorthin klicken, wo ${count === 1 ? 'er' : 'sie'} hin ${count === 1 ? 'soll' : 'sollen'}, oder eine Zeile${heads ? (archive ? ', den Kopf einer Liste' : ' oder den Kopf einer Liste') : ''}${archive ? ' oder die Überschrift des Archivs' : ''} wählen und Enter drücken. Esc bricht ab.`,
     moveModeCancel: 'Abbrechen',
     noActiveTab: 'Kein aktiver Tab bekannt.',
     noOpenWindows: 'Keine offenen Fenster.',
@@ -351,6 +367,8 @@ export default defineMessages({
       last: (name: string) => `Unter ›${name}‹, als Letztes`,
     },
     dropIntoList: (name: string) => `Ans Ende von ›${name}‹`,
+    dropIntoArchive: (windows: number, dragged: number) =>
+      windows === dragged ? 'Oben ins Archiv' : `${windows} von ${dragged} oben ins Archiv`,
     dragEntries: (count: number) => (count === 1 ? '1 Eintrag' : `${count} Einträge`),
     dropRefused: {
       here: 'Nicht hier',

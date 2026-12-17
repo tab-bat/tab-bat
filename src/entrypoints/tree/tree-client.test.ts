@@ -654,6 +654,19 @@ describe('TreeClient', () => {
     expect(client.focusId).toBe('x');
   });
 
+  it('windows of the archive have no start or end to go to; the others of a selection do', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('y');
+    tree.window('old', { archivedAt: 1 });
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.sent.length = 0;
+    client.moveToEdge(['old'], 'start');
+    expect(background.sent).toEqual([]);
+    client.moveToEdge(['y', 'old'], 'start');
+    expect(JSON.stringify(background.sent)).toContain('"y"');
+    expect(JSON.stringify(background.sent)).not.toContain('"old"');
+  });
+
   it('the last window of the tree to the archive: the focus goes nowhere', () => {
     const { client, background, tree } = connectedView();
     background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });

@@ -156,6 +156,34 @@ export function revealPlan(
   return { unfold, openArchive, ...(view.hiddenLists?.has(list) ? { openList: list } : {}) };
 }
 
+/** How many entries are out of sight, and the name of what hides them if it is one thing. */
+export interface FoldedAway {
+  count: number;
+  name?: string;
+}
+
+/**
+ * Which of these windows of the archive are out of sight once they are back in the list, in a
+ * collapsed section or list: said then, since they would seem to be gone. Undefined: none.
+ */
+export function foldedAway(
+  nodes: Nodes,
+  ids: readonly NodeId[],
+  hiddenLists: ReadonlySet<ListId> | undefined,
+  listName: (listId: ListId) => string,
+): FoldedAway | undefined {
+  const names = ids.flatMap((id) => {
+    const plan = revealPlan(nodes, id, { archiveOpen: true, hiddenLists });
+    // What hides it first: the list with its sections, else the section.
+    if (plan?.openList !== undefined) return [listName(plan.openList)];
+    const section = nodes.get(plan?.unfold[0] ?? '');
+    return section ? [section.type === 'separator' ? (section.text ?? '') : ''] : [];
+  });
+  if (names.length === 0) return undefined;
+  const name = names.every((one) => one === names[0]) ? names[0] : undefined;
+  return { count: names.length, ...(name ? { name } : {}) };
+}
+
 /**
  * Where the side panel starts: the active tab of the window it is in, or that window's row
  * where the tab is folded away; nothing where even the window is hidden (in a collapsed

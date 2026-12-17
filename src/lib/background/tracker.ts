@@ -67,6 +67,7 @@ import {
 import { PanelWindows, SIDE_PANEL_QUERY, toggleSidePanel } from '../side-panel';
 import { TreeStore } from '../storage/db';
 import { settleLists, topLevelIn } from '../tree/lists';
+import type { TitleTabRecord } from '../tree/page-title';
 import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
 import { MAIN_LIST, type NodeId, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError } from '../unknown';
@@ -78,16 +79,17 @@ import {
   QUICK_LIST_COMMAND,
   QUICK_LIST_PAGE,
   showTreeWindow,
+  smallWindowTab,
   watchTreeWindowId,
 } from '../tree-window';
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
-import { browserWindows, gone, tellView } from './browser-io';
+import { browserWindows, gone, ignoreGone, tellView } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
 import { bringBackAfterCrash } from './crash-recovery';
 import { realTimer } from './time-limit';
-import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
+import { newState, WINDOW_CLOSE_GRACE_MS, type Background, type NoticeOptions } from './context';
 import { diagnosticsFile as diagnosticsFileOf, inPrivateList } from './diagnostics-file';
 import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context';
 import { toggleQuickList } from './quick-list';
@@ -142,6 +144,9 @@ import {
   beforeUpdate,
   upgradeCopiesOf,
 } from './update-backup';
+import { createUnseenNotices } from './unseen-notices';
+import { createTitleRun } from './title-run';
+import { createTitleTabs } from './title-tabs';
 import { createViewMessages } from './view-messages';
 import { goingOnNow } from './view-greeting';
 import { createDevMenu } from './dev-menu';
@@ -163,6 +168,13 @@ const saveFailedItem = storage.defineItem<number | null>('local:saveFailedAt', {
  * may bring back itself (`TreeSync.reconcile`). Only ids, of this device.
  */
 const savedAtQuitItem = storage.defineItem<NodeId[]>('local:savedAtQuit', { fallback: [] });
+
+/**
+ * The tabs open right now to get a title, with their addresses: found again by the next start
+ * after a stop of the background or the browser (`title-tabs.ts`). Never one of a list kept
+ * private, as no title of those is fetched.
+ */
+const titleTabsItem = storage.defineItem<TitleTabRecord[]>('local:titleTabs', { fallback: [] });
 
 /** The diagnostic log, kept across restarts of the service worker and the browser. */
 const diagnosticsItem = storage.defineItem<DiagnosticEntry[]>('local:diagnostics', {
@@ -398,9 +410,24 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
   }
 
-  function notify(message: string, options?: { transient?: boolean }): void {
-    broadcast(notice(message, options));
+  function notify(message: string, options?: NoticeOptions): void {
+    const said = notice(message, options);
+    broadcast(said);
+    unseenNotices.said(said, options?.outcome);
   }
+
+  /** What a move says after its small window closed, with no view open that shows notices. */
+  const unseenNotices = createUnseenNotices({
+    seen: () => [...views].some((port) => isTreePageUrl(port.sender?.url)),
+    show: (notices, failed) => {
+      for (const unseen of notices) toTreeWindow(unseen);
+      if (!failed) return;
+      showTreeWindow().catch((error: unknown) => {
+        // The notices wait for the next time the window opens.
+        log('tree-window-error', { message: errorForLog(error) });
+      });
+    },
+  });
 
   /**
    * Messages only the tree window acts on (not the quick list in the popup). If the tree
@@ -479,11 +506,31 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   // --- The parts --------------------------------------------------------------------------
 
+  // The tabs opened for a moment to get a title: no read of the windows shows them.
+  const titleTabs = createTitleTabs(
+    { state, log },
+    {
+      records: {
+        get: () => titleTabsItem.getValue(),
+        set: (records) => titleTabsItem.setValue(records),
+      },
+      asUsual: {
+        created: (tab, from) => events.tabCreated(tab, from),
+        activated: (info) => events.tabActivated(info),
+        read: (windowId) =>
+          enqueue(async () => {
+            await actions.syncWindowById(windowId);
+            return actions.adoptedStep();
+          }),
+      },
+    },
+  );
   const bg: Background = {
     state,
     commit,
     lists: listsCtl,
-    read: browserWindows,
+    read: titleTabs.reader(browserWindows),
+    endTitles: () => titles.end(),
     log,
     notify,
     broadcast,
@@ -541,6 +588,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (made.done) ownWindow(made.value);
       else notify(t.background.newWindowSlow);
     },
+    closeSmallWindow: (port, token) => {
+      const tabId = smallWindowTab((port as Browser.runtime.Port).sender, token);
+      if (tabId !== undefined) void ignoreGone(browser.tabs.remove(tabId));
+    },
+    showingNotices: (work) => unseenNotices.during(work),
     // The question in the open Tab-Bat window instead (`questionView`).
     askInView: async (token, menu) => {
       const treeWindowId = await getTreeWindowId();
@@ -590,7 +642,13 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     (setting as { watch(callback: () => void): unknown }).watch(() => linkMenu.changed());
   }
 
+  const titles = createTitleRun(bg, {
+    actions,
+    tabs: titleTabs,
+    treeWindowId: getTreeWindowId,
+  });
   const viewMessages = createViewMessages(bg, {
+    titles,
     actions,
     privateWindows,
     diagnosticsFile,
@@ -599,6 +657,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   // The search from the address bar.
   startOmnibox(bg, actions);
   const events = createBrowserEvents(bg, {
+    titleTabs,
     actions,
     privateWindows,
     readPageText,
@@ -922,6 +981,10 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // A backup time not readable counts as none: one backup too many rather than one missing.
     // ignore: a backup is made with the next change.
     commit.lastBackupAt = await store.latestBackupTime().catch(() => undefined);
+    // Tabs left open by a stop while getting titles: closed, and not read below.
+    if (await titleTabs.atStart(() => browserSessionSeen.getValue())) {
+      startNotices.push(t.background.titlesInterrupted);
+    }
     const { newSession, windows, linkedBefore, matched } = await matchSession({
       commit,
       sync,
@@ -930,7 +993,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         get: () => browserSessionSeen.getValue(),
         set: (seen) => browserSessionSeen.setValue(seen),
       },
-      allWindows: () => browserWindows.allWindows(),
+      allWindows: () => bg.read.allWindows(),
       bringBack: async () => {
         const back = await bringBackAfterCrash({ commit, lists: listsCtl, sync, log });
         if (back.size > 0) startNotices.push(t.background.crashBroughtBack(back.size));
@@ -961,7 +1024,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       setTimeout(
         () =>
           enqueue(async () => {
-            sync.dropStaleLinks(await browserWindows.allWindows());
+            sync.dropStaleLinks(await bg.read.allWindows());
           }),
         WINDOW_CLOSE_GRACE_MS * 2,
       );
@@ -1124,10 +1187,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   // --- The browser's events ---------------------------------------------------------------
 
-  browser.tabs.onCreated.addListener(events.tabCreated);
+  browser.tabs.onCreated.addListener((tab) => events.tabCreated(tab));
   browser.tabs.onUpdated.addListener(events.tabUpdated);
   browser.tabs.onRemoved.addListener(events.tabRemoved);
   browser.tabs.onMoved.addListener(events.tabMoved);
+  browser.tabs.onDetached.addListener(titleTabs.detached);
   browser.tabs.onAttached.addListener(events.tabAttached);
   browser.tabs.onActivated.addListener(events.tabActivated);
   browser.windows.onFocusChanged.addListener(events.focusChanged);
@@ -1322,7 +1386,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       // A view that opens wants the others' trees fresh.
       state.syncEngine?.refresh();
       const { openOnOthers, nextOpening } = state;
-      for (const message of goingOnNow({ remotes: allRemotes(), openOnOthers, nextOpening })) {
+      for (const message of goingOnNow({
+        remotes: allRemotes(),
+        openOnOthers,
+        nextOpening,
+        titles: titles.progress(),
+      })) {
         port.postMessage(message);
       }
       port.postMessage(commit.undoState());

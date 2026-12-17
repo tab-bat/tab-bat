@@ -110,6 +110,11 @@ export function listHeadAt(target: KeyTarget): ListId | undefined {
   return id ? (id as ListId) : undefined;
 }
 
+/** Whether a key or a paste went to the archive's heading. */
+export function onArchiveHead(target: KeyTarget): boolean {
+  return Boolean(target?.closest('[data-archive-head]'));
+}
+
 /** A place the arrow keys stop at: a row, or the head of a list. */
 export type Stop = { row: NodeId } | { head: ListId };
 
@@ -225,13 +230,20 @@ export function handleTreeKey(
     return order[Math.max(0, Math.min(order.length - 1, index))];
   };
 
-  /** The nearest row before or after the focus with the same parent, outside the targets. */
+  /**
+   * The nearest row before or after the focus with the same parent, outside the targets. None in
+   * the archive, which is sorted by time, and none over its border.
+   */
   const sibling = (ids: NodeId[], direction: -1 | 1) => {
-    const parentId = client.nodes.get(ids[0]!)?.parentId;
+    const first = client.nodes.get(ids[0]!);
+    if (isArchivedWindow(first)) return undefined;
+    const parentId = first?.parentId;
     const from = order.indexOf(direction < 0 ? ids[0]! : ids.at(-1)!);
     for (let i = from + direction; i >= 0 && i < order.length; i += direction) {
       const id = order[i]!;
-      if (!ids.includes(id) && client.nodes.get(id)?.parentId === parentId) return id;
+      const other = client.nodes.get(id);
+      if (ids.includes(id) || other?.parentId !== parentId) continue;
+      return isArchivedWindow(other) ? undefined : id;
     }
     return undefined;
   };
@@ -373,9 +385,12 @@ export function handleTreeKey(
             client.moveMany([node!.id], other, direction < 0 ? 'before' : 'after');
           return true;
         }
-        const neighbour = sibling(ids, direction);
+        // Windows of the archive in the selection stay there.
+        const moving = ids.filter((id) => !isArchivedWindow(client.nodes.get(id)));
+        if (moving.length === 0) return true;
+        const neighbour = sibling(moving, direction);
         if (neighbour !== undefined) {
-          client.moveMany(ids, neighbour, direction < 0 ? 'before' : 'after');
+          client.moveMany(moving, neighbour, direction < 0 ? 'before' : 'after');
         }
         return true;
       }

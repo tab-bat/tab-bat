@@ -40,6 +40,10 @@ export default defineMessages({
     confirmOpenText:
       'That many tabs can keep the browser busy for a while. The limit for this question is in the settings.',
     confirmOpenButton: 'Open',
+    confirmTitlesTitle: (count: number) => `Get the titles of ${count} tabs?`,
+    confirmTitlesText:
+      'Tab-Bat opens each of these pages for a moment and closes it again, so the websites are visited. The pages are in the browser’s history afterwards, and they push your own tabs out of its list of recently closed tabs, which holds 25.',
+    confirmTitlesButton: 'Get titles',
     cleanupMenu: 'Clean up …',
     cleanupTitle: 'Clean up',
     cleanupOldTab: 'Old tabs',
@@ -169,7 +173,7 @@ export default defineMessages({
       count === 1 ? 'keeps the last closed window' : `keeps the last ${count} closed windows`,
     settings: 'Settings',
     archiveEmptyHint:
-      'Unnamed windows closed in the browser end up here, as many as the archive keeps. Named and favorite windows stay at the top of the list. “Move to the archive” in the context menu of a window puts any window here.',
+      'Unnamed windows closed in the browser end up here, as many as the archive keeps. Named and favorite windows stay at the top of the list. “Move to the archive” in the context menu of a window puts any window here, and so does dragging it here.',
     clearArchive: 'Clear archive',
     clearArchiveConfirm: (count: number) =>
       count === 1 ? 'Delete the archived window?' : `Delete all ${count} archived windows?`,
@@ -284,6 +288,10 @@ export default defineMessages({
     confirmOpenText:
       'So viele Tabs können den Browser eine Weile auslasten. Ab wie vielen Tabs Tab-Bat fragt, steht in den Einstellungen.',
     confirmOpenButton: 'Öffnen',
+    confirmTitlesTitle: (count: number) => `Die Titel von ${count} Tabs holen?`,
+    confirmTitlesText:
+      'Tab-Bat öffnet jede dieser Seiten kurz und schließt sie wieder, die Websites werden also besucht. Danach stehen die Seiten in der Chronik des Browsers, und sie verdrängen deine eigenen Tabs aus seiner Liste der zuletzt geschlossenen Tabs, in die 25 passen.',
+    confirmTitlesButton: 'Titel holen',
     cleanupMenu: 'Aufräumen …',
     cleanupTitle: 'Aufräumen',
     cleanupOldTab: 'Alte Tabs',
@@ -416,7 +424,7 @@ export default defineMessages({
         : `behält die letzten ${count} geschlossenen Fenster`,
     settings: 'Einstellungen',
     archiveEmptyHint:
-      'Unbenannte Fenster, die im Browser geschlossen werden, landen hier, so viele, wie das Archiv behält. Benannte Fenster und Favoriten bleiben oben in der Liste. „Ins Archiv verschieben“ im Kontextmenü eines Fensters legt jedes Fenster hier ab.',
+      'Unbenannte Fenster, die im Browser geschlossen werden, landen hier, so viele, wie das Archiv behält. Benannte Fenster und Favoriten bleiben oben in der Liste. „Ins Archiv verschieben“ im Kontextmenü eines Fensters legt jedes Fenster hier ab. Du kannst es auch hierher ziehen.',
     clearArchive: 'Archiv leeren',
     clearArchiveConfirm: (count: number) =>
       count === 1
