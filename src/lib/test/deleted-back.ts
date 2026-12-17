@@ -24,8 +24,7 @@ export interface Engine {
 }
 
 const LIST = listId('s');
-const KINDS = ['window', 'group', 'tab'] as const;
-type Kind = (typeof KINDS)[number];
+type Kind = 'window' | 'group' | 'tab';
 
 export interface BackOutcome {
   /** Deleted, not changed after that, and there at the end: per kind. */
@@ -61,7 +60,7 @@ class Device {
   look(read: boolean): RoomEvent[] {
     const arrived = read ? this.inbox.splice(0) : [];
     // What comes over the network has no objects in common with another device.
-    const events = JSON.parse(JSON.stringify(arrived)) as RoomEvent[];
+    const events = structuredClone(arrived);
     for (const event of events) this.clock.see(event.hlc);
     this.engine.applyEvents(this.record.state, events);
     return this.engine.exchange(this.record, this.tree, this.clock, events.length > 0).events;
