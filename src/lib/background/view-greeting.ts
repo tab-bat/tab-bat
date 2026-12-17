@@ -14,14 +14,21 @@ export interface GoingOn {
   openOnOthers: ReadonlyMap<NodeId, string[]>;
   /** Windows that open again with their next tab in a moment → that tab. */
   nextOpening: ReadonlyMap<NodeId, NodeId>;
+  /** Titles being fetched: how many of how many. */
+  titles?: { done: number; total: number };
 }
 
 /**
  * The messages that tell a view that connects what goes on now: the other trees, what is
  * open on other devices, and the windows that open again with their next tab (a view
- * opened during that wait shows it as the others do). Nothing for what is not there.
+ * opened during that wait shows it as the others do), titles being fetched. Nothing for what is not there.
  */
-export function goingOnNow({ remotes, openOnOthers, nextOpening }: GoingOn): ToViewMessage[] {
+export function goingOnNow({
+  remotes,
+  openOnOthers,
+  nextOpening,
+  titles,
+}: GoingOn): ToViewMessage[] {
   const messages: ToViewMessage[] = [];
   if (remotes.length > 0) messages.push({ type: 'remotes', remotes: [...remotes] });
   if (openOnOthers.size > 0) {
@@ -30,5 +37,6 @@ export function goingOnNow({ remotes, openOnOthers, nextOpening }: GoingOn): ToV
   if (nextOpening.size > 0) {
     messages.push({ type: 'next-opening', windows: nextOpenings(nextOpening) });
   }
+  if (titles) messages.push({ type: 'title-progress', ...titles });
   return messages;
 }

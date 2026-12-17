@@ -431,6 +431,7 @@ export function createClosingActions(
   async function saveAndCloseAll(
     saved: (nodeIds: readonly string[]) => Promise<void> = () => Promise.resolve(),
   ): Promise<string[]> {
+    await bg.endTitles();
     // One that came a moment ago may not be in the tree yet: it would stay open, unsaved.
     await settleHeldBack();
     const windowIds: number[] = [];

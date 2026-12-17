@@ -33,5 +33,7 @@ Code from other projects
 ------------------------
 
 The extension packages contain code from other projects under their own licenses; their
-notices are in THIRD-PARTY-LICENSES.txt in each package. The Tab-Bat server image contains
+notices are in THIRD-PARTY-LICENSES.txt in each package. The titles of browser warning pages
+in src/lib/tree/browser-warning-titles.ts are taken from Chromium (BSD 3-clause license; its
+text is in licenses/chromium.txt and in the same file). The Tab-Bat server image contains
 the package "ws" (MIT), with its license in THIRD-PARTY-LICENSES.txt in the image.

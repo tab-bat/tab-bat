@@ -3201,6 +3201,110 @@
     "tests": ["src/lib/background/private-return.test.ts"]
   },
   {
+    "id": "titles-tab-not-read",
+    "what": "a tab opened to get a title is in no read of the windows, so it never enters the tree",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "window.tabs.filter((tab) => !hides({ ...tab, windowId: window.id }))",
+    "mutation": "window.tabs",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-tab-in-doubt",
+    "what": "a tab reported before the browser answers which one it opened waits outside the tree",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "taken.has(tab.id) || inTree(tab.id)) return undefined;",
+    "mutation": "tab.id > 0) return undefined;",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-tab-taken-stays",
+    "what": "a tab opened to get a title that the user goes to is never closed",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "forget(tab.id);\n    taken.add(tab.id);",
+    "mutation": "taken.add(tab.id);",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-tab-noted-at-quit",
+    "what": "a tab opened to get a title stays noted down while the browser may be quitting",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "if (isWindowClosing && record) {",
+    "mutation": "if (false as boolean && record) {",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-not-private",
+    "what": "no title is fetched for a tab of a list kept private",
+    "file": "src/lib/tree/page-title.ts",
+    "pattern": " || keptPrivate(listOf(nodes, id))",
+    "mutation": "",
+    "tests": ["src/lib/tree/page-title.test.ts", "src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-private-meanwhile",
+    "what": "a title fetched for a tab that is kept private by now is not written",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "targets([id], false).length > 0 &&\n          now.url",
+    "mutation": "now.url",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-entry-changed",
+    "what": "a title fetched for an entry changed meanwhile is not written",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "if (!same) return resolve(false);",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-left-behind-not-users",
+    "what": "after a browser start no tab is closed at an address another entry has",
+    "file": "src/lib/tree/page-title.ts",
+    "pattern": "if (!others) take",
+    "mutation": "take",
+    "tests": ["src/lib/tree/page-title.test.ts"]
+  },
+  {
+    "id": "titles-warning-page",
+    "what": "the title of a browser's warning page, an interim or an error page is never saved as the page's",
+    "file": "src/lib/tree/page-title.ts",
+    "pattern": "title.trim() === '' || knownNoTitle(title)",
+    "mutation": "title.trim() === ''",
+    "tests": ["src/lib/tree/page-title.test.ts", "src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-good-one-stays",
+    "what": "a good title gives way only to another that stays for long",
+    "file": "src/lib/tree/page-title.ts",
+    "pattern": "!own || (replaces && still < wait)",
+    "mutation": "!own",
+    "tests": ["src/lib/tree/page-title.test.ts"]
+  },
+  {
+    "id": "titles-end-on-closing-all",
+    "what": "closing all windows, also by shortcut, ends getting titles and closes its tabs first",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "await bg.endTitles();",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-end-on-undo",
+    "what": "a title fetched when undo ends the run is not written, so redo stays",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "if (own.forUndo) return resolve(false);",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-many-ask",
+    "what": "many pages are opened for their titles only after a yes",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "count < TITLES_ASK",
+    "mutation": "count >= 0",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
     "id": "reopened-brought-back",
     "what": "a window of one page counts as a closed one coming back only with the browser's evidence for it, not when the user opens that page",
     "file": "src/lib/tree/reopened.ts",

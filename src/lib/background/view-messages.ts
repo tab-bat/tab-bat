@@ -47,6 +47,7 @@ import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
 import type { createPrivateWindowsController } from './private-windows-controller';
 import type { LinkMenu } from './link-menu';
+import { TITLES_ASK, type TitleRun } from './title-run';
 
 /** A batch's label naming its entries, and their lists (`naming`). */
 type BatchNames = Pick<Undoable, 'label' | 'labelLists'>;
@@ -68,6 +69,8 @@ export interface ViewMessageDeps {
   diagnosticsFile: () => DiagnosticsFile;
   /** "Add link to" in the browser's menu, and its small window. */
   links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo'>;
+  /** Getting titles of saved tabs from their pages. */
+  titles: Pick<TitleRun, 'start' | 'stop' | 'stopForUndo' | 'count'>;
 }
 
 /**
@@ -81,7 +84,7 @@ function agreedLists(leave: unknown): ListId[] {
 
 export function createViewMessages(
   bg: Background,
-  { actions, privateWindows, diagnosticsFile, links }: ViewMessageDeps,
+  { actions, privateWindows, diagnosticsFile, links, titles }: ViewMessageDeps,
 ) {
   const { state, commit, log, notify, toTreeWindow } = bg;
   const {
@@ -192,6 +195,13 @@ export function createViewMessages(
    */
   function askBeforeOpening(message: FromViewMessage, port: Browser.runtime.Port): boolean {
     if (!isConfirmable(message)) return false;
+    if (message.type === 'get-titles') {
+      const count = titles.count(message.nodeIds, { missing: message.missing === true });
+      if (message.confirmed || count < TITLES_ASK) return false;
+      log('confirm-titles', { count });
+      tellView(port, { type: 'confirm-open', count, request: message });
+      return true;
+    }
     if (state.openWarning === 0 || message.confirmed) return false;
     const count = tabsOpenedBy(message);
     if (count <= state.openWarning) return false;
@@ -590,6 +600,12 @@ export function createViewMessages(
       }
       return;
     },
+    'get-titles': (message) => {
+      titles.start(message.nodeIds, { missing: message.missing === true });
+    },
+    'stop-titles': () => {
+      titles.stop();
+    },
     'set-muted': async (message) => {
       const node = state.sync.tree.get(message.nodeId);
       if (node?.type !== 'tab' || node.chromeTabId === null) return;
@@ -705,16 +721,20 @@ export function createViewMessages(
       if (!imported) return;
       return { label: t.background.addBackup };
     },
-    undo: async (message) =>
-      takeBack('undo', {
+    undo: async (message) => {
+      titles.stopForUndo();
+      return takeBack('undo', {
         leave: agreedLists(message.leave),
         steps: stepCount(message.steps, UNDO_STEPS_KEPT),
-      }),
-    redo: async (message) =>
-      takeBack('redo', {
+      });
+    },
+    redo: async (message) => {
+      titles.stopForUndo();
+      return takeBack('redo', {
         leave: agreedLists(message.leave),
         steps: stepCount(message.steps, UNDO_STEPS_KEPT),
-      }),
+      });
+    },
     move: async (message) =>
       moveEntry(message.nodeId, message.targetId, message.position, {
         alone: message.alone,

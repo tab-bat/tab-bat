@@ -1,3 +1,4 @@
+import { shortName } from '../../undo-label';
 import { defineMessages } from '../define';
 
 /** What the import reads, for the messages about a file it cannot read. */
@@ -14,6 +15,89 @@ const namedEn = (action: string, name: string, more: number) =>
   `${action}: “${name}”${more > 0 ? ` and ${more} more` : ''}`;
 const namedDe = (action: string, name: string, more: number) =>
   `${action}: „${name}“${more > 0 ? ` und ${more} weitere` : ''}`;
+
+/** What became of the tabs whose titles were to be fetched (`title-run.ts`). */
+interface TitlesDone {
+  titles: number;
+  elsewhere: number;
+  none: number;
+  left: number;
+  total: number;
+  stopped: boolean;
+  noWindow: boolean;
+  /** The title fetched last: a single one is named, so that a wrong one is seen. */
+  title: string;
+}
+
+function titlesDoneEn({
+  titles,
+  elsewhere,
+  none,
+  left,
+  total,
+  stopped,
+  noWindow,
+  title,
+}: TitlesDone) {
+  const needsWindow = 'This needs an open browser window that is not private.';
+  if (total === 1) {
+    if (titles === 1) return `Title fetched: “${shortName(title)}”`;
+    if (noWindow) return `No title fetched. ${needsWindow}`;
+    if (elsewhere === 1) return 'The page went to another address. The tab keeps its title.';
+    if (none === 1) return 'The page gave no title. The tab keeps the one it has.';
+    if (left === 1) return 'The tab changed in the meantime. It keeps its title.';
+    return 'Stopped. No title fetched.';
+  }
+  return [
+    stopped ? 'Stopped.' : '',
+    `${titles} of ${total} titles fetched.`,
+    elsewhere > 0
+      ? `${elsewhere === 1 ? '1 page' : `${elsewhere} pages`} went to another address.`
+      : '',
+    none > 0 ? `${none === 1 ? '1 page' : `${none} pages`} gave no title.` : '',
+    left > 0 ? `${left === 1 ? '1 tab' : `${left} tabs`} changed in the meantime.` : '',
+    noWindow ? needsWindow : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function titlesDoneDe({
+  titles,
+  elsewhere,
+  none,
+  left,
+  total,
+  stopped,
+  noWindow,
+  title,
+}: TitlesDone) {
+  const needsWindow = 'Dafür muss ein Browserfenster offen sein, das nicht privat ist.';
+  if (total === 1) {
+    if (titles === 1) return `Titel geholt: „${shortName(title)}“`;
+    if (noWindow) return `Kein Titel geholt. ${needsWindow}`;
+    if (elsewhere === 1) {
+      return 'Die Seite hat auf eine andere Adresse geführt. Der Tab behält seinen Titel.';
+    }
+    if (none === 1) return 'Die Seite hat keinen Titel geliefert. Der Tab behält den, den er hat.';
+    if (left === 1) return 'Der Tab hat sich inzwischen geändert. Er behält seinen Titel.';
+    return 'Abgebrochen. Kein Titel geholt.';
+  }
+  return [
+    stopped ? 'Abgebrochen.' : '',
+    `${titles} von ${total} Titeln geholt.`,
+    elsewhere > 0
+      ? `${elsewhere === 1 ? '1 Seite hat' : `${elsewhere} Seiten haben`} auf eine andere Adresse geführt.`
+      : '',
+    none > 0
+      ? `${none === 1 ? '1 Seite hat' : `${none} Seiten haben`} keinen Titel geliefert.`
+      : '',
+    left > 0 ? `${left === 1 ? '1 Tab hat' : `${left} Tabs haben`} sich inzwischen geändert.` : '',
+    noWindow ? needsWindow : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
 /** Notices, undo steps and default names from the background and the tree logic. */
 export default defineMessages({
@@ -118,6 +202,8 @@ export default defineMessages({
     flattened: (name: string) => namedEn('Hierarchy flattened', name, 0),
     movedToNewWindow: (name: string, more: number) => namedEn('Moved to a new window', name, more),
     grouped: (name: string, more: number) => namedEn('Grouped', name, more),
+    getTitles: 'Get titles',
+    titlesFetched: (name: string, more: number) => namedEn('Title fetched', name, more),
     /** A step named after its menu entry, with the entries it changed. */
     withEntries: (label: string, name: string, more: number) => namedEn(label, name, more),
     sortedBy: {
@@ -143,6 +229,9 @@ export default defineMessages({
       ]
         .filter(Boolean)
         .join(' '),
+    titlesDone: (done: TitlesDone) => titlesDoneEn(done),
+    titlesInterrupted:
+      'Tab-Bat stopped while it was getting titles. Those already fetched stay. Start it again for the others.',
     windowsRecognized: (names: string) => `Window recognized: ${names}`,
     everythingDeleted: 'Everything deleted',
 
@@ -438,6 +527,8 @@ export default defineMessages({
     movedToNewWindow: (name: string, more: number) =>
       namedDe('In neues Fenster verschoben', name, more),
     grouped: (name: string, more: number) => namedDe('Als Gruppe zusammengefasst', name, more),
+    getTitles: 'Titel holen',
+    titlesFetched: (name: string, more: number) => namedDe('Titel geholt', name, more),
     withEntries: (label: string, name: string, more: number) => namedDe(label, name, more),
     sortedBy: {
       name: 'Fenster nach Name sortiert (A bis Z)',
@@ -462,6 +553,9 @@ export default defineMessages({
       ]
         .filter(Boolean)
         .join(' '),
+    titlesDone: (done: TitlesDone) => titlesDoneDe(done),
+    titlesInterrupted:
+      'Tab-Bat wurde beendet, während es Titel geholt hat. Die schon geholten bleiben. Für die übrigen starte es noch einmal.',
     windowsRecognized: (names: string) => `Fenster erkannt: ${names}`,
     everythingDeleted: 'Alles gelöscht',
 

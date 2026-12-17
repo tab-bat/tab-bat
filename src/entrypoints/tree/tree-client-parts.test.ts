@@ -222,6 +222,16 @@ describe('closing a notice', () => {
   });
 });
 
+describe('titles being fetched', () => {
+  it('shows how far it is, until the background says it is over', () => {
+    const { client, receive } = connectedView();
+    receive({ type: 'title-progress', done: 0, total: 3 });
+    expect(client.titles).toEqual({ done: 0, total: 3 });
+    receive({ type: 'title-progress' });
+    expect(client.titles).toBeUndefined();
+  });
+});
+
 describe('the browser start', () => {
   it('says that the start window was closed, with the way to the setting, and notes it', async () => {
     const { client, receive } = connectedView();

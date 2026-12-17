@@ -38,6 +38,11 @@ export interface Undoable {
    */
   moveBack?: string[];
   /**
+   * The step goes on over several tasks: one with the same key joins the one before (with its
+   * own label, for the whole), so that all of it is taken back at once. Only in memory.
+   */
+  joins?: string;
+  /**
    * Which list the step goes to: a normal step onto the undo list (and redo starts over),
    * an undo onto the redo list, a redo back onto the undo list.
    */
@@ -198,6 +203,21 @@ export function treeFromStore(
 
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message || error.name : String(error);
+}
+
+/** A step and what it went on with later (`Undoable.joins`), as one. */
+function joined(before: UndoStep, later: UndoStep): UndoStep {
+  const labelLists = [...new Set([...(before.labelLists ?? []), ...(later.labelLists ?? [])])];
+  return {
+    ...later,
+    at: before.at,
+    ...(labelLists.length > 0 ? { labelLists } : {}),
+    // As each entry was before all of it, and as it is after all of it.
+    previous: new Map([...later.previous, ...before.previous]),
+    lists: new Map([...later.lists, ...before.lists]),
+    listsAfter: new Map([...before.listsAfter, ...later.listsAfter]),
+    nodesAfter: new Map([...before.nodesAfter, ...later.nodesAfter]),
+  };
 }
 
 export class Commit {
@@ -745,7 +765,7 @@ export class Commit {
     if (undoable) {
       const { kind = 'step', ...rest } = undoable;
       const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;
-      steps.push({
+      const step: UndoStep = {
         ...rest,
         at: this.deps.now(),
         previous: changes.previous,
@@ -762,7 +782,13 @@ export class Commit {
           ...taken.upserts.map((node) => [node.id, node] as const),
         ]),
         ...(crossing ? { crossing } : {}),
-      });
+      };
+      const before =
+        kind === 'step' && rest.joins !== undefined
+          ? steps.findIndex((one) => one.joins === rest.joins && one.crossing === crossing)
+          : -1;
+      if (before < 0) steps.push(step);
+      else steps[before] = joined(steps[before]!, step);
       if (steps.length > UNDO_STEPS_KEPT) steps.shift();
       if (kind === 'step') this.redoSteps.length = 0;
       this.undoBehind = true;
@@ -888,6 +914,11 @@ export class Commit {
    * What `undo` would take back next and `redo` would do again, with the steps behind them:
    * labels, times and the private lists each would take entries out of.
    */
+  /** Whether the steps to undo hold the one with this key (`Undoable.joins`). */
+  holdsStep(key: string): boolean {
+    return this.undoSteps.some((step) => step.joins === key);
+  }
+
   undoState(): Extract<ToViewMessage, { type: 'undo-state' }> {
     const kept = this.keptPrivateNow();
     this.undoStatePrivateSeen = privateKey(kept);

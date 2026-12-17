@@ -39,6 +39,11 @@ export default defineMessages({
           text: 'Right-click a window, open or saved, and choose “Move to the archive”. It keeps its name and favorite mark there, and an open one closes with all its tabs saved.',
           help: 'states',
         },
+        {
+          title: 'Get missing titles',
+          text: 'Right-click a window with saved tabs that show only their address and choose “Get missing titles”. Tab-Bat opens each page for a moment in the background and takes its title.',
+          help: 'controls',
+        },
       ),
       '1.5': news(
         {
@@ -285,6 +290,11 @@ export default defineMessages({
           title: 'Fenster ins Archiv verschieben',
           text: 'Wähle per Rechtsklick auf ein Fenster, offen oder gespeichert, „Ins Archiv verschieben“. Name und Favoritenmarke behält es dort, und ein offenes schließt sich, alle Tabs gespeichert.',
           help: 'states',
+        },
+        {
+          title: 'Fehlende Titel holen',
+          text: 'Wähle per Rechtsklick auf ein Fenster mit gespeicherten Tabs, die nur ihre Adresse zeigen, „Fehlende Titel holen“. Tab-Bat öffnet jede Seite kurz im Hintergrund und übernimmt ihren Titel.',
+          help: 'controls',
         },
       ),
       '1.5': news(
