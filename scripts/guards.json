@@ -528,8 +528,8 @@
     "id": "move-pick-reads-first",
     "what": "the target picked in \"Find a target …\" gets the entries the quick list was opened for",
     "file": "src/entrypoints/tree/tree-client.svelte.ts",
-    "pattern": "const ids = this.movePicking;\n    this.movePicking = undefined;",
-    "mutation": "this.movePicking = undefined;\n    const ids = this.movePicking;",
+    "pattern": "    this.pickTarget?.(targetId);\n    this.pickTarget = undefined;",
+    "mutation": "    this.pickTarget = undefined;\n    this.pickTarget?.(targetId);",
     "tests": ["src/entrypoints/tree/move-find-target.component.test.ts"]
   },
   {
@@ -2705,8 +2705,8 @@
     "id": "profile-name-bounded",
     "what": "a stored profile name is cut to its longest length",
     "file": "src/lib/profile.ts",
-    "pattern": "return Array.from(one).slice(0, MAX_PROFILE_NAME_LENGTH).join('').trim();",
-    "mutation": "return one;",
+    "pattern": "    if (cut.length + char.length > MAX_PROFILE_NAME_LENGTH) break;\n",
+    "mutation": "",
     "tests": ["src/lib/profile.test.ts"]
   },
   {
