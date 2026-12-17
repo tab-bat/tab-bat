@@ -44,8 +44,13 @@ export function createClosingActions(
     naming,
     settleHeldBack,
     settledEntry,
+    adoptedStep,
+    syncWindowById,
   }: Pick<OpeningActions, 'restore' | 'openAddedTabs'> &
-    Pick<TabActions, 'naming' | 'settleHeldBack' | 'settledEntry'>,
+    Pick<
+      TabActions,
+      'naming' | 'settleHeldBack' | 'settledEntry' | 'adoptedStep' | 'syncWindowById'
+    >,
 ) {
   const { state, commit, log, notify } = bg;
   /** When a window last opened its next tab: tabs closed together open only one. */
@@ -449,16 +454,38 @@ export function createClosingActions(
     setTimeout(
       () =>
         commit.enqueue(() => {
-          const closed = state.sync.finishPendingClosings(WINDOW_CLOSE_GRACE_MS);
-          if (closed.length > 0) log('windows-closed', { nodes: closed });
-          if (closed.length === 0) return;
-          return {
-            ...naming(closed, t.background.closedNamed, t.background.windowClosed),
-            reopen: closed,
-          };
+          return windowsClosed(state.sync.finishPendingClosings(WINDOW_CLOSE_GRACE_MS));
         }),
       WINDOW_CLOSE_GRACE_MS + 100,
     );
+  }
+
+  /** The step for windows whose close was finished: undo opens them again. */
+  function windowsClosed(closed: NodeId[]): Undoable | undefined {
+    if (closed.length === 0) return undefined;
+    log('windows-closed', { nodes: closed });
+    return {
+      ...naming(closed, t.background.closedNamed, t.background.windowClosed),
+      reopen: closed,
+    };
+  }
+
+  /**
+   * The browser brought a window back (`windowId`) before its close was finished: the close is
+   * finished first, as a step of its own, then the window is recognized. In one step, undo
+   * would find the saved window open in a browser window that is gone.
+   */
+  function finishBroughtBack(nodeId: NodeId, windowId: number): void {
+    commit.enqueue(() => {
+      const node = state.sync.tree.get(nodeId);
+      if (node?.type !== 'window' || node.closingSince === undefined) return;
+      state.sync.finishClosingOf(nodeId);
+      return windowsClosed([nodeId]);
+    });
+    commit.enqueue(async () => {
+      await syncWindowById(windowId);
+      return adoptedStep();
+    });
   }
 
   /** Deletes everything as a step undo can take back, and says so. */
@@ -480,6 +507,7 @@ export function createClosingActions(
   }
 
   return {
+    finishBroughtBack,
     openTabIdsOf,
     openNextFirst,
     nextFor,
