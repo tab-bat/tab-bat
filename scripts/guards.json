@@ -3428,8 +3428,8 @@
     "id": "titles-tab-not-read",
     "what": "a tab opened to get a title is in no read of the windows, so it never enters the tree",
     "file": "src/lib/background/title-tabs.ts",
-    "pattern": "window.tabs.filter((tab) => !hides({ ...tab, windowId: window.id }))",
-    "mutation": "window.tabs",
+    "pattern": "const tabs = window.tabs.filter(\n        (tab) => !hides({ ...tab, windowId: window.id, incognito: window.incognito }),\n      );",
+    "mutation": "const tabs = window.tabs;",
     "tests": ["src/lib/background/title-run.test.ts"]
   },
   {
