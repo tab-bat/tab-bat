@@ -72,6 +72,11 @@ test('titles fetched from their pages', async (t) => {
 
   await t.test('Chrome quits in between and starts with the last session: the same', async () => {
     const cut = await importBare(s, pages, 'Quit', ['h', 'untitled-1', 'untitled-2']);
+    // The user's page in front: the tree's tab does not come back, and the one beside it, one
+    // of those opened for titles, would be in front and so count as the user's.
+    const mine = pages.url('mine');
+    await s.run((url) => chrome.tabs.create({ url, active: true }).then(() => true), mine);
+    await waitFor(async () => (await s.nodes()).some((n) => n.url === mine && n.chromeTabId));
     await s.send({ type: 'get-titles', nodeIds: [cut.id], missing: true });
     await waitFor(async () => (await titlesOf(s, cut.tabs))[0] === 'Page h');
     // Loaded, and waited for as they have no title: Chrome opens them again.
@@ -83,15 +88,15 @@ test('titles fetched from their pages', async (t) => {
     await s.close();
     s = await launch({ profile, extension, restore: true });
     await waitFor(async () => (await titlesOf(s, cut.tabs))[0] === 'Page h');
-    const gone = await waitFor(async () => (await openPages(s, pages)).length === 0, {
+    const gone = await waitFor(async () => (await openPages(s, pages)).join() === mine, {
       soft: true,
     });
     assert.ok(gone, `the tabs left are closed (open: ${await openPages(s, pages)})`);
     const open = (await s.nodes()).filter((n) => n.type === 'tab' && n.chromeTabId !== null);
     assert.deepEqual(
       open.filter((n) => n.url.startsWith(pages.base)).map((n) => n.url),
-      [],
-      'none is an entry',
+      [mine],
+      'only the user’s page is an entry',
     );
   });
 
