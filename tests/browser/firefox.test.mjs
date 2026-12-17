@@ -1418,6 +1418,12 @@ test(
       for (const id of [targetWindowId, pickedWindowId]) {
         await s.run((windowId) => chrome.windows.remove(windowId).catch(() => undefined), id);
       }
+      // Closed in the tree too, a moment later: the next step counts the open windows.
+      await waitFor(async () =>
+        (await s.viewNodes()).every(
+          (n) => n.chromeWindowId !== targetWindowId && n.chromeWindowId !== pickedWindowId,
+        ),
+      );
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
 
