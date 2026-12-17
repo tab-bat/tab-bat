@@ -242,6 +242,12 @@ export function applyEvents(state: RoomState, events: Iterable<RoomEvent>): bool
   return changed;
 }
 
+/** Whether the shared tree has an entry: known, and not deleted since its newest change. */
+export function isAlive(state: RoomState, id: NodeId): boolean {
+  const node = state.get(id);
+  return node !== undefined && alive(node);
+}
+
 function alive(node: NodeState): boolean {
   return (
     node.changed !== undefined &&
@@ -260,20 +266,26 @@ export type SharedNode = Record<string, unknown> & {
   children: NodeId[];
 };
 
+/** The fields of an entry of the state that are set, deleted or not. */
+export function fieldsIn(node: NodeState): Record<string, unknown> {
+  const fields: Record<string, unknown> = {};
+  const type = node.fields.type?.value;
+  for (const [key, stamped] of Object.entries(node.fields)) {
+    if (inheritedName(key)) continue;
+    if (stamped.value === undefined || stamped.value === null) continue;
+    // A value of the wrong type (another device's bug, made up) counts as not set.
+    if (fieldFits(type, key, stamped.value)) setOwn(fields, key, stamped.value);
+  }
+  return fields;
+}
+
 /** The tree the state stands for: the same for every installation with the same events. */
 export function materialize(state: RoomState): Map<NodeId, SharedNode> {
   const nodes = new Map<NodeId, SharedNode>();
   nodes.set(ROOT_ID, { id: ROOT_ID, type: 'root', parentId: null, children: [] });
   const living = [...state.entries()].filter(([id, node]) => id !== ROOT_ID && alive(node));
   for (const [id, node] of living) {
-    const fields: Record<string, unknown> = {};
-    const type = node.fields.type?.value;
-    for (const [key, stamped] of Object.entries(node.fields)) {
-      if (inheritedName(key)) continue;
-      if (stamped.value === undefined || stamped.value === null) continue;
-      // A value of the wrong type (another device's bug, made up) counts as not set.
-      if (fieldFits(type, key, stamped.value)) setOwn(fields, key, stamped.value);
-    }
+    const fields = fieldsIn(node);
     nodes.set(id, {
       ...fields,
       id,

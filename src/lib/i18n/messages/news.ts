@@ -32,7 +32,7 @@ export default defineMessages({
         {
           title: 'Open a tab with its window',
           text: 'In a window that opens its tabs one by one or tab by tab, right-click a tab and choose “Open with the window”. It then opens with the window like a pinned tab, at its own place, and stays saved when you close it.',
-          help: 'lists',
+          help: 'tab-by-tab',
         },
         {
           title: 'Move windows to the archive and back',
@@ -95,7 +95,7 @@ export default defineMessages({
         },
         {
           title: 'Add this page to',
-          text: 'Right-click a page and choose “Tab-Bat: Add this page to ›” to add a copy of it to a window or tab group, as “Add link to” does for links.',
+          text: 'Right-click a page and choose “Tab-Bat › Add this page to ›” to add a copy of it to a window or tab group, as “Add link to” does for links.',
           help: 'controls',
         },
         {
@@ -284,7 +284,7 @@ export default defineMessages({
         {
           title: 'Einen Tab mit dem Fenster öffnen',
           text: 'Wähle in einem Fenster, dessen Tabs sich nur einzeln oder Tab für Tab öffnen, per Rechtsklick auf einen Tab „Mit dem Fenster öffnen“. Er geht dann wie ein angehefteter Tab mit dem Fenster auf, an seinem eigenen Platz, und bleibt gespeichert, wenn du ihn schließt.',
-          help: 'lists',
+          help: 'tab-by-tab',
         },
         {
           title: 'Fenster ins Archiv verschieben und zurück',
@@ -347,7 +347,7 @@ export default defineMessages({
         },
         {
           title: 'Diese Seite hinzufügen zu',
-          text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat: Diese Seite hinzufügen zu ›“. Das fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
+          text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat › Diese Seite hinzufügen zu ›“. Das fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
           help: 'controls',
         },
         {
