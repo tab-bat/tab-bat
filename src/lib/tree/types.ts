@@ -228,6 +228,13 @@ export interface TabNode extends BaseNode {
    * when it comes to the front. Of this device only, like sound.
    */
   discarded?: boolean;
+  /**
+   * Set on an entry whose tab Tab-Bat opened and that has shown no address of its own yet (see
+   * `TreeSync.awaitingAddress`). Saved together with the link to the tab, so that a background
+   * stopped meanwhile knows on waking that a blank tab is still to show the entry's page, and
+   * did not go to a blank one. Of this device only, like being open.
+   */
+  awaitsPage?: boolean;
 }
 
 /**
@@ -308,6 +315,7 @@ export const DEVICE_FIELDS = [
   'muted',
   'openAtStart',
   'discarded',
+  'awaitsPage',
 ] as const;
 
 export type DeviceField = (typeof DEVICE_FIELDS)[number];
@@ -320,6 +328,7 @@ export const OPEN_TAB_STATES = {
   audible: undefined,
   muted: undefined,
   discarded: undefined,
+  awaitsPage: undefined,
 } as const satisfies Partial<TabNode>;
 
 /**

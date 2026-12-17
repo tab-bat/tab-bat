@@ -2193,9 +2193,17 @@
   },
   {
     "id": "opened-tab-awaits-after-waking",
-    "what": "after the background slept, a tab still blank for a saved page waits for its address again",
+    "what": "after the background slept, a tab Tab-Bat opened that has not shown its page waits for its address again",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "          this.awaitingAddress.set(nodeId, null);\n",
+    "pattern": "        if (node.awaitsPage) this.awaitingAddress.set(nodeId, null);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-wait-is-saved",
+    "what": "an entry still waiting for its tab's page says so in what is saved, so that a woken background goes on waiting instead of taking the blank page",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      awaitsPage: this.awaitingAddress.get(nodeId) === null || undefined,\n",
     "mutation": "",
     "tests": ["src/lib/tree/sync.test.ts"]
   },
@@ -2211,8 +2219,8 @@
     "id": "opened-tab-waits-for-its-page-after-waking",
     "what": "after the background slept, a tab still blank for a saved page keeps the entry's address until it shows one, however long that takes",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "          this.awaitingAddress.set(nodeId, null);\n",
-    "mutation": "          this.awaitingAddress.set(nodeId, this.now());\n",
+    "pattern": "        if (node.awaitsPage) this.awaitingAddress.set(nodeId, null);\n",
+    "mutation": "        if (node.awaitsPage) this.awaitingAddress.set(nodeId, this.now());\n",
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
