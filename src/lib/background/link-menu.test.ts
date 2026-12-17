@@ -132,6 +132,8 @@ function setup(start: Faults = {}) {
   const windowMenus = new Map<string, string>();
   /** The questions handed to the open Tab-Bat window. */
   const inView: { token: string; menu: string }[] = [];
+  /** The windows brought to the front after a question in the view. */
+  const toFront: number[] = [];
   let used: unknown = [];
   const links = createLinkMenu(
     {
@@ -186,6 +188,7 @@ function setup(start: Faults = {}) {
       },
       closeSmallWindow: (_port, token) => closed.push({ token, nodes: state.sync.tree.map.size }),
       showingNotices: (work) => work(),
+      toFront: (windowId) => toFront.push(windowId),
       askInView: async (token, menu) => {
         if (faults.viewFails) throw new Error('view gone');
         if (!faults.view) return undefined;
@@ -231,10 +234,7 @@ function setup(start: Faults = {}) {
     tree()
       .childrenOf(id)
       .filter((node): node is TabNode => node.type === 'tab' && node.url === LINK);
-  const click = async (
-    menuItemId: string,
-    tab: { id?: number; incognito: boolean } = { id: 10, incognito: false },
-  ) => {
+  const click = async (menuItemId: string, tab: LinkSourceTab = { id: 10, incognito: false }) => {
     links.clicked({ menuItemId, linkUrl: LINK, linkText: 'A story' }, tab);
     await settle();
   };
@@ -273,6 +273,7 @@ function setup(start: Faults = {}) {
     pagesIn,
     windowMenus,
     inView,
+    toFront,
     used: () => used,
     labelAsked,
     faults,
@@ -1291,6 +1292,36 @@ describe('the question in an open view of Tab-Bat', () => {
     expect(told.link?.ask).toBeUndefined();
     expect(s.windows).toEqual([token]);
     expect(s.notices).toHaveLength(1);
+  });
+
+  it('after the answer, a yes or a no, the window the menu was used in is in front again', async () => {
+    const s = setup({ view: true });
+    const tab = { id: 77, windowId: 50, incognito: true };
+    await s.click('tb-link:open:t:o', tab);
+    // Not answered yet: the background asks again.
+    await s.links.answer(s.inView[0]!.token, 'o', { leave: false }, s.port);
+    expect(s.toFront).toEqual([]);
+    await s.links.answer(s.inView[0]!.token, 'o', { leave: true }, s.port);
+    expect(s.toFront).toEqual([50]);
+    await s.click('tb-link:open:t:o', tab);
+    s.links.cancel(s.inView[1]!.token);
+    expect(s.toFront).toEqual([50, 50]);
+  });
+
+  it('only after the last question of the view; never for the small window or a view that closed', async () => {
+    const s = setup({ view: true });
+    const tab = { id: 77, windowId: 50, incognito: true };
+    await s.click('tb-link:open:t:o', tab);
+    await s.click('tb-link:fav:t:l', tab);
+    s.links.cancel(s.inView[0]!.token);
+    expect(s.toFront).toEqual([]);
+    s.links.cancel(s.inView[1]!.token);
+    expect(s.toFront).toEqual([50]);
+    await s.click('tb-link:open:t:o', tab);
+    s.links.viewClosed(VIEW);
+    await s.click('tb-link:find', tab);
+    s.links.cancel(s.windows[0]!);
+    expect(s.toFront).toEqual([50]);
   });
 
   it('"Move this tab to" asks there too', async () => {

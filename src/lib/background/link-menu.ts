@@ -154,6 +154,11 @@ export interface LinkMenuDeps {
    */
   askInView?(token: string, menu: MenuKind): Promise<unknown>;
   /**
+   * Brings a browser window to the front: the one the menu was used in, once the Tab-Bat window,
+   * which came to the front to ask (`askInView`), has its answer. One gone meanwhile is left.
+   */
+  toFront?(windowId: number): void;
+  /**
    * Closes the small window that answered for this token over this port; a view that asked
    * instead stays open. Not waited for: one gone already is closed.
    */
@@ -192,6 +197,7 @@ export interface LinkClick {
  */
 export interface LinkSourceTab {
   id?: number;
+  windowId?: number;
   incognito: boolean;
   url?: string;
   title?: string;
@@ -206,6 +212,8 @@ interface Waiting {
   link: MenuLink;
   /** The list of the page it is on; undefined: a normal page Tab-Bat does not know. */
   source: ListId | undefined;
+  /** The browser window the menu was used in. */
+  from: number | undefined;
   nodeId?: NodeId;
   targetId?: NodeId;
 }
@@ -266,6 +274,19 @@ export function createLinkMenu(
   const waiting = new Map<string, Waiting>();
   /** The questions an open view asks instead of the small window: token → that view. */
   const inView = new Map<string, unknown>();
+
+  /**
+   * The question a view asked is answered: the window the menu was used in comes to the front
+   * again, as the browser gives the focus back when the small window closes. Not while the same
+   * view has another question to ask.
+   */
+  function backToPage(token: string): void {
+    const view = inView.get(token);
+    const from = waiting.get(token)?.from;
+    if (view === undefined || from === undefined) return;
+    for (const [other, asking] of inView) if (other !== token && asking === view) return;
+    deps.toFront?.(from);
+  }
 
   /** Nothing waits under a token any more, in the small window or in a view. */
   function drop(token: string): void {
@@ -520,14 +541,17 @@ export function createLinkMenu(
           : menuLink(click.linkUrl, click.linkText ?? (await label));
       if (!link) return notify(addTexts(menu).notWeb);
       const source = sourceOf(tab);
-      if ('find' in asked) return wait({ menu, link, source });
+      const from = tab?.windowId;
+      if ('find' in asked) return wait({ menu, link, source, from });
       const target = linkTarget(sync.tree.map, asked.targetId);
       if (!target) {
         // The menu was older than the tree: another target, in the small window.
         changed();
-        return wait({ menu, link, source });
+        return wait({ menu, link, source, from });
       }
-      if (leaves(source, target.id)) return wait({ menu, link, source, targetId: target.id });
+      if (leaves(source, target.id)) {
+        return wait({ menu, link, source, from, targetId: target.id });
+      }
       return add(menu, link, target);
     });
   }
@@ -552,6 +576,7 @@ export function createLinkMenu(
         menu: 'move',
         link,
         source: listOf(sync.tree.map, node.id),
+        from: tab?.windowId,
         nodeId: node.id,
       };
       if ('find' in asked) return wait(waiting);
@@ -639,6 +664,7 @@ export function createLinkMenu(
       menu: entry.menu,
       link: entry.link,
       source: entry.source,
+      from: entry.from,
       ...(entry.nodeId !== undefined ? { nodeId: entry.nodeId } : {}),
     };
   }
@@ -852,6 +878,7 @@ export function createLinkMenu(
     failed: string,
     work: () => Promise<T>,
   ): Promise<T> {
+    backToPage(token);
     drop(token);
     tellView(port, { type: 'link', token, added: true });
     deps.closeSmallWindow(port, token);
@@ -889,6 +916,7 @@ export function createLinkMenu(
 
   /** The small window closed without a target, or the user said no: nothing waits any more. */
   function cancel(token: string): void {
+    backToPage(token);
     drop(token);
   }
 

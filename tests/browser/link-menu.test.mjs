@@ -272,6 +272,8 @@ test('the question in the open Tab-Bat window', { timeout: 120000 }, async (t) =
       .targets()
       .filter((x) => x.type() === 'page' && x.url().includes('quicklist.html?link=')).length;
   const before = smallWindows();
+  /** Whether the private window the menu was used in is the one in front. */
+  const pageInFront = () => s.run((id) => chrome.windows.get(id).then((w) => w.focused), privateId);
   // Opened as its shortcut does.
   await s.inWorker(() => chrome.commands.onCommand.dispatch('open-tree'));
   const treeTarget = await s.browser.waitForTarget(
@@ -318,6 +320,7 @@ test('the question in the open Tab-Bat window', { timeout: 120000 }, async (t) =
     await add.click();
     assert.ok(await waitFor(async () => (await withUrl(url)).length === 1), 'added after the yes');
     assert.equal((await withUrl(url))[0].parentId, office.id);
+    assert.ok(await waitFor(pageInFront), 'the window of the page is in front again');
     await tree.setViewport(null);
   });
 
@@ -331,6 +334,7 @@ test('the question in the open Tab-Bat window', { timeout: 120000 }, async (t) =
     await new Promise((resolve) => setTimeout(resolve, 1000));
     assert.deepEqual(await withUrl(url), []);
     assert.equal(smallWindows(), before, 'no small window');
+    assert.ok(await pageInFront(), 'the window of the page is in front again');
   });
 
   await t.test('a view closed while it asks: no, its yes later adds nothing', async () => {

@@ -545,6 +545,10 @@ test('Firefox: the question in the open Tab-Bat window', { timeout: 180000, skip
     assert.ok(await waitFor(async () => (await withUrl(privateUrl)).length === 1), 'added');
     // Read again: the entry keeps its address while its tab starts (no blank one in between).
     assert.equal((await withUrl(privateUrl))[0]?.parentId, target.id, 'in View target');
+    assert.ok(
+      await waitFor(() => s.run((id) => chrome.windows.get(id).then((w) => w.focused), privateId)),
+      'the window of the page is in front again',
+    );
   });
 
   await t.test('a view closed while it asks: no, its yes later adds nothing', async () => {

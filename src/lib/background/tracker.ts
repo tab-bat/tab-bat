@@ -593,6 +593,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (tabId !== undefined) void ignoreGone(browser.tabs.remove(tabId));
     },
     showingNotices: (work) => unseenNotices.during(work),
+    toFront: (windowId) => void ignoreGone(browser.windows.update(windowId, { focused: true })),
     // The question in the open Tab-Bat window instead (`questionView`).
     askInView: async (token, menu) => {
       const treeWindowId = await getTreeWindowId();
