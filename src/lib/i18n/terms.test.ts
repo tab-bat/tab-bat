@@ -354,11 +354,12 @@ describe('the queue', () => {
   const QUEUE = /(?<![\p{L}\p{N}])(?:queue|warteschlange)/iu;
 
   it.each(['en', 'de'] as Language[])('has places, never positions (%s)', (language) => {
-    const found = files.flatMap((file) =>
-      literalsByLanguage(file)
-        [language].filter(({ text }) => QUEUE.test(text) && POSITION.test(text))
-        .map(({ text, line }) => `${file}:${line}: “${text.slice(0, 80)}”`),
-    );
+    const found = files.flatMap((file) => {
+      const literals = literalsByLanguage(file)[language];
+      return literals
+        .filter(({ text }) => QUEUE.test(text) && POSITION.test(text))
+        .map(({ text, line }) => `${file}:${line}: “${text.slice(0, 80)}”`);
+    });
     expect(found).toEqual([]);
   });
 
