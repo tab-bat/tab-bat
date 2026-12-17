@@ -124,7 +124,7 @@ describe('opening', () => {
     expect(await openPage()).toBeUndefined();
     await pass(0);
     expect(kept.now).toEqual([]);
-    expect(tabs.created(add(2))).toBe(false);
+    expect(tabs.created(add(2), undefined)).toBe(false);
   });
 
   it('a container that is gone: without it', async () => {
@@ -158,11 +158,11 @@ describe('opening', () => {
     const opening = openPage();
     await pass(TITLE_TAB_CREATE_MS);
     expect(await opening).toBeUndefined();
-    expect(tabs.created(add(2, { url: 'https://example.com/other' }))).toBe(false);
+    expect(tabs.created(add(2, { url: 'https://example.com/other' }), 1)).toBe(false);
     const same = add(3);
-    expect(tabs.created(same)).toBe(true);
+    expect(tabs.created(same, 1)).toBe(true);
     await pass(TITLE_TAB_LATE_MS);
-    expect(asUsual.created).toHaveBeenCalledWith(same);
+    expect(asUsual.created).toHaveBeenCalledWith(same, 1);
     expect(kept.now).toEqual([]);
   });
 });

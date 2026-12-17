@@ -4,11 +4,13 @@ import {
   canGetTitle,
   isOwnTitle,
   leftBehind,
+  knownNoTitle,
   lookAtPage,
   NO_PAGE_MS,
   NO_TITLE_MS,
   samePage,
   showsOnlyAddress,
+  TITLE_SETTLE_AGAIN_MS,
   TITLE_SETTLE_LOADING_MS,
   TITLE_SETTLE_MS,
   TITLE_WAIT_MS,
@@ -60,6 +62,16 @@ describe('what counts as a title', () => {
     expect(isOwnTitle('example.com/page', PAGE, 'https://other.example/')).toBe(false);
   });
 
+  it('nor one that is the address or host with letters as the browser shows them', () => {
+    const url = 'https://xn--mnchen-3ya.example/a';
+    expect(isOwnTitle('münchen.example', url, url)).toBe(false);
+    expect(isOwnTitle('münchen.example/a', url, url)).toBe(false);
+    expect(isOwnTitle('https://münchen.example/a', url, url)).toBe(false);
+    expect(isOwnTitle('München', url, url)).toBe(true);
+    expect(isOwnTitle('münchen.example: Start', url, url)).toBe(true);
+    expect(showsOnlyAddress({ title: 'münchen.example/a', url })).toBe(true);
+  });
+
   it('an entry without a title, or with its address as one, has none', () => {
     expect(showsOnlyAddress({ title: '', url: PAGE })).toBe(true);
     expect(showsOnlyAddress({ title: PAGE, url: PAGE })).toBe(true);
@@ -69,10 +81,51 @@ describe('what counts as a title', () => {
   it('only web pages are opened, no files', () => {
     expect(canGetTitle(PAGE)).toBe(true);
     expect(canGetTitle('https://example.com/setup.exe.html')).toBe(true);
+    for (const end of ['csv', 'epub', 'img', 'bin']) {
+      expect(canGetTitle(`https://example.com/a.${end}`), end).toBe(false);
+    }
     for (const url of ['https://example.com/a.ZIP?x=1', 'about:config', 'file:///c:/a.html', '']) {
       expect(canGetTitle(url), url).toBe(false);
     }
   });
+});
+
+describe('titles known not to be the page’s', () => {
+  it.each([
+    'Just a moment...',
+    'Nur einen Moment…',
+    'Loading…',
+    'Loading',
+    'Please wait',
+    'Attention Required! | Cloudflare',
+    'しばらくお待ちください...',
+  ])('interim: %s', (title) => expect(knownNoTitle(title)).toBe('interim'));
+
+  it.each([
+    '404 Not Found',
+    '404',
+    'Error 404 (Not Found)!!1',
+    'HTTP Status 404 – Not Found',
+    '403 Forbidden',
+    '502 Bad Gateway',
+    '503 Service Temporarily Unavailable',
+    'Page not found - Example',
+    'Access Denied',
+    'example.com | 522: Connection timed out',
+    'Datenschutzfehler',
+  ])('error: %s', (title) => expect(knownNoTitle(title)).toBe('error'));
+
+  it.each([
+    'Loading bay doors: a guide',
+    'Loading - Wikipedia',
+    '500 recipes for winter',
+    'Film 404: how it was made',
+    'Forbidden City',
+    'Not found love yet',
+    'One moment in time',
+    'Area 451',
+    'Security errors in practice',
+  ])('a title of its own: %s', (title) => expect(knownNoTitle(title)).toBeUndefined());
 });
 
 describe('titleTargets', () => {
@@ -109,11 +162,11 @@ describe('titleTargets', () => {
 
 describe('lookAtPage', () => {
   /** Looks every 250 ms at what a page shows by then; gives the result and when. */
-  function watch(states: [from: number, tab: PageTab][]) {
+  function watch(states: [from: number, tab: PageTab][], title = '', page = PAGE) {
     let seen: PageSeen | undefined;
     for (let now = 250; now <= TITLE_WAIT_MS + 250; now += 250) {
       const tab = states.findLast(([from]) => from <= now)?.[1] ?? {};
-      const look = lookAtPage(PAGE, tab, seen, { now, waited: now });
+      const look = lookAtPage({ url: page, title }, tab, seen, { now, waited: now });
       seen = look.seen;
       if (look.result) return { at: now, result: look.result };
     }
@@ -181,6 +234,59 @@ describe('lookAtPage', () => {
       [500, done('Problem loading page', { favIconUrl })],
     ]);
     expect(found?.result).toEqual(none);
+  });
+
+  it('Chrome’s warning about a certificate is no title, in any language', () => {
+    for (const title of ['Datenschutzfehler', 'Privacy error', 'Error de privacidad']) {
+      expect(watch([[250, done(title)]]), title).toEqual({
+        at: 250 + TITLE_SETTLE_MS,
+        result: none,
+      });
+    }
+  });
+
+  it('an interim page is waited for, and its title never taken', () => {
+    const passing = watch([
+      [250, done('Just a moment...')],
+      [9000, done('A page')],
+    ]);
+    expect(passing?.result).toEqual({ kind: 'title', title: 'A page' });
+    expect(watch([[250, done('Just a moment...')]])).toEqual({ at: TITLE_WAIT_MS, result: none });
+  });
+
+  it('a server’s page about an error is no title', () => {
+    expect(watch([[250, done('404 Not Found')]])?.result).toEqual(none);
+  });
+
+  it('a good title gives way only to one that stays longer', () => {
+    const asGood = 'What the user knows';
+    expect(watch([[250, done('A new one')]], asGood)).toEqual({
+      at: 250 + TITLE_SETTLE_AGAIN_MS,
+      result: { kind: 'title', title: 'A new one' },
+    });
+    const passing = watch(
+      [
+        [250, done('Almost there')],
+        [3250, done(asGood)],
+      ],
+      asGood,
+    );
+    expect(passing).toEqual({
+      at: 3250 + TITLE_SETTLE_MS,
+      result: { kind: 'title', title: asGood },
+    });
+    const changing = Array.from({ length: 70 }, (_, n): [number, PageTab] => [
+      n * 250,
+      done(`${n} new`),
+    ]);
+    expect(watch(changing, asGood)).toEqual({ at: TITLE_WAIT_MS, result: none });
+    // One that was never the page's own is no good title.
+    expect(watch([[250, done('A page')]], '404 Not Found')?.at).toBe(250 + TITLE_SETTLE_MS);
+  });
+
+  it('a host with umlauts that cannot be reached gives no title', () => {
+    const url = 'http://xn--mnchen-3ya.invalid/x';
+    expect(watch([[250, { ...done('münchen.invalid'), url }]], '', url)?.result).toEqual(none);
   });
 
   it('knows Firefox asking for a login', () => {

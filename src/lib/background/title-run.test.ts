@@ -12,7 +12,7 @@ import type { PageTab } from '../tree/page-title';
 import { listId } from '../tree/test-tree';
 import { MAIN_LIST, ROOT_ID, type ListId, type TabNode } from '../tree/types';
 import { persisted, testBackground, type Persisted } from './test-background';
-import { TITLES_AT_ONCE } from './title-run';
+import { TITLES_ASK, TITLES_AT_ONCE } from './title-run';
 import { QUIT_MS, TITLE_TAB_CREATE_MS } from './title-tabs';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
@@ -149,7 +149,10 @@ function expectSaid(
   t: Background,
   done: Partial<Parameters<typeof texts.background.titlesDone>[0]>,
 ) {
-  const nothing = { titles: 0, elsewhere: 0, none: 0, left: 0, stopped: false, noWindow: false };
+  const nothing = {
+    ...{ titles: 0, elsewhere: 0, none: 0, left: 0 },
+    ...{ stopped: false, noWindow: false, title: '' },
+  };
   expect(notices(t)).toEqual([texts.background.titlesDone({ ...nothing, total: 1, ...done })]);
 }
 
@@ -183,9 +186,36 @@ describe('getting titles', () => {
       expect(t.views.findLast((view) => view.type === 'title-progress')).toEqual({
         type: 'title-progress',
       });
-      expectSaid(t, { titles: 1 });
+      expectSaid(t, { titles: 1, title: 'Title a' });
     },
   );
+
+  it('the notice on a single tab names the new title, shortened', async () => {
+    const { t, world } = await setUp(['a']);
+    world.show.set(url('a'), { url: url('a'), title: 'Word '.repeat(60), status: 'complete' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 2500);
+    expect(notices(t)[0]).toMatch(/“Word Word .*…”$/);
+    expect(notices(t)[0]!.length).toBeLessThan(120);
+  });
+
+  it('a warning of the browser, an interim or error title never replaces a good one', async () => {
+    const { t, world } = await setUp(['a', 'b', 'c', 'd']);
+    const names = ['a', 'b', 'c', 'd'];
+    t.commit.enqueue(() => {
+      for (const id of names) t.state.sync.tree.update<TabNode>(id, { title: `Good ${id}` });
+    });
+    const shows = ['Datenschutzfehler', 'Just a moment...', '404 Not Found', 'Good d'];
+    names.forEach((id, n) =>
+      world.show.set(url(id), { url: url(id), title: shows[n]!, status: 'complete' }),
+    );
+    await t.fromView({ type: 'get-titles', nodeIds: names });
+    await pass(t, 20_000);
+    expect(names.map((id) => titleOf(t, id))).toEqual(names.map((id) => `Good ${id}`));
+    expectSaid(t, { titles: 1, none: 3, total: 4 });
+    // The title was right already: nothing to undo.
+    expect(t.commit.latest('undo')).toBeUndefined();
+  });
 
   it('several: a few at a time, all of them one step to undo', async () => {
     const names = ['a', 'b', 'c', 'd', 'e'];
@@ -271,6 +301,100 @@ describe('getting titles', () => {
     expectSaid(t, { stopped: true });
   });
 
+  it.each(['saveAndCloseAll', 'saveCloseQuit'] as const)(
+    'so does a keyboard shortcut for it, which calls the action itself: %s',
+    async (action) => {
+      const { t, world } = await setUp(['a', 'b']);
+      world.show.set(url('a'), { title: '', status: 'loading' });
+      await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+      await pass(t, 300);
+      expect(world.left()).toEqual([100]);
+      t.commit.enqueue(async () => void (await t.actions[action]()));
+      await pass(t, 1000);
+      expect(world.left()).toEqual([]);
+      expectSaid(t, { stopped: true });
+    },
+  );
+
+  it('undo ends it: its titles are taken back, none is written after, and redo stays', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    world.show.set(url('b'), { title: '', status: 'loading' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+    await pass(t, 2500);
+    expect(titleOf(t, 'a')).toBe('Title a');
+    world.show.delete(url('b'));
+    await t.fromView({ type: 'undo' });
+    await pass(t, 4000);
+    expect([titleOf(t, 'a'), titleOf(t, 'b')]).toEqual([url('a'), url('b')]);
+    expect(world.left()).toEqual([]);
+    expect(notices(t).at(-1)).toBe('Stopped. 0 of 2 titles fetched.');
+    await t.fromView({ type: 'redo' });
+    expect([titleOf(t, 'a'), titleOf(t, 'b')]).toEqual(['Title a', url('b')]);
+  });
+
+  it('undo of another step ends it too; its own titles still count', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    world.show.set(url('b'), { title: '', status: 'loading' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+    await pass(t, 2500);
+    await t.fromView({ type: 'rename', nodeId: 'w', name: 'Mine' });
+    await t.fromView({ type: 'undo' });
+    await pass(t, 1000);
+    expect(titleOf(t, 'a')).toBe('Title a');
+    expect(notices(t).at(-1)).toBe('Stopped. 1 of 2 titles fetched.');
+  });
+
+  it('its window closes: the page is tried once more in another', async () => {
+    const { t, world } = await setUp(['a']);
+    t.browserModel.open(2, false);
+    t.events.tabCreated(t.browserModel.addTab(2, 2, url('two')));
+    await t.settle();
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 300);
+    const { windowId } = t.browserModel.tab(100)!;
+    world.close(100, true);
+    t.browserModel.windows.delete(windowId);
+    await pass(t, 3000);
+    expect(world.opened).toHaveLength(2);
+    expect(titleOf(t, 'a')).toBe('Title a');
+    expectSaid(t, { titles: 1, title: 'Title a' });
+  });
+
+  it('its window closes and none is left: the notice says so', async () => {
+    const { t, world } = await setUp(['a']);
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 300);
+    world.close(100, true);
+    t.browserModel.windows.clear();
+    await pass(t, 1000);
+    expectSaid(t, { noWindow: true });
+  });
+
+  it('many are asked about first, with how many pages would open', async () => {
+    const names = Array.from({ length: TITLES_ASK }, (_, n) => `p${n}`);
+    const { t, world } = await setUp(names);
+    const request = { type: 'get-titles' as const, nodeIds: ['w'], missing: true };
+    await t.fromView(request);
+    await pass(t, 500);
+    expect(world.opened).toEqual([]);
+    expect(t.views).toContainEqual({ type: 'confirm-open', count: TITLES_ASK, request });
+    await t.fromView({ ...request, confirmed: true });
+    await pass(t, 500);
+    expect(world.opened).toHaveLength(TITLES_AT_ONCE);
+    await t.fromView({ type: 'stop-titles' });
+    await pass(t, 1000);
+  });
+
+  it('a few are not asked about', async () => {
+    const names = Array.from({ length: TITLES_ASK - 1 }, (_, n) => `p${n}`);
+    const { t, world } = await setUp(names);
+    await t.fromView({ type: 'get-titles', nodeIds: ['w'], missing: true });
+    await pass(t, 500);
+    expect(world.opened).toHaveLength(TITLES_AT_ONCE);
+    await t.fromView({ type: 'stop-titles' });
+    await pass(t, 1000);
+  });
+
   it('an entry changed, moved or deleted meanwhile is left as it is', async () => {
     const { t } = await setUp(['a', 'b', 'c']);
     await savedWindow(t, 'other', ['x']);
@@ -342,6 +466,24 @@ describe('the tab opened for a title', () => {
     expect(titleOf(t, 'a')).toBe('Title a');
   });
 
+  it('one opened with Ctrl+T then goes below the tab it was opened from', async () => {
+    const { t, world } = await setUp(['a']);
+    t.state.newTabBelow = true;
+    const arrange = vi.spyOn(t.actions, 'arrangeNewTab').mockResolvedValue(true);
+    let answer = () => {};
+    world.answer = new Promise((resolve) => (answer = resolve));
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 100);
+    // The browser brings it to the front right after its event.
+    t.state.inFront.set(1, 1);
+    t.events.tabCreated(t.browserModel.addTab(1, 2, url('new')));
+    world.front(2);
+    await pass(t, 100);
+    answer();
+    await pass(t, 500);
+    expect(arrange).toHaveBeenCalledWith(expect.objectContaining({ id: 2 }), 1);
+  });
+
   it('the browser answers too late: no entry, and the tab closes when it comes', async () => {
     const { t, world } = await setUp(['a']);
     let answer = () => {};
@@ -402,6 +544,7 @@ describe('the tab opened for a title', () => {
     await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
     await pass(t, 300);
     world.close(100, true);
+    t.browserModel.windows.clear();
     await pass(t, 500);
     expect(t.titleRecords.now).toMatchObject([{ nodeId: 'a', tabId: 100 }]);
     // It did not quit, only the window closed.

@@ -109,7 +109,10 @@ const INTERIM = new RegExp(
   'u',
 );
 
-/** Titles a server gives a page that says it did not work, with or without its number. */
+/**
+ * Titles a server gives a page that says it did not work, with or without its number;
+ * Cloudflare's name the host first ("example.com | 522: Connection timed out").
+ */
 const ERROR_PHRASE = [
   'bad request',
   'unauthori[sz]ed',
@@ -128,7 +131,7 @@ const ERROR_PHRASE = [
   'zugriff verweigert',
 ].join('|');
 const ERROR = new RegExp(
-  String.raw`^(?:(?:(?:http|error|fehler):? )*[45]\d\d(?:${END}| (?:error\b|${ERROR_PHRASE}))|(?:${ERROR_PHRASE})${END})`,
+  String.raw`^(?:(?:(?:http|status|error|fehler):? )*[45]\d\d(?:${END}| (?:error\b|${ERROR_PHRASE}))|(?:${ERROR_PHRASE})${END}|[^ |]+ \| 5\d\d: )`,
   'u',
 );
 
