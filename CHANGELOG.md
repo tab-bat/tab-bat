@@ -27,6 +27,8 @@ Patch versions that only polished the preceding release are grouped under one he
 - A whole private window you merge into a normal window opens its tabs again there. Into a closed window it follows "Open tabs moved into a closed window", and the same goes for a normal window merged into one that opens privately. Before, the tabs only stayed saved in that window.
 - Moving tabs between private and normal windows no longer closes the old tabs first. Before, the browser could quit in the middle of the move when they were in its last window, and a page could be lost.
 - Redo of a move that opened a closed window opens it with the moved tabs only. Before, it opened all saved tabs of that window too.
+- Undo and redo of a move between private and normal windows work in both directions. Before, taking tabs out of the private windows again did nothing, even after you confirmed it, and no earlier step could be undone either.
+- Moving tabs into a private window closes only those that opened there. The others stay open where they were, with a notice; if none opens, nothing changes.
 - Settings → Advanced → Labs has numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
 
 ## 1.5.0 – 2026-12-14
