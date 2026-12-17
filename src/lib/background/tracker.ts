@@ -11,6 +11,7 @@ import {
 } from '../diagnostics';
 import { t } from '../i18n';
 import {
+  answeredWithDone,
   TREE_VIEW_PORT,
   type DevMenuMessage,
   type FromViewMessage,
@@ -1368,12 +1369,14 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
             : viewMessages.handleViewMessage(message, port),
         ask,
       );
+      // A turn of its own, after the save.
+      if (answeredWithDone(message)) enqueue(() => tellView(port, { type: 'done' }));
     });
     enqueue(async () => {
       // Not started (the database did not open): only what went wrong.
       if (!(state.sync as TreeSync | undefined)) {
         for (const message of startNotices) {
-          port.postMessage({ type: 'notice', message } satisfies ToViewMessage);
+          port.postMessage({ type: 'no-tree', message } satisfies ToViewMessage);
         }
         return;
       }

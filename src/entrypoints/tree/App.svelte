@@ -651,6 +651,22 @@
     </div>
   {/if}
   <div role="status">
+    <!-- No button closes it: it goes when the background answers. -->
+    {#if client.noAnswer}
+      <div class="notice"><span>{client.noAnswer}</span></div>
+    {/if}
+    {#each client.requestNotices as said (said)}
+      <div class="notice">
+        <span>{said}</span>
+        <button
+          type="button"
+          aria-label={t.tree.closeNotice}
+          onclick={() => client.closeRequestNotice(said)}
+        >
+          ×
+        </button>
+      </div>
+    {/each}
     {#if client.notice}
       <div class="notice">
         <span>{client.notice}</span>
@@ -1034,6 +1050,10 @@
   }
 
   .floating .titles:has(+ div > .notice) {
+    margin-bottom: 0.5rem;
+  }
+
+  .floating .notice:has(+ .notice) {
     margin-bottom: 0.5rem;
   }
 

@@ -227,6 +227,198 @@ describe('TreeClient', () => {
     expect(client.linkWaiting).toEqual({ token: 'k', link: undefined, added: true });
   });
 
+  describe('the background goes away', () => {
+    /** A view whose background can stop and start: one port for each connection. */
+    function restartingView() {
+      const ports: ReturnType<typeof fakePort>[] = [];
+      const connect = vi.spyOn(browser.runtime, 'connect').mockImplementation(() => {
+        const next = fakePort();
+        ports.push(next);
+        return next.port;
+      });
+      const client = new TreeClient();
+      client.connect();
+      const snapshot = { type: 'snapshot' as const, nodes: [...new TestTree().nodes.values()] };
+      return { client, ports, connect, snapshot };
+    }
+    const changes = (port: ReturnType<typeof fakePort>) =>
+      port.sent.filter((message) => message.type !== 'ping');
+    const rename: FromViewMessage = { type: 'rename', nodeId: 'w', name: 'Work' };
+    const remove: FromViewMessage = { type: 'delete', nodeId: 'a' };
+
+    const closeAll: FromViewMessage = { type: 'save-close-all' };
+
+    it('a change made meanwhile goes to the next one, once', () => {
+      const { client, ports, snapshot } = restartingView();
+      ports[0]!.receive(snapshot);
+      ports[0]!.drop();
+      client.send(rename);
+      vi.advanceTimersByTime(500);
+      // Not before its tree: a connection that ends without one did nothing.
+      expect(changes(ports[1]!)).toEqual([]);
+      ports[1]!.drop();
+      client.send(remove);
+      vi.advanceTimersByTime(500);
+      ports[2]!.receive(snapshot);
+      expect(changes(ports[2]!)).toEqual([rename, remove]);
+      ports[2]!.receive({ type: 'done' });
+      ports[2]!.receive({ type: 'done' });
+      ports[2]!.drop();
+      vi.advanceTimersByTime(500);
+      ports[3]!.receive(snapshot);
+      expect(changes(ports[3]!)).toEqual([]);
+      expect(client.requestNotices).toEqual([]);
+    });
+
+    it('a late request is not done any more and said; what was typed is', () => {
+      const { client, ports, snapshot } = restartingView();
+      client.send({ type: 'undo' });
+      client.send(closeAll);
+      client.send(rename);
+      client.send({ type: 'list-backups' });
+      vi.advanceTimersByTime(3001);
+      client.send(remove);
+      ports[0]!.receive(snapshot);
+      expect(changes(ports[0]!)).toEqual([rename, remove]);
+      expect(client.requestNotices).toEqual([t.tree.notDone]);
+      client.closeRequestNotice(t.tree.notDone);
+      expect(client.requestNotices).toEqual([]);
+    });
+
+    it('just in time is not late', () => {
+      const { client, ports, snapshot } = restartingView();
+      client.send(closeAll);
+      vi.advanceTimersByTime(3000);
+      ports[0]!.receive(snapshot);
+      expect(changes(ports[0]!)).toEqual([closeAll]);
+      expect(client.requestNotices).toEqual([]);
+    });
+
+    it('while the message shows, all but text is refused at once', () => {
+      const { client, ports, snapshot } = restartingView();
+      vi.advanceTimersByTime(10_000);
+      expect(client.noAnswer).toBe(t.tree.noAnswer);
+      client.send({ type: 'list-backups' });
+      expect(client.requestNotices).toEqual([]);
+      client.send(closeAll);
+      client.send(rename);
+      expect(client.requestNotices).toEqual([t.tree.notDone]);
+      ports[0]!.receive(snapshot);
+      expect(changes(ports[0]!)).toEqual([rename]);
+    });
+
+    it('a new note asked for several times comes once', () => {
+      const { client, ports, snapshot } = restartingView();
+      for (let i = 0; i < 3; i++) client.insertBelow('note', 'w');
+      ports[0]!.receive(snapshot);
+      expect(changes(ports[0]!).map((message) => message.type)).toEqual(['insert']);
+    });
+
+    it('a change it may have done or not is said and not made again', () => {
+      const { client, ports, snapshot } = restartingView();
+      ports[0]!.receive(snapshot);
+      client.send(rename);
+      ports[0]!.drop();
+      expect(client.requestNotices).toEqual([t.tree.backgroundStopped]);
+      vi.advanceTimersByTime(500);
+      ports[1]!.receive(snapshot);
+      // Its first words do not take the place of it.
+      ports[1]!.receive({ type: 'notice', message: 'Something else' });
+      expect(client.requestNotices).toEqual([t.tree.backgroundStopped]);
+      expect(changes(ports[1]!)).toEqual([]);
+    });
+
+    it('a ping, a look or a question of the browser menu is no change: not said', () => {
+      const { client, ports, snapshot } = restartingView();
+      ports[0]!.receive(snapshot);
+      vi.advanceTimersByTime(20_000);
+      client.send({ type: 'link-ask', token: 'k' });
+      client.send({ type: 'reveal-active' });
+      ports[0]!.drop();
+      client.send({ type: 'stop-titles' });
+      vi.advanceTimersByTime(500);
+      ports[1]!.receive(snapshot);
+      expect(ports[1]!.sent).toEqual([]);
+      expect(client.requestNotices).toEqual([]);
+    });
+
+    it('a request that cannot be sent is said and counts for no answer', () => {
+      const { client, ports, snapshot } = restartingView();
+      const refuse = vi.fn((message: FromViewMessage) => {
+        if (message.type === 'rename') throw new Error('could not be cloned');
+        ports[0]!.sent.push(message);
+      });
+      (ports[0]!.port as { postMessage: unknown }).postMessage = refuse;
+      client.send(rename);
+      client.send(remove);
+      ports[0]!.receive(snapshot);
+      expect(changes(ports[0]!)).toEqual([remove]);
+      expect(client.requestNotices).toEqual([t.tree.notSent]);
+      client.closeRequestNotice(t.tree.notSent);
+      ports[0]!.receive({ type: 'done' });
+      ports[0]!.drop();
+      expect(client.requestNotices).toEqual([]);
+      // And the view connects again.
+      vi.advanceTimersByTime(500);
+      expect(ports.length).toBe(2);
+    });
+
+    it('it says so when no tree comes for long, also over several connections, until one does', () => {
+      const { client, ports, snapshot } = restartingView();
+      vi.advanceTimersByTime(9000);
+      expect(client.noAnswer).toBeUndefined();
+      ports[0]!.drop();
+      vi.advanceTimersByTime(1000);
+      expect(client.noAnswer).toBe(t.tree.noAnswer);
+      ports.at(-1)!.receive(snapshot);
+      expect(client.noAnswer).toBeUndefined();
+      vi.advanceTimersByTime(60_000);
+      expect(client.noAnswer).toBeUndefined();
+      // The same when it goes later.
+      ports.at(-1)!.drop();
+      vi.advanceTimersByTime(10_000);
+      expect(client.noAnswer).toBe(t.tree.noAnswer);
+    });
+
+    it('a background without a tree says why, in place of "does not answer"', () => {
+      const { client, ports, snapshot } = restartingView();
+      ports[0]!.receive({ type: 'no-tree', message: 'No database' });
+      vi.advanceTimersByTime(60_000);
+      expect(client.noAnswer).toBe('No database');
+      client.send(closeAll);
+      expect(client.requestNotices).toEqual([t.tree.notDone]);
+      ports[0]!.drop();
+      vi.advanceTimersByTime(500);
+      ports[1]!.receive(snapshot);
+      expect(client.noAnswer).toBeUndefined();
+      expect(changes(ports[1]!)).toEqual([]);
+    });
+
+    it('a connection the browser refuses is tried again, until the view closes', () => {
+      const { client, ports, connect, snapshot } = restartingView();
+      ports[0]!.receive(snapshot);
+      ports[0]!.drop();
+      connect.mockImplementation(() => {
+        throw new Error('no connection');
+      });
+      client.send(rename);
+      vi.advanceTimersByTime(60_000);
+      expect(client.noAnswer).toBe(t.tree.noAnswer);
+      const back = fakePort();
+      connect.mockReturnValue(back.port);
+      vi.advanceTimersByTime(500);
+      back.receive(snapshot);
+      expect(changes(back)).toEqual([rename]);
+      expect(client.noAnswer).toBeUndefined();
+      back.drop();
+      client.stop();
+      const tries = connect.mock.calls.length;
+      vi.advanceTimersByTime(60_000);
+      expect(connect.mock.calls.length).toBe(tries);
+      expect(client.noAnswer).toBeUndefined();
+    });
+  });
+
   it('a snapshot again (the background started anew) takes only what changed', () => {
     const { client, background, tree } = connectedView();
     background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
@@ -678,6 +870,7 @@ describe('TreeClient', () => {
 
   it('sends what the view asks for through the port', () => {
     const { client, background } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [] });
     client.showActive();
     expect(background.sent).toEqual([{ type: 'reveal-active' }]);
   });

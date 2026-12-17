@@ -163,9 +163,10 @@ describe('the state filter button', () => {
         .mockReturnValue(port as unknown as Browser.runtime.Port);
       const client = new TreeClient();
       client.connect();
-      // The background drops the connection: the client waits to connect again.
+      // The background drops the connection: the client waits to connect again, and to
+      // say when that takes long.
       for (const listener of disconnected) listener();
-      expect(vi.getTimerCount()).toBe(1);
+      expect(vi.getTimerCount()).toBe(2);
       client.stop();
       expect(vi.getTimerCount()).toBe(0);
       vi.advanceTimersByTime(60_000);

@@ -15,6 +15,7 @@ import {
   TREE_VIEW_PORT,
   type ConfirmableMessage,
   type FromViewMessage,
+  answeredWithDone,
   type SentByView,
   type ToViewMessage,
   type LinkWaiting,
@@ -152,8 +153,12 @@ import { TreeSearch, nextHit } from './tree-search.svelte';
 import { splitPartners, TreeSelection } from './tree-selection.svelte';
 import { followMarks, oneKey, RowIndex } from './row-marks.svelte';
 import { DragAids } from './drag-aids.svelte';
+import { asked, ViewRequests, whenLate } from './view-requests';
 
 const RECONNECT_DELAY_MS = 500;
+
+/** How long the background may take to send its tree before the view says that it does not. */
+const NO_ANSWER_MS = 10_000;
 
 /** How long a notice that only confirms something stays. */
 const NOTICE_SECONDS = 4;
@@ -824,14 +829,59 @@ export class TreeClient {
   private stopped = false;
   /** The wait before connecting again after the background dropped the connection. */
   private reconnecting: ReturnType<typeof setTimeout> | undefined;
+  /** What was asked of the background and has no word yet, also while it is away. */
+  private readonly requests = new ViewRequests();
+  /**
+   * Why the tree does not come: the background has not sent it for `NO_ANSWER_MS`, or said
+   * itself that it has none. Shown until it comes; nothing but text is taken meanwhile.
+   */
+  noAnswer = $state<string | undefined>();
+  /**
+   * What became of requests while the background was away, each once, until closed. Apart from
+   * `notice`, which the background's first words after its return would replace at once.
+   */
+  requestNotices = $state<string[]>([]);
+  private noAnswerTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Waits for the background's tree; the wait goes on over several connections. */
+  private awaitAnswer(): void {
+    this.noAnswerTimer ??= setTimeout(() => (this.noAnswer = t.tree.noAnswer), NO_ANSWER_MS);
+  }
+
+  private stopAwaiting(): void {
+    clearTimeout(this.noAnswerTimer);
+    this.noAnswerTimer = undefined;
+    this.noAnswer = undefined;
+  }
+
+  private sayOfRequests(text: string): void {
+    if (!this.requestNotices.includes(text)) this.requestNotices.push(text);
+  }
+
+  closeRequestNotice(text: string): void {
+    this.requestNotices = this.requestNotices.filter((said) => said !== text);
+  }
+
+  /** Whether something asked still waits for the background: the popup stays open for it. */
+  get holdsRequests(): boolean {
+    return this.requests.holds;
+  }
 
   connect(): void {
     if (this.stopped) return;
     if (this.panelWindowId === undefined) this.findPanelWindow();
-    const port = browser.runtime.connect({ name: TREE_VIEW_PORT });
+    this.awaitAnswer();
+    let port: Browser.runtime.Port;
+    try {
+      port = browser.runtime.connect({ name: TREE_VIEW_PORT });
+    } catch {
+      // ignore: no connection now: tried again, and said when it takes long.
+      this.connectSoon();
+      return;
+    }
     this.port = port;
     this.connection++;
-    this.announcePanel();
+    // Before anything is sent: a send that throws must not leave the view without them.
     port.onMessage.addListener((message: ToViewMessage) => this.receive(message));
     clearInterval(this.heartbeat);
     const heartbeat = setInterval(() => this.send({ type: 'ping' }), HEARTBEAT_INTERVAL_MS);
@@ -846,9 +896,17 @@ export class TreeClient {
       this.followHeld = false;
       clearTimeout(this.followRelease);
       this.followRelease = undefined;
-      clearTimeout(this.reconnecting);
-      if (!this.stopped) this.reconnecting = setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
+      if (this.stopped) return;
+      if (this.requests.ended()) this.sayOfRequests(t.tree.backgroundStopped);
+      this.awaitAnswer();
+      this.connectSoon();
     });
+    this.announcePanel();
+  }
+
+  private connectSoon(): void {
+    clearTimeout(this.reconnecting);
+    this.reconnecting = setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
   }
 
   /**
@@ -864,6 +922,7 @@ export class TreeClient {
     this.search.stop();
     clearTimeout(this.reconnecting);
     this.reconnecting = undefined;
+    this.stopAwaiting();
     clearInterval(this.heartbeat);
     this.heartbeat = undefined;
     clearTimeout(this.noticeTimer);
@@ -914,10 +973,36 @@ export class TreeClient {
   }
 
   send(message: FromViewMessage): void {
+    const waits = answeredWithDone(message) && !this.requests.open;
+    if (waits && this.noAnswer !== undefined && whenLate(message) === undefined) {
+      if (asked(message)) this.sayOfRequests(t.tree.notDone);
+      return;
+    }
     this.panelFollow(message);
     if (message.type === 'queue' || message.type === 'clear-queue') this.sayOnceQueued(message);
     // A plain copy: Firefox cannot send the proxies of reactive state (`$state`).
-    this.port?.postMessage({ ...$state.snapshot(message), ...this.askFor(message) } as SentByView);
+    const sent = { ...$state.snapshot(message), ...this.askFor(message) } as SentByView;
+    if (waits) this.requests.wait(sent, Date.now());
+    else this.post(sent);
+  }
+
+  private post(message: SentByView): void {
+    if (!this.port) return;
+    try {
+      this.port.postMessage(message);
+    } catch {
+      // ignore: cannot be sent, now or later: said, and not counted as sent.
+      if (answeredWithDone(message)) this.sayOfRequests(t.tree.notSent);
+      return;
+    }
+    this.requests.went(message);
+  }
+
+  /** The tree came: what waited for it goes, as far as it is not too late for it. */
+  private sendWaiting(): void {
+    const { send, dropped } = this.requests.treeCame(Date.now());
+    if (dropped > 0) this.sayOfRequests(t.tree.notDone);
+    for (const message of send) this.post(message);
   }
 
   /** The `ask` of a move or delete from an entry of the menu chosen with the keys. */
@@ -1119,6 +1204,7 @@ export class TreeClient {
   }
 
   private insert(type: 'note' | 'separator', parentId: NodeId, index: number): void {
+    if (this.requests.holdsNew(type)) return;
     const id = crypto.randomUUID();
     this.send({ type: 'insert', node: { id, type }, parentId, index });
     this.renameDraft = '';
@@ -2242,13 +2328,23 @@ export class TreeClient {
         const { changed, gone } = snapshotChanges(this.nodes, message.nodes);
         this.take(changed, gone);
         this.loaded = true;
+        this.stopAwaiting();
+        this.sendWaiting();
         this.revealWaitingActive();
         this.showPanelStart();
         break;
       }
+      case 'done':
+        this.requests.done();
+        break;
       case 'patch':
         this.take(message.upserts, message.deletes, message.answers);
         this.revealWaitingActive();
+        break;
+      case 'no-tree':
+        // It answered: nothing to wait for. Its own words, until a tree comes after all.
+        this.stopAwaiting();
+        this.noAnswer = message.message;
         break;
       case 'notice':
         this.showNotice(message.message, { transient: message.transient });
