@@ -203,6 +203,8 @@ export default defineMessages({
       'The window was not opened because the browser has no room left to remember private windows until it is closed. It stays saved. Try again in a moment, or close private windows to make room.',
     openedAsPlaceholders: (titles: string[]) =>
       `Opened as placeholders because the browser refused to open them: ${titles.map((t) => `“${t}”`).join(', ')}`,
+    notMovedPrivately: (titles: string[]) =>
+      `Only web pages open in a private window. Not moved, still open: ${titles.map((t) => `“${t}”`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
       `Only web pages open in a private window. Not opened, still saved: ${titles.map((t) => `“${t}”`).join(', ')}`,
     syncedTabsNotOpened: (count: number) =>
@@ -528,6 +530,8 @@ export default defineMessages({
       'Das Fenster wurde nicht geöffnet, weil der Browser keinen Platz mehr hat, um sich private Fenster zu merken, bis er geschlossen wird. Es bleibt gespeichert. Versuch es gleich noch einmal oder schließ private Fenster, damit Platz wird.',
     openedAsPlaceholders: (titles: string[]) =>
       `Als Platzhalter geöffnet, weil der Browser sie nicht öffnen wollte: ${titles.map((t) => `„${t}“`).join(', ')}`,
+    notMovedPrivately: (titles: string[]) =>
+      `In einem privaten Fenster öffnen sich nur Webseiten. Nicht verschoben, weiter offen: ${titles.map((t) => `„${t}“`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
       `In einem privaten Fenster öffnen sich nur Webseiten. Nicht geöffnet, weiter gespeichert: ${titles.map((t) => `„${t}“`).join(', ')}`,
     syncedTabsNotOpened: (count: number) =>

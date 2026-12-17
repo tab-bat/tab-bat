@@ -70,9 +70,13 @@ export interface ViewMessageDeps {
   links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo'>;
 }
 
-/** The private lists a view says the user agreed to leave: only ids, anything else is none. */
+/**
+ * The private lists a view says the user agreed to leave: only ids, anything else is none.
+ * The private windows are one of them here, though no list id from outside (`isListId`).
+ */
 function agreedLists(leave: unknown): ListId[] {
-  return Array.isArray(leave) ? leave.filter(isListId) : [];
+  if (!Array.isArray(leave)) return [];
+  return leave.filter((id: unknown): id is ListId => neverStored(id as ListId) || isListId(id));
 }
 
 export function createViewMessages(

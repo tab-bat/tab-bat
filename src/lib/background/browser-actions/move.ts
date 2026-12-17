@@ -12,7 +12,7 @@ import { openBefore } from '../../tree/open-window';
 import { neverStored, privateListsLeft, type MoveIntoList } from '../../tree/private-list';
 import { canMove, windowOf } from '../../tree/rules';
 import type { DropPosition, MoveResult } from '../../tree/sync';
-import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
+import { ROOT_ID, type ListId, type NodeId, type TreeNode } from '../../tree/types';
 import { fitAfterAction } from '../attach';
 import { ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
@@ -57,6 +57,8 @@ export function createMoveActions(
     resplitSoon,
     restore,
     openMovedTabs,
+    collectStaySaved,
+    tellStaySaved,
     openAllTabs,
     createWindowAt,
     windowInTime,
@@ -65,7 +67,13 @@ export function createMoveActions(
   }: Pick<GroupActions, 'applyGroups' | 'keepSplits' | 'resplitSoon'> &
     Pick<
       OpeningActions,
-      'restore' | 'openMovedTabs' | 'openAllTabs' | 'createWindowAt' | 'windowInTime'
+      | 'restore'
+      | 'openMovedTabs'
+      | 'collectStaySaved'
+      | 'tellStaySaved'
+      | 'openAllTabs'
+      | 'createWindowAt'
+      | 'windowInTime'
     > &
     Pick<ClosingActions, 'openTabIdsOf'> &
     Pick<TabActions, 'naming'>,
@@ -138,6 +146,16 @@ export function createMoveActions(
     windowId: number | null;
     /** The browser windows they are in. */
     sources: number[];
+    /** Other open tabs move in the same change: it cannot be taken back as a whole. */
+    withOthers?: boolean;
+  }
+
+  /** What did not change its kind of window (`changeKind`). */
+  interface NotChanged {
+    /** None opened: the whole change is taken back, as if it had not been asked for. */
+    back: boolean;
+    /** The tabs still open where they were, their entries with them. */
+    stayed: ReadonlySet<NodeId>;
   }
 
   /**
@@ -148,44 +166,104 @@ export function createMoveActions(
    * middle, and a stop on the way leaves a page open or stored, at worst both. `open` says
    * whether anything was to open.
    *
-   * In the private windows entries are never stored, and a save can fail. Then the old tabs
-   * close only if the new ones opened: when none did, the pages stay open where they are.
-   * Gives whether the old tabs closed.
+   * In the private windows entries are never stored, and a save can fail. Then an old tab
+   * closes only if its new one opened: the others stay open where they are, with their
+   * entries; if none opened, nothing has changed (`NotChanged`).
    */
   async function changeKind(
     old: ChangingKind,
     change: () => unknown,
     open: () => Promise<boolean>,
-  ): Promise<boolean> {
+  ): Promise<NotChanged> {
     const { tabs, windowId } = old;
-    let wanted: boolean;
+    const before = new Map(state.sync.tree.map);
+    const exists = (id: NodeId) => state.sync.tree.get(id) !== undefined;
+    const keptNowhere = (id: NodeId) => neverStored(listOf(state.sync.tree.map, id));
     let unsaved = false;
+    let saved = false;
+    let wanted: boolean;
+    let refused: string[];
     try {
       await change();
-      const stored = tabs.some(
-        ({ id }) =>
-          state.sync.tree.get(id) !== undefined && !neverStored(listOf(state.sync.tree.map, id)),
-      );
-      // A save that fails is tried again with the task's own, and said there.
-      if (stored) unsaved = !(await commit.saveConfirmedMove());
-      wanted = await open();
+      if (tabs.some(({ id }) => exists(id) && !keptNowhere(id))) {
+        // A save that fails is tried again with the task's own, and said there.
+        saved = await commit.saveConfirmedMove();
+        unsaved = !saved;
+      }
+      ({ value: wanted, staySaved: refused } = await collectStaySaved(open));
     } catch (error) {
-      await stayOpen(old);
+      await stayOpen(
+        old,
+        before,
+        tabs.filter(({ id }) => exists(id) && !isOpenNow(id)),
+        saved,
+      );
       throw error;
     }
-    const onlyHere = (id: NodeId) =>
-      !isOpenNow(id) && (unsaved || (wanted && neverStored(listOf(state.sync.tree.map, id))));
-    if (tabs.length > 0 && tabs.every(({ id }) => onlyHere(id))) {
-      await stayOpen(old);
-      return false;
+    const staying = tabs.filter(
+      ({ id }) => exists(id) && !isOpenNow(id) && (unsaved || (wanted && keptNowhere(id))),
+    );
+    const outcome = tabs.some(({ id }) => isOpenNow(id)) ? 'partly' : 'failed';
+    const titles = new Set(staying.map(({ id }) => titleOf(id)));
+    const result = await stayOpen(old, before, staying, saved);
+    // Said as it is: still open there, or saved where it went.
+    const stillOpen = refused.filter((title) => titles.has(title));
+    if (stillOpen.length > 0) notify(t.background.notMovedPrivately(stillOpen), { outcome });
+    if (result.back) return result;
+    tellStaySaved(
+      refused.filter((title) => !titles.has(title)),
+      outcome === 'partly',
+    );
+    const closing = tabs.filter(({ id }) => !result.stayed.has(id)).map(({ tabId }) => tabId);
+    const whole = windowId !== null && result.stayed.size === 0;
+    await keepBrowserOpen({ tabIds: closing, windowIds: whole ? [windowId] : [] });
+    if (whole) await ignoreGone(browser.windows.remove(windowId));
+    else if (closing.length > 0) await ignoreGone(browser.tabs.remove(closing));
+    return result;
+  }
+
+  const titleOf = (id: NodeId) => {
+    const node = state.sync.tree.get(id);
+    return node?.type === 'tab' ? node.title : '';
+  };
+
+  /**
+   * Tabs that were to close stay open after all (`staying`). All of them: the tree goes back
+   * to how it was `before`, with the name and the saved tabs of their window, and a window
+   * opened for them closes again. Some: their entries go back to the window they are open in.
+   */
+  async function stayOpen(
+    { tabs, windowId, sources, withOthers = false }: ChangingKind,
+    before: ReadonlyMap<NodeId, TreeNode>,
+    staying: readonly { id: NodeId; tabId: number }[],
+    saved: boolean,
+  ): Promise<NotChanged> {
+    const stayed = new Set(staying.map(({ id }) => id));
+    if (staying.length === 0) return { back: false, stayed };
+    const closing = new Set(tabs.filter(({ id }) => !stayed.has(id)).map(({ tabId }) => tabId));
+    const back = closing.size === 0 && !withOthers;
+    if (windowId !== null) state.sync.staysOpen(windowId);
+    if (back) {
+      const opened = [...state.sync.tree.map.values()].flatMap((node) => {
+        if (node.type !== 'window' || node.chromeWindowId === null) return [];
+        const then = before.get(node.id);
+        const same = then?.type === 'window' && then.chromeWindowId === node.chromeWindowId;
+        return same ? [] : [{ id: node.id, windowId: node.chromeWindowId }];
+      });
+      for (const window of opened) state.sync.saveWindow(window.id);
+      state.sync.takeChangeBack(before, { saved });
+      for (const window of opened) await ignoreGone(browser.windows.remove(window.windowId));
     }
-    await keepBrowserOpen({
-      tabIds: tabs.map((tab) => tab.tabId),
-      windowIds: windowId === null ? [] : [windowId],
-    });
-    if (windowId !== null) await ignoreGone(browser.windows.remove(windowId));
-    else if (tabs.length > 0) await ignoreGone(browser.tabs.remove(tabs.map((tab) => tab.tabId)));
-    return true;
+    for (const id of sources) {
+      const window = await read.window(id);
+      if (!window) continue;
+      // Those that close now are not taken in again.
+      const left = { ...window, tabs: window.tabs.filter((tab) => !closing.has(tab.id)) };
+      if (back) state.sync.syncWindow(left);
+      else state.sync.takeTabsBack(left, staying, before);
+    }
+    log('move-across-stayed', { tabCount: staying.length, back });
+    return { back, stayed };
   }
 
   /**
@@ -207,15 +285,6 @@ export function createMoveActions(
     await windowInTime(bg.showTreeWindow()).catch((error: unknown) =>
       log('tree-window-error', { message: errorForLog(error) }),
     );
-  }
-
-  /** What was to close stays open after all: the tree takes it in again. */
-  async function stayOpen({ windowId, sources }: ChangingKind): Promise<void> {
-    if (windowId !== null) state.sync.staysOpen(windowId);
-    for (const id of sources) {
-      const window = await read.window(id);
-      if (window) state.sync.syncWindow(window);
-    }
   }
 
   /** Whether an entry is open in the browser now. */
@@ -252,7 +321,7 @@ export function createMoveActions(
     // What did not open again (refused, gone) stays saved where it went: nothing to close.
     // `saveAndClose` would skip it anyway; filtered here so that the undo does not rely on that.
     let undo: AcrossUndo = { close: [], reopen: [] };
-    const closed = await changeKind(
+    const { back, stayed } = await changeKind(
       { tabs: openTabs, windowId, sources: source === null ? [] : [source] },
       () => {
         if (windowId !== null) state.sync.saveWindow(nodeId);
@@ -286,8 +355,13 @@ export function createMoveActions(
         return true;
       },
     );
-    // Still open where they were: undo has nothing to open there.
-    return closed ? undo : { ...undo, reopen: [] };
+    if (back) return { close: [], reopen: [] };
+    if (stayed.size === 0) return undo;
+    // Still open where they were: undo opens only the others there.
+    return {
+      ...undo,
+      reopen: openTabs.flatMap((tab) => (stayed.has(tab.id) ? [] : [tab.id])),
+    };
   }
 
   /** The open tabs of an entry and everything below it, with their browser ids. */
@@ -322,9 +396,10 @@ export function createMoveActions(
     if (across.length > 0) log('move-across', { tabCount: across.length });
     const keepOpen = state.moveIntoSaved !== 'close';
     let made: ReturnType<typeof state.sync.newWindowInList>;
-    const closed = await changeKind(
+    const { stayed } = await changeKind(
       {
         tabs: across,
+        withOthers: wereOpen.length > across.length,
         windowId: null,
         sources: sources.flatMap((id) => {
           const source = state.sync.tree.get(id);
@@ -370,7 +445,6 @@ export function createMoveActions(
     const window = state.sync.tree.get(windowNodeId);
     const opened = window?.type === 'window' && window.chromeWindowId !== null;
     // Those still open where they were (see `changeKind`) are not opened again by undo.
-    const stayed = new Set(closed ? [] : across.map((tab) => tab.id));
     return {
       close: opened ? [windowNodeId] : [],
       reopen: wereOpen.filter((id) => !stayed.has(id)),
@@ -616,7 +690,7 @@ export function createMoveActions(
     position: DropPosition,
     { alone, reopen = false, leave = false }: MoveAgreed = {},
   ): Promise<Undoable | void> {
-    // Decided before anything closes (`moveAcross` closes first): a target gone while the
+    // Decided before anything moves: a target gone while the
     // question was open, or a place the entry may not go, moves nothing, and is said.
     if (!state.sync.tree.get(nodeId)) return;
     if (!canMove(state.sync.tree.map, nodeId, targetId, position, { alone })) {

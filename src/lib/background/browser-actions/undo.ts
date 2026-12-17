@@ -57,7 +57,8 @@ export function createUndoActions(
     // Between private and normal windows the entries then open in another window: until it is
     // there, the browser must not be left without one.
     if (step.crossing) await keepBrowserOpen(openOf(step.close ?? []));
-    for (const nodeId of step.close ?? []) await saveAndClose(nodeId);
+    const movesOn = step.crossing !== undefined;
+    for (const nodeId of step.close ?? []) await saveAndClose(nodeId, { movesOn });
     // Without the label, which names tabs and windows. The entries of private windows by the
     // list the step remembers: one deleted then is not in the tree to tell when logging.
     const shown = (id: NodeId) =>

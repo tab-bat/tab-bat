@@ -866,6 +866,29 @@ describe('"Tab-Bat: Move this tab to ›" in the browser\'s menu', () => {
     expect(t.broughtUp).toHaveLength(1);
   });
 
+  it('a move between private and normal windows that is refused: only that is said, and the target is not kept', async () => {
+    const t = await testBackground({
+      lists: [LISTS[0]!, { ...LISTS[1]!, openPrivately: true }],
+    });
+    const { a, token } = await finding(t);
+    await savedWindow(t, 'd', VAULT);
+    fakeChrome(t);
+    vi.mocked(browser.windows.create).mockRejectedValue(new Error('refused'));
+    await t.fromView({ type: 'link-add', token, targetId: 'd', reopen: true, leave: true });
+    // Kept in that list, saved: it did not open there.
+    expect(tabIdOf(t, a[0]!)).toBe(null);
+    expect(notices(t).at(-1)).toBe(texts.background.privateNotAllowed);
+
+    const u = await testBackground({ lists: LISTS });
+    const p = await openWindow(u, 7, { incognito: true });
+    await savedWindow(u, 's');
+    fakeChrome(u);
+    vi.mocked(browser.windows.create).mockRejectedValue(new Error('refused'));
+    const nodeIds = [p.tabs[0]!];
+    await u.fromView({ type: 'move-to-target', nodeIds, targetId: 's', reopen: true, leave: true });
+    expect(u.linkTargetsUsed()).toEqual([]);
+  });
+
   it('a move done whose tab group the browser refused waits for the Tab-Bat window; nothing opens it', async () => {
     const t = await testBackground({ lists: LISTS });
     const { a, token } = await finding(t);

@@ -718,14 +718,28 @@ export function createLinkMenu(
     const within = moving.every((id) => windowOf(state.sync.tree.map, id)?.id === targetWindow);
     // Named before the moves, by the same rule as a move in the tree.
     const named = actions.naming(moving, t.background.moved, t.background.move);
+    const { tree } = state.sync;
+    const openOf = (id: NodeId) =>
+      [tree.get(id), ...tree.descendantsOf(id)].flatMap((n) =>
+        n?.type === 'tab' && n.chromeTabId !== null ? [n.id] : [],
+      );
+    const wereOpen = moving.filter((id) => tree.get(id)).flatMap(openOf);
     const steps: (Undoable | void)[] = [];
     for (const id of moving) steps.push(await actions.moveEntry(id, targetId, 'inside', agreed));
     // After the moves: the tree as it is now.
     const map = state.sync.tree.map;
     const target = linkTarget(map, targetId);
     if (!target || !moving.some((id) => isAtTarget(map, id, targetId))) return;
-    remember(targetId);
-    if (say && !within) {
+    // A tab that was open and is not open there was refused, which is said already: "moved"
+    // would hide that. Closed on purpose (the setting), it has moved as asked.
+    const intoClosed = windowOf(map, targetId)?.chromeWindowId === null;
+    const arrived = wereOpen.filter((id) => {
+      const tab = map.get(id);
+      return isAtTarget(map, id, targetId) && tab?.type === 'tab' && tab.chromeTabId !== null;
+    });
+    const asSet = intoClosed && state.moveIntoSaved === 'close';
+    if (asSet || wereOpen.length === 0 || arrived.length > 0) remember(targetId);
+    if (say && !within && (asSet || arrived.length === wereOpen.length)) {
       const named = !bg.lists.keptPrivate(listOf(map, targetId));
       const text = t.linkMenu.move;
       notify(

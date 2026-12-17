@@ -240,6 +240,17 @@ export class Tree {
     };
   }
 
+  /** What was changed and put back since the last `takeChanges` counts as not changed. */
+  forgetUnchanged(): void {
+    for (const [id, before] of [...this.previous]) {
+      if (JSON.stringify(this.nodes.get(id) ?? null) !== JSON.stringify(before)) continue;
+      this.previous.delete(id);
+      this.previousLists.delete(id);
+      this.upserted.delete(id);
+      this.deleted.delete(id);
+    }
+  }
+
   /** Returns and resets everything that changed since the last call. */
   takeChanges(): TreeChanges {
     const changes = this.changesSoFar();

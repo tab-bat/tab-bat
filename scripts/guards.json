@@ -416,10 +416,42 @@
   },
   {
     "id": "move-across-not-opened-stays-open",
-    "what": "a page moved into the private windows that did not open there stays open where it is",
+    "what": "pages moved into the private windows that did not open there stay open where they are",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "if (tabs.length > 0 && tabs.every(({ id }) => onlyHere(id))) {",
-    "mutation": "if (false) {",
+    "pattern": "({ id }) => exists(id) && !isOpenNow(id) && (unsaved || (wanted && keptNowhere(id))),",
+    "mutation": "() => false,",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "move-across-refused-taken-back",
+    "what": "a refused move between private and normal windows leaves the window with its name and saved tabs",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "const back = closing.size === 0 && !withOthers;",
+    "mutation": "const back = false;",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "move-across-stayed-in-its-list",
+    "what": "a tab that stays open after a partly refused move stays in its list",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "const listId = listOf(before, first.id);",
+    "mutation": "const listId = listOf(this.tree.map, ROOT_ID);",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "undo-leaves-private-windows-with-yes",
+    "what": "the yes to take entries out of the private windows with undo or redo counts",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "neverStored(id as ListId) || isListId(id)",
+    "mutation": "isListId(id)",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "undo-crossing-saves-before-close",
+    "what": "undo of a move between private and normal windows saves private entries in the tree before they close, so that they open again",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "const movesOn = step.crossing !== undefined;",
+    "mutation": "const movesOn = false;",
     "tests": ["src/lib/background/move-across-order.test.ts"]
   },
   {
