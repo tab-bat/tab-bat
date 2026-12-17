@@ -48,11 +48,16 @@ import { moveCrossing, neverStored, privateListsLeft } from '../tree/private-lis
 import { windowOf } from '../tree/rules';
 import type { TreeSync } from '../tree/sync';
 import { PRIVATE_LIST, type ListId, type NodeId } from '../tree/types';
+import { digestOf } from '../sync/split';
 import type { MoveActions, MoveAgreed } from './browser-actions/move';
 import type { OpeningActions } from './browser-actions/opening';
 import type { TabActions } from './browser-actions/tabs';
 import type { Undoable } from './commit';
 import type { Background } from './context';
+import type { SessionStore } from './private-windows-controller';
+
+/** The digest of the menu as built last, in the session's memory (see `LinkMenuDeps.session`). */
+const BUILT_SESSION_KEY = 'linkMenuBuilt';
 
 /** Where in the browser a menu shows: on links, or on pages. */
 export type MenuContext = 'link' | 'page';
@@ -176,6 +181,12 @@ export interface LinkMenuDeps {
   linkLabel?(tabId: number, url: string): Promise<string | undefined>;
   /** How long the menu waits after a change before it is built again. */
   delayMs?: number;
+  /**
+   * The session's memory, where the browser keeps the menu while the background sleeps
+   * (Chrome): what the menu was built as is kept there as a digest, without its titles, so
+   * that a woken background leaves a menu alone that is still right.
+   */
+  session?: SessionStore;
 }
 
 /** A click on the menu, as the browser gives it (Firefox names the link's text too). */
@@ -304,6 +315,8 @@ export function createLinkMenu(
   let timer: ReturnType<typeof setTimeout> | undefined;
   /** The menu as built last, to leave the browser's alone when nothing changed. */
   let built = '';
+  /** Whether this background has built the menu, or looked for what the one before it built. */
+  let looked = false;
   /** Whether the menu built last marks its targets (undefined: none built yet). */
   let builtMarks: boolean | undefined;
   /** One build after another: the browser's menus are changed in several calls. */
@@ -392,12 +405,22 @@ export function createLinkMenu(
       return false;
     }
     const shape = JSON.stringify(models);
+    const digest = deps.session && (await digestOf(shape));
+    if (!looked) {
+      looked = true;
+      // ignore: unknown what the browser has: built anew.
+      const kept = await deps.session?.get(BUILT_SESSION_KEY).catch(() => undefined);
+      if (digest !== undefined && kept?.[BUILT_SESSION_KEY] === digest) built = shape;
+    }
     if (shape === built) {
       builtMarks = marked;
       return false;
     }
     built = shape;
     try {
+      // Not while it is built: a background stopped halfway leaves half a menu.
+      // ignore: the session's memory is full: the menu follows the tree all the same.
+      await deps.session?.set({ [BUILT_SESSION_KEY]: null }).catch(() => undefined);
       await menus.remove(MENU_ROOTS.link);
       await menus.remove(MENU_ROOTS.page);
       await menus.remove(MENU_ROOTS.move);
@@ -417,6 +440,8 @@ export function createLinkMenu(
         if (models.move) await create(menus, models.move, ['page']);
       }
       builtMarks = marked;
+      // ignore: not kept: the next background builds it once more.
+      await deps.session?.set({ [BUILT_SESSION_KEY]: digest }).catch(() => undefined);
       // Firefox: a menu shown meanwhile, also one that opened halfway through this build with
       // only some of the entries, shows them all now; with none shown, nothing happens.
       menus.refresh?.();

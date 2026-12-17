@@ -2176,6 +2176,14 @@
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   },
   {
+    "id": "half-built-menu-built-anew",
+    "what": "a background stopped halfway through building the browser's menus leaves no word that they are built: the next one builds them anew",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "      await deps.session?.set({ [BUILT_SESSION_KEY]: null }).catch(() => undefined);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
     "id": "late-window-found-after-a-stop",
     "what": "a saved window Tab-Bat gave up waiting for, made after the background stopped, is taken over by the next start: not there twice",
     "file": "src/lib/background/browser-actions/opening.ts",

@@ -15,6 +15,7 @@ import {
   pageServer,
   removeTempDirs,
   settled,
+  sleep,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -84,6 +85,34 @@ const menuNotes = () =>
     all: self.menuNotes.titles,
     rebuilt: self.menuNotes.rebuilt,
   }));
+
+test('a woken background leaves the menu as it is', { timeout: 60000 }, async () => {
+  const url = pages.url('wakes');
+  const windowId = await s.run(
+    (address) => chrome.windows.create({ url: address, focused: false }).then((w) => w.id),
+    url,
+  );
+  const node = await waitFor(async () =>
+    (await s.nodes()).find((n) => n.type === 'window' && n.chromeWindowId === windowId),
+  );
+  const entry = `tb-link:open:t:${node.id}`;
+  assert.ok(await waitFor(() => hasEntry(entry)), 'the window in the menu');
+  const page = (await s.browser.pages()).find((p) => p.url() === url);
+  await s.closeViews();
+  // The last build waits a second after the last change.
+  await sleep(2000);
+  assert.ok(await s.stopWorker(), 'the background is stopped');
+  // The same page again wakes it, and changes nothing the menu shows.
+  await page.reload();
+  assert.ok(await waitFor(() => s.workerRunning()), 'awake again');
+  await noteMenu();
+  // A fixed wait: the start builds the menu a second after it is done, if at all.
+  await sleep(3000);
+  assert.equal((await menuNotes()).rebuilt, 0, 'not built again');
+  assert.equal(await hasEntry(entry), true, 'still there');
+  await s.run((id) => chrome.windows.remove(id), windowId);
+  assert.ok(await waitFor(async () => !(await hasEntry(entry))), 'and it follows the tree');
+});
 
 /** The small windows opened so far, by their address. */
 const asked = new Set();
