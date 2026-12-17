@@ -3,6 +3,7 @@
   import { t } from '@/lib/i18n';
   import { privateLeaveNoAskSetting, privateMoveNoAskSetting } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /**
    * The questions when a window goes between private and normal, and when entries leave a
@@ -10,10 +11,10 @@
    */
   let privateMoveNoAsk = $state(false);
   void privateMoveNoAskSetting.getValue().then((value) => (privateMoveNoAsk = value));
-  privateMoveNoAskSetting.watch((value) => (privateMoveNoAsk = value));
+  follow(privateMoveNoAskSetting, (value) => (privateMoveNoAsk = value));
   let privateLeaveNoAsk = $state(false);
   void privateLeaveNoAskSetting.getValue().then((value) => (privateLeaveNoAsk = value));
-  privateLeaveNoAskSetting.watch((value) => (privateLeaveNoAsk = value));
+  follow(privateLeaveNoAskSetting, (value) => (privateLeaveNoAsk = value));
 </script>
 
 <label>

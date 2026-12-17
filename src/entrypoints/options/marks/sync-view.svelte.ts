@@ -1,6 +1,7 @@
 import { settingsSyncConfig } from '@/lib/background/settings-sync';
 import { serverSetting, syncSetting, syncTargets } from '@/lib/settings';
 import type { SyncView } from './marks';
+import { follow } from '../follow';
 
 /**
  * The storage locations and the settings sync as the marks need them, kept up to date:
@@ -14,13 +15,13 @@ export function syncView(): SyncView {
       view.storage = server || syncTargets(sync).length > 0;
     });
   readStorage();
-  syncSetting.watch(readStorage);
-  serverSetting.watch(readStorage);
+  follow(syncSetting, readStorage);
+  follow(serverSetting, readStorage);
   const readChoice = (config: { own?: boolean; groups: SyncView['groups'] }) => {
     view.own = config.own ?? false;
     view.groups = [...config.groups];
   };
   void settingsSyncConfig.getValue().then(readChoice);
-  settingsSyncConfig.watch(readChoice);
+  follow(settingsSyncConfig, readChoice);
   return view;
 }

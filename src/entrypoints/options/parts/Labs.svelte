@@ -13,11 +13,12 @@
   } from '@/lib/labs';
   import { editValue, labsSetting } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   // Labs: experiments on this device, each a switch or a choice among options.
   let labs = $state(labsOf(undefined));
   void labsSetting.getValue().then((value) => (labs = labsOf(value)));
-  labsSetting.watch((value) => (labs = labsOf(value)));
+  follow(labsSetting, (value) => (labs = labsOf(value)));
 
   function setLab(id: LabId, value: boolean | string) {
     // The stored choice is checked again in `withLab`: a value that does not fit is dropped.

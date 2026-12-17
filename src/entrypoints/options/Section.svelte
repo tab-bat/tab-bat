@@ -72,7 +72,9 @@
   import { own } from '@/lib/guards';
   import type { PortableGroup } from '@/lib/portable-settings';
   import { openHelp } from './open-help';
+  import { searchOf } from './search/settings-search.svelte';
   import ResetSection from './ResetSection.svelte';
+  import { provideShown } from './shown.svelte';
 
   /**
    * A section of the settings page that folds open and shut. With `enabled`, it has
@@ -131,7 +133,14 @@
   // Not available here (a local folder in Firefox): it still opens, to say why (0.37.1).
   const usable = $derived(enabled !== false || unavailable || openable);
   const shown = $derived(open && usable);
+  provideShown(() => shown);
   const bodyId = $derived(`section-${id}`);
+
+  // The search in the settings reads the sections from the page: while it runs, a shut one has
+  // its content there too, hidden. A match in it opens it, as a link to it does.
+  const search = searchOf();
+  const inPage = $derived(shown || (usable && search?.searching === true));
+  $effect(() => search?.addSection(id, () => (open = true)));
 
   function toggle() {
     if (!usable) return;
@@ -223,10 +232,10 @@
       </label>
     {/if}
   </div>
-  {#if shown}
-    <div class="body" id={bodyId}>
+  {#if inPage}
+    <div class="body" id={bodyId} hidden={!shown}>
       {@render children()}
-      {#if own(HELP_FOR_SECTION, id) || resets}
+      {#if shown && (own(HELP_FOR_SECTION, id) || resets)}
         <p class="section-end">
           {#if own(HELP_FOR_SECTION, id)}
             <!-- More about it, right where the setting is. -->

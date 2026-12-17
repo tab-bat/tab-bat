@@ -3,11 +3,12 @@
   import { t } from '@/lib/i18n';
   import { arrangeTabStripSetting } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** Tabs below a dragged tab come along in the tab strip. */
   let arrangeTabStrip = $state(arrangeTabStripSetting.fallback);
   void arrangeTabStripSetting.getValue().then((on) => (arrangeTabStrip = on));
-  arrangeTabStripSetting.watch((on) => (arrangeTabStrip = on));
+  follow(arrangeTabStripSetting, (on) => (arrangeTabStrip = on));
 </script>
 
 <label>

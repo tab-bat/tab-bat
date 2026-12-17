@@ -11,6 +11,7 @@
   } from '@/lib/profile';
   import { editValue, profileSetting, syncSetting } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /**
    * This profile's name and color, and whether they are shown (`profile.ts`). The values stay
@@ -22,7 +23,7 @@
     // ignore: not readable: the defaults show until the next change of the setting.
     () => undefined,
   );
-  profileSetting.watch((stored) => (profile = profileOf(stored)));
+  follow(profileSetting, (stored) => (profile = profileOf(stored)));
 
   /** The sync's name of this device: suggested as the name when it is switched on. */
   let deviceName = $state('');
@@ -31,7 +32,7 @@
     // ignore: not readable: no name is suggested.
     () => undefined,
   );
-  syncSetting.watch((sync) => (deviceName = cleanProfileName(sync.machineName)));
+  follow(syncSetting, (sync) => (deviceName = cleanProfileName(sync.machineName)));
 
   const change = (edit: (now: ProfileSetting) => ProfileSetting) =>
     save(editValue(profileSetting, (stored) => edit(profileOf(stored))));

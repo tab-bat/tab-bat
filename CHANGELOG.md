@@ -49,6 +49,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - "Move to new window", and moving open tabs into another list or a closed window, leave the tree as it was when the browser does not open the window, and say so. Before, an empty window could stay behind, and saved tabs below an open one were left apart from it.
 - A saved window that the browser opens only long after you asked for it comes up twice less often, as the saved window and as a new one beside it, when Tab-Bat's background stopped in between. It can still happen while the new window is blank, in Firefox until the website answers.
 - In Chrome, the right-click menus of Tab-Bat are no longer built again each time its background wakes up, so a right-click at that moment does not find them half built.
+- The settings have a search: the field at the top left finds sections and settings on all pages by name, option or hint, also by a few other words ("dark" finds the colors). Enter or a click opens the setting on its page, the arrow keys move through the matches, and Esc clears the field.
 
 ## 1.5.0 – 2026-12-14
 

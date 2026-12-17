@@ -4,11 +4,12 @@
   import { BACKUP_INTERVALS, backupIntervalSetting } from '@/lib/settings';
   import { intervalLabel } from '../setting-labels';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** How often the automatic backup in this browser is made. */
   let backupInterval = $state(backupIntervalSetting.fallback);
   void backupIntervalSetting.getValue().then((minutes) => (backupInterval = minutes));
-  backupIntervalSetting.watch((minutes) => (backupInterval = minutes));
+  follow(backupIntervalSetting, (minutes) => (backupInterval = minutes));
 </script>
 
 <label class="field">

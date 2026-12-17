@@ -59,9 +59,14 @@ export function termRanges(text: string, terms: readonly string[]): [number, num
       found.push([at, at + term.length]);
     }
   }
-  found.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  return joinRanges(found);
+}
+
+/** [start, end) pairs in order, those that overlap or touch joined to one. */
+export function joinRanges(ranges: readonly [number, number][]): [number, number][] {
+  const sorted = ranges.toSorted((a, b) => a[0] - b[0] || a[1] - b[1]);
   const joined: [number, number][] = [];
-  for (const range of found) {
+  for (const range of sorted) {
     const last = joined.at(-1);
     if (last && range[0] <= last[1]) last[1] = Math.max(last[1], range[1]);
     else joined.push([...range]);

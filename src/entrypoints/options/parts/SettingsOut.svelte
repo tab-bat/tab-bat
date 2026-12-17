@@ -12,6 +12,7 @@
   import { connectedTargets, serverSetting, syncSetting } from '@/lib/settings';
   import { exportRaw, toBase64 } from '@/lib/sync/format';
   import { loadKeyCheck, loadSyncKey } from '@/lib/sync/keystore';
+  import { follow } from '../follow';
 
   /** All settings out, as a file or a setup code; the sync access only with a password. */
   let withAccess = $state(false);
@@ -27,8 +28,8 @@
         (hasSync = connectedTargets(sync).length > 0 || serverAccessOfConfig(server) !== undefined),
     );
   readHasSync();
-  syncSetting.watch(readHasSync);
-  serverSetting.watch(readHasSync);
+  follow(syncSetting, readHasSync);
+  follow(serverSetting, readHasSync);
 
   async function currentFile(): Promise<SettingsFile | undefined> {
     outMessage = undefined;
