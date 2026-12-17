@@ -291,6 +291,24 @@ describe('a snapshot too large for a place', () => {
     expect(await log.readSnapshots(list)).toEqual([{ member: a, data: big('x') }]);
   });
 
+  it('all asked for: one that cannot be read fails the reading, in a folder and on the server', async () => {
+    const { store, log } = smallFiles(2000);
+    await log.writeSnapshot(list, a, big('x'));
+    const server = new ServerLog(store as unknown as ServerEvents);
+    const both = [log, server];
+    for (const each of both) expect(await each.readSnapshots(list, true)).toHaveLength(1);
+    // A part of it missing, the file not readable, then the folder.
+    store.files.delete(partsIn(store)[0]!);
+    for (const each of both) await expect(each.readSnapshots(list, true)).rejects.toThrow();
+    store.get = () => Promise.reject(new Error('503'));
+    for (const each of both) await expect(each.readSnapshots(list, true)).rejects.toThrow('503');
+    store.list = () => Promise.reject(new Error('offline'));
+    for (const each of both) {
+      await expect(each.readSnapshots(list, true)).rejects.toThrow('offline');
+      expect(await each.readSnapshots(list)).toEqual([]);
+    }
+  });
+
   it('the parts of the one before go only once the new one is complete', async () => {
     const { store, done, log } = smallFiles(2000);
     await log.writeSnapshot(list, a, big('x'));

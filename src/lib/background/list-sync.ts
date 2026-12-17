@@ -37,6 +37,8 @@ import {
   listsRekeyWaitingSetting,
   lockedListsAtSetting,
   lockedListsSetting,
+  noteRunItem,
+  noteWritersSetting,
   removedDevicesSetting,
 } from '../settings';
 import {
@@ -79,9 +81,13 @@ import {
 } from '../lists/replica';
 import type { ListStatus } from '../settings';
 import {
+  judgeOwnNotes,
+  noteWritten,
   openForNote,
   presenceDue,
   readersOf,
+  withRun,
+  type NoteRun,
   type Presence,
   type RoomMember,
 } from '../shared/presence';
@@ -1466,6 +1472,55 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     return join;
   }
 
+  /** This browser session as its notes name it, made once. */
+  async function noteRun(): Promise<NoteRun> {
+    const known = await noteRunItem.getValue();
+    if (known) return known;
+    const run: NoteRun = { id: crypto.randomUUID(), lasted: 0, wrote: {} };
+    await noteRunItem.setValue(run);
+    return run;
+  }
+
+  /**
+   * Whether another installation writes notes with this device's id (a copied browser
+   * profile): this one then takes a new id. A single note it does not know is only noted and
+   * written over: it may be its own, from right before a crash of the computer.
+   */
+  async function sharedId(
+    places: ListPlace[],
+    key: CryptoKey | undefined,
+    id: DeviceId,
+    run: NoteRun,
+    now: number,
+  ): Promise<boolean> {
+    const lastOwn = await lastWriteSetting.getValue();
+    if (lastOwn === null) return false;
+    const notes: { place: PlaceId; note: Presence }[] = [];
+    for (const place of places) {
+      // ignore: not read there: no other installation is concluded from it.
+      const text = await place.store.get(devicePath(id)).catch(() => undefined);
+      if (!text) continue;
+      const note = await openText(key, text, { context: `presence|${id}` })
+        .then((plain) => parseAs(plain, isPresence))
+        // ignore: not opened: no other installation is concluded from it.
+        .catch(() => undefined);
+      if (note) notes.push({ place: place.id, note });
+    }
+    const writers = await noteWritersSetting.getValue();
+    const judged = judgeOwnNotes(notes, lastOwn, run, writers, now);
+    if (judged.verdict === 'own') return false;
+    if (judged.verdict === 'shared') {
+      await noteWritersSetting.setValue({ runs: writers.runs });
+      return true;
+    }
+    await noteWritersSetting.setValue({ ...writers, stranger: judged.stranger });
+    // Written over in this round, not only when due: another installation that still writes
+    // notices it, or writes again and is noticed here.
+    written = undefined;
+    deps.log('device-note-unknown', {});
+    return false;
+  }
+
   /**
    * This device's note in the places: name, browser, when it was last there, its open
    * windows and active lists; written when that changes, else every few minutes. The others'
@@ -1494,28 +1549,18 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       );
     });
     const now = Date.now();
-    // Its own note, newer than this device last wrote it: another installation with the same
-    // id writes there (a copied browser profile). This one takes a new id.
-    const lastOwn = await lastWriteSetting.getValue();
-    if (lastOwn !== null) {
-      for (const place of places) {
-        // ignore: not read there: no other installation is concluded from it.
-        const text = await place.store.get(devicePath(self.id)).catch(() => undefined);
-        if (!text) continue;
-        const note = await openText(key, text, { context: `presence|${self.id}` })
-          .then((plain) => parseAs(plain, isPresence))
-          // ignore: not opened: no other installation is concluded from it.
-          .catch(() => undefined);
-        if (note && note.seenAt > lastOwn) {
-          await lastWriteSetting.setValue(null);
-          deps.onSharedId();
-          return;
-        }
-      }
+    const run = await noteRun();
+    if (await sharedId(places, key, self.id, run, now)) {
+      await lastWriteSetting.setValue(null);
+      // The places this session wrote to hold the other one's note from now on.
+      await noteRunItem.setValue(null);
+      deps.onSharedId();
+      return;
     }
     const active = lists.filter((l) => deps.statusOf(l.id) === 'active').map((l) => l.id);
     const reads = [...reading];
     if (presenceDue(written, { open, name: self.name, lists: active, reads }, now)) {
+      const session = noteWritten(run, now);
       const note: Presence = {
         name: self.name,
         browser: self.browser,
@@ -1524,22 +1569,31 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         open,
         lists: active,
         reads,
+        run: run.id,
+        lasted: session.lasted,
       };
       const text = await sealText(key, JSON.stringify(note), `presence|${self.id}`);
       // Noted before it is written: stopped in between (an update, a place that
-      // fails), the note there is never newer than what this device knows it wrote.
+      // fails), the note there is never newer than what this device knows it wrote. Only a
+      // crash of the computer can take that memory back (`judgeOwnNotes`).
+      const writers = await noteWritersSetting.getValue();
+      const withThis = withRun(writers, run.id);
+      if (withThis !== writers) await noteWritersSetting.setValue(withThis);
       await lastWriteSetting.setValue(now);
+      const wrote = { ...run.wrote };
       let stored = false;
       for (const place of places) {
         // A place that refuses it is noted; the round goes on.
         try {
           await place.store.makeFolders('devices');
           await place.store.put(devicePath(self.id), text);
+          wrote[place.id] = now;
           stored = true;
         } catch (error) {
           placeError(place.id, error);
         }
       }
+      await noteRunItem.setValue({ ...session, wrote });
       // Refused everywhere: not counted as written, so the next round tries again instead of
       // waiting for the interval.
       if (stored) written = { open, seenAt: now, name: self.name, lists: active, reads };

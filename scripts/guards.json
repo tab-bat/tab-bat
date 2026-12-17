@@ -3185,5 +3185,93 @@
     "pattern": "      this.onHeldBack?.(chromeWindowId);\n      return 'waits';",
     "mutation": "      this.onHeldBack?.(chromeWindowId);\n      return false;",
     "tests": ["src/lib/background/one-page-return.test.ts"]
+  },
+  {
+    "id": "own-note-after-crash",
+    "what": "a note from a browser session of this installation is no other installation",
+    "file": "src/lib/shared/presence.ts",
+    "pattern": "!writers.runs.includes(note.run)",
+    "mutation": "true",
+    "tests": ["src/lib/shared/presence.test.ts", "src/lib/background/device-identity.test.ts"]
+  },
+  {
+    "id": "copied-profile-recognized",
+    "what": "a second note this installation did not write means another one uses its id",
+    "file": "src/lib/shared/presence.ts",
+    "pattern": "if (known && now - known.at < STRANGER_MS) return { verdict: 'shared' };",
+    "mutation": "",
+    "tests": ["src/lib/shared/presence.test.ts", "src/lib/background/device-identity.test.ts"]
+  },
+  {
+    "id": "own-number-read-elsewhere",
+    "what": "an own pack number only another place has does not hold this device's packs back",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "ownReadElsewhere(record, place.id) >= pack.seq - 1",
+    "mutation": "false",
+    "tests": ["src/lib/lists/replica.test.ts", "src/lib/background/device-identity.test.ts"]
+  },
+  {
+    "id": "own-number-missing-waits",
+    "what": "an own pack number no place has read is still waited for",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "ownReadElsewhere(record, place.id) >= pack.seq - 1",
+    "mutation": "true",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "copied-profile-seen-at-once",
+    "what": "a newer note where this session wrote is another installation's, at once",
+    "file": "src/lib/shared/presence.ts",
+    "pattern": "note.seenAt > (own(run.wrote, place) ?? Infinity)",
+    "mutation": "false",
+    "tests": ["src/lib/shared/presence.test.ts", "src/lib/background/device-identity.test.ts"]
+  },
+  {
+    "id": "own-number-tidied-not-skipped",
+    "what": "an own number missing in a place is not passed over when a snapshot there covers it",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (covered === false || waitedEnough) {",
+    "mutation": "if (true) {",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "own-number-snapshots-unread",
+    "what": "snapshots that cannot be read are not taken for none when passing over an own number",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (covered === false || waitedEnough) {",
+    "mutation": "if (covered !== true || waitedEnough) {",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "own-packs-read-go-everywhere",
+    "what": "what own packs from before a crash bring back goes to every place",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (changed && own) record.wholeDue = true;",
+    "mutation": "",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "own-number-used-before-taken",
+    "what": "a pack is not sent under a number used before that looks free",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (first <= (record.ownBefore ?? 0)) throw new PackTaken(first);",
+    "mutation": "",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "unwritable-place-not-emptied",
+    "what": "a place that can be read but not written gets one whole state, not one per round",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (wholeAt === undefined || (record.sent[place] ?? 0) >= wholeAt) return false;",
+    "mutation": "return false;",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "cut-off-snapshot-unknown",
+    "what": "a snapshot that does not parse is not taken for none when passing over an own number",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "parsed.includes(undefined) ? UNKNOWN : false",
+    "mutation": "false",
+    "tests": ["src/lib/lists/replica.test.ts"]
   }
 ]

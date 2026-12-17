@@ -16,6 +16,9 @@ const INTERNAL_CODES: Record<string, string> = {
   // Drawing the profile's letter into an icon: only logged; the plain icon stays.
   'no-canvas': 'profile-icon.ts',
   'icon-too-slow': 'profile-icon.ts',
+  // A snapshot not read whole: the caller takes it as unknown and waits (`snapshotCovers`).
+  'snapshot-gone': 'event-log.ts',
+  'snapshot-part-missing': 'event-log.ts',
 };
 
 describe('errors as the user reads them', () => {
