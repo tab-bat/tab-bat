@@ -14,8 +14,9 @@ after(async () => {
   removeTempDirs();
 });
 
-const NOT_DONE = /wurde nicht ausgeführt/;
-const NO_ANSWER = /Hintergrund von Tab-Bat antwortet nicht/;
+// In the browser's language: `--lang` does not set it on Linux (CI).
+const NOT_DONE = /wurde nicht ausgeführt|was not done/;
+const NO_ANSWER = /Hintergrund von Tab-Bat antwortet nicht|background of Tab-Bat does not answer/;
 const text = (page) => page.evaluate(() => document.querySelector('.floating').innerText);
 /** From now on the page's connections reach nobody, until `heard`. */
 const unheard = (page) =>
@@ -135,7 +136,9 @@ test(
         await s.stopWorker({ mayWake: true });
         const tree = await s.extensionPage('tree.html');
         assert.ok(
-          await waitFor(async () => /neueres Tab-Bat/.test(await text(tree)), { soft: true }),
+          await waitFor(async () => /neueres Tab-Bat|newer Tab-Bat/.test(await text(tree)), {
+            soft: true,
+          }),
           'the page says why there is no tree',
         );
         // Asserting that the other message does not come: it would after 10 s.
