@@ -196,7 +196,7 @@ export const home: Record<Language, HomeText> = {
       heading: 'Privacy',
       statement:
         'Without a storage location, everything stays in the browser. With one, your lists go only to the place you set up, end-to-end encrypted by default. Nothing goes to the developer, and there are no analytics.',
-      more: 'There is no account, no server of the developer, no tracking and no advertising. Like the browser itself, the tree may load a tab’s icon from the tab’s website.',
+      more: 'There is no account, no server of the developer, no tracking and no advertising. Like the browser itself, the tree may load a tab’s icon from the tab’s website. “Get missing titles” opens the pages of saved tabs for a moment, only when you choose it.',
       policyLink: 'What is stored where, and what a storage location can still see',
     },
     sync: {
@@ -360,7 +360,7 @@ export const home: Record<Language, HomeText> = {
       heading: 'Datenschutz',
       statement:
         'Ohne Speicherort bleibt alles im Browser. Mit einem gehen deine Listen nur an den Speicherort, den du eingerichtet hast, standardmäßig Ende-zu-Ende-verschlüsselt. Nichts geht an den Entwickler, und es gibt keine Analyse.',
-      more: 'Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst kann der Baum das Symbol eines Tabs von dessen Website laden.',
+      more: 'Es gibt kein Konto, keinen Server des Entwicklers, kein Tracking und keine Werbung. Wie der Browser selbst kann der Baum das Symbol eines Tabs von dessen Website laden. „Fehlende Titel holen“ öffnet die Seiten gespeicherter Tabs kurz, nur wenn du es auswählst.',
       policyLink: 'Was wo gespeichert ist und was ein Speicherort trotzdem sieht',
     },
     sync: {
