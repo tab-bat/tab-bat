@@ -11,6 +11,9 @@
 // The access to the addresses is in the manifest of the test copy: headless Chrome cannot
 // answer the browser's question. Not with a local folder: its picker cannot be answered
 // headless either.
+// covers: src/lib/sync/connect.ts, src/lib/sync/place-key.ts, src/lib/sync/join.ts
+// covers: src/entrypoints/options/SyncSettings.svelte
+// covers: src/entrypoints/options/ServerSettings.svelte
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

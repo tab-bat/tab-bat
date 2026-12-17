@@ -11,6 +11,8 @@
 //
 // The access to the address is in the manifest of the test copy: headless Chrome cannot
 // answer the browser's question.
+// covers: src/lib/background/backup-cleanup.ts, src/lib/lists/backup-cleanups.ts
+// covers: src/lib/sync/location-backups.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

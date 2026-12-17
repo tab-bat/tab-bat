@@ -10,6 +10,7 @@
 // the backup before an update and `runtime.reload()`, as a store update does after
 // `runtime.onUpdateAvailable`; it needs the "everyday" build (`npx wxt build -b chrome --mode
 // everyday`, which `npm run test:browser` makes for this file).
+// covers: src/lib/tree-window.ts, src/lib/local-build.ts, src/lib/background/update-backup.ts
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, readFileSync, writeFileSync } from 'node:fs';

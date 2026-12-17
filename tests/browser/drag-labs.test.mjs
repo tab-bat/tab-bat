@@ -6,6 +6,9 @@
 // scrolling at the edge. Drag events are made in the page (`syntheticDrag`), so that the
 // browser's own scrolling plays no part; one real mouse drag checks the gap and the label as a
 // hand would do it. Firefox: firefox.test.mjs.
+// covers: src/entrypoints/tree/drag-aids.svelte.ts, src/entrypoints/tree/drag-chip.ts
+// covers: src/entrypoints/tree/DropGhost.svelte, src/entrypoints/tree/DropLabel.svelte
+// covers: src/lib/tree/drop-place.ts, src/lib/tree/drop-target.ts, src/lib/labs.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

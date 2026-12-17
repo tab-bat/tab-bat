@@ -3,6 +3,8 @@
 // browser's history (Ctrl+Shift+T): it is the saved window again. A window opened by hand with
 // the same page at the same place is not. In Chrome and in Firefox (skipped without a test
 // Firefox on a developer's machine; on CI that fails).
+// covers: src/lib/tree/reopened.ts, src/lib/background/keep-reopened.ts
+// covers: src/lib/tree/window-match.ts, src/lib/tree/sync.ts
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

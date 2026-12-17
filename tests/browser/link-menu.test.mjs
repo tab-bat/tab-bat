@@ -7,6 +7,9 @@
 // and a click is dispatched to the worker's own `contextMenus.onClicked` listeners. Chrome
 // cannot read its menu's titles back: the worker's `contextMenus.create` is wrapped to note
 // them (and `remove` to count how often the menu is built again).
+// covers: src/lib/background/link-menu.ts, src/lib/tree/link-targets.ts
+// covers: src/entrypoints/quicklist/LinkWindow.svelte, src/entrypoints/tree/LinkQuestion.svelte
+// covers: src/entrypoints/tree/link-ask.ts, src/entrypoints/options/parts/LinkMenu.svelte
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

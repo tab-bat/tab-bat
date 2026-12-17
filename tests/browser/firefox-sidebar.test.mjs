@@ -4,6 +4,7 @@
 // tab), without the setup, which belongs to Tab-Bat's own window. The sidebar is opened in
 // Firefox's own window, as its button does (`sidebarAction.open` needs a user's click, which
 // BiDi cannot give to Firefox's interface); its page is read through `extension.getViews`.
+// covers: src/lib/side-panel.ts, src/entrypoints/tree/main.ts, src/entrypoints/tree/App.svelte
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { backupOf, pageServer, removeTempDirs, waitFor } from './lib.mjs';

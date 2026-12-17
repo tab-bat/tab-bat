@@ -10,6 +10,8 @@
 // there (with two entries Firefox would put them under "Tab-Bat ›").
 // The menus are read and clicked in Firefox's own window (see firefox.mjs); the menu of the tab
 // strip is opened there by script, as BiDi has no pointer on Firefox's own interface.
+// covers: src/lib/background/link-menu.ts, src/lib/tree/link-targets.ts, src/lib/tree/sync.ts
+// covers: src/entrypoints/quicklist/LinkWindow.svelte
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pageServer, removeTempDirs, waitFor } from './lib.mjs';

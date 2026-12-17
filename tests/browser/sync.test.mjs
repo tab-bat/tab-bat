@@ -7,6 +7,8 @@
 // gets back an old sync record after sending, as if it had died before saving it.
 //
 // Not with a local folder: Chrome's folder picker cannot be answered headless.
+// covers: src/lib/sync/, src/lib/shared/, src/lib/background/sync-engine.ts
+// covers: src/lib/background/sync-round.ts, src/lib/background/list-sync.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';

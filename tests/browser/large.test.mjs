@@ -7,6 +7,8 @@
 // ms) for nearly every change. The bounds leave room for a slow machine, not for that.
 // It checks durations against a budget: never next to other files (scripts/test-browser.mjs).
 // test-browser: alone
+// covers: src/entrypoints/tree/VirtualTree.svelte, src/entrypoints/tree/TreeItem.svelte
+// covers: src/entrypoints/tree/tree-client.svelte.ts, src/lib/tree/virtual-rows.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

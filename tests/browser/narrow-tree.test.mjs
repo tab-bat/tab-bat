@@ -8,6 +8,8 @@
 // where it does not fit beside the buttons it takes a line below them (seen in 1.3.0: three
 // lines clamped, the end cut off). "Move ›" of a tab with the targets of "Add link to", and the
 // quick list that picks one, stay inside a 320 px window.
+// covers: src/entrypoints/tree/App.svelte, src/entrypoints/tree/app.css
+// covers: src/entrypoints/tree/TreeOverview.svelte, src/entrypoints/tree/UndoHistory.svelte
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { backupOf, extensionCopy, launch, removeTempDirs, tempDir, waitFor } from './lib.mjs';

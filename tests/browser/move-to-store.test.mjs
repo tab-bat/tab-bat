@@ -9,6 +9,9 @@
 // Both builds are built here (`.output/chrome-mv3-everyday`, `.output/chrome-mv3`; set
 // TAB_BAT_NO_BUILD=1 to use the ones that are there):
 //   node --test tests/browser/move-to-store.test.mjs
+// covers: src/lib/import/own-pages.ts, src/lib/backup.ts, src/lib/portable-settings.ts
+// covers: src/entrypoints/tree/ImportDialog.svelte
+// covers: src/entrypoints/options/parts/SettingsIn.svelte
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execSync } from 'node:child_process';

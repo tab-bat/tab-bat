@@ -3,6 +3,8 @@
 // closes and when the tab alone closes (`pinned: false` in `tabs.onUpdated`, then
 // `tabs.onRemoved`). A saved entry keeps its pin; unpinning by hand still unpins (Firefox:
 // `firefox-pinned-close.test.mjs`).
+// covers: src/lib/background/unpin.ts, src/lib/background/browser-events.ts
+// covers: src/lib/tree/closing.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

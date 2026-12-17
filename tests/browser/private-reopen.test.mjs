@@ -4,6 +4,7 @@
 // on the way. A saved window of the main list has the same pages and more, so that the new
 // window is held back until its tabs have settled. In Chrome and in Firefox (skipped without a
 // test Firefox on a developer's machine; on CI that fails).
+// covers: src/lib/tree/reopened.ts, src/lib/tree/private-list.ts, src/lib/tree/window-match.ts
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
