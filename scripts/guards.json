@@ -816,6 +816,14 @@
     "tests": ["src/lib/tree/archive.test.ts", "src/lib/lists/archive-return.test.ts"]
   },
   {
+    "id": "archive-emptied-waiting-stays",
+    "what": "a window empty in the archive before a step that only folds or moves it stays: it can be waiting for its entries from another device",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": "    if (madeRemovable(before)) touched.add(id);\n",
+    "mutation": "    touched.add(id);\n",
+    "tests": ["src/lib/tree/archive.test.ts", "src/lib/lists/archive-return.test.ts"]
+  },
+  {
     "id": "archive-back-stays",
     "what": "a window taken back from the archive stays in the list when it is closed, on every device",
     "file": "src/lib/tree/start-windows.ts",

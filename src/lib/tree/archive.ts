@@ -149,8 +149,20 @@ export function intoArchive(
 }
 
 /**
+ * Whether a step's change of a window can be what left it removable: new, it had entries, it
+ * was not in the archive, or something kept it there. Not a change of a window that was empty
+ * in the archive before (folded, moved): that can be one waiting for its entries from elsewhere.
+ */
+function madeRemovable(before: TreeNode | null): boolean {
+  if (before === null) return true;
+  if (before.type !== 'window') return false;
+  return before.children.length > 0 || before.archivedAt === undefined || isKeptInArchive(before);
+}
+
+/**
  * The archived windows that a step emptied: in the archive, nothing left in them, not kept by
- * themselves (`isKeptInArchive`), and the step changed the window or took something out of it.
+ * themselves (`isKeptInArchive`), and the step took something out of it or made it so
+ * (`madeRemovable`).
  * They would only stand there empty. One that is empty because of what another device sent
  * (its entries deleted there, or not readable yet) is not among them: removed here, its
  * deletion would go out newer than everything and outlast that device taking its own back.
@@ -162,7 +174,7 @@ export function emptiedArchived(
 ): NodeId[] {
   const touched = new Set<NodeId>();
   for (const [id, before] of step) {
-    touched.add(id);
+    if (madeRemovable(before)) touched.add(id);
     if (before?.parentId) touched.add(before.parentId);
   }
   return [...touched].filter((id) => {

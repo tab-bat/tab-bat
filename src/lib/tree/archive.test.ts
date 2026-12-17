@@ -232,6 +232,19 @@ describe('emptiedArchived', () => {
     expect(emptied({}, new Map([['w', null]]))).toEqual(['w']);
   });
 
+  const before = (window: Partial<WindowNode>) =>
+    new Map([['w', new TestTree().window('w', { archivedAt: 1, ...window })]]);
+
+  it('one that lost its name, or came into the archive, in the step', () => {
+    expect(emptied({}, before({ name: 'Trip' }))).toEqual(['w']);
+    expect(emptied({}, before({ archivedAt: undefined }))).toEqual(['w']);
+  });
+
+  // Empty in the archive before: it can be waiting for its entries from another device.
+  it('not one empty there before that the step only folded or moved', () => {
+    expect(emptied({ collapsed: true }, before({}))).toEqual([]);
+  });
+
   it('not one the step did not touch, one kept by itself, or one not in the archive', () => {
     expect(emptied({}, new Map([['t', tabIn('open')]]))).toEqual([]);
     expect(emptied({}, new Map())).toEqual([]);

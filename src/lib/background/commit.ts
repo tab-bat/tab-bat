@@ -800,12 +800,13 @@ export class Commit {
     if (!fromElsewhere && kind === 'step') sync.settleArchiveTimes?.();
     // Every entry on the top level in its list, the lists together.
     sync.normalizeLists();
-    // A window in the archive that this step left empty goes in it, the same way.
-    if (!fromElsewhere && kind === 'step') sync.dropEmptiedArchived?.();
     const crossing = this.guardCrossings(
       sync.tree,
       undoable ? (undoable.kind ?? 'step') : 'change',
     );
+    // A window in the archive that this step left empty goes in it, the same way. After a
+    // crossing was put back, which can bring its last tab back into it.
+    if (!fromElsewhere && kind === 'step') sync.dropEmptiedArchived?.();
     // What this task changed; saved together with what an earlier save left unsaved.
     const taken = sync.tree.takeChanges();
     const changes = this.unsaved.withEarlier(taken, sync.tree);

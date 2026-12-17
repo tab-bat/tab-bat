@@ -707,6 +707,26 @@ describe('changed in the archive here, deleted from it there, in every order', (
     },
   );
 
+  // Empty here for a round until the deleting device takes its deletion back.
+  it.each<[string, (device: Device) => void]>([
+    ['folded', (d) => d.tree.update<WindowNode>('w', { collapsed: true })],
+    ['set to go on in order', (d) => d.tree.update<WindowNode>('w', { nextOnClose: 'order' })],
+  ])('both out, %s while it waits for its entries: whole', async (_name, step) => {
+    const [a, b] = (await devices(2)) as [Device, Device];
+    WAYS['opened and closed into the archive again']!(a);
+    b.closeOne();
+    a.away = new Set(['two']);
+    b.away = new Set(['one']);
+    await b.round();
+    await a.round();
+    a.away = b.away = new Set();
+    await a.round();
+    expect(a.tree.childrenOf('w')).toEqual([]);
+    step(a);
+    await settle(a, b);
+    for (const device of [a, b]) expect(device.outline('w')).toEqual(whole(false));
+  });
+
   // The third device has the window without its entries for a round: it keeps it.
   it.each(
     ['opened and closed into the archive again', 'its name taken away'].flatMap((way) =>
