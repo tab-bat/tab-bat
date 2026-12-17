@@ -6,7 +6,7 @@
 import { browser } from 'wxt/browser';
 import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
-import { placeForOpening, workAreas } from '../../screen';
+import { placeForOpening, workAreas, type WindowBounds } from '../../screen';
 import { listAt, listOf } from '../../tree/lists';
 import { openBefore } from '../../tree/open-window';
 import { neverStored, privateListsLeft, type MoveIntoList } from '../../tree/private-list';
@@ -87,17 +87,49 @@ export function createMoveActions(
     const list = lead === undefined ? undefined : listOf(state.sync.tree.map, lead);
     const moving = nodeIds.filter((id) => listOf(state.sync.tree.map, id) === list);
     const named = naming(moving, t.background.movedToNewWindow, t.background.moveToNewWindow);
+    const before = new Map(state.sync.tree.map);
     const result = state.sync.newWindowWith(moving);
     if (!result) return;
-    if (result.openTabIds.length === 0) return named;
     const [first, ...rest] = result.openTabIds;
-    const created = await createWindowAt(undefined, { tabId: first });
+    if (first === undefined) return named;
+    const created = await windowForTab(undefined, first, () =>
+      // Nothing moved: no window made in the tree either.
+      state.sync.takeChangeBack(before, { saved: false }),
+    );
     if (created?.id === undefined) return;
     state.sync.linkWindow(result.windowNodeId, created.id);
     if (rest.length > 0) {
       await ignoreGone(browser.tabs.move(rest, { windowId: created.id, index: -1 }));
     }
     await applyGroups(result.windowNodeId);
+  }
+
+  /**
+   * A browser window made with an open tab, which moves into it. Without one (refused, not
+   * handed back, or not made in time) that is said, `failed` takes back what the caller did for
+   * it, and the tree follows the browser again: the tabs are where they were, or already in a
+   * window it made all the same.
+   */
+  async function windowForTab(
+    place: WindowBounds | undefined,
+    tabId: number,
+    failed: () => void = () => undefined,
+  ): ReturnType<typeof createWindowAt> {
+    let slow = false;
+    // One that comes late has the tab: its events bring it into the tree.
+    const late = { gaveUp: () => void (slow = true), answered: () => undefined };
+    // ignore: refused: said below, and the tree reads the windows again.
+    const created = await createWindowAt(place, { tabId }, { late }).catch(() => undefined);
+    if (created?.id !== undefined) return created;
+    notify(slow ? t.background.newWindowSlow : t.background.movingRefused, { outcome: 'failed' });
+    failed();
+    for (const window of await read.allWindows()) state.sync.syncWindow(window);
+    // A window that has its tabs again is not emptied by the move: closed later, it is a
+    // window closed as any, with its own step.
+    for (const [windowId, id] of state.movedAway) {
+      if (openTabIdsOf(id).length > 0) state.movedAway.delete(windowId);
+    }
+    return undefined;
   }
 
   /**
@@ -431,6 +463,14 @@ export function createMoveActions(
             }
           }
           await openWindowWith(windowNodeId, result.tabIds);
+          // No window came, and the tabs went back to theirs: none is left empty here.
+          const window = state.sync.tree.get(windowNodeId);
+          if (window?.type !== 'window') return false;
+          if (window.chromeWindowId === null && window.children.length === 0) {
+            state.sync.deleteNode(windowNodeId);
+            state.sync.tree.forgetUnchanged();
+            return false;
+          }
         }
         if (!keepOpen) return false;
         // Those that change between private and normal windows open in it.
@@ -719,13 +759,8 @@ export function createMoveActions(
     if (windowNode?.type !== 'window' || first === undefined) return;
     const areas = await workAreas();
     const place = areas ? placeForOpening(windowNode, areas) : windowNode.bounds;
-    // ignore: refused: said below, and the tree reads the windows again.
-    const created = await createWindowAt(place, { tabId: first }).catch(() => undefined);
-    if (created?.id === undefined) {
-      notify(t.background.movingRefused, { outcome: 'failed' });
-      for (const window of await read.allWindows()) state.sync.syncWindow(window);
-      return;
-    }
+    const created = await windowForTab(place, first);
+    if (created?.id === undefined) return;
     state.sync.linkWindow(windowNodeId, created.id);
     log('open-window-with', { node: windowNodeId, tabCount: tabIds.length });
     broadcast({ type: 'window-opened', windowId: created.id });
