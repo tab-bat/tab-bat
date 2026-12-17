@@ -710,7 +710,12 @@ describe('a window the browser does not create in time', () => {
       } as Browser.windows.Window);
       await t.settle();
     };
-    return { t, create, createWindow, openGivenUp, answerLate };
+    /** The browser answers now that it made no window. */
+    const answerNothing = async () => {
+      answer(undefined);
+      await t.settle();
+    };
+    return { t, create, createWindow, openGivenUp, answerLate, answerNothing };
   }
   const defaultWindow = (tree: TestTree) => {
     tree.window('s', { name: 'Saved' });
@@ -771,6 +776,64 @@ describe('a window the browser does not create in time', () => {
     expect(
       (await browser.storage.session.get(OPENING_SESSION_KEY))[OPENING_SESSION_KEY],
     ).toBeUndefined();
+  });
+
+  /** The background stopped and started again: it finds this browser window, new to it. */
+  const startedWith = async (t: Awaited<ReturnType<typeof withTree>>, url: string) => {
+    await t.settle();
+    t.browserModel.open(9, false);
+    t.browserModel.addTab(9, 99, url);
+    await t.commit.inQueueAsync(async () => {
+      await t.actions.syncWindowById(9);
+      await t.actions.resumeOpening([9]);
+    });
+    await t.settle();
+  };
+  const record = async () =>
+    (await browser.storage.session.get(OPENING_SESSION_KEY))[OPENING_SESSION_KEY];
+
+  it('made after the background stopped, never answered: the next start takes it over', async () => {
+    const { t, create, openGivenUp } = await slowBrowser();
+    await openGivenUp();
+    await startedWith(t, 'https://example.com/m');
+    expect(t.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: 9 });
+    expect(t.state.sync.tree.get('m')).toMatchObject({ chromeTabId: 99 });
+    expect(create).toHaveBeenCalledTimes(2);
+    expect([...t.state.sync.tree.all()].filter((n) => n.type === 'window')).toHaveLength(1);
+    expect(await record()).toBeUndefined();
+  });
+
+  it('given up, and the user opened an empty window by the next start: it stays theirs', async () => {
+    const { t, create, openGivenUp } = await slowBrowser();
+    await openGivenUp();
+    await startedWith(t, 'chrome://newtab/');
+    expect(t.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: null });
+    expect(create).not.toHaveBeenCalled();
+    // One start only: the window is no longer waited for.
+    expect(await record()).toBeUndefined();
+  });
+
+  it('given up long before the next start: a window with a page of it is the user’s', async () => {
+    const { t, create, openGivenUp } = await slowBrowser();
+    await openGivenUp();
+    await t.settle();
+    const kept = (await record()) as { givenUpAt: number };
+    await browser.storage.session.set({
+      [OPENING_SESSION_KEY]: { ...kept, givenUpAt: kept.givenUpAt - 10 * 60_000 },
+    });
+    await startedWith(t, 'https://example.com/m');
+    expect(t.state.sync.tree.get('s')).toMatchObject({ chromeWindowId: null });
+    expect(create).not.toHaveBeenCalled();
+    expect(await record()).toBeUndefined();
+  });
+
+  it('answered late without a window: no longer waited for', async () => {
+    const { t, openGivenUp, answerNothing } = await slowBrowser();
+    await openGivenUp();
+    await t.settle();
+    expect(await record()).toBeDefined();
+    await answerNothing();
+    expect(await record()).toBeUndefined();
   });
 
   it('answered late for a window closed meanwhile: the entries stay as they are', async () => {

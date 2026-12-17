@@ -1734,7 +1734,8 @@ export class TreeSync {
    * linked by address, nothing is there twice, and what is still saved stays saved for the
    * caller to open. `windowId` is the browser window if the background got to know it;
    * otherwise exactly one of `newWindowIds` (browser windows the tree did not know before
-   * waking) has to fit: nothing but blank pages and addresses of the saved window.
+   * waking) has to fit: nothing but blank pages and addresses of the saved window, and, with
+   * `pageNeeded`, at least one of those: an empty window may be the user's own.
    *
    * The empty tab the browser opens with a new window (`emptyTabId`; unknown, the window's
    * first tab if it is a blank page; null, none: the window was created with a saved tab,
@@ -1749,11 +1750,13 @@ export class TreeSync {
       emptyTabId,
       newWindowIds,
       firstTabId,
+      pageNeeded = false,
     }: {
       windowId?: number;
       emptyTabId?: number | null;
       firstTabId?: number;
       newWindowIds: readonly number[];
+      pageNeeded?: boolean;
     },
   ): { windowId: number; emptyTabId?: number } | undefined {
     const saved = this.tree.get(windowNodeId);
@@ -1769,9 +1772,11 @@ export class TreeSync {
       if (openId === undefined || !this.isPlainOpenWindow(openId)) return false;
       if (this.isPrivateNode(openId) !== this.isPrivateNode(windowNodeId)) return false;
       if (!strict) return true;
-      return this.tree
-        .descendantsOf(openId)
-        .every((n) => n.type === 'tab' && (isBlankPage(n.url) || savedUrls.has(n.url)));
+      const inside = this.tree.descendantsOf(openId);
+      const isPage = (n: TreeNode) =>
+        n.type === 'tab' && !isBlankPage(n.url) && savedUrls.has(n.url);
+      if (pageNeeded && !inside.some(isPage)) return false;
+      return inside.every((n) => isPage(n) || (n.type === 'tab' && isBlankPage(n.url)));
     };
     const candidates =
       windowId !== undefined

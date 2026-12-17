@@ -2176,6 +2176,22 @@
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   },
   {
+    "id": "late-window-found-after-a-stop",
+    "what": "a saved window Tab-Bat gave up waiting for, made after the background stopped, is taken over by the next start: not there twice",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "      const waits = gaveUp && (await rememberOpening({ ...opening, givenUpAt: Date.now() }));\n",
+    "mutation": "      const waits = false;\n",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "late-window-never-an-empty-one",
+    "what": "an empty window the user opened after Tab-Bat gave up on a saved one is not filled with that one's tabs",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      if (pageNeeded && !inside.some(isPage)) return false;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
     "id": "new-window-not-made-takes-back",
     "what": "moved to a new window the browser does not make, the entries are where they were, with no empty window in the tree",
     "file": "src/lib/background/browser-actions/move.ts",

@@ -44,6 +44,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - Settings → Advanced → Labs has numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
 - A tab that goes to a blank page while Tab-Bat's background sleeps shows as blank in the tree. Before, it kept its old page there, and was saved as that page when you closed it.
 - "Move to new window", and moving open tabs into another list, leave the tree as it was when the browser does not open the window, and say so. Before, an empty window stayed behind, and the tabs stood in the wrong place until Tab-Bat read their window again.
+- A saved window that the browser opens only long after you asked for it no longer comes up twice, as the saved window and as a new one beside it, if Tab-Bat's background stopped in between.
 
 ## 1.5.0 – 2026-12-14
 
