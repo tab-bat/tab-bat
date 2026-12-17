@@ -1647,7 +1647,7 @@ export class TreeClient {
     this.queueTimer = setTimeout(() => (this.queueSaid = ''), 2000);
   }
 
-  /** "Move to position …": asks for the place in the queue; too large a number is its end. */
+  /** "Move to place …": asks for the place in the queue; too large a number is its end. */
   async askQueuePlace(tabId: NodeId): Promise<void> {
     const at = queuePlace(this.nodes, tabId);
     if (!at) return;

@@ -1,6 +1,6 @@
 /* global chrome -- code run in the extension pages and its worker */
 // Tab by tab: the queue of a window set to one by one only. Tabs join it from the context menu
-// and by the keys, move in it by its "Move to position …" and by dropping them on a number, also
+// and by the keys, move in it by its "Move to place …" and by dropping them on a number, also
 // several selected ones and onto the number of a tab below the dragged one; the numbers show it.
 // The window then opens the first, the others follow as each is done, through a restart, and
 // after the last the window's order goes on.
@@ -170,10 +170,10 @@ test('tabs join the queue, move in it and leave it: menu, keys, numbers, draggin
   await dropOn('g', 'f');
   await shows('egfbd', 'e and g first');
 
-  // A right-click on a number: its entries at once; "Move to position …" asks for the number.
+  // A right-click on a number: its entries at once; "Move to place …" asks for the number.
   await tree.click(`${row('e')} .title`);
   await rightClick(`${row('e')} [data-queue-place]`);
-  await choose('Move to position …');
+  await choose('Move to place …');
   await tree.waitForSelector('dialog[open] input');
   await tree.keyboard.down('Control');
   await tree.keyboard.press('a');

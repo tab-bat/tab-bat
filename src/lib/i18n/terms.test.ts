@@ -1,5 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { inEveryLanguage } from '@/lib/i18n';
 
 /**
  * One word per thing: the texts in messages/*.ts use no word that GLOSSARY.md lists
@@ -341,5 +342,39 @@ describe('German texts', () => {
       formal(text).map((match) => `${file}:${line}: “${match[0]}” in “${text}”`),
     );
     expect(found).toEqual([]);
+  });
+});
+
+/**
+ * A tab waits in the queue at a place (GLOSSARY.md, "queue"), in the tooltip, while dragging,
+ * in the menu and in its dialog alike: no text of the queue says "position".
+ */
+describe('the queue', () => {
+  const POSITION = /(?<![\p{L}\p{N}])position/iu;
+  const QUEUE = /(?<![\p{L}\p{N}])(?:queue|warteschlange)/iu;
+
+  it.each(['en', 'de'] as Language[])('has places, never positions (%s)', (language) => {
+    const found = files.flatMap((file) =>
+      literalsByLanguage(file)
+        [language].filter(({ text }) => QUEUE.test(text) && POSITION.test(text))
+        .map(({ text, line }) => `${file}:${line}: “${text.slice(0, 80)}”`),
+    );
+    expect(found).toEqual([]);
+  });
+
+  it('says place in the texts named after the queue, the menu entry and its dialog among them', () => {
+    const named = inEveryLanguage((texts) =>
+      [texts.contextMenu, texts.tree, texts.treeItem].flatMap((part) =>
+        Object.entries(part)
+          .filter(([key]) => key.startsWith('queue'))
+          .map(([key, value]): string => {
+            const text: unknown =
+              typeof value === 'function' ? (value as (n: number) => unknown)(2) : value;
+            return `${key}: ${String(text)}`;
+          }),
+      ),
+    ).flat();
+    expect(named.length).toBeGreaterThan(8);
+    expect(named.filter((text) => POSITION.test(text))).toEqual([]);
   });
 });
