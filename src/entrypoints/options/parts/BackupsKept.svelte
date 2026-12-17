@@ -3,11 +3,12 @@
   import { t } from '@/lib/i18n';
   import { backupsKeptSetting, MAX_BACKUPS_KEPT, parseBackupsKept } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** How many automatic backups this browser keeps. */
   let backupsKept = $state(backupsKeptSetting.fallback);
   void backupsKeptSetting.getValue().then((count) => (backupsKept = count));
-  backupsKeptSetting.watch((count) => (backupsKept = count));
+  follow(backupsKeptSetting, (count) => (backupsKept = count));
 
   async function changeBackupsKept(event: Event) {
     const input = event.currentTarget as HTMLInputElement;

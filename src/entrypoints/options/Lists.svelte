@@ -44,6 +44,7 @@
   import { loadListKey } from '@/lib/sync/keystore';
   import { arrivedHere } from '@/lib/lists/arrived';
   import { placesSetUp } from '@/lib/sync/forget';
+  import { follow } from './follow';
 
   /**
    * The lists: name, how each is loaded on this computer (active, read only, not
@@ -60,11 +61,11 @@
   });
   void listStatusSetting.getValue().then((value) => (status = value));
   void defaultListSetting.getValue().then((value) => (defaultList = value));
-  listsSetting.watch((value) => (lists = value));
+  follow(listsSetting, (value) => (lists = value));
   /** Hidden on this computer: folded away below. */
   let hidden = $state<ListId[]>([]);
   // A key entered here that opened no private list: said once it is known.
-  listKeyWrongSetting.watch((at) => {
+  follow(listKeyWrongSetting, (at) => {
     if (at) message = { text: t.options.listKeyWrong, error: true };
   });
   /**
@@ -73,11 +74,11 @@
    */
   let locked = $state<string[]>([]);
   void lockedListsSetting.getValue().then((value) => (locked = value));
-  lockedListsSetting.watch((value) => (locked = value));
+  follow(lockedListsSetting, (value) => (locked = value));
   /** Lists whose key change waits: this device has not read them, so nothing went out. */
   let keyChangeWaits = $state<Record<string, boolean>>({});
   void listsRekeyWaitingSetting.getValue().then((value) => (keyChangeWaits = value));
-  listsRekeyWaitingSetting.watch((value) => (keyChangeWaits = value));
+  follow(listsRekeyWaitingSetting, (value) => (keyChangeWaits = value));
   /**
    * Whether this list's key can change here: loaded, not locked, and no key change of it
    * waiting. A key change replaces the list in the storage locations with what was read here.
@@ -92,11 +93,11 @@
     void privateListsWithoutKey(lists, loadListKey).then((ids) => (keyless = ids));
   });
   void hiddenListsSetting.getValue().then((value) => (hidden = value));
-  hiddenListsSetting.watch((value) => (hidden = value));
+  follow(hiddenListsSetting, (value) => (hidden = value));
   const shown = $derived(lists.filter((list) => !hidden.includes(list.id)));
   const tucked = $derived(lists.filter((list) => hidden.includes(list.id)));
-  listStatusSetting.watch((value) => (status = value));
-  defaultListSetting.watch((value) => (defaultList = value));
+  follow(listStatusSetting, (value) => (status = value));
+  follow(defaultListSetting, (value) => (defaultList = value));
   /**
    * Lists that arrived later and are still not loaded (decision 0008): a line above the rows
    * says how many, and their rows say "New here", until the note is hidden (here or in the
@@ -104,7 +105,7 @@
    */
   let arrivedStored = $state<unknown>([]);
   void arrivedListsSetting.getValue().then((value) => (arrivedStored = value));
-  arrivedListsSetting.watch((value) => (arrivedStored = value));
+  follow(arrivedListsSetting, (value) => (arrivedStored = value));
   const arrived = $derived(arrivedHere(arrivedStored, lists, status, hidden));
   async function hideArrived() {
     message = undefined;
@@ -172,7 +173,7 @@
   /** Lists another device deleted that are in use here: the user decides. */
   let deletionAsks = $state<DeletionAsk[]>([]);
   void listDeletionAsksSetting.getValue().then((value) => (deletionAsks = value));
-  listDeletionAsksSetting.watch((value) => (deletionAsks = value));
+  follow(listDeletionAsksSetting, (value) => (deletionAsks = value));
   const askOf = (id: string) => deletionAsks.find((a) => a.listId === id);
   async function keepDeleted(list: ListInfo) {
     message = undefined;
@@ -371,8 +372,8 @@
       placesSetUp(await syncSetting.getValue(), await serverSetting.getValue()).length > 0;
   };
   void readLocations();
-  syncSetting.watch(() => void readLocations());
-  serverSetting.watch(() => void readLocations());
+  follow(syncSetting, () => void readLocations());
+  follow(serverSetting, () => void readLocations());
   /** Not active here, and nothing of it kept here: no backup or export made here holds it. */
   const nothingHere = (id: ListId, kept: readonly ListId[] | undefined) =>
     kept !== undefined && statusOf(id) !== 'active' && !kept.includes(id);
@@ -458,7 +459,7 @@
   /** Lists still to be taken out of older backups here: what each one waits for. */
   let cleanups = $state<CleanupJobs>({});
   void backupCleanupsSetting.getValue().then((value) => (cleanups = cleanupJobsOf(value)));
-  backupCleanupsSetting.watch((value) => (cleanups = cleanupJobsOf(value)));
+  follow(backupCleanupsSetting, (value) => (cleanups = cleanupJobsOf(value)));
   function cleanupWaiting(listId: ListId): string | undefined {
     const places = waitingFor(cleanups[listId]);
     if (places.length === 0) return undefined;
@@ -541,8 +542,8 @@
   let incoming = $state<IncomingJoin[]>([]);
   void listJoinsSetting.getValue().then((value) => (outgoing = value));
   void listRequestsSetting.getValue().then((value) => (incoming = value));
-  listJoinsSetting.watch((value) => (outgoing = value));
-  listRequestsSetting.watch((value) => (incoming = value));
+  follow(listJoinsSetting, (value) => (outgoing = value));
+  follow(listRequestsSetting, (value) => (incoming = value));
   // While one is open: rounds more often, so that the answer arrives soon.
   $effect(() => {
     if (outgoing.length === 0 && incoming.length === 0) return;
@@ -570,7 +571,7 @@
   /** Where new private windows go. */
   let defaultPrivate = $state('private');
   void defaultPrivateListSetting.getValue().then((value) => (defaultPrivate = value));
-  defaultPrivateListSetting.watch((value) => (defaultPrivate = value));
+  follow(defaultPrivateListSetting, (value) => (defaultPrivate = value));
   const privateTargets = $derived(lists.filter((l) => l.private && l.openPrivately));
 
   async function hide(list: ListInfo, on: boolean) {
@@ -771,9 +772,7 @@
         </span>
         <select
           aria-label={t.options.listStatusLabel(label(list))}
-          data-search-names={list.id === shown[0]?.id
-            ? t.options.listStatusLabel(label(list))
-            : undefined}
+          data-search-names={list.id === shown[0]?.id ? t.options.listStatusSearch : undefined}
           value={statusOf(list.id)}
           onchange={(event) => {
             const select = event.currentTarget;
@@ -1044,7 +1043,7 @@
     {/each}
   </ul>
   {#if cleanupGone}
-    <p class="hint cleanup-waiting">{cleanupGone}</p>
+    <p class="hint cleanup-waiting" data-no-search>{cleanupGone}</p>
   {/if}
   {#each incoming as join (join.id)}
     <div class="question" role="group" aria-live="polite" data-no-search>

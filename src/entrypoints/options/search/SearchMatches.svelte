@@ -6,13 +6,32 @@
 
   /**
    * The matches, in place of the pages: the name, where it is, and the hint or option that
-   * holds the words when the name does not. The status line is always in the page, so that a
-   * screen reader hears the number change.
+   * holds the words when the name does not. The number shows at once; a screen reader hears it
+   * after a short pause, not at every letter or while the parts of the pages still load.
    */
   let { search, onChoose }: { search: SettingsSearch; onChoose: (index: number) => void } =
     $props();
 
   let list = $state<HTMLElement>();
+
+  const found = $derived(
+    !search.ready
+      ? ''
+      : search.matches.length > 0
+        ? t.settingsSearch.count(search.matches.length)
+        : t.settingsSearch.none,
+  );
+  const PAUSE_MS = 500;
+  let said = $state('');
+  $effect(() => {
+    // Also the same number is said again for other words.
+    void search.query;
+    const text = found;
+    said = '';
+    if (!text) return;
+    const timer = setTimeout(() => (said = text), PAUSE_MS);
+    return () => clearTimeout(timer);
+  });
 
   // The marked match stays in view; the first also shows the number above it.
   $effect(() => {
@@ -28,13 +47,9 @@
 {/snippet}
 
 <div class="matches" class:searching={search.searching}>
-  <p class="status" role="status">
-    {#if search.ready}
-      {search.matches.length > 0
-        ? t.settingsSearch.count(search.matches.length)
-        : t.settingsSearch.none}
-    {/if}
-  </p>
+  <p class="status" aria-hidden="true">{found}</p>
+  <!-- Always in the page, so that screen readers hear it when it is filled. -->
+  <span class="sr-only" role="status">{said}</span>
   <div
     bind:this={list}
     id={MATCHES_ID}

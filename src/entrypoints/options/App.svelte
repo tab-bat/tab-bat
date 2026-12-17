@@ -21,6 +21,7 @@
   import ShortcutsPage from './pages/ShortcutsPage.svelte';
   import NewsPage from './pages/NewsPage.svelte';
   import DevPage from './pages/DevPage.svelte';
+  import { follow } from './follow';
 
   /**
    * The settings: five pages (six with the developer menu) with a navigation on the left (above the content on a narrow
@@ -38,14 +39,14 @@
   const devBuild = isDevBuild();
   let devShown = $state(devMenuShown(undefined, devBuild));
   void devMenuSetting.getValue().then((value) => (devShown = devMenuShown(value, devBuild)));
-  devMenuSetting.watch((value) => (devShown = devMenuShown(value, devBuild)));
+  follow(devMenuSetting, (value) => (devShown = devMenuShown(value, devBuild)));
 
   let page = $state<Page>(pageOf(location.hash));
   $effect(() => {
-    const follow = () => (page = pageOf(location.hash, devShown));
-    follow();
-    window.addEventListener('hashchange', follow);
-    return () => window.removeEventListener('hashchange', follow);
+    const readHash = () => (page = pageOf(location.hash, devShown));
+    readHash();
+    window.addEventListener('hashchange', readHash);
+    return () => window.removeEventListener('hashchange', readHash);
   });
 
   // The search across all pages: while something is typed, its matches show in their place.
@@ -53,13 +54,21 @@
   let content: HTMLElement;
   $effect(() => {
     if (!search.searching) return;
-    // Read once the sections have their content in the page, and again when that changes: a
-    // part reads its setting first, a storage location comes or goes.
-    const read = () => search.read(content);
-    read();
-    const observer = new MutationObserver(read);
+    // Read once the sections have their content in the page, and again when that changes, once
+    // per frame: a part reads its setting first, a storage location comes or goes.
+    search.read(content);
+    let frame: number | undefined;
+    const observer = new MutationObserver(() => {
+      frame ??= requestAnimationFrame(() => {
+        frame = undefined;
+        search.read(content);
+      });
+    });
     observer.observe(content, { childList: true, characterData: true, subtree: true });
-    return () => observer.disconnect();
+    return () => {
+      observer.disconnect();
+      if (frame !== undefined) cancelAnimationFrame(frame);
+    };
   });
   // A link to a page or a section, also from elsewhere, shows it instead of the matches.
   $effect(() => {
@@ -110,7 +119,7 @@
   /** A storage location reports a problem: a red dot at "Data and devices". */
   let problem = $state(false);
   void syncStatusSetting.getValue().then((status) => (problem = storageProblem(status)));
-  syncStatusSetting.watch((status) => (problem = storageProblem(status)));
+  follow(syncStatusSetting, (status) => (problem = storageProblem(status)));
 </script>
 
 <main class="settings">

@@ -27,6 +27,11 @@
     window.scrollTo(0, before ? scrolledTo : 0);
   }
 
+  function clear() {
+    void type('');
+    input.focus();
+  }
+
   function onKeydown(event: KeyboardEvent) {
     if (composing(event) || !search.query) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
@@ -34,7 +39,7 @@
     } else if (event.key === 'Enter') {
       if (search.matches.length > 0) onChoose(search.current);
     } else if (event.key === 'Escape') {
-      void type('');
+      clear();
     } else {
       return;
     }
@@ -65,9 +70,9 @@
       class="clear"
       aria-label={t.settingsSearch.clear}
       title={t.settingsSearch.clear}
-      onclick={() => {
-        void type('');
-        input.focus();
+      onclick={clear}
+      onkeydown={(event) => {
+        if (event.key === 'Escape') clear();
       }}
     >
       <Icon name="close" />

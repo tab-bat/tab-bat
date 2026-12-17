@@ -11,7 +11,8 @@ import { PAGES, type Page } from '../pages';
  * setting with its options), a `label` with its control, a button, a folded part, a heading.
  * Two attributes say the rest:
  *
- *   data-no-search      the user's own things (lists, devices) and what comes and goes
+ *   data-no-search      the user's own things (names of lists and devices, addresses, a folder)
+ *                       and what comes and goes: never in the search
  *   data-search-names   on a control: names to find it by, one per line: one without a text of
  *                       its own, or a button, for what shows only after a click on it
  */
@@ -26,7 +27,7 @@ export interface PageSetting extends SettingTexts {
 const CONTROL = 'input, select, textarea';
 /** Left out of the texts: what is no name and no hint (a link names another place). */
 const NO_TEXT = `[data-no-search], [role="status"], .caption, .changed, code, a, ${CONTROL}, button`;
-const HINT = '.hint:not(.default)';
+const HINT = '.hint:not(.default, [data-no-search], [data-no-search] *)';
 
 const tidy = (text: string) => text.replaceAll(/\s+/g, ' ').trim().normalize('NFC');
 
@@ -129,8 +130,10 @@ export function readSettings(root: ParentNode): PageSetting[] {
       walkAll(element, { ...at, place: [...at.place, label], owner });
     } else if (is('p, tr')) {
       // The cells of a row (a key and what it does) stand apart.
-      const parts = is('tr') ? [...element.children] : [element];
-      const text = parts
+      const parts = is('tr')
+        ? element.querySelectorAll(':scope > :not([data-no-search])')
+        : [element];
+      const text = [...parts]
         .map((part) => textOf(part))
         .filter(Boolean)
         .join(' · ');
@@ -163,14 +166,15 @@ export function focusSetting(element: HTMLElement): void {
   const controls = element.matches(FOCUSABLE)
     ? [element]
     : [...element.querySelectorAll<HTMLElement>(FOCUSABLE)];
-  const target =
-    controls.find((control) => control.matches('[type="radio"]:checked')) ??
-    controls[0] ??
-    (element.matches('button') ? (element.parentElement ?? element) : element);
-  if (controls.length === 0) {
-    target.tabIndex = -1;
-    target.addEventListener('blur', () => target.removeAttribute('tabindex'), { once: true });
+  const control =
+    controls.find((option) => option.matches('[type="radio"]:checked')) ?? controls[0];
+  control?.focus({ preventScroll: true });
+  if (!control || document.activeElement !== control) {
+    // Switched off now: a control cannot have the focus then, what is around it can.
+    const around = element.closest<HTMLElement>(`:not(button, ${CONTROL})`) ?? element;
+    around.tabIndex = -1;
+    around.addEventListener('blur', () => around.removeAttribute('tabindex'), { once: true });
+    around.focus({ preventScroll: true });
   }
-  target.focus({ preventScroll: true });
   element.scrollIntoView?.({ block: element.matches('section, h2') ? 'start' : 'center' });
 }

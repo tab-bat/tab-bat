@@ -3,6 +3,7 @@
   import { t } from '@/lib/i18n';
   import { autostartSetting } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** Tab-Bat opens with the browser. Shown once read. */
   let autostart = $state(autostartSetting.fallback);
@@ -11,7 +12,7 @@
     autostart = start;
     loaded = true;
   });
-  autostartSetting.watch((start) => (autostart = start));
+  follow(autostartSetting, (start) => (autostart = start));
 </script>
 
 {#if loaded}

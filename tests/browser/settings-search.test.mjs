@@ -108,9 +108,11 @@ test('the field keeps the focus, and a screen reader has the marked match', asyn
   const later = await field();
   assert.equal(later.focused, true);
   assert.notEqual(later.marked, first.marked);
-  assert.match(
-    await page.$eval('.matches [role="status"]', (e) => e.textContent),
-    /^\s*\d+ matches/,
+  assert.ok(
+    await waitFor(() =>
+      page.$eval('.matches [role="status"]', (e) => /^\s*\d+ matches/.test(e.textContent)),
+    ),
+    'the number is said',
   );
   await page.close();
 });

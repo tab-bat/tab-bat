@@ -74,6 +74,7 @@
   import { openHelp } from './open-help';
   import { searchOf } from './search/settings-search.svelte';
   import ResetSection from './ResetSection.svelte';
+  import { provideShown } from './shown.svelte';
 
   /**
    * A section of the settings page that folds open and shut. With `enabled`, it has
@@ -132,6 +133,7 @@
   // Not available here (a local folder in Firefox): it still opens, to say why (0.37.1).
   const usable = $derived(enabled !== false || unavailable || openable);
   const shown = $derived(open && usable);
+  provideShown(() => shown);
   const bodyId = $derived(`section-${id}`);
 
   // The search in the settings reads the sections from the page: while it runs, a shut one has

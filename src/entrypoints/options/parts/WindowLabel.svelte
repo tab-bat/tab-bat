@@ -5,11 +5,12 @@
   import { WINDOW_LABEL_MODES, type WindowLabelMode } from '@/lib/tree/labels';
   import OptionImage from '../OptionImage.svelte';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** What a window's line shows. */
   let windowLabel = $state<WindowLabelMode>(windowLabelSetting.fallback);
   void windowLabelSetting.getValue().then((mode) => (windowLabel = mode));
-  windowLabelSetting.watch((mode) => (windowLabel = mode));
+  follow(windowLabelSetting, (mode) => (windowLabel = mode));
 </script>
 
 <!-- Each choice with its picture, to see it before choosing. -->

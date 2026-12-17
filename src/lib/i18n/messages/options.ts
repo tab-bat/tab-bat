@@ -674,6 +674,8 @@ export default defineMessages({
     listKeyEntered: 'Key saved. The list appears with the next sync.',
     listMore: 'More …',
     listMoveUp: 'Move up',
+    /** The same for the search in the settings, which names no list. */
+    listStatusSearch: 'How each list is loaded on this device',
     listStatusLabel: (name: string) => `How “${name}” is loaded on this device`,
     listRenameAction: 'Rename',
     listArchiveLegend: 'Archive: how many closed windows this list keeps',
@@ -1625,6 +1627,7 @@ export default defineMessages({
     listKeyEntered: 'Schlüssel gespeichert. Die Liste erscheint mit dem nächsten Abgleich.',
     listMore: 'Mehr …',
     listMoveUp: 'Nach oben',
+    listStatusSearch: 'Wie jede Liste auf diesem Gerät geladen ist',
     listStatusLabel: (name: string) => `Wie „${name}“ auf diesem Gerät geladen ist`,
     listRenameAction: 'Umbenennen',
     listArchiveLegend: 'Archiv: wie viele geschlossene Fenster diese Liste behält',

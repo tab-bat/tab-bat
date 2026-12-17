@@ -3,6 +3,7 @@
   import { t } from '@/lib/i18n';
   import { partialWindowSetting, type PartialWindowMode } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** A window with only some of its tabs open: open the rest, or only bring it forward. */
   let partialWindow = $state<PartialWindowMode>(partialWindowSetting.fallback);
@@ -11,7 +12,7 @@
     partialWindow = mode;
     loaded = true;
   });
-  partialWindowSetting.watch((mode) => (partialWindow = mode));
+  follow(partialWindowSetting, (mode) => (partialWindow = mode));
 </script>
 
 {#if loaded}

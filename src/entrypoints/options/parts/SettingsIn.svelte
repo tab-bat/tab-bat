@@ -408,7 +408,8 @@
   </button>
 </div>
 {#if incoming}
-  <div class="preview">
+  <!-- What the file brings, with addresses: not for the search. -->
+  <div class="preview" data-no-search>
     {#if changes.length === 0}
       <p class="hint">{t.options.transferNoChanges}</p>
     {:else}

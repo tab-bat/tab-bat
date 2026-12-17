@@ -12,6 +12,8 @@ import { serverSetting, syncSetting } from '@/lib/settings';
 import { exportRaw, generateKey, toBase64 } from '@/lib/sync/format';
 import { loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
 import { expectAnnounced, liveRegions } from '@/test/live-region';
+import { t } from '@/lib/i18n';
+import { searchedTexts } from '@/test/searched-texts';
 import SettingsIn from './SettingsIn.svelte';
 
 /** How long reading the storage takes; 0 as usual, more for a slow computer. */
@@ -157,6 +159,9 @@ describe('taking the Tab-Bat server over from a setup code', () => {
     expect(shown).toContain('Tab-Bat server https://tabbat.example/');
     expect(shown).not.toContain('server-test-token');
     expect(shown).not.toContain('dav-secret');
+    // The search across the settings finds the setting, not what the file brings.
+    expect(searchedTexts()).toContain(t.options.transferCode);
+    expect(searchedTexts()).not.toMatch(/example/);
     // Nothing set up here: nothing replaced.
     expect(screen.queryByText(/stops using the Tab-Bat server/)).toBeNull();
     await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));

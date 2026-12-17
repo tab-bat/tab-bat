@@ -11,14 +11,16 @@
   } from '@/lib/settings';
   import { givePageTextBack, syncOrigins as readSyncOrigins } from '../reset';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
+  import { whenShown } from '../shown.svelte';
 
   // Search in one's own words and in page texts.
   let searchWords = $state(false);
   let searchPageText = $state(false);
   void searchWordsSetting.getValue().then((on) => (searchWords = on));
   void searchPageTextSetting.getValue().then((on) => (searchPageText = on));
-  searchWordsSetting.watch((on) => (searchWords = on));
-  searchPageTextSetting.watch((on) => (searchPageText = on));
+  follow(searchWordsSetting, (on) => (searchWords = on));
+  follow(searchPageTextSetting, (on) => (searchPageText = on));
   /**
    * The page search is on but the browser does not allow it (any more): an install from
    * before `scripting` was optional, or access taken back in the browser. Nothing is read
@@ -32,8 +34,15 @@
       // ignore: unknown: no notice.
       .catch(() => undefined);
   checkPageTextAccess();
-  browser.permissions.onAdded?.addListener(checkPageTextAccess);
-  browser.permissions.onRemoved?.addListener(checkPageTextAccess);
+  $effect(() => {
+    const { onAdded, onRemoved } = browser.permissions;
+    onAdded?.addListener(checkPageTextAccess);
+    onRemoved?.addListener(checkPageTextAccess);
+    return () => {
+      onAdded?.removeListener(checkPageTextAccess);
+      onRemoved?.removeListener(checkPageTextAccess);
+    };
+  });
 
   /** How much room the page texts take. */
   let pageTextUse = $state<{ pages: number; bytes: number } | undefined>();
@@ -42,7 +51,8 @@
       .then((use) => (pageTextUse = use))
       // ignore: unknown: no size is shown.
       .catch(() => undefined);
-  refreshPageTextUse();
+  // All of them are read for it.
+  whenShown(refreshPageTextUse);
 
   /**
    * The access the storage locations and the server use, kept when the page texts' access
@@ -52,8 +62,8 @@
   let syncOrigins = $state.raw<string[]>([]);
   const readOrigins = () => readSyncOrigins().then((origins) => (syncOrigins = origins));
   void readOrigins();
-  syncSetting.watch(() => void readOrigins());
-  serverSetting.watch(() => void readOrigins());
+  follow(syncSetting, () => void readOrigins());
+  follow(serverSetting, () => void readOrigins());
 
   /** The page texts need access to all pages; the browser asks when this is switched on. */
   async function changePageText(event: Event & { currentTarget: HTMLInputElement }) {

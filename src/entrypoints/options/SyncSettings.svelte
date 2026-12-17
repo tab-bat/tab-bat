@@ -85,6 +85,7 @@
     type StateOf,
     type SyncState,
   } from '@/lib/sync/sync-state';
+  import { follow } from './follow';
 
   let {
     level = 2,
@@ -111,7 +112,7 @@
   });
   // Changed elsewhere (taking settings over, another page): the fields follow, except one
   // being edited; the key and the folder may have changed with it.
-  syncSetting.watch((value) => {
+  follow(syncSetting, (value) => {
     settings = followStored($state.snapshot(settings), stored, value);
     stored = value;
     loadKeyState();
@@ -128,7 +129,7 @@
     status = value;
     statusRead = true;
   });
-  syncStatusSetting.watch((value) => {
+  follow(syncStatusSetting, (value) => {
     status = value;
     statusRead = true;
     now = Date.now();
@@ -183,7 +184,7 @@
   /** The Tab-Bat server as set up: a place the key follows too, while it is on. */
   let server = $state<ServerConfig['server']>();
   void serverSetting.getValue().then((value) => (server = value.server));
-  serverSetting.watch((value) => (server = value.server));
+  follow(serverSetting, (value) => (server = value.server));
 
   /** The other places set up before, the server too, opened when needed. */
   const otherPlaces = (except?: SyncTarget | 'server'): OtherPlace<SyncTarget | 'server'>[] => {
@@ -866,7 +867,8 @@
   void serverSetting
     .getValue()
     .then((value) => (serverOn = Boolean(value.server) && value.server?.enabled !== false));
-  serverSetting.watch(
+  follow(
+    serverSetting,
     (value) => (serverOn = Boolean(value.server) && value.server?.enabled !== false),
   );
 
@@ -961,7 +963,7 @@
       {:else}
         <div class="code">
           {#if joining.code}
-            <p>{t.options.joinCompare(joining.offer?.name ?? '')}</p>
+            <p data-no-search>{t.options.joinCompare(joining.offer?.name ?? '')}</p>
             <code>{joining.code}</code>
             {#if joining.confirmed}
               <p>{t.options.joinConfirmed}</p>
@@ -1093,7 +1095,7 @@
     {:else}
       <p class="intro">{t.options.syncLocalIntro}</p>
       {#if connected.includes('local') && folderName}
-        <p class="hint">{t.options.syncLocalChosen(folderName, folder())}</p>
+        <p class="hint" data-no-search>{t.options.syncLocalChosen(folderName, folder())}</p>
       {/if}
       <div class="buttons">
         <button class="btn" type="button" disabled={busy} onclick={chooseFolder}>

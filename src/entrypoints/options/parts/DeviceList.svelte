@@ -7,11 +7,13 @@
   import type { RoomMember } from '@/lib/shared/presence';
   import { listsSetting } from '@/lib/settings';
   import type { ListInfo } from '@/lib/tree/lists';
+  import { follow } from '../follow';
+  import { whenShown } from '../shown.svelte';
 
   /** The devices that use the same storage locations, whichever they are. */
   let lists = $state<ListInfo[]>([]);
   void listsSetting.getValue().then((value) => (lists = value));
-  listsSetting.watch((value) => (lists = value));
+  follow(listsSetting, (value) => (lists = value));
   const label = (list: ListInfo) => list.name || t.options.listMain;
 
   let message = $state<string | undefined>();
@@ -32,9 +34,11 @@
     devices = await ask<RoomMember[]>({ type: 'devices' }).catch(() => []);
     now = Date.now();
   }
-  void loadDevices();
-  const timer = setInterval(() => void loadDevices(), 10_000);
-  $effect(() => () => clearInterval(timer));
+  whenShown(() => {
+    void loadDevices();
+    const timer = setInterval(() => void loadDevices(), 10_000);
+    return () => clearInterval(timer);
+  });
   const stale = (device: RoomMember) => !device.self && now - device.seenAt > STALE_MS;
   const ago = (at: number) => agoText(at, now, intlLocale());
   const listNames = (ids: string[] | undefined) =>

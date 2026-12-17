@@ -3,11 +3,12 @@
   import { t } from '@/lib/i18n';
   import { CLEANUP_AGES, cleanupAgeSetting } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** When a tab counts as old for the clean-up. */
   let cleanupAge = $state(cleanupAgeSetting.fallback);
   void cleanupAgeSetting.getValue().then((days) => (cleanupAge = days));
-  cleanupAgeSetting.watch((days) => (cleanupAge = days));
+  follow(cleanupAgeSetting, (days) => (cleanupAge = days));
 </script>
 
 <label class="field">

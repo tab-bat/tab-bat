@@ -10,6 +10,8 @@
   import CopyText from '@/lib/ui/CopyText.svelte';
   import { focusIfLost } from '@/lib/ui/focus';
   import { forgetName, sendForget } from '../forget-place';
+  import { follow } from '../follow';
+  import { whenShown } from '../shown.svelte';
 
   /**
    * "Forget all storage locations …" (#172), at the end of Data and devices: each one as its
@@ -21,24 +23,35 @@
   let folderName = $state<string | undefined>();
   let hasKey = $state(false);
 
+  /** Only while the section is open: the search across the settings reads no key. */
+  let reading = false;
+
   /** The storage settings, the folder and the key, read again when the settings change. */
   function load(): Promise<unknown> {
     return Promise.all([
       syncSetting.getValue().then((value) => (sync = value)),
       serverSetting.getValue().then((value) => (server = value)),
-      // ignore: not readable: no folder counted, its storage location then shows by its setting.
-      loadSyncFolder()
-        .then((handle) => (folderName = handle?.name))
-        .catch(() => undefined),
-      // ignore: not readable: no key counted, the box to remove it is not offered.
-      loadSyncKey()
-        .then((key) => (hasKey = key !== undefined))
-        .catch(() => undefined),
+      ...(reading ? loadKept() : []),
     ]);
   }
+  const loadKept = () => [
+    // ignore: not readable: no folder counted, its storage location then shows by its setting.
+    loadSyncFolder()
+      .then((handle) => (folderName = handle?.name))
+      .catch(() => undefined),
+    // ignore: not readable: no key counted, the box to remove it is not offered.
+    loadSyncKey()
+      .then((key) => (hasKey = key !== undefined))
+      .catch(() => undefined),
+  ];
   void load();
-  syncSetting.watch(load);
-  serverSetting.watch(load);
+  whenShown(() => {
+    reading = true;
+    void Promise.all(loadKept());
+    return () => (reading = false);
+  });
+  follow(syncSetting, load);
+  follow(serverSetting, load);
 
   const known = $derived(knownPlaces(sync, server, folderName !== undefined));
 
