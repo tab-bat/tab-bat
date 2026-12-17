@@ -342,3 +342,49 @@ test(
     }
   },
 );
+
+// The search across the settings pages: it finds what only Firefox has, and the keys bring the
+// focus to the setting, in a section that was shut.
+test(
+  'Firefox: the settings search finds the container setting and gives it the focus',
+  { timeout: 120000, skip },
+  async () => {
+    const f = await firefox();
+    try {
+      const page = await f.extensionPage('options.html#data');
+      await page.waitForSelector('[role="search"] input');
+      await page.focus('[role="search"] input');
+      await page.keyboard.type('container');
+      assert.ok(
+        await waitFor(() =>
+          page.evaluate(() =>
+            document
+              .querySelector('[role="option"][aria-selected="true"] .name')
+              ?.textContent.includes('Firefox container'),
+          ),
+        ),
+        'the first match',
+      );
+      await page.keyboard.press('Enter');
+      const seen = await waitFor(() =>
+        page.evaluate(() => {
+          const element = document.activeElement;
+          const { top, bottom } = element.getBoundingClientRect();
+          return (
+            element.type === 'checkbox' && {
+              page: element.closest('[data-page]').dataset.page,
+              text: element.closest('label').textContent,
+              inView: bottom > top && top >= 0 && bottom <= innerHeight,
+            }
+          );
+        }),
+      );
+      assert.equal(seen?.page, 'settings');
+      assert.match(seen.text, /Firefox container/);
+      assert.ok(seen.inView, 'in view');
+      assert.deepEqual(await f.pageErrors(), []);
+    } finally {
+      await f.close();
+    }
+  },
+);

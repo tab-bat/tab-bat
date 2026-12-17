@@ -24,8 +24,8 @@ export interface PageSetting extends SettingTexts {
 }
 
 const CONTROL = 'input, select, textarea';
-/** Left out of the texts: what is no name and no hint. */
-const NO_TEXT = `[data-no-search], [role="status"], .caption, .changed, code, ${CONTROL}, button`;
+/** Left out of the texts: what is no name and no hint (a link names another place). */
+const NO_TEXT = `[data-no-search], [role="status"], .caption, .changed, code, a, ${CONTROL}, button`;
 const HINT = '.hint:not(.default)';
 
 const tidy = (text: string) => text.replaceAll(/\s+/g, ' ').trim().normalize('NFC');
@@ -46,7 +46,7 @@ const hintsOf = (element: Element) =>
   [...element.querySelectorAll(HINT)].map((hint) => textOf(hint)).filter(Boolean);
 const optionsOf = (element: Element) =>
   [...element.querySelectorAll('select:not([data-no-search]) option')].map((option) =>
-    tidy(option.textContent ?? ''),
+    textOf(option),
   );
 
 /** Where the walk through a page is. */
@@ -71,7 +71,12 @@ export function readSettings(root: ParentNode): PageSetting[] {
   const named = (element: HTMLElement, at: At) => {
     const place = element.matches('button') ? [...at.place, textOf(element, '.hint')] : at.place;
     for (const name of (element.dataset.searchNames ?? '').split('\n')) {
-      add({ ...at, place }, tidy(name), element, optionsOf(element.parentElement ?? element));
+      add(
+        { ...at, place },
+        tidy(name),
+        element,
+        [...element.querySelectorAll('option')].map((o) => textOf(o)),
+      );
     }
   };
 
@@ -94,7 +99,7 @@ export function readSettings(root: ParentNode): PageSetting[] {
       element
         .querySelectorAll<HTMLElement>('[data-search-names]')
         .forEach((control) => named(control, at));
-    } else if (is('[role="status"], .message, .section-end, .copy-text')) {
+    } else if (is('[role="status"], .message, .section-end, .copy-text, dialog')) {
       // Said and gone again, or the same at every section.
     } else if (is('section')) {
       const title = textOf(element.querySelector('.title-text') ?? element);
@@ -123,7 +128,12 @@ export function readSettings(root: ParentNode): PageSetting[] {
       const owner = summary ? add(at, label, summary, []) : at.owner;
       walkAll(element, { ...at, place: [...at.place, label], owner });
     } else if (is('p, tr')) {
-      const text = textOf(element);
+      // The cells of a row (a key and what it does) stand apart.
+      const parts = is('tr') ? [...element.children] : [element];
+      const text = parts
+        .map((part) => textOf(part))
+        .filter(Boolean)
+        .join(' · ');
       if (text) at.owner.details.push(text);
       walkAll(element, at);
     } else if (!is('summary, legend, h2')) {

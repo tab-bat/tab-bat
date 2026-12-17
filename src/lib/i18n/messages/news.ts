@@ -44,6 +44,11 @@ export default defineMessages({
           text: 'Right-click a window with saved tabs that show only their address and choose “Get missing titles”. Tab-Bat opens each page for a moment in the background and takes its title.',
           help: 'controls',
         },
+        {
+          title: 'Search in the settings',
+          text: 'The field at the top left of the settings finds a setting on any page by its name, its options or its hint, and opens it there.',
+          help: 'search',
+        },
       ),
       '1.5': news(
         {
@@ -295,6 +300,11 @@ export default defineMessages({
           title: 'Fehlende Titel holen',
           text: 'Wähle per Rechtsklick auf ein Fenster mit gespeicherten Tabs, die nur ihre Adresse zeigen, „Fehlende Titel holen“. Tab-Bat öffnet jede Seite kurz im Hintergrund und übernimmt ihren Titel.',
           help: 'controls',
+        },
+        {
+          title: 'Suche in den Einstellungen',
+          text: 'Das Feld links oben in den Einstellungen findet eine Einstellung auf jeder Seite, nach Name, Optionen oder Hinweis, und öffnet sie dort.',
+          help: 'search',
         },
       ),
       '1.5': news(

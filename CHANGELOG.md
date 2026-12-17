@@ -42,6 +42,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - Moving tabs into a private window closes only those that opened there. The others stay open where they were, with a notice; if none opens, nothing changes.
 - "Get missing titles" in the context menu of a window, a tab group or a selection gets the titles of saved tabs that show only their address, and "Get title again" gets that of a single saved tab. Tab-Bat opens each page for a moment as a muted tab in the background and closes it again, so the website is visited and the page is in the browser's history. If the page leads to another address or shows only an error, a warning or "Just a moment...", the tab keeps its title and Tab-Bat says so. From 25 pages on it asks first. You can stop it, and one undo takes back all titles. It is not offered for private windows and private lists.
 - Settings → Advanced → Labs has numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
+- The settings have a search: the field at the top left finds sections and settings on all pages by name, option or hint, also by a few other words ("dark" finds the colors). Enter or a click opens the setting on its page, the arrow keys move through the matches, and Esc clears the field.
 
 ## 1.5.0 – 2026-12-14
 

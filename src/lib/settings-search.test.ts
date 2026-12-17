@@ -81,6 +81,7 @@ describe('findSettings', () => {
       setting('Search'),
     ];
     expect(names('search', texts)).toEqual(['Search', 'In the search', 'Research', 'Other']);
+    expect(names('list', [setting('New list'), setting('Lists')])).toEqual(['Lists', 'New list']);
   });
 
   it('those alike stay in the order of the page', () => {
@@ -104,6 +105,11 @@ describe('findSettings', () => {
     expect(names('clo')).toEqual(['Storage location']);
     expect(names('cl')).toEqual([]);
     expect(names('theme')).toEqual(['Colors']);
+    // Meant as a whole, it comes before a name that happens to begin with the word.
+    expect(names('cloud', [setting('Clouds'), setting('Storage location')])).toEqual([
+      'Storage location',
+      'Clouds',
+    ]);
     expect(names('cloud', [setting('Backup', [], ['Goes to a storage location.'])])).toEqual([]);
     expect(names('cloud', settings, [])).toEqual([]);
   });

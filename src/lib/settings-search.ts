@@ -39,7 +39,7 @@ export interface TextPiece {
 }
 
 /** How much a place of a word counts; the sum over the words orders the matches. */
-const RANK = { wholeLabel: 1, wordStart: 4, inLabel: 3, synonym: 2, detail: 1, place: 0 };
+const RANK = { whole: 6, labelStart: 5, wordStart: 4, inLabel: 3, synonym: 2, detail: 1, place: 0 };
 
 /** Shorter beginnings of a synonym say too little while somebody still types. */
 const SYNONYM_FROM = 3;
@@ -149,7 +149,7 @@ function bestSentence(text: string, words: readonly string[]): string {
 /**
  * The sections and settings that hold every word: in their name, their hints or options, or
  * (not all of them) in the names of where they are, so that "appearance language" finds the
- * language. A synonym counts for names only. Best first: in the name before in a hint; those
+ * language. A synonym counts for names only. Best first: the whole name (also as a synonym means it), in the name, in a hint; those
  * alike in the order of the page. Nothing typed finds nothing.
  */
 export function findSettings(
@@ -167,17 +167,22 @@ export function findSettings(
     const name = bothWays(label);
     const around = bothWays(place.join(' '));
     const inside = bothWays(details.join('\n'));
-    let rank = settingWords(label).join(' ') === whole ? RANK.wholeLabel : 0;
+    const labelWords = settingWords(label).join(' ');
+    let rank = labelWords === whole ? RANK.whole : 0;
     let own = false;
     const missing: string[] = [];
     const marked: string[] = [];
     for (const { word, meant } of typed) {
       const instead = meant.filter((other) => holds(name, other));
       if (holds(name, word)) {
-        rank += startsWord(name, word) ? RANK.wordStart : RANK.inLabel;
+        rank += name.some((way) => way.startsWith(word))
+          ? RANK.labelStart
+          : startsWord(name, word)
+            ? RANK.wordStart
+            : RANK.inLabel;
         marked.push(word);
       } else if (instead.length > 0) {
-        rank += RANK.synonym;
+        rank += instead.includes(labelWords) ? RANK.whole : RANK.synonym;
         marked.push(...instead);
       } else if (holds(inside, word)) {
         rank += RANK.detail;
