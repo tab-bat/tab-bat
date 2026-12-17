@@ -332,6 +332,27 @@ describe('getting titles', () => {
     expect([titleOf(t, 'a'), titleOf(t, 'b')]).toEqual(['Title a', url('b')]);
   });
 
+  it('a look at a page under way as undo comes writes no title after it', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    world.show.set(url('b'), { title: '', status: 'loading' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+    await pass(t, 2500);
+    world.show.delete(url('b'));
+    await pass(t, 500);
+    // The browser answers the next look only after the undo, by when the title has stayed.
+    let answer = () => {};
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    const [b] = world.left();
+    vi.mocked(browser.tabs.get).mockImplementation((() => held.then(() => world.raw(b!))) as never);
+    await pass(t, 1500);
+    await t.fromView({ type: 'undo' });
+    answer();
+    await pass(t, 1000);
+    expect([titleOf(t, 'a'), titleOf(t, 'b')]).toEqual([url('a'), url('b')]);
+    await t.fromView({ type: 'redo' });
+    expect([titleOf(t, 'a'), titleOf(t, 'b')]).toEqual(['Title a', url('b')]);
+  });
+
   it('undo of another step ends it too; its own titles still count', async () => {
     const { t, world } = await setUp(['a', 'b']);
     world.show.set(url('b'), { title: '', status: 'loading' });
