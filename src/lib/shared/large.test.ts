@@ -61,7 +61,12 @@ const BUDGET_MS = 3000;
 function stateOf(tree: Tree): RoomState {
   const state = emptyState();
   const events = withinBudget('diffEvents', BUDGET_MS, () =>
-    diffEvents(tree.map, new Map<NodeId, Projection>(), new Clock('a', () => 1_700_000_000_000)),
+    diffEvents(
+      tree.map,
+      new Map<NodeId, Projection>(),
+      new Clock('a', () => 1_700_000_000_000),
+      state,
+    ),
   );
   applyEvents(state, events);
   return state;

@@ -7,9 +7,11 @@
  * - Fields (title, name, note …): the newest value wins, field by field.
  * - Place: a node's parent and the sibling it comes after, also newest wins. Siblings are
  *   put in order from these "after" links (as in a replicated growable array): several
- *   entries after the same one come newest first; an entry whose anchor is gone goes last.
+ *   entries after the same one come newest first; an entry whose anchor is in another parent
+ *   goes last. What is sent as a place: `places.ts`.
  * - Deleting only marks: a node is there while its newest change is newer than its newest
- *   deletion. Nothing is ever removed from the state.
+ *   deletion. Nothing is ever removed from the state, and a deleted entry keeps its place in
+ *   the order, so that what comes after it stays where it is.
  * - A node whose parents form a ring (two moves at once) or whose parent is gone is put on
  *   the top level, so that nothing gets lost.
  *
@@ -19,6 +21,7 @@ import { own, setOwn } from '../guards';
 import { MAX_AHEAD_MS } from '../limits';
 import { fieldFits } from '../tree/field-checks';
 import { ROOT_ID, type NodeId, type TreeNode } from '../tree/types';
+import { holdPlaces, inOrder, movedHere, newestFirst, type PlaceSince } from './places';
 
 // --- Time ---------------------------------------------------------------------------------
 
@@ -62,6 +65,21 @@ export class Clock {
     return format(this.last, this.counter, this.member);
   }
 
+  /**
+   * A time after `hlc` and before every other one after it, whatever device made that: for a
+   * place that only holds an entry where it is (`holdPlaces`). It wins over the place it
+   * follows, and over nothing done since, so that a deletion this device does not know stays
+   * one. It still counts as made by the device of `hlc` (`memberOf`).
+   */
+  after(hlc: Hlc): Hlc {
+    const held = HELD.exec(hlc);
+    const base = held ? hlc.slice(0, held.index) : hlc;
+    const count = (held ? parseInt(held[1]!, 36) + 1 : 0).toString(36).padStart(4, '0');
+    // Two devices may hold the same entry at once: their times differ by a part of their ids.
+    const next = `${base}__${count}${this.member.slice(-12)}`;
+    return count.length === 4 && HLC_FORM.test(next) ? next : this.tick();
+  }
+
   /** Whether a time is too far ahead of this clock to be taken (`MAX_AHEAD_MS`). */
   ahead(hlc: Hlc): boolean {
     return aheadOf(hlc, this.now());
@@ -82,6 +100,9 @@ export class Clock {
 }
 
 const MAX_COUNTER = 9999;
+
+/** What `Clock.after` puts behind a time: how often, and a part of the id of who did. */
+const HELD = /__([0-9a-z]{4})[\w-]{1,12}$/;
 
 function format(wall: number, counter: number, member: string): Hlc {
   return `${String(wall).padStart(13, '0')}:${String(counter).padStart(4, '0')}:${member}`;
@@ -281,6 +302,17 @@ export function fieldsIn(node: NodeState): Record<string, unknown> {
 
 /** The tree the state stands for: the same for every installation with the same events. */
 export function materialize(state: RoomState): Map<NodeId, SharedNode> {
+  return arranged(state).nodes;
+}
+
+/**
+ * The tree the state stands for, and the siblings below each parent that has some, in order
+ * and with those deleted there: what an entry is placed among.
+ */
+function arranged(state: RoomState): {
+  nodes: Map<NodeId, SharedNode>;
+  siblings: Map<NodeId, NodeId[]>;
+} {
   const nodes = new Map<NodeId, SharedNode>();
   nodes.set(ROOT_ID, { id: ROOT_ID, type: 'root', parentId: null, children: [] });
   const living = [...state.entries()].filter(([id, node]) => id !== ROOT_ID && alive(node));
@@ -307,10 +339,19 @@ export function materialize(state: RoomState): Map<NodeId, SharedNode> {
     list.push(node.id);
     byParent.set(node.parentId, list);
   }
-  for (const [parent, ids] of byParent) {
-    nodes.get(parent)!.children = order(ids, state);
+  // Deleted ones as well, where they were: others may come after them.
+  for (const [id, { place }] of state) {
+    if (place && !nodes.has(id)) byParent.get(place.value.parent)?.push(id);
   }
-  return nodes;
+  const placeOf = (id: NodeId) => state.get(id)?.place;
+  const anchorOf = (id: NodeId) => placeOf(id)?.value.after ?? null;
+  const first = newestFirst(placeOf);
+  for (const [parent, ids] of byParent) {
+    const siblings = inOrder(ids, anchorOf, first);
+    byParent.set(parent, siblings);
+    nodes.get(parent)!.children = siblings.filter((id) => nodes.has(id));
+  }
+  return { nodes, siblings: byParent };
 }
 
 /** Parent links that run in a ring: the node moved last goes to the top level. */
@@ -346,57 +387,6 @@ function breakRings(nodes: Map<NodeId, SharedNode>, state: RoomState): void {
     const lifted = ring.reduce((a, b) => (placeOf(b) > placeOf(a) ? b : a));
     nodes.get(lifted)!.parentId = ROOT_ID;
   }
-}
-
-/** Siblings from their "after" links; newest first after the same anchor. */
-function order(ids: NodeId[], state: RoomState): NodeId[] {
-  const inList = new Set(ids);
-  const after = new Map<NodeId | null, NodeId[]>();
-  const orphans: NodeId[] = [];
-  for (const id of ids) {
-    const anchor = state.get(id)?.place?.value.after ?? null;
-    if (anchor !== null && !inList.has(anchor)) {
-      orphans.push(id);
-      continue;
-    }
-    const list = after.get(anchor) ?? [];
-    list.push(id);
-    after.set(anchor, list);
-  }
-  const placeOf = (n: NodeId) => state.get(n)?.place?.hlc ?? '';
-  const newestFirst = (a: NodeId, b: NodeId) =>
-    placeOf(b).localeCompare(placeOf(a)) || a.localeCompare(b);
-  const result: NodeId[] = [];
-  const done = new Set<NodeId>();
-  const following = (anchor: NodeId | null) => [...(after.get(anchor) ?? [])].sort(newestFirst);
-  // Depth first, each node followed by what comes after it. With a stack of its own, not by
-  // calling itself: tabs added one after another form one chain as long as the siblings.
-  const visit = (start: NodeId | null) => {
-    const stack = [{ ids: following(start), next: 0 }];
-    while (stack.length > 0) {
-      const top = stack[stack.length - 1]!;
-      if (top.next >= top.ids.length) {
-        stack.pop();
-        continue;
-      }
-      const id = top.ids[top.next++]!;
-      if (done.has(id)) continue;
-      done.add(id);
-      result.push(id);
-      stack.push({ ids: following(id), next: 0 });
-    }
-  };
-  visit(null);
-  // Anchors that are gone, and links in a ring: last, oldest first.
-  const orphaned = new Set(orphans);
-  const rest = [...orphans, ...ids.filter((id) => !done.has(id) && !orphaned.has(id))];
-  for (const id of rest.sort((a, b) => -newestFirst(a, b))) {
-    if (done.has(id)) continue;
-    done.add(id);
-    result.push(id);
-    visit(id);
-  }
-  return result;
 }
 
 // --- From the local tree ------------------------------------------------------------------
@@ -513,8 +503,8 @@ export function completeKnown(known: Map<NodeId, Projection>): boolean {
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-/** The device that made a time. */
-export const memberOf = (hlc: Hlc): string => hlc.slice(hlc.indexOf(':', 14) + 1);
+/** The device that made a time; of one that only holds a place, the device that set that. */
+export const memberOf = (hlc: Hlc): string => hlc.slice(hlc.indexOf(':', 14) + 1).replace(HELD, '');
 
 /**
  * What was last agreed (`known`), as the shared tree it stands for: every entry with its
@@ -573,42 +563,135 @@ export function sameProjection(a: Projection | undefined, b: Projection): boolea
 
 /**
  * The events that bring the shared tree from `known` (what was last agreed) to the local
- * tree `nodes`: changed fields and places, new nodes, deleted ones. `known` is updated.
+ * tree `nodes`: changed fields, places of what moved here, new nodes, deleted ones. `known` is
+ * updated. `state` is what the list's events say so far: which entries hang after one that
+ * moved, and have to be held where they are.
  */
 export function diffEvents(
   nodes: ReadonlyMap<NodeId, TreeNode>,
   known: Map<NodeId, Projection>,
   clock: Clock,
+  state: RoomState,
 ): RoomEvent[] {
   const events: RoomEvent[] = [];
   const indexOf = siblingIndex();
   const none: NodeId[] = [];
+  const siblingsOf = (node: TreeNode) =>
+    (node.parentId === null ? undefined : nodes.get(node.parentId))?.children ?? none;
+  const changed: { node: TreeNode; current: Projection; fields: Record<string, unknown> }[] = [];
+  /** Those that get a place: new here, in another parent, or moved among their siblings. */
+  const moved = new Set<NodeId>();
+  /** The parents where an entry has another neighbour than last agreed. */
+  const reordered = new Set<NodeId>();
   for (const node of nodes.values()) {
     if (node.id === ROOT_ID) continue;
-    const parent = node.parentId === null ? undefined : nodes.get(node.parentId);
-    const siblings = parent?.children ?? none;
+    const siblings = siblingsOf(node);
     const current = project(node, siblings, indexOf(siblings, node.id));
     const before = known.get(node.id);
     const fields: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(current.fields)) {
       if (!before || !same(own(before.fields, key), value)) setOwn(fields, key, value);
     }
-    const moved = !before || !same(before.place, current.place);
-    if (Object.keys(fields).length === 0 && !moved) continue;
-    events.push({
-      node: node.id,
-      hlc: clock.tick(),
-      ...(Object.keys(fields).length > 0 ? { fields } : {}),
-      ...(moved ? { place: current.place } : {}),
-    });
-    known.set(node.id, current);
+    const samePlace = before !== undefined && same(before.place, current.place);
+    if (before?.place.parent !== current.place.parent) moved.add(node.id);
+    else if (!samePlace) reordered.add(current.place.parent);
+    if (Object.keys(fields).length > 0 || !samePlace) changed.push({ node, current, fields });
   }
-  for (const id of [...known.keys()]) {
-    if (nodes.has(id)) continue;
+  for (const id of movedAmong(nodes, known, reordered)) moved.add(id);
+  const placed = new Map<NodeId, PlaceSince>();
+  const placeNow = placesFor(state, moved);
+  for (const { node, current, fields } of changed) {
+    known.set(node.id, current);
+    const moves = moved.has(node.id);
+    if (Object.keys(fields).length === 0 && !moves) continue;
+    const hlc = clock.tick();
+    const event: RoomEvent = { node: node.id, hlc };
+    if (Object.keys(fields).length > 0) event.fields = fields;
+    if (moves) {
+      event.place = placeNow.of(node, siblingsOf(node), indexOf(siblingsOf(node), node.id));
+      placed.set(node.id, { value: event.place, hlc });
+    }
+    events.push(event);
+  }
+  const gone = new Set([...known.keys()].filter((id) => !nodes.has(id)));
+  events.push(...placeNow.held(placed, gone, clock));
+  for (const id of gone) {
     events.push({ node: id, hlc: clock.tick(), deleted: true });
     known.delete(id);
   }
   return events;
+}
+
+/** The entries moved among the siblings below each of the parents, compared to `known`. */
+function movedAmong(
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+  known: ReadonlyMap<NodeId, Projection>,
+  parents: ReadonlySet<NodeId>,
+): NodeId[] {
+  if (parents.size === 0) return [];
+  const agreed = new Map<NodeId, Map<NodeId, NodeId | null>>();
+  for (const [id, { place }] of known) {
+    if (!parents.has(place.parent)) continue;
+    const below = agreed.get(place.parent);
+    if (below) below.set(id, place.after);
+    else agreed.set(place.parent, new Map([[id, place.after]]));
+  }
+  return [...agreed].flatMap(([parent, anchors]) =>
+    movedHere(nodes.get(parent)?.children ?? [], anchors),
+  );
+}
+
+/** The places of the entries in `moved`, and of those that would go along with them. */
+function placesFor(state: RoomState, moved: ReadonlySet<NodeId>) {
+  // Only when asked for: most rounds move nothing.
+  let all: Map<NodeId, NodeId[]> | undefined;
+  const siblings = () => (all ??= arranged(state).siblings);
+  const sets = new Map<NodeId, Set<NodeId>>();
+  const placeOf = (id: NodeId) => state.get(id)?.place;
+  /** Whether the state has an entry below a parent: one another device moved away is not. */
+  const isBelow = (id: NodeId, parent: NodeId): boolean => {
+    if (placeOf(id)?.value.parent === parent) return true;
+    let set = sets.get(parent);
+    if (!set) sets.set(parent, (set = new Set(siblings().get(parent))));
+    return set.has(id);
+  };
+  return {
+    /** After the nearest sibling before it that others have there too. */
+    of(node: TreeNode, among: readonly NodeId[], index: number): Place {
+      const parent = node.parentId ?? ROOT_ID;
+      for (let at = index - 1; at >= 0; at--) {
+        const id = among[at]!;
+        if (moved.has(id) || isBelow(id, parent)) return { parent, after: id };
+      }
+      return { parent, after: null };
+    },
+    /** What stays where it is, in the parents something left or came into. */
+    held(
+      placed: ReadonlyMap<NodeId, PlaceSince>,
+      deleted: ReadonlySet<NodeId>,
+      clock: Clock,
+    ): RoomEvent[] {
+      const changed = new Set<NodeId>();
+      for (const [id, { value }] of placed) {
+        const place = placeOf(id);
+        // New to the state: nothing hangs after it.
+        if (!place) continue;
+        changed.add(isAlive(state, place.value.parent) ? place.value.parent : ROOT_ID);
+        changed.add(value.parent);
+      }
+      // A deleted entry keeps its place, but not one on the top level only as its parent is gone.
+      const gone = new Set(
+        [...deleted].filter((id) => {
+          const parent = placeOf(id)?.value.parent ?? ROOT_ID;
+          return parent !== ROOT_ID && !isAlive(state, parent);
+        }),
+      );
+      if (gone.size > 0) changed.add(ROOT_ID);
+      return [...changed].flatMap((parent) =>
+        holdPlaces(parent, siblings().get(parent) ?? [], placeOf, placed, gone, clock),
+      );
+    },
+  };
 }
 
 /** What `diffEvents` compares against, as the shared tree has it. */

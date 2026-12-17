@@ -173,7 +173,7 @@ describe('what keeps a window in the archive', () => {
     // What the room gets of it, taken over by a device that has nothing yet.
     const { sync: there } = setup({ archiveSize: 1 });
     const room = emptyState();
-    applyEvents(room, diffEvents(here.tree.map, new Map(), new Clock('here')));
+    applyEvents(room, diffEvents(here.tree.map, new Map(), new Clock('here'), room));
     applyShared(there.tree, materialize(room), new Map());
     expect(there.tree.get('w')).toMatchObject({ archivedAt: 1 });
     expect((there.tree.get('w') as WindowNode).openAtStart).toBeUndefined();

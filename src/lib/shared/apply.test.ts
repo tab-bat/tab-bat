@@ -62,7 +62,7 @@ class Computer {
       const parent = this.tree.get(node.parentId!)!;
       this.known.set(id, project(node, parent.children));
     }
-    const events = diffEvents(this.tree.map, this.known, this.clock);
+    const events = diffEvents(this.tree.map, this.known, this.clock, this.state);
     applyEvents(this.state, events);
     return events;
   }
@@ -529,7 +529,7 @@ describe('entries deeper than the bound', () => {
   };
   const sharedOf = (tree: Tree) => {
     const state = emptyState();
-    applyEvents(state, diffEvents(tree.map, new Map(), new Clock('a')));
+    applyEvents(state, diffEvents(tree.map, new Map(), new Clock('a'), state));
     return materialize(state);
   };
 

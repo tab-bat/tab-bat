@@ -190,7 +190,7 @@ describe('the request in a list’s events', () => {
       ['t', tab('t')],
     ]);
     const known = new Map();
-    applyEvents(state, diffEvents(nodes, known, clock));
+    applyEvents(state, diffEvents(nodes, known, clock, state));
     const request = requestEvent('r' as NodeId, clock.tick(), 7);
     applyEvents(state, [request]);
     // Not in the shared tree, not among what the tree is compared with.
@@ -198,7 +198,7 @@ describe('the request in a list’s events', () => {
     expect([...shared.keys()].sort()).toEqual([ROOT_ID, 't']);
     expect(projections(shared).has('r')).toBe(false);
     // The tree as it is: nothing to send, the request not sent as deleted.
-    expect(diffEvents(nodes, projections(shared), clock)).toEqual([]);
+    expect(diffEvents(nodes, projections(shared), clock, state)).toEqual([]);
     // A snapshot carries it, with its own time.
     const again = emptyState();
     applyEvents(again, stateEvents(state));
