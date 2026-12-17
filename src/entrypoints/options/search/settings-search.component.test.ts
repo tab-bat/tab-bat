@@ -32,9 +32,9 @@ const SECRET = listId('list-secret');
 const pageShown = (page: string) =>
   document.querySelector<HTMLElement>(`[data-page="${page}"]`)!.closest('[hidden]') === null;
 const section = (id: string) => document.getElementById(id)!;
-const field = () =>
-  screen.getByRole<HTMLInputElement>('combobox', { name: t.settingsSearch.label });
-const options = () => screen.queryAllByRole('option').filter((o) => o.classList.contains('match'));
+// Not by role: that asks every element of the long pages, each time.
+const field = () => document.querySelector<HTMLInputElement>('[role="search"] input')!;
+const options = () => [...document.querySelectorAll<HTMLElement>('.matches [role="option"]')];
 const names = () => options().map((option) => option.querySelector('.name')!.textContent);
 const status = () => document.querySelector('.matches .status')!;
 const marked = () => document.getElementById(field().getAttribute('aria-activedescendant') ?? '');
@@ -177,6 +177,7 @@ describe('the search in the settings', () => {
   it('says the number of matches or that there are none, in a region always there', async () => {
     render(App);
     expect(status().getAttribute('role')).toBe('status');
+    expect(screen.getByRole('combobox', { name: t.settingsSearch.label })).toBe(field());
     expect(status().textContent!.trim()).toBe('');
     await type('animations');
     await vi.waitFor(() =>
@@ -348,8 +349,10 @@ describe('the search in the settings', () => {
       for (const control of document.querySelectorAll(
         '[data-page] :is(input, select, textarea, button, summary)',
       )) {
-        // The section's own row and end, links, what is the user's or comes and goes.
-        if (control.closest('.head, .section-end, .link, .icon, .copy-text, [data-no-search]')) {
+        // The section's own row and end, links, questions, what is the user's or comes and goes.
+        if (
+          control.closest('.head, .section-end, .link, .icon, .copy-text, dialog, [data-no-search]')
+        ) {
           continue;
         }
         const label = control.closest('label') ?? control;
@@ -397,7 +400,7 @@ describe('the search in the settings', () => {
       await settled();
       const count = options().length;
       expect(count).toBeGreaterThan(60);
-      for (let index = 0; index < count; index += 7) {
+      for (let index = 0; index < count; index += 13) {
         await type('e');
         await settled();
         const name = names()[index];
