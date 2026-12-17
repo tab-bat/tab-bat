@@ -781,7 +781,31 @@ describe('the settings gone back to before a list', () => {
     expect(a.in(SECRET)).toEqual(['h1', 'hidden']);
   });
 
-  it('to before one was deleted: it stays deleted', async () => {
+  it.each([
+    ['stays deleted', ['settings'], true],
+    ['is whole again, as the sign of the deletion is gone too', ['tree'], false],
+    ['is whole again, with the settings from then too', ['tree', 'settings'], false],
+  ] as const)(
+    'to before a deletion that is not out yet: the list %s',
+    async (_what, parts, gone) => {
+      const { a, b } = await pair();
+      await withOther(a);
+      await a.addWindow('x', OTHER, ['x1']);
+      await syncAll(a, b);
+      await load(b, OTHER);
+      await syncAll(a, b);
+      const before = await a.disk();
+      await deleteList(a, OTHER);
+      await a.crash(only(before, ...parts));
+      await syncAll(a, b);
+      for (const device of [a, b]) {
+        expect(device.lists().includes(OTHER)).toBe(!gone);
+        expect(device.in(OTHER)).toEqual(gone ? [] : ['x', 'x1']);
+      }
+    },
+  );
+
+  it('to before a deletion that is out: the list stays deleted', async () => {
     const { a, b } = await pair();
     await withOther(a);
     await a.addWindow('x', OTHER, ['x1']);

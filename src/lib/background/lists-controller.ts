@@ -362,7 +362,8 @@ export class ListsController {
     const ids = missing || !marks.lists ? await unknownOnError(this.records.ids()) : [];
     // Records not readable: whether one is there is not known, so nothing counts as gone.
     const isHere = (id: ListId) => withEntries.has(id) || !isKnown(ids) || ids.includes(id);
-    const lists = listsAtStart(stored, marks.lists, isHere);
+    const wasDeleted = (id: ListId) => marks.deleted.has(id) && !withEntries.has(id);
+    const lists = listsAtStart(stored, marks.lists, isHere, wasDeleted);
     // Deletions that stopped half way are finished first: their entries never go back into
     // the tree, and the lists never hold them again, not even for a moment.
     const { finish, keep } = unfinishedDeletions(parked, lists);

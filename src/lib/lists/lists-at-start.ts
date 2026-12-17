@@ -18,14 +18,20 @@ export const sameLists = (a: readonly ListInfo[], b: readonly ListInfo[]): boole
  * here (`isHere`: entries, a sync record); one made right before a stop with nothing in it
  * does not. Of a list in both, the newer description counts, and as new as each other, the
  * private one: what is private never goes out as public because the settings went back.
+ * A list only the settings have stays, unless it was deleted here and nothing of it is left
+ * (`wasDeleted`): there the settings went back to before the deletion, and the empty list
+ * would send every entry as deleted while the list itself came back.
  */
 export function listsAtStart(
   stored: readonly ListInfo[],
   kept: readonly ListInfo[] | undefined,
   isHere: (id: ListId) => boolean,
+  wasDeleted: (id: ListId) => boolean,
 ): ListInfo[] {
   if (!kept) return [...stored];
-  const newest = stored.map((list) => {
+  const still = stored.filter((l) => kept.some((k) => k.id === l.id) || !wasDeleted(l.id));
+  // Never without any list.
+  const newest = (still.length + kept.length > 0 ? still : stored).map((list) => {
     const copy = kept.find((l) => l.id === list.id);
     if (!copy) return list;
     const age = (copy.updatedAt ?? 0) - (list.updatedAt ?? 0);

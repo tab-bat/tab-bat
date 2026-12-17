@@ -3315,6 +3315,14 @@
     "tests": ["src/lib/storage/db.test.ts"]
   },
   {
+    "id": "crash-deleted-list-stays",
+    "what": "a list deleted here does not come back empty from older settings",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "marks.deleted.has(id) && !withEntries.has(id)",
+    "mutation": "false",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
     "id": "crash-agreement-with-tree",
     "what": "the number of an agreement is saved with the changes it stands for, before the sync record",
     "file": "src/lib/background/commit.ts",
