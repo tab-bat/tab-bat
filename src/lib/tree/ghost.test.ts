@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SHARED_FIELDS } from '../shared/crdt';
-import { ghostClosing, ghostPrint, isGhost } from './ghost';
+import { ghostClosing, ghostPrint, isGhost, KEPT_FROM_ARCHIVE } from './ghost';
 import { listPrivacy } from './private-list';
 import { TreeSync, type BrowserTab, type BrowserWindow, type SyncOptions } from './sync';
 import { listId } from './test-tree';
@@ -144,16 +144,19 @@ describe('the ghost window', () => {
     expect(tabsOf(sync, archived.id).map((t) => t.url)).toEqual(['https://example.com/11']);
   });
 
-  it('“Close and keep” on a tab of it counts as “Keep in the list”', () => {
+  it('“Close and keep” on a tab of it keeps it whole when it closes next', () => {
     const { sync, windowId } = ghost();
     sync.saveTab(tabsOf(sync, windowId)[1]!.id);
     expect(sync.isGhost(windowId)).toBe(false);
     closeWindow(sync, []);
     expect(windowNode(sync, windowId).archivedAt).toBeUndefined();
     expect(tabsOf(sync, windowId)).toHaveLength(3);
+    // For this closing only: then a saved window like any other.
+    expect(windowNode(sync, windowId).keepInList).toBeUndefined();
+    expect(windowNode(sync, windowId).fromArchive).toBeUndefined();
   });
 
-  it('“Close and keep” on a group of it counts as “Keep in the list”', () => {
+  it('“Close and keep” on a group of it keeps it whole when it closes next', () => {
     const { sync, clock } = setup();
     const grouped = (id: number, windowId: number, url?: string) => ({
       ...tab(id, windowId, url),
@@ -196,9 +199,42 @@ describe('the ghost window', () => {
     expect(windowNode(sync, windowId).fromArchive).toBe(print);
   });
 
-  it('“Keep in the list” keeps it whole when closed, like a named window, also after a move', () => {
+  it('“Keep in the list” holds for good: opened again and closed, it stays whole again', () => {
     const { sync, windowId } = ghost();
     sync.keepFromArchive([windowId]);
+    expect(windowNode(sync, windowId)).toMatchObject({ keepInList: true, fromArchive: undefined });
+    closeWindow(sync);
+    for (const [windowNumber, tabId] of [
+      [6, 60],
+      [7, 70],
+    ] as const) {
+      const entry = tabsOf(sync, windowId)[0]!;
+      sync.linkWindow(windowId, windowNumber, { fromArchive: true });
+      sync.expectTab(entry.id);
+      sync.syncWindow({ id: windowNumber, tabs: [tab(tabId, windowNumber, entry.url)] });
+      expect(sync.isGhost(windowId)).toBe(false);
+      closeWindow(sync, [tabId], windowNumber);
+      expect(windowNode(sync, windowId)).toMatchObject({
+        archivedAt: undefined,
+        chromeWindowId: null,
+      });
+      expect(tabsOf(sync, windowId)).toHaveLength(3);
+      expect(sync.tree.childrenOf(ROOT_ID)).toHaveLength(1);
+    }
+  });
+
+  it('kept for good on another device while it is open from the archive here: stays in the list', () => {
+    const { sync, windowId } = ghost();
+    sync.tree.update<WindowNode>(windowId, { keepInList: true });
+    expect(sync.isGhost(windowId)).toBe(false);
+    closeWindow(sync);
+    expect(windowNode(sync, windowId)).toMatchObject({ archivedAt: undefined, keepInList: true });
+    expect(tabsOf(sync, windowId)).toHaveLength(3);
+  });
+
+  it('kept with “Keep in the list” of an older version: whole when it closes next, also after a move', () => {
+    const { sync, windowId } = ghost();
+    sync.tree.update<WindowNode>(windowId, { fromArchive: KEPT_FROM_ARCHIVE });
     expect(sync.isGhost(windowId)).toBe(false);
     sync.syncWindow(win(7, [70]));
     const other = sync.tree.childrenOf(ROOT_ID).find((n) => n.id !== windowId)!;
@@ -352,6 +388,7 @@ describe('the ghost window', () => {
     expect(sync.isGhost(windowId)).toBe(false);
     sync.undo(kept.previous);
     expect(sync.isGhost(windowId)).toBe(true);
+    expect(windowNode(sync, windowId).keepInList).toBeUndefined();
   });
 
   it('undo of its going back to the archive brings it back as a saved window', () => {
@@ -515,7 +552,7 @@ describe('ghostClosing', () => {
     expect(ghostClosing(get(sync), windowId, 20)).toBe('archive');
     expect(ghostClosing(get(sync), windowId, -1)).toBe('archive');
     expect(ghostClosing(get(sync), windowId, 0)).toBe('keep');
-    sync.keepFromArchive([windowId]);
+    sync.tree.update<WindowNode>(windowId, { fromArchive: KEPT_FROM_ARCHIVE });
     expect(ghostClosing(get(sync), windowId, 20)).toBe('keep');
     sync.tree.update<WindowNode>(windowId, { fromArchive: undefined });
     expect(ghostClosing(get(sync), windowId, 20)).toBeUndefined();

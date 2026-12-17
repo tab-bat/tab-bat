@@ -6,6 +6,20 @@
 /** Files that every extension package carries (checked after zipping). */
 export const LICENSE_FILES = ['LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt'] as const;
 
+/**
+ * What was copied from other projects into Tab-Bat's own files, so that no bundled package
+ * brings its licence: `file` holds the licence's text, word for word.
+ */
+export const COPIED = [
+  {
+    name: 'Chromium',
+    version: '158.0.8127.107',
+    license: 'BSD-3-Clause',
+    from: 'src/lib/tree/browser-warning-titles.ts',
+    file: 'licenses/chromium.txt',
+  },
+] as const;
+
 /** A package that code was bundled from: its name and its folder. */
 export interface BundledFrom {
   name: string;

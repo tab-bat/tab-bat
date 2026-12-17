@@ -1,6 +1,7 @@
 <script lang="ts">
   import { flushSync } from 'svelte';
   import type { ListId, NodeId } from '@/lib/tree/types';
+  import { inArchive } from '@/lib/tree/selection';
   import {
     blockEnd,
     draggedRows,
@@ -185,6 +186,8 @@
   /** Whether a row is grayed out: nothing dragged may land there. */
   function greyedAt(index: number, id: NodeId): boolean {
     if (!labs.dropGreyed || !client.dragging || dragged.has(index)) return false;
+    // The archive as a whole takes the dragged windows (see Archive.svelte).
+    if (client.archiveTakes && inArchive(client.nodes, id)) return false;
     return !takesDrop(client.nodes, client.dragIds, id, { alone: client.dragAlone });
   }
   /**

@@ -153,6 +153,17 @@ export interface LinkMenuDeps {
    * by the token; undefined when none is open, and the small window asks.
    */
   askInView?(token: string, menu: MenuKind): Promise<unknown>;
+  /**
+   * Closes the small window that answered for this token over this port; a view that asked
+   * instead stays open. Not waited for: one gone already is closed.
+   */
+  closeSmallWindow(port: AnswerPort, token: string): void;
+  /**
+   * Runs what an answer started, the small window being closed: a notice that no open view
+   * shows comes up in the Tab-Bat window, which opens for it if the work failed (see
+   * `unseen-notices.ts`).
+   */
+  showingNotices<T>(work: () => Promise<T>): Promise<T>;
   /** Whether a window is private (Chrome: `incognito`); fails for one that is gone. */
   windowIncognito(windowId: number): Promise<boolean>;
   /** The browser's "no window" in `windows.onFocusChanged`. */
@@ -207,6 +218,11 @@ export interface LinkAnswer {
   reopen?: boolean;
   /** A tab moved: the user said yes to the question of the move (also into the private windows). */
   confirmed?: boolean;
+}
+
+/** The view an answer came from: the small window, or a view that asked. */
+export interface AnswerPort {
+  postMessage(message: ToViewMessage): void;
 }
 
 /** Links waiting at once at most; the oldest goes first (its window says it is gone). */
@@ -651,7 +667,14 @@ export function createLinkMenu(
     const named = !bg.lists.keptPrivate(listOf(sync.tree.map, target.id));
     const label = named ? targetLabel(sync.tree.map, target, t.treeItem.unnamedGroup) : undefined;
     const opened =
-      linkLanding(sync.tree.map, target) === 'open' ? await actions.openAddedTabs([id]) : [];
+      linkLanding(sync.tree.map, target) === 'open'
+        ? await actions.openAddedTabs([id]).catch((error: unknown) => {
+            // It is in the tree: saved there, or open if it got that far, and a step to undo.
+            log('link-open-error', { message: errorForLog(error) });
+            const tab = sync.tree.get(id);
+            return tab?.type === 'tab' && tab.chromeTabId !== null ? [id] : [];
+          })
+        : [];
     if (named) remember(target.id);
     const text = addTexts(menu);
     notify(
@@ -687,7 +710,7 @@ export function createLinkMenu(
     { say = false }: { say?: boolean } = {},
   ): Promise<Undoable | void> {
     const before = linkTarget(state.sync.tree.map, targetId);
-    if (!before) return notify(t.linkMenu.move.targetGone);
+    if (!before) return notify(t.linkMenu.move.targetGone, { outcome: 'failed' });
     const moving = targetMoves(state.sync.tree.map, ids, before.id);
     // Already in the target's window (the browser's menu lists that window too): put at its
     // end, but said as no move.
@@ -695,14 +718,28 @@ export function createLinkMenu(
     const within = moving.every((id) => windowOf(state.sync.tree.map, id)?.id === targetWindow);
     // Named before the moves, by the same rule as a move in the tree.
     const named = actions.naming(moving, t.background.moved, t.background.move);
+    const { tree } = state.sync;
+    const openOf = (id: NodeId) =>
+      [tree.get(id), ...tree.descendantsOf(id)].flatMap((n) =>
+        n?.type === 'tab' && n.chromeTabId !== null ? [n.id] : [],
+      );
+    const wereOpen = moving.filter((id) => tree.get(id)).flatMap(openOf);
     const steps: (Undoable | void)[] = [];
     for (const id of moving) steps.push(await actions.moveEntry(id, targetId, 'inside', agreed));
     // After the moves: the tree as it is now.
     const map = state.sync.tree.map;
     const target = linkTarget(map, targetId);
     if (!target || !moving.some((id) => isAtTarget(map, id, targetId))) return;
-    remember(targetId);
-    if (say && !within) {
+    // A tab that was open and is not open there was refused, which is said already: "moved"
+    // would hide that. Closed on purpose (the setting), it has moved as asked.
+    const intoClosed = windowOf(map, targetId)?.chromeWindowId === null;
+    const arrived = wereOpen.filter((id) => {
+      const tab = map.get(id);
+      return isAtTarget(map, id, targetId) && tab?.type === 'tab' && tab.chromeTabId !== null;
+    });
+    const asSet = intoClosed && state.moveIntoSaved === 'close';
+    if (asSet || wereOpen.length === 0 || arrived.length > 0) remember(targetId);
+    if (say && !within && (asSet || arrived.length === wereOpen.length)) {
       const named = !bg.lists.keptPrivate(listOf(map, targetId));
       const text = t.linkMenu.move;
       notify(
@@ -769,13 +806,14 @@ export function createLinkMenu(
    * The small window picked a target, or confirmed one (`answer`). A link that would leave a
    * private list without that yes, or a tab whose move the tree's drop would ask about, is
    * asked about instead: the background, not the window, decides that. In the queue, on the
-   * tree as it is then.
+   * tree as it is then. With nothing left to ask, the small window closes first and the link,
+   * page or tab goes in after that (`settled`), which can take seconds.
    */
   async function answer(
     token: string,
     targetId: NodeId,
     given: LinkAnswer,
-    port: { postMessage(message: ToViewMessage): void },
+    port: AnswerPort,
   ): Promise<Undoable | void> {
     const entry = waiting.get(token);
     const sync = loaded();
@@ -794,10 +832,30 @@ export function createLinkMenu(
       waiting.set(token, { ...entry, targetId: target.id });
       return tellView(port, view(token));
     }
+    return settled(token, port, t.linkMenu.notAdded, () => add(entry.menu, entry.link, target));
+  }
+
+  /**
+   * Every question is answered: the small window closes, then the work runs. If it breaks off,
+   * `failed` is said, as the window it was started from is closed; the queue logs the error.
+   */
+  function settled<T>(
+    token: string,
+    port: AnswerPort,
+    failed: string,
+    work: () => Promise<T>,
+  ): Promise<T> {
     drop(token);
-    const step = await add(entry.menu, entry.link, target);
     tellView(port, { type: 'link', token, added: true });
-    return step;
+    deps.closeSmallWindow(port, token);
+    return deps.showingNotices(async () => {
+      try {
+        return await work();
+      } catch (error) {
+        notify(failed, { outcome: 'failed' });
+        throw error;
+      }
+    });
   }
 
   /** The small window's answer for a tab to move (see `answer`). */
@@ -806,7 +864,7 @@ export function createLinkMenu(
     nodeId: NodeId,
     target: LinkTarget,
     given: LinkAnswer,
-    port: { postMessage(message: ToViewMessage): void },
+    port: AnswerPort,
   ): Promise<Undoable | void> {
     const entry = waiting.get(token)!;
     if (!state.sync.tree.get(nodeId)) {
@@ -817,10 +875,9 @@ export function createLinkMenu(
       waiting.set(token, { ...entry, targetId: target.id });
       return tellView(port, view(token));
     }
-    drop(token);
-    const step = await moveTo([nodeId], target.id, agreedFor(nodeId, target.id), { say: true });
-    tellView(port, { type: 'link', token, added: true });
-    return step;
+    return settled(token, port, t.background.movingRefused, () =>
+      moveTo([nodeId], target.id, agreedFor(nodeId, target.id), { say: true }),
+    );
   }
 
   /** The small window closed without a target, or the user said no: nothing waits any more. */

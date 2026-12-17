@@ -13,7 +13,8 @@
  * Another tab, a tab taken out, a move to another list, a note: it is a normal window. What
  * counts is how the window is now, so taking such a change back (undo, or a new tab closed
  * again) makes it a ghost again, and a change coming from another device counts like one
- * made here. A move of the window in its list, and "Keep", forget the print (see `TreeSync`).
+ * made here. A move of the window in its list, and "Keep in the list", forget the print (see
+ * `TreeSync`); the latter keeps the window for good, on every device (`keepInList`).
  * Pure, over a node lookup.
  */
 import { isKeptIn } from './archive';
@@ -22,9 +23,11 @@ import { MAIN_LIST, type NodeId, type TreeNode, type WindowNode } from './types'
 type Lookup = (id: NodeId) => TreeNode | undefined;
 
 /**
- * `fromArchive` of a window the user chose to keep ("Keep in the list"): no longer a ghost,
- * and when it closes it stays whole as a saved window, like a named one, also its tabs that
- * were never opened. A print is eight hex digits, so it never reads like this.
+ * `fromArchive` of a window with a tab or tab group the user closed with "Close and keep": no
+ * longer a ghost, and when it closes next it stays whole as a saved window, also its tabs that
+ * were never opened. After that it is a window like any other, unlike one with `keepInList`.
+ * Up to 1.5 "Keep in the list" set this too. A print is eight hex digits, so it never reads
+ * like this.
  */
 export const KEPT_FROM_ARCHIVE = 'kept';
 
@@ -77,6 +80,8 @@ export function isGhost(get: Lookup, windowId: NodeId): boolean {
   const window = get(windowId);
   if (window?.type !== 'window' || window.fromArchive === undefined) return false;
   if (window.fromArchive === KEPT_FROM_ARCHIVE || window.archivedAt !== undefined) return false;
+  // Kept for good, here or on another device that had it open from the archive or took it back.
+  if (window.keepInList) return false;
   // Worked through tab by tab: a closed tab goes as in any such window, not kept as saved.
   if (window.nextOnClose) return false;
   // Marked to open at the start, on this device: it has to be in the list for that. So not back to
@@ -92,8 +97,8 @@ export function isGhost(get: Lookup, windowId: NodeId): boolean {
  * What becomes of a window that closes, if it is a ghost: back to the archive whole, its open
  * tabs kept as saved entries; or, when the archive of its list keeps no windows (it was set
  * to none meanwhile), kept whole as a saved window, since the archive would delete it and
- * closing a window brought out to look at is no reason to lose it. A window the user chose
- * to keep (`KEPT_FROM_ARCHIVE`) is kept whole too. Undefined for any other window: the usual
+ * closing a window brought out to look at is no reason to lose it. One with a tab closed and
+ * kept (`KEPT_FROM_ARCHIVE`) is kept whole too. Undefined for any other window: the usual
  * rules of closing apply.
  */
 export function ghostClosing(

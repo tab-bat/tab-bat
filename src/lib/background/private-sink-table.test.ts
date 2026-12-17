@@ -416,6 +416,7 @@ const messages: Record<FromViewMessage['type'], Row> = {
   'set-locked': (w) => send(w, { type: 'set-locked', nodeIds: [w.window], locked: true }),
   'keep-from-archive': (w) => send(w, { type: 'keep-from-archive', nodeIds: [w.window] }),
   'move-to-archive': (w) => send(w, { type: 'move-to-archive', nodeIds: [w.window] }),
+  'take-from-archive': (w) => send(w, { type: 'take-from-archive', nodeIds: [w.window] }),
   'set-next-on-close': (w) =>
     send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'order' }),
   // The private windows cannot carry the mark: nothing changes.
@@ -440,6 +441,12 @@ const messages: Record<FromViewMessage['type'], Row> = {
   },
   split: (w) => send(w, { type: 'split', nodeIds: [w.one, w.two] }),
   unsplit: (w) => send(w, { type: 'unsplit', nodeId: w.one }),
+  // Refused for tabs of a private window; nothing is running to stop.
+  'get-titles': async (w) => {
+    await send(w, { type: 'get-titles', nodeIds: [w.saved] });
+    await send(w, { type: 'get-titles', nodeIds: [w.window], missing: true });
+  },
+  'stop-titles': (w) => send(w, { type: 'stop-titles' }),
   'set-muted': (w) => send(w, { type: 'set-muted', nodeId: w.one, muted: true }),
   unload: async (w) => {
     await send(w, { type: 'unload', nodeIds: [w.one] });

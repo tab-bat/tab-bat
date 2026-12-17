@@ -640,6 +640,27 @@ describe('Commit: entries cross between private and normal only with leave', () 
     expect(refusals(logged)).toHaveLength(1);
   });
 
+  it('a save in the middle of a confirmed move: stored at once, still one step; without the mark nothing', async () => {
+    const { commit, sync, run, stored } = await twoLists();
+    const during: (string | undefined)[] = [];
+    const listStored = async () => (await stored()).get('v')?.listId;
+    const before = await listStored();
+    await run(async () => {
+      sync.tree.update('v', { listId: listId('main') });
+      expect(await commit.saveConfirmedMove()).toBe(false);
+      during.push(await listStored());
+      commit.allowCrossing('confirmed-move');
+      expect(await commit.saveConfirmedMove()).toBe(true);
+      during.push(await listStored());
+      return { label: 'move' };
+    });
+    expect(during).toEqual([before, 'main']);
+    const step = commit.latest('undo');
+    expect(step?.crossing).toBe('confirmed-move');
+    expect(step?.previous.get('v')).toMatchObject({ listId: 'vault' });
+    expect(await listStored()).toBe('main');
+  });
+
   it('into the private windows (kept nowhere) is a crossing as well', async () => {
     const { sync, run, stored } = await twoLists();
     await run(() => {

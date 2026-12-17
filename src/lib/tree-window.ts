@@ -72,6 +72,19 @@ export function isQuickListUrl(url: string | undefined): boolean {
   return !!url && url.startsWith(browser.runtime.getURL(QUICK_LIST_PAGE));
 }
 
+/**
+ * The tab of Tab-Bat's small window for what waits under `token`, by the sender of its port;
+ * undefined for any other view, which is not closed with the answer.
+ */
+export function smallWindowTab(
+  sender: { url?: string; tab?: { id?: number } } | undefined,
+  token: string,
+): number | undefined {
+  const { url, tab } = sender ?? {};
+  if (!url || !isQuickListUrl(url)) return undefined;
+  return new URL(url).searchParams.get('link') === token ? tab?.id : undefined;
+}
+
 /** Calls back with the id of the tree window whenever it changes. */
 export function watchTreeWindowId(callback: (id: number | null) => void): () => void {
   return treeWindowId.watch(callback);

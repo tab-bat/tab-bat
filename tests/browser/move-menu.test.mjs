@@ -14,6 +14,7 @@ import {
   pageServer,
   removeTempDirs,
   settled,
+  sleep,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -368,7 +369,8 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     const yes = await page.waitForSelector('dialog[open] .btn-primary', { timeout: 10000 });
     assert.equal(await page.$('dialog[open] input[type="checkbox"]'), null, 'always asked');
     assert.deepEqual(await tabsOf(privateId), [privateTab], 'nothing moved before the yes');
-    await yes.click();
+    // The window may close before the click is answered.
+    await yes.click().catch(() => undefined);
     const opened = await waitFor(async () =>
       (await s.run(() => chrome.tabs.query({}))).find(
         (x) => x.windowId === officeId && x.url === tab.url,
@@ -376,6 +378,81 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     );
     assert.ok(opened, 'open in Office');
     assert.equal(opened.incognito, false, 'as a normal tab');
+  });
+
+  /** Opens "Find a target …" for a tab and picks the window of this name with the keyboard. */
+  async function find(tabId, name) {
+    const before = new Set(s.browser.targets());
+    await click('tb-move:find', await browserTab(tabId));
+    const target = await s.browser.waitForTarget(
+      (x) => x.type() === 'page' && x.url().includes('quicklist.html?link=') && !before.has(x),
+      { timeout: 10000 },
+    );
+    const page = await target.page();
+    const search = await page.waitForSelector('input[role="combobox"]', { timeout: 10000 });
+    await search.type(name);
+    await page.waitForFunction(
+      (wanted) => document.querySelector('[role="option"]')?.textContent.includes(wanted),
+      {},
+      name,
+    );
+    // The page closes its window by itself too, a moment later: only the background's closing
+    // counts here.
+    await page.evaluate(() => (window.close = () => undefined));
+    const closed = new Promise((resolve) => page.once('close', () => resolve(true)));
+    // The window may close before the key is answered.
+    await page.keyboard.press('Enter').catch(() => undefined);
+    return Promise.race([closed, sleep(5000).then(() => false)]);
+  }
+  /** The browser's `windows.create` for a moved tab, held until `self.letGo`, or refused. */
+  const createOf = (how) =>
+    s.inWorker((mode) => {
+      self.realCreate ??= chrome.windows.create.bind(chrome.windows);
+      const held = new Promise((resolve) => (self.letGo = resolve));
+      chrome.windows.create = async (data) => {
+        if (data?.tabId !== undefined && mode === 'refused') throw new Error('refused');
+        if (data?.tabId !== undefined && mode === 'held') await held;
+        return self.realCreate(data);
+      };
+    }, how);
+
+  await t.test('"Find a target …": the small window closes before the move is done', async () => {
+    const kept = (await s.nodes()).find((n) => n.name === 'Kept');
+    assert.equal(kept.chromeWindowId, null, 'Kept is closed');
+    const source = (name) =>
+      s.run(
+        (url) => chrome.windows.create({ url, focused: false }).then((w) => w.id),
+        pages.url(name),
+      );
+    const [sourceId, otherId] = [await source('find-1'), await source('find-2')];
+    assert.deepEqual(await settled(s, 15000), []);
+    const [[one], [two]] = [await tabsOf(sourceId), await tabsOf(otherId)];
+    await createOf('held');
+    assert.ok(await find(one, 'Kept'), 'closed while the browser still opens the window');
+    assert.ok((await tabsOf(sourceId)).includes(one), 'the tab has not moved yet');
+    await s.inWorker(() => self.letGo());
+    const opened = await waitFor(async () => {
+      const now = (await s.nodes()).find((n) => n.id === kept.id);
+      return now?.chromeWindowId ? now : undefined;
+    });
+    assert.ok((await tabsOf(opened.chromeWindowId)).includes(one), 'then it moved');
+    await s.run((id) => chrome.windows.remove(id), opened.chromeWindowId);
+    await waitFor(
+      async () => (await s.nodes()).find((n) => n.id === kept.id)?.chromeWindowId === null,
+    );
+
+    // Refused after that, with no Tab-Bat window open: it opens and says so.
+    await createOf('refused');
+    const tree = s.browser.waitForTarget((x) => x.url().includes('/tree.html'), {
+      timeout: 10000,
+    });
+    assert.ok(await find(two, 'Kept'), 'closed');
+    const page = await (await tree).page();
+    const said = await page.waitForSelector('.notice', { timeout: 10000 });
+    assert.match(await said.evaluate((n) => n.textContent), /abgelehnt|refused/);
+    assert.ok((await tabsOf(otherId)).includes(two), 'the tab stayed');
+    await createOf('real');
+    await s.closeTreeWindow();
   });
 
   await t.test('switched off, only this menu is gone', async () => {

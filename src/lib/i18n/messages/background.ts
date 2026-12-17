@@ -1,3 +1,4 @@
+import { shortName } from '../../undo-label';
 import { defineMessages } from '../define';
 
 /** What the import reads, for the messages about a file it cannot read. */
@@ -14,6 +15,89 @@ const namedEn = (action: string, name: string, more: number) =>
   `${action}: “${name}”${more > 0 ? ` and ${more} more` : ''}`;
 const namedDe = (action: string, name: string, more: number) =>
   `${action}: „${name}“${more > 0 ? ` und ${more} weitere` : ''}`;
+
+/** What became of the tabs whose titles were to be fetched (`title-run.ts`). */
+interface TitlesDone {
+  titles: number;
+  elsewhere: number;
+  none: number;
+  left: number;
+  total: number;
+  stopped: boolean;
+  noWindow: boolean;
+  /** The title fetched last: a single one is named, so that a wrong one is seen. */
+  title: string;
+}
+
+function titlesDoneEn({
+  titles,
+  elsewhere,
+  none,
+  left,
+  total,
+  stopped,
+  noWindow,
+  title,
+}: TitlesDone) {
+  const needsWindow = 'This needs an open browser window that is not private.';
+  if (total === 1) {
+    if (titles === 1) return `Title fetched: “${shortName(title)}”`;
+    if (noWindow) return `No title fetched. ${needsWindow}`;
+    if (elsewhere === 1) return 'The page went to another address. The tab keeps its title.';
+    if (none === 1) return 'The page gave no title. The tab keeps the one it has.';
+    if (left === 1) return 'The tab changed in the meantime. It keeps its title.';
+    return 'Stopped. No title fetched.';
+  }
+  return [
+    stopped ? 'Stopped.' : '',
+    `${titles} of ${total} titles fetched.`,
+    elsewhere > 0
+      ? `${elsewhere === 1 ? '1 page' : `${elsewhere} pages`} went to another address.`
+      : '',
+    none > 0 ? `${none === 1 ? '1 page' : `${none} pages`} gave no title.` : '',
+    left > 0 ? `${left === 1 ? '1 tab' : `${left} tabs`} changed in the meantime.` : '',
+    noWindow ? needsWindow : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function titlesDoneDe({
+  titles,
+  elsewhere,
+  none,
+  left,
+  total,
+  stopped,
+  noWindow,
+  title,
+}: TitlesDone) {
+  const needsWindow = 'Dafür muss ein Browserfenster offen sein, das nicht privat ist.';
+  if (total === 1) {
+    if (titles === 1) return `Titel geholt: „${shortName(title)}“`;
+    if (noWindow) return `Kein Titel geholt. ${needsWindow}`;
+    if (elsewhere === 1) {
+      return 'Die Seite hat auf eine andere Adresse geführt. Der Tab behält seinen Titel.';
+    }
+    if (none === 1) return 'Die Seite hat keinen Titel geliefert. Der Tab behält den, den er hat.';
+    if (left === 1) return 'Der Tab hat sich inzwischen geändert. Er behält seinen Titel.';
+    return 'Abgebrochen. Kein Titel geholt.';
+  }
+  return [
+    stopped ? 'Abgebrochen.' : '',
+    `${titles} von ${total} Titeln geholt.`,
+    elsewhere > 0
+      ? `${elsewhere === 1 ? '1 Seite hat' : `${elsewhere} Seiten haben`} auf eine andere Adresse geführt.`
+      : '',
+    none > 0
+      ? `${none === 1 ? '1 Seite hat' : `${none} Seiten haben`} keinen Titel geliefert.`
+      : '',
+    left > 0 ? `${left === 1 ? '1 Tab hat' : `${left} Tabs haben`} sich inzwischen geändert.` : '',
+    noWindow ? needsWindow : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
 
 /** Notices, undo steps and default names from the background and the tree logic. */
 export default defineMessages({
@@ -61,9 +145,10 @@ export default defineMessages({
     keepFromArchive: 'Keep in the list',
     /**
      * "Move to the archive": how many windows went there, how many of the oldest the archive
-     * deleted for them, and how many stayed because no more fit into it.
+     * deleted for them, how many stayed because no more fit into it, and how many other
+     * entries dragged there with them stayed because only windows go there.
      */
-    movedToArchive: (moved: number, dropped: number, full: number) =>
+    movedToArchive: (moved: number, dropped: number, full: number, others = 0) =>
       [
         moved === 1 ? 'Window moved to the archive.' : `${moved} windows moved to the archive.`,
         ...(dropped === 0
@@ -80,6 +165,30 @@ export default defineMessages({
                 ? '1 window stayed in the list because no more windows fit into the archive.'
                 : `${full} windows stayed in the list because no more windows fit into the archive.`,
             ]),
+        ...(others === 0
+          ? []
+          : [
+              others === 1
+                ? '1 other entry stayed where it was.'
+                : `${others} other entries stayed where they were.`,
+            ]),
+      ].join(' '),
+    /**
+     * `folded`: how many of them are out of sight, in a collapsed section or list, and its name
+     * if it is one and has one.
+     */
+    takenFromArchive: (count: number, folded?: { count: number; name?: string }) =>
+      [
+        count === 1 ? 'Window moved back to the list.' : `${count} windows moved back to the list.`,
+        ...(folded
+          ? [
+              `${count === 1 ? 'It is' : folded.count === count ? 'They are' : folded.count === 1 ? '1 of them is' : `${folded.count} of them are`} ${
+                folded.name
+                  ? `under “${folded.name}” (collapsed).`
+                  : 'in a collapsed section or list.'
+              }`,
+            ]
+          : []),
       ].join(' '),
     lockedWindow: (title: string) =>
       `“${title}” opens one by one only, not as a whole. To let a tab open with the window, right-click it and choose “Open with the window”, or pin it. You can also open its tabs one by one or select several.`,
@@ -118,6 +227,8 @@ export default defineMessages({
     flattened: (name: string) => namedEn('Hierarchy flattened', name, 0),
     movedToNewWindow: (name: string, more: number) => namedEn('Moved to a new window', name, more),
     grouped: (name: string, more: number) => namedEn('Grouped', name, more),
+    getTitles: 'Get titles',
+    titlesFetched: (name: string, more: number) => namedEn('Title fetched', name, more),
     /** A step named after its menu entry, with the entries it changed. */
     withEntries: (label: string, name: string, more: number) => namedEn(label, name, more),
     sortedBy: {
@@ -143,6 +254,9 @@ export default defineMessages({
       ]
         .filter(Boolean)
         .join(' '),
+    titlesDone: (done: TitlesDone) => titlesDoneEn(done),
+    titlesInterrupted:
+      'Tab-Bat stopped while it was getting titles. Those already fetched stay. Start it again for the others.',
     windowsRecognized: (names: string) => `Window recognized: ${names}`,
     everythingDeleted: 'Everything deleted',
 
@@ -203,6 +317,8 @@ export default defineMessages({
       'The window was not opened because the browser has no room left to remember private windows until it is closed. It stays saved. Try again in a moment, or close private windows to make room.',
     openedAsPlaceholders: (titles: string[]) =>
       `Opened as placeholders because the browser refused to open them: ${titles.map((t) => `“${t}”`).join(', ')}`,
+    notMovedPrivately: (titles: string[]) =>
+      `Only web pages open in a private window. Not moved, still open: ${titles.map((t) => `“${t}”`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
       `Only web pages open in a private window. Not opened, still saved: ${titles.map((t) => `“${t}”`).join(', ')}`,
     syncedTabsNotOpened: (count: number) =>
@@ -389,7 +505,7 @@ export default defineMessages({
     lock: 'Nur einzeln öffnen',
     unlock: 'Wieder als Ganzes öffnen',
     keepFromArchive: 'In der Liste behalten',
-    movedToArchive: (moved: number, dropped: number, full: number) =>
+    movedToArchive: (moved: number, dropped: number, full: number, others = 0) =>
       [
         moved === 1 ? 'Fenster ins Archiv verschoben.' : `${moved} Fenster ins Archiv verschoben.`,
         ...(dropped === 0
@@ -406,6 +522,28 @@ export default defineMessages({
                 ? '1 Fenster blieb in der Liste, weil nicht mehr Fenster ins Archiv passen.'
                 : `${full} Fenster blieben in der Liste, weil nicht mehr Fenster ins Archiv passen.`,
             ]),
+        ...(others === 0
+          ? []
+          : [
+              others === 1
+                ? '1 anderer Eintrag blieb, wo er war.'
+                : `${others} andere Einträge blieben, wo sie waren.`,
+            ]),
+      ].join(' '),
+    takenFromArchive: (count: number, folded?: { count: number; name?: string }) =>
+      [
+        count === 1
+          ? 'Fenster in die Liste zurückgeholt.'
+          : `${count} Fenster in die Liste zurückgeholt.`,
+        ...(folded
+          ? [
+              `${count === 1 ? 'Es steht' : folded.count === count ? 'Sie stehen' : folded.count === 1 ? '1 davon steht' : `${folded.count} davon stehen`} ${
+                folded.name
+                  ? `unter „${folded.name}“ (zugeklappt).`
+                  : 'in einem zugeklappten Abschnitt oder einer zugeklappten Liste.'
+              }`,
+            ]
+          : []),
       ].join(' '),
     lockedWindow: (title: string) =>
       `„${title}“ öffnet sich nur einzeln, nicht als Ganzes. Soll ein Tab mit dem Fenster aufgehen, wähle in seinem Kontextmenü „Mit dem Fenster öffnen“ oder hefte ihn an. Du kannst die Tabs auch einzeln öffnen oder mehrere auswählen.`,
@@ -445,6 +583,8 @@ export default defineMessages({
     movedToNewWindow: (name: string, more: number) =>
       namedDe('In neues Fenster verschoben', name, more),
     grouped: (name: string, more: number) => namedDe('Als Gruppe zusammengefasst', name, more),
+    getTitles: 'Titel holen',
+    titlesFetched: (name: string, more: number) => namedDe('Titel geholt', name, more),
     withEntries: (label: string, name: string, more: number) => namedDe(label, name, more),
     sortedBy: {
       name: 'Fenster nach Name sortiert (A bis Z)',
@@ -469,6 +609,9 @@ export default defineMessages({
       ]
         .filter(Boolean)
         .join(' '),
+    titlesDone: (done: TitlesDone) => titlesDoneDe(done),
+    titlesInterrupted:
+      'Tab-Bat wurde beendet, während es Titel geholt hat. Die schon geholten bleiben. Für die übrigen starte es noch einmal.',
     windowsRecognized: (names: string) => `Fenster erkannt: ${names}`,
     everythingDeleted: 'Alles gelöscht',
 
@@ -537,6 +680,8 @@ export default defineMessages({
       'Das Fenster wurde nicht geöffnet, weil der Browser keinen Platz mehr hat, um sich private Fenster zu merken, bis er geschlossen wird. Es bleibt gespeichert. Versuch es gleich noch einmal oder schließ private Fenster, damit Platz wird.',
     openedAsPlaceholders: (titles: string[]) =>
       `Als Platzhalter geöffnet, weil der Browser sie nicht öffnen wollte: ${titles.map((t) => `„${t}“`).join(', ')}`,
+    notMovedPrivately: (titles: string[]) =>
+      `In einem privaten Fenster öffnen sich nur Webseiten. Nicht verschoben, weiter offen: ${titles.map((t) => `„${t}“`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
       `In einem privaten Fenster öffnen sich nur Webseiten. Nicht geöffnet, weiter gespeichert: ${titles.map((t) => `„${t}“`).join(', ')}`,
     syncedTabsNotOpened: (count: number) =>

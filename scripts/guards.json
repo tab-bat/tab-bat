@@ -391,10 +391,120 @@
     "id": "move-across-saved-stays-saved",
     "what": "tabs moved across into a closed window stay saved there with \"Close them, the window stays closed\"",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "if (plan === undefined || (plan === 'window' && !opensClosed)) continue;",
-    "mutation": "if (plan === undefined) continue;",
+    "pattern": "if (intoClosed && state.moveIntoSaved === 'close') return false;",
+    "mutation": "",
     "tests": [
       "src/lib/background/browser-actions/move.test.ts",
+      "src/lib/background/move-to-target.test.ts"
+    ]
+  },
+  {
+    "id": "move-across-merged-follows-setting",
+    "what": "a window merged between private and normal windows follows \"Open tabs moved into a closed window\", and undo opens it again",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "const merged = windowId !== null && !state.sync.tree.get(nodeId);",
+    "mutation": "const merged = false;",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "move-across-stored-before-close",
+    "what": "entries moved from private into normal windows are in the database before their old tabs close",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "saved = await commit.saveConfirmedMove();",
+    "mutation": "saved = true;",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "move-across-not-opened-stays-open",
+    "what": "pages moved into the private windows that did not open there stay open where they are",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "({ id }) => exists(id) && !isOpenNow(id) && (unsaved || (wanted && keptNowhere(id))),",
+    "mutation": "() => false,",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "move-across-refused-taken-back",
+    "what": "a refused move between private and normal windows leaves the window with its name and saved tabs",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "const back = closing.size === 0 && !withOthers;",
+    "mutation": "const back = false;",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "move-across-stayed-in-its-list",
+    "what": "a tab that stays open after a partly refused move stays in its list",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "const listId = listOf(before, first.id);",
+    "mutation": "const listId = listOf(this.tree.map, ROOT_ID);",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "undo-leaves-private-windows-with-yes",
+    "what": "the yes to take entries out of the private windows with undo or redo counts",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "neverStored(id as ListId) || isListId(id)",
+    "mutation": "isListId(id)",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "undo-crossing-saves-before-close",
+    "what": "undo of a move between private and normal windows saves private entries in the tree before they close, so that they open again",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "const movesOn = step.crossing !== undefined;",
+    "mutation": "const movesOn = false;",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "move-across-keeps-browser-open",
+    "what": "the browser keeps a window while a move between private and normal windows closes the last one",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "    if (stays) return;\n",
+    "mutation": "    return;\n",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "undo-across-keeps-browser-open",
+    "what": "undo of a move between private and normal windows keeps the browser open too",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "    if (step.crossing) await keepBrowserOpen(openOf(step.close ?? []));\n",
+    "mutation": "",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "mid-task-save-only-confirmed-move",
+    "what": "a save in the middle of a task takes entries out of a private list only for a confirmed move",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "if (this.crossingAllowed !== 'confirmed-move') return false;",
+    "mutation": "",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "menu-notices-only-of-the-move",
+    "what": "only notices of the move itself open the Tab-Bat window after the small window closed",
+    "file": "src/lib/background/unseen-notices.ts",
+    "pattern": "if (!held || !outcome || seen()) return;",
+    "mutation": "if (!held || seen()) return;",
+    "tests": [
+      "src/lib/background/unseen-notices.test.ts",
+      "src/lib/background/move-to-target.test.ts"
+    ]
+  },
+  {
+    "id": "menu-answer-closes-first",
+    "what": "the small window of the browser's menus closes with the answer, before the move starts",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "    deps.closeSmallWindow(port, token);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts", "src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "menu-move-failed-is-said",
+    "what": "a move that fails after the small window closed is said, also with no view open",
+    "file": "src/lib/background/unseen-notices.ts",
+    "pattern": "      held.push(notice);\n",
+    "mutation": "",
+    "tests": [
+      "src/lib/background/unseen-notices.test.ts",
       "src/lib/background/move-to-target.test.ts"
     ]
   },
@@ -688,6 +798,102 @@
     "pattern": "    if (!fromElsewhere && kind === 'step') sync.settleArchiveTimes?.();\n",
     "mutation": "",
     "tests": ["src/lib/background/move-to-archive.test.ts"]
+  },
+  {
+    "id": "archive-back-stays",
+    "what": "a window taken back from the archive stays in the list when it is closed, on every device",
+    "file": "src/lib/tree/start-windows.ts",
+    "pattern": "Boolean(window.keepInList) || ",
+    "mutation": "",
+    "tests": ["src/lib/tree/archive-back.test.ts"]
+  },
+  {
+    "id": "archive-back-shared",
+    "what": "that a window was taken back from the archive is shared: closed on another device it would go to the archive, which could delete it",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "    'keepInList',\n",
+    "mutation": "",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "archive-back-mark-ends",
+    "what": "in the archive again, a window taken back once counts and is deleted as any other",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "return { archivedAt: this.now(), keepInList: undefined };",
+    "mutation": "return { archivedAt: this.now() };",
+    "tests": ["src/lib/tree/archive-back.test.ts"]
+  },
+  {
+    "id": "archive-drag-out",
+    "what": "a window dragged out of the archive is in the list, not only at another place of the archive",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (result) this.takeFromArchive([nodeId]);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/archive-back.test.ts", "src/lib/background/move-to-archive.test.ts"]
+  },
+  {
+    "id": "archive-no-place-between",
+    "what": "nothing is put next to a window in the archive, where it would be out of sight in the list",
+    "file": "src/lib/tree/rules.ts",
+    "pattern": "  if (position !== 'inside' && isArchivedWindow(target)) return false;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/archive-back.test.ts", "src/lib/background/move-to-archive.test.ts"]
+  },
+  {
+    "id": "archive-drag-no-merge",
+    "what": "a window dragged onto a window in the archive is not merged into it, where it could be deleted",
+    "file": "src/lib/tree/drop-target.ts",
+    "pattern": "  if (closedToWindows(nodes, dragged, rowId)) return undefined;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/archive-back.test.ts"]
+  },
+  {
+    "id": "archive-drag-can-go",
+    "what": "the archive takes only the dragged windows that can go there, not private ones nor those of a list without an archive",
+    "file": "src/lib/tree/archive-drop.ts",
+    "pattern": "intoArchive((id) => nodes.get(id), dragged, sizeOf).go",
+    "mutation": "[...dragged]",
+    "tests": ["src/lib/tree/archive-back.test.ts"]
+  },
+  {
+    "id": "archive-keys-no-merge",
+    "what": "Enter in the archive with a window on the move merges it into no window there",
+    "file": "src/entrypoints/tree/tree-selection.svelte.ts",
+    "pattern": "  if (closedToWindows(nodes, moveIds, focus)) return undefined;\n",
+    "mutation": "",
+    "tests": ["src/entrypoints/tree/tree-selection.test.ts"]
+  },
+  {
+    "id": "ghost-kept-for-good",
+    "what": "\"Keep in the list\" on a window from the archive holds for good, not only for its next close",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "{ fromArchive: undefined, keepInList: true }",
+    "mutation": "{ fromArchive: KEPT_FROM_ARCHIVE }",
+    "tests": ["src/lib/tree/ghost.test.ts"]
+  },
+  {
+    "id": "ghost-kept-elsewhere",
+    "what": "a window from the archive that is kept on another device does not go back to the archive when it is closed here",
+    "file": "src/lib/tree/ghost.ts",
+    "pattern": "  if (window.keepInList) return false;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/ghost.test.ts"]
+  },
+  {
+    "id": "ghost-kept-next-closing",
+    "what": "a window marked as kept by 1.5, or with a tab closed and kept, stays whole when it closes next",
+    "file": "src/lib/tree/ghost.ts",
+    "pattern": "  if (window.fromArchive === KEPT_FROM_ARCHIVE) return 'keep';\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/ghost.test.ts"]
+  },
+  {
+    "id": "archive-back-import",
+    "what": "an import gives a window here back that it was taken back from the archive, so that closing it does not archive it",
+    "file": "src/lib/backup.ts",
+    "pattern": "(imported.archivedAt === undefined && imported.keepInList)",
+    "mutation": "false",
+    "tests": ["src/lib/backup.test.ts"]
   },
   {
     "id": "failed-load-not-loaded",
@@ -2243,8 +2449,8 @@
     "id": "window-create-given-up-not-again",
     "what": "a window creation given up counts as made without being handed back: no second window is created",
     "file": "src/lib/background/browser-actions/opening.ts",
-    "pattern": "            if (late) late.gaveUp();\n            else notify(t.background.newWindowSlow);\n            return undefined;",
-    "mutation": "            if (late) late.gaveUp();\n            else notify(t.background.newWindowSlow);\n            throw new Error('timeout');",
+    "pattern": "            if (late) late.gaveUp();\n            else notify(t.background.newWindowSlow, { outcome: 'failed' });\n            return undefined;",
+    "mutation": "            if (late) late.gaveUp();\n            else notify(t.background.newWindowSlow, { outcome: 'failed' });\n            throw new Error('timeout');",
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   },
   {
@@ -2267,7 +2473,7 @@
     "id": "new-window-slow-said",
     "what": "a new window the browser does not make in time is said to take long",
     "file": "src/lib/background/browser-actions/opening.ts",
-    "pattern": "            else notify(t.background.newWindowSlow);",
+    "pattern": "            else notify(t.background.newWindowSlow, { outcome: 'failed' });",
     "mutation": "",
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   },
@@ -2334,14 +2540,6 @@
     "pattern": "    const reading =\n      !asItWas && !together && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';\n",
     "mutation": "    const reading =\n      !asItWas && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';\n",
     "tests": ["src/lib/background/browser-events.test.ts"]
-  },
-  {
-    "id": "reading-mark-moved-across-no-reading",
-    "what": "tab by tab: a tab moved between private and normal windows opens again without taking the reading mark",
-    "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "      // Put back, not read: the reading mark stays where it is.\n      await restore(tab.id, { together: true });\n",
-    "mutation": "      // Put back, not read: the reading mark stays where it is.\n      await restore(tab.id);\n",
-    "tests": ["src/lib/background/browser-actions/move.test.ts"]
   },
   {
     "id": "reading-mark-tab-copy-unmarked",
@@ -3097,6 +3295,110 @@
     "pattern": "    if (open?.length !== 0) await didNotQuit();",
     "mutation": "    void open;",
     "tests": ["src/lib/background/private-return.test.ts"]
+  },
+  {
+    "id": "titles-tab-not-read",
+    "what": "a tab opened to get a title is in no read of the windows, so it never enters the tree",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "window.tabs.filter((tab) => !hides({ ...tab, windowId: window.id }))",
+    "mutation": "window.tabs",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-tab-in-doubt",
+    "what": "a tab reported before the browser answers which one it opened waits outside the tree",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "taken.has(tab.id) || inTree(tab.id)) return undefined;",
+    "mutation": "tab.id > 0) return undefined;",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-tab-taken-stays",
+    "what": "a tab opened to get a title that the user goes to is never closed",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "forget(tab.id);\n    taken.add(tab.id);",
+    "mutation": "taken.add(tab.id);",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-tab-noted-at-quit",
+    "what": "a tab opened to get a title stays noted down while the browser may be quitting",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "if (isWindowClosing && record) {",
+    "mutation": "if (false as boolean && record) {",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-not-private",
+    "what": "no title is fetched for a tab of a list kept private",
+    "file": "src/lib/tree/page-title.ts",
+    "pattern": " || keptPrivate(listOf(nodes, id))",
+    "mutation": "",
+    "tests": ["src/lib/tree/page-title.test.ts", "src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-private-meanwhile",
+    "what": "a title fetched for a tab that is kept private by now is not written",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "targets([id], false).length > 0 &&\n          now.url",
+    "mutation": "now.url",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-entry-changed",
+    "what": "a title fetched for an entry changed meanwhile is not written",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "if (!same) return resolve(false);",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-left-behind-not-users",
+    "what": "after a browser start no tab is closed at an address another entry has",
+    "file": "src/lib/tree/page-title.ts",
+    "pattern": "if (!others) take",
+    "mutation": "take",
+    "tests": ["src/lib/tree/page-title.test.ts"]
+  },
+  {
+    "id": "titles-warning-page",
+    "what": "the title of a browser's warning page, an interim or an error page is never saved as the page's",
+    "file": "src/lib/tree/page-title.ts",
+    "pattern": "title.trim() === '' || knownNoTitle(title)",
+    "mutation": "title.trim() === ''",
+    "tests": ["src/lib/tree/page-title.test.ts", "src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-good-one-stays",
+    "what": "a good title gives way only to another that stays for long",
+    "file": "src/lib/tree/page-title.ts",
+    "pattern": "!own || (replaces && still < wait)",
+    "mutation": "!own",
+    "tests": ["src/lib/tree/page-title.test.ts"]
+  },
+  {
+    "id": "titles-end-on-closing-all",
+    "what": "closing all windows, also by shortcut, ends getting titles and closes its tabs first",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "await bg.endTitles();",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-end-on-undo",
+    "what": "a title fetched when undo ends the run is not written, so redo stays",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "if (own.forUndo) return resolve(false);",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-many-ask",
+    "what": "many pages are opened for their titles only after a yes",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "count < TITLES_ASK",
+    "mutation": "count >= 0",
+    "tests": ["src/lib/background/title-run.test.ts"]
   },
   {
     "id": "reopened-brought-back",

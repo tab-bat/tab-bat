@@ -5,6 +5,7 @@
  * git would push.
  */
 
+import { inflateRawSync } from 'node:zlib';
 import { LICENSE_FILES } from './third-party-licenses.ts';
 
 /** Commit authors and committers allowed by default: GitHub's noreply addresses. */
@@ -116,14 +117,49 @@ export function sourcesZipProblems(
   });
 }
 
-/** The problems of an extension package: a licence file it must carry is missing. */
-export function packageZipProblems(names: readonly string[]): string[] {
+/**
+ * The problems of an extension package: a licence file it must carry is missing, or the text
+ * of its THIRD-PARTY-LICENSES.txt (`notices`) lacks one of the licences in `required`.
+ */
+export function packageZipProblems(
+  names: readonly string[],
+  notices = '',
+  required: readonly { name: string; text: string }[] = [],
+): string[] {
   const present = new Set(names);
-  return LICENSE_FILES.filter((file) => !present.has(file)).map((file) => `${file}: missing`);
+  return [
+    ...LICENSE_FILES.filter((file) => !present.has(file)).map((file) => `${file}: missing`),
+    ...required
+      .filter(({ text }) => !notices.includes(text.trim()))
+      .map(({ name }) => `THIRD-PARTY-LICENSES.txt: without the licence of ${name}`),
+  ];
 }
 
 /** The file names in a zip, from its central directory (folders left out). */
 export function zipEntries(bytes: Uint8Array): string[] {
+  return centralDirectory(bytes).map(({ name }) => name);
+}
+
+/** The text of a file in a zip, or undefined when it is not there. */
+export function zipText(bytes: Uint8Array, name: string): string | undefined {
+  const entry = centralDirectory(bytes).find((one) => one.name === name);
+  if (!entry) return undefined;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const { at } = entry;
+  const start = at + 30 + view.getUint16(at + 26, true) + view.getUint16(at + 28, true);
+  const content = bytes.subarray(start, start + entry.size);
+  return new TextDecoder().decode(entry.packed ? inflateRawSync(content) : content);
+}
+
+/** A file in a zip: where its local header starts, and how its content is kept. */
+interface ZipEntry {
+  name: string;
+  at: number;
+  size: number;
+  packed: boolean;
+}
+
+function centralDirectory(bytes: Uint8Array): ZipEntry[] {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = bytes.length - 22;
   while (end >= 0 && view.getUint32(end, true) !== 0x06054b50) end--;
@@ -131,7 +167,7 @@ export function zipEntries(bytes: Uint8Array): string[] {
   const count = view.getUint16(end + 10, true);
   let at = view.getUint32(end + 16, true);
   const decoder = new TextDecoder();
-  const names: string[] = [];
+  const entries: ZipEntry[] = [];
   for (let i = 0; i < count; i++) {
     if (at + 46 > bytes.length || view.getUint32(at, true) !== 0x02014b50) {
       throw new Error('Broken central directory');
@@ -139,10 +175,15 @@ export function zipEntries(bytes: Uint8Array): string[] {
     const nameLength = view.getUint16(at + 28, true);
     const extraLength = view.getUint16(at + 30, true);
     const commentLength = view.getUint16(at + 32, true);
-    names.push(decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength)));
+    entries.push({
+      name: decoder.decode(bytes.subarray(at + 46, at + 46 + nameLength)),
+      at: view.getUint32(at + 42, true),
+      size: view.getUint32(at + 20, true),
+      packed: view.getUint16(at + 10, true) !== 0,
+    });
     at += 46 + nameLength + extraLength + commentLength;
   }
-  return names.filter((name) => !name.endsWith('/'));
+  return entries.filter(({ name }) => !name.endsWith('/'));
 }
 
 /** Terms from a file or an environment variable: one per line or comma, `#` comments. */

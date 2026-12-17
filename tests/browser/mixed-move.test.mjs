@@ -114,3 +114,69 @@ test('a normal and a private window into another list, and undo', { timeout: 120
   assert.ok(!JSON.stringify(session.undoSteps ?? null).includes(secret.id));
   assert.deepEqual(s.errors, []);
 });
+
+test(
+  'a private window merged into a closed window opens it, and undo',
+  { timeout: 120000 },
+  async () => {
+    const keptUrl = pages.url('merge-kept');
+    const urls = [pages.url('merge-private-1'), pages.url('merge-private-2')];
+    const entry = async (id) => (await s.viewNodes()).find((n) => n.id === id);
+    const opened = async (url, incognito) => {
+      const id = await s.run(
+        (url, incognito) =>
+          chrome.windows.create({ url, incognito, focused: false }).then((w) => w.id),
+        url,
+        incognito,
+      );
+      const node = await waitFor(async () =>
+        (await s.viewNodes()).find((n) => n.type === 'window' && n.chromeWindowId === id),
+      );
+      assert.ok(node, 'in the tree');
+      return node;
+    };
+    const target = await opened(keptUrl, false);
+    await s.send({ type: 'save-close', nodeId: target.id });
+    assert.ok(await waitFor(async () => (await entry(target.id))?.chromeWindowId === null));
+    const secret = await opened(urls, true);
+    assert.ok(
+      await waitFor(async () => {
+        const all = await s.viewNodes();
+        return urls.every((url) => all.some((n) => n.url === url));
+      }),
+    );
+
+    await s.send({
+      type: 'move',
+      nodeId: secret.id,
+      targetId: target.id,
+      position: 'inside',
+      reopen: true,
+      leave: true,
+    });
+    const there = await waitFor(async () => {
+      const window = await windowWith(urls[0]);
+      return window && !window.incognito && window.urls.length === 2 ? window : undefined;
+    });
+    assert.ok(there, 'the closed window opened with the tabs, as a normal window');
+    // The default, "Open the window with these tabs": its own tab stays closed.
+    assert.deepEqual(there.urls, urls);
+    assert.equal((await entry(target.id)).chromeWindowId, there.id);
+
+    await s.send({ type: 'undo' });
+    const back = await waitFor(async () => {
+      const window = await windowWith(urls[0]);
+      return window?.incognito && window.urls.length === 2 ? window : undefined;
+    });
+    assert.ok(back, 'open again as a private window');
+    assert.ok(await waitFor(async () => (await entry(target.id))?.chromeWindowId === null));
+    assert.equal((await entry(secret.id)).chromeWindowId, back.id);
+    const stored = await waitFor(async () => {
+      const all = await s.nodes();
+      return all.some((n) => n.id === secret.id) ? undefined : all;
+    });
+    assert.ok(stored, 'the private window is stored nowhere again');
+    assert.ok(!JSON.stringify(stored).includes('merge-private'), 'nor its addresses');
+    assert.deepEqual(s.errors, []);
+  },
+);

@@ -8,6 +8,7 @@ import {
   markTreeWindowForUpdate,
   reuseLeftoverTreeWindow,
   showTreeWindow,
+  smallWindowTab,
   startTreeWindow,
   takeReopenMark,
   treeWindowAskedFor,
@@ -59,6 +60,22 @@ describe('showTreeWindow', () => {
     const second = await showTreeWindow();
 
     expect(second).not.toBe(first);
+  });
+});
+
+describe('smallWindowTab', () => {
+  const at = (path: string) => ({ url: fakeBrowser.runtime.getURL(path as '/'), tab: { id: 5 } });
+
+  it('is the tab of the small window for that token only', () => {
+    expect(smallWindowTab(at('/quicklist.html?link=one&move=1'), 'one')).toBe(5);
+    expect(smallWindowTab(at('/quicklist.html?link=two'), 'one')).toBeUndefined();
+  });
+
+  it('is no view that asked the question instead, nor the quick list at the toolbar', () => {
+    expect(smallWindowTab(at('/tree.html?link=one'), 'one')).toBeUndefined();
+    expect(smallWindowTab(at('/quicklist.html'), 'one')).toBeUndefined();
+    expect(smallWindowTab({ tab: { id: 5 } }, 'one')).toBeUndefined();
+    expect(smallWindowTab(undefined, 'one')).toBeUndefined();
   });
 });
 

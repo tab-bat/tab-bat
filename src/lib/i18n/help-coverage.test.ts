@@ -161,6 +161,7 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   },
   'Pinned tabs and sound': { part: 'controls', mentioned: /Pinned and sound/ },
   'Unloaded tabs': { part: 'controls', mentioned: /Unloaded tabs/ },
+  'Missing titles': { part: 'controls', mentioned: /Missing titles/ },
   'Side by side (Chrome only)': { part: 'controls', mentioned: /split view/ },
   'Containers (Firefox only)': {
     part: 'controls',

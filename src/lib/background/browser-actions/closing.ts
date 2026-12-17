@@ -256,10 +256,18 @@ export function createClosingActions(
     };
   }
 
-  async function saveAndClose(nodeId: string): Promise<void> {
+  /**
+   * Closes an entry in the browser, saved first. `movesOn`: undo puts it elsewhere right after,
+   * so that an entry of the private windows, which only closes otherwise, must be saved in the
+   * tree as well: its tab is gone then, and it is opened again where it goes.
+   */
+  async function saveAndClose(
+    nodeId: string,
+    { movesOn = false }: { movesOn?: boolean } = {},
+  ): Promise<void> {
     const node = state.sync.tree.get(nodeId);
     // The private list is never saved: its entries only close.
-    if (node && neverStored(listOf(state.sync.tree.map, nodeId))) {
+    if (node && !movesOn && neverStored(listOf(state.sync.tree.map, nodeId))) {
       if (node.type === 'tab' && node.chromeTabId !== null) {
         await ignoreGone(browser.tabs.remove(node.chromeTabId));
       } else if (node.type === 'window' && node.chromeWindowId !== null) {
@@ -423,6 +431,7 @@ export function createClosingActions(
   async function saveAndCloseAll(
     saved: (nodeIds: readonly string[]) => Promise<void> = () => Promise.resolve(),
   ): Promise<string[]> {
+    await bg.endTitles();
     // One that came a moment ago may not be in the tree yet: it would stay open, unsaved.
     await settleHeldBack();
     const windowIds: number[] = [];

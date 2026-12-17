@@ -35,9 +35,14 @@ export default defineMessages({
           help: 'lists',
         },
         {
-          title: 'Move windows to the archive',
-          text: 'Right-click a window, open or saved, and choose “Move to the archive”. It keeps its name and favorite mark there, and an open one closes with all its tabs saved.',
+          title: 'Move windows to the archive and back',
+          text: 'Drag a window, open or saved, onto the archive, or right-click it and choose “Move to the archive”. It keeps its name and favorite mark there, and an open one closes with all its tabs saved. “Move back to the list” or dragging it out brings it back without opening it.',
           help: 'states',
+        },
+        {
+          title: 'Get missing titles',
+          text: 'Right-click a window with saved tabs that show only their address and choose “Get missing titles”. Tab-Bat opens each page for a moment in the background and takes its title.',
+          help: 'controls',
         },
       ),
       '1.5': news(
@@ -282,9 +287,14 @@ export default defineMessages({
           help: 'lists',
         },
         {
-          title: 'Fenster ins Archiv verschieben',
-          text: 'Wähle per Rechtsklick auf ein Fenster, offen oder gespeichert, „Ins Archiv verschieben“. Name und Favoritenmarke behält es dort, und ein offenes schließt sich, alle Tabs gespeichert.',
+          title: 'Fenster ins Archiv verschieben und zurück',
+          text: 'Zieh ein Fenster, offen oder gespeichert, auf das Archiv oder wähle per Rechtsklick „Ins Archiv verschieben“. Name und Favoritenmarke behält es dort, und ein offenes schließt sich, alle Tabs gespeichert. Mit „In die Liste zurückholen“ oder durch Herausziehen kommt es zurück, ohne dass es sich öffnet.',
           help: 'states',
+        },
+        {
+          title: 'Fehlende Titel holen',
+          text: 'Wähle per Rechtsklick auf ein Fenster mit gespeicherten Tabs, die nur ihre Adresse zeigen, „Fehlende Titel holen“. Tab-Bat öffnet jede Seite kurz im Hintergrund und übernimmt ihren Titel.',
+          help: 'controls',
         },
       ),
       '1.5': news(

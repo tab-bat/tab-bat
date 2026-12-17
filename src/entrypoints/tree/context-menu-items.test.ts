@@ -114,6 +114,65 @@ describe('the mark "Open at start" in the menu', () => {
   });
 });
 
+describe('getting titles in the menu', () => {
+  const PRIVATE = listId('private');
+  const lists: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+    { id: PRIVATE, name: 'Private', archiveSize: 50, private: true },
+  ];
+  /** Two windows, one of them in a private list; "bare" shows only its address. */
+  function tree() {
+    const made = new TestTree();
+    made.window('w', { listId: MAIN_LIST });
+    made.tab('bare', 'w', { title: 'https://example.com/bare' });
+    made.tab('named', 'w');
+    made.tab('open', 'w', { title: 'https://example.com/open', chromeTabId: 1 });
+    made.window('full', { listId: MAIN_LIST });
+    made.tab('other', 'full');
+    made.group('g', 'full');
+    made.tab('grouped', 'g', { title: '' });
+    made.window('p', { listId: PRIVATE });
+    made.tab('hidden', 'p', { title: 'https://example.com/hidden' });
+    return made.nodes;
+  }
+
+  it('a saved tab: always; an open one and one of a private list: never', () => {
+    const client = stubClient(tree(), [], lists);
+    expect(labels(client, 'bare')).toContain(text.getTitle);
+    expect(labels(client, 'named')).toContain(text.getTitle);
+    expect(labels(client, 'open')).not.toContain(text.getTitle);
+    expect(labels(client, 'hidden')).not.toContain(text.getTitle);
+  });
+
+  it('a window, a group and a selection: only where a title is missing', () => {
+    const nodes = tree();
+    const client = stubClient(nodes, [], lists);
+    for (const id of ['w', 'full', 'g'])
+      expect(labels(client, id)).toContain(text.getMissingTitles);
+    expect(labels(client, 'p')).not.toContain(text.getMissingTitles);
+    const picked = (ids: NodeId[]) => labels(stubClient(nodes, ids, lists), ids[0]!);
+    expect(picked(['named', 'bare'])).toContain(text.getMissingTitles);
+    expect(picked(['named', 'other'])).not.toContain(text.getMissingTitles);
+  });
+
+  it('asks the background for these entries', () => {
+    const sent: unknown[] = [];
+    const client = stubClient(tree(), [], lists);
+    (client as { send: (m: unknown) => void }).send = (message) => sent.push(message);
+    const run = (nodeId: NodeId, label: string) =>
+      menuFor(client, { nodeId }, options())
+        .flat()
+        .find((item) => item.label === label)!
+        .run();
+    run('named', text.getTitle);
+    run('w', text.getMissingTitles);
+    expect(sent).toEqual([
+      { type: 'get-titles', nodeIds: ['named'] },
+      { type: 'get-titles', nodeIds: ['w'], missing: true },
+    ]);
+  });
+});
+
 describe('menuFor', () => {
   it('a locked window offers no "open all tabs", only bringing it to the front', () => {
     const tree = new TestTree();
@@ -244,6 +303,33 @@ describe('menuFor', () => {
       .run();
     expect(moved).toEqual([['open', 'saved']]);
     expect(labels(client(['there', 'private']), 'there')).not.toContain(text.moveToArchive);
+  });
+
+  it('“Move back to the list” for the windows in the archive, also among several; no edge to go to', () => {
+    const tree = new TestTree();
+    tree.window('saved');
+    tree.window('there', { archivedAt: 1 });
+    tree.window('too', { archivedAt: 2 });
+    for (const id of ['saved', 'there', 'too']) tree.tab(`${id}-1`, id);
+    const taken: NodeId[][] = [];
+    const client = (selected: NodeId[] = []) =>
+      new Proxy(stubClient(tree.nodes, selected), {
+        get: (target, key: string) =>
+          key === 'takeFromArchive' ? (ids: NodeId[]) => taken.push(ids) : target[key as never],
+      }) as MenuClient;
+    const run = (menu: MenuClient, id: NodeId) =>
+      menuFor(menu, { nodeId: id }, options())
+        .flat()
+        .find((item) => item.label === text.takeFromArchive)!
+        .run();
+    run(client(), 'there');
+    run(client(['saved', 'there', 'too']), 'saved');
+    expect(taken).toEqual([['there'], ['there', 'too']]);
+    for (const id of ['saved', 'there-1']) {
+      expect(labels(client(), id)).not.toContain(text.takeFromArchive);
+    }
+    expect(labels(client(), 'saved', 'move')).toContain(text.moveToEnd);
+    expect(labels(client(), 'there', 'move')).not.toContain(text.moveToEnd);
   });
 
   it('a partly open window offers opening all its tabs', () => {

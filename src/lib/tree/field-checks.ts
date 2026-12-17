@@ -71,6 +71,7 @@ export const FIELDS: Record<TreeNode['type'], Record<string, Check>> = {
     maximizedBounds: isBounds,
     state: oneOf('normal', 'maximized', 'fullscreen'),
     archivedAt: isTime,
+    keepInList: isBoolean,
   },
   tab: {
     url: isText,

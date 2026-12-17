@@ -103,6 +103,7 @@ export function describeNode(node: TreeNode, page?: number): Record<string, unkn
         ...(node.bounds ? { bounds: node.bounds } : {}),
         ...(node.maximizedBounds ? { maximizedBounds: node.maximizedBounds } : {}),
         ...(node.archivedAt !== undefined ? { archivedAt: node.archivedAt } : {}),
+        ...(node.keepInList ? { keepInList: true } : {}),
         ...(node.closingSince !== undefined ? { closingSince: node.closingSince } : {}),
       };
     case 'tab':

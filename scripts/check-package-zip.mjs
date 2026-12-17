@@ -1,6 +1,7 @@
 /**
  * Checks an extension package for the stores: it carries LICENSE, NOTICE and
- * THIRD-PARTY-LICENSES.txt (written by the build, see wxt.config.ts). The rule is in
+ * THIRD-PARTY-LICENSES.txt (written by the build, see wxt.config.ts), the last with the
+ * licences of what was copied into Tab-Bat's own files (`COPIED`). The rule is in
  * `src/lib/publish-check.ts` (`packageZipProblems`), with its tests.
  *
  *   node scripts/check-package-zip.mjs chrome|firefox
@@ -9,7 +10,8 @@
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { packageZipProblems, zipEntries } from '../src/lib/publish-check.ts';
+import { packageZipProblems, zipEntries, zipText } from '../src/lib/publish-check.ts';
+import { COPIED } from '../src/lib/third-party-licenses.ts';
 
 const browser = process.argv[2];
 if (browser !== 'chrome' && browser !== 'firefox') {
@@ -25,9 +27,14 @@ if (zip === undefined) {
   console.error(`No ${browser} package in .output/`);
   process.exit(1);
 }
-const problems = packageZipProblems(zipEntries(readFileSync(zip)));
+const bytes = readFileSync(zip);
+const problems = packageZipProblems(
+  zipEntries(bytes),
+  zipText(bytes, 'THIRD-PARTY-LICENSES.txt'),
+  COPIED.map(({ name, file }) => ({ name, text: readFileSync(file, 'utf8') })),
+);
 if (problems.length > 0) {
-  console.error(`Package ${zip} lacks licence files:\n  ${problems.join('\n  ')}`);
+  console.error(`Package ${zip} lacks licences:\n  ${problems.join('\n  ')}`);
   process.exit(1);
 }
 console.log(`Package ${zip}: licence files present.`);

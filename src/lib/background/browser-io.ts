@@ -101,6 +101,19 @@ export async function gone<T>(promise: Promise<T>): Promise<T | undefined> {
 }
 
 /**
+ * Firefox: whether the user has allowed opening tabs in containers (the permission `cookies`,
+ * which Firefox asks for to pass a container). Chrome has no containers and never holds it.
+ */
+export async function containersAllowed(): Promise<boolean> {
+  return (
+    browser.permissions
+      .contains({ permissions: ['cookies'] })
+      // ignore: unknown counts as not allowed: the tab opens without its container.
+      .catch(() => false)
+  );
+}
+
+/**
  * Whether an address can open in a private window: web pages; local files only in
  * Chrome (Firefox refuses them from extensions).
  */

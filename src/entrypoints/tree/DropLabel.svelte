@@ -35,6 +35,10 @@
   const label = $derived.by((): { text: string; refused: boolean } | undefined => {
     if (!on) return undefined;
     const refusal = client.drag.refusal;
+    if (client.drag.overArchive) {
+      const text = t.tree.dropIntoArchive(client.archiveDrop?.length ?? 0, client.dragIds.length);
+      return { text, refused: false };
+    }
     if (client.drag.overList !== undefined) {
       const list = client.shownLists.find((one) => one.id === client.drag.overList);
       return list

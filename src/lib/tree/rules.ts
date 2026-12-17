@@ -1,4 +1,4 @@
-import { ROOT_ID, type NodeId, type TreeNode, type WindowNode } from './types';
+import { isArchivedWindow, ROOT_ID, type NodeId, type TreeNode, type WindowNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -81,7 +81,9 @@ export function canPlaceNew(
 /**
  * Whether moving a node next to or into a target is allowed. A window moved into another
  * window is a merge. A section heading moves its whole section, unless it moves `alone`:
- * then it is a separator like any other and may go into windows, too.
+ * then it is a separator like any other and may go into windows, too. Nothing goes next to a
+ * window in the archive: the archive is sorted by time, so a place there would be one in the
+ * list, out of sight. Windows go there with "Move to the archive" (see `archive-drop.ts`).
  */
 export function canMove(
   nodes: Nodes,
@@ -94,6 +96,7 @@ export function canMove(
   const target = nodes.get(targetId);
   if (!node || !target || node.type === 'root' || target.type === 'root') return false;
   if (nodeId === targetId || isInside(nodes, targetId, nodeId)) return false;
+  if (position !== 'inside' && isArchivedWindow(target)) return false;
   if (node.type === 'window' && target.type === 'window' && position === 'inside') return true;
   // A section moves as a whole and stays on the top level (see `sectionDropIndex`).
   if (node.type === 'separator' && node.parentId === ROOT_ID && !alone) {

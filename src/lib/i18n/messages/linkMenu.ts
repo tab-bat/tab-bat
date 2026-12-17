@@ -22,6 +22,7 @@ export default defineMessages({
     savedHere: 'Link saved.',
     notWeb: 'Only links to web pages and files can be added to Tab-Bat.',
     targetGone: 'That target is no longer there. Right-click the link again to pick another.',
+    notAdded: 'It could not be added to Tab-Bat. Try again in a moment.',
     noWindow: 'Tab-Bat could not open its window to choose a target. Try again.',
     windowTitle: 'Add link to',
     pickHeading: 'Where should the link go?',
@@ -94,6 +95,7 @@ export default defineMessages({
     notWeb: 'Nur Links auf Webseiten und Dateien lassen sich zu Tab-Bat hinzufügen.',
     targetGone:
       'Dieses Ziel gibt es nicht mehr. Klicke den Link noch einmal mit rechts an und wähle ein anderes.',
+    notAdded: 'Das ließ sich nicht zu Tab-Bat hinzufügen. Versuche es gleich noch einmal.',
     noWindow:
       'Tab-Bat konnte das Fenster, in dem du das Ziel wählst, nicht öffnen. Versuche es noch einmal.',
     windowTitle: 'Link hinzufügen zu',

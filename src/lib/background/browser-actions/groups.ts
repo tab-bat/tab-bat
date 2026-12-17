@@ -7,7 +7,7 @@ import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
 import { windowOf } from '../../tree/rules';
 import type { NodeId, SectionColor } from '../../tree/types';
-import { ignoreGone } from '../browser-io';
+import { gone, ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
 import type { Background } from '../context';
 import type { TabActions } from './tabs';
@@ -49,7 +49,9 @@ export function createGroupActions(
       return;
     }
     const windowId = windowNode.chromeWindowId;
-    const tabs = await browser.tabs.query({ windowId });
+    const tabs = await gone(browser.tabs.query({ windowId }));
+    // The window closed meanwhile: no groups to bring in line, and the tree hears of it.
+    if (!tabs) return;
     const actual = new Map(
       tabs.flatMap((t) => (t.id === undefined ? [] : [[t.id, t.groupId ?? -1]])),
     );
@@ -82,7 +84,7 @@ export function createGroupActions(
       }
     } catch (error) {
       console.warn('Tab-Bat: could not group tabs', errorForLog(error));
-      notify(t.background.groupingRefused);
+      notify(t.background.groupingRefused, { outcome: 'partly' });
     }
     // Let the tree follow wherever the browser put the tabs.
     await syncWindowById(windowId);

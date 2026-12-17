@@ -12,6 +12,7 @@ import { ROOT_ID, type NodeId, type WindowNode } from '../tree/types';
 import { toBrowserTab } from './browser-read';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
+import type { TitleTabs } from './title-tabs';
 import { createFrontTabs } from './front-tabs';
 import { keepReopened } from './keep-reopened';
 import { holdsUnpin, UNPIN_WAIT_MS, unpinApplies } from './unpin';
@@ -34,6 +35,8 @@ export interface BrowserEventDeps {
   noWindow: number;
   /** Where the tab in front of each window outlives the background going to sleep. */
   session?: SessionStore;
+  /** The tabs opened to get a title: their events end here (`title-tabs.ts`). */
+  titleTabs: TitleTabs;
   /** Chrome reports `pinned: false` just before it closes a pinned tab; Firefox does not. */
   unpinsBeforeClose?: boolean;
 }
@@ -50,6 +53,7 @@ export function createBrowserEvents(
     treeWindowId,
     hasBoundsEvent,
     noWindow,
+    titleTabs,
     session = browserSession,
     unpinsBeforeClose = !isFirefox,
   }: BrowserEventDeps,
@@ -70,7 +74,14 @@ export function createBrowserEvents(
   /** The tab in front of each window, also as it was before the background slept. */
   const fronts = createFrontTabs(session);
 
-  function tabCreated(tab: Tab): void {
+  function tabCreated(
+    tab: Tab,
+    // The browser says so before it brings the new tab to the front.
+    from = state.openingAtEnd || state.mirroring || state.openingSaved > 0
+      ? undefined
+      : (state.openingBelow ?? tab.openerTabId ?? state.inFront.get(tab.windowId)),
+  ): void {
+    if (titleTabs.created(tab, from)) return;
     // Private tabs: in the private list, never in the diagnostic log.
     if (tab.incognito) privateWindows.tabSeen(tab);
     else
@@ -81,18 +92,16 @@ export function createBrowserEvents(
         openerTab: tab.openerTabId,
       });
     if (!tab.incognito) state.reopened.tabCreated(tab);
-    // The browser says so before it brings the new tab to the front.
-    const from =
-      state.openingAtEnd || state.mirroring || state.openingSaved > 0
-        ? undefined
-        : (state.openingBelow ?? tab.openerTabId ?? state.inFront.get(tab.windowId));
     enqueue(async () => {
+      // Known as one of these only now: the event woke the background.
+      if (titleTabs.stateOf(tab.id ?? -1) === 'ours') return;
       if (!(await actions.arrangeNewTab(tab, from))) await actions.syncWindowById(tab.windowId);
       return actions.adoptedStep();
     });
   }
 
   function tabUpdated(tabId: number, changeInfo: Browser.tabs.OnUpdatedInfo, tab: Tab): void {
+    if (titleTabs.updated(tabId, changeInfo, tab)) return;
     if (!tab.incognito) state.reopened.tabUpdated(tab);
     // Private pages are never read for the search. Asked in the queue, after what came
     // before: the tab's entry is in the tree then, and its list says whether it is read
@@ -156,6 +165,7 @@ export function createBrowserEvents(
     tabId: number,
     { isWindowClosing, windowId }: { isWindowClosing: boolean; windowId: number },
   ): void {
+    if (titleTabs.removed(tabId, { windowId, isWindowClosing })) return;
     logUnlessPrivate(windowId, 'tab-removed', {
       tab: tabId,
       window: windowId,
@@ -206,6 +216,7 @@ export function createBrowserEvents(
     tabId: number,
     { windowId, fromIndex, toIndex }: { windowId: number; fromIndex: number; toIndex: number },
   ): void {
+    if (titleTabs.moved(tabId)) return;
     logUnlessPrivate(windowId, 'tab-moved', {
       tab: tabId,
       window: windowId,
@@ -225,6 +236,7 @@ export function createBrowserEvents(
     tabId: number,
     { newWindowId, newPosition }: { newWindowId: number; newPosition: number },
   ): void {
+    if (titleTabs.attached(tabId)) return;
     logUnlessPrivate(newWindowId, 'tab-attached', {
       tab: tabId,
       window: newWindowId,
@@ -254,6 +266,7 @@ export function createBrowserEvents(
   }
 
   function tabActivated({ tabId, windowId }: { tabId: number; windowId: number }): void {
+    if (titleTabs.activated({ tabId, windowId })) return;
     state.inFront.set(windowId, tabId);
     fronts.activated(windowId);
     whenAllKnown(() => fronts.keep(state.inFront, isPrivate));
@@ -287,6 +300,7 @@ export function createBrowserEvents(
   }
 
   function tabReplaced(addedTabId: number, removedTabId: number): void {
+    if (titleTabs.replaced(addedTabId, removedTabId)) return;
     enqueue(async () => {
       const tab = await browser.tabs.get(addedTabId);
       // Private tabs: never in the diagnostic log, not even their ids (before,
@@ -338,6 +352,7 @@ export function createBrowserEvents(
   }
 
   function windowRemoved(windowId: number): void {
+    titleTabs.windowRemoved(windowId);
     state.inFront.delete(windowId);
     fronts.windowGone(windowId);
     // A private window that closes while the background sleeps: still known as private.
