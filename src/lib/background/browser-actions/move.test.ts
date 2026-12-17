@@ -7,7 +7,7 @@ import { fakeStrip } from '../../test/fake-strip';
 import { listOf } from '../../tree/lists';
 import { TreeSync } from '../../tree/sync';
 import { listId, TestTree } from '../../tree/test-tree';
-import { PRIVATE_LIST } from '../../tree/types';
+import { isOpen, PRIVATE_LIST } from '../../tree/types';
 import { Tree } from '../../tree/tree';
 import { testBackground } from '../test-background';
 
@@ -25,8 +25,11 @@ afterEach(() => {
   delete tabsApi.createSplit;
 });
 
-async function withTree(build: (tree: TestTree) => void) {
-  const t = await testBackground();
+async function withTree(
+  build: (tree: TestTree) => void,
+  options: Parameters<typeof testBackground>[0] = {},
+) {
+  const t = await testBackground(options);
   const tree = new TestTree();
   build(tree);
   t.state.sync = new TreeSync(Tree.fromNodes(tree.nodes.values()), t.lists.treeOptions());
@@ -229,6 +232,134 @@ describe('tabs into a new window', () => {
     fakeStrip({ 1: [1, 2, 3, 4], 2: [5], 9: [] });
     makesWindows(9);
     await u.actions.newWindow(['c']);
+  });
+
+  for (const [how, answer, message] of [
+    ['refused', () => Promise.reject(new Error('refused')), texts.background.movingRefused],
+    ['not handed back', () => Promise.resolve(undefined), texts.background.movingRefused],
+    ['not made in time', () => new Promise(() => undefined), texts.background.newWindowSlow],
+  ] as const) {
+    it(`no window (${how}): the tree is as before, and it is said once`, async () => {
+      const t = await withTree(
+        (tree) => {
+          sample(tree);
+          tree.tab('below', 'a');
+        },
+        {
+          timer: (run) => {
+            setImmediate(run);
+            return () => undefined;
+          },
+        },
+      );
+      t.browserModel.open(1, false);
+      for (const [id, name] of [...'abcd'].entries()) {
+        t.browserModel.addTab(1, id + 1, `https://example.com/${name}`, { title: name });
+      }
+      t.browserModel.open(2, false);
+      t.browserModel.addTab(2, 5, 'https://example.com/x', { title: 'x' });
+      const strip = fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
+      vi.spyOn(browser.windows, 'create').mockImplementation(answer as never);
+      const shape = () =>
+        [...t.state.sync.tree.all()].map((n) => [
+          n.id,
+          n.parentId,
+          n.children,
+          'chromeTabId' in n && n.chromeTabId,
+        ]);
+      const before = shape();
+      // A saved tab chosen along with the open ones goes back too.
+      expect(await t.actions.newWindow(['b', 'a', 'st'])).toBeUndefined();
+      expect(shape()).toEqual(before);
+      expect(strip.moves).toEqual([]);
+      expect(t.views.filter((view) => view.type === 'notice')).toEqual([
+        { type: 'notice', message },
+      ]);
+    });
+  }
+
+  it('into another list, and no window opens: no empty window is left there', async () => {
+    const t = await withTree(sample);
+    await t.lists.editLists((lists) => [...lists, { id: listId('work'), name: 'Work' }]);
+    t.browserModel.open(2, false);
+    t.browserModel.addTab(2, 5, 'https://example.com/x', { title: 'x' });
+    // The tree as the browser has it, so that only the move could be a step.
+    await t.commit.inQueueAsync(() => t.actions.syncWindowById(2));
+    vi.spyOn(browser.windows, 'create').mockRejectedValue(new Error('refused'));
+    await t.fromView({ type: 'move-to-list', nodeIds: ['x'], listId: listId('work') });
+    const { tree } = t.state.sync;
+    expect(tree.get('x')).toMatchObject({ parentId: 'v', chromeTabId: 5 });
+    expect(tree.childrenOf('root').filter((n) => n.children.length === 0)).toEqual([]);
+    // Nothing changed: nothing to undo.
+    expect(t.commit.undoState().undo).toEqual([]);
+    // The window kept its tab: closed later, it is a window closed as any, with its step.
+    expect(t.state.movedAway.size).toBe(0);
+    // A saved entry chosen along with it stays too.
+    await t.fromView({ type: 'move-to-list', nodeIds: ['x', 'st'], listId: listId('work') });
+    expect(tree.get('x')?.parentId).toBe('v');
+    expect(tree.get('st')?.parentId).toBe('s');
+    expect(t.commit.undoState().undo).toEqual([]);
+  });
+
+  /** Window w (1): o, open, with a saved and an open tab below it, then z; saved window s. */
+  async function nestedRefused() {
+    const t = await withTree((tree) => {
+      tree.window('w', { chromeWindowId: 1 });
+      tree.tab('o', 'w', { chromeTabId: 1, active: true });
+      tree.tab('kept', 'o');
+      tree.tab('inner', 'o', { chromeTabId: 2 });
+      tree.tab('z', 'w', { chromeTabId: 3 });
+      tree.window('s', { name: 'Saved' });
+      tree.tab('st', 's');
+    });
+    await t.lists.editLists((lists) => [...lists, { id: listId('work'), name: 'Work' }]);
+    t.browserModel.open(1, false);
+    for (const [at, name] of ['o', 'inner', 'z'].entries()) {
+      t.browserModel.addTab(1, at + 1, `https://example.com/${name}`, { title: name });
+    }
+    vi.spyOn(browser.windows, 'create').mockRejectedValue(new Error('refused'));
+    fakeStrip({ 1: [1, 2, 3] });
+    const shape = () =>
+      [...t.state.sync.tree.all()].map((n) => [n.id, n.parentId, n.children, isOpen(n)]);
+    await t.commit.inQueueAsync(() => t.actions.syncWindowById(1));
+    return { t, shape, before: shape() };
+  }
+
+  it('no window for a tab with saved tabs below it: they stay below it, in either kind of move', async () => {
+    const { t, shape, before } = await nestedRefused();
+    await t.fromView({ type: 'move-to-list', nodeIds: ['o'], listId: listId('work') });
+    expect(shape()).toEqual(before);
+    await t.fromView({ type: 'move-to-list', nodeIds: ['z', 'o'], listId: listId('work') });
+    expect(shape()).toEqual(before);
+    await t.fromView({ type: 'move', nodeId: 'o', targetId: 'st', position: 'after' });
+    expect(shape()).toEqual(before);
+    // A whole window merged into the saved one is itself again.
+    await t.fromView({ type: 'move', nodeId: 'w', targetId: 's', position: 'inside' });
+    expect(shape()).toEqual(before);
+    expect(t.commit.undoState().undo).toEqual([]);
+    expect(t.state.movedAway.size).toBe(0);
+  });
+
+  it('no window, but the browser has the first tab in one of its own already: the tree follows', async () => {
+    const t = await withTree(sample);
+    t.browserModel.open(1, false);
+    for (const [id, name] of [
+      [2, 'b'],
+      [3, 'c'],
+      [4, 'd'],
+    ] as const) {
+      t.browserModel.addTab(1, id, `https://example.com/${name}`);
+    }
+    t.browserModel.open(9, false);
+    t.browserModel.addTab(9, 1, 'https://example.com/a');
+    vi.spyOn(browser.windows, 'create').mockResolvedValue(undefined as never);
+    await t.actions.newWindow(['a', 'b']);
+    const { tree } = t.state.sync;
+    expect(tree.get(tree.get('a')!.parentId!)).toMatchObject({ chromeWindowId: 9 });
+    expect(tree.get('b')?.parentId).toBe('w');
+    expect([...tree.all()].filter((n) => n.type === 'window' && n.children.length === 0)).toEqual(
+      [],
+    );
   });
 
   it('saved ones only in the tree; nothing to move, nothing', async () => {

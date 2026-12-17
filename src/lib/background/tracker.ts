@@ -118,7 +118,7 @@ import { partsByDigest } from '../sync/split';
 import { clearSyncFolder, clearSyncKey, loadSyncFolder, loadSyncKey } from '../sync/keystore';
 import { forgetPlaces, forgetRequestOf } from './forget-places';
 import { frontsAtStart } from './front-tabs';
-import { createPrivateWindowsController } from './private-windows-controller';
+import { browserSession, createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { createToolbarBadge, followBadgeSettings } from './toolbar-badge';
 import { openTabCount } from '../toolbar-badge';
@@ -556,6 +556,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         lastError: () => browser.runtime.lastError,
       }),
     ampersands: isFirefox,
+    // Chrome keeps the menu while the background sleeps; Firefox's is built at each start.
+    ...(isFirefox || !browserSession ? {} : { session: browserSession }),
     on: () => linkMenuSetting.getValue(),
     pageOn: () => pageMenuSetting.getValue(),
     moveOn: () => moveMenuSetting.getValue(),

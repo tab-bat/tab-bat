@@ -45,6 +45,10 @@ Patch versions that only polished the preceding release are grouped under one he
 - "Get missing titles" in the context menu of a window, a tab group or a selection gets the titles of saved tabs that show only their address, and "Get title again" gets that of a single saved tab. Tab-Bat opens each page for a moment as a muted tab in the background and closes it again, so the website is visited and the page is in the browser's history. If the page leads to another address or shows only an error, a warning or "Just a moment...", the tab keeps its title and Tab-Bat says so. From 25 pages on it asks first. You can stop it, and one undo takes back all titles. It is not offered for private windows and private lists.
 - Undo steps without a name of their own now say what was done, such as “Moved” or “Deleted”, like those with a name. Before, they were called “Move” or “Delete”.
 - Settings → Advanced → Labs has numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
+- A tab that goes to a blank page while Tab-Bat's background sleeps shows as blank in the tree. Before, it kept its old page there, and was saved as that page when you closed it.
+- "Move to new window", and moving open tabs into another list or a closed window, leave the tree as it was when the browser does not open the window, and say so. Before, an empty window could stay behind, and saved tabs below an open one were left apart from it.
+- A saved window that the browser opens only long after you asked for it comes up twice less often, as the saved window and as a new one beside it, when Tab-Bat's background stopped in between. It can still happen while the new window is blank, in Firefox until the website answers.
+- In Chrome, the right-click menus of Tab-Bat are no longer built again each time its background wakes up, so a right-click at that moment does not find them half built.
 
 ## 1.5.0 – 2026-12-14
 

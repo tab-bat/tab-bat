@@ -2176,6 +2176,86 @@
     "tests": ["src/lib/background/browser-actions/opening.test.ts"]
   },
   {
+    "id": "half-built-menu-built-anew",
+    "what": "a background stopped halfway through building the browser's menus leaves no word that they are built: the next one builds them anew",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "      await deps.session?.set({ [BUILT_SESSION_KEY]: null }).catch(() => undefined);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "late-window-found-after-a-stop",
+    "what": "a saved window Tab-Bat gave up waiting for, made after the background stopped, is taken over by the next start: not there twice",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "      const waits = gaveUp && (await rememberGivenUp(opening));\n",
+    "mutation": "      const waits = false;\n",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "late-window-never-an-empty-one",
+    "what": "an empty window the user opened after Tab-Bat gave up on a saved one is not filled with that one's tabs",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      if (pageNeeded && !inside.some(isPage)) return false;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "undone-step-keeps-no-old-wait",
+    "what": "a step undone after a tab showed its page does not bring back the mark that it waits for one",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "  'awaitsPage',\n] as const satisfies",
+    "mutation": "] as const satisfies",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "taken-back-tab-waits-again",
+    "what": "a tab still blank, linked again by a change taken back, keeps the address of its entry",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        this.awaitingAddress.set(id, null);\n      }\n    }\n    if (!saved)",
+    "mutation": "      }\n    }\n    if (!saved)",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "move-not-made-keeps-below",
+    "what": "a move into a saved window the browser does not open leaves everything where it was, also saved tabs below the open ones",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "        state.sync.takeChangeBack(before, { saved: false }),\n      );\n      if (!opened)",
+    "mutation": "        undefined,\n      );\n      if (!opened)",
+    "tests": ["src/lib/background/browser-actions/move.test.ts"]
+  },
+  {
+    "id": "list-move-not-made-keeps-below",
+    "what": "a move into another list for which no window opens leaves saved tabs below the open ones where they were",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "              state.sync.tree.move(id, parentId, index);\n",
+    "mutation": "              void [id, parentId, index];\n",
+    "tests": ["src/lib/background/browser-actions/move.test.ts"]
+  },
+  {
+    "id": "several-late-windows-kept",
+    "what": "the record of a window given up on outlives the next one given up on",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "[...others, { ...opening, givenUpAt: Date.now() }]",
+    "mutation": "[{ ...opening, givenUpAt: Date.now() }]",
+    "tests": ["src/lib/background/browser-actions/opening.test.ts"]
+  },
+  {
+    "id": "new-window-not-made-takes-back",
+    "what": "moved to a new window the browser does not make, the entries are where they were, with no empty window in the tree",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "      state.sync.takeChangeBack(before, { saved: false }),\n    );\n",
+    "mutation": "      undefined,\n    );\n",
+    "tests": ["src/lib/background/browser-actions/move.test.ts"]
+  },
+  {
+    "id": "new-window-not-made-not-emptied",
+    "what": "a window whose tabs came back, as no window came for them, is not taken for one the move emptied: closed later, it has its own undo step",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "      if (openTabIdsOf(id).length > 0) state.movedAway.delete(windowId);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-actions/move.test.ts"]
+  },
+  {
     "id": "opened-tab-keeps-address",
     "what": "a saved entry whose tab Tab-Bat just opened keeps its address while the browser reports the tab as about:blank or without an address: a close then keeps the page, not a blank page",
     "file": "src/lib/tree/sync.ts",
@@ -2193,9 +2273,17 @@
   },
   {
     "id": "opened-tab-awaits-after-waking",
-    "what": "after the background slept, a tab still blank for a saved page waits for its address again",
+    "what": "after the background slept, a tab Tab-Bat opened that has not shown its page waits for its address again",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "          this.awaitingAddress.set(nodeId, null);\n",
+    "pattern": "        if (node.awaitsPage) this.awaitingAddress.set(nodeId, null);\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "opened-tab-wait-is-saved",
+    "what": "an entry still waiting for its tab's page says so in what is saved, so that a woken background goes on waiting instead of taking the blank page",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      awaitsPage: this.awaitingAddress.get(nodeId) === null || undefined,\n",
     "mutation": "",
     "tests": ["src/lib/tree/sync.test.ts"]
   },
@@ -2211,8 +2299,8 @@
     "id": "opened-tab-waits-for-its-page-after-waking",
     "what": "after the background slept, a tab still blank for a saved page keeps the entry's address until it shows one, however long that takes",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "          this.awaitingAddress.set(nodeId, null);\n",
-    "mutation": "          this.awaitingAddress.set(nodeId, this.now());\n",
+    "pattern": "        if (node.awaitsPage) this.awaitingAddress.set(nodeId, null);\n",
+    "mutation": "        if (node.awaitsPage) this.awaitingAddress.set(nodeId, this.now());\n",
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
