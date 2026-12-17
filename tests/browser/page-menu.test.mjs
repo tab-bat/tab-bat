@@ -59,13 +59,14 @@ const click = (menuItemId, tab) =>
 const noteMenu = () =>
   s.inWorker(() => {
     if (self.menuItems) return;
-    self.menuItems = {};
     const api = chrome.contextMenus;
     const create = api.create.bind(api);
     api.create = (item, callback) => {
       self.menuItems[item.id] = item;
       return create(item, callback);
     };
+    // Last: a worker that just started may not have its menus yet, and this runs again.
+    self.menuItems = {};
   });
 const menuItem = (id) => s.inWorker((entry) => self.menuItems[entry] ?? null, id);
 

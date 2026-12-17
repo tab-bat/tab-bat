@@ -3,6 +3,7 @@
 // an update of the extension, when the new worker does not start): it says so, keeps what is
 // changed meanwhile, and the background does it once it is back. The state is made here: the
 // page's connection goes to a name the background does not know, so it stays open and silent.
+// covers: src/entrypoints/tree/view-requests.ts, src/entrypoints/tree/tree-client.svelte.ts
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extensionCopy, launch, removeTempDirs, sleep, tempDir, waitFor } from './lib.mjs';
@@ -13,6 +14,7 @@ after(async () => {
   removeTempDirs();
 });
 
+const NOT_DONE = /wurde nicht ausgeführt/;
 const NO_ANSWER = /Hintergrund von Tab-Bat antwortet nicht/;
 const text = (page) => page.evaluate(() => document.querySelector('.floating').innerText);
 /** From now on the page's connections reach nobody, until `heard`. */
@@ -74,6 +76,16 @@ test(
       // Asserting that nothing arrives: nobody hears the page.
       await sleep(500);
       assert.ok(!(await s.nodes()).some((n) => n.text === 'meanwhile'), 'not stored yet');
+      // Asked for over and over, as nothing happens: not done once it is back.
+      await page.evaluate(() => document.querySelector('.row .main').focus());
+      await page.keyboard.press('Delete');
+      for (let i = 0; i < 3; i++) {
+        await page.keyboard.down('Control');
+        await page.keyboard.press('z');
+        await page.keyboard.up('Control');
+      }
+      for (let i = 0; i < 3; i++) await page.keyboard.press('n');
+      const before = await s.nodes();
       await heard(page);
       await s.stopWorker({ mayWake: true });
       assert.ok(await noteStored('meanwhile'), 'the change arrived');
@@ -81,6 +93,14 @@ test(
         await waitFor(async () => !NO_ANSWER.test(await text(page)), { soft: true }),
         'the message went',
       );
+      assert.match(await text(page), NOT_DONE, 'what was not done is said');
+      const now = await s.nodes();
+      for (const { id: kept } of before)
+        assert.ok(
+          now.some((n) => n.id === kept),
+          'nothing deleted, nothing undone',
+        );
+      assert.ok(now.filter((n) => n.type === 'note').length <= 2, 'at most one new note');
     });
 
     await t.test('a page that opens then does not stay empty without a word', async () => {
@@ -95,6 +115,34 @@ test(
         'the page says that the background does not answer',
       );
     });
+    await t.test(
+      'a background without its database says why, not that it does not answer',
+      async () => {
+        await page.close();
+        const quiet = await s.quiet();
+        await s.page?.close();
+        s.page = undefined;
+        await s.stopWorker({ mayWake: true });
+        // As a newer Tab-Bat leaves it.
+        await quiet.evaluate(
+          () =>
+            new Promise((resolve, reject) => {
+              const open = indexedDB.open('tab-bat', 99999);
+              open.onsuccess = () => resolve(open.result.close());
+              open.onerror = () => reject(open.error);
+            }),
+        );
+        await s.stopWorker({ mayWake: true });
+        const tree = await s.extensionPage('tree.html');
+        assert.ok(
+          await waitFor(async () => /neueres Tab-Bat/.test(await text(tree)), { soft: true }),
+          'the page says why there is no tree',
+        );
+        // Asserting that the other message does not come: it would after 10 s.
+        await sleep(11000);
+        assert.doesNotMatch(await text(tree), NO_ANSWER);
+      },
+    );
     assert.deepEqual(s.errors, []);
   },
 );

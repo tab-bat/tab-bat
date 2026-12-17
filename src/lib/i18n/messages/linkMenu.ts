@@ -35,6 +35,8 @@ export default defineMessages({
     add: 'Add link',
     gone: 'This link is no longer waiting. Right-click it again in the page.',
     close: 'Close',
+    noAnswer:
+      'The background of Tab-Bat does not answer. When this message goes, choose the target again. If it stays, close this window and try again later.',
     optionOn: 'Offer “Add link to” in the browser’s right-click menu',
     optionOnHint:
       'When you right-click a link in a page, “Tab-Bat: Add link to ›” adds it to a window or tab group. A window that is open here gets it as a tab opened in the background. A closed window, or one set to open tabs one by one only, gets it as a saved tab.',
@@ -112,6 +114,8 @@ export default defineMessages({
     add: 'Link hinzufügen',
     gone: 'Dieser Link wartet nicht mehr. Klicke ihn in der Seite noch einmal mit rechts an.',
     close: 'Schließen',
+    noAnswer:
+      'Der Hintergrund von Tab-Bat antwortet nicht. Verschwindet diese Meldung, wähle das Ziel noch einmal. Bleibt sie stehen, schließe dieses Fenster und versuch es später noch einmal.',
     optionOn: '„Link hinzufügen zu“ im Rechtsklick-Menü des Browsers anbieten',
     optionOnHint:
       'Klickst du in einer Seite mit rechts auf einen Link, fügt „Tab-Bat: Link hinzufügen zu ›“ ihn einem Fenster oder einer Tabgruppe hinzu. Ein Fenster, das hier offen ist, bekommt ihn als Tab, der im Hintergrund geöffnet wird. Ein geschlossenes Fenster oder eines, das Tabs nur einzeln öffnet, bekommt ihn als gespeicherten Tab.',

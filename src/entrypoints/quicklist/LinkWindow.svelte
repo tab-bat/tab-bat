@@ -77,7 +77,11 @@
 <div class="window">
   <!-- Always there, so that screen readers hear it when it is filled. -->
   <p class="message" role="status">
-    {client.noAnswer ? t.tree.noAnswer : waiting && !link && !waiting.added ? texts.gone : ''}
+    {client.noAnswer !== undefined
+      ? t.linkMenu.noAnswer
+      : waiting && !link && !waiting.added
+        ? texts.gone
+        : ''}
   </p>
   {#if waiting && !link && !waiting.added}
     <div class="actions">

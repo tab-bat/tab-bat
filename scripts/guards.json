@@ -4027,17 +4027,49 @@
   {
     "id": "view-keeps-requests",
     "what": "a change made in the tree while the background is away goes to the next one",
-    "file": "src/entrypoints/tree/view-requests.ts",
-    "pattern": "if (answeredWithDone(message)) this.waiting.push(message);",
-    "mutation": "",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "if (waits) this.requests.wait(sent, Date.now());",
+    "mutation": "if (waits) return;",
     "tests": ["src/entrypoints/tree/tree-client.test.ts"]
   },
   {
     "id": "view-says-unknown-requests",
-    "what": "a change the background may have done or not is not made again, and said",
+    "what": "a change the background may have done or not is said",
     "file": "src/entrypoints/tree/view-requests.ts",
-    "pattern": "return this.waiting.splice(0).length;",
-    "mutation": "return 0;",
+    "pattern": "return this.sent.splice(0).some((message) => !CHANGES_NOTHING.has(message.type));",
+    "mutation": "return false;",
+    "tests": ["src/entrypoints/tree/tree-client.test.ts"]
+  },
+  {
+    "id": "view-late-request-dropped",
+    "what": "a request older than three seconds (close, undo, delete) is not done when the background is back",
+    "file": "src/entrypoints/tree/view-requests.ts",
+    "pattern": "now - at > LATE_MS ? whenLate(message) : message",
+    "mutation": "message",
+    "tests": ["src/entrypoints/tree/tree-client.test.ts"]
+  },
+  {
+    "id": "view-late-allow-list",
+    "what": "only what was typed or pasted is still done late; a new kind of message is not",
+    "file": "src/entrypoints/tree/view-requests.ts",
+    "pattern": "    default:\n      return undefined;",
+    "mutation": "    default:\n      return message;",
+    "tests": ["src/entrypoints/tree/view-requests.test.ts"]
+  },
+  {
+    "id": "view-late-batch-whole",
+    "what": "a late batch with a part that is not done any more is not done at all",
+    "file": "src/entrypoints/tree/view-requests.ts",
+    "pattern": "parts.every((part) => part !== undefined)",
+    "mutation": "true",
+    "tests": ["src/entrypoints/tree/view-requests.test.ts"]
+  },
+  {
+    "id": "view-refuses-while-no-answer",
+    "what": "while the background does not answer, closing and deleting are refused at once",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "if (waits && this.noAnswer !== undefined && whenLate(message) === undefined) {",
+    "mutation": "if (false) {",
     "tests": ["src/entrypoints/tree/tree-client.test.ts"]
   }
 ]

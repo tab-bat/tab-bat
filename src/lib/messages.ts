@@ -32,10 +32,13 @@ export type ToViewMessage =
   /** Changes of the tree; `answers`: the `ask` of the view's message that made them. */
   | { type: 'patch'; upserts: TreeNode[]; deletes: NodeId[]; answers?: string }
   /**
-   * The background is through with the view's oldest message: done and saved, or said why
-   * not. One for each that `answeredWithDone` names, in their order.
+   * The background is through with the view's oldest message: what it changed is saved, or
+   * saving is tried again and said. It may have failed all the same (a task that threw is only
+   * in the log). One for each that `answeredWithDone` names, in their order.
    */
   | { type: 'done' }
+  /** In place of `snapshot`: there is no tree (the database did not open), and why. */
+  | { type: 'no-tree'; message: string }
   /** A message for the user; a `transient` one only confirms something and may close itself. */
   | { type: 'notice'; message: string; transient?: boolean }
   | { type: 'backups'; backups: BackupInfo[] }
@@ -567,7 +570,8 @@ export function confirmed(request: ConfirmableMessage): ConfirmableMessage {
 
 /**
  * Messages that mean something only over the connection they were sent on: the background
- * forgets what they are about when it ends. A view does not keep them for the next one.
+ * forgets what they are about when it ends. A view sends them at once, also before the tree
+ * came, and never keeps them.
  */
 const THIS_CONNECTION: ReadonlySet<FromViewMessage['type']> = new Set([
   'ping',
@@ -579,8 +583,8 @@ const THIS_CONNECTION: ReadonlySet<FromViewMessage['type']> = new Set([
 ] as const);
 
 /**
- * Whether the background answers a view's message with `done`, and the view keeps it until
- * then (`ViewRequests`): both ask here, as the view counts the answers.
+ * Whether the background answers a view's message with `done`, and the view sends it only
+ * once the tree is here (`ViewRequests`): both ask here, as the view counts the answers.
  */
 export function answeredWithDone(message: FromViewMessage): boolean {
   return !THIS_CONNECTION.has(message.type);

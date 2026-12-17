@@ -71,9 +71,12 @@ export default defineMessages({
       'Firefox did not allow it. You can switch it on in Settings → Clicking and opening → “Open saved tabs in their Firefox container”.',
     connecting: 'Connecting …',
     noAnswer:
-      'The background of Tab-Bat does not answer, so the tree may be out of date. Tab-Bat keeps trying. What you do here waits until it answers, and is lost if you close this view before then. If this message stays, restart the browser.',
+      'The background of Tab-Bat does not answer. Text you enter here is kept while this view stays open. Nothing else can be changed, opened or closed until it answers. If this message stays, restarting the browser may help, but text still waiting is lost.',
     backgroundStopped:
-      'The background of Tab-Bat stopped while it was working. Check whether your last change is in the tree, and make it again if it is not.',
+      'The background of Tab-Bat stopped while it was working. Check whether your last change is in the tree.',
+    notDone:
+      'The background of Tab-Bat did not answer in time. Except for text you entered, what you did meanwhile was not done.',
+    notSent: 'Tab-Bat could not pass on what you did last, so it was not done. Try again.',
     nothingFound: 'Nothing found.',
     noWindowsBefore: 'No windows. Press ',
     noWindowsAfter: ' to add a note.',
@@ -267,9 +270,13 @@ export default defineMessages({
       'Firefox hat es nicht erlaubt. Einschalten kannst du es unter Einstellungen → Klicken und Öffnen → „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“.',
     connecting: 'Verbinde …',
     noAnswer:
-      'Der Hintergrund von Tab-Bat antwortet nicht, der Baum ist deshalb vielleicht nicht aktuell. Tab-Bat versucht es weiter. Was du hier machst, wartet bis dahin und geht verloren, wenn du diese Ansicht vorher schließt. Bleibt diese Meldung stehen, starte den Browser neu.',
+      'Der Hintergrund von Tab-Bat antwortet nicht. Text, den du hier eingibst, bleibt erhalten, solange diese Ansicht offen ist. Sonst lässt sich nichts ändern, öffnen oder schließen, bis er antwortet. Bleibt die Meldung stehen, hilft vielleicht ein Neustart des Browsers. Wartender Text geht dabei verloren.',
     backgroundStopped:
-      'Der Hintergrund von Tab-Bat wurde mitten in der Arbeit beendet. Sieh nach, ob deine letzte Änderung im Baum steht, und mach sie sonst noch einmal.',
+      'Der Hintergrund von Tab-Bat wurde mitten in der Arbeit beendet. Sieh nach, ob deine letzte Änderung im Baum steht.',
+    notDone:
+      'Der Hintergrund von Tab-Bat hat nicht rechtzeitig geantwortet. Was du inzwischen gemacht hast, wurde nicht ausgeführt, außer Text, den du eingegeben hast.',
+    notSent:
+      'Tab-Bat konnte deine letzte Aktion nicht weitergeben, sie wurde nicht ausgeführt. Versuch es noch einmal.',
     nothingFound: 'Nichts gefunden.',
     noWindowsBefore: 'Keine Fenster. Mit ',
     noWindowsAfter: ' fügst du eine Notiz ein.',

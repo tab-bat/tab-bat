@@ -1369,19 +1369,14 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
             : viewMessages.handleViewMessage(message, port),
         ask,
       );
-      // A turn of its own, after the save. Not without the tree (the database did not open):
-      // nothing was done then, and the view got no tree either, so it keeps the message.
-      if (answeredWithDone(message)) {
-        enqueue(() => {
-          if (state.sync as TreeSync | undefined) tellView(port, { type: 'done' });
-        });
-      }
+      // A turn of its own, after the save.
+      if (answeredWithDone(message)) enqueue(() => tellView(port, { type: 'done' }));
     });
     enqueue(async () => {
       // Not started (the database did not open): only what went wrong.
       if (!(state.sync as TreeSync | undefined)) {
         for (const message of startNotices) {
-          port.postMessage({ type: 'notice', message } satisfies ToViewMessage);
+          port.postMessage({ type: 'no-tree', message } satisfies ToViewMessage);
         }
         return;
       }
