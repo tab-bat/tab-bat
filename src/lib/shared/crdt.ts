@@ -242,6 +242,12 @@ export function applyEvents(state: RoomState, events: Iterable<RoomEvent>): bool
   return changed;
 }
 
+/** Whether the shared tree has an entry: known, and not deleted since its newest change. */
+export function isAlive(state: RoomState, id: NodeId): boolean {
+  const node = state.get(id);
+  return node !== undefined && alive(node);
+}
+
 function alive(node: NodeState): boolean {
   return (
     node.changed !== undefined &&

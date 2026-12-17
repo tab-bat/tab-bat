@@ -375,13 +375,14 @@ describe('random runs: three devices, two storage locations that are away at tim
           const { id } = random.pick(archived);
           if (random.chance(0.5)) device.sync.takeFromArchive([id]);
           else device.sync.rename(id, `name ${step}`);
-          if (id !== 'w') out.add(id);
+          // Not one that is empty already: a window deleted everywhere can come back as a shell
+          // when its neighbour goes.
+          if (device.tree.require(id).children.length === 2) out.add(id);
           steps.push(`${name} takes out ${id}`);
         } else if (what === 5 && here.length > archived.length) {
           const { id } = random.pick(here.filter((node) => node.archivedAt === undefined));
           device.tree.remove(id);
           out.delete(id);
-          // Taken out again elsewhere, not knowing of this: either is right.
           steps.push(`${name} deletes ${id}`);
           await settleAll(all);
         } else {
