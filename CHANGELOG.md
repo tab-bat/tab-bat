@@ -42,6 +42,12 @@ Patch versions that only polished the preceding release are grouped under one he
 - Moving tabs into a private window closes only those that opened there. The others stay open where they were, with a notice; if none opens, nothing changes.
 - "Get missing titles" in the context menu of a window, a tab group or a selection gets the titles of saved tabs that show only their address, and "Get title again" gets that of a single saved tab. Tab-Bat opens each page for a moment as a muted tab in the background and closes it again, so the website is visited and the page is in the browser's history. If the page leads to another address or shows only an error, a warning or "Just a moment...", the tab keeps its title and Tab-Bat says so. From 25 pages on it asks first. You can stop it, and one undo takes back all titles. It is not offered for private windows and private lists.
 - Settings → Advanced → Labs has numbered experiments for dragging in the tree, all off at first; the help describes them under "Labs".
+- With the keyboard, the focus stays in the tree after an entry of the context menu that moves or deletes: on the moved row, or on the next one after a delete. Before, it was lost, and the arrow keys did nothing until you clicked. Esc in "Find a target …" brings it back to the row, too.
+- "Move ›" into another window says where the tab went ("Tab moved to “Work”."), also to screen readers.
+- In forced colors (Windows' contrast themes) you can see which switches in the settings are on, which rows are selected, which entry the quick list is on and where a dragged tab lands.
+- "Opens next", the numbers of the queue and "Now" in the undo history are easier to read, above all on a selected row.
+- This profile: wide letters such as "Щ" stay inside the colored square of the icons. The settings say that the strip is darker or lighter than the color you pick, and the name field takes no more than the 40 characters that are kept.
+- When the Tab-Bat window asked about a link, page or tab from the browser's right-click menu, the window you came from is in front again after your answer.
 
 ## 1.5.0 – 2026-12-14
 
