@@ -8,6 +8,7 @@ import type { ToViewMessage } from '../messages';
 import type { PrivateCloseMode } from '../private-windows';
 import type { MoveIntoSavedMode } from '../settings';
 import type { TreeStore } from '../storage/db';
+import { Reopened } from '../tree/reopened';
 import type { BrowserWindow, TreeSync } from '../tree/sync';
 import type { NodeId } from '../tree/types';
 import type { Commit } from './commit';
@@ -47,6 +48,8 @@ export interface BackgroundState {
   focusedWindowId?: number;
   /** The active tab the views were told of last. */
   reportedActiveTab?: string;
+  /** What tells a window of one page the browser brings back (see `reopened.ts`). */
+  reopened: Reopened;
   /** Members of a room: windows open on the others, as last read. */
   openOnOthers: Map<NodeId, string[]>;
   /** From the settings. */
@@ -69,6 +72,7 @@ export function newState(
     store: undefined as unknown as TreeStore,
     following: new Set(),
     inFront: new Map(),
+    reopened: new Reopened(),
     openingAtEnd: false,
     mirroring: false,
     openingSaved: 0,

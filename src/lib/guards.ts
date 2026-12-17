@@ -130,7 +130,7 @@ export function isPresence(value: unknown): value is Presence {
     (value.lists === undefined || isListIds(value.lists)) &&
     (value.reads === undefined || isListIds(value.reads)) &&
     (value.run === undefined || isText(value.run)) &&
-    (value.runSince === undefined || isStamp(value.runSince))
+    (value.lasted === undefined || isStamp(value.lasted))
   );
 }
 

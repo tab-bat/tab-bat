@@ -19,7 +19,9 @@ import { openingTabs, opensWith } from './open-window';
 import { staysWhenClosed } from './start-windows';
 import { groupLists, listOf, listTop, settleLists, topLevelOf } from './lists';
 import { linkTarget } from './link-targets';
+import { isAddressTitle } from './address-title';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
+import { pairReopened, Reopened, type ClosedWindow } from './reopened';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
 import { markOnOpening, readOnOpening, settleMarks, type MarkChange } from './reading-mark';
@@ -214,6 +216,14 @@ export interface SyncOptions {
   onHeldBack?: (windowId: number) => void;
   /** A window held back is in the tree now, as a new one or as a saved one that came back. */
   onDecided?: (windowId: number) => void;
+  /** What the browser's events said of new tabs, and the windows closed lately (`adoptReopened`). */
+  reopened?: Reopened;
+  /**
+   * The browser brought back a window whose close is not finished yet: the caller finishes it
+   * (`finishClosingOf`) as a step of its own and then reads `windowId` again, so that undo of
+   * what was recognized finds the saved window closed.
+   */
+  onReopenedClosing?: (nodeId: NodeId, windowId: number) => void;
 }
 
 /** What "Move to the archive" did (`TreeSync.moveToArchive`). */
@@ -402,35 +412,6 @@ export function showsEntry(nodeUrl: string, tab: Pick<BrowserTab, 'url' | 'disca
   return tab.url === nodeUrl || (tab.discarded === true && tab.url === '');
 }
 
-/** Decodes percent escapes where they are valid; the text as it is where not. */
-function decoded(text: string): string {
-  try {
-    return decodeURI(text);
-  } catch {
-    // ignore: a broken escape is compared as it is.
-    return text;
-  }
-}
-
-/**
- * Whether a tab's title only shows its address: what the browser puts in place of a title a
- * page has not brought (yet). Chrome writes the address without `http://`, without the slash
- * after a bare host and with escapes decoded, and only the file's name for a `file:` address;
- * Firefox writes the address as it is.
- */
-export function isAddressTitle(title: string, url: string): boolean {
-  if (!title || !url) return false;
-  const forms = new Set<string>();
-  const withoutScheme = url.replace(/^[a-z][a-z\d+.-]*:\/\//i, '');
-  for (const form of [url, withoutScheme]) {
-    forms.add(form);
-    forms.add(form.replace(/\/$/, ''));
-  }
-  if (/^file:/i.test(url)) forms.add(url.replace(/[?#].*$/, '').replace(/^.*\//, ''));
-  for (const form of [...forms]) forms.add(decoded(form));
-  return forms.has(title) || forms.has(decoded(title));
-}
-
 /**
  * The address, title and icon an open tab shows in the tree. A title that only shows the
  * address (see `isAddressTitle`), or none at all, is not the page's own: the entry keeps its
@@ -583,11 +564,15 @@ export class TreeSync {
     this.listForPrivateWindow = options.listForPrivateWindow ?? (() => PRIVATE_LIST);
     this.onHeldBack = options.onHeldBack;
     this.onDecided = options.onDecided;
+    this.reopened = options.reopened ?? new Reopened(this.now);
+    this.onReopenedClosing = options.onReopenedClosing;
     this.rebuildIndexes();
   }
 
   private readonly onHeldBack: ((windowId: number) => void) | undefined;
   private readonly onDecided: ((windowId: number) => void) | undefined;
+  private readonly reopened: Reopened;
+  private readonly onReopenedClosing: ((nodeId: NodeId, windowId: number) => void) | undefined;
   private readonly privacy: ListPrivacy;
   private readonly listForPrivateWindow: () => ListId;
 
@@ -1026,11 +1011,12 @@ export class TreeSync {
    */
   dropStaleLinks(windows: BrowserWindow[]): void {
     const tabs = new Set(windows.flatMap((w) => w.tabs.map((t) => t.id)));
-    for (const [tabId, nodeId] of [...this.tabNodes]) {
-      if (!tabs.has(tabId)) this.unlinkTab(nodeId);
-    }
+    // The windows first: one that just closed remembers which of its tabs were open.
     for (const [windowId, nodeId] of [...this.windowNodes]) {
       if (!windows.some((w) => w.id === windowId)) this.unlinkWindow(nodeId);
+    }
+    for (const [tabId, nodeId] of [...this.tabNodes]) {
+      if (!tabs.has(tabId)) this.unlinkTab(nodeId);
     }
     this.settleGhosts();
   }
@@ -1042,6 +1028,8 @@ export class TreeSync {
    */
   unlinkAll(): void {
     for (const nodeId of [...this.windowNodes.values()]) this.unlinkWindow(nodeId);
+    // They closed in a session before this one.
+    this.reopened.forgetClosings();
     for (const nodeId of [...this.tabNodes.values()]) this.unlinkTab(nodeId);
     for (const nodeId of [...this.groupNodes.values()]) this.unlinkGroup(nodeId);
     this.unlinkedTabs.clear();
@@ -1648,7 +1636,9 @@ export class TreeSync {
     const chromeWindowId = openNode.chromeWindowId!;
     const unused = this.tree
       .descendantsOf(savedId)
-      .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId === null);
+      .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId === null)
+      // Of two entries with one address, the one that was open when the window closed.
+      .sort((a, b) => Number(b.openAtClose === true) - Number(a.openAtClose === true));
     for (const tab of this.tree.descendantsOf(openId)) {
       if (tab.type !== 'tab' || tab.chromeTabId === null) continue;
       // Not a twin whose note is another one: both notes stay, each with its entry.
@@ -2170,6 +2160,86 @@ export class TreeSync {
   }
 
   /**
+   * A saved window that had one tab open when it closed takes over the window the browser
+   * brings it back as (`pairReopened`): an untouched one of a single tab that came a moment
+   * ago, also where the window woke the background. Archived windows and those of private
+   * lists do not take it but leave doubt, so that it then stays a new window. While another
+   * closed window had the page open beside others, their tabs may still be coming: looked at
+   * again a moment later. Returns whether one did; `waits`: it is decided in a moment, and no
+   * weaker rule decides before.
+   */
+  private adoptReopened(windowNodeId: NodeId): 'taken' | 'waits' | false {
+    if (this.reconciling || this.admitting) return false;
+    const node = this.tree.require(windowNodeId) as WindowNode;
+    const [tab, more] = this.tabsOf(windowNodeId);
+    if (!tab || more || tab.chromeTabId === null) return false;
+    const tabId = tab.chromeTabId;
+    const cameAt = this.reopened.cameAt(tabId);
+    const chromeWindowId = node.chromeWindowId!;
+    if (cameAt === undefined || this.ours.has(chromeWindowId)) return false;
+    // A window open for longer that has only this tab left is no window coming back.
+    if (!this.reopened.windowIsNew(chromeWindowId)) return false;
+    if (
+      !this.isPlainOpenWindow(windowNodeId) ||
+      this.privacy.keptPrivate(listOf(this.tree.map, windowNodeId))
+    )
+      return false;
+    const { saved, maybeMore } = pairReopened(
+      { ...node, url: tab.url, pinned: tab.pinned },
+      this.closedForReopened(),
+      (page) => this.reopened.broughtBack(tabId, page),
+    );
+    if (saved === undefined) return false;
+    if (maybeMore && this.now() - cameAt < HOLD_SETTLE_MS) {
+      this.onHeldBack?.(chromeWindowId);
+      return 'waits';
+    }
+    if ((this.tree.require(saved) as WindowNode).chromeWindowId !== null) {
+      this.onReopenedClosing?.(saved, chromeWindowId);
+      return 'waits';
+    }
+    this.takeOverWindow(windowNodeId, saved);
+    this.reopened.taken(tabId, saved);
+    this.adopted.push(saved);
+    return 'taken';
+  }
+
+  /** The closed windows `pairReopened` weighs, also those whose close is not finished yet. */
+  private closedForReopened(): ClosedWindow<NodeId>[] {
+    const closings = this.reopened.closings();
+    const lately = new Set(closings.map((c) => c.nodeId));
+    const closed = this.tree.childrenOf(ROOT_ID).flatMap((n): ClosedWindow<NodeId>[] => {
+      if (n.type !== 'window') return [];
+      const closing = n.chromeWindowId !== null;
+      if (closing && n.closingSince === undefined) return [];
+      const listId = listOf(this.tree.map, n.id);
+      const ownList = this.privacy.keptPrivate(listId);
+      const stays =
+        n.archivedAt === undefined &&
+        (!closing ||
+          (!this.isGhost(n.id) &&
+            closingOutcome(this.tree.map, n.id, this.sizeOf(listId), false) === 'keep'));
+      const tabs = this.tabsOf(n.id).filter((t) =>
+        closing ? t.chromeTabId !== null : t.openAtClose === true,
+      );
+      const { id: key, state, bounds, maximizedBounds } = n;
+      return [
+        {
+          ...{ key, state, bounds, maximizedBounds, tabs, count: tabs.length },
+          lately: ownList ? 'unknown' : lately.has(n.id),
+          takes: stays && !ownList,
+        },
+      ];
+    });
+    // What closed and is not there as it was: gone, or its open tabs went to the archive.
+    const asItWas = new Map(closed.map((w) => [w.key, w.count]));
+    const others = closings
+      .filter((c) => asItWas.get(c.nodeId) !== c.count)
+      .map((c) => ({ ...c, key: c.nodeId, lately: true, takes: false }));
+    return [...closed, ...others];
+  }
+
+  /**
    * The saved tab a new browser tab stands for: a saved tab with the same address in the
    * same window that Tab-Bat is opening right now (see `openingTabs`).
    */
@@ -2367,7 +2437,9 @@ export class TreeSync {
     this.restoreTabOrder(windowNodeId, browserWindow);
     this.fitNesting(windowNodeId, browserWindow, inPlace);
     // Once more for the private window that took it: its tab groups and the order of its tabs.
-    if (this.adoptIfFresh(windowNodeId)) this.syncWindow(read);
+    if (!this.adoptReopened(windowNodeId) && this.adoptIfFresh(windowNodeId)) {
+      this.syncWindow(read);
+    }
     if (heldUntilNow) this.afterHold(browserWindow.id, heldUntilNow);
   }
 
@@ -2609,11 +2681,22 @@ export class TreeSync {
         return true;
       }
       this.updateTabProps(nodeId, tab);
-      this.adoptIfFresh(windowNodeId);
+      if (!this.adoptReopened(windowNodeId)) this.adoptIfFresh(windowNodeId);
       return true;
     }
     this.updateTabProps(nodeId, tab);
     return true;
+  }
+
+  /**
+   * Whether a tab may be the only one of a window the browser is bringing back: then the
+   * window is read again with each of its updates, as its place may come last.
+   */
+  mayBeReopened(tabId: number): boolean {
+    if (this.reopened.cameAt(tabId) === undefined) return false;
+    const nodeId = this.tabNodes.get(tabId);
+    const windowNodeId = nodeId === undefined ? undefined : this.windowOf(nodeId);
+    return windowNodeId !== undefined && this.tabsOf(windowNodeId).length === 1;
   }
 
   /** Whether `holdsBack` may have a say on a window of the tree: a new one, untouched. */
@@ -2682,6 +2765,12 @@ export class TreeSync {
   tabRemoved(tabId: number, { isWindowClosing = false }: { isWindowClosing?: boolean } = {}): void {
     remember(this.closedTabs, tabId, { at: this.now() }, TreeSync.FRESH_MS);
     if (isWindowClosing) return;
+    // The last open tab takes the window along: what was in it is known only now.
+    const nodeId = this.tabNodes.get(tabId);
+    const windowNodeId = nodeId === undefined ? undefined : this.windowOf(nodeId);
+    if (windowNodeId !== undefined && this.openTabsOf(windowNodeId).length === 1) {
+      this.noteClosing(windowNodeId);
+    }
     this.dropTab(tabId);
   }
 
@@ -2747,6 +2836,7 @@ export class TreeSync {
     this.ours.delete(windowId);
     const nodeId = this.windowNodes.get(windowId);
     if (nodeId === undefined) return;
+    this.noteClosing(nodeId);
     this.tree.update<WindowNode>(nodeId, { closingSince: this.now() });
   }
 
@@ -3639,6 +3729,7 @@ export class TreeSync {
     const result: DeleteResult = { windowIds: [], tabIds: [], reopen: [] };
     if (node.type === 'window') {
       if (node.chromeWindowId !== null) {
+        this.noteClosing(nodeId);
         this.closingByUs.add(node.chromeWindowId);
         result.windowIds.push(node.chromeWindowId);
         result.reopen.push(nodeId);
@@ -4150,6 +4241,7 @@ export class TreeSync {
   private unlinkWindow(nodeId: NodeId): void {
     const node = this.tree.require(nodeId) as WindowNode;
     if (node.chromeWindowId !== null) {
+      if (!this.reopened.hasClosing(node.chromeWindowId)) this.noteClosing(nodeId);
       // Which tabs were open when the window closed, to open just those again.
       for (const tab of this.tree.descendantsOf(nodeId)) {
         if (tab.type !== 'tab') continue;
@@ -4165,6 +4257,28 @@ export class TreeSync {
         this.unlinkGroup(descendant.id);
       }
     }
+  }
+
+  /**
+   * Notes the close of an open window for `adoptReopened`, with what is open in it and its
+   * place: also of one that goes, as the browser can bring it back all the same. Nothing
+   * of a private list.
+   */
+  private noteClosing(nodeId: NodeId): void {
+    const { chromeWindowId, state, bounds, maximizedBounds } = this.tree.require(
+      nodeId,
+    ) as WindowNode;
+    if (chromeWindowId === null) return;
+    if (this.privacy.keptPrivate(listOf(this.tree.map, nodeId))) return;
+    const tabs = this.openTabsOf(nodeId).map(({ url, title, pinned }) => ({ url, title, pinned }));
+    if (tabs.length === 0) return;
+    this.reopened.windowClosed(chromeWindowId, {
+      ...{ nodeId, at: this.now(), count: tabs.length, tabs, state, bounds, maximizedBounds },
+    });
+  }
+
+  private openTabsOf(windowNodeId: NodeId): TabNode[] {
+    return this.tabsOf(windowNodeId).filter((t) => t.chromeTabId !== null);
   }
 
   private unlinkGroup(nodeId: NodeId): void {

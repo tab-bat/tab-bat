@@ -81,6 +81,8 @@ export interface ListRecord {
    * the place they were read in may have them. The whole state goes out once more.
    */
   wholeDue?: boolean;
+  /** The first number of the newest pack(s) that hold the whole state. */
+  wholeAt?: number;
   /**
    * Per place and device: since when its packs wait (a gap, one that does not open). After
    * `WAIT_AT_MOST_MS` the packs after it are taken in anyway, the cursor still waits.
@@ -324,8 +326,8 @@ function ownReadElsewhere(record: ListRecord, here: PlaceId): number {
 }
 
 /**
- * Whether a snapshot in the place claims a device's pack. `UNKNOWN`: not all of them could be
- * read now.
+ * Whether a snapshot in the place claims a device's pack. `UNKNOWN`: none does, but not all of
+ * them could be read now (one cut off, or of a newer format, too).
  */
 async function snapshotCovers(
   record: ListRecord,
@@ -335,7 +337,9 @@ async function snapshotCovers(
 ): Promise<boolean | Unknown> {
   const files = await unknownOnError(place.log.readSnapshots(record.listId, true));
   if (!isKnown(files)) return UNKNOWN;
-  return files.some(({ data }) => (parseSnapshot(data)?.cursor[member] ?? 0) >= seq);
+  const parsed = files.map(({ data }) => parseSnapshot(data));
+  if (parsed.some((file) => file && (file.cursor[member] ?? 0) >= seq)) return true;
+  return parsed.includes(undefined) ? UNKNOWN : false;
 }
 
 async function pullPlace(
@@ -361,7 +365,10 @@ async function pullPlace(
     record.ownBefore = Math.max(record.ownBefore ?? 0, there);
     record.seq = there;
   }
-  if (sent > 0 && there < sent) await sendWholeAgain(record, place, there, seal);
+  // Not while the whole state waits to be sent there already: else each round would add another
+  // one, as long as the place can be read but not written.
+  const lost = sent > 0 && there < sent && !wholeWaits(record, place.id);
+  if (lost) await sendWholeAgain(record, place, there, seal);
   const { packs, cursor } = await place.log.read(record.listId, record.cursors[place.id] ?? {});
   // How far each device's packs are read without a gap: a number further on only once all
   // before it are in, also for a device read here for the first time (its first packs may
@@ -417,9 +424,18 @@ async function pullPlace(
     // held something else than under the same numbers in the other place.
     if (own && pack.seq > expected && ownReadElsewhere(record, place.id) >= pack.seq - 1) {
       const covered = await snapshotCovers(record, place, pack.member, expected);
-      if (covered === false) {
-        done[pack.member] = pack.seq - 1;
-        expected = pack.seq;
+      // One that stays unreadable is waited for as long as any pack is; tried a last time.
+      const waitedEnough = covered !== false && pastBound(pack.member);
+      if (waitedEnough) {
+        const gap = new Map([[pack.member, expected]]);
+        const changes = changesInPlace(record);
+        if (await fillFromSnapshot(record, place, seal, clock, done, gap)) pulled = true;
+        if (changesInPlace(record) !== changes) record.wholeDue = true;
+      }
+      if (covered === false || waitedEnough) {
+        done[pack.member] = Math.max(done[pack.member] ?? 0, pack.seq - 1);
+        expected = done[pack.member]! + 1;
+        if (pack.seq < expected) return;
       }
     }
     // Its own pack, written by this record: already in the state. Only once its own numbers
@@ -772,7 +788,7 @@ export async function push(
   const behindGap = places.some((place) => {
     const sent = record.sent[place.id] ?? 0;
     const first = record.packs[0]?.seq ?? record.seq + 1;
-    return sent < record.seq && first > sent + 1;
+    return sent < record.seq && first > sent + 1 && !wholeWaits(record, place.id);
   });
   // With one place only, what was read there is where it belongs.
   const more = record.wholeDue && new Set([...configured, ...places.map((p) => p.id)]).size > 1;
@@ -780,8 +796,7 @@ export async function push(
   if (behindGap || more) {
     const all = everything(record);
     if (all.length > 0) {
-      await sealPacks(record, all, seal);
-      wholeStateWritten(record);
+      await sealWhole(record, all, seal);
     }
   }
   for (const place of places) {
@@ -843,8 +858,7 @@ async function sendWholeAgain(
   record.seq = Math.max(record.seq, there);
   const events = everything(record);
   if (events.length > 0) {
-    await sealPacks(record, events, seal);
-    wholeStateWritten(record);
+    await sealWhole(record, events, seal);
   }
 }
 
@@ -862,8 +876,7 @@ export async function restart(record: ListRecord, seal: Seal): Promise<void> {
   delete record.waitingSince;
   const events = everything(record);
   if (events.length > 0) {
-    await sealPacks(record, events, seal);
-    wholeStateWritten(record);
+    await sealWhole(record, events, seal);
   }
 }
 
@@ -902,6 +915,24 @@ export function withoutPlaceState(record: ListRecord, places: readonly PlaceId[]
   if (record.snapshotOwed)
     next.snapshotOwed = record.snapshotOwed.filter((id) => !places.includes(id));
   return next;
+}
+
+/** Seals the whole state as the next pack(s); a snapshot follows (`wholeStateWritten`). */
+async function sealWhole(record: ListRecord, all: RoomEvent[], seal: Seal): Promise<void> {
+  const at = record.seq + 1;
+  await sealPacks(record, all, seal);
+  record.wholeAt = at;
+  wholeStateWritten(record);
+}
+
+/**
+ * Whether the whole state is among the packs kept for a place and not sent there yet (it
+ * refuses writes): it needs no other one.
+ */
+function wholeWaits(record: ListRecord, place: PlaceId): boolean {
+  const { wholeAt } = record;
+  if (wholeAt === undefined || (record.sent[place] ?? 0) >= wholeAt) return false;
+  return record.packs.some((pack) => pack.seq === wholeAt);
 }
 
 /**

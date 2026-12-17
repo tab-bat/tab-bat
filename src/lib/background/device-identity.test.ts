@@ -252,7 +252,7 @@ describe('after a crash of the computer', () => {
       await openText(undefined, store.files.get(path)!, { context }),
     ) as Record<string, unknown>;
     delete note.run;
-    delete note.runSince;
+    delete note.lasted;
     store.files.set(path, await sealText(undefined, JSON.stringify(note), context));
     await a.start(before);
     for (let i = 0; i < 4; i++) {
@@ -276,6 +276,24 @@ describe('after a crash of the computer', () => {
     for (let i = 0; i < 4; i++) {
       wait(PRESENCE_AGAIN_MS);
       await a.round([one, two]);
+    }
+    expect(a.sharedIds()).toBe(0);
+    expect(await a.id()).toBe(id);
+  });
+
+  it('right after the clock was put right: the session was short all the same', async () => {
+    const store = new MemoryStore();
+    const places = [placeOn(store)];
+    const { a, id } = await crashed(places);
+    const before = await a.disk();
+    await a.start();
+    await a.round(places);
+    wait(2 * 60 * MINUTE);
+    await a.round(places);
+    await a.start(before);
+    for (let i = 0; i < 3; i++) {
+      wait(MINUTE);
+      await a.round(places);
     }
     expect(a.sharedIds()).toBe(0);
     expect(await a.id()).toBe(id);
@@ -410,7 +428,7 @@ describe('a copied browser profile', () => {
         await openText(undefined, store.files.get(path)!, { context: `presence|${id}` }),
       ) as Record<string, unknown>;
       delete note.run;
-      delete note.runSince;
+      delete note.lasted;
       wait(MINUTE);
       note.seenAt = Date.now();
       store.files.set(path, await sealText(undefined, JSON.stringify(note), `presence|${id}`));

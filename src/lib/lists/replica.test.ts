@@ -519,18 +519,20 @@ describe('a record gone back to before a pack only one place got (a crash)', () 
   });
 
   /** A round with some of the places only; `snap`: with a snapshot, tidying up after it. */
-  async function partly(device: Device, reach: Place[], all: Place[], snap = false) {
+  async function partly(
+    device: Device,
+    reach: Place[],
+    all: Place[],
+    snap = false,
+    now = Date.now(),
+  ) {
     const { record } = device;
     const clock = clockFor(record);
-    const pulled = await pull(record, reach, plain, clock);
+    const failed = () => undefined;
+    const pulled = await pull(record, reach, plain, clock, failed, failed, device.gone, now);
     const { events } = exchange(record, device.tree, clock, pulled);
-    await push(
-      record,
-      reach,
-      plain,
-      events,
-      all.map((place) => place.id),
-    );
+    const ids = all.map((place) => place.id);
+    await push(record, reach, plain, events, ids, failed);
     if (!snap && !snapshotDue(record, 0)) return;
     if (snap) record.packsSince = 99;
     const written = await writeSnapshots(record, reach, plain, record.seq);
@@ -590,6 +592,94 @@ describe('a record gone back to before a pack only one place got (a crash)', () 
     await late.round();
     for (const device of [a, b, late]) {
       expect(titles(device).sort()).toEqual(['gone', 'next', 'other']);
+    }
+  });
+
+  it('a covering snapshot cut off: waited for, up to the bound of any wait, then passed over', async () => {
+    const { q, one, two, both, a, disk, crash } = twoPlaces();
+    const b = new Device('b', both);
+    await a.round();
+    await b.round();
+    await a.round();
+    const before = disk();
+    a.tree.insert(tab('gone'), 'w');
+    await partly(a, [two], both);
+    const number = a.record.seq;
+    a.tree.insert(tab('next'), 'w');
+    await partly(a, [two], both, true);
+    await partly(b, both, both, true);
+    crash(before);
+    a.tree.insert(tab('other'), 'w');
+    await partly(a, [one], both);
+    for (const [path, text] of q.files) {
+      if (path.includes('/snapshots/')) q.files.set(path, text.slice(0, text.length / 2));
+    }
+    const whole = q.put.bind(q);
+    // Its own would be written anew; here every one in this place stays cut off.
+    q.put = (path, text) =>
+      path.includes('/snapshots/') ? Promise.reject(new Error('507')) : whole(path, text);
+    const start = 1_000_000;
+    const read = () => a.record.cursors[two.id]?.[deviceId('a')] ?? 0;
+    const round = async (now: number) => {
+      const clock = clockFor(a.record);
+      const none = () => undefined;
+      const pulled = await pull(a.record, both, plain, clock, none, none, new Set(), now);
+      await push(a.record, both, plain, exchange(a.record, a.tree, clock, pulled).events);
+    };
+    for (let i = 0; i < 3; i++) await round(start + i);
+    expect(read()).toBeLessThan(number);
+    await round(start + WAIT_AT_MOST_MS - 1);
+    expect(read()).toBeLessThan(number);
+    await round(start + WAIT_AT_MOST_MS);
+    await round(start + WAIT_AT_MOST_MS + 1);
+    expect(read()).toBeGreaterThan(number);
+    expect(a.record.ownBefore).toBeUndefined();
+    expect(titles(a)).toContain('next');
+  });
+
+  it('a place that can be read but not written: one whole state waits for it, not one per round', async () => {
+    const { one, two, both, a, disk, crash } = twoPlaces();
+    await a.round();
+    await a.round();
+    const before = disk();
+    for (const name of ['x1', 'x2', 'x3']) {
+      a.tree.insert(tab(name), 'w');
+      await partly(a, [two], both);
+    }
+    crash(before);
+    const append = one.log.append.bind(one.log);
+    one.log.append = () => Promise.reject(new Error('507'));
+    a.tree.insert(tab('y'), 'w');
+    for (let i = 0; i < 3; i++) await partly(a, both, both);
+    const seq = a.record.seq;
+    for (let i = 0; i < 5; i++) await partly(a, both, both);
+    expect(a.record.seq).toBe(seq);
+    one.log.append = append;
+    for (let i = 0; i < 2; i++) await partly(a, both, both);
+    const reader = new Device('b', [one]);
+    await reader.round();
+    expect(titles(reader).sort()).toEqual(['x1', 'x2', 'x3', 'y']);
+  });
+
+  it('a place emptied meanwhile still gets everything', async () => {
+    for (const writable of [true, false]) {
+      const { one, two, both, a, disk, crash } = twoPlaces();
+      await a.round();
+      await a.round();
+      const before = disk();
+      a.tree.insert(tab('x'), 'w');
+      await partly(a, [two], both);
+      crash(before);
+      const append = one.log.append.bind(one.log);
+      if (!writable) one.log.append = () => Promise.reject(new Error('507'));
+      a.tree.insert(tab('y'), 'w');
+      for (let i = 0; i < 3; i++) await partly(a, both, both);
+      await one.log.clear(listId('s'));
+      one.log.append = append;
+      for (let i = 0; i < 3; i++) await partly(a, both, both);
+      const reader = new Device('b', [one]);
+      await reader.round();
+      expect(titles(reader).sort(), String(writable)).toEqual(['x', 'y']);
     }
   });
 
