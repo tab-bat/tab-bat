@@ -64,9 +64,9 @@ const click = (menuItemId, linkUrl, tab) =>
 const noteMenu = () =>
   s.inWorker(() => {
     if (self.menuNotes) return;
-    const notes = { titles: {}, rebuilt: 0 };
-    self.menuNotes = notes;
+    // First: a worker just starting may not have it yet, and `inWorker` then tries again.
     const api = chrome.contextMenus;
+    const notes = { titles: {}, rebuilt: 0 };
     const create = api.create.bind(api);
     const remove = api.remove.bind(api);
     api.create = (item, callback) => {
@@ -80,6 +80,7 @@ const noteMenu = () =>
       }
       return remove(id, callback);
     };
+    self.menuNotes = notes;
   });
 /** The titles of the menu's targets, and how often it was built again so far. */
 const menuNotes = () =>
