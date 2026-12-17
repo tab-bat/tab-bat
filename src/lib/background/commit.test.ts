@@ -565,6 +565,41 @@ describe('Commit: undo and redo', () => {
     expect(count).toBe(UNDO_STEPS_KEPT);
   });
 
+  it('a step that goes on over several tasks, one entry changed in each: undo gives the first state', async () => {
+    const { commit, sync, run } = await setup();
+    const id = 'st';
+    await run(() => {
+      sync.tree.insert(
+        { id: 'sw', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('main') },
+        ROOT_ID,
+      );
+      sync.tree.insert(savedTab(id), 'sw');
+    });
+    const titleOf = () => (sync.tree.get(id) as TabNode).title;
+    const before = titleOf();
+    for (const title of ['first', 'second']) {
+      await run(() => {
+        sync.tree.update<TabNode>(id, { title });
+        return { label: 'titles', joins: 'titles' };
+      });
+    }
+    expect(commit.undoState().undo).toHaveLength(1);
+    const step = commit.latest('undo')!;
+    await run(() => {
+      sync.undo(step.previous);
+      commit.taken('undo', step);
+      return { label: 'titles', kind: 'undo' };
+    });
+    expect(titleOf()).toBe(before);
+    const back = commit.latest('redo')!;
+    await run(() => {
+      sync.undo(back.previous);
+      commit.taken('redo', back);
+      return { label: 'titles', kind: 'redo' };
+    });
+    expect(titleOf()).toBe('second');
+  });
+
   it('forgets all steps when a list leaves', async () => {
     const { commit, sync, run } = await setup();
     await run(() => {
@@ -673,6 +708,29 @@ describe('Commit: entries cross between private and normal only with leave', () 
     expect(step?.crossing).toBe('confirmed-move');
     expect(step?.previous.get('v')).toMatchObject({ listId: 'vault' });
     expect(await listStored()).toBe('main');
+  });
+
+  it('a save in the middle of a confirmed move after a failed save: what that one had is written too', async () => {
+    const { commit, sync, run, stored, failSaves } = await twoLists();
+    failSaves(1);
+    await run(() => {
+      sync.tree.insert(
+        { id: 'n', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('main') },
+        ROOT_ID,
+      );
+    });
+    expect((await stored()).has('n')).toBe(false);
+    let during = new Map<string, TreeNode>();
+    await run(async () => {
+      commit.allowCrossing('confirmed-move');
+      sync.tree.move('vt', 'n');
+      expect(await commit.saveConfirmedMove()).toBe(true);
+      // What a start would find if the background stopped here.
+      during = await stored();
+    });
+    expect(during.get('vt')?.parentId).toBe('n');
+    expect(during.get('n')?.children).toEqual(['vt']);
+    expect(during.get(ROOT_ID)?.children).toContain('n');
   });
 
   it('into the private windows (kept nowhere) is a crossing as well', async () => {

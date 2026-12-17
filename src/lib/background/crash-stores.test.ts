@@ -704,6 +704,34 @@ describe('the settings gone back to before a list', () => {
     expect(a.kept.lists).toEqual([home, secret]);
   });
 
+  it('reported without a private list that has entries here: they stay in it', async () => {
+    const { a, b } = await pair();
+    await withSecret(a);
+    await a.addWindow('hidden', SECRET, ['h1-very-secret']);
+    await syncAll(a, b);
+    // An older settings page or another tool writes the lists without it. The value differs
+    // from every one written before, which would count as old and change nothing.
+    const reported = a.kept.lists
+      .filter((list) => list.id !== SECRET)
+      .map((list) => ({ ...list, updatedAt: (list.updatedAt ?? 0) + 1 }));
+    a.kept.lists = reported;
+    await a.as(async () => a.bg.lists.listsChanged(reported));
+    await a.addWindow('more', HOME, ['m1']);
+    await syncAll(a, b);
+    expect(a.in(SECRET)).toEqual(['h1-very-secret', 'hidden']);
+    for (const device of [a, b]) {
+      expect(device.in(HOME)).toEqual(['first', 'm1', 'more', 'one', 'two']);
+    }
+    expect(a.lists()).toContain(SECRET);
+    expect(a.kept.lists.map((list) => list.id)).toContain(SECRET);
+    expect(b.lists()).not.toContain(SECRET);
+    expect(b.content()).not.toHaveProperty(String(SECRET));
+    expect(kinds(a)).toContain('lists-kept');
+    await a.as(() =>
+      expectNoSink(a.bg, 'very-secret', { keptIn: SECRET, ids: { nodes: ['hidden'] } }),
+    );
+  });
+
   it('delete it on no device', async () => {
     const { a, b } = await pair();
     const before = await a.disk();
