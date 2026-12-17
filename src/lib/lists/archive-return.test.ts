@@ -8,7 +8,8 @@ import { deviceId, listId, placeId } from '../tree/test-tree';
 import { TreeSync } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import { ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
-import { MAX_PRUNED, rememberPruned } from './archive-return';
+import { applyEvents, Clock, emptyState, materialize } from '../shared/crdt';
+import { MAX_PRUNED, rememberPruned, takeBackDeletions } from './archive-return';
 import { FileLog, MemoryStore } from './event-log';
 import {
   clockFor,
@@ -208,6 +209,44 @@ describe('taken out of the archive here, deleted from it there', () => {
       expect([await a.round(), await b.round(), await a.round()]).toEqual([0, 0, 0]);
     },
   );
+
+  it('opened there and known here before the deletion went out: it stays open all the time', async () => {
+    const [a, b] = (await devices(1)) as [Device, Device];
+    b.closeOne();
+    WAYS['opened']!(a);
+    a.tree.update<TabNode>('t1', { chromeTabId: 50 });
+    await a.round();
+    await settle(b, a);
+    expect(a.tree.require('w')).toMatchObject({ chromeWindowId: 5 });
+    expect(a.tree.require('t1')).toMatchObject({ chromeTabId: 50 });
+    expect(b.outline('w')).toEqual(whole(false));
+  });
+
+  it('deleted later by a third device as well: what was in it waits for the window', () => {
+    const at = (second: number, member: string) =>
+      `${String(second).padStart(13, '0')}:0000:${member}`;
+    const state = emptyState();
+    const made = {
+      fields: { type: 'window', archivedAt: 5 },
+      place: { parent: ROOT_ID, after: null },
+    };
+    applyEvents(state, [
+      { node: 'w', hlc: at(1, 'a'), ...made },
+      { node: 't1', hlc: at(1, 'a'), fields: { type: 'tab' }, place: { parent: 'w', after: null } },
+      { node: 'w', hlc: at(2, 'b'), deleted: true },
+      { node: 't1', hlc: at(3, 'b'), deleted: true },
+      { node: 'w', hlc: at(4, 'c'), deleted: true },
+      { node: 'w', hlc: at(2, 'a'), fields: { archivedAt: null } },
+    ]);
+    const pruned = [{ id: 'w', archivedAt: 5, from: at(2, 'b'), to: at(3, 'b') }];
+    const clock = new Clock('b');
+    expect(takeBackDeletions(state, pruned, clock)).toEqual({ events: [], pruned });
+    applyEvents(state, [{ node: 'w', hlc: at(5, 'c'), fields: { type: 'window' } }]);
+    const { events, pruned: left } = takeBackDeletions(state, pruned, clock);
+    expect(events.map((event) => event.node)).toEqual(['t1']);
+    expect(left).toEqual([]);
+    expect(materialize(state).get('w')?.children).toEqual(['t1']);
+  });
 
   it('a group dragged out of it stays with its tabs', async () => {
     const [a, b] = (await devices(1)) as [Device, Device];

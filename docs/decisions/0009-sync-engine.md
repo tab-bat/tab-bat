@@ -63,6 +63,18 @@ Several devices change the same list, often offline, through storage locations t
 - An incoming setting is stored value first, time last, and only if its time is still later than the time here, read after every stamp that waits to be written. Setting back to the defaults writes all chosen settings in one step.
 - A list's record is written only when it changed: the record store (`keptRecords`) leaves an edit unwritten when the record is the object last stored and unchanged since, told by the `Map`s of `state` and `known` and a count of changes made to them in place (`changedInPlace`), the pack objects, and the JSON text of the rest. Code that changes `state` or `known` in place must call `changedInPlace`; every unit test checks each edit left unwritten against the stored record (`src/test/setup.ts`). The order of the writes stays (sealed pack stored before it goes out, `sent` after).
 
+### A window taken out of the archive here, deleted from it there
+
+2026-12-17 (#373). Every device deletes from a full archive by itself, so it can delete a window that another device is just taking back. The deletion is one event per entry, the taking out one for the window alone: by time, the window stayed empty or went with its tabs. Taking it out wins now, and the window stays whole (`src/lib/lists/archive-return.ts`, called by `exchange`).
+
+- Taken out means that the archive mark (`archivedAt`) is another one than the deleting device knew: cleared (moved back, dragged out, named, starred, set to one by one only, opened), or newer (opened and closed into the archive again). What was in the window when it was deleted comes back with it.
+- The device that took it out and then reads the deletion says that the window and what is in it are there again, before it takes the deletion into its tree. The same for a group or tab dragged out of the window.
+- The device that deleted it and then reads the taking out, before its deletion went out, sends no deletion. So the window also stays open where it was opened.
+- Both went out before either was read (two storage locations, two rounds at once): the record remembers the last 200 windows deleted from the archive (`ListRecord.pruned`) with their mark and the times of those deletions, and takes them back when the mark has changed. Until that round the window can be gone on the other device, and is closed there if it was open; it comes back saved.
+- A window deleted from the archive by hand comes back in the same way: a deletion does not say why it was made, and keeping wins. Deleted by a device that knew that it had been taken out, it stays deleted.
+- "There again" is an ordinary event with the entry's type and a new time. The fields stay as the state has them, so a change made elsewhere before the deletion is kept. No new format.
+- With a device on 1.5: if 1.5 took the window out, a newer device that deleted it brings it back whole; a group dragged out of it there can lose its tabs. If 1.5 deleted it, the window stays whole only if the newer device that took it out reads the deletion before its own change goes out; else it is lost as before.
+
 ### After a crash of the computer: stores of different age
 
 2026-12-17 (#372). The tree, the lists' sync records and the settings are three stores (two databases and `storage.local`). After a crash of the computer each may be older than the others: Firefox, and Chrome with its SQLite storage, keep every database in a file of its own. What is missing in one store was then lost, not deleted.
@@ -92,6 +104,7 @@ Several devices change the same list, often offline, through storage locations t
 - Skipping what cannot be read, or accepting a gap after a while (moving the cursor past it): the missing pack is lost once it arrives, and snapshots pass the hole on.
 - Taking packs after a gap in at once: the tree would show half-applied changes during the usual short waits of folder sync programs.
 - Keeping events that fail the checks in the state to pass them on: they come from outside and failed the checks that keep the state safe.
+- Every entry that is changed on one device and deleted on another brings back what was in it (#373): a deletion made on purpose would come back too often. Deciding by the time of the two changes: the order in which devices sync would decide whether a window is lost.
 - Writing over a taken pack number, or renumbering waiting packs: loses the other pack's events, or the packs no longer open.
 - Taking any stamp and trusting device clocks, or dropping events stamped too far ahead: one wrong clock holds back all devices, or a device a little ahead loses its changes.
 - Reading again before each write instead of edits, or a lock around a whole round: has to be remembered at every new path, or the user's actions wait for the network.
