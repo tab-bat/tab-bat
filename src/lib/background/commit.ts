@@ -123,7 +123,9 @@ export interface CommitDeps {
   /** The tree with its sync; undefined until the start loaded it (or if that failed). */
   sync: () =>
     | (Pick<TreeSync, 'tree' | 'normalizeLists'> &
-        Partial<Pick<TreeSync, 'settleReadingMarks' | 'settleArchiveTimes'>>)
+        Partial<
+          Pick<TreeSync, 'settleReadingMarks' | 'settleArchiveTimes' | 'dropEmptiedArchived'>
+        >)
     | undefined;
   broadcast: (message: ToViewMessage) => void;
   now: () => number;
@@ -369,7 +371,7 @@ export class Commit {
   }
 
   private get sync(): Pick<TreeSync, 'tree' | 'normalizeLists'> &
-    Partial<Pick<TreeSync, 'settleReadingMarks' | 'settleArchiveTimes'>> {
+    Partial<Pick<TreeSync, 'settleReadingMarks' | 'settleArchiveTimes' | 'dropEmptiedArchived'>> {
     const sync = this.deps.sync();
     if (!sync) throw new Error('Tab-Bat: the tree is not loaded');
     return sync;
@@ -798,6 +800,8 @@ export class Commit {
     if (!fromElsewhere && kind === 'step') sync.settleArchiveTimes?.();
     // Every entry on the top level in its list, the lists together.
     sync.normalizeLists();
+    // A window in the archive that this step left empty goes in it, the same way.
+    if (!fromElsewhere && kind === 'step') sync.dropEmptiedArchived?.();
     const crossing = this.guardCrossings(
       sync.tree,
       undoable ? (undoable.kind ?? 'step') : 'change',

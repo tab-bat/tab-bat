@@ -4,6 +4,7 @@ import {
   intoArchive,
   isFavoriteGroup,
   isKeptIn,
+  emptiedArchived,
   keptNoLonger,
 } from './archive';
 import { closingOutcome, goingTabs } from './closing';
@@ -627,7 +628,6 @@ export class TreeSync {
     const active = this.activeLists?.();
     settleLists(this.tree, fallback, active && active.length > 0 ? new Set(active) : undefined);
     groupLists(this.tree, this.listOrder());
-    this.dropEmptyArchived();
   }
 
   /**
@@ -670,15 +670,16 @@ export class TreeSync {
   }
 
   /**
-   * An archived window that nothing is left in (its last tab dragged out or deleted) goes:
-   * it would only stand there empty. Undo brings it back with what was in it. One that is
-   * kept by itself (moved there with its name, for one) stays, as it does in the list.
+   * An archived window that this device's changes since the last save left empty (its last
+   * tab dragged out or deleted) goes in the same step (`emptiedArchived`): it would only stand
+   * there empty. Undo brings it back with what was in it. One that is kept by itself (moved
+   * there with its name, for one) stays, as it does in the list. As for the marks: not for what
+   * came from elsewhere, where a window can be empty for a round until its entries are back,
+   * nor for undo, which puts back what it puts back.
    */
-  private dropEmptyArchived(): void {
-    for (const node of this.tree.childrenOf(ROOT_ID)) {
-      if (isArchivedWindow(node) && node.children.length === 0 && !isKeptInArchive(node)) {
-        this.tree.remove(node.id);
-      }
+  dropEmptiedArchived(): void {
+    for (const id of emptiedArchived(this.tree.pendingChanges().previous, this.tree.map)) {
+      this.tree.remove(id);
     }
   }
 

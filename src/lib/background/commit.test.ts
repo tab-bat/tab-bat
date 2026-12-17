@@ -282,6 +282,58 @@ describe('Commit: the reading mark moves on in the step that took it away', () =
   });
 });
 
+describe('Commit: a window in the archive that a step here empties goes in it', () => {
+  /** A window in the archive with one saved tab. */
+  async function archived() {
+    const t = await setup();
+    await t.run(() => {
+      t.sync.tree.insert(
+        { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, archivedAt: 1 },
+        ROOT_ID,
+      );
+      t.sync.tree.insert(
+        {
+          id: 't',
+          type: 'tab',
+          chromeTabId: null,
+          url: 'https://t',
+          title: 't',
+          pinned: false,
+          active: false,
+        },
+        'w',
+      );
+    });
+    return t;
+  }
+
+  it('a step of this device: the window goes with its last tab', async () => {
+    const { sync, run, stored } = await archived();
+    await run(() => {
+      sync.tree.remove('t');
+      return { label: 'deleted' };
+    });
+    expect(sync.tree.get('w')).toBeUndefined();
+    expect((await stored()).has('w')).toBe(false);
+  });
+
+  // Emptied by another device, it can be one round ahead of its entries coming back: removed
+  // here, the deletion would go out newer than everything.
+  it('a change from another device, an undo and a redo: it stays', async () => {
+    const { commit, sync } = await archived();
+    await commit.inQueueSaved(() => sync.tree.remove('t'));
+    expect(sync.tree.get('w')).toBeDefined();
+    for (const kind of ['undo', 'redo'] as const) {
+      const again = await archived();
+      await again.run(() => {
+        again.sync.tree.remove('t');
+        return { label: 'step', kind };
+      });
+      expect(again.sync.tree.get('w')).toBeDefined();
+    }
+  });
+});
+
 describe('Commit: the private list never in the database', () => {
   it('keeps private windows out of the database and its root, but in the session', async () => {
     const { sync, run, stored, session } = await setup();

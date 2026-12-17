@@ -9,6 +9,7 @@
 import { neverStored } from './private-list';
 import { opensWithWindow } from './start-tabs';
 import {
+  isArchivedWindow,
   isKeptInArchive,
   MAIN_LIST,
   ROOT_ID,
@@ -145,6 +146,34 @@ export function intoArchive(
     go.push(id);
   }
   return { go, full };
+}
+
+/**
+ * The archived windows that a step emptied: in the archive, nothing left in them, not kept by
+ * themselves (`isKeptInArchive`), and the step changed the window or took something out of it.
+ * They would only stand there empty. One that is empty because of what another device sent
+ * (its entries deleted there, or not readable yet) is not among them: removed here, its
+ * deletion would go out newer than everything and outlast that device taking its own back.
+ * `step`: the changed entries as they were before it.
+ */
+export function emptiedArchived(
+  step: ReadonlyMap<NodeId, TreeNode | null>,
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+): NodeId[] {
+  const touched = new Set<NodeId>();
+  for (const [id, before] of step) {
+    touched.add(id);
+    if (before?.parentId) touched.add(before.parentId);
+  }
+  return [...touched].filter((id) => {
+    const node = nodes.get(id);
+    return (
+      isArchivedWindow(node) &&
+      node.parentId === ROOT_ID &&
+      node.children.length === 0 &&
+      !isKeptInArchive(node)
+    );
+  });
 }
 
 /**

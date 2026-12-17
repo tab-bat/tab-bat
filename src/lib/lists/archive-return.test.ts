@@ -2,7 +2,7 @@
  * A window taken out of the archive on one device while another deletes it from its archive:
  * it stays, whole, whichever device syncs first and wherever their changes meet.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeInBrowser, seeded, seeds, TIMEOUT } from '../test/nothing-lost';
 import { deviceId, listId, placeId } from '../tree/test-tree';
 import { holdsKept } from '../tree/archive';
@@ -24,6 +24,10 @@ import {
 } from './replica';
 
 const LIST = listId('s');
+
+// The rounds of the devices one after the other in time, not within one millisecond.
+beforeEach(() => void vi.useFakeTimers({ toFake: ['Date'] }));
+afterEach(() => void vi.useRealTimers());
 const OTHER = listId('other');
 const plain: Seal = {
   seal: async (events) => JSON.stringify(events),
@@ -55,13 +59,28 @@ class Device {
     this.record = newListRecord(LIST, deviceId(name));
     this.sync = new TreeSync(this.tree, { archiveSizeOf: () => size, now: () => ++this.time });
   }
+  /**
+   * What `Commit.flush` does after a task: the marks and the emptied archive only after a step
+   * made here (`here`), the lists after every one.
+   */
+  flush(here: boolean) {
+    if (here) this.sync.settleArchiveTimes();
+    this.sync.normalizeLists(LIST);
+    if (here) this.sync.dropEmptiedArchived();
+    this.tree.takeChanges();
+  }
   async round() {
+    // What was changed here since the last round was saved after its step.
+    this.flush(true);
+    // Each round later than the one before, so that its changes have the later time.
+    vi.setSystemTime(Date.now() + 3);
     const places = this.places.filter((place) => !this.away.has(place.id));
     const clock = clockFor(this.record);
     const pulled = await pull(this.record, places, plain, clock);
     const { applied, events } = exchange(this.record, this.tree, clock, pulled, false, this.agreed);
     this.agreed = undefined;
     if (applied) closeInBrowser(this.tree, applied.close);
+    this.flush(false);
     const all = this.places.map((place) => place.id);
     await push(this.record, places, plain, events, all);
     return events.length;
@@ -664,6 +683,58 @@ describe('changed in the archive here, deleted from it there, in every order', (
       await ORDERS[how.order]!(a, b);
       await settle(...(how.outFirst ? [a, b] : [b, a]));
       for (const device of [a, b]) expect(device.tree.get('g')).toBeUndefined();
+    },
+  );
+
+  // Its mark renewed in the step (`settleArchiveTimes`): later than the deletion, it stays.
+  it.each(orders)(
+    'its name taken away, deleted there by hand ($order, $count, $outFirst)',
+    async (how) => {
+      const [a, b] = (await devices(how.count)) as [Device, Device];
+      a.tree.update<WindowNode>('w', { name: 'Trip' });
+      await settle(a, b);
+      a.sync.rename('w', '');
+      b.tree.remove('w');
+      await ORDERS[how.order]!(a, b);
+      await settle(...(how.outFirst ? [a, b] : [b, a]));
+      for (const device of [a, b]) {
+        expect(device.outline('w')).toEqual(whole(false));
+        const w = device.tree.require('w') as WindowNode;
+        expect([w.name, w.parentId]).toEqual([undefined, ROOT_ID]);
+        expect(w.archivedAt).toBeGreaterThan(5);
+      }
+      expect([await a.round(), await b.round(), await a.round()]).toEqual([0, 0, 0]);
+    },
+  );
+
+  // The third device has the window without its entries for a round: it keeps it.
+  it.each(
+    ['opened and closed into the archive again', 'its name taken away'].flatMap((way) =>
+      [true, false].map((third) => ({ way, third })),
+    ),
+  )(
+    'both out, a third device reads them before the deletion is taken back: $way (next: $third)',
+    async ({ way, third }) => {
+      const [a, b, c] = (await devices(2, ['a', 'b', 'c'])) as [Device, Device, Device];
+      if (way === 'its name taken away') {
+        a.tree.update<WindowNode>('w', { name: 'Trip' });
+        await settle(a, b, c);
+        a.sync.rename('w', '');
+        b.tree.remove('w');
+      } else {
+        WAYS[way]!(a);
+        b.closeOne();
+      }
+      a.away = new Set(['two']);
+      b.away = new Set(['one']);
+      await b.round();
+      await a.round();
+      a.away = b.away = new Set();
+      await c.round();
+      expect(c.tree.get('w')).toBeDefined();
+      await settle(...(third ? [c, a, b] : [a, b, c]));
+      for (const device of [a, b, c]) expect(device.outline('w')).toEqual(whole(false));
+      expect([await a.round(), await b.round(), await c.round()]).toEqual([0, 0, 0]);
     },
   );
 

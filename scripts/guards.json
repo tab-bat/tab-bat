@@ -800,6 +800,22 @@
     "tests": ["src/lib/background/move-to-archive.test.ts"]
   },
   {
+    "id": "archive-emptied-not-from-elsewhere",
+    "what": "a window in the archive left empty by changes from another device stays until its entries are back, instead of a deletion going out that outlasts the other device taking its own back",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "    if (!fromElsewhere && kind === 'step') sync.dropEmptiedArchived?.();\n",
+    "mutation": "    sync.dropEmptiedArchived?.();\n",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "archive-emptied-by-step",
+    "what": "only a window in the archive that a step here emptied goes; one empty for a round because of another device stays",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": "  return [...touched].filter((id) => {",
+    "mutation": "  return [...nodes.keys()].filter((id) => {",
+    "tests": ["src/lib/tree/archive.test.ts", "src/lib/lists/archive-return.test.ts"]
+  },
+  {
     "id": "archive-back-stays",
     "what": "a window taken back from the archive stays in the list when it is closed, on every device",
     "file": "src/lib/tree/start-windows.ts",

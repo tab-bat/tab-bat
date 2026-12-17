@@ -2,7 +2,14 @@
 import { describe, expect, it } from 'vitest';
 import { applyShared } from '../shared/apply';
 import { applyEvents, Clock, diffEvents, emptyState, materialize } from '../shared/crdt';
-import { archiveSurplus, canArchive, holdsKept, intoArchive, keptNoLonger } from './archive';
+import {
+  archiveSurplus,
+  canArchive,
+  emptiedArchived,
+  holdsKept,
+  intoArchive,
+  keptNoLonger,
+} from './archive';
 import { ghostPrint, isGhost } from './ghost';
 import { windowsToOpenAtStart } from './start-windows';
 import { TreeSync, type BrowserTab, type SyncOptions } from './sync';
@@ -15,6 +22,7 @@ import {
   type ListId,
   type NodeId,
   type TabNode,
+  type TreeNode,
   type WindowNode,
 } from './types';
 
@@ -205,6 +213,30 @@ describe('keptNoLonger', () => {
       step(archive({ name: 'Trip', archivedAt: undefined }), archive({ archivedAt: 9 })),
     ).toEqual([]);
     expect(step(archive({ name: 'Trip' }), archive({ archivedAt: undefined }))).toEqual([]);
+  });
+});
+
+describe('emptiedArchived', () => {
+  /** Window w in the archive, empty now; `t` was its tab before the step where given. */
+  const emptied = (window: Partial<WindowNode>, step: Map<string, TreeNode | null>) => {
+    const tree = new TestTree();
+    tree.window('w', { archivedAt: 1, ...window });
+    tree.window('open');
+    tree.tab('t', 'open');
+    return emptiedArchived(step, tree.nodes);
+  };
+  const tabIn = (parentId: string) => ({ ...new TestTree().tab('t', ROOT_ID), parentId });
+
+  it('one that the step took the last entry out of, or put there empty', () => {
+    expect(emptied({}, new Map([['t', tabIn('w')]]))).toEqual(['w']);
+    expect(emptied({}, new Map([['w', null]]))).toEqual(['w']);
+  });
+
+  it('not one the step did not touch, one kept by itself, or one not in the archive', () => {
+    expect(emptied({}, new Map([['t', tabIn('open')]]))).toEqual([]);
+    expect(emptied({}, new Map())).toEqual([]);
+    expect(emptied({ name: 'Trip' }, new Map([['t', tabIn('w')]]))).toEqual([]);
+    expect(emptied({ archivedAt: undefined }, new Map([['t', tabIn('w')]]))).toEqual([]);
   });
 });
 
@@ -502,6 +534,7 @@ describe('moving windows to the archive', () => {
       for (const entry of tabsOf(sync, id)) sync.move(entry.id, other, 'inside');
     }
     sync.normalizeLists();
+    sync.dropEmptiedArchived();
     expect(windowOf(sync, named)).toMatchObject({ archivedAt: 1000, name: 'Trip' });
     expect(sync.tree.get(plain)).toBeUndefined();
   });
