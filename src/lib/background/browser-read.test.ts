@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Browser } from 'wxt/browser';
 import { placeholderUrl } from '../placeholder';
+import { Tree } from '../tree/tree';
+import { TreeSync } from '../tree/sync';
+import { ROOT_ID } from '../tree/types';
 import { toBrowserTab, toBrowserWindow } from './browser-read';
 
 const tab = (extra: Partial<Browser.tabs.Tab>): Browser.tabs.Tab =>
@@ -105,5 +108,43 @@ describe('the browser as the tree sees it', () => {
       }) as unknown as Browser.windows.Window;
     expect(toBrowserWindow(window('popup'))?.popup).toBe(true);
     expect(toBrowserWindow(window('normal'))).not.toHaveProperty('popup');
+  });
+
+  it('groups that lack one its tabs name are unknown, not gone', () => {
+    const window = {
+      id: 1,
+      focused: false,
+      incognito: false,
+      alwaysOnTop: false,
+      tabs: [tab({ id: 10 }), tab({ id: 11, groupId: 3 })],
+    } as Browser.windows.Window;
+    const group = { id: 3, windowId: 1, color: 'blue' as const, collapsed: false };
+    expect(toBrowserWindow(window, [group])?.groups?.map((g) => g.id)).toEqual([3]);
+    // Closed, or ungrouped, between the read of the tabs and that of the groups.
+    expect(toBrowserWindow(window, [])?.groups).toBeUndefined();
+    expect(toBrowserWindow(window, [{ ...group, windowId: 2 }])?.groups).toBeUndefined();
+    // No tab names a group: read, and there are none.
+    expect(toBrowserWindow({ ...window, tabs: [tab({ id: 10 })] }, [])?.groups).toEqual([]);
+  });
+
+  it('a window closed while it was read, with a tab in a group, goes to the archive whole', () => {
+    const sync = new TreeSync(Tree.empty());
+    const window = {
+      id: 1,
+      focused: false,
+      incognito: false,
+      alwaysOnTop: false,
+      tabs: [tab({ id: 10 }), tab({ id: 11, groupId: 3 })],
+    } as Browser.windows.Window;
+    const group = { id: 3, windowId: 1, color: 'blue' as const, collapsed: false };
+    sync.syncWindow(toBrowserWindow(window, [group])!);
+    const id = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+    // The read of an event right before the close: the tabs still there, the group gone.
+    sync.syncWindow(toBrowserWindow(window, [])!);
+    for (const tabId of [10, 11]) sync.tabRemoved(tabId, { isWindowClosing: true });
+    sync.windowRemoved(1);
+    sync.finishPendingClosings();
+    expect(sync.tree.childrenOf(ROOT_ID)).toMatchObject([{ id, archivedAt: expect.any(Number) }]);
+    expect(sync.tree.descendantsOf(id).map((n) => n.type)).toEqual(['tab', 'group', 'tab']);
   });
 });

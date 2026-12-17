@@ -29,10 +29,28 @@ export function toBrowserWindow(
     bounds,
     ...(window.incognito ? { incognito: true } : {}),
     ...(window.type === 'popup' ? { popup: true } : {}),
-    groups: groups
-      ?.filter((g) => g.windowId === window.id)
-      .map(({ id, title, color, collapsed }) => ({ id, title, color, collapsed })),
+    groups: groupsOf(window.id, tabs, groups),
   };
+}
+
+/**
+ * The groups of a window; undefined (unknown) when one of its tabs names a group that is not
+ * among them. The browser gives tabs and groups in two answers, and the window may close, or a
+ * group go, between them: the groups then say less than the tabs. Taken as gone, the group
+ * stayed as a saved one around open tabs, and closing kept the window in the list, empty.
+ */
+function groupsOf(
+  windowId: number,
+  tabs: readonly BrowserTab[],
+  groups: (BrowserGroup & { windowId?: number })[] | undefined,
+): BrowserGroup[] | undefined {
+  const own = groups
+    ?.filter((g) => g.windowId === windowId)
+    .map(({ id, title, color, collapsed }) => ({ id, title, color, collapsed }));
+  const known = new Set(own?.map((g) => g.id));
+  const named = tabs.flatMap((tab) => (tab.groupId !== undefined ? [tab.groupId] : []));
+  // -1: the browser's TAB_GROUP_ID_NONE.
+  return named.every((id) => id < 0 || known.has(id)) ? own : undefined;
 }
 
 /** Converts a browser tab, or returns undefined for tabs that are not tracked. */

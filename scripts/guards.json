@@ -3751,5 +3751,13 @@
     "pattern": "if (mine === drawing) await deps.write(",
     "mutation": "await deps.write(",
     "tests": ["src/lib/profile-page.test.ts"]
+  },
+  {
+    "id": "torn-read-group-taken-as-gone",
+    "what": "a window read while it closes, its tabs still naming a group that is gone already, keeps the group's link and goes to the archive whole",
+    "file": "src/lib/background/browser-read.ts",
+    "pattern": "named.every((id) => id < 0 || known.has(id)) ? own : undefined",
+    "mutation": "own",
+    "tests": ["src/lib/background/browser-read.test.ts"]
   }
 ]
