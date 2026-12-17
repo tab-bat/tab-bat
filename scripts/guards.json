@@ -2243,8 +2243,8 @@
     "id": "new-window-not-made-takes-back",
     "what": "moved to a new window the browser does not make, the entries are where they were, with no empty window in the tree",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "      state.sync.takeChangeBack(before, { saved: false }),\n",
-    "mutation": "      undefined,\n",
+    "pattern": "      state.sync.takeChangeBack(before, { saved: false }),\n    );\n",
+    "mutation": "      undefined,\n    );\n",
     "tests": ["src/lib/background/browser-actions/move.test.ts"]
   },
   {
