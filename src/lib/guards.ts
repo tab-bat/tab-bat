@@ -150,7 +150,10 @@ export function isListMeta(value: unknown): value is ListMeta {
     isListId(value.id) &&
     isText(value.name) &&
     isStamp(value.updatedAt) &&
-    (value.archiveSize === undefined || isPackNumber(value.archiveSize)) &&
+    // -1: an archive without a limit.
+    (value.archiveSize === undefined ||
+      value.archiveSize === -1 ||
+      isPackNumber(value.archiveSize)) &&
     (value.private === undefined || typeof value.private === 'boolean') &&
     (value.openPrivately === undefined || typeof value.openPrivately === 'boolean') &&
     (value.deletedAt === undefined || isStamp(value.deletedAt)) &&

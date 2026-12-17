@@ -156,7 +156,7 @@ export function lastChange(state: RoomState, member?: string): LastChange | unde
   let best: Hlc | undefined;
   const consider = (hlc: Hlc | undefined) => {
     if (hlc === undefined) return;
-    if (member !== undefined && hlc.slice(hlc.indexOf(':', 14) + 1) !== member) return;
+    if (member !== undefined && memberOf(hlc) !== member) return;
     if (best === undefined || hlc > best) best = hlc;
   };
   for (const node of state.values()) {
@@ -170,7 +170,7 @@ export function lastChange(state: RoomState, member?: string): LastChange | unde
   }
   if (best === undefined) return undefined;
   const [wall = '0'] = best.split(':');
-  return { at: Number(wall), member: best.slice(best.indexOf(':', 14) + 1) };
+  return { at: Number(wall), member: memberOf(best) };
 }
 
 /**
@@ -500,6 +500,59 @@ export function completeKnown(known: Map<NodeId, Projection>): boolean {
 }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** The device that made a time. */
+export const memberOf = (hlc: Hlc): string => hlc.slice(hlc.indexOf(':', 14) + 1);
+
+/**
+ * What was last agreed (`known`), as the shared tree it stands for: every entry with its
+ * fields and its place, all of one time. What a tree has to hold that agreed to it.
+ */
+export function sharedOf(known: ReadonlyMap<NodeId, Projection>): Map<NodeId, SharedNode> {
+  const hlc = format(0, 0, 'known');
+  const state: RoomState = new Map();
+  for (const [id, { fields, place }] of known) {
+    const stamped: NodeState['fields'] = {};
+    for (const [key, value] of Object.entries(fields)) setOwn(stamped, key, { value, hlc });
+    state.set(id, { fields: stamped, place: { value: place, hlc }, changed: hlc });
+  }
+  return materialize(state);
+}
+
+/**
+ * Notes as agreed what the tree (`nodes`) and the shared tree have alike, field by field, and
+ * what both lack: a record older than the tree would take it all for changes made here, and
+ * send it with times of now. Gives whether `known` changed.
+ */
+export function agreeWhereSame(
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+  shared: ReadonlyMap<NodeId, SharedNode>,
+  known: Map<NodeId, Projection>,
+): boolean {
+  let changed = false;
+  const there = projections(shared);
+  const here = projections(nodes as unknown as ReadonlyMap<NodeId, SharedNode>);
+  for (const [id, mine] of here) {
+    const theirs = there.get(id);
+    if (!theirs) continue;
+    const before = known.get(id) ?? theirs;
+    const fields = { ...before.fields };
+    for (const [key, value] of Object.entries(mine.fields)) {
+      if (same(value, own(theirs.fields, key) ?? null)) setOwn(fields, key, value);
+    }
+    const place = same(mine.place, theirs.place) ? mine.place : before.place;
+    const agreed: Projection = { fields, place };
+    if (sameProjection(known.get(id), agreed)) continue;
+    known.set(id, agreed);
+    changed = true;
+  }
+  for (const id of [...known.keys()]) {
+    if (here.has(id) || shared.has(id)) continue;
+    known.delete(id);
+    changed = true;
+  }
+  return changed;
+}
 
 /** Whether two projections of a node say the same (fields and place). */
 export function sameProjection(a: Projection | undefined, b: Projection): boolean {

@@ -370,6 +370,7 @@ export default defineMessages({
     list: 'list',
     lastList: 'The last list cannot be deleted.',
     importedList: 'Imported list',
+    lostList: 'Recovered list',
     foundAgain: 'Found again',
     downloadBackupFailed: (why: string) =>
       `The backup into the download folder did not complete (${why}). Nothing was deleted there. Tab-Bat tries again with the next backup.`,
@@ -420,6 +421,14 @@ export default defineMessages({
       `${count === 1 ? '1 private list is' : `${count} private lists are`} not in the backups, because ${count === 1 ? 'its key is' : 'their keys are'} not on this device. Enter ${count === 1 ? 'its key' : 'their keys'} under Settings → Lists → “Join a private list”, or leave ${count === 1 ? 'the list' : 'the lists'} there. Until then, nothing is deleted that needs a backup first.`,
     backupNothing: 'Nothing to back up: the tree is empty.',
     passphraseTooShort: (min: number) => `The passphrase needs at least ${min} characters.`,
+    crashBroughtBack: (count: number) =>
+      count === 1
+        ? 'Tab-Bat was not closed properly last time and lost its latest changes. It brought one entry back from its sync data. An entry you deleted shortly before may be back too.'
+        : `Tab-Bat was not closed properly last time and lost its latest changes. It brought ${count} entries back from its sync data. Entries you deleted shortly before may be back too.`,
+    listsLost: (count: number) =>
+      count === 1
+        ? 'Tab-Bat found entries of a list whose name and settings are gone. They are in the private list “Recovered list” and are not synced. If a storage location still has the list, its name comes back with the next sync. Otherwise you can rename the list, make it public or delete it in Settings → Lists.'
+        : `Tab-Bat found entries of ${count} lists whose names and settings are gone. They are in private lists named “Recovered list” and are not synced. If a storage location still has a list, its name comes back with the next sync. Otherwise you can rename the lists, make them public or delete them in Settings → Lists.`,
     treeHealed: (count: number) =>
       `The tree was damaged: ${count === 1 ? '1 entry could not be reached and is' : `${count} entries could not be reached and are`} back now (some in the window “Found again”).`,
     allDeleted:
@@ -724,6 +733,7 @@ export default defineMessages({
     list: 'Liste',
     lastList: 'Die letzte Liste lässt sich nicht löschen.',
     importedList: 'Importierte Liste',
+    lostList: 'Gerettete Liste',
     foundAgain: 'Wiedergefunden',
     downloadBackupFailed: (why: string) =>
       `Das Backup in den Download-Ordner ist nicht fertig geworden (${why}). Dort wurde nichts gelöscht. Tab-Bat versucht es mit dem nächsten Backup wieder.`,
@@ -775,6 +785,14 @@ export default defineMessages({
       `${count === 1 ? '1 private Liste fehlt' : `${count} private Listen fehlen`} in den Backups, weil ${count === 1 ? 'ihr Schlüssel nicht auf diesem Gerät ist' : 'ihre Schlüssel nicht auf diesem Gerät sind'}. Gib ${count === 1 ? 'den Schlüssel' : 'die Schlüssel'} unter Einstellungen → Listen → „Einer privaten Liste beitreten“ ein oder verlass ${count === 1 ? 'die Liste' : 'die Listen'} dort. Bis dahin wird nichts gelöscht, was vorher ein Backup braucht.`,
     backupNothing: 'Nichts zu sichern: Der Baum ist leer.',
     passphraseTooShort: (min: number) => `Die Passphrase braucht mindestens ${min} Zeichen.`,
+    crashBroughtBack: (count: number) =>
+      count === 1
+        ? 'Tab-Bat wurde beim letzten Mal nicht richtig beendet und hat die letzten Änderungen verloren. Einen Eintrag hat es aus den Daten des Abgleichs zurückgeholt. Ein Eintrag, den du kurz davor gelöscht hast, kann auch wieder da sein.'
+        : `Tab-Bat wurde beim letzten Mal nicht richtig beendet und hat die letzten Änderungen verloren. ${count} Einträge hat es aus den Daten des Abgleichs zurückgeholt. Einträge, die du kurz davor gelöscht hast, können auch wieder da sein.`,
+    listsLost: (count: number) =>
+      count === 1
+        ? 'Tab-Bat hat Einträge einer Liste gefunden, deren Name und Einstellungen fehlen. Sie stehen in der privaten Liste „Gerettete Liste“ und werden nicht abgeglichen. Hat ein Speicherort die Liste noch, kommt ihr Name mit dem nächsten Abgleich zurück. Sonst kannst du die Liste unter Einstellungen → Listen umbenennen, öffentlich machen oder löschen.'
+        : `Tab-Bat hat Einträge von ${count} Listen gefunden, deren Namen und Einstellungen fehlen. Sie stehen in privaten Listen mit dem Namen „Gerettete Liste“ und werden nicht abgeglichen. Hat ein Speicherort eine Liste noch, kommt ihr Name mit dem nächsten Abgleich zurück. Sonst kannst du die Listen unter Einstellungen → Listen umbenennen, öffentlich machen oder löschen.`,
     treeHealed: (count: number) =>
       `Der Baum war beschädigt: ${count === 1 ? '1 Eintrag war nicht erreichbar und ist' : `${count} Einträge waren nicht erreichbar und sind`} wieder da (manches im Fenster „Wiedergefunden“).`,
     allDeleted:

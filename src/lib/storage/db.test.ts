@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createBackup } from '../backup';
 import { Tree } from '../tree/tree';
 import { parkList, unparkList } from '../tree/lists';
@@ -188,9 +188,10 @@ describe('opening the database', () => {
     const tree = Tree.empty();
     tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
     await store.save(tree.takeChanges());
-    await store.editParked({ listId: listId('l'), top: [], nodes: [], deleting: true }, undefined);
+    await store.putParked({ listId: listId('l'), top: [], nodes: [], deleting: true });
     expect(await store.loadParked()).toEqual([{ listId: 'l', top: [], nodes: [], deleting: true }]);
-    await store.editParked({ listId: listId('m'), top: [], nodes: [] }, listId('l'));
+    await store.putParked({ listId: listId('m'), top: [], nodes: [] });
+    await store.dropDeletedList(listId('l'));
     expect((await store.loadParked()).map((p) => p.listId)).toEqual(['m']);
     expect((await store.loadNodes()).map((n) => n.id).sort()).toEqual([ROOT_ID, 'w'].sort());
     store.close();
@@ -319,5 +320,92 @@ describe('the data before an upgrade of the database', () => {
     expect(info).toMatchObject({ beforeUpdate: '1.0.1' });
     expect(info!.pinnedUntil).toBeGreaterThan(3);
     store.close();
+  });
+});
+
+describe('what the database says about the lists', () => {
+  const [A, B] = [listId('a'), listId('b')];
+  const none = Tree.empty().takeChanges();
+  const open = () => TreeStore.open(`marks-${Math.random()}`);
+
+  it('nothing in a database from before it', async () => {
+    const name = `before-marks-${Math.random()}`;
+    const old = await openDB(name, 5, {
+      upgrade(db) {
+        db.createObjectStore('nodes', { keyPath: 'id' });
+        for (const store of ['backups', 'backupInfo']) {
+          db.createObjectStore(store, { keyPath: 'id', autoIncrement: true });
+        }
+        db.createObjectStore('parked', { keyPath: 'listId' });
+        db.createObjectStore('beforeUpgrade', { keyPath: 'id', autoIncrement: true });
+      },
+    });
+    await old.put('nodes', { id: 'w', type: 'window', parentId: 'root', children: [] });
+    old.close();
+    const store = await TreeStore.open(name);
+    expect(await store.loadMarks()).toEqual({
+      agreed: new Map(),
+      lists: undefined,
+      deleted: new Set(),
+    });
+    expect((await store.loadNodes()).map((node) => node.id)).toEqual(['w']);
+  });
+
+  it('the agreements, in the write that brings the changes, and alone', async () => {
+    const store = await open();
+    await store.save(none, new Map([[A, 1]]));
+    await store.saveWithParked(none, undefined, undefined, new Map([[B, 4]]));
+    await store.save(none, new Map([[A, 2]]));
+    expect((await store.loadMarks()).agreed).toEqual(
+      new Map([
+        [A, 2],
+        [B, 4],
+      ]),
+    );
+  });
+
+  it('the lists; one there again is not deleted any more', async () => {
+    const store = await open();
+    await store.markDeleted([A, B]);
+    await store.saveLists([{ id: A, name: 'A' }]);
+    const marks = await store.loadMarks();
+    expect(marks.lists).toEqual([{ id: A, name: 'A' }]);
+    expect(marks.deleted).toEqual(new Set([B]));
+    await store.dropDeleted(B);
+    expect((await store.loadMarks()).deleted).toEqual(new Set());
+  });
+
+  it('only a write with an agreement waits for the disk', async () => {
+    const store = await open();
+    const asked: (string | undefined)[] = [];
+    const { transaction } = IDBDatabase.prototype;
+    const spy = vi.spyOn(IDBDatabase.prototype, 'transaction').mockImplementation(function (
+      this: IDBDatabase,
+      names,
+      mode,
+      options,
+    ) {
+      if (mode === 'readwrite') asked.push(options?.durability);
+      return transaction.call(this, names, mode, options);
+    });
+    await store.save({ ...none, upserts: [...Tree.empty().all()] });
+    await store.save(none, new Map([[A, 1]]));
+    await store.saveWithParked(none, undefined, undefined);
+    await store.saveWithParked(none, undefined, undefined, new Map([[A, 2]]));
+    spy.mockRestore();
+    expect(asked).toEqual([undefined, 'strict', undefined, 'strict']);
+  });
+
+  it('a deleted list: its parked entries go; its number only with the mark, at the end', async () => {
+    const store = await open();
+    await store.save(none, new Map([[A, 3]]));
+    await store.putParked({ listId: A, top: [], nodes: [] });
+    await store.dropDeletedList(A);
+    expect(await store.loadParked()).toEqual([]);
+    const { agreed, deleted } = await store.loadMarks();
+    expect([agreed, deleted]).toEqual([new Map([[A, 3]]), new Set([A])]);
+    await store.dropDeleted(A);
+    const after = await store.loadMarks();
+    expect([after.agreed, after.deleted]).toEqual([new Map(), new Set()]);
   });
 });

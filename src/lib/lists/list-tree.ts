@@ -33,14 +33,14 @@ export function listTree(tree: Tree, listId: ListId): Tree {
  * Takes out of a list's shared tree what belongs elsewhere here: a node whose id the tree
  * has outside this list (another list, the private windows), and what is below it in the
  * shared tree. The sync never moves an entry from one list into another: ids are random, so
- * an event of this list naming an entry of another one is made up or stale, and the entry
- * stays where it is. Gives how many nodes were taken out.
+ * an event of this list naming an entry of another one is made up or stale, or the entry moved
+ * here and its old list had no turn yet; it stays where it is. Gives the nodes taken out.
  */
 export function withoutForeign(
   shared: Map<NodeId, SharedNode>,
   tree: Tree,
   listId: ListId,
-): number {
+): ReadonlySet<NodeId> {
   const mine = listView(tree, listId);
   const out = new Set<NodeId>();
   const takeOut = (id: NodeId) => {
@@ -55,14 +55,14 @@ export function withoutForeign(
   for (const id of shared.keys()) {
     if (id !== ROOT_ID && tree.get(id) && !mine.has(id)) takeOut(id);
   }
-  if (out.size === 0) return 0;
+  if (out.size === 0) return out;
   for (const id of out) shared.delete(id);
   for (const node of shared.values()) {
     if (node.children.some((child) => out.has(child))) {
       node.children = node.children.filter((child) => !out.has(child));
     }
   }
-  return out.size;
+  return out;
 }
 
 /** The fields of a node without its place, to compare. */

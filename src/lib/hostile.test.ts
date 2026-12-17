@@ -178,7 +178,7 @@ const ROWS: Record<string, Record<string, Row>> = {
         id: ['id'],
         name: ['text'],
         updatedAt: ['stamp'],
-        archiveSize: ['count', 'missing'],
+        archiveSize: ['count', 'no-limit', 'missing'],
         private: ['flag', 'missing'],
         openPrivately: ['flag', 'missing'],
         deletedAt: ['stamp', 'missing'],

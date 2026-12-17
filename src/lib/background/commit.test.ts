@@ -72,12 +72,12 @@ async function setup({
   let backupsToFail = failBackups;
   let broadcastsToFail = failBroadcasts;
   const store = {
-    save: (changes: Parameters<TreeStore['save']>[0]) => {
+    save: (...args: Parameters<TreeStore['save']>) => {
       if (savesToFail > 0) {
         savesToFail--;
         return Promise.reject(new DOMException('full', 'QuotaExceededError'));
       }
-      return real.save(changes);
+      return real.save(...args);
     },
     addBackup: (...args: Parameters<TreeStore['addBackup']>) => {
       if (backupsToFail > 0) {
@@ -887,6 +887,31 @@ describe('Commit: saving fails', () => {
       sync.syncWindow(window(1, [10]));
     });
     expect(await backups()).toHaveLength(0);
+  });
+});
+
+describe('Commit: the agreements with the sync records', () => {
+  const home = listId('home');
+
+  it('are saved with the step that brought them, also when nothing else changed', async () => {
+    const { commit, sync, store } = await setup();
+    const agreed = async () => (await store.loadMarks()).agreed.get(home);
+    const step = await commit.inQueueSaved(() => {
+      sync.syncWindow(window(1, [10]));
+      commit.agree(home, 3);
+    });
+    expect([step.saved, await agreed()]).toEqual([true, 3]);
+    expect((await commit.inQueueSaved(() => commit.agree(home, 4))).saved).toBe(true);
+    expect([commit.agreedOf(home), await agreed()]).toEqual([4, 4]);
+  });
+
+  it('a step whose agreement is not in the database is not saved; a later write has it', async () => {
+    const { commit, store, failSaves } = await setup();
+    failSaves(1);
+    expect((await commit.inQueueSaved(() => commit.agree(home, 1))).saved).toBe(false);
+    expect((await store.loadMarks()).agreed.size).toBe(0);
+    await commit.inQueueSaved(() => undefined);
+    expect((await store.loadMarks()).agreed).toEqual(new Map([[home, 1]]));
   });
 });
 

@@ -4,6 +4,7 @@ import { Tree } from '../tree/tree';
 import { MAIN_LIST, ROOT_ID, type NodeId, type TreeNode, type WindowNode } from '../tree/types';
 import { isRoomEvent } from '../guards';
 import {
+  agreeWhereSame,
   aheadOf,
   applyEvents,
   Clock,
@@ -11,6 +12,7 @@ import {
   emptyState,
   materialize,
   projections,
+  sharedOf,
   stateEvents,
   type Projection,
   type RoomEvent,
@@ -302,5 +304,37 @@ describe('field names every object has', () => {
     ) as Record<string, unknown>;
     applyEvents(state, [{ node: 'n', hlc: '0000000000001:0000:a', fields }]);
     expect(Object.keys(state.get('n')!.fields)).toEqual(['url']);
+  });
+});
+
+describe('what was agreed', () => {
+  const treeOf = (titles: Record<string, string>) => {
+    const tree = Tree.empty();
+    tree.insert({ id: 'w', type: 'window', parentId: ROOT_ID, children: [] } as never, ROOT_ID);
+    for (const [id, title] of Object.entries(titles)) {
+      tree.insert({ id, type: 'tab', parentId: 'w', children: [], title } as never, 'w');
+    }
+    return tree;
+  };
+  const agreedTo = (tree: Tree) => projections(tree.map as never);
+
+  it('stands for the tree that agreed to it', () => {
+    const known = agreedTo(treeOf({ b: 'B', a: 'A' }));
+    expect(sharedOf(known).get('w')?.children).toEqual(['b', 'a']);
+    expect(projections(sharedOf(known))).toEqual(known);
+  });
+
+  it('is noted field by field where the tree and the shared one are alike', () => {
+    const before = agreedTo(treeOf({ a: 'old', b: 'old', gone: 'x', mine: 'x' }));
+    const tree = treeOf({ a: 'new', b: 'mine', added: 'y', mine: 'x' });
+    const shared = sharedOf(agreedTo(treeOf({ a: 'new', b: 'theirs', added: 'y' })));
+    const known = new Map(before);
+    expect(agreeWhereSame(tree.map, shared, known)).toBe(true);
+    const title = (id: string) => known.get(id)?.fields.title;
+    // Alike on both: agreed. Different: as agreed before, so it is still a change made here.
+    expect([title('a'), title('b'), title('added')]).toEqual(['new', 'old', 'y']);
+    // Missing on both: agreed. Only missing there: for the round to decide.
+    expect([known.has('gone'), known.has('mine')]).toEqual([false, true]);
+    expect(agreeWhereSame(tree.map, shared, known)).toBe(false);
   });
 });

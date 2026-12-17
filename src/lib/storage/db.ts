@@ -8,6 +8,7 @@ import {
 import { summarize, type BackupData, type BackupSummary } from '../backup';
 import { backupsToDrop, PIN_MS } from './backup-rotation';
 import type { TreeChanges } from '../tree/tree';
+import type { ListInfo } from '../tree/lists';
 import type { ListId, NodeId, TreeNode } from '../tree/types';
 
 const DB_NAME = 'tab-bat';
@@ -16,7 +17,7 @@ const DB_NAME = 'tab-bat';
  * Schema version of the database. Raise it together with a migration step in `upgrade`
  * whenever the stored shape changes.
  */
-const DB_VERSION = 5;
+const DB_VERSION = 6;
 
 interface StoredBackup {
   id?: number;
@@ -65,6 +66,33 @@ export interface ParkedList {
   deleting?: true;
 }
 
+/** Per list, the number of the last agreement with its sync record (`ListRecord.agreed`). */
+export type Agreed = ReadonlyMap<ListId, number>;
+
+/**
+ * What the tree's database says about the lists beside their entries, for a start after a
+ * crash of the computer, when one store may be older than the others (decision 0009).
+ */
+export interface ListMarks {
+  agreed: Map<ListId, number>;
+  /** The lists as last written here; undefined: never (a database from before this). */
+  lists: ListInfo[] | undefined;
+  /** Lists deleted on this device whose deletion may still have to go out. */
+  deleted: Set<ListId>;
+}
+
+/**
+ * A write that brings a new agreement is on the disk before it counts as done: the sync record
+ * is written right after it, into another database, and must not outlive it in a crash of the
+ * computer. It costs a few milliseconds, so every other write leaves it to the browser.
+ */
+const durabilityFor = (agreed: Agreed | undefined): IDBTransactionOptions =>
+  agreed ? { durability: 'strict' } : {};
+
+const LISTS_MARK = 'lists';
+const AGREED_MARK = 'agreed:';
+const DELETED_MARK = 'deleted:';
+
 interface TabBatDb extends DBSchema {
   nodes: { key: NodeId; value: TreeNode };
   backups: { key: number; value: StoredBackup };
@@ -73,6 +101,8 @@ interface TabBatDb extends DBSchema {
   backupInfo: { key: number; value: BackupInfo };
   /** The data before an upgrade of the database, until a backup holds it. */
   beforeUpgrade: { key: number; value: UpgradeCopy };
+  /** `ListMarks`, one record each: `lists`, `agreed:<list>`, `deleted:<list>`. */
+  marks: { key: string; value: unknown };
 }
 
 const infoOf = (
@@ -137,6 +167,9 @@ function connect(name: string, lost: () => void): Promise<IDBPDatabase<TabBatDb>
       }
       if (oldVersion < 5 && !db.objectStoreNames.contains('beforeUpgrade')) {
         db.createObjectStore('beforeUpgrade', { keyPath: 'id', autoIncrement: true });
+      }
+      if (oldVersion < 6) {
+        db.createObjectStore('marks');
       }
     },
   });
@@ -223,12 +256,70 @@ export class TreeStore {
     return (await this.conn()).getAll('nodes');
   }
 
-  /** Writes all changes in one transaction, so that a crash never leaves half a change. */
-  async save(changes: TreeChanges): Promise<void> {
-    if (changes.upserts.length === 0 && changes.deletes.length === 0) return;
-    const tx = (await this.conn()).transaction('nodes', 'readwrite');
-    for (const node of changes.upserts) void tx.store.put(node);
-    for (const id of changes.deletes) void tx.store.delete(id);
+  /**
+   * Writes all changes in one transaction, so that a crash never leaves half a change.
+   * `agreed`: the agreements with the sync records these changes bring, in the same write.
+   */
+  async save(changes: TreeChanges, agreed?: Agreed): Promise<void> {
+    if (changes.upserts.length === 0 && changes.deletes.length === 0 && !agreed) return;
+    const tx = (await this.conn()).transaction(
+      agreed ? ['nodes', 'marks'] : ['nodes'],
+      'readwrite',
+      durabilityFor(agreed),
+    );
+    const nodes = tx.objectStore('nodes');
+    for (const node of changes.upserts) void nodes.put(node);
+    for (const id of changes.deletes) void nodes.delete(id);
+    for (const [id, count] of agreed ?? []) {
+      void tx.objectStore('marks').put(count, AGREED_MARK + id);
+    }
+    await tx.done;
+  }
+
+  /** The marks about the lists (see `ListMarks`). */
+  async loadMarks(): Promise<ListMarks> {
+    const { store } = (await this.conn()).transaction('marks');
+    const [keys, values] = await Promise.all([store.getAllKeys(), store.getAll()]);
+    const marks: ListMarks = { agreed: new Map(), lists: undefined, deleted: new Set() };
+    keys.forEach((key, i) => {
+      if (key === LISTS_MARK) marks.lists = values[i] as ListInfo[];
+      else if (key.startsWith(AGREED_MARK)) {
+        marks.agreed.set(key.slice(AGREED_MARK.length) as ListId, Number(values[i]));
+      } else if (key.startsWith(DELETED_MARK)) {
+        marks.deleted.add(key.slice(DELETED_MARK.length) as ListId);
+      }
+    });
+    return marks;
+  }
+
+  /**
+   * Keeps the lists as they are now; one of them marked as deleted before is not any more.
+   * `withoutNumber`: lists whose number of the last agreement goes in the same write.
+   */
+  async saveLists(lists: readonly ListInfo[], withoutNumber: Iterable<ListId> = []): Promise<void> {
+    const tx = (await this.conn()).transaction('marks', 'readwrite');
+    void tx.store.put([...lists], LISTS_MARK);
+    for (const list of lists) void tx.store.delete(DELETED_MARK + list.id);
+    for (const id of withoutNumber) void tx.store.delete(AGREED_MARK + id);
+    await tx.done;
+  }
+
+  /** Marks lists as deleted on this device. */
+  async markDeleted(ids: readonly ListId[]): Promise<void> {
+    const tx = (await this.conn()).transaction('marks', 'readwrite');
+    for (const id of ids) void tx.store.put(true, DELETED_MARK + id);
+    await tx.done;
+  }
+
+  /**
+   * A list's deletion is out (or never goes out), and its sync record is gone: its mark goes,
+   * and the number of its last agreement, which must not go before the record (a record with a
+   * number the tree lacks looks like a crash).
+   */
+  async dropDeleted(id: ListId): Promise<void> {
+    const tx = (await this.conn()).transaction('marks', 'readwrite');
+    void tx.store.delete(DELETED_MARK + id);
+    void tx.store.delete(AGREED_MARK + id);
     await tx.done;
   }
 
@@ -245,22 +336,39 @@ export class TreeStore {
     changes: TreeChanges,
     park: ParkedList | undefined,
     unpark: ListId | undefined,
+    agreed?: Agreed,
   ): Promise<void> {
-    const tx = (await this.conn()).transaction(['nodes', 'parked'], 'readwrite');
+    const tx = (await this.conn()).transaction(
+      ['nodes', 'parked', 'marks'],
+      'readwrite',
+      durabilityFor(agreed),
+    );
     const nodes = tx.objectStore('nodes');
     const parked = tx.objectStore('parked');
     for (const node of changes.upserts) void nodes.put(node);
     for (const id of changes.deletes) void nodes.delete(id);
     if (park) void parked.put(park);
     if (unpark !== undefined) void parked.delete(unpark);
+    for (const [id, count] of agreed ?? []) {
+      void tx.objectStore('marks').put(count, AGREED_MARK + id);
+    }
     await tx.done;
   }
 
-  /** Changes the parked lists alone: one stored (`put`), one taken out (`drop`), in one write. */
-  async editParked(put: ParkedList | undefined, drop: ListId | undefined): Promise<void> {
-    const tx = (await this.conn()).transaction('parked', 'readwrite');
-    if (put) void tx.store.put(put);
-    if (drop !== undefined) void tx.store.delete(drop);
+  /** Changes a parked list alone. */
+  async putParked(list: ParkedList): Promise<void> {
+    await (await this.conn()).put('parked', list);
+  }
+
+  /**
+   * The last step of a list's deletion: its entries go, and in the same write it is marked as
+   * deleted here. From then on only the mark says that the list was deleted and not lost. The
+   * number of its last agreement stays as long as its sync record does (`dropDeleted`).
+   */
+  async dropDeletedList(id: ListId): Promise<void> {
+    const tx = (await this.conn()).transaction(['parked', 'marks'], 'readwrite');
+    void tx.objectStore('parked').delete(id);
+    void tx.objectStore('marks').put(true, DELETED_MARK + id);
     await tx.done;
   }
 

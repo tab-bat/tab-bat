@@ -891,7 +891,8 @@ export class TreeSync {
    * the background slept), and what is gone now keeps its link for the event that says so
    * (closed while asleep: the handler then deletes or archives it as usual). What has no
    * such event left is dropped a moment later by `dropStaleLinks`. `savedAtQuit`: in a new
-   * session, the windows "Save all and quit" saved at the end of the last one.
+   * session, the windows "Save all and quit" saved at the end of the last one. `broughtBack`: in
+   * a new session, entries put back after a crash: the tree does not know whether they were open.
    */
   reconcile(
     windows: BrowserWindow[],
@@ -899,7 +900,13 @@ export class TreeSync {
       newSession = false,
       waking = false,
       savedAtQuit = [],
-    }: { newSession?: boolean; waking?: boolean; savedAtQuit?: Iterable<NodeId> } = {},
+      broughtBack = new Set(),
+    }: {
+      newSession?: boolean;
+      waking?: boolean;
+      savedAtQuit?: Iterable<NodeId>;
+      broughtBack?: ReadonlySet<NodeId>;
+    } = {},
   ): void {
     if (newSession) {
       this.heldBack.clear();
@@ -920,6 +927,7 @@ export class TreeSync {
         windows.filter((w) => !this.ownWindows.has(w.id)),
         newSession,
         waking,
+        broughtBack,
       );
       this.settleGhosts();
     } finally {
@@ -937,9 +945,14 @@ export class TreeSync {
 
   private reconciling = false;
 
-  private reconcileInner(windows: BrowserWindow[], newSession: boolean, waking: boolean): void {
+  private reconcileInner(
+    windows: BrowserWindow[],
+    newSession: boolean,
+    waking: boolean,
+    broughtBack: ReadonlySet<NodeId>,
+  ): void {
     if (newSession) {
-      this.reconcileNewSession(windows);
+      this.reconcileNewSession(windows, broughtBack);
       return;
     }
 
@@ -1025,13 +1038,17 @@ export class TreeSync {
     this.madeForTabs.clear();
   }
 
-  private reconcileNewSession(windows: BrowserWindow[]): void {
+  private reconcileNewSession(windows: BrowserWindow[], broughtBack: ReadonlySet<NodeId>): void {
+    // Brought back after a crash, and the browser restored a tab with its address: open then.
+    const restored = new Set(windows.flatMap((w) => w.tabs.map((tab) => tab.url)));
+    const wasOpen = (n: TabNode) =>
+      n.chromeTabId !== null || (broughtBack.has(n.id) && restored.has(n.url));
     // Everything that was open when the browser ended, with the tabs it had open then.
     const wereOpen = [...this.windowNodes.values()].map((windowNodeId) => ({
       windowNodeId,
       tabs: this.tree
         .descendantsOf(windowNodeId)
-        .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId !== null),
+        .filter((n): n is TabNode => n.type === 'tab' && wasOpen(n)),
     }));
     this.unlinkAll();
 

@@ -46,6 +46,11 @@ export interface ListInfo {
    * list (encrypted), but its tabs live in private windows.
    */
   openPrivately?: boolean;
+  /**
+   * Only its entries were found at a start, not its description (see `lists/lists-at-start.ts`):
+   * private until a storage location tells what it is or the user decides. Nothing of it goes out.
+   */
+  lost?: boolean;
 }
 
 /**

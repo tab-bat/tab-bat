@@ -105,7 +105,7 @@
     "id": "saved-means-saved",
     "what": "inQueueSaved says saved only when nothing is unsaved",
     "file": "src/lib/background/commit.ts",
-    "pattern": "saved = !this.saveFailing && this.unsaved.size === 0;",
+    "pattern": "saved = !this.saveFailing && this.unsaved.size === 0 && this.agreedUnsaved.size === 0;",
     "mutation": "saved = true;",
     "tests": ["src/lib/background/commit.test.ts", "src/lib/background/list-sync-saving.test.ts"]
   },
@@ -244,8 +244,8 @@
     "id": "exchange-drops-foreign",
     "what": "the shared state of a list loses entries the tree has elsewhere",
     "file": "src/lib/lists/replica.ts",
-    "pattern": "foreign = withoutForeign(shared, tree, record.listId);",
-    "mutation": "foreign = 0;",
+    "pattern": "const out = withoutForeign(shared, tree, record.listId);",
+    "mutation": "const out: ReadonlySet<NodeId> = new Set();",
     "tests": ["src/lib/lists/replica.test.ts", "src/lib/lists/list-tree.test.ts"]
   },
   {
@@ -3559,6 +3559,158 @@
     "pattern": "if (first <= (record.ownBefore ?? 0)) throw new PackTaken(first);",
     "mutation": "",
     "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "crash-tree-brought-back",
+    "what": "entries a crash took from the tree come back from the sync record at the start",
+    "file": "src/lib/background/crash-recovery.ts",
+    "pattern": "commit.agreedOf(id) < (record.agreed ?? 0)",
+    "mutation": "false",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-exchange-brings-back",
+    "what": "a tree older than its sync record is never compared as it is: nothing it lacks goes out as deleted",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (treeAgreed < agreed) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-record-agrees-again",
+    "what": "a sync record older than the tree stamps nothing anew that is alike",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "treeAgreed > agreed && record.known.size > 0",
+    "mutation": "false",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-number-outlives-deletion",
+    "what": "a deleted list keeps the number of its last agreement until its sync record is gone",
+    "file": "src/lib/storage/db.ts",
+    "pattern": "    void tx.objectStore('marks').put(true, DELETED_MARK + id);",
+    "mutation": "    void tx.objectStore('marks').put(true, DELETED_MARK + id);\n    void tx.objectStore('marks').delete(AGREED_MARK + id);",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-damaged-record-left-out",
+    "what": "a damaged sync record stops neither the start nor the other lists",
+    "file": "src/lib/lists/bring-back.ts",
+    "pattern": "      materialize(record.state);\n      sharedOf(record.known);",
+    "mutation": "",
+    "tests": ["src/lib/background/crash-stores.test.ts", "src/lib/lists/bring-back.test.ts"]
+  },
+  {
+    "id": "crash-number-with-record",
+    "what": "the number beside a sync record is written with it",
+    "file": "src/lib/lists/record-store.ts",
+    "pattern": "else void tx.objectStore(AGREED).put(record.agreed, record.listId);",
+    "mutation": "",
+    "tests": ["src/lib/background/crash-stores.test.ts", "src/lib/lists/record-store.test.ts"]
+  },
+  {
+    "id": "crash-agreement-on-disk",
+    "what": "a write with a new agreement is on the disk before the sync record follows",
+    "file": "src/lib/storage/db.ts",
+    "pattern": "agreed ? { durability: 'strict' } : {}",
+    "mutation": "{}",
+    "tests": ["src/lib/storage/db.test.ts"]
+  },
+  {
+    "id": "crash-marked-list-refilled",
+    "what": "an empty list marked as deleted but in the settings is filled again, not sent as emptied",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "        this.deps.commit.forgetAgreed(id);\n        this.refilled.add(id);",
+    "mutation": "",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-refilled-on-disk",
+    "what": "the number of such a list goes from the database with its mark",
+    "file": "src/lib/storage/db.ts",
+    "pattern": "for (const id of withoutNumber) void tx.store.delete(AGREED_MARK + id);",
+    "mutation": "",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-put-back-list-arrives",
+    "what": "a list that agreed again after its deletion was lost, not deleted",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "(agreed ?? 0) > this.deps.commit.agreedOf(id)",
+    "mutation": "false",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-agreement-with-tree",
+    "what": "the number of an agreement is saved with the changes it stands for, before the sync record",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "this.deps.store().save(storable, this.agreedToSave()),",
+    "mutation": "this.deps.store().save(storable),",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "crash-private-stays",
+    "what": "bringing back takes nothing out of a private list or the private windows",
+    "file": "src/lib/lists/bring-back.ts",
+    "pattern": "!neverStored(from) && (!isPrivate(from) || isPrivate(to))",
+    "mutation": "true",
+    "tests": ["src/lib/lists/bring-back.test.ts", "src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-own-deletion-keeps",
+    "what": "bringing back deletes only what another device deleted",
+    "file": "src/lib/lists/bring-back.ts",
+    "pattern": "memberOf(entry.deleted) !== record.member",
+    "mutation": "true",
+    "tests": ["src/lib/lists/bring-back.test.ts"]
+  },
+  {
+    "id": "crash-lists-kept",
+    "what": "a list that went with the settings comes back from the copy beside the tree",
+    "file": "src/lib/lists/lists-at-start.ts",
+    "pattern": "const lists = [...newest, ...back];",
+    "mutation": "const lists = [...newest];",
+    "tests": ["src/lib/lists/lists-at-start.test.ts", "src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-private-again",
+    "what": "a private list stays private when the settings went back to before that",
+    "file": "src/lib/lists/lists-at-start.ts",
+    "pattern": "(age === 0 && copy.private && !list.private)",
+    "mutation": "false",
+    "tests": ["src/lib/lists/lists-at-start.test.ts"]
+  },
+  {
+    "id": "crash-unknown-list-held",
+    "what": "entries of a list nothing describes stay in a list of their own",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "const found = lostLists(withEntries, [...lists.map((l) => l.id), ...this.deleting]);",
+    "mutation": "const found: ListId[] = [];",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-unknown-list-private",
+    "what": "entries of a list nothing describes go into no backup and no sync",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "        private: true,\n        ...(isKnown(key) && key ? {} : { lost: true }),",
+    "mutation": "",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-lost-list-not-deleted",
+    "what": "a list lost with the settings is deleted on no device",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "(deps.deletedHere?.(id) ?? true)",
+    "mutation": "true",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "moved-entry-arrives",
+    "what": "an entry left out because its old list still had it is taken in once it left that",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (record.leftOut?.some((id) => !tree.get(id))) record.fresh = true;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-move-arrives.test.ts"]
   },
   {
     "id": "unwritable-place-not-emptied",
