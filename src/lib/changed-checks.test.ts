@@ -237,7 +237,25 @@ describe('needsServer and needsWebsite', () => {
     expect(needsServer(['server/src/app.ts'])).toBe(true);
     expect(needsServer(['CHANGELOG.md'])).toBe(true);
     expect(needsServer(['src/lib/test/hostile.ts'])).toBe(true);
+    expect(needsServer(['LICENSE'])).toBe(true);
+    expect(needsServer(['NOTICE'])).toBe(true);
     expect(needsServer(['src/lib/tree/sort.ts', 'docs/FEATURES.md'])).toBe(false);
+  });
+
+  it('the server: every file outside its folder that its tests name', () => {
+    // Its own package.json and lockfile have the same names as the repository's.
+    const own = ['package.json', 'package-lock.json'];
+    const tracked = (folder: string) =>
+      execFileSync('git', ['ls-files', '--', folder], { encoding: 'utf8' })
+        .split('\n')
+        .filter(Boolean);
+    const files = new Set(tracked('.'));
+    const named = tracked('server/test')
+      .flatMap((test) => [...readFileSync(test, 'utf8').matchAll(/'([^'\n]+)'/g)])
+      .map((match) => (match[1] as string).replace(/^(\.\.\/)+/, ''))
+      .filter((name) => files.has(name) && !own.includes(name));
+    expect(named).toEqual(expect.arrayContaining(['CHANGELOG.md', 'LICENSE', 'NOTICE']));
+    expect(named.filter((path) => !needsServer([path]))).toEqual([]);
   });
 
   it('the website: the texts it shows, as for its job in CI', () => {

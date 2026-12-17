@@ -258,15 +258,22 @@ export function parseBaseline(value: unknown): Baseline {
 /**
  * The part of the baseline a run of only some tests can judge: the entries of the changed
  * files, under their name or the name they were renamed from (`--only-changed` of
- * `scripts/check-coverage.mjs`). The numbers of a file no change touched come from the
- * tests that happened to run and say nothing about it.
+ * `scripts/check-coverage.mjs`), and the server's once something of the server changed: its
+ * tests always run whole. The numbers of any other file come from the tests that happened to
+ * run (`partialRise` says what they still show).
  */
 export function baselineOfChanges(
   baseline: Baseline,
   changes: ReadonlyMap<string, ChangedFile>,
 ): Baseline {
   const kept: Baseline = {};
-  for (const [path, change] of changes) {
+  const server = [...changes.keys()].some((path) => path.startsWith('server/'))
+    ? Object.keys(baseline).filter((path) => path.startsWith('server/'))
+    : [];
+  for (const [path, change] of [
+    ...changes,
+    ...server.map((path): [string, ChangedFile] => [path, { added: false, lines: [] }]),
+  ]) {
     for (const name of [path, change.renamedFrom]) {
       const entry = lookup(baseline, name);
       if (name !== undefined && entry !== undefined) {
@@ -280,6 +287,28 @@ export function baselineOfChanges(
     }
   }
   return kept;
+}
+
+/**
+ * What a run of only some tests says about the files of the baseline that no change touched
+ * (`unchanged`: the entries `baselineOfChanges` leaves out). The other tests can only add to
+ * the lines covered, so a number above the baseline by more than `slack` did rise (`risen`).
+ * Where these tests ran something of the file and the number is not above, the rise may come
+ * from them and the others together, or the number may have fallen: `open`, for the full run
+ * to say. A file they ran nothing of keeps its number: the change reaches it with no test.
+ * The server's entries are left out: its tests run whole once something of it changed.
+ */
+export function partialRise(
+  coverage: ReadonlyMap<string, FileCoverage>,
+  unchanged: Baseline,
+  slack = BASELINE_SLACK,
+): { risen: string[]; open: string[] } {
+  const ours = (path: string) => !path.startsWith('server/');
+  const risen = risenFiles(coverage, unchanged, slack).filter(ours);
+  const open = Object.keys(unchanged)
+    .filter((path) => ours(path) && !risen.includes(path) && (coverage.get(path)?.lines ?? 0) > 0)
+    .sort();
+  return { risen, open };
 }
 
 /** Whether a file meets the mark for new and changed files. */

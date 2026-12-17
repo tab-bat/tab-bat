@@ -144,11 +144,17 @@ export function unitTestPlan(
   return { all: false, why: '', related: related.sort(), tests: [...picked].sort() };
 }
 
-/** Whether the server's type check and tests run: its files, the changelog its version tests read, or the shared hostile values its tests import. */
+/**
+ * Whether the server's type check and tests run: its files, what its tests read outside its
+ * folder (the changelog for its version, the licence files it has copies of), or the shared
+ * hostile values they import. `changed-checks.test.ts` reads the server's tests for others.
+ */
 export function needsServer(changed: readonly string[]): boolean {
   return changed.some(
     (path) =>
-      path.startsWith('server/') || path === 'CHANGELOG.md' || path.startsWith('src/lib/test/'),
+      path.startsWith('server/') ||
+      ['CHANGELOG.md', 'LICENSE', 'NOTICE'].includes(path) ||
+      path.startsWith('src/lib/test/'),
   );
 }
 

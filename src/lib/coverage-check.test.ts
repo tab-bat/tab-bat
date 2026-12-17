@@ -10,6 +10,7 @@ import {
   nextBaseline,
   parseBaseline,
   parseDiff,
+  partialRise,
   risenFiles,
   type ChangedFile,
   type FileCoverage,
@@ -437,7 +438,49 @@ describe('risenFiles', () => {
   });
 });
 
+describe('partialRise', () => {
+  const unchanged = {
+    'server/src/cli.ts': { lines: 10, branches: 10 },
+    'src/lib/higher.ts': { lines: 50, branches: 100 },
+    'src/lib/little.ts': { lines: 59.5, branches: 100 },
+    'src/lib/reached.ts': { lines: 80, branches: 100 },
+    'src/lib/not-reached.ts': { lines: 30, branches: 100 },
+    'src/lib/not-measured.ts': { lines: 30, branches: 100 },
+  };
+  const coverage = new Map([
+    // Left from an earlier run of the server's tests: nothing of it changed now.
+    ['server/src/cli.ts', lines(9)],
+    ['src/lib/higher.ts', lines(6)],
+    ['src/lib/little.ts', lines(6)],
+    ['src/lib/reached.ts', lines(5)],
+    ['src/lib/not-reached.ts', lines(0)],
+  ]);
+
+  it('some tests alone above the baseline are a rise; below it, they leave it open', () => {
+    expect(partialRise(coverage, unchanged)).toEqual({
+      risen: ['src/lib/higher.ts'],
+      open: ['src/lib/little.ts', 'src/lib/reached.ts'],
+    });
+  });
+
+  it('counts branches that ran in a rise too', () => {
+    const entry = { 'src/lib/a.ts': { lines: 50, branches: 50 } };
+    expect(partialRise(new Map([['src/lib/a.ts', lines(4, [1, 1, 1, 0])]]), entry).risen).toEqual([
+      'src/lib/a.ts',
+    ]);
+  });
+});
+
 describe('baselineOfChanges', () => {
+  it('keeps all entries of the server once something of it changed: its tests run whole', () => {
+    const baseline = {
+      'server/src/cli.ts': { lines: 50, branches: 60 },
+      'src/lib/a.ts': { lines: 50, branches: 60 },
+    };
+    const changes = new Map([['server/test/cli.test.ts', changed([1])]]);
+    expect(Object.keys(baselineOfChanges(baseline, changes))).toEqual(['server/src/cli.ts']);
+  });
+
   const baseline = {
     'src/lib/a.ts': { lines: 50, branches: 60 },
     'src/lib/old.ts': { lines: 40, branches: 40 },
