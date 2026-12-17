@@ -14,7 +14,7 @@ import { WebSocket } from 'ws';
 import { readEnv } from '../src/env.ts';
 import { createTabBatServer, RELEASE, releaseOf } from '../src/server.ts';
 import { Store } from '../src/store.ts';
-import { pause, until } from './wait.ts';
+import { until } from './wait.ts';
 
 const TOKEN = 'test-token-0123456789';
 const SERVER = join(import.meta.dirname, '..');
@@ -32,7 +32,6 @@ describe('operation', () => {
     store = new Store(join(dir(), 'db.sqlite'));
     server = createTabBatServer(store, TOKEN, {
       maxPending: 2,
-      refusedLogMs: 100,
       authTimeoutMs: 2_000,
     });
     await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
@@ -108,21 +107,30 @@ describe('operation', () => {
   });
 
   it('writes refused tokens to the log, counted, once per time', async () => {
-    // A fixed wait: what earlier tests had refused is written within `refusedLogMs`, and
-    // when they refused nothing there is nothing to wait for.
-    await pause(150);
-    errors.length = 0;
-    for (let i = 0; i < 3; i++) {
-      await (await fetch(`${base}/v1/list`, { headers: { Authorization: 'Bearer wrong' } })).text();
+    // A server of its own, so that nothing refused in another test counts here. Its time is long
+    // enough for all four to be turned away before it is over, also on a busy computer.
+    const ownStore = new Store(join(dir(), 'db.sqlite'));
+    const own = createTabBatServer(ownStore, TOKEN, { refusedLogMs: 3_000 });
+    await new Promise<void>((done) => own.listen(0, '127.0.0.1', done));
+    const at = `127.0.0.1:${(own.address() as AddressInfo).port}`;
+    try {
+      errors.length = 0;
+      for (let i = 0; i < 3; i++) {
+        const headers = { Authorization: 'Bearer wrong' };
+        await (await fetch(`http://${at}/v1/list`, { headers })).text();
+      }
+      const ws = new WebSocket(`ws://${at}/v1/live`);
+      ws.on('error', () => undefined);
+      await new Promise((done) => ws.on('open', done));
+      ws.send(JSON.stringify({ token: 'wrong', rooms: [] }));
+      await new Promise((done) => ws.on('close', done));
+      assert.deepEqual(errors, []);
+      await until(() => errors.length > 0);
+      assert.deepEqual(errors, ['Refused 4 request(s) without the right token.']);
+    } finally {
+      await own.shutdown();
+      ownStore.close();
     }
-    const ws = new WebSocket(`${base.replace('http', 'ws')}/v1/live`);
-    ws.on('error', () => undefined);
-    await new Promise((done) => ws.on('open', done));
-    ws.send(JSON.stringify({ token: 'wrong', rooms: [] }));
-    await new Promise((done) => ws.on('close', done));
-    assert.deepEqual(errors, []);
-    await until(() => errors.length > 0);
-    assert.deepEqual(errors, ['Refused 4 request(s) without the right token.']);
   });
 
   it('turns away connections beyond the cap of those without a token', async () => {

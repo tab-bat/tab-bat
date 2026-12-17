@@ -452,7 +452,7 @@ export default defineMessages({
     profileHeading: 'This profile',
     profileShow: 'Show a name and color for this profile',
     profileShowHint:
-      'For more than one browser profile with Tab-Bat, so that you can tell their Tab-Bat windows apart. The name goes into the title of the Tab-Bat window. A strip in the color with the name sits at the top of the Tab-Bat window and the side panel (Firefox: sidebar), and the first letter in the color marks the toolbar icon and the icon of the Tab-Bat page. Name and color are not synced. Switched off, they are kept.',
+      'For more than one browser profile with Tab-Bat, so that you can tell their Tab-Bat windows apart. If you switch this on without a name, Tab-Bat fills in the name of this device, if it has one. The name goes into the title of the Tab-Bat window. A strip in the color with the name sits at the top of the Tab-Bat window and the side panel (Firefox: sidebar), and the first letter in the color marks the toolbar icon and the icon of the Tab-Bat page. Name and color are not synced. Switched off, they are kept.',
     profileName: 'Name',
     profileNameHint: 'Without a name, nothing of it is shown.',
     profileColor: 'Color',
@@ -1401,7 +1401,7 @@ export default defineMessages({
     profileHeading: 'Dieses Profil',
     profileShow: 'Name und Farbe für dieses Profil zeigen',
     profileShowHint:
-      'Für mehrere Browser-Profile mit Tab-Bat, damit du ihre Tab-Bat-Fenster auseinanderhältst. Der Name steht im Titel des Tab-Bat-Fensters. Ein Streifen in der Farbe mit dem Namen steht oben im Tab-Bat-Fenster und in der Seitenleiste, und der erste Buchstabe in der Farbe markiert das Symbol in der Symbolleiste und das Symbol der Tab-Bat-Seite. Name und Farbe werden nicht abgeglichen. Schaltest du es aus, bleiben sie erhalten.',
+      'Für mehrere Browser-Profile mit Tab-Bat, damit du ihre Tab-Bat-Fenster auseinanderhältst. Schaltest du es ohne Namen ein, trägt Tab-Bat den Namen dieses Geräts ein, falls es einen hat. Der Name steht im Titel des Tab-Bat-Fensters. Ein Streifen in der Farbe mit dem Namen steht oben im Tab-Bat-Fenster und in der Seitenleiste, und der erste Buchstabe in der Farbe markiert das Symbol in der Symbolleiste und das Symbol der Tab-Bat-Seite. Name und Farbe werden nicht abgeglichen. Schaltest du es aus, bleiben sie erhalten.',
     profileName: 'Name',
     profileNameHint: 'Ohne Namen zeigt Tab-Bat nichts davon.',
     profileColor: 'Farbe',
@@ -1853,7 +1853,7 @@ export default defineMessages({
     },
     labsHints: {
       dropPlaces:
-        'Beim Ziehen zeigen die Zeilen rund um den Zeiger blass, wohin Einträge können: eine Linie darüber und darunter, einen Rahmen für „hinein“. Die gewählte Stelle behält ihre Farbe. 1.6 zeigt stattdessen eine blasse Kopie von ihnen dort, wo sie landen würden, und die Zeilen darunter rücken zur Seite. 1.7 zeigt dort einen leeren Platz in der Akzentfarbe.',
+        'Beim Ziehen zeigen die Zeilen rund um den Zeiger blass, wohin Einträge können: eine Linie darüber und darunter, einen Rahmen für „hinein“. Die gewählte Stelle behält ihre Farbe. 1.6 zeigt stattdessen eine blasse Kopie von ihnen dort, wo sie landen würden, und die Zeilen darunter rücken nach unten. 1.7 zeigt dort einen leeren Platz in der Akzentfarbe.',
       dropZones:
         'Wo Einträge in eine Zeile hinein können, ist sie in ein Viertel für davor, die Hälfte für hinein und ein Viertel für danach geteilt, oder in Drittel.',
       dropGap:
