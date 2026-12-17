@@ -9,7 +9,7 @@ import type { BackupData } from '../backup';
 import type { ToViewMessage } from '../messages';
 import { t } from '../i18n';
 import { UnsavedChanges } from '../storage/unsaved';
-import type { ParkedList, TreeStore } from '../storage/db';
+import type { Agreed, ParkedList, TreeStore } from '../storage/db';
 import { listOf, topLevelOf } from '../tree/lists';
 import { crossings, privateListsUndoLeaves, putBack, PrivateFilter } from '../tree/private-list';
 import type { TreeSync } from '../tree/sync';
@@ -80,6 +80,8 @@ export type CrossingPath =
   | 'take-open'
   /** A list deleted or unloaded here: its open windows go to another list. */
   | 'list-leaves'
+  /** Entries brought back after a crash into the list their sync record has them in. */
+  | 'crash-recovery'
   /** Undo or redo of a step that crossed with leave itself. */
   | 'undo-of-crossing'
   /**
@@ -252,6 +254,12 @@ export class Commit {
    * still counts as private for the entries that were in it then.
    */
   private privateAtSave: ReadonlySet<ListId> | undefined;
+  /**
+   * Per list, the number of the last agreement between the tree and its sync record
+   * (`ListRecord.agreed`), as the tree here has it, and those not in the database yet.
+   */
+  private readonly agreed = new Map<ListId, number>();
+  private readonly agreedUnsaved = new Set<ListId>();
 
   constructor(private readonly deps: CommitDeps) {
     this.privateFilter = new PrivateFilter();
@@ -263,6 +271,38 @@ export class Commit {
    */
   allowCrossing(path: CrossingPath): void {
     this.crossingAllowed = path;
+  }
+
+  /** The agreements as the database has them, at the start. */
+  holdAgreed(agreed: ReadonlyMap<ListId, number>): void {
+    for (const [id, count] of agreed) this.agreed.set(id, count);
+  }
+
+  /** The last agreement with a list's sync record that the tree has; 0: none. */
+  agreedOf(listId: ListId): number {
+    return this.agreed.get(listId) ?? 0;
+  }
+
+  /**
+   * The tree as it is now agrees with a list's sync record: written with the changes of the
+   * task running now, in one transaction, so that the number never says more than the tree
+   * beside it holds.
+   */
+  agree(listId: ListId, count: number): void {
+    if (this.agreed.get(listId) === count) return;
+    this.agreed.set(listId, count);
+    this.agreedUnsaved.add(listId);
+  }
+
+  /** A list deleted here agrees with nothing any more. */
+  forgetAgreed(listId: ListId): void {
+    this.agreed.delete(listId);
+    this.agreedUnsaved.delete(listId);
+  }
+
+  private agreedToSave(): Agreed | undefined {
+    if (this.agreedUnsaved.size === 0) return undefined;
+    return new Map([...this.agreedUnsaved].map((id) => [id, this.agreedOf(id)]));
   }
 
   private keptPrivateNow(): ReadonlySet<ListId> {
@@ -428,7 +468,7 @@ export class Commit {
             try {
               // What came from elsewhere: the device that made it moved its reading marks.
               await this.flush(undefined, { fromElsewhere: true });
-              saved = !this.saveFailing && this.unsaved.size === 0;
+              saved = !this.saveFailing && this.unsaved.size === 0 && this.agreedUnsaved.size === 0;
             } finally {
               resolve({ value, saved });
             }
@@ -491,7 +531,9 @@ export class Commit {
 
   private async saveChanges(changes: TreeChanges): Promise<void> {
     try {
-      await this.writeStorable(changes, (storable) => this.deps.store().save(storable));
+      await this.writeStorable(changes, (storable) =>
+        this.deps.store().save(storable, this.agreedToSave()),
+      );
     } finally {
       // The private list does not wait for the database: it is never in it.
       await this.keepPrivateInSession();
@@ -560,7 +602,7 @@ export class Commit {
     const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
     try {
       await this.writeStorable(changes, (storable) =>
-        this.deps.store().saveWithParked(storable, park, unpark),
+        this.deps.store().saveWithParked(storable, park, unpark, this.agreedToSave()),
       );
     } catch (error) {
       this.unsaved.keep(changes);
@@ -630,6 +672,7 @@ export class Commit {
   /** A save went through: what waited for it runs, and a failure before is over. */
   private async savedOk(): Promise<void> {
     this.unsaved.clear();
+    this.agreedUnsaved.clear();
     this.retryMs = SAVE_RETRY_MS;
     if (this.saveFailing) {
       this.saveFailing = false;
@@ -671,7 +714,12 @@ export class Commit {
     later(() => {
       this.retryWaiting = false;
       // A task that changes nothing: its flush writes what is still unsaved.
-      if (this.saveFailing || this.unsaved.size > 0 || this.sessionBehind) {
+      if (
+        this.saveFailing ||
+        this.unsaved.size > 0 ||
+        this.agreedUnsaved.size > 0 ||
+        this.sessionBehind
+      ) {
         this.enqueue(() => undefined);
       }
     }, ms);
@@ -716,6 +764,16 @@ export class Commit {
     const taken = sync.tree.takeChanges();
     const changes = this.unsaved.withEarlier(taken, sync.tree);
     if (changes.upserts.length === 0 && changes.deletes.length === 0) {
+      // Only that the tree agrees with a sync record: a write of its own, nothing to tell.
+      const agreed = this.agreedToSave();
+      if (agreed) {
+        try {
+          await this.deps.store().save(changes, agreed);
+          await this.savedOk();
+        } catch (error) {
+          this.saveFailed(error);
+        }
+      }
       // Nothing to save; the private list and the steps may still wait for the session's memory.
       await this.keepPrivateInSession();
       await this.keepUndoInSession();

@@ -27,6 +27,7 @@ import { treeStartDeps } from './browser-start';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
 import { Commit, treeFromStore } from './commit';
+import { bringBackAfterCrash } from './crash-recovery';
 import type { Timer } from './time-limit';
 import { newState, type Background } from './context';
 import { diagnosticsFile, inPrivateList } from './diagnostics-file';
@@ -100,6 +101,16 @@ export function countWrites(): void {
 
 /** A storage location in memory whose writes are counted. */
 export class CountedStore extends MemoryStore {
+  /** Does not answer: every read fails. */
+  failing = false;
+  override async list(path: string) {
+    if (this.failing) throw new Error('503');
+    return super.list(path);
+  }
+  override async get(path: string) {
+    if (this.failing) throw new Error('503');
+    return super.get(path);
+  }
   override async put(path: string, text: string) {
     countWrite();
     return super.put(path, text);
@@ -228,6 +239,7 @@ export async function testBackground({
   stored = Promise.resolve({}),
   persisted: kept,
   place,
+  places = place ? [place] : [],
   device = { id: deviceId('dev-test'), name: 'Test', browser: 'Chrome', app: '' },
   backupIntervalMs = 0,
   hasBoundsEvent = true,
@@ -235,7 +247,10 @@ export async function testBackground({
   timer,
   flushLog,
   showTreeWindow = () => Promise.resolve(),
+  newSession = false,
 }: {
+  /** With `persisted` started before: the browser started anew, not only the background. */
+  newSession?: boolean;
   /** Writes the diagnostic log at once; none by default. */
   flushLog?: () => Promise<void>;
   /** Brings up the tree window; at once by default. */
@@ -248,6 +263,8 @@ export async function testBackground({
   stored?: Promise<Record<string, unknown>>;
   persisted?: Persisted;
   place?: ListPlace;
+  /** Several storage locations at once; `place` alone by default. */
+  places?: ListPlace[];
   device?: Device;
   /** Every change makes a backup by default: every change is a chance to leak. */
   backupIntervalMs?: number;
@@ -515,12 +532,13 @@ export async function testBackground({
   };
   // Started as the tracker starts: the store, the lists, the tree.
   state.store = store;
-  await listsCtl.load();
+  const storedNodes = await store.loadNodes();
+  const { lost: listsLost } = await listsCtl.load(storedNodes);
   if (kept?.started) {
     // Woken again: the tree as stored, the private list from the session, the browser's
     // windows matched, a window it was opening finished, the lists as wanted.
     const { tree, privateNodes } = treeFromStore(
-      await store.loadNodes(),
+      storedNodes,
       kept.session.privateList as TreeNode[] | undefined,
     );
     state.sync = new TreeSync(tree, { ...listsCtl.treeOptions(), ...holding });
@@ -530,8 +548,9 @@ export async function testBackground({
       const { windows, linkedBefore } = await matchSession({
         commit,
         sync: state.sync,
-        sessionSeen: { get: () => Promise.resolve(true), set: () => Promise.resolve() },
+        sessionSeen: { get: () => Promise.resolve(!newSession), set: () => Promise.resolve() },
         allWindows: () => bg.read.allWindows(),
+        bringBack: () => bringBackAfterCrash({ commit, lists: listsCtl, sync: state.sync, log }),
         takeSavedAtQuit: () => Promise.resolve([]),
         log,
         backupFailed: () => undefined,
@@ -557,6 +576,12 @@ export async function testBackground({
       editLists: (change) => listsCtl.editLists(change),
       statusOf: (id) => listsCtl.statusOf(id),
       setStatus: (id, value) => listsCtl.setStatus(id, value),
+      deletedHere: (id) => listsCtl.deletedHere(id),
+      deletionDone: (id) => listsCtl.deletionDone(id),
+      agreed: {
+        of: (id) => commit.agreedOf(id),
+        set: (id, count) => commit.agree(id, count),
+      },
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
       rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
@@ -586,7 +611,12 @@ export async function testBackground({
   /** A sync round in the place, then what it queued. */
   const round = async () => {
     if (!listSync || !place) throw new Error('no place to sync with');
-    await listSync.round([place], undefined, device, [place.id]);
+    await listSync.round(
+      places,
+      undefined,
+      device,
+      places.map((p) => p.id),
+    );
     await settle();
   };
   return {
@@ -621,6 +651,8 @@ export async function testBackground({
     linkTargetsUsed: () => linkTargetsUsed,
     settle,
     round,
+    /** How many lists the start found by their entries only. */
+    listsLost,
     /** The storage location its lists sync with, if any. */
     place,
     /** The diagnostic file as it would be saved now. */

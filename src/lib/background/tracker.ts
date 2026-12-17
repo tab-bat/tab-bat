@@ -85,6 +85,7 @@ import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
 import { browserWindows, gone, tellView } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
+import { bringBackAfterCrash } from './crash-recovery';
 import { realTimer } from './time-limit';
 import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
 import { diagnosticsFile as diagnosticsFileOf, inPrivateList } from './diagnostics-file';
@@ -872,7 +873,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // The browser keeps the list even when space runs short (with unlimitedStorage).
     // ignore: not granted: the browser may clear storage only under pressure, as without it.
     void navigator.storage?.persist?.().catch(() => false);
-    await listsCtl.load();
+    const storedNodes = await store.loadNodes();
+    const { lost } = await listsCtl.load(storedNodes);
+    if (lost > 0) startNotices.push(t.background.listsLost(lost));
     // The private list from the session's memory, after the background slept. Not readable:
     // the private list starts from the open private windows, and the session keeps what it
     // has until it can be read.
@@ -881,7 +884,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       tree: loaded,
       privateNodes,
       healed,
-    } = treeFromStore(await store.loadNodes(), isKnown(kept) ? kept : undefined);
+    } = treeFromStore(storedNodes, isKnown(kept) ? kept : undefined);
     if (healed > 0) {
       log('tree-healed', { nodeCount: healed });
       startNotices.push(t.background.treeHealed(healed));
@@ -925,6 +928,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         set: (seen) => browserSessionSeen.setValue(seen),
       },
       allWindows: () => browserWindows.allWindows(),
+      bringBack: async () => {
+        const back = await bringBackAfterCrash({ commit, lists: listsCtl, sync, log });
+        if (back.size > 0) startNotices.push(t.background.crashBroughtBack(back.size));
+        return back;
+      },
       takeSavedAtQuit: async () => {
         const ids = await savedAtQuitItem.getValue();
         // Not cleared: they count as none, or they would count at every later start.
@@ -1010,6 +1018,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       editLists: (change) => listsCtl.editLists(change),
       statusOf: (id) => listsCtl.statusOf(id),
       setStatus: (id, value) => listsCtl.setStatus(id, value),
+      deletedHere: (id) => listsCtl.deletedHere(id),
+      deletionDone: (id) => listsCtl.deletionDone(id),
+      agreed: {
+        of: (id) => commit.agreedOf(id),
+        set: (id, count) => commit.agree(id, count),
+      },
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
       rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),

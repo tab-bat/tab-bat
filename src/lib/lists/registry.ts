@@ -268,9 +268,16 @@ function extras(meta: { archiveSize?: number; private?: boolean; openPrivately?:
   };
 }
 
+const askOf = (listId: ListId, deletedAt: number, { deletedBy }: ListMeta): DeletionAsk => ({
+  listId,
+  deletedAt,
+  ...(deletedBy ? { deletedBy } : {}),
+});
+
 /**
  * Brings the lists here and the descriptions in the place together. `synced` are the lists
- * this device had in the place before: one of those missing here was deleted here.
+ * this device had in the place before and did not lose: one of those missing here was deleted
+ * here (the caller leaves out a list that is missing without having been deleted).
  */
 export function mergeLists(
   local: readonly ListInfo[],
@@ -296,6 +303,18 @@ export function mergeLists(
     const there = remote.get(list.id);
     const lockedAt = unopened.invisible?.get(list.id);
     const here = list.updatedAt ?? 0;
+    // Its description was lost here: the one there is what it is again, also a public one (no
+    // key for it is here, so it was no private list of this device). Deleted there, the user
+    // is asked; without one there it waits, and nothing of it goes out.
+    if (list.lost && lockedAt === undefined) {
+      if (there && there.deletedAt === undefined) {
+        lists.push({ id: list.id, name: there.name, updatedAt: there.updatedAt, ...extras(there) });
+        continue;
+      }
+      lists.push(list);
+      if (there?.deletedAt !== undefined) asked.push(askOf(list.id, there.deletedAt, there));
+      continue;
+    }
     // Private here, public there: only someone holding the list's key can make it public
     // (or delete it as a public list). Without that proof, whatever the times say, the
     // list stays private and its private description goes out again; its content never
@@ -314,11 +333,7 @@ export function mergeLists(
       } else if (unopened.inUse?.(list.id)) {
         // In doubt, keep: still used here, so the user decides.
         lists.push(list);
-        asked.push({
-          listId: list.id,
-          deletedAt: there.deletedAt,
-          ...(there.deletedBy ? { deletedBy: there.deletedBy } : {}),
-        });
+        asked.push(askOf(list.id, there.deletedAt, there));
       } else deleteHere.push(list.id);
       continue;
     }

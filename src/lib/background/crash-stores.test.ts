@@ -1,0 +1,615 @@
+/**
+ * A crash of the computer: the tree's database, the lists' sync records and `storage.local`
+ * each go back to a moment of their own. Nothing that had gone out is lost, nothing is
+ * deleted elsewhere because it is missing here, and no entry changes its list; and what is no
+ * crash is not taken for one.
+ */
+import 'fake-indexeddb/auto';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { fakeBrowser } from 'wxt/testing/fake-browser';
+import type { ListRecord } from '../lists/replica';
+import type { ListStatus } from '../settings';
+import { generateKey } from '../sync/format';
+import { keyStore } from '../sync/keystore';
+import { listId, placeId } from '../tree/test-tree';
+import { MAIN_LIST, type ListId, type TabNode, type WindowNode } from '../tree/types';
+import { ListsController } from './lists-controller';
+import { countedPlace, expectNoSink } from './test-background';
+import { crashable, only, syncAll, type Crashable, type Disk } from './test-crash';
+
+const HOME = listId('home');
+const SECRET = listId('secret');
+const OTHER = listId('other');
+const B_OWN = listId('b-own');
+const home = { id: HOME, name: 'Home', archiveSize: 50, updatedAt: 1 };
+const secret = { id: SECRET, name: 'Secret', archiveSize: 50, updatedAt: 1, private: true };
+const own = { id: B_OWN, name: 'Own', archiveSize: 50, updatedAt: 1 };
+const other = { id: OTHER, name: 'Other', archiveSize: 50, updatedAt: 1 };
+
+beforeEach(() => fakeBrowser.reset());
+
+/** Loads a list on a device, as its settings page does. */
+async function load(device: Crashable, id: ListId, status: ListStatus = 'active') {
+  await device.as(async () => {
+    await device.bg.lists.chooseStatus(id, status);
+    await device.bg.commit.inQueueAsync(() => device.bg.lists.applyListStatus());
+  });
+}
+
+/** Two devices with the list "home" loaded on both, in the storage locations given. */
+async function pair(places = [countedPlace()]) {
+  const a = await crashable('a', [home], places);
+  const b = await crashable('b', [own], places);
+  await a.addWindow('first', HOME, ['one', 'two']);
+  await syncAll(a, b);
+  await load(b, HOME);
+  await syncAll(a, b);
+  expect(b.in(HOME)).toEqual(['first', 'one', 'two']);
+  return { a, b, places };
+}
+
+/** A private list with its key on the devices, loaded. */
+async function withSecret(a: Crashable, b?: Crashable) {
+  const { key } = await generateKey();
+  for (const device of b ? [a, b] : [a]) {
+    await keyStore(device.kept.name).saveListKey(SECRET, key);
+  }
+  await a.as(() => a.bg.lists.editLists((now) => [...now, secret]));
+  if (!b) return;
+  await syncAll(a, b);
+  await load(b, SECRET);
+  await syncAll(a, b);
+}
+
+const withOther = (a: Crashable) => a.as(() => a.bg.lists.editLists((now) => [...now, other]));
+const deleteList = (a: Crashable, id: ListId) =>
+  a.as(() => a.bg.commit.inQueueAsync(() => a.bg.lists.deleteList(id)));
+
+const title = (device: Crashable, id: string) =>
+  (device.tree().get(id) as TabNode | undefined)?.title;
+const rename = (device: Crashable, id: string, to: string) =>
+  device.edit((tree) => void tree.update<TabNode>(id, { title: to }));
+/** The user moves a window into another list. */
+const moveTo = (device: Crashable, id: string, list: ListId) =>
+  device.edit((tree) => {
+    device.bg.commit.allowCrossing('user-move');
+    tree.update<WindowNode>(id, { listId: list });
+  });
+
+describe('the tree gone back to before the sync record', () => {
+  it('brings its entries back and sends none as deleted', async () => {
+    const { a, b } = await pair();
+    const before = await a.disk();
+    await a.addWindow('second', HOME, ['three']);
+    await syncAll(a, b);
+    await a.crash(only(before, 'tree'));
+    // At the start already, before any storage location is read.
+    expect(a.in(HOME)).toEqual(['first', 'one', 'second', 'three', 'two']);
+    await syncAll(a, b);
+    expect(b.in(HOME)).toEqual(['first', 'one', 'second', 'three', 'two']);
+    expect(a.content()).toEqual({ home: { first: ['one', 'two'], second: ['three'] } });
+    expect(a.errors).toEqual([]);
+  });
+
+  it('takes over changes, places and deletions of other devices again', async () => {
+    const { a, b } = await pair();
+    await a.addWindow('second', HOME, ['three', 'four']);
+    await syncAll(a, b);
+    const before = await a.disk();
+    await rename(b, 'one', 'renamed on B');
+    await b.edit((tree) => {
+      tree.remove('two');
+      tree.move('three', 'first');
+    });
+    await rename(a, 'four', 'renamed on A');
+    await syncAll(a, b);
+    await a.crash(only(before, 'tree'));
+    expect(a.content()).toEqual({ home: { first: ['one', 'three'], second: ['four'] } });
+    await syncAll(a, b);
+    for (const device of [a, b]) {
+      expect(device.in(HOME)).toEqual(['first', 'four', 'one', 'second', 'three']);
+      expect(title(device, 'one')).toBe('renamed on B');
+      expect(title(device, 'four')).toBe('renamed on A');
+      expect(device.tree().require('three').parentId).toBe('first');
+    }
+  });
+
+  it('may bring back what was deleted here right before, and then everywhere', async () => {
+    const { a, b } = await pair();
+    const before = await a.disk();
+    await a.edit((tree) => tree.remove('two'));
+    await syncAll(a, b);
+    expect(b.in(HOME)).toEqual(['first', 'one']);
+    await a.crash(only(before, 'tree'));
+    await syncAll(a, b);
+    expect(a.in(HOME)).toEqual(['first', 'one', 'two']);
+    expect(b.in(HOME)).toEqual(['first', 'one', 'two']);
+  });
+
+  it('puts an entry that had moved into another list there, a private one too', async () => {
+    const { a, b } = await pair();
+    await withSecret(a, b);
+    await a.addWindow('diary', HOME, ['d1']);
+    await syncAll(a, b);
+    const before = await a.disk();
+    await moveTo(a, 'diary', SECRET);
+    await syncAll(a, b);
+    expect(b.in(SECRET)).toEqual(['d1', 'diary']);
+    await a.crash(only(before, 'tree'));
+    expect(a.in(SECRET)).toEqual(['d1', 'diary']);
+    expect(a.in(HOME)).toEqual(['first', 'one', 'two']);
+    await syncAll(a, b);
+    for (const device of [a, b]) {
+      expect(device.in(SECRET)).toEqual(['d1', 'diary']);
+      expect(device.in(HOME)).toEqual(['first', 'one', 'two']);
+    }
+    expect(a.bg.logged.map((entry) => entry.kind)).not.toContain('crossing-refused');
+  });
+
+  it('never takes an entry out of a private list into a normal one', async () => {
+    const { a, b } = await pair();
+    await withSecret(a, b);
+    await a.addWindow('diary', SECRET, ['d1']);
+    await syncAll(a, b);
+    const before = await a.disk();
+    await moveTo(a, 'diary', HOME);
+    await syncAll(a, b);
+    await a.crash(only(before, 'tree'));
+    await syncAll(a, b);
+    for (const device of [a, b]) {
+      expect(device.in(SECRET)).toEqual(['d1', 'diary']);
+      expect(device.in(HOME)).toEqual(['first', 'one', 'two']);
+    }
+  });
+
+  it('that held a list not loaded: the list is whole once it is loaded', async () => {
+    const { a, b } = await pair();
+    await withOther(a);
+    await a.addWindow('x', OTHER, ['x1']);
+    await syncAll(a, b);
+    await load(b, OTHER);
+    await load(a, OTHER, 'unloaded');
+    const before = await a.disk();
+    await load(a, OTHER);
+    await a.addWindow('y', OTHER, ['y1']);
+    await syncAll(a, b);
+    await a.crash(only(before, 'tree'));
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.in(OTHER)).toEqual(['x', 'x1', 'y', 'y1']);
+  });
+
+  it('with several storage locations, one of them away', async () => {
+    const one = countedPlace();
+    const two = { ...countedPlace(), id: placeId('two') };
+    const { a, b } = await pair([one, two]);
+    const before = await a.disk();
+    await a.addWindow('second', HOME, ['three']);
+    await syncAll(a, b);
+    await a.crash(only(before, 'tree'));
+    two.store.failing = true;
+    await a.round();
+    two.store.failing = false;
+    await syncAll(a, b);
+    for (const device of [a, b]) {
+      expect(device.in(HOME)).toEqual(['first', 'one', 'second', 'three', 'two']);
+    }
+  });
+
+  it('with its record not readable at the start: the next round brings them back', async () => {
+    const { a, b } = await pair();
+    const before = await a.disk();
+    await a.addWindow('second', HOME, ['three']);
+    await syncAll(a, b);
+    const broken = vi
+      .spyOn(ListsController.prototype, 'loadRecord')
+      .mockRejectedValue(new Error('blocked'));
+    await a.crash(only(before, 'tree'));
+    broken.mockRestore();
+    expect(a.in(HOME)).toEqual(['first', 'one', 'two']);
+    await syncAll(a, b);
+    for (const device of [a, b]) {
+      expect(device.in(HOME)).toEqual(['first', 'one', 'second', 'three', 'two']);
+    }
+  });
+
+  it('without any storage location: the rest stays as it is', async () => {
+    const a = await crashable('a', [home], []);
+    await a.addWindow('first', HOME, ['one']);
+    const before = await a.disk();
+    await a.addWindow('second', HOME, ['three']);
+    await a.crash(only(before, 'tree'));
+    expect(a.in(HOME)).toEqual(['first', 'one']);
+    expect(a.errors).toEqual([]);
+  });
+
+  describe('with windows open at that moment', () => {
+    /** The browser's windows as it restored them: new ids, the same pages. */
+    const restored = (device: Crashable, windows: string[][]) => {
+      const { browserModel } = device.kept;
+      browserModel.windows.clear();
+      windows.forEach((tabs, w) => {
+        browserModel.open(900 + w, false);
+        tabs.forEach((tab, t) =>
+          browserModel.addTab(900 + w, 9000 + w * 100 + t, `https://example.com/${tab}`),
+        );
+      });
+    };
+    const open = (device: Crashable, window: string, chromeWindowId: number, tabs: string[]) =>
+      device.edit((tree) => {
+        tree.update<WindowNode>(window, { chromeWindowId });
+        tabs.forEach((id, i) =>
+          tree.update<TabNode>(id, { chromeTabId: chromeWindowId * 10 + i, active: i === 0 }),
+        );
+      });
+
+    it('each is one window of the tree, with its tabs once', async () => {
+      const { a, b } = await pair();
+      await open(a, 'first', 5, ['one', 'two']);
+      const before = await a.disk();
+      await a.edit((tree) => {
+        for (const id of ['three', 'four', 'five']) a.putTab(tree, id, 'first');
+      });
+      await open(a, 'first', 5, ['one', 'two', 'three', 'four', 'five']);
+      await a.addWindow('second', HOME, ['six', 'seven']);
+      await open(a, 'second', 6, ['six', 'seven']);
+      await a.addWindow('single', HOME, ['eight']);
+      await open(a, 'single', 7, ['eight']);
+      await syncAll(a, b);
+      restored(a, [['one', 'two', 'three', 'four', 'five'], ['six', 'seven'], ['eight']]);
+      await a.crash(only(before, 'tree'));
+      await syncAll(a, b);
+      const all = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight'];
+      expect(a.content()).toEqual({
+        home: {
+          first: ['five', 'four', 'one', 'three', 'two'],
+          second: ['seven', 'six'],
+          single: ['eight'],
+        },
+      });
+      for (const id of all) {
+        expect((a.tree().require(id) as TabNode).chromeTabId, id).not.toBeNull();
+      }
+      expect(b.in(HOME)).toEqual(a.in(HOME));
+    });
+  });
+});
+
+describe('what is no crash: a deletion goes out', () => {
+  const gone = async (a: Crashable, b: Crashable) => {
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.in(HOME)).toEqual(['first', 'one']);
+  };
+
+  it('right before the browser closes', async () => {
+    const { a, b } = await pair();
+    await a.edit((tree) => tree.remove('two'));
+    await a.restart();
+    await gone(a, b);
+  });
+
+  it('right before the background stops', async () => {
+    const { a, b } = await pair();
+    await a.edit((tree) => tree.remove('two'));
+    await a.wake();
+    await gone(a, b);
+  });
+
+  it('after a save that failed', async () => {
+    const { a, b } = await pair();
+    await rename(b, 'one', 'new');
+    await b.round();
+    const save = vi.spyOn(a.bg.store, 'save').mockRejectedValueOnce(new Error('full'));
+    await a.round();
+    expect(save).toHaveBeenCalled();
+    await a.edit((tree) => tree.remove('two'));
+    await a.restart();
+    await gone(a, b);
+    expect(title(a, 'one')).toBe('new');
+  });
+
+  it('after the update from a version without the numbers, and nothing else changes', async () => {
+    const { a, b, places } = await pair();
+    const disk = await a.disk();
+    disk.tree.marks = [];
+    for (const [, record] of disk.records.records!) delete (record as ListRecord).agreed;
+    await a.crash(disk);
+    expect(a.in(HOME)).toEqual(['first', 'one', 'two']);
+    const packs = () =>
+      [...places[0]!.store.files.keys()].filter((path) => path.includes('/events/'));
+    const sent = packs();
+    await a.round();
+    expect(packs()).toEqual(sent);
+    expect(a.bg.logged.map((entry) => entry.kind)).not.toContain('crash-brought-back');
+    await a.edit((tree) => tree.remove('two'));
+    await a.restart();
+    await gone(a, b);
+  });
+
+  it('of everything in a list', async () => {
+    const { a, b } = await pair();
+    await a.edit((tree) => tree.remove('first'));
+    await a.restart();
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.in(HOME)).toEqual([]);
+    expect(b.lists()).toContain(HOME);
+  });
+
+  it('by undo', async () => {
+    const { a, b } = await pair();
+    await a.as(async () => {
+      a.bg.commit.enqueue(() => {
+        a.putTab(a.tree(), 'three', 'first');
+        return { label: 'added' };
+      });
+      await a.bg.settle();
+    });
+    await syncAll(a, b);
+    expect(b.in(HOME)).toContain('three');
+    await a.as(() => a.bg.fromView({ type: 'undo' }));
+    await a.restart();
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.in(HOME)).toEqual(['first', 'one', 'two']);
+  });
+
+  it('of a list, right before the browser closes', async () => {
+    const { a, b } = await pair();
+    await withOther(a);
+    await a.addWindow('x', OTHER, ['x1']);
+    await syncAll(a, b);
+    expect(b.lists()).toContain(OTHER);
+    await deleteList(a, OTHER);
+    await a.restart();
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.lists()).not.toContain(OTHER);
+  });
+
+  it('of a list, made with the version before and still to go out', async () => {
+    const { a, b } = await pair();
+    await withOther(a);
+    await syncAll(a, b);
+    await deleteList(a, OTHER);
+    const disk = await a.disk();
+    disk.tree.marks = [];
+    await a.crash(disk);
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.lists()).not.toContain(OTHER);
+  });
+});
+
+describe('the sync record gone back to before the tree', () => {
+  it('stamps nothing anew: a later change from elsewhere still wins', async () => {
+    const { a, b } = await pair();
+    const before = await a.disk();
+    await rename(a, 'one', 'from A');
+    await a.addWindow('second', HOME, ['three']);
+    await syncAll(a, b);
+    await a.crash(only(before, 'records'));
+    // Changed on B before the next round of A, and out only after it.
+    await rename(b, 'one', 'from B');
+    await a.round();
+    await syncAll(b, a);
+    for (const device of [a, b]) {
+      expect(title(device, 'one')).toBe('from B');
+      expect(device.in(HOME)).toEqual(['first', 'one', 'second', 'three', 'two']);
+    }
+  });
+
+  it('sends nothing at all when nothing changed', async () => {
+    const { a, b } = await pair();
+    const before = await a.disk();
+    await rename(a, 'one', 'from A');
+    await rename(b, 'two', 'from B');
+    await a.addWindow('second', HOME, ['three']);
+    await syncAll(a, b);
+    await a.crash(only(before, 'records'));
+    await a.round();
+    const stamps = async () => {
+      const { state } = (await a.bg.lists.loadRecord(HOME))!;
+      return [...state.values()].map((node) => node.changed).sort();
+    };
+    const b1 = [...(await b.bg.lists.loadRecord(HOME))!.state.values()].map((n) => n.changed);
+    expect(await stamps()).toEqual(b1.sort());
+  });
+
+  it('keeps what was deleted deleted', async () => {
+    const { a, b } = await pair();
+    const before = await a.disk();
+    await a.edit((tree) => tree.remove('two'));
+    await syncAll(a, b);
+    await a.crash(only(before, 'records'));
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.in(HOME)).toEqual(['first', 'one']);
+  });
+});
+
+describe('the settings gone back to before a list', () => {
+  it('keep its entries in it, never in another list', async () => {
+    const a = await crashable('a', [home], []);
+    const before = await a.disk();
+    await withSecret(a);
+    await a.addWindow('hidden', SECRET, ['h1']);
+    await a.crash(only(before, 'settings'));
+    await a.edit((tree) => void tree.update<WindowNode>('hidden', { name: 'changed' }));
+    expect(a.in(HOME)).toEqual([]);
+    expect(a.in(SECRET)).toEqual(['h1', 'hidden']);
+    expect(a.bg.lists.lists).toEqual([home, secret]);
+    expect(a.kept.lists).toEqual([home, secret]);
+  });
+
+  it('delete it on no device', async () => {
+    const { a, b } = await pair();
+    const before = await a.disk();
+    await withOther(a);
+    await a.addWindow('new', OTHER, ['n1']);
+    await syncAll(a, b);
+    expect(b.lists()).toContain(OTHER);
+    await a.crash(only(before, 'settings'));
+    await syncAll(a, b);
+    expect(b.lists()).toContain(OTHER);
+    expect(a.lists()).toContain(OTHER);
+    expect(a.in(OTHER)).toEqual(['n1', 'new']);
+  });
+
+  it('delete it on no device, the copy beside the tree gone back too', async () => {
+    const { a, b } = await pair();
+    const before = await a.disk();
+    await withOther(a);
+    await a.addWindow('new', OTHER, ['n1']);
+    await syncAll(a, b);
+    await load(b, OTHER);
+    await syncAll(a, b);
+    await a.crash(only(before, 'settings', 'tree'));
+    await syncAll(a, b);
+    expect(b.in(OTHER)).toEqual(['n1', 'new']);
+    // It arrives again, as from another device.
+    expect(a.lists()).toContain(OTHER);
+    await load(a, OTHER);
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.in(OTHER)).toEqual(['n1', 'new']);
+  });
+
+  it('lost altogether: the lists are as they were, without one more', async () => {
+    const { a, b } = await pair();
+    await withSecret(a, b);
+    await a.addWindow('hidden', SECRET, ['h1']);
+    await syncAll(a, b);
+    const lists = a.lists().sort();
+    const disk = await a.disk();
+    disk.settings.values = {
+      lists: [{ id: MAIN_LIST, name: '' }],
+      status: {},
+      defaultList: MAIN_LIST,
+      rekeyed: [],
+    };
+    await a.crash(only(disk, 'settings'));
+    await syncAll(a, b);
+    expect(a.lists().sort()).toEqual(lists);
+    for (const device of [a, b]) expect(device.in(SECRET)).toEqual(['h1', 'hidden']);
+  });
+
+  it('to before it was made private: it stays private', async () => {
+    const a = await crashable('a', [home, other], []);
+    await a.addWindow('plan', OTHER, ['p1']);
+    const before = await a.disk();
+    await a.as(() => a.bg.lists.makePrivate(OTHER, true));
+    await a.crash(only(before, 'settings'));
+    expect(a.bg.lists.keptPrivate(OTHER)).toBe(true);
+  });
+
+  it('to while it was not loaded: its entries stay whole', async () => {
+    const { a, b } = await pair();
+    await withSecret(a, b);
+    await a.addWindow('hidden', SECRET, ['h1']);
+    await syncAll(a, b);
+    await load(a, SECRET, 'unloaded');
+    const before = await a.disk();
+    await load(a, SECRET);
+    await a.crash(only(before, 'settings'));
+    expect(a.in(SECRET)).toEqual([]);
+    await syncAll(a, b);
+    expect(b.in(SECRET)).toEqual(['h1', 'hidden']);
+    await load(a, SECRET);
+    await syncAll(a, b);
+    expect(a.in(SECRET)).toEqual(['h1', 'hidden']);
+  });
+
+  it('to before one was deleted: it stays deleted', async () => {
+    const { a, b } = await pair();
+    await withOther(a);
+    await a.addWindow('x', OTHER, ['x1']);
+    await syncAll(a, b);
+    const before = await a.disk();
+    await deleteList(a, OTHER);
+    await syncAll(a, b);
+    expect(b.lists()).not.toContain(OTHER);
+    await a.crash(only(before, 'settings'));
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.lists()).not.toContain(OTHER);
+    expect(a.in(HOME)).toEqual(['first', 'one', 'two']);
+  });
+});
+
+describe('entries of a list that nothing describes any more', () => {
+  /** The settings gone back to before the list, and no copy beside the tree (as before 1.6). */
+  async function lost(device: Crashable, settings: Disk) {
+    const disk = await device.disk();
+    disk.tree.marks = [];
+    await keyStore(device.kept.name).clearListKey(SECRET);
+    await device.crash({ ...only(disk, 'tree'), ...only(settings, 'settings') });
+  }
+
+  it('are in a private list of their own, and nowhere else', async () => {
+    const a = await crashable('a', [home], [countedPlace()]);
+    await a.addWindow('first', HOME, ['one']);
+    await a.round();
+    const before = await a.disk();
+    await withSecret(a);
+    await a.addWindow('hidden', SECRET, ['h1-very-secret']);
+    await lost(a, before);
+    expect(a.bg.listsLost).toBe(1);
+    expect(a.in(HOME)).toEqual(['first', 'one']);
+    expect(a.in(SECRET)).toEqual(['h1-very-secret', 'hidden']);
+    expect(a.bg.lists.lists).toEqual([
+      home,
+      { id: SECRET, name: 'Recovered list', archiveSize: -1, private: true, lost: true },
+    ]);
+    const { nodes, missing } = await a.as(() => a.bg.lists.backupData());
+    expect(nodes.map((node) => node.id)).not.toContain('hidden');
+    expect(missing).toEqual([SECRET]);
+    await a.as(() =>
+      expectNoSink(a.bg, 'very-secret', { keptIn: SECRET, ids: { nodes: ['hidden'] } }),
+    );
+    // Said once: the next start finds the list.
+    await a.restart();
+    expect(a.bg.listsLost).toBe(0);
+    expect(a.in(SECRET)).toEqual(['h1-very-secret', 'hidden']);
+  });
+
+  it('are in the list again once a storage location describes it', async () => {
+    const { a, b } = await pair();
+    const before = await a.disk();
+    await withOther(a);
+    await a.addWindow('new', OTHER, ['n1']);
+    await syncAll(a, b);
+    await load(b, OTHER);
+    await syncAll(a, b);
+    await lost(a, before);
+    expect(a.bg.lists.keptPrivate(OTHER)).toBe(true);
+    await b.addWindow('more', OTHER, ['m1']);
+    await syncAll(a, b);
+    expect(a.bg.lists.lists.find((list) => list.id === OTHER)).toEqual(other);
+    for (const device of [a, b]) expect(device.in(OTHER)).toEqual(['m1', 'more', 'n1', 'new']);
+  });
+
+  it('wait for the key when the storage location has it as private', async () => {
+    const { a, b } = await pair();
+    const before = await a.disk();
+    await withSecret(a, b);
+    await a.addWindow('hidden', SECRET, ['h1']);
+    await syncAll(a, b);
+    const key = (await keyStore(a.kept.name).loadListKey(SECRET))!;
+    await lost(a, before);
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.in(SECRET)).toEqual(['h1', 'hidden']);
+    await keyStore(a.kept.name).addPendingListKey(key);
+    await syncAll(a, b);
+    expect(a.bg.lists.lists.find((list) => list.id === SECRET)?.name).toBe('Secret');
+    for (const device of [a, b]) expect(device.in(SECRET)).toEqual(['h1', 'hidden']);
+  });
+
+  it('go out as a list of their own once the user makes it public', async () => {
+    const { a, b } = await pair();
+    const before = await a.disk();
+    await withSecret(a);
+    await a.addWindow('hidden', SECRET, ['h1']);
+    await lost(a, before);
+    await syncAll(a, b);
+    expect(b.lists()).not.toContain(SECRET);
+    await a.as(() => a.bg.lists.makePrivate(SECRET, false));
+    await syncAll(a, b);
+    expect(b.lists()).toContain(SECRET);
+    await load(b, SECRET);
+    await syncAll(a, b);
+    expect(b.in(SECRET)).toEqual(['h1', 'hidden']);
+  });
+});

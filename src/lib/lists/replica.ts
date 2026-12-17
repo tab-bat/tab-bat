@@ -9,6 +9,7 @@ import { errorKind } from '../diagnostics';
 import { MAX_HELD_AHEAD, MAX_PACK_CHARS } from '../limits';
 import { applyShared, type Applied } from '../shared/apply';
 import {
+  agreeWhereSame,
   applyEvents,
   Clock,
   completeKnown,
@@ -27,6 +28,7 @@ import type { Tree } from '../tree/tree';
 import { topLevelIn } from '../tree/lists';
 import { isOpen, type ListId, type NodeId } from '../tree/types';
 import { PackTaken, type EventLog, type LogCursor, type Pack } from './event-log';
+import { bringBack } from './bring-back';
 import { listTree, listView, mergeList, withoutForeign } from './list-tree';
 import { SyncError } from '../sync/format';
 import type { SyncTarget } from '../settings';
@@ -89,6 +91,19 @@ export interface ListRecord {
    * in the state yet, taken in once their time comes (at most `MAX_HELD_AHEAD`).
    */
   ahead?: RoomEvent[];
+  /**
+   * Entries of the shared state left out of the tree because it had them in another list: once
+   * they are gone there (they moved, and that list had its turn), they are taken in.
+   */
+  leftOut?: NodeId[];
+  /**
+   * The number of the last agreement with the tree: one more with each `exchange` that changed
+   * the record. The tree's database holds the same number, written with the tree the record
+   * agreed to (`Commit.agree`) and before the record. The two go back on their own in a crash
+   * of the computer: a smaller number there says that the tree is older than this record, and
+   * what it lacks was not deleted. Missing: from before this number (the update from 1.5).
+   */
+  agreed?: number;
 }
 
 export function newListRecord(listId: ListId, member: DeviceId): ListRecord {
@@ -574,9 +589,13 @@ export function exchange(
   clock: Clock,
   pulled: boolean,
   loadedNow = false,
+  /** The agreement the tree has (`ListRecord.agreed`); not given: the one of the record. */
+  treeAgreed: number = record.agreed ?? 0,
 ): Exchanged {
   let applied: Applied | undefined;
   let foreign = 0;
+  const agreed = record.agreed ?? 0;
+  const before = { known: record.known, inPlace: changesInPlace(record) };
   // Agreed by an older version: what it did not know may be in the state by now, from a device
   // with this version, and is taken into the tree below.
   const updated = completeKnown(record.known);
@@ -585,6 +604,18 @@ export function exchange(
     record.known = new Map();
     record.pending = [];
     record.fresh = true;
+  }
+  // Moved here from another list, whose turn came after this one's: it is out of that now.
+  if (record.leftOut?.some((id) => !tree.get(id))) record.fresh = true;
+  if (treeAgreed < agreed) {
+    // The tree went back to before this record (the start did not bring it back: the record
+    // was not readable then, the list not loaded): what it lacks was lost, not deleted.
+    bringBack(tree, record);
+  } else if (treeAgreed > agreed && record.known.size > 0) {
+    // The record went back to before the tree: what the tree took in since is in the state
+    // again by now (read from the places) and is no change made here.
+    const shared = materialize(record.state);
+    if (agreeWhereSame(listView(tree, record.listId), shared, record.known)) changedInPlace(record);
   }
   /** What is different here, as events with times of now, into the state. */
   const ownChanges = (): RoomEvent[] => {
@@ -614,7 +645,10 @@ export function exchange(
   if (pulled || record.fresh || updated) {
     const shared: Map<NodeId, SharedNode> = materialize(record.state);
     // Only this list's entries: what the tree has in another list stays there.
-    foreign = withoutForeign(shared, tree, record.listId);
+    const out = withoutForeign(shared, tree, record.listId);
+    foreign = out.size;
+    if (foreign > 0) record.leftOut = [...out].filter((id) => tree.get(id));
+    else delete record.leftOut;
     const sub = listTree(tree, record.listId);
     applied = applyShared(sub, shared, record.known);
     mergeList(tree, record.listId, sub);
@@ -653,6 +687,14 @@ export function exchange(
   // What is still different here: kept because open here, lifted out of what went, new here
   // in a record that knew nothing before.
   events.push(...ownChanges());
+  if (
+    record.agreed === undefined ||
+    treeAgreed !== agreed ||
+    record.known !== before.known ||
+    changesInPlace(record) !== before.inPlace
+  ) {
+    record.agreed = Math.max(treeAgreed, agreed) + 1;
+  }
   return { applied, events, ...(foreign > 0 ? { foreign } : {}) };
 }
 

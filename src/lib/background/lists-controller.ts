@@ -12,6 +12,7 @@ import { planImportLists } from '../lists/import-lists';
 import { arrivalNoted, withoutSeen } from '../lists/arrived';
 import { ARRIVED_STATUS, asksStill, keptAfter, type DeletionAsk } from '../lists/registry';
 import { recordStore, type RecordStore } from '../lists/record-store';
+import { listsAtStart, lostLists, sameLists } from '../lists/lists-at-start';
 import { neverRead, parkedChangedHere, rekeyCanGo, type ListRecord } from '../lists/replica';
 import { localNode } from '../shared/apply';
 import { materialize } from '../shared/crdt';
@@ -91,6 +92,7 @@ import {
 } from './backup-cleanup';
 import { afterRun, madePublic, waitingFor } from '../lists/backup-cleanups';
 import { own } from '../guards';
+import { isKnown, unknownOnError } from '../unknown';
 import { errorText, type Commit, type Undoable } from './commit';
 import type { ListSync } from './list-sync';
 import { readOnlyNodes } from './remotes';
@@ -255,10 +257,14 @@ export function entriesOfRecord(
 export function leaveSource(
   parked: ParkedList | undefined,
   record: ListRecord | undefined,
+  /** The last agreement with the record that the parked entries have; without it, its own. */
+  agreed: number = record?.agreed ?? 0,
 ): 'parked' | 'record' | 'none' {
   const hasParked = (parked?.top.length ?? 0) > 0;
   if (!record || neverRead(record)) return hasParked ? 'parked' : 'none';
   if (!parked || !hasParked) return 'record';
+  // Gone back to before the record in a crash: what differs is older, not a change made here.
+  if (agreed < (record.agreed ?? 0)) return 'record';
   const root = { id: ROOT_ID, type: 'root', parentId: null, children: parked.top } as TreeNode;
   return parkedChangedHere(record, Tree.fromNodes([root, ...parked.nodes])) ? 'parked' : 'record';
 }
@@ -289,6 +295,10 @@ export class ListsController {
    * yet: gone here, and left out of every write of the lists (see `finishDeletion`).
    */
   private readonly deleting = new Set<ListId>();
+  /** Lists deleted here whose deletion may still have to go out (`ListMarks.deleted`). */
+  private deleted = new Set<ListId>();
+  /** The lists as the tree's database has them (`ListMarks.lists`); undefined: not written. */
+  private listsKept: readonly ListInfo[] | undefined;
   /**
    * The values of the lists this background wrote and the storage has not reported back yet,
    * oldest first: a report of an older one comes after a newer one is in `lists` already.
@@ -325,15 +335,80 @@ export class ListsController {
     this.deps.log(kind, data);
   }
 
-  /** Reads the lists at the start; the first list gets a name, every list an archive size. */
-  async load(): Promise<void> {
+  /**
+   * Reads the lists at the start; the first list gets a name, every list an archive size.
+   * `nodes`: the stored entries of the tree. Gives how many lists were found by their entries
+   * only (`ListInfo.lost`).
+   */
+  async load(nodes: readonly TreeNode[] = []): Promise<{ lost: number }> {
+    const store = this.deps.store();
+    const parked = await store.loadParked();
+    const marks = await store.loadMarks();
+    this.deps.commit.holdAgreed(marks.agreed);
+    this.deleted = marks.deleted;
+    this.listsKept = marks.lists;
+    const stored = withoutReserved(await this.settings.lists());
+    /** The lists with entries on this device, in the tree or parked. */
+    const inTree = new Set(
+      nodes.flatMap((n) => (n.parentId === ROOT_ID ? [n.listId ?? MAIN_LIST] : [])),
+    );
+    const withEntries = new Set([
+      ...inTree,
+      ...parked.flatMap((list) => (list.top.length > 0 ? [list.listId] : [])),
+    ]);
+    // The settings and the databases each go back on their own in a crash of the computer:
+    // the lists are what the settings and the copy beside the tree say together.
+    const missing = (marks.lists ?? []).some((list) => !stored.some((l) => l.id === list.id));
+    const ids = missing || !marks.lists ? await unknownOnError(this.records.ids()) : [];
+    // Records not readable: whether one is there is not known, so nothing counts as gone.
+    const isHere = (id: ListId) => withEntries.has(id) || !isKnown(ids) || ids.includes(id);
+    const lists = listsAtStart(stored, marks.lists, isHere);
     // Deletions that stopped half way are finished first: their entries never go back into
     // the tree, and the lists never hold them again, not even for a moment.
-    const parked = await this.deps.store().loadParked();
-    const lists = withoutReserved(await this.settings.lists());
     const { finish, keep } = unfinishedDeletions(parked, lists);
     for (const id of finish) this.deleting.add(id);
     this.lists = lists.filter((list) => !this.deleting.has(list.id));
+    if (!marks.lists) {
+      // The first start with the marks: a record without its list is a deletion still to go
+      // out, as before them. With entries here it is none.
+      const gone = (isKnown(ids) ? ids : []).filter(
+        (id) => !withEntries.has(id) && !lists.some((list) => list.id === id),
+      );
+      if (gone.length > 0) await store.markDeleted(gone);
+      for (const id of gone) this.deleted.add(id);
+    }
+    this.status = await this.settings.status();
+    const found = lostLists(withEntries, [...lists.map((l) => l.id), ...this.deleting]);
+    const lost: ListInfo[] = [];
+    for (const id of found) {
+      // With its key here it was a private list of this device: it stays one for the sync too.
+      const key = await unknownOnError(this.keys.loadListKey(id));
+      lost.push({
+        id,
+        name: t.background.lostList,
+        archiveSize: UNLIMITED_ARCHIVE,
+        private: true,
+        ...(isKnown(key) && key ? {} : { lost: true }),
+      });
+    }
+    const back = lists.filter((list) => !stored.some((l) => l.id === list.id));
+    for (const list of [...back, ...lost]) {
+      // Not loaded here, as its entries say: its status comes before the list, as always.
+      if (withEntries.has(list.id) && !inTree.has(list.id) && !(list.id in this.status)) {
+        await this.writeStatus(list.id, 'unloaded');
+      }
+    }
+    if (back.length + lost.length > 0) {
+      this.log('lists-brought-back', { listCount: back.length, lost: lost.length });
+    }
+    if (lost.length > 0 || !sameLists(lists, stored)) {
+      const atStart = [...this.lists, ...lost];
+      this.lists = atStart;
+      await this.changeLists(() => atStart).catch((error: unknown) => {
+        // Not in the settings: known here all the same, put together again at the next start.
+        this.log('lists-keep-error', { message: errorKind(error) });
+      });
+    } else await this.keepLists(this.lists);
     // The first list gets a real name once, in the language of now; from then on it is a
     // list like any other and keeps its name in exports and on other computers.
     if (this.lists.some((list) => !list.name)) {
@@ -341,7 +416,6 @@ export class ListsController {
       await this.changeLists((now) => now.map((list) => (list.name ? list : { ...list, name })));
     }
     await this.fillArchiveSizes();
-    this.status = await this.settings.status();
     this.defaultList = await this.settings.defaultList();
     this.parked = new Map(
       parked.flatMap((list) => {
@@ -356,7 +430,7 @@ export class ListsController {
     for (const id of keep) {
       await this.deps
         .store()
-        .editParked(this.parked.get(id), undefined)
+        .putParked(this.parked.get(id)!)
         // ignore: still marked in the database, it is kept again with the next start.
         .catch(() => undefined);
     }
@@ -369,6 +443,27 @@ export class ListsController {
         });
       });
     }
+    return { lost: lost.length };
+  }
+
+  /**
+   * Whether a list missing here was deleted here. Any other missing one was lost (the settings
+   * went back in a crash, say): it comes back, and is deleted nowhere.
+   */
+  deletedHere(id: ListId): boolean {
+    return this.deleting.has(id) || this.deleted.has(id);
+  }
+
+  /** A list's sync record as it is now. */
+  loadRecord(id: ListId): Promise<ListRecord | undefined> {
+    return this.records.load(id);
+  }
+
+  /** A list's deletion is in every storage location, or never goes out: its mark goes. */
+  async deletionDone(id: ListId): Promise<void> {
+    if (!this.deleted.has(id)) return;
+    await this.deps.store().dropDeleted(id);
+    this.deleted.delete(id);
   }
 
   /** What the tree's sync asks of the lists. */
@@ -570,7 +665,7 @@ export class ListsController {
   private async leavingNodes(listId: ListId): Promise<TreeNode[] | 'damaged'> {
     if (this.statusOf(listId) === 'active') return this.nodesWithParked();
     const record = await this.records.load(listId);
-    const source = leaveSource(this.parked.get(listId), record);
+    const source = leaveSource(this.parked.get(listId), record, this.deps.commit.agreedOf(listId));
     if (source === 'parked') return this.nodesWithParked();
     if (source === 'none') return [];
     return entriesOfRecord(record, listId);
@@ -820,7 +915,9 @@ export class ListsController {
       await this.settings.setDefaultList(target);
       this.defaultList = target;
     }
-    await this.deps.store().editParked(undefined, listId);
+    await this.deps.store().dropDeletedList(listId);
+    this.deps.commit.forgetAgreed(listId);
+    this.deleted.add(listId);
     this.deleting.delete(listId);
   }
 
@@ -1034,6 +1131,7 @@ export class ListsController {
     const before = this.lists;
     const after = edit(before);
     this.lists = after;
+    await this.keepLists(after);
     await this.settings.editLists((now) => {
       const next = edit(now);
       if (next !== now) this.noteWritten(JSON.stringify(next));
@@ -1065,6 +1163,24 @@ export class ListsController {
       }
     }
     return { before, after };
+  }
+
+  /**
+   * The lists beside the tree, before the settings have them: entries of a new list are saved
+   * only after it is there, so a list that went with the settings is found here. A failed
+   * write is tried again with the next change; the settings have the lists all the same.
+   */
+  private async keepLists(lists: readonly ListInfo[]): Promise<void> {
+    if (this.listsKept && sameLists(lists, this.listsKept)) return;
+    try {
+      await this.deps.store().saveLists(lists);
+      this.listsKept = lists;
+      for (const list of lists) this.deleted.delete(list.id);
+    } catch (error) {
+      // ignore: logged; the copy is only for a start after a crash.
+      this.listsKept = undefined;
+      this.log('lists-keep-error', { message: errorKind(error) });
+    }
   }
 
   /** Changes the lists' status as it is at that moment, here and in the settings. */
@@ -1221,12 +1337,30 @@ export class ListsController {
       if (older) return;
     }
     // A list being deleted stays gone, even if a value with it is reported.
-    const value = withoutReserved(changed).filter((list) => !this.deleting.has(list.id));
+    const reported = withoutReserved(changed).filter((list) => !this.deleting.has(list.id));
+    // One with entries here that the value lacks was not deleted (that takes its entries out
+    // first): it stays, or its entries would be taken into another list.
+    const sync = this.deps.sync() as TreeSync | undefined;
+    const stays = this.lists.filter(
+      (list) =>
+        !reported.some((l) => l.id === list.id) &&
+        ((this.parked.get(list.id)?.top.length ?? 0) > 0 ||
+          (sync !== undefined && topLevelIn(sync.tree.map, list.id).length > 0)),
+    );
+    const value = stays.length > 0 ? [...reported, ...stays] : reported;
     // Changed from outside the background (an older settings page, another tool): out to
     // the other devices soon. What the background wrote itself is already in `lists`.
     const fromOptions = JSON.stringify(value) !== JSON.stringify(this.lists);
     const before = this.lists;
     this.lists = value;
+    if (stays.length > 0) {
+      this.log('lists-kept', { listCount: stays.length });
+      // Into the settings again.
+      void this.changeLists((now) => [
+        ...now,
+        ...stays.filter((list) => !now.some((l) => l.id === list.id)),
+      ]).catch((error: unknown) => this.log('lists-keep-error', { message: errorKind(error) }));
+    } else void this.keepLists(value);
     this.followListChange(before, value, fromOptions);
   }
 
@@ -1379,6 +1513,8 @@ export class ListsController {
           // missed this change would not lock the list on a device without the new key, and
           // the older private description would take a list made public back.
           const next: ListInfo = { ...l, updatedAt: stampAfter(at, l.updatedAt) };
+          // Decided by the user: no longer a list of which only the entries are known.
+          delete next.lost;
           if (on) next.private = true;
           else {
             delete next.private;

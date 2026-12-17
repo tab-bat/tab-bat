@@ -163,6 +163,19 @@ export interface ListSyncDeps {
   /** A list was deleted here because it was deleted elsewhere. */
   onDeletedElsewhere?: (name: string, by: string | undefined) => void;
   /**
+   * Whether a list with a record here that is missing from the lists was deleted here; any
+   * other one was lost (a crash took the settings back) and arrives again. Without it, every
+   * one was deleted.
+   */
+  deletedHere?: (id: ListId) => boolean;
+  /** A list's deletion is out, or never goes out: the mark that it was deleted here goes. */
+  deletionDone?: (id: ListId) => Promise<void>;
+  /**
+   * The number of the last agreement the tree has with a list's record (`ListRecord.agreed`),
+   * and a new one, saved with the tree: called within a step of `inQueueSaved` only.
+   */
+  agreed?: { of(id: ListId): number; set(id: ListId, count: number): void };
+  /**
    * Lists to be taken out of older backups (`src/lib/lists/backup-cleanups.ts`): the request
    * made here goes out with the list's events, sealed like them; one from elsewhere is taken
    * up here. Without it, requests are neither sent nor taken up (as by an older version).
@@ -329,8 +342,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
    * come back with the list (joined again, or arrived again in the same lifetime of the
    * background), and its `known` would send every entry as deleted here.
    */
-  function forget(id: ListId): Promise<void> {
-    return records.forget(id);
+  async function forget(id: ListId): Promise<void> {
+    await records.forget(id);
+    await deps.deletionDone?.(id);
   }
 
   /** A read-only list as shown, from what its record holds (as last read here). */
@@ -836,7 +850,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
 
     // Which lists there are.
     const { metas, invisible, unsure, seenIn, proven, unread, held } = await readMetas(places, key);
-    const synced = new Set(await records.ids());
+    const recorded = await records.ids();
+    // Missing here without having been deleted here: not one this device had and gave up.
+    const synced = new Set(
+      recorded.filter(
+        (id) => deps.lists().some((l) => l.id === id) || (deps.deletedHere?.(id) ?? true),
+      ),
+    );
     lastDescribed = new Set([
       ...seenIn.keys(),
       ...deps.lists().flatMap((l) => (unread(l.id).size > 0 ? [l.id] : [])),
@@ -1268,9 +1288,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           asRead(list.id);
         if (active) {
           passive.delete(list.id);
-          const { value: result, saved } = await deps.inQueueSaved((tree) =>
-            stillHere() ? exchange(current, tree, clock, pulled, loadedNow) : undefined,
-          );
+          const { value: result, saved } = await deps.inQueueSaved((tree) => {
+            if (!stillHere()) return undefined;
+            const agreed = deps.agreed?.of(list.id);
+            const done = exchange(current, tree, clock, pulled, loadedNow, agreed);
+            deps.agreed?.set(list.id, current.agreed!);
+            return done;
+          });
           if (!result) {
             deps.log('list-round-skipped', { list: list.id });
             if (!deps.lists().some((l) => l.id === list.id)) await forget(list.id);

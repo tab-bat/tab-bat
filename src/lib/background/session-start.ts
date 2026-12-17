@@ -14,6 +14,11 @@ export interface SessionStartDeps {
   sessionSeen: { get(): Promise<boolean>; set(seen: true): Promise<unknown> };
   allWindows(): Promise<BrowserWindow[]>;
   /**
+   * In a new session, before the windows are read: what a crash of the computer took from the
+   * tree comes back (`crash-recovery.ts`). Gives the entries that are back.
+   */
+  bringBack?(): Promise<ReadonlySet<NodeId>>;
+  /**
    * The windows "Save all and quit" saved at the end of the last session, and forgets them:
    * asked at every start, also on waking, as the browser went on running then.
    */
@@ -57,10 +62,17 @@ export async function matchSession(deps: SessionStartDeps): Promise<SessionStart
   const savedAtQuit = await deps.takeSavedAtQuit().catch(() => []);
   try {
     newSession = !(await deps.sessionSeen.get());
-    windows = await backupThenRead(deps, newSession);
+    if (newSession) await backupFirst(deps);
+    const broughtBack = newSession ? await deps.bringBack?.() : undefined;
+    windows = await deps.allWindows();
     // Woken in the same session: the events that woke it come next and are taken as they
     // are; links they do not settle go a moment later.
-    sync.reconcile(windows, { newSession, waking: !newSession, savedAtQuit });
+    sync.reconcile(windows, {
+      newSession,
+      waking: !newSession,
+      savedAtQuit,
+      ...(broughtBack ? { broughtBack } : {}),
+    });
   } catch (error) {
     // The tree is in use from here on. Unless this is known to be the same session, its
     // links are ids of the last one, which the browser hands out again for other tabs:
@@ -87,18 +99,13 @@ function linked(sync: Pick<TreeSync, 'tree'>): Set<number> {
   );
 }
 
-/** At a browser start, a backup first; then the browser's windows. */
-async function backupThenRead(
-  deps: SessionStartDeps,
-  newSession: boolean,
-): Promise<BrowserWindow[]> {
-  // A browser start is when the most can go wrong, so keep the state from before it. A
-  // failed backup is said, and does not stop the start.
-  if (newSession) {
-    await deps.commit.backup().catch((error: unknown) => {
-      deps.log('backup-error', { message: errorForLog(error) });
-      deps.backupFailed(error);
-    });
-  }
-  return deps.allWindows();
+/**
+ * A backup at a browser start, when the most can go wrong: the state from before it. A failed
+ * one is said, and does not stop the start.
+ */
+async function backupFirst(deps: SessionStartDeps): Promise<void> {
+  await deps.commit.backup().catch((error: unknown) => {
+    deps.log('backup-error', { message: errorForLog(error) });
+    deps.backupFailed(error);
+  });
 }

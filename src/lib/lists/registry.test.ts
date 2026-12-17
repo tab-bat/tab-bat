@@ -495,3 +495,27 @@ describe('the lists after a round', () => {
     ]);
   });
 });
+
+describe('a list of which only the entries are known here', () => {
+  const id = listId('lost');
+  const lost = { id, name: 'Recovered', private: true, lost: true };
+  const merged = (metas: [ListId, ListMeta][]) =>
+    mergeLists([lost], new Map(metas), new Set([id]), 5000);
+
+  it('is again what a storage location says', () => {
+    expect(merged([meta(id, 'Plans', 10)]).lists).toEqual([{ id, name: 'Plans', updatedAt: 10 }]);
+  });
+
+  it('without a description there it waits, and none goes out', () => {
+    const result = merged([]);
+    expect(result.lists).toEqual([lost]);
+    expect(JSON.stringify(result)).not.toContain('"updatedAt"');
+    expect(result.asked ?? []).toEqual([]);
+  });
+
+  it('deleted there: it stays, and the user is asked', () => {
+    const result = merged([meta(id, 'Plans', 10, 20)]);
+    expect(result.lists).toEqual([lost]);
+    expect(result.asked).toEqual([{ listId: id, deletedAt: 20 }]);
+  });
+});
