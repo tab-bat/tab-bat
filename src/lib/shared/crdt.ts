@@ -597,7 +597,15 @@ export function diffEvents(
     else if (!samePlace) reordered.add(current.place.parent);
     if (Object.keys(fields).length > 0 || !samePlace) changed.push({ node, current, fields });
   }
-  for (const id of movedAmong(nodes, known, reordered)) moved.add(id);
+  const listed = new Set(changed.map(({ node }) => node.id));
+  for (const id of movedAmong(nodes, known, reordered)) {
+    moved.add(id);
+    // Moved with the one before it: its neighbour is the same, its place not.
+    const node = nodes.get(id);
+    if (!node || listed.has(id)) continue;
+    const siblings = siblingsOf(node);
+    changed.push({ node, current: project(node, siblings, indexOf(siblings, id)), fields: {} });
+  }
   const placed = new Map<NodeId, PlaceSince>();
   const placeNow = placesFor(state, moved);
   for (const { node, current, fields } of changed) {

@@ -206,6 +206,22 @@
     "tests": ["src/lib/guards.test.ts"]
   },
   {
+    "id": "deleted-keeps-place",
+    "what": "a deleted entry keeps its place in the order, so that the entry after it needs no new place (which would bring it back)",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "if (place && !nodes.has(id)) byParent.get(place.value.parent)?.push(id);",
+    "mutation": "",
+    "tests": ["src/lib/shared/places.test.ts", "src/lib/lists/deleted-back.test.ts"]
+  },
+  {
+    "id": "held-place-older-than-deletion",
+    "what": "an entry that only stays where it is while its neighbour moves gets a place older than any deletion it does not know",
+    "file": "src/lib/shared/places.ts",
+    "pattern": "const hlc = clock.after(place.hlc);",
+    "mutation": "const hlc = clock.tick();",
+    "tests": ["src/lib/shared/places.test.ts", "src/lib/lists/deleted-back.test.ts"]
+  },
+  {
     "id": "clock-ignores-far-ahead",
     "what": "a stamp far ahead does not move the clock",
     "file": "src/lib/shared/crdt.ts",
