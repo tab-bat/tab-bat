@@ -781,13 +781,9 @@ describe('the settings gone back to before a list', () => {
     expect(a.in(SECRET)).toEqual(['h1', 'hidden']);
   });
 
-  it.each([
-    ['stays deleted', ['settings'], true],
-    ['is whole again, as the sign of the deletion is gone too', ['tree'], false],
-    ['is whole again, with the settings from then too', ['tree', 'settings'], false],
-  ] as const)(
-    'to before a deletion that is not out yet: the list %s',
-    async (_what, parts, gone) => {
+  it.each([['settings'], ['tree'], ['tree', 'settings']] as const)(
+    'to before a deletion that is not out yet: the list is whole again (%s %s)',
+    async (...parts) => {
       const { a, b } = await pair();
       await withOther(a);
       await a.addWindow('x', OTHER, ['x1']);
@@ -799,11 +795,83 @@ describe('the settings gone back to before a list', () => {
       await a.crash(only(before, ...parts));
       await syncAll(a, b);
       for (const device of [a, b]) {
-        expect(device.lists().includes(OTHER)).toBe(!gone);
-        expect(device.in(OTHER)).toEqual(gone ? [] : ['x', 'x1']);
+        expect(device.lists()).toContain(OTHER);
+        expect(device.in(OTHER)).toEqual(['x', 'x1']);
       }
     },
   );
+
+  it('the list is filled also if the background stops before its record was read', async () => {
+    const { a, b } = await pair();
+    await withOther(a);
+    await a.addWindow('x', OTHER, ['x1']);
+    await syncAll(a, b);
+    const before = await a.disk();
+    await deleteList(a, OTHER);
+    const broken = vi
+      .spyOn(ListsController.prototype, 'loadRecord')
+      .mockRejectedValue(new Error('not now'));
+    await a.crash(only(before, 'settings'));
+    broken.mockRestore();
+    expect(a.in(OTHER)).toEqual([]);
+    await a.restart();
+    expect(a.in(OTHER)).toEqual(['x', 'x1']);
+    await syncAll(a, b);
+    await load(b, OTHER);
+    await syncAll(a, b);
+    expect(b.in(OTHER)).toEqual(['x', 'x1']);
+  });
+
+  it.each([['tree'], ['tree', 'records'], ['tree', 'settings']] as const)(
+    'to between the deletion of a list and putting it back: it stays everywhere (%s %s)',
+    async (...parts) => {
+      const { a, b } = await pair();
+      await withOther(a);
+      await a.addWindow('x', OTHER, ['x1']);
+      await syncAll(a, b);
+      await load(b, OTHER);
+      await syncAll(a, b);
+      await deleteList(a, OTHER);
+      const [backup] = await a.bg.store.listBackups();
+      const between = await a.disk();
+      await a.as(async () => {
+        await a.bg.fromView({ type: 'restore-backup', id: backup!.id });
+        await a.bg.settle();
+      });
+      await syncAll(a, b);
+      await a.crash(only(between, ...parts));
+      await syncAll(a, b);
+      await load(a, OTHER);
+      await syncAll(a, b);
+      for (const device of [a, b]) {
+        expect(device.lists()).toContain(OTHER);
+        expect(device.in(OTHER)).toHaveLength(2);
+      }
+    },
+  );
+
+  it('nothing to do with a crash: a list put back empty, the copy of the lists not written', async () => {
+    const { a, b } = await pair();
+    await withOther(a);
+    await syncAll(a, b);
+    await deleteList(a, OTHER);
+    const failing = vi.spyOn(a.bg.store, 'saveLists').mockRejectedValue(new Error('full'));
+    await withOther(a);
+    failing.mockRestore();
+    await a.restart();
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(device.lists()).toContain(OTHER);
+  });
+
+  it('a device is never without a list', async () => {
+    const a = await crashable('a', [home], []);
+    const before = await a.disk();
+    await withOther(a);
+    await deleteList(a, HOME);
+    expect(a.lists()).toEqual([OTHER]);
+    await a.crash(only(before, 'settings'));
+    expect(a.lists()).toContain(HOME);
+  });
 
   it('to before a deletion that is out: the list stays deleted', async () => {
     const { a, b } = await pair();

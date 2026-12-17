@@ -299,6 +299,8 @@ export class ListsController {
   private deleted = new Set<ListId>();
   /** The lists as the tree's database has them (`ListMarks.lists`); undefined: not written. */
   private listsKept: readonly ListInfo[] | undefined;
+  /** Lists whose stored number goes with their mark of a deletion (see `load`). */
+  private readonly refilled = new Set<ListId>();
   /**
    * The values of the lists this background wrote and the storage has not reported back yet,
    * oldest first: a report of an older one comes after a newer one is in `lists` already.
@@ -362,8 +364,22 @@ export class ListsController {
     const ids = missing || !marks.lists ? await unknownOnError(this.records.ids()) : [];
     // Records not readable: whether one is there is not known, so nothing counts as gone.
     const isHere = (id: ListId) => withEntries.has(id) || !isKnown(ids) || ids.includes(id);
-    const wasDeleted = (id: ListId) => marks.deleted.has(id) && !withEntries.has(id);
-    const lists = listsAtStart(stored, marks.lists, isHere, wasDeleted);
+    const lists = listsAtStart(stored, marks.lists, isHere);
+    for (const id of marks.deleted) {
+      if (withEntries.has(id)) continue;
+      if (lists.some((list) => list.id === id)) {
+        // In the settings, marked as deleted, and empty here: one of the two is older, and
+        // nothing tells which. Its number goes with the mark, so that its sync record fills it
+        // again: empty as it is, it would send every entry as deleted.
+        this.deps.commit.forgetAgreed(id);
+        this.refilled.add(id);
+        continue;
+      }
+      // Synced again after that deletion, as its record says: it was put back, and then both
+      // the tree's database and the settings went back. It was lost, not deleted.
+      const agreed = await unknownOnError(this.records.agreed(id));
+      if (isKnown(agreed) && (agreed ?? 0) > this.deps.commit.agreedOf(id)) this.deleted.delete(id);
+    }
     // Deletions that stopped half way are finished first: their entries never go back into
     // the tree, and the lists never hold them again, not even for a moment.
     const { finish, keep } = unfinishedDeletions(parked, lists);
@@ -1183,7 +1199,10 @@ export class ListsController {
   private async keepLists(lists: readonly ListInfo[]): Promise<void> {
     if (this.listsKept && sameLists(lists, this.listsKept)) return;
     try {
-      await this.deps.store().saveLists(lists);
+      // Not one that agreed with its record again since: that number counts.
+      const refilled = [...this.refilled].filter((id) => this.deps.commit.agreedOf(id) === 0);
+      await this.deps.store().saveLists(lists, refilled);
+      this.refilled.clear();
       this.listsKept = lists;
       for (const list of lists) this.deleted.delete(list.id);
     } catch (error) {

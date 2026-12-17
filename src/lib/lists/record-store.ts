@@ -130,6 +130,8 @@ function db(name: string): Promise<IDBPDatabase> {
       terminated: gone,
     });
     opened.set(name, database);
+    // Not opened this time: the next use tries again, not only the next start.
+    database.catch(gone);
   }
   return database;
 }

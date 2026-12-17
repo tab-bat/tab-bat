@@ -3617,10 +3617,26 @@
     "tests": ["src/lib/storage/db.test.ts"]
   },
   {
-    "id": "crash-deleted-list-stays",
-    "what": "a list deleted here does not come back empty from older settings",
+    "id": "crash-marked-list-refilled",
+    "what": "an empty list marked as deleted but in the settings is filled again, not sent as emptied",
     "file": "src/lib/background/lists-controller.ts",
-    "pattern": "marks.deleted.has(id) && !withEntries.has(id)",
+    "pattern": "        this.deps.commit.forgetAgreed(id);\n        this.refilled.add(id);",
+    "mutation": "",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-refilled-on-disk",
+    "what": "the number of such a list goes from the database with its mark",
+    "file": "src/lib/storage/db.ts",
+    "pattern": "for (const id of withoutNumber) void tx.store.delete(AGREED_MARK + id);",
+    "mutation": "",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "crash-put-back-list-arrives",
+    "what": "a list that agreed again after its deletion was lost, not deleted",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "(agreed ?? 0) > this.deps.commit.agreedOf(id)",
     "mutation": "false",
     "tests": ["src/lib/background/crash-stores.test.ts"]
   },
