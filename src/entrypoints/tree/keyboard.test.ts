@@ -192,8 +192,8 @@ describe('handleTreeKey', () => {
       tree.window('new', { archivedAt: 2 });
       tree.window('old', { archivedAt: 1 });
     };
-    const alt = (focus: NodeId, key: string) => {
-      const stub = stubClient({ focus, more });
+    const alt = (focus: NodeId, key: string, selected: NodeId[] = []) => {
+      const stub = stubClient({ focus, selected, more });
       stub.client.order.push('new', 'old');
       handle(stub, press(key, { altKey: true }));
       return stub.calls;
@@ -203,6 +203,9 @@ describe('handleTreeKey', () => {
     for (const id of ['new', 'old']) {
       for (const key of ['ArrowUp', 'ArrowDown']) expect(alt(id, key)).toEqual([]);
     }
+    // Selected together, only the one in the list moves.
+    expect(alt('w2', 'ArrowUp', ['w2', 'old'])).toEqual([['moveMany', ['w2'], 'w1', 'before']]);
+    expect(alt('w1', 'ArrowDown', ['w1', 'old'])).toEqual([['moveMany', ['w1'], 'w2', 'after']]);
   });
 
   it('without a focus, the arrows start at the first or last row', () => {

@@ -8,6 +8,7 @@ import { rowPlaces, takesDrop } from './drop-place';
 import { dropTargetFor } from './drop-target';
 import { canMove } from './rules';
 import { TreeSync, type BrowserTab, type SyncOptions } from './sync';
+import { foldedAway } from './navigation';
 import { TestTree, listId } from './test-tree';
 import { Tree } from './tree';
 import { ROOT_ID, type ListId, type NodeId, type WindowNode } from './types';
@@ -141,6 +142,18 @@ describe('taking windows back from the archive', () => {
     expect(sync.tree.get(id)).toBeUndefined();
   });
 
+  it('a copy of it is a saved window like any other, beside it or in another list', () => {
+    const { sync } = setup();
+    const [id, other] = [open(sync, 1), open(sync, 2)];
+    sync.moveToArchive([id]);
+    sync.takeFromArchive([id]);
+    for (const copy of [sync.copy(id, other, 'after'), sync.copyToList(id, listId('work'))]) {
+      expect(sync.tree.childrenOf(copy!)).toHaveLength(2);
+      expect(windowOf(sync, copy!).keepInList).toBeUndefined();
+    }
+    expect(windowOf(sync, id).keepInList).toBe(true);
+  });
+
   it('merged, the window it goes into stays too, unless that one is in the archive', () => {
     const { sync } = setup();
     const [a, b, c] = [open(sync, 1), open(sync, 2), open(sync, 3)];
@@ -152,6 +165,24 @@ describe('taking windows back from the archive', () => {
     sync.tree.update<WindowNode>(c, { archivedAt: undefined });
     sync.merge(b, c);
     expect(windowOf(sync, c).keepInList).toBe(true);
+  });
+});
+
+describe('windows that come back out of sight', () => {
+  it('says how many are in a collapsed section or list, and which if it is one', () => {
+    const WORK = listId('work');
+    const t = new TestTree();
+    t.window('top', { archivedAt: 1 });
+    t.separator('s', undefined, { text: 'Reading', collapsed: true });
+    t.window('in1', { archivedAt: 1 });
+    t.window('in2', { archivedAt: 1 });
+    t.window('w', { listId: WORK, archivedAt: 1 });
+    const folded = (ids: NodeId[], hidden?: ReadonlySet<ListId>) =>
+      foldedAway(t.nodes, ids, hidden, () => 'Work');
+    expect(folded(['top', 'w'])).toBeUndefined();
+    expect(folded(['top', 'in1', 'in2'])).toEqual({ count: 2, name: 'Reading' });
+    expect(folded(['w'], new Set([WORK]))).toEqual({ count: 1, name: 'Work' });
+    expect(folded(['in1', 'w'], new Set([WORK]))).toEqual({ count: 2 });
   });
 });
 
@@ -178,6 +209,8 @@ describe('what the archive does with dragged entries', () => {
     expect(archiveDrop(nodes, ['a', 's', 'b1', 'off', 'old'], sizes)).toEqual(['a']);
     for (const none of ['off', 'old']) expect(archiveDrop(nodes, [none], sizes)).toEqual([]);
     expect(archiveDrop(nodes, ['a'], sizes, { copy: true })).toEqual([]);
+    // No more than find room there.
+    expect(archiveDrop(nodes, ['a', 'b'], () => 1)).toEqual(['a']);
   });
 
   it('leaves everything but windows to the rows', () => {

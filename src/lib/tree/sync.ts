@@ -1701,7 +1701,6 @@ export class TreeSync {
     this.freshWindows.delete(openId);
     this.tree.remove(openId);
     this.linkWindow(savedId, chromeWindowId);
-    if (openNode.keepInList) this.tree.update<WindowNode>(savedId, { keepInList: true });
   }
 
   /**

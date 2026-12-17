@@ -4,7 +4,7 @@
  * the same as with "Move to the archive". Tabs, notes and sections are not taken by the archive
  * itself; a tab or a note goes into a window there as into any other. Pure, over a node lookup.
  */
-import { canArchive } from './archive';
+import { intoArchive } from './archive';
 import { inArchive } from './selection';
 import type { ListId, NodeId, TreeNode } from './types';
 
@@ -17,7 +17,8 @@ export function dragsWindow(nodes: Nodes, dragged: readonly NodeId[]): boolean {
 
 /**
  * The dragged windows that go to the archive when dropped on it, as the menu picks them among
- * several selected entries; the others stay where they are. Empty: it takes nothing (private or
+ * several selected entries and as many as find room (`intoArchive`), so that the label promises
+ * what happens; the others stay where they are. Empty: it takes nothing (private or
  * archived windows, a list without an archive, or a copy, which would be one more window that
  * nobody closed). Undefined: no window is dragged, so each row there decides for itself.
  */
@@ -28,7 +29,7 @@ export function archiveDrop(
   { copy = false }: { copy?: boolean } = {},
 ): NodeId[] | undefined {
   if (!dragsWindow(nodes, dragged)) return undefined;
-  return copy ? [] : dragged.filter((id) => canArchive((n) => nodes.get(n), id, sizeOf));
+  return copy ? [] : intoArchive((id) => nodes.get(id), dragged, sizeOf).go;
 }
 
 /**

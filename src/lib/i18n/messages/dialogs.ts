@@ -169,7 +169,7 @@ export default defineMessages({
       count === 1 ? 'keeps the last closed window' : `keeps the last ${count} closed windows`,
     settings: 'Settings',
     archiveEmptyHint:
-      'Unnamed windows closed in the browser end up here, as many as the archive keeps. Named and favorite windows stay at the top of the list. “Move to the archive” in the context menu of a window puts any window here.',
+      'Unnamed windows closed in the browser end up here, as many as the archive keeps. Named and favorite windows stay at the top of the list. “Move to the archive” in the context menu of a window puts any window here, and so does dragging it here.',
     clearArchive: 'Clear archive',
     clearArchiveConfirm: (count: number) =>
       count === 1 ? 'Delete the archived window?' : `Delete all ${count} archived windows?`,
@@ -416,7 +416,7 @@ export default defineMessages({
         : `behält die letzten ${count} geschlossenen Fenster`,
     settings: 'Einstellungen',
     archiveEmptyHint:
-      'Unbenannte Fenster, die im Browser geschlossen werden, landen hier, so viele, wie das Archiv behält. Benannte Fenster und Favoriten bleiben oben in der Liste. „Ins Archiv verschieben“ im Kontextmenü eines Fensters legt jedes Fenster hier ab.',
+      'Unbenannte Fenster, die im Browser geschlossen werden, landen hier, so viele, wie das Archiv behält. Benannte Fenster und Favoriten bleiben oben in der Liste. „Ins Archiv verschieben“ im Kontextmenü eines Fensters legt jedes Fenster hier ab. Du kannst es auch hierher ziehen.',
     clearArchive: 'Archiv leeren',
     clearArchiveConfirm: (count: number) =>
       count === 1

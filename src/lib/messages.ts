@@ -13,7 +13,7 @@ import type { LocationKind } from './sync/location-backups';
 import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
-import type { CollapseScope } from './tree/navigation';
+import type { CollapseScope, FoldedAway } from './tree/navigation';
 import type { SortWindowsBy } from './tree/sort-windows';
 import type { NextOpening } from './tree/next-tab';
 import type { QueueMove } from './tree/queue';
@@ -213,8 +213,11 @@ export type FromViewMessage =
   | { type: 'keep-from-archive'; nodeIds: NodeId[] }
   /** Windows, open or saved, go to the archive of their list ("Move to the archive"). */
   | { type: 'move-to-archive'; nodeIds: NodeId[] }
-  /** Windows leave the archive without being opened ("Move back to the list"). */
-  | { type: 'take-from-archive'; nodeIds: NodeId[] }
+  /**
+   * Windows leave the archive without being opened ("Move back to the list"). `folded`: those the
+   * view does not show in the list, for the notice only, as only the view knows its folded lists.
+   */
+  | { type: 'take-from-archive'; nodeIds: NodeId[]; folded?: FoldedAway }
   /** Working through a window tab by tab: the switch, and one saved tab at random. */
   | { type: 'set-next-on-close'; nodeId: NodeId; mode: 'order' | 'random' | null }
   /** Marks windows and sections to open at a browser start, or takes the mark away. */

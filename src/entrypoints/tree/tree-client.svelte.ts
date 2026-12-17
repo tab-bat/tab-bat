@@ -50,6 +50,7 @@ import {
 } from '@/lib/settings';
 import { tick } from 'svelte';
 import {
+  foldedAway,
   jumpTarget,
   panelStart,
   revealPlan,
@@ -1514,23 +1515,49 @@ export class TreeClient {
     return (this.archiveDrop?.length ?? 0) > 0;
   }
 
+  /** The window the focus follows out of the archive, and the row of the list if it is not shown. */
+  private focusFollows: { id: NodeId; else: NodeId | undefined } | undefined;
+
   /**
    * "Move back to the list": windows leave the archive without being opened. The keyboard goes
    * on in the archive, where the user is, from a row that stays; with none left, from its heading.
+   * While searching the archive goes with its last match: then from the window itself, which the
+   * list shows now, or from the nearest row there.
    */
   takeFromArchive(ids: readonly NodeId[]): void {
     const taken = ids.filter((id) => isArchivedWindow(this.nodes.get(id)));
     if (taken.length === 0) return;
-    this.send({ type: 'take-from-archive', nodeIds: taken });
+    const folded = foldedAway(this.nodes, taken, this.hiddenLists, (listId) => {
+      const list = this.shownLists.find((one) => one.id === listId);
+      return list ? this.listLabel(list) : '';
+    });
+    this.send({ type: 'take-from-archive', nodeIds: taken, ...(folded ? { folded } : {}) });
     const focused = this.focusId === undefined ? undefined : topLevelOf(this.nodes, this.focusId);
     const from = focused && taken.includes(focused.id) ? focused.id : taken[0]!;
     const next = rowAfterLeaving(this.nodes, this.order, taken, from, { archive: true });
     this.clearSelection();
     if (next !== undefined) return this.focusRow(next, { show: this.showFocus });
     this.focusId = undefined;
+    if (this.filter !== undefined) {
+      this.focusFollows = { id: from, else: rowAfterLeaving(this.nodes, this.order, taken, from) };
+      return;
+    }
     queueMicrotask(() =>
       document.querySelector<HTMLElement>('[data-archive-head] button')?.focus(),
     );
+  }
+
+  /** After each change of the tree: the window is in the list now, and its row gets the focus. */
+  private followFocus(): void {
+    const follows = this.focusFollows;
+    if (!follows || isArchivedWindow(this.nodes.get(follows.id))) return;
+    this.focusFollows = undefined;
+    // The user went on elsewhere meanwhile.
+    if (this.focusId !== undefined) return;
+    const show = this.showFocus;
+    void tick().then(() => {
+      this.focusRow(this.order.includes(follows.id) ? follows.id : follows.else, { show });
+    });
   }
 
   /**
@@ -1776,8 +1803,9 @@ export class TreeClient {
     if (ids.length === 0) return;
     this.contextMenu = undefined;
     this.picked.startMoving(ids);
-    // With the lists' heads shown, a head is a place too (for an empty list the only one).
-    this.showNotice(t.tree.moveModeNotice(ids.length, this.showListHeads), {
+    // With the lists' heads shown, a head is a place too (for an empty list the only one), and
+    // so is the archive's heading for windows.
+    this.showNotice(t.tree.moveModeNotice(ids.length, this.showListHeads, this.archiveTakes), {
       action: { label: t.tree.moveModeCancel, run: () => this.cancelMoving() },
     });
   }
@@ -2253,6 +2281,7 @@ export class TreeClient {
   private take(upserts: readonly TreeNode[], deletes: readonly NodeId[]): void {
     this.#nodes = withChanges(this.#nodes, upserts, deletes);
     this.sayQueued();
+    this.followFocus();
     if (deletes.length === 0) return;
     for (const id of deletes) this.picked.forget(id);
     const gone = (id: NodeId | undefined) => id !== undefined && deletes.includes(id);

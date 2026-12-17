@@ -666,7 +666,10 @@ export function createViewMessages(
       // Counts only: nothing of the windows.
       log('take-from-archive', { windowCount: taken.length });
       // Said to the view that asked: rows going are no sign for a screen reader.
-      tellView(port, notice(t.background.takenFromArchive(taken.length), { transient: true }));
+      tellView(
+        port,
+        notice(t.background.takenFromArchive(taken.length, message.folded), { transient: true }),
+      );
       return entriesStep(taken, t.contextMenu.takeFromArchive);
     },
     'set-favorite': async (message) => {

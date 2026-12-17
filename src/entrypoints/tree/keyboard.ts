@@ -385,9 +385,12 @@ export function handleTreeKey(
             client.moveMany([node!.id], other, direction < 0 ? 'before' : 'after');
           return true;
         }
-        const neighbour = sibling(ids, direction);
+        // Windows of the archive in the selection stay there.
+        const moving = ids.filter((id) => !isArchivedWindow(client.nodes.get(id)));
+        if (moving.length === 0) return true;
+        const neighbour = sibling(moving, direction);
         if (neighbour !== undefined) {
-          client.moveMany(ids, neighbour, direction < 0 ? 'before' : 'after');
+          client.moveMany(moving, neighbour, direction < 0 ? 'before' : 'after');
         }
         return true;
       }

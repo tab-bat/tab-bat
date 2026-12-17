@@ -22,7 +22,7 @@ function sample() {
   tree.tab('b', 'w2');
   tree.separator('s');
   tree.window('old', { archivedAt: 1 });
-  tree.tab('o', 'old');
+  tree.tab('o', 'old', { title: 'Orchard' });
   tree.window('new', { archivedAt: 2 });
   tree.tab('n', 'new');
   return tree.nodes;
@@ -233,5 +233,19 @@ describe('“Move back to the list”', () => {
     receive({ type: 'patch', upserts: [back('old')], deletes: [] });
     await vi.waitFor(() => expect(document.activeElement).toBe(head().querySelector('button')));
     expect(screen.queryByText(t.dialogs.archiveEmptyHint)).not.toBe(null);
+  });
+
+  it('the last match of a search: the archive goes, the focus to the window in the list', async () => {
+    const { sent, receive, nodes } = await treeView();
+    const field = document.querySelector<HTMLInputElement>('.search input')!;
+    await fireEvent.input(field, { target: { value: 'orchard' } });
+    await vi.waitFor(() => expect(rowOf('w1')).toBe(null));
+    await fireEvent.click(button('old')!);
+    expect(moved(sent)).toEqual([{ type: 'take-from-archive', nodeIds: ['old'] }]);
+    const node = { ...(nodes.get('old') as WindowNode), keepInList: true };
+    delete node.archivedAt;
+    receive({ type: 'patch', upserts: [node], deletes: [] });
+    await vi.waitFor(() => expect(head()).toBe(null));
+    await vi.waitFor(() => expect(document.activeElement).toBe(rowOf('old')));
   });
 });

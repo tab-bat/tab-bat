@@ -255,6 +255,15 @@ describe('"Move to the archive"', () => {
       transient: true,
     });
     await t.fromView({ type: 'undo' });
+    await t.fromView({
+      type: 'take-from-archive',
+      nodeIds: ['a', 'secret'],
+      folded: { count: 1, name: 'Reading' },
+    });
+    expect(lastNotice(t)?.message).toBe(
+      '2 windows moved back to the list. 1 of them is under “Reading” (collapsed).',
+    );
+    await t.fromView({ type: 'undo' });
     expect(node(t, 'a')).toMatchObject({ archivedAt: 1 });
     expect(node(t, 'a')?.keepInList).toBeUndefined();
     expect(archived(t, 'secret')).toBe(true);

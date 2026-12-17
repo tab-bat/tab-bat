@@ -89,8 +89,23 @@ export default defineMessages({
                 : `${others} other entries stayed where they were.`,
             ]),
       ].join(' '),
-    takenFromArchive: (count: number) =>
-      count === 1 ? 'Window moved back to the list.' : `${count} windows moved back to the list.`,
+    /**
+     * `folded`: how many of them are out of sight, in a collapsed section or list, and its name
+     * if it is one and has one.
+     */
+    takenFromArchive: (count: number, folded?: { count: number; name?: string }) =>
+      [
+        count === 1 ? 'Window moved back to the list.' : `${count} windows moved back to the list.`,
+        ...(folded
+          ? [
+              `${count === 1 ? 'It is' : folded.count === count ? 'They are' : folded.count === 1 ? '1 of them is' : `${folded.count} of them are`} ${
+                folded.name
+                  ? `under “${folded.name}” (collapsed).`
+                  : 'in a collapsed section or list.'
+              }`,
+            ]
+          : []),
+      ].join(' '),
     lockedWindow: (title: string) =>
       `“${title}” opens one by one only, not as a whole. To let a tab open with the window, right-click it and choose “Open with the window”, or pin it. You can also open its tabs one by one or select several.`,
     markFavorite: 'Mark as favorite',
@@ -415,10 +430,21 @@ export default defineMessages({
                 : `${others} andere Einträge blieben, wo sie waren.`,
             ]),
       ].join(' '),
-    takenFromArchive: (count: number) =>
-      count === 1
-        ? 'Fenster in die Liste zurückgeholt.'
-        : `${count} Fenster in die Liste zurückgeholt.`,
+    takenFromArchive: (count: number, folded?: { count: number; name?: string }) =>
+      [
+        count === 1
+          ? 'Fenster in die Liste zurückgeholt.'
+          : `${count} Fenster in die Liste zurückgeholt.`,
+        ...(folded
+          ? [
+              `${count === 1 ? 'Es steht' : folded.count === count ? 'Sie stehen' : folded.count === 1 ? '1 davon steht' : `${folded.count} davon stehen`} ${
+                folded.name
+                  ? `unter „${folded.name}“ (zugeklappt).`
+                  : 'in einem zugeklappten Abschnitt oder einer zugeklappten Liste.'
+              }`,
+            ]
+          : []),
+      ].join(' '),
     lockedWindow: (title: string) =>
       `„${title}“ öffnet sich nur einzeln, nicht als Ganzes. Soll ein Tab mit dem Fenster aufgehen, wähle in seinem Kontextmenü „Mit dem Fenster öffnen“ oder hefte ihn an. Du kannst die Tabs auch einzeln öffnen oder mehrere auswählen.`,
     markFavorite: 'Als Favorit markieren',
