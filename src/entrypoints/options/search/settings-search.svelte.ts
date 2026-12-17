@@ -1,6 +1,6 @@
 import { getContext, setContext } from 'svelte';
 import { stepMatch } from '@/lib/help-search';
-import { t } from '@/lib/i18n';
+import { settingsSynonyms } from '@/lib/i18n/settings-synonyms';
 import { findSettings } from '@/lib/settings-search';
 import { readSettings, type PageSetting } from './read-settings';
 
@@ -15,7 +15,7 @@ export class SettingsSearch {
   /** The settings as the pages show them; undefined until read. */
   #settings = $state.raw<PageSetting[] | undefined>();
   readonly matches = $derived(
-    findSettings(this.#settings ?? [], this.query, t.settingsSearch.synonyms).map((match) => ({
+    findSettings(this.#settings ?? [], this.query, settingsSynonyms().groups).map((match) => ({
       ...match,
       setting: this.#settings![match.index]!,
     })),

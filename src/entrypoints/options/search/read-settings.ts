@@ -25,7 +25,7 @@ export interface PageSetting extends SettingTexts {
 
 const CONTROL = 'input, select, textarea';
 /** Left out of the texts: what is no name and no hint. */
-const NO_TEXT = `[data-no-search], [role="status"], .caption, code, ${CONTROL}, button`;
+const NO_TEXT = `[data-no-search], [role="status"], .caption, .changed, code, ${CONTROL}, button`;
 const HINT = '.hint:not(.default)';
 
 const tidy = (text: string) => text.replaceAll(/\s+/g, ' ').trim().normalize('NFC');
@@ -41,7 +41,7 @@ function textOf(element: Element, without = NO_TEXT): string {
   return tidy(text);
 }
 
-const nameOf = (element: Element) => textOf(element, `${NO_TEXT}, .hint`);
+const nameOf = (element: Element) => textOf(element, `${NO_TEXT}, .hint, .control`);
 const hintsOf = (element: Element) =>
   [...element.querySelectorAll(HINT)].map((hint) => textOf(hint)).filter(Boolean);
 const optionsOf = (element: Element) =>
