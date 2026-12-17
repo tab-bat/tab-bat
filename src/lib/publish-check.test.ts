@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { deflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import {
   allowedAuthor,
@@ -17,6 +18,7 @@ import {
   sourcesZipProblems,
   termsCheck,
   zipEntries,
+  zipText,
   type PublishCommit,
   type PublishFinding,
 } from './publish-check';
