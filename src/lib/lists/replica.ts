@@ -124,8 +124,7 @@ export interface ListRecord {
    */
   pruned?: PrunedWindow[];
   /**
-   * The list was imported here after its deletion (`before`: its time, never later than the
-   * import), the entries of the file under these ids: what the storage locations hold of
+   * The list was imported here after its deletion (`before`: its time), the entries of the file under these ids: what the storage locations hold of
    * them from before goes (`goneWithList`), at the first exchange that takes the state in.
    */
   restored?: Restored;

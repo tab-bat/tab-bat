@@ -935,9 +935,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       const list = local.find((l) => l.id === listId)!;
       try {
         const restored = await record(listId, member, places);
-        // Never from now on: stamped by a clock ahead of this one, the deletion would take what
-        // is added to the list later.
-        restored.restored = { before: Math.min(deletedAt, now - 1), ids };
+        restored.restored = { before: deletedAt, ids };
         await store(restored);
         deps.log('list-restored', { list: listId });
       } catch (error) {

@@ -159,13 +159,15 @@ describe('a list restored after its deletion', () => {
     const [a, c] = all as [Crashable, Crashable];
     await deleteList(a);
     await syncAll(a);
-    await restore(a, backup);
-    await syncAll(a);
+    // Changed after the deletion, and out before the restore.
     await c.edit((tree) => void tree.update<TabNode>('three', { title: 'changed on c' }));
-    await syncAll(c, a);
+    await c.round();
+    await restore(a, backup);
+    await syncAll(a, c);
     for (const device of [a, c]) {
       expect((device.tree().get('three') as TabNode).title).toBe('changed on c');
-      expect(shape(device)).toEqual(BOTH);
+      // Its window stays whole, beside the restored one.
+      expect(shape(device)).toEqual([...BOTH, ['second', SAVED_AT, ['changed on c']]]);
     }
   });
 
