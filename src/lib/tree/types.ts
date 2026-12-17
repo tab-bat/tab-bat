@@ -128,9 +128,11 @@ export interface WindowNode extends BaseNode {
   archivedAt?: number;
   /**
    * The user took the window back from the archive without opening it, or chose "Keep in the
-   * list" for one opened from there: it stays in the list when it is closed, like a named one, on every device (`staysWhenClosed`). So shared and backed up,
-   * not of this device like `fromArchive`: closed on another device, it would go to the archive
-   * there, which could delete it. Gone once it is in the archive again: there it keeps nothing.
+   * list" (for any unnamed window, open or saved; `canKeepInList`): it stays in the list when
+   * it is closed, like a named one, on every device (`staysWhenClosed`), and counts as one
+   * elsewhere too (`countsAsNamed`). So shared and backed up, not of this device like
+   * `fromArchive`: closed on another device, it would go to the archive there, which could
+   * delete it. Gone once it is in the archive again: there it keeps nothing.
    */
   keepInList?: boolean;
   /**
@@ -339,6 +341,23 @@ export const OPEN_TAB_STATES = {
  */
 export function isKeptWindow(node: WindowNode): boolean {
   return isKeptInArchive(node) || Boolean(node.openAtStart);
+}
+
+/**
+ * Whether a window counts as a named one where the list shows windows apart (the quick list's
+ * closed windows): named, or kept in the list by the user (`keepInList`) outside the archive,
+ * where the field keeps nothing. Both stay whole when they close (`staysWhenClosed`).
+ */
+export function countsAsNamed(node: WindowNode): boolean {
+  return Boolean(node.name) || isKeptUnnamed(node);
+}
+
+/**
+ * Whether an unnamed window is kept in the list by the user ("Keep in the list", "Move back to
+ * the list"): the row shows a mark for it. A named window stays anyway and shows none.
+ */
+export function isKeptUnnamed(node: WindowNode): boolean {
+  return !node.name && Boolean(node.keepInList) && node.archivedAt === undefined;
 }
 
 /**

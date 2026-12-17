@@ -4,6 +4,7 @@ import type { NextOnClose } from './next-tab';
 import { oneByOneOpens, type OneByOneOpens } from './open-window';
 import { inState } from './state-filter';
 import {
+  countsAsNamed,
   ROOT_ID,
   type GroupNode,
   type NodeId,
@@ -72,9 +73,10 @@ export interface QuickList {
 }
 
 /**
- * The favourites, the other open windows and the other closed named windows, sorted as
- * chosen. A search keeps the windows where every word of the query is in the label, or in
- * the title or address of one tab; windows that match by their label come first.
+ * The favourites, the other open windows and the other closed named windows (also those kept
+ * in the list, `countsAsNamed`), sorted as chosen. A search keeps the windows where every word
+ * of the query is in the label, or in the title or address of one tab; windows that match by
+ * their label come first.
  *
  * With `targets`, the places a link can go ("Find a target …", `link-targets.ts`): every
  * window that is neither archived nor closing (saved unnamed ones under "named"), each
@@ -159,7 +161,8 @@ export function quickList(
         );
       }
     };
-    if (!open && !favorite && !node.name && !targets) {
+    // A closed window stands here when it stays closed: named, or kept in the list.
+    if (!open && !favorite && !countsAsNamed(node) && !targets) {
       addTabs();
       continue;
     }

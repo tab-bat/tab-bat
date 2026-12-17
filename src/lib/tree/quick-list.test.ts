@@ -123,6 +123,15 @@ describe('quickList', () => {
     });
   });
 
+  it('lists a closed unnamed window kept in the list with the named ones', () => {
+    const nodes = sample();
+    nodes.set('w3', { ...nodes.get('w3')!, keepInList: true } as TreeNode);
+    const list = quickListOf(nodes);
+    expect(quickSection(list, 'named').map((e) => e.id)).toEqual(['w6', 'w3']);
+    // Still unnamed: its label is its tab's.
+    expect(quickSection(list, 'named')[1]).toMatchObject({ label: 'Old', named: false });
+  });
+
   it('lists favourite tabs and sections with the windows, in tree order', () => {
     const nodes = sample();
     const mark = (id: string) => nodes.set(id, { ...nodes.get(id)!, favoriteAt: 9 } as TreeNode);

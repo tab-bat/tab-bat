@@ -16,7 +16,7 @@ import { collapseChanges, type CollapseScope } from './navigation';
 import { canContain, canMove, placeAt, placeBelow, windowOf, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
 import { openingTabs, opensWith } from './open-window';
-import { staysWhenClosed } from './start-windows';
+import { canKeepInList, staysWhenClosed } from './start-windows';
 import { groupLists, listOf, listTop, settleLists, topLevelOf } from './lists';
 import { linkTarget } from './link-targets';
 import { isAddressTitle } from './address-title';
@@ -3719,6 +3719,33 @@ export class TreeSync {
       if (node?.type !== 'window' || node.fromArchive === undefined) continue;
       this.tree.update<WindowNode>(id, { fromArchive: undefined, keepInList: true });
       changed++;
+    }
+    return changed;
+  }
+
+  /**
+   * The switch "Keep in the list" in the context menu: on, windows stay whole in the list
+   * whenever they close, on every device, like a named one; off, an unnamed window goes to the
+   * archive again when it closes. For unnamed windows outside the archive (`canKeepInList`);
+   * switched on, also for windows opened from the archive (`keepFromArchive`). Either way the
+   * window forgets a print from the archive: it was a choice about this window, so it is no
+   * ghost afterwards, also where the field came from another device. Gives the windows changed.
+   */
+  setKeptInList(nodeIds: readonly NodeId[], on: boolean): NodeId[] {
+    const changed: NodeId[] = [];
+    for (const id of new Set(nodeIds)) {
+      const node = this.tree.get(id);
+      if (node?.type !== 'window') continue;
+      const fromArchive = node.fromArchive !== undefined && node.archivedAt === undefined;
+      if (!canKeepInList(this.tree.map, id) && !(on && fromArchive)) continue;
+      // Off only takes the field away: a window from the archive without it stays one.
+      if (!on && !node.keepInList) continue;
+      if (on && node.keepInList && node.fromArchive === undefined) continue;
+      this.tree.update<WindowNode>(id, {
+        keepInList: on || undefined,
+        ...(node.fromArchive !== undefined ? { fromArchive: undefined } : {}),
+      });
+      changed.push(id);
     }
     return changed;
   }

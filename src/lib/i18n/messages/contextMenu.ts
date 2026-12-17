@@ -15,7 +15,9 @@ export default defineMessages({
     notOpenWithWindow: 'Don’t open with the window',
     openAtStart: 'Open at start',
     notOpenAtStart: 'Don’t open at start',
+    /** Unnamed windows, and those opened from the archive: they stay when closed. */
     keepFromArchive: 'Keep in the list',
+    notKeepInList: 'Don’t keep in the list',
     lockMany: 'Open windows one by one only',
     unlockMany: 'Open windows as a whole again',
     markFavorite: 'Mark as favorite',
@@ -169,6 +171,7 @@ export default defineMessages({
     openAtStart: 'Beim Start öffnen',
     notOpenAtStart: 'Nicht mehr beim Start öffnen',
     keepFromArchive: 'In der Liste behalten',
+    notKeepInList: 'Nicht mehr in der Liste behalten',
     lockMany: 'Fenster nur einzeln öffnen',
     unlockMany: 'Fenster wieder als Ganzes öffnen',
     markFavorite: 'Als Favorit markieren',

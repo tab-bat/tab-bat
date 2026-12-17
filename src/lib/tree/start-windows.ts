@@ -32,6 +32,20 @@ export function canOpenAtStart(nodes: Nodes, id: NodeId): boolean {
 }
 
 /**
+ * Whether a window can be switched to "Keep in the list" and back: an unnamed window on the
+ * top level, open or saved, outside the archive (which has "Move back to the list" and keeps
+ * nothing) and outside the private windows (which end with their session). A named window
+ * stays anyway. A window opened from the archive, named or not, can be kept as well (`isGhost`).
+ */
+export function canKeepInList(nodes: Nodes, id: NodeId): boolean {
+  const node = nodes.get(id);
+  if (node?.type !== 'window' || node.parentId !== ROOT_ID || neverStored(node.listId)) {
+    return false;
+  }
+  return node.archivedAt === undefined && !node.name;
+}
+
+/**
  * Whether a window opens at start because the section it stands in is marked so, as
  * `markedAtStart` counts it (which walks the whole top level at once). The section heading
  * stands on the top level of the window's own list, so it can carry the mark whenever the

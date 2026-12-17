@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canKeepInList,
   canOpenAtStart,
   emptyStartWindow,
   inMarkedSection,
@@ -277,6 +278,23 @@ describe('what can carry the mark', () => {
     t.separator('ps', ROOT_ID, { listId: PRIVATE_LIST });
     for (const id of ['a', 'p', 'ps']) expect(canOpenAtStart(t.nodes, id)).toBe(false);
     expect(canOpenAtStart(t.nodes, 'l')).toBe(true);
+  });
+});
+
+describe('what can be kept in the list', () => {
+  it('takes unnamed windows, open or saved; not named, archived or private ones', () => {
+    const t = new TestTree();
+    saved(t, 'w');
+    saved(t, 'o', { chromeWindowId: 1 });
+    saved(t, 'k', { keepInList: true });
+    saved(t, 'n', { name: 'Trip' });
+    saved(t, 'a', { archivedAt: 1 });
+    saved(t, 'p', { listId: PRIVATE_LIST });
+    t.separator('s');
+    for (const id of ['w', 'o', 'k']) expect(canKeepInList(t.nodes, id)).toBe(true);
+    for (const id of ['n', 'a', 'p', 's', 'w-tab', 'missing']) {
+      expect(canKeepInList(t.nodes, id)).toBe(false);
+    }
   });
 });
 

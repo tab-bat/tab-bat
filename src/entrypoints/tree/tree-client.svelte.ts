@@ -1682,6 +1682,11 @@ export class TreeClient {
     this.send({ type: 'keep-from-archive', nodeIds: ids });
   }
 
+  /** "Keep in the list" for unnamed windows, or "Don't keep in the list". */
+  setKeptInList(ids: NodeId[], on: boolean): void {
+    this.send({ type: 'set-keep-in-list', nodeIds: ids, on });
+  }
+
   /** How many windows the archive of a list keeps; without a size of its own never none. */
   private readonly archiveSizeOf = (listId: ListId): number =>
     this.lists.find((list) => list.id === listId)?.archiveSize ?? -1;
