@@ -49,19 +49,19 @@ const press = (key: string) => fireEvent.keyDown(field(), { key });
 /** The event of a changed address comes after the script that changed it. */
 const hashFollowed = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-/** Everything loaded: the parts read their settings first. */
+/** The pages are long: with every file running at once, a step can take its time. */
+const SLOW = 60_000;
+const eventually = <T>(check: () => T | Promise<T>) => vi.waitFor(check, { timeout: SLOW / 4 });
+
+/** Everything loaded (the parts read their settings first): nothing more comes. */
 async function settled() {
-  let before = -1;
-  await vi.waitFor(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    const now = read().length;
-    const same = now === before;
+  for (let before = -1, now = read().length; now !== before; now = read().length) {
     before = now;
-    expect(same).toBe(true);
-  });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
 }
 
-describe('the search in the settings', () => {
+describe('the search in the settings', { timeout: SLOW }, () => {
   beforeEach(async () => {
     fakeBrowser.reset();
     localStorage.clear();
@@ -114,13 +114,13 @@ describe('the search in the settings', () => {
     render(App);
     expect(section('backups-local').querySelector('.body')).toBeNull();
     await type(t.options.keepBackupsLabel);
-    await vi.waitFor(() => expect(names()[0]).toBe(t.options.keepBackupsLabel));
+    await eventually(() => expect(names()[0]).toBe(t.options.keepBackupsLabel));
     expect(pageShown('settings')).toBe(false);
     await press('Enter');
-    await vi.waitFor(() => expect(pageShown('data')).toBe(true));
+    await eventually(() => expect(pageShown('data')).toBe(true));
     const title = section('backups-local').querySelector('button.title')!;
     expect(title.getAttribute('aria-expanded')).toBe('true');
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(document.activeElement?.matches('input[type="number"]')).toBe(true),
     );
     expect(section('backups-local').contains(document.activeElement)).toBe(true);
@@ -134,9 +134,9 @@ describe('the search in the settings', () => {
   it('a section inside another, and a setting folded away, open with all around them', async () => {
     render(App);
     await type(t.options.transferSaveFile);
-    await vi.waitFor(() => expect(names()).toContain(t.options.transferSaveFile));
+    await eventually(() => expect(names()).toContain(t.options.transferSaveFile));
     await press('Enter');
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(document.activeElement?.textContent).toBe(t.options.transferSaveFile),
     );
     expect(document.activeElement!.closest('[hidden]')).toBeNull();
@@ -144,9 +144,9 @@ describe('the search in the settings', () => {
     await hashFollowed();
 
     await type(t.options.moreColors);
-    await vi.waitFor(() => expect(names()).toContain(t.options.moreColors));
+    await eventually(() => expect(names()).toContain(t.options.moreColors));
     await fireEvent.click(options()[0]!);
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(section('appearance').querySelector<HTMLDetailsElement>('details.more')?.open).toBe(
         true,
       ),
@@ -180,7 +180,7 @@ describe('the search in the settings', () => {
     expect(screen.getByRole('combobox', { name: t.settingsSearch.label })).toBe(field());
     expect(status().textContent!.trim()).toBe('');
     await type('animations');
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(status().textContent!.trim()).toBe(t.settingsSearch.count(options().length)),
     );
     expect(field().getAttribute('aria-expanded')).toBe('true');
@@ -226,7 +226,7 @@ describe('the search in the settings', () => {
     await type('colors');
     location.hash = '#news';
     window.dispatchEvent(new HashChangeEvent('hashchange'));
-    await vi.waitFor(() => expect(pageShown('news')).toBe(true));
+    await eventually(() => expect(pageShown('news')).toBe(true));
     expect(field().value).toBe('');
   });
 
@@ -260,7 +260,7 @@ describe('the search in the settings', () => {
     await settled();
     expect(names()).not.toContain(t.options.downloadBackupKeep);
     await downloadBackupSetting.setValue('daily');
-    await vi.waitFor(() => expect(names()).toContain(t.options.downloadBackupKeep));
+    await eventually(() => expect(names()).toContain(t.options.downloadBackupKeep));
   });
 
   it('what is not possible here is not offered: containers in Chrome, the hidden menu', async () => {
@@ -291,7 +291,7 @@ describe('the search in the settings', () => {
     await hashFollowed();
     const inPanels = new Set<string>();
     for (const name of ['Main', 'Surprise party']) {
-      const row = await vi.waitFor(() => within(section('lists')).getByText(name).closest('li')!);
+      const row = await eventually(() => within(section('lists')).getByText(name).closest('li')!);
       const more = within(row).getByRole('button', { name: t.options.listMore });
       await fireEvent.click(more);
       const panel = [...section('lists').querySelectorAll('li.panel')].find((li) =>
@@ -308,9 +308,9 @@ describe('the search in the settings', () => {
     expect(new Set(behind.map(({ label }) => label))).toEqual(inPanels);
 
     await type(t.options.listArchiveLegend);
-    await vi.waitFor(() => expect(names()[0]).toBe(t.options.listArchiveLegend));
+    await eventually(() => expect(names()[0]).toBe(t.options.listArchiveLegend));
     await press('Enter');
-    await vi.waitFor(() =>
+    await eventually(() =>
       expect(document.activeElement?.textContent?.trim()).toBe(t.options.listMore),
     );
   });
@@ -405,7 +405,7 @@ describe('the search in the settings', () => {
         await settled();
         const name = names()[index];
         await fireEvent.click(options()[index]!);
-        const focused = await vi.waitFor(() => {
+        const focused = await eventually(() => {
           expect(field().value).toBe('');
           expect(document.activeElement, name!).not.toBe(document.body);
           expect(document.activeElement, name!).not.toBe(field());
@@ -414,6 +414,6 @@ describe('the search in the settings', () => {
         await hashFollowed();
         expect(focused.closest('[hidden], details:not([open]) > :not(summary)'), name!).toBeNull();
       }
-    }, 60_000);
+    });
   });
 });
