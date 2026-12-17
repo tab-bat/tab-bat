@@ -70,6 +70,10 @@ export default defineMessages({
     containersNotOn:
       'Firefox did not allow it. You can switch it on in Settings → Clicking and opening → “Open saved tabs in their Firefox container”.',
     connecting: 'Connecting …',
+    noAnswer:
+      'The background of Tab-Bat does not answer, so the tree may be out of date. Tab-Bat keeps trying. What you do here waits until it answers, and is lost if you close this view before then. If this message stays, restart the browser.',
+    backgroundStopped:
+      'The background of Tab-Bat stopped while it was working. Check whether your last change is in the tree, and make it again if it is not.',
     nothingFound: 'Nothing found.',
     noWindowsBefore: 'No windows. Press ',
     noWindowsAfter: ' to add a note.',
@@ -262,6 +266,10 @@ export default defineMessages({
     containersNotOn:
       'Firefox hat es nicht erlaubt. Einschalten kannst du es unter Einstellungen → Klicken und Öffnen → „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“.',
     connecting: 'Verbinde …',
+    noAnswer:
+      'Der Hintergrund von Tab-Bat antwortet nicht, der Baum ist deshalb vielleicht nicht aktuell. Tab-Bat versucht es weiter. Was du hier machst, wartet bis dahin und geht verloren, wenn du diese Ansicht vorher schließt. Bleibt diese Meldung stehen, starte den Browser neu.',
+    backgroundStopped:
+      'Der Hintergrund von Tab-Bat wurde mitten in der Arbeit beendet. Sieh nach, ob deine letzte Änderung im Baum steht, und mach sie sonst noch einmal.',
     nothingFound: 'Nichts gefunden.',
     noWindowsBefore: 'Keine Fenster. Mit ',
     noWindowsAfter: ' fügst du eine Notiz ein.',

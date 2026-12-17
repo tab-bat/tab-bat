@@ -16,6 +16,7 @@ How the tree is built, and how it stays in step with the browser's windows, tabs
 - Every node has its own id (a UUID), independent of browser ids.
 - Whether a node is open or saved is not a field: it is open while a browser id is attached (`chromeTabId`, `chromeWindowId`, `chromeGroupId`), saved when it is null.
 - Storage is IndexedDB with a schema version. Browser events go through one serial queue; each change is saved before the next event is handled, so the service worker may stop at any time without losing anything. Views get updates over a port.
+- 2026-12-17 (#364): a view keeps each request until the background answers `done`, after the save (`ViewRequests`, `answeredWithDone`). The background sends its tree before it takes a view's requests, so a connection that ended before the tree came did nothing and its requests go over the next one; one that ended later may have done them, and the view says so instead of repeating them (an undo or a new tab would come twice). Not refused while the background is away: text just typed would be gone. Only in the page's memory, as a request may hold private entries.
 - Anything tied to the browser (ids, split view, sound) is device-only and never synced or backed up (see [0009](0009-sync-engine.md)).
 
 ### Tree model

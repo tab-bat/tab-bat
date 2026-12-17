@@ -11,6 +11,7 @@ import {
 } from '../diagnostics';
 import { t } from '../i18n';
 import {
+  answeredWithDone,
   TREE_VIEW_PORT,
   type DevMenuMessage,
   type FromViewMessage,
@@ -1361,6 +1362,13 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
           ? undefined
           : viewMessages.handleViewMessage(message, port),
       );
+      // A turn of its own, after the save. Not without the tree (the database did not open):
+      // nothing was done then, and the view got no tree either, so it keeps the message.
+      if (answeredWithDone(message)) {
+        enqueue(() => {
+          if (state.sync as TreeSync | undefined) tellView(port, { type: 'done' });
+        });
+      }
     });
     enqueue(async () => {
       // Not started (the database did not open): only what went wrong.

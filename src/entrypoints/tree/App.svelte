@@ -624,6 +624,10 @@
     </div>
   {/if}
   <div role="status">
+    <!-- No button closes it: it goes when the background answers. -->
+    {#if client.noAnswer}
+      <div class="notice no-answer"><span>{t.tree.noAnswer}</span></div>
+    {/if}
     {#if client.notice}
       <div class="notice">
         <span>{client.notice}</span>
@@ -1007,6 +1011,10 @@
   }
 
   .floating .titles:has(+ div > .notice) {
+    margin-bottom: 0.5rem;
+  }
+
+  .floating .no-answer:has(+ .notice) {
     margin-bottom: 0.5rem;
   }
 

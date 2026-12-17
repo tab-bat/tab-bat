@@ -128,6 +128,8 @@
       onReveal={(id) => client.send({ type: 'show-in-tree', nodeId: id })}
     />
   {/if}
+  <!-- Always there, so that screen readers hear it when it is filled. -->
+  <p class="no-answer" role="status">{client.noAnswer ? t.tree.noAnswer : ''}</p>
   <!-- Showing first, then closing, as in the menus: closing at the bottom. -->
   <div class="actions">
     <ShowIn
@@ -200,6 +202,15 @@
   .popup > :global(.quick) {
     flex: 1;
     min-height: 0;
+  }
+
+  .no-answer {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .no-answer:empty {
+    padding: 0;
   }
 
   .current {

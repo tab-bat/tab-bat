@@ -3863,5 +3863,21 @@
     "pattern": "if (stderr.trim().endsWith(`${ref}: not found`)) return undefined;",
     "mutation": "return undefined;",
     "tests": ["src/lib/server-image.test.ts"]
+  },
+  {
+    "id": "view-keeps-requests",
+    "what": "a change made in the tree while the background is away goes to the next one",
+    "file": "src/entrypoints/tree/view-requests.ts",
+    "pattern": "if (answeredWithDone(message)) this.waiting.push(message);",
+    "mutation": "",
+    "tests": ["src/entrypoints/tree/tree-client.test.ts"]
+  },
+  {
+    "id": "view-says-unknown-requests",
+    "what": "a change the background may have done or not is not made again, and said",
+    "file": "src/entrypoints/tree/view-requests.ts",
+    "pattern": "return this.waiting.splice(0).length;",
+    "mutation": "return 0;",
+    "tests": ["src/entrypoints/tree/tree-client.test.ts"]
   }
 ]

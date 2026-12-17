@@ -76,7 +76,9 @@
 
 <div class="window">
   <!-- Always there, so that screen readers hear it when it is filled. -->
-  <p class="message" role="status">{waiting && !link && !waiting.added ? texts.gone : ''}</p>
+  <p class="message" role="status">
+    {client.noAnswer ? t.tree.noAnswer : waiting && !link && !waiting.added ? texts.gone : ''}
+  </p>
   {#if waiting && !link && !waiting.added}
     <div class="actions">
       <button type="button" class="btn" onclick={() => close(false)}>{t.linkMenu.close}</button>

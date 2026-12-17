@@ -150,8 +150,12 @@ import { TreeSearch, nextHit } from './tree-search.svelte';
 import { splitPartners, TreeSelection } from './tree-selection.svelte';
 import { followMarks, oneKey, RowIndex } from './row-marks.svelte';
 import { DragAids } from './drag-aids.svelte';
+import { ViewRequests } from './view-requests';
 
 const RECONNECT_DELAY_MS = 500;
+
+/** How long the background may take to send its tree before the view says that it does not. */
+const NO_ANSWER_MS = 10_000;
 
 /** How long a notice that only confirms something stays. */
 const NOTICE_SECONDS = 4;
@@ -822,15 +826,40 @@ export class TreeClient {
   private stopped = false;
   /** The wait before connecting again after the background dropped the connection. */
   private reconnecting: ReturnType<typeof setTimeout> | undefined;
+  /** What was asked of the background and has no word yet, also while it is away. */
+  private readonly requests = new ViewRequests();
+  /** Whether the background has not sent its tree for `NO_ANSWER_MS`: the view says so. */
+  noAnswer = $state(false);
+  private noAnswerTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Waits for the background's tree; the wait goes on over several connections. */
+  private awaitAnswer(): void {
+    this.noAnswerTimer ??= setTimeout(() => (this.noAnswer = true), NO_ANSWER_MS);
+  }
+
+  private stopAwaiting(): void {
+    clearTimeout(this.noAnswerTimer);
+    this.noAnswerTimer = undefined;
+    this.noAnswer = false;
+  }
 
   connect(): void {
     if (this.stopped) return;
     if (this.panelWindowId === undefined) this.findPanelWindow();
-    const port = browser.runtime.connect({ name: TREE_VIEW_PORT });
+    this.awaitAnswer();
+    let port: Browser.runtime.Port;
+    try {
+      port = browser.runtime.connect({ name: TREE_VIEW_PORT });
+    } catch {
+      // ignore: no connection now: tried again, and said when it takes long.
+      this.connectSoon();
+      return;
+    }
     this.port = port;
     this.connection++;
     this.announcePanel();
     port.onMessage.addListener((message: ToViewMessage) => this.receive(message));
+    for (const message of this.requests.connected()) port.postMessage(message);
     clearInterval(this.heartbeat);
     const heartbeat = setInterval(() => this.send({ type: 'ping' }), HEARTBEAT_INTERVAL_MS);
     this.heartbeat = heartbeat;
@@ -844,9 +873,16 @@ export class TreeClient {
       this.followHeld = false;
       clearTimeout(this.followRelease);
       this.followRelease = undefined;
-      clearTimeout(this.reconnecting);
-      if (!this.stopped) this.reconnecting = setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
+      if (this.stopped) return;
+      if (this.requests.ended() > 0) this.showNotice(t.tree.backgroundStopped);
+      this.awaitAnswer();
+      this.connectSoon();
     });
+  }
+
+  private connectSoon(): void {
+    clearTimeout(this.reconnecting);
+    this.reconnecting = setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
   }
 
   /**
@@ -862,6 +898,7 @@ export class TreeClient {
     this.search.stop();
     clearTimeout(this.reconnecting);
     this.reconnecting = undefined;
+    this.stopAwaiting();
     clearInterval(this.heartbeat);
     this.heartbeat = undefined;
     clearTimeout(this.noticeTimer);
@@ -915,7 +952,9 @@ export class TreeClient {
     this.panelFollow(message);
     if (message.type === 'queue' || message.type === 'clear-queue') this.sayOnceQueued(message);
     // A plain copy: Firefox cannot send the proxies of reactive state (`$state`).
-    this.port?.postMessage($state.snapshot(message));
+    const plain = $state.snapshot(message) as FromViewMessage;
+    this.requests.add(plain);
+    this.port?.postMessage(plain);
   }
 
   /** Several messages as one step that undo takes back as a whole. */
@@ -2137,10 +2176,15 @@ export class TreeClient {
         const { changed, gone } = snapshotChanges(this.nodes, message.nodes);
         this.take(changed, gone);
         this.loaded = true;
+        this.requests.treeCame();
+        this.stopAwaiting();
         this.revealWaitingActive();
         this.showPanelStart();
         break;
       }
+      case 'done':
+        this.requests.done();
+        break;
       case 'patch':
         this.take(message.upserts, message.deletes);
         this.revealWaitingActive();
