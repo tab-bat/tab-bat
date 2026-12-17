@@ -1,5 +1,6 @@
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { packageOfModule, thirdPartyLicenses } from './third-party-licenses';
+import { COPIED, packageOfModule, thirdPartyLicenses } from './third-party-licenses';
 
 describe('the package of a bundled module', () => {
   it('names plain and scoped packages, with their folder', () => {
@@ -25,6 +26,20 @@ describe('the package of a bundled module', () => {
     expect(packageOfModule('/repo/node_modules/idb')).toBeUndefined();
     expect(packageOfModule('/repo/node_modules/@scope/file.js')).toBeUndefined();
     expect(packageOfModule('/repo/node_modules//x.js')).toBeUndefined();
+  });
+});
+
+describe('what was copied into own files', () => {
+  it('is named in NOTICE, with the whole licence in the repository', () => {
+    const notice = readFileSync('NOTICE', 'utf8');
+    for (const { name, from, file } of COPIED) {
+      for (const part of [name, from, file]) expect(notice).toContain(part);
+      expect(existsSync(from), from).toBe(true);
+      const licence = readFileSync(file, 'utf8');
+      expect(licence).toMatch(/Copyright \d{4} The Chromium Authors/);
+      expect(licence).toContain('Redistributions in binary form must reproduce');
+      expect(licence).toContain('THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS');
+    }
   });
 });
 

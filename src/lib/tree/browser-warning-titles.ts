@@ -4,7 +4,7 @@
  * login, an address that looks like another, a site blocked by an administrator or a parent, a
  * page that costs money, monitoring. Nothing Tab-Bat may ask tells such a page from a real one
  * (decision 0003), so they are known by their titles. Taken from the language files of Chrome
- * for Testing 158 (Chromium's texts, BSD licence); by language, each title once. (A page that
+ * for Testing 158 (Chromium's texts, BSD licence: `licenses/chromium.txt`); by language, each title once. (A page that
  * does not load at all shows its host as title, which `page-title.ts` sees by itself.)
  */
 const BY_LANGUAGE = {

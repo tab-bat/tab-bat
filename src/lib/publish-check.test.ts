@@ -107,6 +107,36 @@ describe('the licence files in an extension package', () => {
       'THIRD-PARTY-LICENSES.txt: missing',
     ]);
   });
+
+  it('a licence that has to be in the notices is named when it is not', () => {
+    const required = [{ name: 'Chromium', text: 'its terms\n' }];
+    const names = ['LICENSE', 'NOTICE', 'THIRD-PARTY-LICENSES.txt'];
+    expect(packageZipProblems(names, 'before\nits terms\nafter', required)).toEqual([]);
+    expect(packageZipProblems(names, 'others', required)).toEqual([
+      'THIRD-PARTY-LICENSES.txt: without the licence of Chromium',
+    ]);
+  });
+
+  it.each([true, false])('reads a file in a zip (packed: %s)', (packed) => {
+    const text = 'its terms '.repeat(20);
+    const content = packed ? deflateRawSync(text) : Buffer.from(text);
+    const name = Buffer.from('a.txt');
+    const local = Buffer.alloc(30);
+    local.writeUInt32LE(0x04034b50, 0);
+    local.writeUInt16LE(name.length, 26);
+    const central = Buffer.alloc(46);
+    central.writeUInt32LE(0x02014b50, 0);
+    central.writeUInt16LE(packed ? 8 : 0, 10);
+    central.writeUInt32LE(content.length, 20);
+    central.writeUInt16LE(name.length, 28);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0);
+    end.writeUInt16LE(1, 10);
+    end.writeUInt32LE(local.length + name.length + content.length, 16);
+    const zip = Buffer.concat([local, name, content, central, name, end]);
+    expect(zipText(zip, 'a.txt')).toBe(text);
+    expect(zipText(zip, 'b.txt')).toBeUndefined();
+  });
 });
 
 describe('what must not be pushed', () => {
