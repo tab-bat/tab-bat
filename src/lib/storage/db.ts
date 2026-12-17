@@ -292,11 +292,15 @@ export class TreeStore {
     return marks;
   }
 
-  /** Keeps the lists as they are now; one of them marked as deleted before is not any more. */
-  async saveLists(lists: readonly ListInfo[]): Promise<void> {
+  /**
+   * Keeps the lists as they are now; one of them marked as deleted before is not any more.
+   * `withoutNumber`: lists whose number of the last agreement goes in the same write.
+   */
+  async saveLists(lists: readonly ListInfo[], withoutNumber: Iterable<ListId> = []): Promise<void> {
     const tx = (await this.conn()).transaction('marks', 'readwrite');
     void tx.store.put([...lists], LISTS_MARK);
     for (const list of lists) void tx.store.delete(DELETED_MARK + list.id);
+    for (const id of withoutNumber) void tx.store.delete(AGREED_MARK + id);
     await tx.done;
   }
 

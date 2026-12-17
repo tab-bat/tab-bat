@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { openDB } from 'idb';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FileLog, MemoryStore } from './event-log';
 import { keptRecords, recordDb, type RecordDb } from './record-store';
 import {
@@ -264,4 +264,14 @@ describe('the number of the last agreement, on its own', () => {
     expect(await database.agreed(id)).toBeUndefined();
     expect((await database.load(id))?.listId).toBe(id);
   });
+});
+
+it('a database that did not open once is opened again by the next use', async () => {
+  const database = recordDb(`once-${Math.random()}`);
+  const failing = vi.spyOn(indexedDB, 'open').mockImplementationOnce(() => {
+    throw new Error('not now');
+  });
+  await expect(database.ids()).rejects.toThrow('not now');
+  failing.mockRestore();
+  expect(await database.ids()).toEqual([]);
 });
