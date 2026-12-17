@@ -341,7 +341,15 @@ describe('moving windows to the archive', () => {
         ROOT_ID,
       );
       sync.tree.insert(
-        { id: `${id}-1`, type: 'tab', chromeTabId: null, url: 'https://example.com/', title: id },
+        {
+          id: `${id}-1`,
+          type: 'tab',
+          chromeTabId: null,
+          url: 'https://example.com/',
+          title: id,
+          pinned: false,
+          active: false,
+        },
         id,
       );
     }
