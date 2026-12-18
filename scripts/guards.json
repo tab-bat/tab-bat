@@ -4162,5 +4162,13 @@
       "src/lib/background/private-windows-controller.test.ts",
       "src/lib/background/title-run.test.ts"
     ]
+  },
+  {
+    "id": "titles-same-page-keeps-window",
+    "what": "a tab already at the next page closes only once a new one is open, so the private window for titles keeps a tab and the run goes on",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "      slot.retired = tabId;\n      return undefined;",
+    "mutation": "      await tabs.close(tabId);\n      return undefined;",
+    "tests": ["src/lib/background/title-run.test.ts"]
   }
 ]
