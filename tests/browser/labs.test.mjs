@@ -137,9 +137,14 @@ test(
       '8.2 Bar at the indent',
       '8.3 Bar and light tint',
     ]);
-    for (const id of ['dropChip', 'dropFold']) {
+    for (const id of ['dropChip', 'dropFold', 'titlesParallel', 'titlesPrivate']) {
       assert.ok(await page.$(`#labs input[data-lab="${id}"]`), `${id} is a switch`);
     }
+    // Tab-Bat may use private windows here: the switch for titles in one can be used.
+    assert.equal(
+      await page.$eval('#labs input[data-lab="titlesPrivate"]', (box) => box.disabled),
+      false,
+    );
     // A switch, with its stored choice.
     assert.ok(await page.$eval('#labs input[data-lab="dropGap"]', (box) => box.checked));
     // Choosing stores the option, only that.

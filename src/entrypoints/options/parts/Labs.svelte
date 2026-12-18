@@ -26,6 +26,16 @@
     void save(editValue(labsSetting, (now) => withLab(now, id, value)));
   }
 
+  // Pages for titles open in a private window only where Tab-Bat may use one; otherwise the
+  // experiment is off, and its line says why.
+  let privateAllowed = $state(true);
+  void Promise.resolve()
+    .then(() => browser.extension.isAllowedIncognitoAccess())
+    .then((allowed) => (privateAllowed = allowed))
+    // ignore: not known: offered, and the background asks again before it uses one.
+    .catch(() => undefined);
+  const refused = (id: LabId) => id === 'titlesPrivate' && !privateAllowed;
+
   /** The texts of a choice's options. */
   const optionText = (id: LabId, option: string) =>
     own(t.options.labsOptions[id as ChoiceLabId] as Record<string, string>, option) ?? option;
@@ -55,12 +65,14 @@
       <input
         type="checkbox"
         data-lab={id}
-        checked={labs[id] === true}
+        checked={labs[id] === true && !refused(id)}
+        disabled={refused(id)}
         onchange={(event) => setLab(id, event.currentTarget.checked)}
       />
       <span>{t.options.labsNames[id]}<SettingMark keys={['labs']} /></span>
       <span class="hint">
         {t.options.labsHints[id]}{startsOn(id) ? ` ${t.options.labsOnAtFirst}` : ''}
+        {refused(id) ? ` ${t.options.labsPrivateNotAllowed}` : ''}
       </span>
     </label>
   {/if}

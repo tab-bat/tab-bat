@@ -3552,8 +3552,8 @@
     "id": "titles-tab-not-read",
     "what": "a tab opened to get a title is in no read of the windows, so it never enters the tree",
     "file": "src/lib/background/title-tabs.ts",
-    "pattern": "window.tabs.filter((tab) => !hides({ ...tab, windowId: window.id }))",
-    "mutation": "window.tabs",
+    "pattern": "const tabs = window.tabs.filter(\n        (tab) => !hides({ ...tab, windowId: window.id, incognito: window.incognito }),\n      );",
+    "mutation": "const tabs = window.tabs;",
     "tests": ["src/lib/background/title-run.test.ts"]
   },
   {
@@ -4267,5 +4267,104 @@
     "pattern": "stamp: Math.min(deletedAt, now),",
     "mutation": "stamp: deletedAt,",
     "tests": ["src/lib/background/restored-list.test.ts"]
+  },
+  {
+    "id": "titles-window-not-read",
+    "what": "a private window opened for titles is in no read of the windows, so it never enters the tree",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "(await read.allWindows()).filter((window) => !hidesWindow(window))",
+    "mutation": "(await read.allWindows())",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-window-closed-not-told",
+    "what": "the close of a private window opened for titles reaches neither the tree nor the log",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    if (titleTabs.windowRemoved(windowId)) return;",
+    "mutation": "    titleTabs.windowRemoved(windowId);",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-window-no-focus",
+    "what": "a private window opened for titles takes no focus in the tree",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    if (titleTabs.focused(windowId)) return;",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-private-in-session",
+    "what": "the tabs of a private window opened for titles are noted in the session's memory only, never in storage.local",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "stored.set(all.filter((record) => !record.inPrivate))",
+    "mutation": "stored.set(all)",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "next-tab-waits-for-window",
+    "what": "tab by tab: the next tab waits for the close of a window that tabs opened for titles keep open",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "titleTabs.inWindow(windowId) ? watchClose(windowId) : undefined",
+    "mutation": "false ? watchClose(windowId) : undefined",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "titles-window-tabs-not-told",
+    "what": "a tab that opens in a private window opened for titles never reaches the tree",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "      if (windows.has(tab.windowId)) return true;\n      const doubt",
+    "mutation": "      const doubt",
+    "tests": ["src/lib/background/title-tabs.test.ts"]
+  },
+  {
+    "id": "titles-window-changes-not-told",
+    "what": "the changes of any tab in a private window opened for titles never reach the tree",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "if (!ours.has(tabId)) return windows.has(tab.windowId);",
+    "mutation": "if (!ours.has(tabId)) return false;",
+    "tests": ["src/lib/background/title-tabs.test.ts"]
+  },
+  {
+    "id": "titles-known-private-window-kept",
+    "what": "while a private window for titles opens, a private window the tree knows is no candidate, so a read never unlinks it",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "window.incognito === true && window.id !== undefined && !windowInTree(window.id)",
+    "mutation": "window.incognito === true && window.id !== undefined",
+    "tests": ["src/lib/background/title-tabs.test.ts", "src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-window-taken-not-logged",
+    "what": "no id of a tab in a private window opened for titles in the diagnostic log, also when it does not close",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "if (!tab.incognito && !windows.has(tab.windowId)) log('title-tab-taken', { tab: tab.id });",
+    "mutation": "log('title-tab-taken', { tab: tab.id });",
+    "tests": ["src/lib/background/title-tabs.test.ts"]
+  },
+  {
+    "id": "titles-known-private-tab-kept",
+    "what": "while a private window for titles opens, a new tab in a private window the tree knows is no candidate and goes into the tree at once",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "tab.incognito === true && !windowInTree(tab.windowId)",
+    "mutation": "tab.incognito === true",
+    "tests": ["src/lib/background/title-tabs.test.ts", "src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-forget-hidden",
+    "what": "a private window opened for titles that was noted as the user's before the start read its records is forgotten as such",
+    "file": "src/lib/background/private-windows-controller.ts",
+    "pattern": "const ids = [...privateWindowIds].filter(hidden);",
+    "mutation": "const ids: number[] = [];",
+    "tests": [
+      "src/lib/background/private-windows-controller.test.ts",
+      "src/lib/background/title-run.test.ts"
+    ]
+  },
+  {
+    "id": "titles-same-page-keeps-window",
+    "what": "a tab already at the next page closes only once a new one is open, so the private window for titles keeps a tab and the run goes on",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "      slot.retired = tabId;\n      return undefined;",
+    "mutation": "      await tabs.close(tabId);\n      return undefined;",
+    "tests": ["src/lib/background/title-run.test.ts"]
   }
 ]

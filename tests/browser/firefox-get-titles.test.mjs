@@ -14,6 +14,8 @@ import {
 } from './firefox.mjs';
 import {
   importBare,
+  nextTabStep,
+  oneTabSteps,
   openPages,
   takesOver,
   titlePages,
@@ -48,6 +50,7 @@ test(
 
     await titleSteps(t, s, tree, pages);
     await wrongPageSteps(t, s, tree, pages);
+    await oneTabSteps(t, s, tree, pages, { firefox: true });
     await t.test('a tab the user goes to stays', () => takesOver(s, tree, pages));
 
     await t.test('Firefox quits in between: the tabs close, none is an entry', async () => {
@@ -73,5 +76,10 @@ test(
         'none is an entry',
       );
     });
+
+    // Last: the window it opens again stays open.
+    await t.test('tab by tab, with a title tab in the window: the next opens', () =>
+      nextTabStep(s, pages),
+    );
   },
 );

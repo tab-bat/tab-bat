@@ -218,6 +218,21 @@ function missingTitleItems(client: MenuClient, ids: readonly NodeId[]): Item[] {
   ];
 }
 
+/**
+ * "Get titles again" for the saved tabs among several selected entries, whatever titles they
+ * have; not in a list kept private.
+ */
+function againTitleItems(client: MenuClient, ids: readonly NodeId[]): Item[] {
+  const tabs = ids.filter((id) => client.nodes.get(id)?.type === 'tab');
+  if (titleTargets(client.nodes, tabs, titlesOf(client, false)).length === 0) return [];
+  return [
+    {
+      label: t.contextMenu.getTitles,
+      run: () => client.send({ type: 'get-titles', nodeIds: tabs }),
+    },
+  ];
+}
+
 const titlesOf = (client: MenuClient, missing: boolean) => ({
   missing,
   keptPrivate: (listId: ListId) => keptPrivate(client.activeLists, listId),
@@ -622,6 +637,7 @@ function selectionGroups(
   properties.push(
     ...openAtStartItems(client, outerIds),
     ...openWithWindowItems(client, ids),
+    ...againTitleItems(client, ids),
     ...missingTitleItems(client, ids),
   );
   if (client.tabsIn(outerIds).length > 0) {

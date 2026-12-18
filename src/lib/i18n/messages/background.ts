@@ -25,6 +25,8 @@ interface TitlesDone {
   total: number;
   stopped: boolean;
   noWindow: boolean;
+  /** The browser did not open the private window for the pages (Labs). */
+  privateRefused: boolean;
   /** The title fetched last: a single one is named, so that a wrong one is seen. */
   title: string;
 }
@@ -37,12 +39,15 @@ function titlesDoneEn({
   total,
   stopped,
   noWindow,
+  privateRefused,
   title,
 }: TitlesDone) {
   const needsWindow = 'This needs an open browser window that is not private.';
+  const refused = 'The browser did not open the private window for the pages.';
   if (total === 1) {
     if (titles === 1) return `Title fetched: “${shortName(title)}”`;
     if (noWindow) return `No title fetched. ${needsWindow}`;
+    if (privateRefused) return `No title fetched. ${refused}`;
     if (elsewhere === 1) return 'The page went to another address. The tab keeps its title.';
     if (none === 1) return 'The page gave no title. The tab keeps the one it has.';
     if (left === 1) return 'The tab changed in the meantime. It keeps its title.';
@@ -57,6 +62,7 @@ function titlesDoneEn({
     none > 0 ? `${none === 1 ? '1 page' : `${none} pages`} gave no title.` : '',
     left > 0 ? `${left === 1 ? '1 tab' : `${left} tabs`} changed in the meantime.` : '',
     noWindow ? needsWindow : '',
+    privateRefused ? refused : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -70,12 +76,15 @@ function titlesDoneDe({
   total,
   stopped,
   noWindow,
+  privateRefused,
   title,
 }: TitlesDone) {
   const needsWindow = 'Dafür muss ein Browserfenster offen sein, das nicht privat ist.';
+  const refused = 'Der Browser hat das private Fenster für die Seiten nicht geöffnet.';
   if (total === 1) {
     if (titles === 1) return `Titel geholt: „${shortName(title)}“`;
     if (noWindow) return `Kein Titel geholt. ${needsWindow}`;
+    if (privateRefused) return `Kein Titel geholt. ${refused}`;
     if (elsewhere === 1) {
       return 'Die Seite hat auf eine andere Adresse geführt. Der Tab behält seinen Titel.';
     }
@@ -94,6 +103,7 @@ function titlesDoneDe({
       : '',
     left > 0 ? `${left === 1 ? '1 Tab hat' : `${left} Tabs haben`} sich inzwischen geändert.` : '',
     noWindow ? needsWindow : '',
+    privateRefused ? refused : '',
   ]
     .filter(Boolean)
     .join(' ');
