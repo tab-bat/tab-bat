@@ -337,6 +337,16 @@ export function pageArrived(
 }
 
 /**
+ * Whether a tab showing `shown` may start no load when sent to `asked`: the same address up to
+ * the part after #, where the browser only scrolls (or does nothing), so that `pageArrived`
+ * would wait in vain. Such a page gets a new tab.
+ */
+export function startsNoLoad(shown: string, asked: string): boolean {
+  const cut = (url: string) => url.split('#')[0];
+  return cut(shown) === cut(asked);
+}
+
+/**
  * The browser window that takes the tab: a normal one that is not private, the one used last
  * first (`preferred`, best first). Never Tab-Bat's own (`treeWindowId`). Undefined: none is
  * open, and none is opened for it.

@@ -21,7 +21,8 @@ import { browser, type Browser } from 'wxt/browser';
 import { errorKind } from '../diagnostics';
 import { asksForLogin, leftBehind, type TitleTabRecord } from '../tree/page-title';
 import type { TreeSync } from '../tree/sync';
-import type { NodeId } from '../tree/types';
+import { ROOT_ID, type NodeId } from '../tree/types';
+import { openingWindow } from './attach';
 import { gone } from './browser-io';
 import type { Background, WindowReader } from './context';
 import type { SessionStore } from './private-windows-controller';
@@ -162,6 +163,11 @@ export function createTitleTabs(
   /** Asked by events too, which may come before the start loaded the tree. */
   const inTree = (tabId: number) =>
     (state.sync as TreeSync | undefined)?.nodeOfTab(tabId) !== undefined;
+  /** A window the tree knows is the user's, also a private one: never the one being opened. */
+  const windowInTree = (windowId: number) =>
+    (state.sync as TreeSync | undefined)?.tree
+      .childrenOf(ROOT_ID)
+      .some((node) => node.type === 'window' && node.chromeWindowId === windowId) ?? false;
 
   type SeenTab = {
     id?: number;
@@ -175,14 +181,18 @@ export function createTitleTabs(
   function doubtOf(tab: SeenTab) {
     if (tab.id === undefined || taken.has(tab.id) || inTree(tab.id)) return undefined;
     return [...opening].find((one) => {
-      const here = one.inPrivate ? tab.incognito === true : one.windowId === tab.windowId;
+      const here = one.inPrivate
+        ? tab.incognito === true && !windowInTree(tab.windowId)
+        : one.windowId === tab.windowId;
       return here && (!one.late || (tab.url === one.url && !tab.active));
     });
   }
 
   /** The private window being opened that this window may be. */
-  const windowDoubt = (window: { incognito?: boolean }) =>
-    window.incognito === true ? [...opening].find((one) => one.inPrivate && !one.late) : undefined;
+  const windowDoubt = (window: { id?: number; incognito?: boolean }) =>
+    window.incognito === true && window.id !== undefined && !windowInTree(window.id)
+      ? [...opening].find((one) => one.inPrivate && !one.late)
+      : undefined;
 
   /** Whether a tab is, or may be, one of these: not for the tree now. */
   function hides(tab: SeenTab): boolean {
@@ -390,10 +400,13 @@ export function createTitleTabs(
     };
     opening.add(one);
     const properties = { incognito: true, state: 'minimized', url } as const;
-    // Asked not to take the focus; a browser that does not know that refuses it.
-    const work = browser.windows
-      .create({ ...properties, focused: false })
-      .catch(() => browser.windows.create(properties));
+    // Asked not to take the focus; a browser that does not know that refuses it. Tab-Bat's own,
+    // so it is not moved to Tab-Bat's screen as a window opened from there (which shows it).
+    const work = openingWindow(() =>
+      browser.windows
+        .create({ ...properties, focused: false })
+        .catch(() => browser.windows.create(properties)),
+    );
     /** Ours, with its tab, from the moment the browser names it. */
     const take = (window: Browser.windows.Window | undefined): number | undefined => {
       const tabId = window?.tabs?.[0]?.id;
@@ -491,7 +504,8 @@ export function createTitleTabs(
   function giveUp(tab: Tab & { id: number }): void {
     forget(tab.id);
     taken.add(tab.id);
-    log('title-tab-taken', { tab: tab.id });
+    // Not even its id in the log for one in a private window.
+    if (!tab.incognito && !windows.has(tab.windowId)) log('title-tab-taken', { tab: tab.id });
     void gone(browser.tabs.update(tab.id, { muted: false }));
     asUsual.read(tab.windowId);
     if (tab.active) asUsual.activated({ tabId: tab.id, windowId: tab.windowId });
@@ -655,7 +669,7 @@ export function createTitleTabs(
         ours.set(tab.id, undefined);
         popups.add(tab.id);
         // Not even its id in the log for one in a private window.
-        if (!windows.has(tab.windowId)) log('title-tab-popup', { tab: tab.id });
+        if (!tab.incognito && !windows.has(tab.windowId)) log('title-tab-popup', { tab: tab.id });
         void close(tab.id);
         return true;
       }
@@ -687,6 +701,11 @@ export function createTitleTabs(
       { windowId, isWindowClosing }: { windowId: number; isWindowClosing: boolean },
     ): boolean {
       taken.delete(tabId);
+      // Left out while a tab was being opened: gone now, so nothing to hand on afterwards.
+      for (const one of opening) {
+        one.doubted.delete(tabId);
+        one.created = one.created.filter(({ tab }) => tab.id !== tabId);
+      }
       if (windows.has(windowId) && !ours.has(tabId)) return true;
       // One of ours that was not in front makes the browser choose no other.
       if (!ours.has(tabId) || inFront.get(windowId) === tabId) closedAt.set(windowId, now());

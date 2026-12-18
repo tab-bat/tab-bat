@@ -193,12 +193,16 @@ export function createViewMessages(
    * Whether a request would open more tabs at once than the setting allows without asking.
    * Then the view asks the user and sends it again, confirmed.
    */
-  function askBeforeOpening(message: FromViewMessage, port: Browser.runtime.Port): boolean {
+  async function askBeforeOpening(
+    message: FromViewMessage,
+    port: Browser.runtime.Port,
+  ): Promise<boolean> {
     if (!isConfirmable(message)) return false;
     if (message.type === 'get-titles') {
       const count = titles.count(message.nodeIds, { missing: message.missing === true });
       // Asked only where each page leaves an entry in the browser's recently closed tabs.
-      if (message.confirmed || count < TITLES_ASK || !titles.fillsClosedList()) return false;
+      if (message.confirmed || count < TITLES_ASK) return false;
+      if (!(await titles.fillsClosedList())) return false;
       log('confirm-titles', { count });
       tellView(port, { type: 'confirm-open', count, request: message });
       return true;

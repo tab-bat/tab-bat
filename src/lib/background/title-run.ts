@@ -15,6 +15,7 @@ import { listOf } from '../tree/lists';
 import {
   lookAtPage,
   pageArrived,
+  startsNoLoad,
   TITLE_WAIT_MS,
   titleTargets,
   windowForTitles,
@@ -220,10 +221,17 @@ export function createTitleRun(
    * Whether each page of a run leaves an entry in the browser's list of recently closed tabs:
    * several at once, not in a private window. Only then many pages are asked about first.
    */
-  function fillsClosedList(): boolean {
+  async function fillsClosedList(): Promise<boolean> {
     const { parallel, privateWindow } = way();
-    return parallel && !privateWindow;
+    return parallel && !(privateWindow && (await mayUsePrivate()));
   }
+
+  /** Whether Tab-Bat may open private windows; not known counts as no. */
+  const mayUsePrivate = (): Promise<boolean> =>
+    Promise.resolve()
+      .then(privateAllowed)
+      // ignore: not known: not in a private window, as where it is not allowed.
+      .catch(() => false);
 
   /**
    * A window closed: the private window of the run is all that is left. It would keep the
@@ -253,12 +261,7 @@ export function createTitleRun(
   const ends = (own: Run) => own.stopped || own.noWindow || own.privateRefused;
 
   async function work(own: Run): Promise<void> {
-    // ignore: not known: not in a private window, as where it is not allowed.
-    own.inPrivate =
-      way().privateWindow &&
-      (await Promise.resolve()
-        .then(privateAllowed)
-        .catch(() => false));
+    own.inPrivate = way().privateWindow && (await mayUsePrivate());
     // One tab goes from page to page, except for several at once in the user's windows.
     const reuse = !own.parallel || own.inPrivate;
     const worker = async () => {
@@ -346,7 +349,7 @@ export function createTitleRun(
     const sent = slot && (await sendOn(own, slot, id, before.url, container));
     const tabId = sent ? slot!.tabId : await openTab(own, id, before.url, windowId, container);
     if (tabId === undefined) {
-      own.counts.none++;
+      if (!own.stopped) own.counts.none++;
       return;
     }
     if (slot && !sent) Object.assign(slot, { tabId, container });
@@ -359,6 +362,12 @@ export function createTitleRun(
     }
     if (result === undefined) return;
     if (result === 'window-closed') {
+      // The run's private window: closed by the user, which ends the run instead of opening
+      // another one for each page.
+      if (own.inPrivate) {
+        own.stopped = true;
+        return;
+      }
       if (!own.again.has(id)) return 'again';
       own.counts.none++;
     } else if (result === 'taken') own.counts.left++;
@@ -387,8 +396,12 @@ export function createTitleRun(
       (!own.inPrivate || (own.privateWindow !== undefined && tabs.hasWindow(own.privateWindow)));
     const tab = usable ? await gone(browser.tabs.get(tabId)) : undefined;
     const loads = tabs.loads(tabId);
-    if (tab && (await tabs.navigate(tabId, id, url))) return { previous: tab.url ?? '', loads };
-    // Gone, the user's, or in another container than the next page needs.
+    const loadsThere = tab !== undefined && !startsNoLoad(tab.url ?? '', url);
+    if (loadsThere && (await tabs.navigate(tabId, id, url))) {
+      return { previous: tab.url ?? '', loads };
+    }
+    // Gone, the user's, in another container than the next page needs, or at that page already
+    // (up to the part after #).
     slot.tabId = undefined;
     await tabs.close(tabId);
     return undefined;
@@ -416,7 +429,9 @@ export function createTitleRun(
       if (open !== undefined && tabs.hasWindow(open)) {
         return tabs.open(id, { url, windowId: open });
       }
-      if (own.privateRefused || own.windowOpening !== undefined) return undefined;
+      // Closed meanwhile (by the user): the run ends, and no other window opens.
+      if (open !== undefined) own.stopped = true;
+      return undefined;
     }
     const opening = tabs.openWindow(id, url);
     own.windowOpening = opening.then((made) => made?.windowId);

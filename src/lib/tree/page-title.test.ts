@@ -9,6 +9,7 @@ import {
   NO_PAGE_MS,
   NO_TITLE_MS,
   pageArrived,
+  startsNoLoad,
   samePage,
   showsOnlyAddress,
   TITLE_SETTLE_AGAIN_MS,
@@ -377,6 +378,17 @@ describe('leftBehind', () => {
     expect(leftBehind([opening], [only, other], alone, same)).toEqual([]);
     // A normal tab at the address is not taken for it.
     expect(leftBehind([opening], [tab(9, { windowId: 4 })], alone, same)).toEqual([]);
+  });
+});
+
+describe('startsNoLoad', () => {
+  it('the same address up to the part after #: the browser may only scroll', () => {
+    const page = 'https://example.com/a';
+    expect(startsNoLoad(page, `${page}#part`)).toBe(true);
+    expect(startsNoLoad(`${page}#one`, `${page}#two`)).toBe(true);
+    expect(startsNoLoad(page, page)).toBe(true);
+    expect(startsNoLoad(page, 'https://example.com/b#part')).toBe(false);
+    expect(startsNoLoad(page, `${page}?q=1`)).toBe(false);
   });
 });
 

@@ -83,7 +83,7 @@ export function createPrivateWindowsController(
   }
 
   function notePrivate(windowId: number): void {
-    if (privateWindowIds.has(windowId)) return;
+    if (privateWindowIds.has(windowId) || hidden(windowId)) return;
     privateWindowIds.add(windowId);
     keepPrivateIds();
   }
@@ -165,12 +165,21 @@ export function createPrivateWindowsController(
       // ignore: windows unknown: those already noted stay private.
       const all = await browser.windows.getAll().catch(() => []);
       for (const window of all) {
-        if (window.incognito && window.id !== undefined && !hidden(window.id)) {
-          notePrivate(window.id);
-        }
+        if (window.incognito && window.id !== undefined) notePrivate(window.id);
       }
     })();
     return refreshed;
+  }
+
+  /**
+   * Forgets windows noted before it was known that they are none of the user's: the private
+   * windows a run for titles left behind, known only once the start read its records.
+   */
+  async function forgetHidden(): Promise<void> {
+    await Promise.all([idsLoaded, refreshed]);
+    const ids = [...privateWindowIds].filter(hidden);
+    for (const id of ids) privateWindowIds.delete(id);
+    if (ids.length > 0) keepPrivateIds();
   }
 
   /**
@@ -369,6 +378,7 @@ export function createPrivateWindowsController(
     tabSeen,
     windowRemoved,
     refreshPrivate,
+    forgetHidden,
     privateWindowOf,
     privateWindowsNow,
     closePrivate,

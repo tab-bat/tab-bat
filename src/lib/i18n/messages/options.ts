@@ -937,7 +937,7 @@ export default defineMessages({
       titlesParallel:
         '“Get missing titles” and “Get titles again” open up to three pages at once, each in a tab of its own. That is faster, but each page then stays in the browser’s list of recently closed tabs. Otherwise one tab goes through the pages one after another and leaves one entry there.',
       titlesPrivate:
-        'The pages for titles open in a minimized private window. They do not go into the browser’s history or its recently closed tabs. A page that needs a login gives no title there, as private windows have none of your logins.',
+        'The pages for titles open in a minimized private window. They do not go into the browser’s history or its recently closed tabs. A page that needs a login usually gives no title there. All private windows share one session, though: with private windows of your own open, the pages see their logins and cookies, and that session stays until the titles are fetched.',
     } satisfies Record<LabId, string>,
     labsPrivateNotAllowed:
       'Off: Tab-Bat is not allowed in private windows. Allow it in the browser’s extension details to use this.',
@@ -1899,7 +1899,7 @@ export default defineMessages({
       titlesParallel:
         '„Fehlende Titel holen“ und „Titel neu holen“ öffnen bis zu drei Seiten gleichzeitig, jede in einem eigenen Tab. Das geht schneller, dafür bleibt jede Seite in der Liste der zuletzt geschlossenen Tabs des Browsers. Sonst geht ein einziger Tab die Seiten nacheinander durch und hinterlässt dort einen Eintrag.',
       titlesPrivate:
-        'Die Seiten für die Titel öffnen sich in einem minimierten privaten Fenster. Sie kommen nicht in die Chronik des Browsers und nicht in seine zuletzt geschlossenen Tabs. Eine Seite, die eine Anmeldung braucht, liefert dort keinen Titel, denn private Fenster kennen keine deiner Anmeldungen.',
+        'Die Seiten für die Titel öffnen sich in einem minimierten privaten Fenster. Sie kommen nicht in die Chronik des Browsers und nicht in seine zuletzt geschlossenen Tabs. Eine Seite, die eine Anmeldung braucht, liefert dort meist keinen Titel. Alle privaten Fenster teilen sich aber eine Sitzung: Sind eigene private Fenster offen, sehen die Seiten deren Anmeldungen und Cookies, und diese Sitzung bleibt, bis die Titel geholt sind.',
     },
     labsPrivateNotAllowed:
       'Aus: Tab-Bat ist in privaten Fenstern nicht erlaubt. Erlaube es dafür in den Details der Erweiterung im Browser.',

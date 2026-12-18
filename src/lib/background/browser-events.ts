@@ -93,6 +93,7 @@ export function createBrowserEvents(
   function watchClose(windowId: number): { then(run: () => void): void; drop(): void } {
     let closed = false;
     let run: (() => void) | undefined;
+    let limit: ReturnType<typeof setTimeout> | undefined;
     const waiters = closeWaiters.get(windowId) ?? new Set<() => void>();
     closeWaiters.set(windowId, waiters);
     const drop = () => {
@@ -104,6 +105,7 @@ export function createBrowserEvents(
     const fire = () => {
       const go = run;
       run = undefined;
+      clearTimeout(limit);
       drop();
       go?.();
     };
@@ -117,7 +119,7 @@ export function createBrowserEvents(
         run = next;
         if (closed) return fire();
         // It may not close after all (a tab the user took over): then nothing opens.
-        setTimeout(fire, REOPEN_WAIT_MS);
+        limit = setTimeout(fire, REOPEN_WAIT_MS);
       },
       drop,
     };

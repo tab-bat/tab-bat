@@ -1008,6 +1008,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     if (await titleTabs.atStart(() => browserSessionSeen.getValue())) {
       startNotices.push(t.background.titlesInterrupted);
     }
+    // Their private windows were noted as the user's before that was known.
+    void privateWindows.forgetHidden();
     const { newSession, windows, linkedBefore, matched } = await matchSession({
       commit,
       sync,
@@ -1381,8 +1383,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (message.type === 'ping') return;
       log('view', describeMessage(message as unknown as Record<string, unknown>));
       enqueue(
-        () =>
-          viewMessages.askBeforeOpening(message, port)
+        async () =>
+          (await viewMessages.askBeforeOpening(message, port))
             ? undefined
             : viewMessages.handleViewMessage(message, port),
         ask,

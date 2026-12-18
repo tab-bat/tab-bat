@@ -622,6 +622,7 @@ export async function testBackground({
     commit.enqueue(async () => {
       commit.lastBackupAt = await store.latestBackupTime();
       await titleTabs.atStart(() => Promise.resolve(true));
+      void privateWindows.forgetHidden();
       const { windows, linkedBefore } = await matchSession({
         commit,
         sync: state.sync,
@@ -678,8 +679,8 @@ export async function testBackground({
     if (message.type !== 'ping') {
       log('view', describeMessage(message as unknown as Record<string, unknown>));
     }
-    commit.enqueue(() =>
-      viewMessages.askBeforeOpening(message, port)
+    commit.enqueue(async () =>
+      (await viewMessages.askBeforeOpening(message, port))
         ? undefined
         : viewMessages.handleViewMessage(message, port),
     );
