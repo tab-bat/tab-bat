@@ -222,6 +222,58 @@
     "tests": ["src/lib/guards.test.ts"]
   },
   {
+    "id": "deleted-keeps-place",
+    "what": "a deleted entry keeps its place in the order, so that the entry after it needs no new place (which would bring it back)",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "if (place && !nodes.has(id)) byParent.get(place.value.parent)?.push(id);",
+    "mutation": "",
+    "tests": ["src/lib/shared/places.test.ts", "src/lib/shared/large.test.ts"]
+  },
+  {
+    "id": "place-only-for-moved",
+    "what": "a place goes out only for what really moved, not for every entry whose neighbour changed",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "else if (!samePlace) reordered.add(current.place.parent);",
+    "mutation": "else if (!samePlace) moved.add(node.id);",
+    "tests": [
+      "src/lib/shared/places.test.ts",
+      "src/lib/shared/large.test.ts",
+      "src/lib/lists/deleted-back.test.ts"
+    ]
+  },
+  {
+    "id": "no-move-back-from-other-parent",
+    "what": "a move among its siblings here sends no place for an entry another device moved into another parent meanwhile",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "if (there !== undefined && there !== known.get(id)?.place.parent) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/shared/places.test.ts"]
+  },
+  {
+    "id": "lifted-entries-held-on-top",
+    "what": "an entry on the top level only as its parent is gone is held there when its neighbours move, so that all devices agree on the order",
+    "file": "src/lib/shared/places.ts",
+    "pattern": "const left = anchor === null || there.has(anchor) || placed.has(anchor) || lifted;",
+    "mutation": "const left = anchor === null || there.has(anchor) || placed.has(anchor);",
+    "tests": ["src/lib/lists/deleted-back.test.ts"]
+  },
+  {
+    "id": "move-among-siblings-older-than-deletion",
+    "what": "a move among its siblings goes out with a time just after its place, so that it brings back nothing deleted meanwhile",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "const at = among ? clock.moveAfter(there.hlc) : hlc;",
+    "mutation": "const at = hlc;",
+    "tests": ["src/lib/shared/places.test.ts", "src/lib/lists/deleted-back.test.ts"]
+  },
+  {
+    "id": "held-place-older-than-deletion",
+    "what": "an entry that only stays where it is while its neighbour moves gets a place older than any deletion it does not know",
+    "file": "src/lib/shared/places.ts",
+    "pattern": "const hlc = clock.after(place.hlc);",
+    "mutation": "const hlc = clock.tick();",
+    "tests": ["src/lib/shared/places.test.ts", "src/lib/lists/deleted-back.test.ts"]
+  },
+  {
     "id": "clock-ignores-far-ahead",
     "what": "a stamp far ahead does not move the clock",
     "file": "src/lib/shared/crdt.ts",

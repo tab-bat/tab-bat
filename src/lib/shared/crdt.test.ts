@@ -35,7 +35,7 @@ class Member {
 
   /** Turns its local changes into events. */
   record(): RoomEvent[] {
-    const events = diffEvents(this.tree.map, this.known, this.clock);
+    const events = diffEvents(this.tree.map, this.known, this.clock, this.state);
     applyEvents(this.state, events);
     return events;
   }
@@ -276,7 +276,7 @@ describe('the clock and newer versions', () => {
     expect(tree.get('f')).toBeUndefined();
     expect(tree.get('t')).toBeUndefined();
     expect(tree.get('w')).toBeDefined();
-    const events = diffEvents(tree.map, known, clock);
+    const events = diffEvents(tree.map, known, clock, state);
     expect(events.filter((e) => 'deleted' in e && e.deleted)).toEqual([]);
   });
 });

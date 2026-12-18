@@ -925,7 +925,7 @@ describe('lists controller: the copy taken along when leaving', () => {
       ['w', window],
       ['w-tab', tab],
     ]);
-    applyEvents(read.state, diffEvents(nodes, new Map(), new Clock('dev-b')));
+    applyEvents(read.state, diffEvents(nodes, new Map(), new Clock('dev-b'), read.state));
     await t.records.edit(SECRET, () => read);
     expect(await t.ctl.leaveCopy(SECRET)).toBe('entries');
     const plain = await t.ctl.exportLeaving(SECRET, { mode: 'plain' });
@@ -949,7 +949,7 @@ describe('lists controller: the copy taken along when leaving', () => {
       ['saved', tree.require('saved')],
       ['saved-tab', tree.require('saved-tab')],
     ]);
-    applyEvents(record.state, diffEvents(view, record.known, new Clock('dev-a')));
+    applyEvents(record.state, diffEvents(view, record.known, new Clock('dev-a'), record.state));
     // Read since: a tab another device added.
     const other = new Clock('dev-b');
     applyEvents(record.state, [

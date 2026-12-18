@@ -707,7 +707,7 @@ export function exchange(
       record.known.set(id, projected);
     }
     const leaving = leavingArchive(record.known, isHere);
-    const events = diffEvents(view, record.known, clock);
+    const events = diffEvents(view, record.known, clock, record.state);
     if (leaving.length > 0) record.pruned = rememberPruned(record.pruned ?? [], leaving, events);
     if (events.length > 0) {
       applyEvents(record.state, events);
@@ -815,7 +815,7 @@ function differsFromKnown(record: ListRecord, tree: Tree): boolean {
     const parent = node?.parentId ? view.get(node.parentId) : undefined;
     if (node) known.set(id, project(node, parent?.children ?? []));
   }
-  return diffEvents(view, known, new Clock(record.member)).length > 0;
+  return diffEvents(view, known, new Clock(record.member), record.state).length > 0;
 }
 
 /**
