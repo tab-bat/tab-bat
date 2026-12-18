@@ -8,7 +8,7 @@ import { createBackup, type BackupData } from '../backup';
 import { errorKind } from '../diagnostics';
 import { inEveryLanguage, t } from '../i18n';
 import { firstListStep } from '../lists/empty-first-list';
-import { planImportLists } from '../lists/import-lists';
+import { entriesOf, planImportLists } from '../lists/import-lists';
 import { arrivalNoted, withoutSeen } from '../lists/arrived';
 import { ARRIVED_STATUS, asksStill, keptAfter, type DeletionAsk } from '../lists/registry';
 import { recordStore, type RecordStore } from '../lists/record-store';
@@ -984,6 +984,8 @@ export class ListsController {
           : {}),
         ...(keys.has(from) ? { private: true } : {}),
         ...(keys.has(from) && named.get(from)?.openPrivately ? { openPrivately: true } : {}),
+        // Under its own id: it may be a list deleted before (`ListInfo.restoredFrom`).
+        ...(id === from ? { restoredFrom: entriesOf(data.nodes, from) } : {}),
       }));
       await this.changeLists((now) => [
         ...now,

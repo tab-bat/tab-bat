@@ -4143,5 +4143,77 @@
     "pattern": "if (waits && this.noAnswer !== undefined && whenLate(message) === undefined) {",
     "mutation": "if (false) {",
     "tests": ["src/entrypoints/tree/tree-client.test.ts"]
+  },
+  {
+    "id": "restored-list-stays",
+    "what": "a list imported after its deletion went out is not deleted again, whatever the clocks say",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (restoredFrom !== undefined) {",
+    "mutation": "if (false as boolean) {",
+    "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "restored-list-once",
+    "what": "the entries a list had when it was deleted do not come back beside the restored ones",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (record.restored !== undefined) {",
+    "mutation": "if (false as boolean) {",
+    "tests": ["src/lib/background/restored-list.test.ts"]
+  },
+  {
+    "id": "restored-list-changed-since",
+    "what": "what another device changed after the list was deleted is not taken away by its restore",
+    "file": "src/lib/lists/restored.ts",
+    "pattern": "Number(state.get(id)?.changed?.split(':')[0]) <= before;",
+    "mutation": "true;",
+    "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/restored.test.ts"]
+  },
+  {
+    "id": "restored-list-only-copies",
+    "what": "a restore removes only entries the file brought back as copies, never what another device added while away",
+    "file": "src/lib/lists/restored.ts",
+    "pattern": "    copied.has(id) &&\n",
+    "mutation": "    true &&\n",
+    "tests": ["src/lib/background/restored-list.test.ts"]
+  },
+  {
+    "id": "restored-list-mark-only",
+    "what": "only a list marked as imported wins over a deletion, not any list without a time (a recovered list)",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "} else if ((list.updatedAt ?? 0) > there.deletedAt) {",
+    "mutation": "} else if ((list.updatedAt ?? Infinity) > there.deletedAt) {",
+    "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "restored-list-again",
+    "what": "the copies a restore brought back are taken out again when a storage location brings the entries of before later",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "      events.push(...done);\n    }",
+    "mutation": "      events.push(...done);\n      delete record.restored;\n    }",
+    "tests": ["src/lib/background/restored-list.test.ts"]
+  },
+  {
+    "id": "restored-list-stamp-after-deletion",
+    "what": "a change made while away after the deletion of a restored list wins over the restore's cleanup",
+    "file": "src/lib/lists/restored.ts",
+    "pattern": "for (const node of inside) events.push({ node, hlc: stamp, deleted: true });",
+    "mutation": "for (const node of inside) events.push({ node, hlc: clock.tick(), deleted: true });",
+    "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/restored.test.ts"]
+  },
+  {
+    "id": "restored-list-window-back",
+    "what": "what holds an entry that came back after a restore's cleanup comes back too, with its name",
+    "file": "src/lib/lists/restored.ts",
+    "pattern": "if (state.get(parent)?.deleted !== stamp) break;",
+    "mutation": "break;",
+    "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/restored.test.ts"]
+  },
+  {
+    "id": "restored-list-own-clock",
+    "what": "a deleting device's clock ahead does not reach the entries of a restored list",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "stamp: Math.min(deletedAt, now),",
+    "mutation": "stamp: deletedAt,",
+    "tests": ["src/lib/background/restored-list.test.ts"]
   }
 ]

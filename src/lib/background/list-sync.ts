@@ -4,6 +4,7 @@
  * lists into the tree and back out, read-only lists into a picture to show, lists not
  * loaded here not at all.
  */
+import { RESTORED_FOR_MS } from '../lists/restored';
 import { errorForLog, errorKind } from '../diagnostics';
 import { readOnlyNodes } from './remotes';
 import type { RemoteTree } from './sync-engine';
@@ -929,6 +930,29 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       deps.log('list-public-unproven', { count: merged.keptPrivate.length });
     }
     deps.onDeletionAsks?.(merged.asked);
+    // Restored or imported after its deletion: noted before anything says that it is back, so
+    // that a stop in between does not bring the entries of before beside the restored ones.
+    for (const { listId, deletedAt, ids } of merged.back) {
+      const list = local.find((l) => l.id === listId)!;
+      try {
+        const restored = await record(listId, member, places);
+        restored.restored = {
+          before: deletedAt,
+          stamp: Math.min(deletedAt, now),
+          ids,
+          until: now + RESTORED_FOR_MS,
+        };
+        await store(restored);
+        deps.log('list-restored', { list: listId });
+      } catch (error) {
+        // Not noted (a place not read, say): the list waits as it is, for the next round.
+        records.drop(listId);
+        unsure.add(listId);
+        merged.write = merged.write.filter((meta) => meta.id !== listId);
+        merged.lists = merged.lists.map((l) => (l.id === listId ? list : l));
+        deps.log('list-error', { list: listId, message: errorKind(error) });
+      }
+    }
     // Held with the time that locked each, before the list of them the settings show. A list
     // deleted here while locked stays locked while its record is here: its deletion waits until
     // the list opens here (made public again), and is never written over the private description.
@@ -1270,6 +1294,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         const loadedNow = active && !current.active;
         if (loadedNow) current.fresh = true;
         current.active = active;
+        // Looked at long enough: the copies stay as they are now.
+        if (current.restored && current.restored.until < Date.now()) delete current.restored;
         const clock = clockFor(current);
         const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
         const heldBefore = current.ahead?.length ?? 0;
