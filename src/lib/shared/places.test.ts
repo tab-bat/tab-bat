@@ -90,6 +90,28 @@ describe('a time that only holds a place', () => {
     const long = `0000000000005:0003:${'x'.repeat(60)}`;
     expect(clock.after(long)).toBe('0000000009000:0000:a');
   });
+
+  it('differs after a crash took the device back, by its wall time', () => {
+    let wall = 5;
+    const clock = new Clock('a', () => wall);
+    const base = '0000000000005:0003:b';
+    const first = clock.after(base);
+    wall = 6;
+    expect(clock.after(base)).not.toBe(first);
+  });
+
+  it('of a move among siblings wins over every hold of the same place, and loses to what came after', () => {
+    const [here, there] = [new Clock('dev-a'), new Clock('dev-c')];
+    const base = '0000000000005:0003:b';
+    let held = base;
+    for (let i = 0; i < 40; i++) held = there.after(held);
+    const moved = here.moveAfter(base);
+    expect(moved > held).toBe(true);
+    // Held again, and moved again: each still above the one before.
+    expect(here.moveAfter(there.after(moved)) > there.after(moved)).toBe(true);
+    expect(moved < '0000000000005:0004:a').toBe(true);
+    expect(memberOf(moved)).toBe('b');
+  });
 });
 
 describe('siblings in order', () => {
@@ -173,7 +195,22 @@ describe('places when entries are deleted at once', () => {
     expect(b.tabs()).toEqual(a.tabs());
   });
 
-  it('a real move after the deletion brings the entry back', () => {
+  it('a move into another window after the deletion brings the entry back', () => {
+    const { a, b } = two();
+    b.tree.insert({ id: 'w2', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    a.take(b.send());
+    b.take([]);
+    a.tree.remove('t3');
+    const fromA = a.send();
+    b.tree.move('t3', 'w2', 0);
+    const fromB = b.send();
+    a.take(fromB);
+    b.take(fromA);
+    expect(a.tree.require('w2').children).toEqual(['t3']);
+    expect(b.tree.require('w2').children).toEqual(['t3']);
+  });
+
+  it('a move among its siblings at the same time does not: the deletion wins', () => {
     const { a, b } = two();
     a.tree.remove('t3');
     const fromA = a.send();
@@ -181,7 +218,7 @@ describe('places when entries are deleted at once', () => {
     const fromB = b.send();
     a.take(fromB);
     b.take(fromA);
-    expect(a.tabs()).toEqual(['t3', 't1', 't2', 't4', 't5']);
+    expect(a.tabs()).toEqual(['t1', 't2', 't4', 't5']);
     expect(b.tabs()).toEqual(a.tabs());
   });
 
@@ -195,6 +232,54 @@ describe('places when entries are deleted at once', () => {
     b.take(fromA);
     expect(a.tabs()).toEqual(['t1', 't2', 't3', 't4', 't5']);
     expect(b.tabs()).toEqual(a.tabs());
+  });
+});
+
+describe('places when an entry moves among its siblings while another device deletes', () => {
+  it('Alt+Down past a neighbour deleted elsewhere does not bring it back', () => {
+    const { a, b } = two();
+    b.tree.remove('t2');
+    const fromB = b.send();
+    a.tree.move('t1', 'w', 1);
+    const fromA = a.send();
+    a.take(fromB);
+    b.take(fromA);
+    expect(a.tabs()).toEqual(['t1', 't3', 't4', 't5']);
+    expect(b.tabs()).toEqual(a.tabs());
+  });
+
+  it('a block dragged past an entry deleted elsewhere does not bring it back', () => {
+    const { a, b } = two();
+    b.tree.remove('t4');
+    const fromB = b.send();
+    for (const id of ['t1', 't2', 't3']) a.tree.move(id, 'w', 4);
+    const fromA = a.send();
+    a.take(fromB);
+    b.take(fromA);
+    expect(a.tabs()).toEqual(['t5', 't1', 't2', 't3']);
+    expect(b.tabs()).toEqual(a.tabs());
+  });
+
+  it('a move into another window elsewhere wins over the move among the siblings here', () => {
+    const { a, b } = two();
+    b.tree.insert({ id: 'w2', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    a.take(b.send());
+    b.take([]);
+    a.tree.move('t3', 'w', 0);
+    const fromA = a.send();
+    b.tree.move('t3', 'w2', 0);
+    const fromB = b.send();
+    a.take(fromB);
+    b.take(fromA);
+    expect(a.tree.require('w2').children).toEqual(['t3']);
+    expect(b.tree.require('w2').children).toEqual(['t3']);
+  });
+
+  it('a move among the siblings here wins over the place before it', () => {
+    const { a, b } = two();
+    a.tree.move('t5', 'w', 0);
+    b.take(a.send());
+    expect(b.tabs()).toEqual(['t5', 't1', 't2', 't3', 't4']);
   });
 });
 

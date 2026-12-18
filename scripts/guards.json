@@ -211,6 +211,26 @@
     "file": "src/lib/shared/crdt.ts",
     "pattern": "if (place && !nodes.has(id)) byParent.get(place.value.parent)?.push(id);",
     "mutation": "",
+    "tests": ["src/lib/shared/places.test.ts", "src/lib/shared/large.test.ts"]
+  },
+  {
+    "id": "place-only-for-moved",
+    "what": "a place goes out only for what really moved, not for every entry whose neighbour changed",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "else if (!samePlace) reordered.add(current.place.parent);",
+    "mutation": "else if (!samePlace) moved.add(node.id);",
+    "tests": [
+      "src/lib/shared/places.test.ts",
+      "src/lib/shared/large.test.ts",
+      "src/lib/lists/deleted-back.test.ts"
+    ]
+  },
+  {
+    "id": "move-among-siblings-older-than-deletion",
+    "what": "a move among its siblings goes out with a time just after its place, so that it brings back nothing deleted meanwhile",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "const at = among ? clock.moveAfter(there.hlc) : hlc;",
+    "mutation": "const at = hlc;",
     "tests": ["src/lib/shared/places.test.ts", "src/lib/lists/deleted-back.test.ts"]
   },
   {

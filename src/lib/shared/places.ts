@@ -160,7 +160,9 @@ export function holdPlaces(
     const sibling = at === undefined ? undefined : path[at + 1];
     const fits = at !== undefined && (sibling == null || first(sibling, id) < 0);
     if (!fits) {
-      const left = anchor === null || there.has(anchor) || placed.has(anchor);
+      // Here only as its parent is gone, its anchor in that parent: held here, on the top level.
+      const lifted = place?.value.parent !== parent;
+      const left = anchor === null || there.has(anchor) || placed.has(anchor) || lifted;
       if (!place || (at === undefined && !left)) {
         // Its anchor went before: not touched, it comes last, with what is after it.
         path = [id];

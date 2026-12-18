@@ -1,10 +1,12 @@
 /**
  * Deleted entries that come back: a randomized run of two or three devices that delete, move,
  * change and add entries of one list and sync in any order (seeded, so that a failing run can
- * be repeated). Each user's change is noted with the time it went out with, so that the end
- * says of every entry whether it should be there: deleted, and not changed by a user after
- * that, it is gone; else it is there. All devices end with the same entries in the same order,
- * and have nothing left to send.
+ * be repeated), also several entries in a row at once and one past its neighbour. Each user's
+ * change is noted with the time it went out with, so that the end says of every entry whether
+ * it should be there: deleted, and not changed by a user after that, it is gone; else it is
+ * there. A move among its siblings goes out with a time just after its place, older than a
+ * deletion it did not know, so it counts as a change only before that. All devices end with the
+ * same entries in the same order, and have nothing left to send.
  *
  * The functions of the sync come from outside (`Engine`), so that a device can run the ones of
  * another version.
@@ -36,6 +38,11 @@ export interface BackOutcome {
   /** Events the devices sent, the first state aside. */
   sent: number;
   trace: string[];
+}
+
+/** Whether `id` is below `ancestor`. */
+function isBelow(tree: Tree, id: NodeId, ancestor: NodeId): boolean {
+  return tree.descendantsOf(ancestor).some((node) => node.id === id);
 }
 
 class Device {
@@ -166,35 +173,55 @@ class Run {
       tree.remove(id);
       say(`deletes ${id}`);
     };
-    // Within its parent an entry goes over two others at least, with nothing else changed at
-    // the same time: an exchange of two neighbours may as well be the move of the other one.
-    const within = (id: NodeId) => {
+    /** Entries in a row, moved together (dragged, or Alt+Up and Alt+Down for one). */
+    const drag = (ids: NodeId[], to: NodeId, index: number, what: string) => {
+      for (const [i, id] of ids.entries()) {
+        tree.move(id, to, index + i);
+        device.touched.add(id);
+      }
+      say(`${what} ${ids.join(',')} to ${to} at ${index}`);
+    };
+    /** Up to `most` entries in a row below one parent, starting at a random one. */
+    const row = (ids: NodeId[], most: number) => {
+      const { parentId } = tree.require(rng.pick(ids));
+      const siblings = tree.require(parentId!).children;
+      const count = Math.min(1 + rng.int(most), siblings.length);
+      const first = rng.int(siblings.length - count + 1);
+      return { parent: parentId!, ids: siblings.slice(first, first + count), first };
+    };
+    const within = (ids: NodeId[], most: number) => {
+      const { parent, ids: moving, first } = row(ids, most);
+      const rest = tree.require(parent).children.length - moving.length;
+      const index = rng.int(rest + 1);
+      if (index === first) return;
+      for (const id of moving) tree.move(id, parent, rest);
+      drag(moving, parent, index, 'moves');
+    };
+    /** Alt+Up or Alt+Down: one entry past its neighbour. */
+    const swap = (ids: NodeId[]) => {
+      const id = rng.pick(ids);
       const { parentId } = tree.require(id);
       const siblings = tree.require(parentId!).children;
-      const from = siblings.indexOf(id);
-      const to = siblings.map((_, i) => i).filter((i) => Math.abs(i - from) > 1);
-      if (to.length === 0) return;
-      this.sync(device, false);
-      const index = rng.pick(to);
+      const index = siblings.indexOf(id) + (rng.chance(0.5) ? 1 : -1);
+      if (index < 0 || index >= siblings.length) return;
       tree.move(id, parentId!, index);
       device.touched.add(id);
-      say(`moves ${id} in ${parentId} from ${from} to ${index}`);
-      this.sync(device, false);
+      say(`moves ${id} in ${parentId} to ${index} (one step)`);
     };
     const r = rng.next();
     if (r < 0.34) remove(tabs);
     else if (r < 0.46) remove(windows);
     else if (r < 0.52) remove(groups);
-    else if (r < 0.64 && tabs.length > 0 && windows.length > 0) {
-      const id = rng.pick(tabs);
+    else if (r < 0.62 && tabs.length > 0 && windows.length > 0) {
+      // One to three tabs in a row into another window or group.
+      const { parent, ids } = row(tabs, 3);
       const to = rng.pick([...windows, ...groups]);
-      if (to === tree.require(id).parentId) return;
-      const index = rng.int(tree.require(to).children.length + 1);
-      tree.move(id, to, index);
-      device.touched.add(id);
-      say(`moves ${id} to ${to} at ${index}`);
-    } else if (r < 0.74 && tabs.length > 0) within(rng.pick(tabs));
-    else if (r < 0.82 && windows.length > 0) within(rng.pick(windows));
+      if (to === parent || ids.some((id) => id === to || isBelow(tree, to, id))) return;
+      drag(ids, to, rng.int(tree.require(to).children.length + 1), 'moves');
+    } else if (r < 0.7 && tabs.length > 0) within(tabs, 3);
+    else if (r < 0.76 && tabs.length > 0) swap(tabs);
+    else if (r < 0.8 && windows.length > 0) within(windows, 2);
+    else if (r < 0.83 && windows.length > 0) swap(windows);
     else if (r < 0.9 && tabs.length > 0) {
       const id = rng.pick(tabs);
       tree.update<TabNode>(id, { title: `${id}@${this.made++}` });

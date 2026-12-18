@@ -72,12 +72,35 @@ export class Clock {
    * one. It still counts as made by the device of `hlc` (`memberOf`).
    */
   after(hlc: Hlc): Hlc {
+    return this.behind(hlc, false);
+  }
+
+  /**
+   * The same for an entry moved among its siblings, in the same parent: it wins over the place
+   * it follows and over any time `after` gives for that place on another device (it holds the
+   * entry where it was), but not over a deletion or a move elsewhere this device does not know.
+   * Moved here, the user put it where the other devices still have it; only its neighbours are
+   * another now.
+   */
+  moveAfter(hlc: Hlc): Hlc {
+    return this.behind(hlc, true);
+  }
+
+  private behind(hlc: Hlc, move: boolean): Hlc {
     const held = HELD.exec(hlc);
     const base = held ? hlc.slice(0, held.index) : hlc;
-    const count = (held ? parseInt(held[1]!, 36) + 1 : 0).toString(36).padStart(4, '0');
-    // Two devices may hold the same entry at once: their times differ by a part of their ids.
-    const next = `${base}__${count}${this.member.slice(-12)}`;
-    return count.length === 4 && HLC_FORM.test(next) ? next : this.tick();
+    const was = held ? parseInt(held[1]!, 36) : -1;
+    // Holds count on by one; a move goes to the middle of the next block, above every hold of
+    // the same place.
+    const at = move ? (Math.floor(was / MOVE_BLOCK) + 1) * MOVE_BLOCK + MOVE_BLOCK / 2 : was + 1;
+    const count = at.toString(36).padStart(4, '0');
+    // Two devices may hold the same entry at once: their times differ by a part of their ids;
+    // the same device after a crash that took its record back, by its wall time.
+    const wall = this.now().toString(36).padStart(9, '0');
+    const next = `${base}__${count}${wall}${this.member.slice(-12)}`;
+    // No room left (a device id from elsewhere longer than ours, or the counts used up): a
+    // time of now, which wins over a deletion it did not know, as every place did before.
+    return count.length === 4 && wall.length === 9 && HLC_FORM.test(next) ? next : this.tick();
   }
 
   /** Whether a time is too far ahead of this clock to be taken (`MAX_AHEAD_MS`). */
@@ -101,8 +124,14 @@ export class Clock {
 
 const MAX_COUNTER = 9999;
 
-/** What `Clock.after` puts behind a time: how often, and a part of the id of who did. */
-const HELD = /__([0-9a-z]{4})[\w-]{1,12}$/;
+/**
+ * What `Clock.after` and `Clock.moveAfter` put behind a time: how often, the wall time, and a
+ * part of the id of who did.
+ */
+const HELD = /__([0-9a-z]{4})[0-9a-z]{9}[\w-]{1,12}$/;
+
+/** Counts of `Clock.after` above one move among siblings (`Clock.moveAfter`). */
+const MOVE_BLOCK = 36 * 36;
 
 function format(wall: number, counter: number, member: string): Hlc {
   return `${String(wall).padStart(13, '0')}:${String(counter).padStart(4, '0')}:${member}`;
@@ -598,7 +627,16 @@ export function diffEvents(
     if (Object.keys(fields).length > 0 || !samePlace) changed.push({ node, current, fields });
   }
   const listed = new Set(changed.map(({ node }) => node.id));
-  for (const id of movedAmong(nodes, known, reordered)) {
+  /** Moved among their siblings, in the same parent. */
+  const moving = new Set(movedAmong(nodes, known, reordered));
+  for (const id of moving) {
+    // Moved elsewhere by another device meanwhile (read, not yet in the tree): a move among
+    // the siblings it had here would take it back, with a time newer than a deletion too.
+    const there = shownParent(state, id);
+    if (there !== undefined && there !== known.get(id)?.place.parent) {
+      moving.delete(id);
+      continue;
+    }
     moved.add(id);
     // Moved with the one before it: its neighbour is the same, its place not.
     const node = nodes.get(id);
@@ -612,14 +650,19 @@ export function diffEvents(
     known.set(node.id, current);
     const moves = moved.has(node.id);
     if (Object.keys(fields).length === 0 && !moves) continue;
+    const hasFields = Object.keys(fields).length > 0;
     const hlc = clock.tick();
-    const event: RoomEvent = { node: node.id, hlc };
-    if (Object.keys(fields).length > 0) event.fields = fields;
-    if (moves) {
-      event.place = placeNow.of(node, siblingsOf(node), indexOf(siblingsOf(node), node.id));
-      placed.set(node.id, { value: event.place, hlc });
-    }
-    events.push(event);
+    if (hasFields) events.push({ node: node.id, hlc, fields });
+    if (!moves) continue;
+    const place = placeNow.of(node, siblingsOf(node), indexOf(siblingsOf(node), node.id));
+    // Among its siblings, where the state has it too: a time just after its place there, so
+    // that it brings back nothing another device deleted meanwhile. Else a time of now.
+    const there = state.get(node.id)?.place;
+    const among = moving.has(node.id) && there !== undefined;
+    const at = among ? clock.moveAfter(there.hlc) : hlc;
+    if (hasFields && !among) events[events.length - 1]!.place = place;
+    else events.push({ node: node.id, hlc: at, place });
+    placed.set(node.id, { value: place, hlc: at });
   }
   const gone = new Set([...known.keys()].filter((id) => !nodes.has(id)));
   events.push(...placeNow.held(placed, gone, clock));
@@ -628,6 +671,16 @@ export function diffEvents(
     known.delete(id);
   }
   return events;
+}
+
+/**
+ * The parent an entry of the state is shown below: the one of its place, or the top level when
+ * that is gone. A ring of parents is not looked for: the entry then counts as in its parent.
+ */
+function shownParent(state: RoomState, id: NodeId): NodeId | undefined {
+  const parent = state.get(id)?.place?.value.parent;
+  if (parent === undefined || parent === ROOT_ID) return parent;
+  return isAlive(state, parent) ? parent : ROOT_ID;
 }
 
 /** The entries moved among the siblings below each of the parents, compared to `known`. */
