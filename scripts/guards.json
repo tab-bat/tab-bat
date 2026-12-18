@@ -8,6 +8,22 @@
     "tests": ["src/lib/background/commit.test.ts"]
   },
   {
+    "id": "confirmed-move-saves-earlier",
+    "what": "the save in the middle of a confirmed move writes what a failed save before it had too, so no entry is stored without its window",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "this.unsaved.withEarlier(sync.tree.changesSoFar(), sync.tree)",
+    "mutation": "sync.tree.changesSoFar()",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "joined-step-undoes-to-first",
+    "what": "a step that goes on over several tasks takes each entry back to how it was before all of it",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "previous: new Map([...later.previous, ...before.previous]),",
+    "mutation": "previous: new Map([...before.previous, ...later.previous]),",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
     "id": "first-list-used-stays",
     "what": "a first list with anything of the user's in it never gives its place to an import",
     "file": "src/lib/lists/empty-first-list.ts",
@@ -354,6 +370,14 @@
       "src/lib/background/lists-controller.test.ts",
       "src/lib/background/interrupted.test.ts"
     ]
+  },
+  {
+    "id": "reported-lists-keep-filled",
+    "what": "a reported value of the lists that lacks a list with entries here keeps that list, so a private list's entries never go into a normal one",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "!reported.some((l) => l.id === list.id) &&",
+    "mutation": "false &&",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
   },
   {
     "id": "unfinished-deletions-keep-last",
@@ -741,11 +765,35 @@
     "tests": ["src/lib/tree/archive.test.ts"]
   },
   {
+    "id": "reported-lists-keep-parked",
+    "what": "a reported value of the lists that lacks a list not loaded here, with entries parked for it, keeps that list",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "(this.parked.get(list.id)?.top.length ?? 0) > 0 ||",
+    "mutation": "false ||",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "bring-back-keeps-open",
+    "what": "after a crash, an entry another device deleted that is open or holds something open is not handed on as deleted",
+    "file": "src/lib/lists/bring-back.ts",
+    "pattern": "if (!deletedElsewhere || sub.hasOpen(id)) here.delete(id);",
+    "mutation": "if (!deletedElsewhere) here.delete(id);",
+    "tests": ["src/lib/lists/bring-back.test.ts"]
+  },
+  {
+    "id": "archive-by-hand-own-lists",
+    "what": "a move to the archive deletes only beyond the size of the lists it moved to, never in another list",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "this.archiveSurplus(lists, new Set(go))",
+    "mutation": "this.archiveSurplus(undefined, new Set(go))",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
     "id": "archive-kept-empty-stays",
     "what": "a window in the archive with a name or mark stays when its last entry is taken out",
-    "file": "src/lib/tree/sync.ts",
-    "pattern": "isArchivedWindow(node) && node.children.length === 0 && !isKeptInArchive(node)",
-    "mutation": "isArchivedWindow(node) && node.children.length === 0",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": "      node.children.length === 0 &&\n      !isKeptInArchive(node)\n",
+    "mutation": "      node.children.length === 0\n",
     "tests": ["src/lib/tree/archive.test.ts"]
   },
   {
@@ -798,6 +846,30 @@
     "pattern": "    if (!fromElsewhere && kind === 'step') sync.settleArchiveTimes?.();\n",
     "mutation": "",
     "tests": ["src/lib/background/move-to-archive.test.ts"]
+  },
+  {
+    "id": "archive-emptied-not-from-elsewhere",
+    "what": "a window in the archive left empty by changes from another device stays until its entries are back, instead of a deletion going out that outlasts the other device taking its own back",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "    if (!fromElsewhere && kind === 'step') sync.dropEmptiedArchived?.();\n",
+    "mutation": "    sync.dropEmptiedArchived?.();\n",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "archive-emptied-by-step",
+    "what": "only a window in the archive that a step here emptied goes; one empty for a round because of another device stays",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": "  return [...touched].filter((id) => {",
+    "mutation": "  return [...nodes.keys()].filter((id) => {",
+    "tests": ["src/lib/tree/archive.test.ts", "src/lib/lists/archive-return.test.ts"]
+  },
+  {
+    "id": "archive-emptied-waiting-stays",
+    "what": "a window empty in the archive before a step that only folds or moves it stays: it can be waiting for its entries from another device",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": "    if (madeRemovable(before)) touched.add(id);\n",
+    "mutation": "    touched.add(id);\n",
+    "tests": ["src/lib/tree/archive.test.ts", "src/lib/lists/archive-return.test.ts"]
   },
   {
     "id": "archive-back-stays",
@@ -867,9 +939,9 @@
     "id": "ghost-kept-for-good",
     "what": "\"Keep in the list\" on a window from the archive holds for good, not only for its next close",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "{ fromArchive: undefined, keepInList: true }",
-    "mutation": "{ fromArchive: KEPT_FROM_ARCHIVE }",
-    "tests": ["src/lib/tree/ghost.test.ts"]
+    "pattern": "keepInList: on || undefined,",
+    "mutation": "keepInList: undefined,",
+    "tests": ["src/lib/tree/ghost.test.ts", "src/lib/tree/archive-back.test.ts"]
   },
   {
     "id": "ghost-kept-elsewhere",

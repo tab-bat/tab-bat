@@ -3874,6 +3874,7 @@ describe('the archive keeps no empty windows', () => {
       .find((n) => (n as WindowNode).chromeWindowId === 1)!;
     sync.tree.move(tabId, openWindow.id);
     sync.normalizeLists();
+    sync.dropEmptiedArchived();
     expect(sync.tree.get(archived.id)).toBeUndefined();
   });
 });

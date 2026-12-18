@@ -4,6 +4,7 @@ import {
   intoArchive,
   isFavoriteGroup,
   isKeptIn,
+  emptiedArchived,
   keptNoLonger,
 } from './archive';
 import { closingOutcome, goingTabs } from './closing';
@@ -16,7 +17,7 @@ import { collapseChanges, type CollapseScope } from './navigation';
 import { canContain, canMove, placeAt, placeBelow, windowOf, type DropPosition } from './rules';
 import { newWindowIndex, sectionBlock, sectionDropIndex } from './sections';
 import { openingTabs, opensWith } from './open-window';
-import { staysWhenClosed } from './start-windows';
+import { canKeepInList, staysWhenClosed } from './start-windows';
 import { groupLists, listOf, listTop, settleLists, topLevelOf } from './lists';
 import { linkTarget } from './link-targets';
 import { isAddressTitle } from './address-title';
@@ -42,7 +43,6 @@ import {
 import {
   canBeFavorite,
   isArchivedWindow,
-  isKeptInArchive,
   isOpen,
   MAIN_LIST,
   OPEN_TAB_STATES,
@@ -627,7 +627,6 @@ export class TreeSync {
     const active = this.activeLists?.();
     settleLists(this.tree, fallback, active && active.length > 0 ? new Set(active) : undefined);
     groupLists(this.tree, this.listOrder());
-    this.dropEmptyArchived();
   }
 
   /**
@@ -670,15 +669,16 @@ export class TreeSync {
   }
 
   /**
-   * An archived window that nothing is left in (its last tab dragged out or deleted) goes:
-   * it would only stand there empty. Undo brings it back with what was in it. One that is
-   * kept by itself (moved there with its name, for one) stays, as it does in the list.
+   * An archived window that this device's changes since the last save left empty (its last
+   * tab dragged out or deleted) goes in the same step (`emptiedArchived`): it would only stand
+   * there empty. Undo brings it back with what was in it. One that is kept by itself (moved
+   * there with its name, for one) stays, as it does in the list. As for the marks: not for what
+   * came from elsewhere, where a window can be empty for a round until its entries are back,
+   * nor for undo, which puts back what it puts back.
    */
-  private dropEmptyArchived(): void {
-    for (const node of this.tree.childrenOf(ROOT_ID)) {
-      if (isArchivedWindow(node) && node.children.length === 0 && !isKeptInArchive(node)) {
-        this.tree.remove(node.id);
-      }
+  dropEmptiedArchived(): void {
+    for (const id of emptiedArchived(this.tree.pendingChanges().previous, this.tree.map)) {
+      this.tree.remove(id);
     }
   }
 
@@ -3713,12 +3713,35 @@ export class TreeSync {
    * them (`keepInList`, see `takeFromArchive`). Returns how many changed.
    */
   keepFromArchive(nodeIds: readonly NodeId[]): number {
-    let changed = 0;
-    for (const id of nodeIds) {
+    return this.setKeptInList(
+      nodeIds.filter((id) => this.isGhost(id)),
+      true,
+    ).length;
+  }
+
+  /**
+   * The switch "Keep in the list" in the context menu: on, windows stay whole in the list
+   * whenever they close, on every device, like a named one; off, an unnamed window goes to the
+   * archive again when it closes. For unnamed windows outside the archive (`canKeepInList`);
+   * switched on, also for windows opened from the archive (`keepFromArchive`). Either way the
+   * window forgets a print from the archive: it was a choice about this window, so it is no
+   * ghost afterwards, also where the field came from another device. Gives the windows changed.
+   */
+  setKeptInList(nodeIds: readonly NodeId[], on: boolean): NodeId[] {
+    const changed: NodeId[] = [];
+    for (const id of new Set(nodeIds)) {
       const node = this.tree.get(id);
-      if (node?.type !== 'window' || node.fromArchive === undefined) continue;
-      this.tree.update<WindowNode>(id, { fromArchive: undefined, keepInList: true });
-      changed++;
+      if (node?.type !== 'window') continue;
+      // What the menu offers, nothing more.
+      if (!canKeepInList(this.tree.map, id) && !(on && this.isGhost(id))) continue;
+      // Off only takes the field away: a window from the archive without it stays one.
+      if (!on && !node.keepInList) continue;
+      if (on && node.keepInList && node.fromArchive === undefined) continue;
+      this.tree.update<WindowNode>(id, {
+        keepInList: on || undefined,
+        ...(node.fromArchive !== undefined ? { fromArchive: undefined } : {}),
+      });
+      changed.push(id);
     }
     return changed;
   }
@@ -4220,7 +4243,6 @@ export class TreeSync {
         'children',
         'favoriteAt',
         'archivedAt',
-        'keepInList',
         'lastFocusedAt',
         // A copy would open a second time at the browser start.
         'openAtStart',

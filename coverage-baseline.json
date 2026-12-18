@@ -8,15 +8,15 @@
     "branches": 33.33
   },
   "src/entrypoints/tree/context-menu-items.ts": {
-    "lines": 81.32,
-    "branches": 82.31
+    "lines": 81.45,
+    "branches": 82.59
   },
   "src/entrypoints/tree/keyboard.ts": {
     "lines": 82.18,
     "branches": 80.04
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 87.74,
+    "lines": 87.8,
     "branches": 77.89
   },
   "src/lib/background/browser-io.ts": {

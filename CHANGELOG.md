@@ -6,7 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
-- A window worked tab by tab has a queue. "Queue ›" in the context menu of a saved tab opens it next or adds it at the end, also for several selected tabs, and the queue opens before the window's order or chance goes on. The first tab shows "Opens next", the others their place as a number. Drag tabs onto a number to put them there, or use "Move up", "Move down", "Move to position …", "Move to the end" and "Remove from queue", also by a right-click on the number. "Clear queue" is in the context menu of the window. The queue syncs; a device on 1.5 opens its first tab and then goes on as before.
+- A window worked tab by tab has a queue. "Queue ›" in the context menu of a saved tab opens it next or adds it at the end, also for several selected tabs, and the queue opens before the window's order or chance goes on. The first tab shows "Opens next", the others their place as a number. Drag tabs onto a number to put them there, or use "Move up", "Move down", "Move to place …", "Move to the end" and "Remove from queue", also by a right-click on the number. "Clear queue" is in the context menu of the window. The queue syncs; a device on 1.5 opens its first tab and then goes on as before.
 - "Open this tab next" is now in "Queue ›". While a tab of the window is open, that tab stays the one you are reading, and the chosen one opens after it.
 - "Open with the window" in the context menu of a tab, in windows set to "Open tabs one by one only" or worked tab by tab: the tab opens with the window like a pinned one, at its own place, without being pinned. It is never the next or a random tab, and stays saved when you close it; "Clean up" never deletes it. An icon in its row shows the mark. A pinned tab can have the mark too: it opens with the window anyway, and with the mark it still does once you unpin it.
 - Tabs marked "Open with the window" load when their window opens, also with "Load only the active tab". "Also load tabs marked “Open with the window”" below that setting switches it off.
@@ -17,6 +17,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - A window you take out of the archive on one device stays with all its tabs if another device deletes it from its archive at the same time. So does a window you put a favorite mark or a note into there, and a tab you move out of it. Before, they could come back empty or be lost. The device that deletes the window needs this version too.
 - A named window opened from the archive goes back there when you close it, with its name. "Keep in the list" keeps it in the list instead.
 - "Keep in the list" on a window opened from the archive now holds for good and on all your devices, like "Move back to the list". Before, it held only for the next time you closed the window, on this device.
+- "Keep in the list" in the context menu of any unnamed window, open or saved, also for several selected ones: closed, it stays in the list with all its tabs, on all your devices, like a named window, and the quick list shows it with the named ones. A small mark in its row shows it. "Don't keep in the list" switches it off again. Windows taken back from the archive have it, a copy keeps it, and "Move to the archive" takes it away. A device on 1.5 does not know it: a kept window closed there goes to the archive, so every device needs this version.
 - A named window worked tab by tab, and any window marked "Open at start", stays in the list when you close it, also when you opened it from the archive.
 - "Open at start" set on a window opened from the archive now works: the window opens at the next start. Before, it went back to the archive first.
 - Taking the name or the last mark from a window in the archive makes it the newest there, so it is not the next to go.
@@ -58,6 +59,8 @@ Patch versions that only polished the preceding release are grouped under one he
 - "Opens next", the numbers of the queue and "Now" in the undo history are easier to read, above all on a selected row.
 - This profile: wide letters such as "Щ" stay inside the colored square of the icons. The settings say that the strip is darker or lighter than the color you pick, and the name field takes no more than the 40 characters that are kept.
 - When the Tab-Bat window asked about a link, page or tab from the browser's right-click menu, the window you came from is in front again after your answer.
+- When Tab-Bat cannot read its tree at the start, its windows say so with the reason. Before, they could wait and then say that Tab-Bat does not answer.
+- If Tab-Bat stops in the background while its small window for a link, page or tab waits for a target, the window now says at once that the item no longer waits. Before, a target picked in that moment did nothing.
 
 ## 1.5.0 – 2026-12-14
 

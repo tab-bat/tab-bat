@@ -32,6 +32,44 @@ export function canOpenAtStart(nodes: Nodes, id: NodeId): boolean {
 }
 
 /**
+ * Whether a window can be switched to "Keep in the list" and back: an unnamed window on the
+ * top level, open or saved, outside the archive (which has "Move back to the list" and keeps
+ * nothing) and outside the private windows (which end with their session). A named window
+ * stays anyway. A window opened from the archive, named or not, can be kept as well (`isGhost`).
+ */
+export function canKeepInList(nodes: Nodes, id: NodeId): boolean {
+  const node = nodes.get(id);
+  if (node?.type !== 'window' || node.parentId !== ROOT_ID || neverStored(node.listId)) {
+    return false;
+  }
+  return node.archivedAt === undefined && !node.name;
+}
+
+/**
+ * Whether a window counts as a named one where the list shows windows apart (the quick list's
+ * closed windows): named, or kept in the list by the user (`keepInList`) outside the archive,
+ * where the field keeps nothing. Both stay whole when they close (`staysWhenClosed`).
+ */
+export function countsAsNamed(node: WindowNode): boolean {
+  return Boolean(node.name) || isKeptUnnamed(node);
+}
+
+/**
+ * Whether an unnamed window is kept in the list by the user ("Keep in the list", "Move back to
+ * the list"): the row shows a mark for it. A named window stays anyway and shows none.
+ */
+export function isKeptUnnamed(node: WindowNode): boolean {
+  // Not in the private windows, which end with their session: there it keeps nothing, and the
+  // menu offers no switch (`canKeepInList`).
+  return (
+    !node.name &&
+    Boolean(node.keepInList) &&
+    node.archivedAt === undefined &&
+    !neverStored(node.listId)
+  );
+}
+
+/**
  * Whether a window opens at start because the section it stands in is marked so, as
  * `markedAtStart` counts it (which walks the whole top level at once). The section heading
  * stands on the top level of the window's own list, so it can carry the mark whenever the

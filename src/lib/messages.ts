@@ -225,6 +225,8 @@ export type FromViewMessage =
   | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }
   /** Windows opened from the archive stay in the list when closed (see `ghost.ts`). */
   | { type: 'keep-from-archive'; nodeIds: NodeId[] }
+  /** "Keep in the list" for unnamed windows, or "Don't keep in the list" (`setKeptInList`). */
+  | { type: 'set-keep-in-list'; nodeIds: NodeId[]; on: boolean }
   /** Windows, open or saved, go to the archive of their list ("Move to the archive"). */
   | { type: 'move-to-archive'; nodeIds: NodeId[] }
   /**
