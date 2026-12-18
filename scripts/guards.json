@@ -4111,5 +4111,13 @@
     "pattern": "} else if ((list.updatedAt ?? 0) > there.deletedAt) {",
     "mutation": "} else if ((list.updatedAt ?? Infinity) > there.deletedAt) {",
     "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "restored-list-again",
+    "what": "the copies a restore brought back are taken out again when a storage location brings the entries of before later",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "      if (applyEvents(record.state, gone)) changedInPlace(record);\n      events.push(...gone);",
+    "mutation": "      if (applyEvents(record.state, gone)) changedInPlace(record);\n      events.push(...gone);\n      delete record.restored;",
+    "tests": ["src/lib/background/restored-list.test.ts"]
   }
 ]

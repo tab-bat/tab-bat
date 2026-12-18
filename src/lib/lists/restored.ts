@@ -7,11 +7,22 @@
 import { materialize, type Clock, type RoomEvent, type RoomState } from '../shared/crdt';
 import { ROOT_ID, type NodeId } from '../tree/types';
 
-/** What a list was imported over: the time of its deletion, the ids of the file's entries. */
+/**
+ * What a list was imported over: the time of its deletion, the ids of the file's entries, and
+ * until when what arrives of them is looked at (`RESTORED_FOR_MS`).
+ */
 export interface Restored {
   before: number;
   ids: NodeId[];
+  until?: number;
 }
+
+/**
+ * How long the entries a restore brought back as copies are taken out again whenever more of
+ * the list's state arrives: a storage location that could not be read at the restore, or was
+ * away, brings them later. Away for longer, they come back beside the copies (nothing is lost).
+ */
+export const RESTORED_FOR_MS = 7 * 24 * 60 * 60 * 1000;
 
 /**
  * The deletions of the entries the import brought back as copies. In doubt an entry stays:

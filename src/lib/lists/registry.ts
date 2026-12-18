@@ -327,7 +327,7 @@ export function mergeLists(
     // goes out with only the storage key.
     if (list.private && there && !there.private && !unopened.proven?.has(list.id)) {
       write.push({ id: list.id, name: list.name, updatedAt: here || now, ...extras(list) });
-      lists.push(here ? list : { ...list, updatedAt: now });
+      lists.push(here ? settled(list) : { ...settled(list), updatedAt: now });
       keptPrivate.push(list.id);
       continue;
     }
@@ -357,7 +357,8 @@ export function mergeLists(
     // however new it is here.
     const newKeyHere = list.private && unopened.rekeyedHere?.has(list.id);
     if (lockedAt !== undefined && !newKeyHere) {
-      lists.push(list);
+      // Decided on all the same: what an import made is no reason to win over a deletion later.
+      lists.push(settled(list));
       locked.push(list.id);
       continue;
     }

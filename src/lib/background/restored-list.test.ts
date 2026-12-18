@@ -263,6 +263,20 @@ describe('a list restored after its deletion', () => {
     expect(shape(a)).toEqual(BOTH);
   });
 
+  it('the list’s files not read at the round after the restore: its entries of before do not come back', async () => {
+    const { all, places, backup } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    await deleteList(a);
+    await syncAll(a, b);
+    await restore(a, backup);
+    vi.spyOn(places[0]!.log, 'read').mockRejectedValueOnce(new Error('503'));
+    await a.round();
+    await syncAll(a, b);
+    await load(b);
+    await syncAll(a, b);
+    for (const device of [a, b]) expect(shape(device)).toEqual(BOTH);
+  });
+
   it('a crash right after the restore does not bring the entries of before beside it', async () => {
     const { all, backup } = await devices(['a', 'b']);
     const [a, b] = all as [Crashable, Crashable];

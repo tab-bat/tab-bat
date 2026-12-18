@@ -124,8 +124,9 @@ export interface ListRecord {
    */
   pruned?: PrunedWindow[];
   /**
-   * The list was imported here after its deletion (`before`: its time), the entries of the file under these ids: what the storage locations hold of
-   * them from before goes (`goneWithList`), at the first exchange that takes the state in.
+   * The list was imported here after its deletion (`before`: its time), the entries of the file
+   * under these ids: what the storage locations hold of them from before goes (`goneWithList`),
+   * at every exchange that takes state in, until `until`.
    */
   restored?: Restored;
 }
@@ -722,10 +723,8 @@ export function exchange(
     if (record.restored !== undefined) {
       const view = listView(tree, record.listId);
       const gone = goneWithList(record.state, record.restored, (id) => view.has(id), clock);
-      applyEvents(record.state, gone);
+      if (applyEvents(record.state, gone)) changedInPlace(record);
       events.push(...gone);
-      delete record.restored;
-      changedInPlace(record);
     }
     const shared: Map<NodeId, SharedNode> = materialize(record.state);
     // Only this list's entries: what the tree has in another list stays there.

@@ -247,6 +247,11 @@ describe('deleting safely', () => {
     expect(alive.lists).toEqual([{ id: listId('a'), name: 'A', updatedAt: 9 }]);
     const unsure = mergeLists([list], new Map(), new Set(), 100, { unsure: new Set([list.id]) });
     expect(unsure.lists).toEqual([list]);
+    // Locked here: decided on all the same, so that a later deletion is not outweighed.
+    const locked = mergeLists([list], new Map(), new Set(), 100, {
+      invisible: new Map([[list.id, 50]]),
+    });
+    expect(locked.lists).toEqual([{ id: listId('a'), name: 'A', updatedAt: 9 }]);
   });
 
   it('deleted here, its description from a clock ahead: the deletion is newer', () => {

@@ -4,6 +4,7 @@
  * lists into the tree and back out, read-only lists into a picture to show, lists not
  * loaded here not at all.
  */
+import { RESTORED_FOR_MS } from '../lists/restored';
 import { errorForLog, errorKind } from '../diagnostics';
 import { readOnlyNodes } from './remotes';
 import type { RemoteTree } from './sync-engine';
@@ -935,7 +936,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       const list = local.find((l) => l.id === listId)!;
       try {
         const restored = await record(listId, member, places);
-        restored.restored = { before: deletedAt, ids };
+        restored.restored = { before: deletedAt, ids, until: now + RESTORED_FOR_MS };
         await store(restored);
         deps.log('list-restored', { list: listId });
       } catch (error) {
@@ -1288,6 +1289,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         const loadedNow = active && !current.active;
         if (loadedNow) current.fresh = true;
         current.active = active;
+        // Looked at long enough: the copies stay as they are now.
+        if (current.restored && (current.restored.until ?? 0) < Date.now()) delete current.restored;
         const clock = clockFor(current);
         const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
         const heldBefore = current.ahead?.length ?? 0;
