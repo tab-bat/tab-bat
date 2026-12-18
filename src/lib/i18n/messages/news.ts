@@ -41,7 +41,7 @@ export default defineMessages({
         },
         {
           title: 'Get missing titles',
-          text: 'Right-click a window with saved tabs that show only their address and choose “Get missing titles”. Tab-Bat opens each page for a moment in the background and takes its title.',
+          text: 'Right-click a window with saved tabs that show only their address and choose “Get missing titles”. Tab-Bat opens each page for a moment in the background and takes its title, so the websites are visited. By default the pages are then in the browser’s history.',
           help: 'controls',
         },
         {
@@ -298,7 +298,7 @@ export default defineMessages({
         },
         {
           title: 'Fehlende Titel holen',
-          text: 'Wähle per Rechtsklick auf ein Fenster mit gespeicherten Tabs, die nur ihre Adresse zeigen, „Fehlende Titel holen“. Tab-Bat öffnet jede Seite kurz im Hintergrund und übernimmt ihren Titel.',
+          text: 'Wähle per Rechtsklick auf ein Fenster mit gespeicherten Tabs, die nur ihre Adresse zeigen, „Fehlende Titel holen“. Tab-Bat öffnet jede Seite kurz im Hintergrund und übernimmt ihren Titel, die Websites werden also besucht. Standardmäßig stehen die Seiten danach in der Chronik des Browsers.',
           help: 'controls',
         },
         {

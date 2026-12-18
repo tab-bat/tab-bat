@@ -379,15 +379,15 @@ describe('the menu of a tab in the queue of a window worked tab by tab', () => {
     expect(document.activeElement).toBe(item(text.queue));
   });
 
-  it('"Move to position …" asks for the number; anything else changes nothing and says so', async () => {
+  it('"Move to place …" asks for the number; anything else changes nothing and says so', async () => {
     const { client, sent } = await numberMenu();
     const ask = async (answer: string | undefined) => {
       client.contextMenu = { nodeId: 'b', x: 0, y: 0, choosing: 'queue' };
       await tick();
       await fireEvent.click(item(text.queueToPlace));
       expect(asking.current).toMatchObject({
-        title: 'Move to position',
-        label: 'Position in the queue (1 to 3)',
+        title: 'Move to place',
+        label: 'Place in the queue (1 to 3)',
         value: '2',
       });
       asking.current?.answer(answer);

@@ -62,6 +62,15 @@ describe('a list of the tree brought to what its record agreed to', () => {
     bringBack(tree, record);
     expect(inList(tree, A)).toEqual(['new', 't2', 't3', 't4', 'w1']);
   });
+
+  it('a window another device deleted that holds an open tab: it stays with that tab, the rest goes', () => {
+    const before = { w1: [A, 't1', 't2'] } as Record<string, [ListId, ...string[]]>;
+    const record = recordOf(treeOf(before), A);
+    for (const id of ['w1', 't1', 't2']) deleteIn(record, id, 'other');
+    const tree = treeOf(before, ['t2']);
+    bringBack(tree, record);
+    expect(inList(tree, A)).toEqual(['t2', 'w1']);
+  });
 });
 
 describe('every list behind its record', () => {

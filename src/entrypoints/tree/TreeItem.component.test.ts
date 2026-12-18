@@ -475,6 +475,28 @@ describe('the mark of an unloaded tab', () => {
   });
 });
 
+describe('the mark of a window kept in the list', () => {
+  beforeEach(() => fakeBrowser.reset());
+
+  it('an unnamed kept window has it, open or saved, read out and as a tooltip; no other', () => {
+    const tree = new TestTree();
+    tree.window('open', { chromeWindowId: 1, keepInList: true });
+    tree.window('saved', { keepInList: true });
+    tree.window('named', { name: 'Work', keepInList: true });
+    tree.window('plain');
+    for (const id of ['open', 'saved', 'named', 'plain']) tree.tab(`${id}-1`, id, { title: id });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'open', 'saved', 'named', 'plain');
+    const name = /^Kept in the list: stays with all its tabs when you close it/;
+    const marks = screen.getAllByRole('img', { name });
+    expect(marks.map((mark) => mark.closest('.row')?.getAttribute('data-id'))).toEqual([
+      'open',
+      'saved',
+    ]);
+    expect(marks[0]!.getAttribute('title')).toMatch(name);
+  });
+});
+
 describe('the hover buttons of an open entry', () => {
   beforeEach(() => fakeBrowser.reset());
   afterEach(() => vi.restoreAllMocks());

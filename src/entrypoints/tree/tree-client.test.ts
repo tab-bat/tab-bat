@@ -70,6 +70,18 @@ describe('TreeClient', () => {
     vi.restoreAllMocks();
   });
 
+  it('“Keep in the list” and back are one message each to the background', () => {
+    const { client, background, tree } = connectedView();
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    background.sent.length = 0;
+    client.setKeptInList(['w'], true);
+    client.setKeptInList(['w'], false);
+    expect(background.sent).toEqual([
+      { type: 'set-keep-in-list', nodeIds: ['w'], on: true },
+      { type: 'set-keep-in-list', nodeIds: ['w'], on: false },
+    ]);
+  });
+
   it("pastes OneTab's list as saved windows with titles; plain addresses as before", () => {
     const { client, background, tree } = connectedView();
     background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
