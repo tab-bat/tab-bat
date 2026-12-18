@@ -8,6 +8,7 @@ import {
   diffEvents,
   emptyState,
   isAlive,
+  lastChange,
   materialize,
   memberOf,
   projections,
@@ -100,11 +101,11 @@ describe('a time that only holds a place', () => {
     expect(clock.after(base)).not.toBe(first);
   });
 
-  it('of a move among siblings wins over every hold of the same place, and loses to what came after', () => {
+  it('of a move among siblings wins over the holds of the same place, and loses to what came after', () => {
     const [here, there] = [new Clock('dev-a'), new Clock('dev-c')];
     const base = '0000000000005:0003:b';
     let held = base;
-    for (let i = 0; i < 40; i++) held = there.after(held);
+    for (let i = 0; i < 648; i++) held = there.after(held);
     const moved = here.moveAfter(base);
     expect(moved > held).toBe(true);
     // Held again, and moved again: each still above the one before.
@@ -275,11 +276,56 @@ describe('places when an entry moves among its siblings while another device del
     expect(b.tree.require('w2').children).toEqual(['t3']);
   });
 
+  it('a move among the siblings here after reading a move into another window there sends nothing', () => {
+    const { a, b } = two();
+    b.tree.insert({ id: 'w2', type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    a.take(b.send());
+    b.take([]);
+    b.tree.move('t3', 'w2', 0);
+    const fromB = b.send();
+    // Read into the state, not yet into the tree, while the user moved it here.
+    for (const event of fromB) a.clock.see(event.hlc);
+    applyEvents(a.state, structuredClone(fromB));
+    a.tree.move('t3', 'w', 0);
+    const fromA = a.send();
+    expect(fromA.filter((event) => event.node === 't3')).toEqual([]);
+    a.take([]);
+    b.take(fromA);
+    expect(a.tree.require('w2').children).toEqual(['t3']);
+    expect(b.tree.require('w2').children).toEqual(['t3']);
+  });
+
   it('a move among the siblings here wins over the place before it', () => {
     const { a, b } = two();
     a.tree.move('t5', 'w', 0);
     b.take(a.send());
     expect(b.tabs()).toEqual(['t5', 't1', 't2', 't3', 't4']);
+  });
+});
+
+describe('a move among siblings as a change of the list', () => {
+  it('counts for the device that made it, at the time it made it', () => {
+    const { a, b } = two();
+    expect(lastChange(b.state, 'b')).toBeUndefined();
+    b.tree.move('t5', 'w', 0);
+    const fromB = b.send();
+    a.take(fromB);
+    const moved = lastChange(b.state, 'b');
+    expect(moved).toBeDefined();
+    expect(moved!.at).toBeGreaterThan(lastChange(b.state, 'a')!.at);
+    expect(lastChange(a.state)).toEqual(moved);
+    expect(lastChange(a.state, 'b')).toEqual(moved);
+  });
+
+  it('is named by the device its id ends with', () => {
+    const { a } = two();
+    const id = '0f9e2a7c-1111-2222-3333-444455556666';
+    a.clock = new Clock(id, () => 5_000_000);
+    a.tree.move('t5', 'w', 0);
+    a.send();
+    expect(lastChange(a.state)?.member).toBe('444455556666');
+    expect(lastChange(a.state, undefined, [id])).toEqual({ at: 5_000_000, member: id });
+    expect(lastChange(a.state, id)).toEqual({ at: 5_000_000, member: id });
   });
 });
 

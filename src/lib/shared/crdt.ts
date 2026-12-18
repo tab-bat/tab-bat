@@ -69,7 +69,8 @@ export class Clock {
    * A time after `hlc` and before every other one after it, whatever device made that: for a
    * place that only holds an entry where it is (`holdPlaces`). It wins over the place it
    * follows, and over nothing done since, so that a deletion this device does not know stays
-   * one. It still counts as made by the device of `hlc` (`memberOf`).
+   * one. Its place still counts as set by the device of `hlc` (`memberOf`); as a change of
+   * the list it counts for this device, at its wall time (`lastChange`).
    */
   after(hlc: Hlc): Hlc {
     return this.behind(hlc, false);
@@ -77,10 +78,10 @@ export class Clock {
 
   /**
    * The same for an entry moved among its siblings, in the same parent: it wins over the place
-   * it follows and over any time `after` gives for that place on another device (it holds the
-   * entry where it was), but not over a deletion or a move elsewhere this device does not know.
-   * Moved here, the user put it where the other devices still have it; only its neighbours are
-   * another now.
+   * it follows and over up to 648 holds of that place (`after`, which keeps an entry where it
+   * was) made on another device without knowing this move, but not over a deletion or a move
+   * into another parent this device does not know. After about 1300 moves of an entry in the
+   * same parent the counts are used up, and a move goes out with a time of now.
    */
   moveAfter(hlc: Hlc): Hlc {
     return this.behind(hlc, true);
@@ -90,15 +91,16 @@ export class Clock {
     const held = HELD.exec(hlc);
     const base = held ? hlc.slice(0, held.index) : hlc;
     const was = held ? parseInt(held[1]!, 36) : -1;
-    // Holds count on by one; a move goes to the middle of the next block, above every hold of
-    // the same place.
-    const at = move ? (Math.floor(was / MOVE_BLOCK) + 1) * MOVE_BLOCK + MOVE_BLOCK / 2 : was + 1;
+    // Holds count on by one; a move goes to the middle of the next block, at least half a block
+    // above the holds of the same place.
+    const block = Math.floor(Math.max(was, 0) / MOVE_BLOCK) + 1;
+    const at = move ? block * MOVE_BLOCK + MOVE_BLOCK / 2 : was + 1;
     const count = at.toString(36).padStart(4, '0');
     // Two devices may hold the same entry at once: their times differ by a part of their ids;
     // the same device after a crash that took its record back, by its wall time.
     const wall = this.now().toString(36).padStart(9, '0');
     const next = `${base}__${count}${wall}${this.member.slice(-12)}`;
-    // No room left (a device id from elsewhere longer than ours, or the counts used up): a
+    // No room left (a device id of more than 37 characters, or the counts used up): a
     // time of now, which wins over a deletion it did not know, as every place did before.
     return count.length === 4 && wall.length === 9 && HLC_FORM.test(next) ? next : this.tick();
   }
@@ -128,7 +130,7 @@ const MAX_COUNTER = 9999;
  * What `Clock.after` and `Clock.moveAfter` put behind a time: how often, the wall time, and a
  * part of the id of who did.
  */
-const HELD = /__([0-9a-z]{4})[0-9a-z]{9}[\w-]{1,12}$/;
+const HELD = /__([0-9a-z]{4})([0-9a-z]{9})([\w-]{1,12})$/;
 
 /** Counts of `Clock.after` above one move among siblings (`Clock.moveAfter`). */
 const MOVE_BLOCK = 36 * 36;
@@ -202,16 +204,27 @@ export interface LastChange {
  * The newest change in a room's state, from the times of its fields, places and deletions
  * (an `Hlc` carries the time and the device). With `member`, the newest of that device.
  */
-export function lastChange(state: RoomState, member?: string): LastChange | undefined {
-  let best: Hlc | undefined;
+export function lastChange(
+  state: RoomState,
+  member?: string,
+  /** Devices to name a change by when only a part of their id is in its time. */
+  devices: readonly string[] = [],
+): LastChange | undefined {
+  let best: { at: number; hlc: Hlc; member: string } | undefined;
   const consider = (hlc: Hlc | undefined) => {
     if (hlc === undefined) return;
-    if (member !== undefined && memberOf(hlc) !== member) return;
-    if (best === undefined || hlc > best) best = hlc;
+    const by = changeBy(hlc);
+    if (member !== undefined && !madeBy(by.member, member)) return;
+    if (best === undefined || by.at > best.at || (by.at === best.at && hlc > best.hlc)) {
+      best = { ...by, hlc };
+    }
   };
   for (const node of state.values()) {
     if (member === undefined) {
       consider(node.changed);
+      // A held place or a move among siblings counts for its device at its wall time, which
+      // `changed` (the newest time) does not tell.
+      if (node.place && HELD.test(node.place.hlc)) consider(node.place.hlc);
     } else {
       for (const stamped of Object.values(node.fields)) consider(stamped.hlc);
       consider(node.place?.hlc);
@@ -219,9 +232,34 @@ export function lastChange(state: RoomState, member?: string): LastChange | unde
     consider(node.deleted);
   }
   if (best === undefined) return undefined;
-  const [wall = '0'] = best.split(':');
-  return { at: Number(wall), member: memberOf(best) };
+  const { at, member: by, hlc } = best as { at: number; hlc: Hlc; member: string };
+  if (member !== undefined) return { at, member };
+  if (!HELD.test(hlc)) return { at, member: by };
+  // A part of an id: the device it belongs to, among those that made a time here.
+  const known = new Set(devices);
+  for (const node of state.values()) {
+    for (const hlc of [node.changed, node.deleted, node.place?.hlc]) {
+      if (hlc !== undefined) known.add(memberOf(hlc));
+    }
+  }
+  const full = [...known].find((device) => madeBy(by, device));
+  return { at, member: full ?? by };
 }
+
+/**
+ * The device and wall time of a change: for a held place or a move among siblings
+ * (`Clock.after`), the device that sent it, by the part of its id it carries.
+ */
+function changeBy(hlc: Hlc): { at: number; member: string } {
+  const held = HELD.exec(hlc);
+  if (held) return { at: parseInt(held[2]!, 36), member: held[3]! };
+  const [wall = '0'] = hlc.split(':');
+  return { at: Number(wall), member: memberOf(hlc) };
+}
+
+/** Whether `by`, all or the end of a device's id, names `device`. */
+const madeBy = (by: string, device: string) =>
+  by === device || (by.length === Math.min(12, device.length) && device.endsWith(by));
 
 /**
  * The whole state as events with their own times, deletions included: taken into an
@@ -630,8 +668,8 @@ export function diffEvents(
   /** Moved among their siblings, in the same parent. */
   const moving = new Set(movedAmong(nodes, known, reordered));
   for (const id of moving) {
-    // Moved elsewhere by another device meanwhile (read, not yet in the tree): a move among
-    // the siblings it had here would take it back, with a time newer than a deletion too.
+    // Moved into another parent by another device meanwhile (read, not yet in the tree): a move
+    // among the siblings it had here would undo that later move.
     const there = shownParent(state, id);
     if (there !== undefined && there !== known.get(id)?.place.parent) {
       moving.delete(id);

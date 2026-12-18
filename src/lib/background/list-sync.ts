@@ -1799,7 +1799,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       Promise.all(
         deps.lists().map(async (list) => {
           const record = await records.load(list.id);
-          const last = record ? lastChange(record.state) : undefined;
+          const last = record
+            ? lastChange(record.state, undefined, [record.member, ...devices.map((d) => d.member)])
+            : undefined;
           return {
             listId: list.id,
             ...(last ? { changedAt: last.at, changedBy: last.member } : {}),

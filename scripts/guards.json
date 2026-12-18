@@ -226,6 +226,22 @@
     ]
   },
   {
+    "id": "no-move-back-from-other-parent",
+    "what": "a move among its siblings here sends no place for an entry another device moved into another parent meanwhile",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "if (there !== undefined && there !== known.get(id)?.place.parent) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/shared/places.test.ts"]
+  },
+  {
+    "id": "lifted-entries-held-on-top",
+    "what": "an entry on the top level only as its parent is gone is held there when its neighbours move, so that all devices agree on the order",
+    "file": "src/lib/shared/places.ts",
+    "pattern": "const left = anchor === null || there.has(anchor) || placed.has(anchor) || lifted;",
+    "mutation": "const left = anchor === null || there.has(anchor) || placed.has(anchor);",
+    "tests": ["src/lib/lists/deleted-back.test.ts"]
+  },
+  {
     "id": "move-among-siblings-older-than-deletion",
     "what": "a move among its siblings goes out with a time just after its place, so that it brings back nothing deleted meanwhile",
     "file": "src/lib/shared/crdt.ts",
