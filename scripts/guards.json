@@ -765,6 +765,22 @@
     "tests": ["src/lib/tree/archive.test.ts"]
   },
   {
+    "id": "reported-lists-keep-parked",
+    "what": "a reported value of the lists that lacks a list not loaded here, with entries parked for it, keeps that list",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "(this.parked.get(list.id)?.top.length ?? 0) > 0 ||",
+    "mutation": "false ||",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "bring-back-keeps-open",
+    "what": "after a crash, an entry another device deleted that is open or holds something open is not handed on as deleted",
+    "file": "src/lib/lists/bring-back.ts",
+    "pattern": "if (!deletedElsewhere || sub.hasOpen(id)) here.delete(id);",
+    "mutation": "if (!deletedElsewhere) here.delete(id);",
+    "tests": ["src/lib/lists/bring-back.test.ts"]
+  },
+  {
     "id": "archive-by-hand-own-lists",
     "what": "a move to the archive deletes only beyond the size of the lists it moved to, never in another list",
     "file": "src/lib/tree/sync.ts",

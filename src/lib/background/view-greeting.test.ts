@@ -37,11 +37,11 @@ describe('what a view that connects is told beside the tree', () => {
 });
 
 describe('what a view is told when the start gave no tree', () => {
-  it('one message with every text of the start, the one that stopped it first', () => {
-    const failed = t.background.startFailed('read failed');
+  it('one message: the text that stopped the start, not those that speak of the tree', () => {
+    const failed = t.background.treeFailed('read failed');
     expect(noTreeMessage([t.background.saveLostBefore, failed])).toEqual({
       type: 'no-tree',
-      message: `${failed} ${t.background.saveLostBefore}`,
+      message: failed,
     });
   });
 

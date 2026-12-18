@@ -936,9 +936,15 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       sync = await treeAtStart(store);
     } catch (error) {
       // The database opened, but no tree came of it (a read that failed): said, as the views
-      // have nothing else to show.
+      // have nothing else to show. A tree already in use (a step after it failed): the views
+      // work, as below.
       log('start-error', { message: errorForLog(error) });
-      startNotices.push(t.background.startFailed(errorText(error)));
+      const inUse = (state.sync as TreeSync | undefined) !== undefined;
+      startNotices.push(
+        inUse
+          ? t.background.startFailed(errorText(error))
+          : t.background.treeFailed(errorText(error)),
+      );
       throw error;
     }
     try {

@@ -409,8 +409,9 @@ export default defineMessages({
       '“Also search the text of pages” is on, but the browser does not allow Tab-Bat to read pages right now, so no new page text is kept. Allow it again under Settings → Search. What was already read stays.',
     startFailed: (reason: string) =>
       `Tab-Bat did not start completely (${reason}). Restart the browser. If it happens again, save the diagnostic log (menu ⋯) and send it along.`,
-    noTree:
-      'Tab-Bat did not start, so there is no tree to show. Restart the browser. If it happens again, save the diagnostic log (menu ⋯) and send it along.',
+    noTree: 'Tab-Bat did not start, so there is no tree to show. Restart the browser.',
+    treeFailed: (reason: string) =>
+      `Tab-Bat could not read its tree (${reason}), so there is nothing to show. Nothing was changed. Restart the browser.`,
     backupFailed: (reason: string) =>
       `The automatic backup failed (${reason}). Tab-Bat tries again in 10 minutes.`,
     backupFailedNothingDeleted: (reason: string) =>
@@ -776,7 +777,9 @@ export default defineMessages({
     startFailed: (reason: string) =>
       `Tab-Bat ist nicht vollständig gestartet (${reason}). Starte den Browser neu. Tritt es wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.`,
     noTree:
-      'Tab-Bat ist nicht gestartet, deshalb gibt es keinen Baum zu zeigen. Starte den Browser neu. Tritt es wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.',
+      'Tab-Bat ist nicht gestartet, deshalb gibt es keinen Baum zu zeigen. Starte den Browser neu.',
+    treeFailed: (reason: string) =>
+      `Tab-Bat konnte seinen Baum nicht lesen (${reason}), deshalb gibt es nichts zu zeigen. Es wurde nichts geändert. Starte den Browser neu.`,
     backupFailed: (reason: string) =>
       `Das automatische Backup ist fehlgeschlagen (${reason}). Tab-Bat versucht es in 10 Minuten wieder.`,
     backupFailedNothingDeleted: (reason: string) =>

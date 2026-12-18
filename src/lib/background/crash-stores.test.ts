@@ -732,6 +732,27 @@ describe('the settings gone back to before a list', () => {
     );
   });
 
+  it('reported without a list not loaded here, its entries parked: it stays with them', async () => {
+    const a = await crashable('a', [home], []);
+    await withOther(a);
+    await a.addWindow('plan', OTHER, ['p1']);
+    await load(a, OTHER, 'unloaded');
+    expect(a.in(OTHER)).toEqual([]);
+    expect(a.bg.lists.parked.get(OTHER)?.top).toHaveLength(1);
+    const reported = a.kept.lists
+      .filter((list) => list.id !== OTHER)
+      .map((list) => ({ ...list, updatedAt: (list.updatedAt ?? 0) + 1 }));
+    a.kept.lists = reported;
+    await a.as(async () => {
+      a.bg.lists.listsChanged(reported);
+      await a.bg.settle();
+    });
+    expect(a.lists()).toContain(OTHER);
+    expect(a.kept.lists.map((list) => list.id)).toContain(OTHER);
+    await load(a, OTHER);
+    expect(a.in(OTHER)).toEqual(['p1', 'plan']);
+  });
+
   it('delete it on no device', async () => {
     const { a, b } = await pair();
     const before = await a.disk();

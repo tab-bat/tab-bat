@@ -39,8 +39,9 @@
   const waiting = $derived(client.linkWaiting?.token === token ? client.linkWaiting : undefined);
   const link = $derived(waiting?.link);
   /**
-   * The connection it was asked over ended: the background stopped and forgot the link. Said at
-   * once, as a pick now would go nowhere, without a word.
+   * The connection it was asked over ended: the background stopped and forgot the link (what
+   * waits from the link menu is kept in its memory only). Said at once, as a pick now would go
+   * nowhere, without a word.
    */
   const lost = $derived(
     askedOn !== undefined &&

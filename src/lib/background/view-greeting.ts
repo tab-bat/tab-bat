@@ -44,13 +44,11 @@ export function goingOnNow({
 }
 
 /**
- * What a view is told when the start gave no tree: every text the start had, as one message,
- * the one that stopped it first (it is pushed last). Never nothing: without a text the view
- * would wait and then say the background does not answer, which it does.
+ * What a view is told when the start gave no tree: the text that stopped it (pushed last).
+ * The texts before it speak of the tree ("Check the tree", a recovered list), which is not
+ * there; they wait for the next start. Never nothing: without a text the view would wait and
+ * then say the background does not answer, which it does.
  */
 export function noTreeMessage(startNotices: readonly string[]): ToViewMessage {
-  const last = startNotices.at(-1);
-  const message =
-    last === undefined ? t.background.noTree : [last, ...startNotices.slice(0, -1)].join(' ');
-  return { type: 'no-tree', message };
+  return { type: 'no-tree', message: startNotices.at(-1) ?? t.background.noTree };
 }
