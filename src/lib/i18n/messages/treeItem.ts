@@ -80,6 +80,8 @@ export default defineMessages({
     lockedTitle:
       'One by one: opens with its pinned tabs and those marked “Open with the window” (and, tab by tab, its next tab), never as a whole',
     openAtStartTitle: 'Opens when the browser starts',
+    /** The mark of an unnamed window kept in the list; tooltip and screen reader label. */
+    keptTitle: 'Kept in the list: stays with all its tabs when you close it, like a named window',
     openAtStartSectionTitle: 'Its windows open when the browser starts',
     pinnedTitle: 'Pinned in the browser',
     opensWithWindowTitle: 'Opens with the window',
@@ -185,6 +187,8 @@ export default defineMessages({
     lockedTitle:
       'Einzeln öffnen: öffnet sich mit seinen angehefteten und den mit „Mit dem Fenster öffnen“ markierten Tabs (und Tab für Tab mit dem nächsten), nie als Ganzes',
     openAtStartTitle: 'Öffnet sich beim Start des Browsers',
+    keptTitle:
+      'In der Liste behalten: bleibt beim Schließen mit allen Tabs in der Liste, wie ein benanntes Fenster',
     openAtStartSectionTitle: 'Seine Fenster öffnen sich beim Start des Browsers',
     pinnedTitle: 'Im Browser angeheftet',
     opensWithWindowTitle: 'Geht mit dem Fenster auf',

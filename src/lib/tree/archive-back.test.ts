@@ -9,6 +9,7 @@ import { dropTargetFor } from './drop-target';
 import { canMove } from './rules';
 import { TreeSync, type BrowserTab, type SyncOptions } from './sync';
 import { foldedAway } from './navigation';
+import { KEPT_FROM_ARCHIVE } from './ghost';
 import { TestTree, listId } from './test-tree';
 import { Tree } from './tree';
 import { ROOT_ID, type ListId, type NodeId, type WindowNode } from './types';
@@ -142,14 +143,14 @@ describe('taking windows back from the archive', () => {
     expect(sync.tree.get(id)).toBeUndefined();
   });
 
-  it('a copy of it is a saved window like any other, beside it or in another list', () => {
+  it('a copy of it is kept too, beside it or in another list, as a copy keeps a name', () => {
     const { sync } = setup();
     const [id, other] = [open(sync, 1), open(sync, 2)];
     sync.moveToArchive([id]);
     sync.takeFromArchive([id]);
     for (const copy of [sync.copy(id, other, 'after'), sync.copyToList(id, listId('work'))]) {
       expect(sync.tree.childrenOf(copy!)).toHaveLength(2);
-      expect(windowOf(sync, copy!).keepInList).toBeUndefined();
+      expect(windowOf(sync, copy!).keepInList).toBe(true);
     }
     expect(windowOf(sync, id).keepInList).toBe(true);
   });
@@ -165,6 +166,85 @@ describe('taking windows back from the archive', () => {
     sync.tree.update<WindowNode>(c, { archivedAt: undefined });
     sync.merge(b, c);
     expect(windowOf(sync, c).keepInList).toBe(true);
+  });
+});
+
+describe('the switch "Keep in the list"', () => {
+  it('on: an unnamed window, open or saved, stays whole when it closes', () => {
+    const { sync } = setup();
+    const [a, b] = [open(sync, 1), open(sync, 2)];
+    closeInBrowser(sync, 2);
+    sync.takeFromArchive([b]);
+    sync.setKeptInList([b], false);
+    expect(sync.setKeptInList([a, b, b, 'gone'], true)).toEqual([a, b]);
+    expect(sync.setKeptInList([a], true)).toEqual([]);
+    closeInBrowser(sync, 1);
+    expect(windowOf(sync, a)).toMatchObject({ chromeWindowId: null, keepInList: true });
+    expect(windowOf(sync, a).archivedAt).toBeUndefined();
+    expect(sync.tree.childrenOf(a)).toHaveLength(2);
+  });
+
+  it('off: it goes to the archive again when it closes', () => {
+    const { sync } = setup();
+    const id = open(sync, 1);
+    sync.setKeptInList([id], true);
+    expect(sync.setKeptInList([id], false)).toEqual([id]);
+    expect(windowOf(sync, id).keepInList).toBeUndefined();
+    expect(sync.setKeptInList([id], false)).toEqual([]);
+    closeInBrowser(sync, 1);
+    expect(windowOf(sync, id).archivedAt).toBe(1000);
+  });
+
+  it('leaves named windows and the archive alone', () => {
+    const { sync } = setup();
+    const [named, there] = [open(sync, 1), open(sync, 2)];
+    sync.tree.update<WindowNode>(named, { name: 'Trip', keepInList: true });
+    sync.moveToArchive([there]);
+    expect(sync.setKeptInList([named, there], true)).toEqual([]);
+    expect(sync.setKeptInList([named, there], false)).toEqual([]);
+    expect(windowOf(sync, named).keepInList).toBe(true);
+    expect(windowOf(sync, there).keepInList).toBeUndefined();
+  });
+
+  it('takes on only where the menu offers it: no named window that is no ghost any more', () => {
+    const { sync } = setup();
+    const id = open(sync, 1);
+    sync.tree.update<WindowNode>(id, { name: 'Trip', fromArchive: KEPT_FROM_ARCHIVE });
+    expect(sync.isGhost(id)).toBe(false);
+    expect(sync.setKeptInList([id], true)).toEqual([]);
+    expect(sync.keepFromArchive([id])).toBe(0);
+    expect(windowOf(sync, id).keepInList).toBeUndefined();
+  });
+
+  it('on keeps a window opened from the archive, also a named one; off never makes one', () => {
+    const { sync } = setup();
+    const [ghost, named] = [open(sync, 1), open(sync, 2)];
+    sync.tree.update<WindowNode>(named, { name: 'Trip' });
+    sync.moveToArchive([ghost, named]);
+    closeInBrowser(sync, 1);
+    closeInBrowser(sync, 2);
+    for (const [id, n] of [
+      [ghost, 5],
+      [named, 6],
+    ] as const) {
+      const tabs = sync.tree.childrenOf(id).map((entry) => entry.id);
+      sync.linkWindow(id, n, { fromArchive: true });
+      tabs.forEach((tabId, i) => sync.linkTab(tabId, { ...tab(n * 10 + 1 + i, n) }));
+    }
+    expect(sync.isGhost(ghost)).toBe(true);
+    expect(sync.isGhost(named)).toBe(true);
+    expect(sync.setKeptInList([named], true)).toEqual([named]);
+    expect(windowOf(sync, named)).toMatchObject({ name: 'Trip', keepInList: true });
+    // Off is for kept windows only: the one from the archive stays one.
+    expect(sync.setKeptInList([ghost], false)).toEqual([]);
+    expect(sync.isGhost(ghost)).toBe(true);
+    expect(sync.setKeptInList([ghost], true)).toEqual([ghost]);
+    expect(windowOf(sync, ghost)).toMatchObject({ keepInList: true });
+    expect(windowOf(sync, ghost).fromArchive).toBeUndefined();
+    // Kept on another device while it was out here: off makes it a normal window.
+    sync.tree.update<WindowNode>(ghost, { fromArchive: 'print' });
+    expect(sync.setKeptInList([ghost], false)).toEqual([ghost]);
+    expect(windowOf(sync, ghost).fromArchive).toBeUndefined();
   });
 });
 

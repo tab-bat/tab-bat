@@ -190,6 +190,35 @@ describe('marks on saved entries: a step only when something changed', () => {
   });
 });
 
+describe('the switch "Keep in the list"', () => {
+  it('on and off of a selection, each one step undo takes back; none on nothing', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    await savedWindow(t, 'w2', ['b']);
+    // Unnamed: a named window stays anyway.
+    t.commit.enqueue(() => {
+      for (const id of ['w1', 'w2']) t.state.sync.tree.update<WindowNode>(id, { name: undefined });
+    });
+    const label = () => t.commit.latest('undo')?.label;
+    const kept = () =>
+      ['w1', 'w2'].map((id) => (t.state.sync.tree.get(id) as WindowNode).keepInList);
+    await t.fromView({ type: 'set-keep-in-list', nodeIds: ['w1', 'w2'], on: true });
+    expect(kept()).toEqual([true, true]);
+    // Unnamed windows have no name for the step.
+    expect(label()).toBe(texts.contextMenu.keepFromArchive);
+    await t.fromView({ type: 'set-keep-in-list', nodeIds: ['w1'], on: false });
+    expect(kept()).toEqual([undefined, true]);
+    expect(label()).toBe(texts.contextMenu.notKeepInList);
+    // Nothing left to change: no new step.
+    await t.fromView({ type: 'set-keep-in-list', nodeIds: ['w1'], on: false });
+    expect(label()).toBe(texts.contextMenu.notKeepInList);
+    await t.fromView({ type: 'undo' });
+    expect(kept()).toEqual([true, true]);
+    await t.fromView({ type: 'undo' });
+    expect(kept()).toEqual([undefined, undefined]);
+  });
+});
+
 describe('a batch from a view', () => {
   // Deleting a selection where one entry is gone by now (deleted on another device, or in
   // a second view): the rest is deleted, and the whole can still be undone.

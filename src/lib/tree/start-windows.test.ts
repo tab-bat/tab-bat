@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canKeepInList,
   canOpenAtStart,
+  countsAsNamed,
+  isKeptUnnamed,
   emptyStartWindow,
   inMarkedSection,
   linkedToEmptyWindow,
@@ -280,6 +283,23 @@ describe('what can carry the mark', () => {
   });
 });
 
+describe('what can be kept in the list', () => {
+  it('takes unnamed windows, open or saved; not named, archived or private ones', () => {
+    const t = new TestTree();
+    saved(t, 'w');
+    saved(t, 'o', { chromeWindowId: 1 });
+    saved(t, 'k', { keepInList: true });
+    saved(t, 'n', { name: 'Trip' });
+    saved(t, 'a', { archivedAt: 1 });
+    saved(t, 'p', { listId: PRIVATE_LIST });
+    t.separator('s');
+    for (const id of ['w', 'o', 'k']) expect(canKeepInList(t.nodes, id)).toBe(true);
+    for (const id of ['n', 'a', 'p', 's', 'w-tab', 'missing']) {
+      expect(canKeepInList(t.nodes, id)).toBe(false);
+    }
+  });
+});
+
 describe('the empty start window', () => {
   const tree = 100;
   const win = (id: number, tabs: string[], extra: Partial<WindowAtStart> = {}) => ({
@@ -365,5 +385,29 @@ describe('the empty start window', () => {
         settled([treeWindow, win(1, ['chrome://newtab/'], extra)], new Set([tree])),
       ).toBeUndefined();
     }
+  });
+});
+
+describe('windows kept in the list', () => {
+  const window = (extra: Partial<WindowNode> = {}): WindowNode => ({
+    id: 'w',
+    type: 'window',
+    parentId: ROOT_ID,
+    children: [],
+    chromeWindowId: null,
+    createdAt: 0,
+    ...extra,
+  });
+
+  it('count as named; the mark only on unnamed ones outside the archive', () => {
+    expect(countsAsNamed(window())).toBe(false);
+    expect(countsAsNamed(window({ name: 'Trip' }))).toBe(true);
+    expect(countsAsNamed(window({ keepInList: true }))).toBe(true);
+    expect(countsAsNamed(window({ keepInList: true, archivedAt: 1 }))).toBe(false);
+    expect(isKeptUnnamed(window({ keepInList: true }))).toBe(true);
+    expect(isKeptUnnamed(window({ keepInList: true, name: 'Trip' }))).toBe(false);
+    expect(isKeptUnnamed(window({ keepInList: true, archivedAt: 1 }))).toBe(false);
+    expect(isKeptUnnamed(window())).toBe(false);
+    expect(isKeptUnnamed(window({ keepInList: true, listId: PRIVATE_LIST }))).toBe(false);
   });
 });

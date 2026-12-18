@@ -415,6 +415,8 @@ const messages: Record<FromViewMessage['type'], Row> = {
   },
   'set-locked': (w) => send(w, { type: 'set-locked', nodeIds: [w.window], locked: true }),
   'keep-from-archive': (w) => send(w, { type: 'keep-from-archive', nodeIds: [w.window] }),
+  // The private windows cannot carry it: nothing changes.
+  'set-keep-in-list': (w) => send(w, { type: 'set-keep-in-list', nodeIds: [w.window], on: true }),
   'move-to-archive': (w) => send(w, { type: 'move-to-archive', nodeIds: [w.window] }),
   'take-from-archive': (w) => send(w, { type: 'take-from-archive', nodeIds: [w.window] }),
   'set-next-on-close': (w) =>
