@@ -269,8 +269,24 @@ describe('a list restored after its deletion', () => {
     await deleteList(a);
     await syncAll(a, b);
     await restore(a, backup);
-    vi.spyOn(places[0]!.log, 'read').mockRejectedValueOnce(new Error('503'));
+    const log = places[0]!.log;
+    const read = log.read.bind(log);
+    const failing = vi
+      .spyOn(log, 'read')
+      .mockImplementation((list, cursor) =>
+        list === HOME ? Promise.reject(new Error('503')) : read(list, cursor),
+      );
+    const snapshots = log.readSnapshots.bind(log);
+    const noSnapshots = vi
+      .spyOn(log, 'readSnapshots')
+      .mockImplementation((list, ...rest) =>
+        list === HOME ? Promise.reject(new Error('503')) : snapshots(list, ...rest),
+      );
     await a.round();
+    // Nothing of before read: only what the restore made here.
+    expect((await a.bg.lists.loadRecord(HOME))!.state.has('first')).toBe(false);
+    failing.mockRestore();
+    noSnapshots.mockRestore();
     await syncAll(a, b);
     await load(b);
     await syncAll(a, b);
