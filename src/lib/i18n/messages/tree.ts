@@ -170,11 +170,11 @@ export default defineMessages({
     codeCopied: (count: number) =>
       `Copied with structure (${count === 1 ? '1 entry' : `${count} entries`}). When you paste them into Tab-Bat, they come back with their windows, child tabs and notes. Whoever has the copied text sees the addresses.`,
     codeDamaged: 'This copied text cannot be read: it is incomplete or from a newer Tab-Bat.',
-    /** Tab by tab: "Move to position …" of a tab in the queue. */
-    queuePlaceTitle: 'Move to position',
-    queuePlaceLabel: (count: number) => `Position in the queue (1 to ${count})`,
+    /** Tab by tab: "Move to place …" of a tab in the queue. */
+    queuePlaceTitle: 'Move to place',
+    queuePlaceLabel: (count: number) => `Place in the queue (1 to ${count})`,
     queuePlaceAction: 'Move',
-    queuePlaceNoNumber: 'That is not a position: enter a whole number.',
+    queuePlaceNoNumber: 'That is not a place: enter a whole number.',
     dropNoLinks: 'Only web addresses (http, https) and files can be dropped here.',
     // The label at the pointer while dragging (an experiment in Labs).
     dropWhere: {
@@ -370,10 +370,10 @@ export default defineMessages({
     entriesCopied: (count: number) => (count === 1 ? 'Kopiert.' : `${count} Einträge kopiert.`),
     codeCopied: (count: number) =>
       `Mit Struktur kopiert (${count === 1 ? '1 Eintrag' : `${count} Einträge`}). Fügst du sie in Tab-Bat ein, kommen sie mit Fenstern, Unter-Tabs und Notizen zurück. Wer den kopierten Text hat, sieht die Adressen.`,
-    queuePlaceTitle: 'An Position verschieben',
-    queuePlaceLabel: (count: number) => `Position in der Warteschlange (1 bis ${count})`,
+    queuePlaceTitle: 'Auf Platz verschieben',
+    queuePlaceLabel: (count: number) => `Platz in der Warteschlange (1 bis ${count})`,
     queuePlaceAction: 'Verschieben',
-    queuePlaceNoNumber: 'Das ist keine Position: Gib eine ganze Zahl ein.',
+    queuePlaceNoNumber: 'Das ist kein Platz: Gib eine ganze Zahl ein.',
     dropNoLinks: 'Hier lassen sich nur Webadressen (http, https) und Dateien ablegen.',
     dropWhere: {
       into: (name: string) => `In ›${name}‹`,
