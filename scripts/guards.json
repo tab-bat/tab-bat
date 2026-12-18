@@ -867,9 +867,9 @@
     "id": "ghost-kept-for-good",
     "what": "\"Keep in the list\" on a window from the archive holds for good, not only for its next close",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "{ fromArchive: undefined, keepInList: true }",
-    "mutation": "{ fromArchive: KEPT_FROM_ARCHIVE }",
-    "tests": ["src/lib/tree/ghost.test.ts"]
+    "pattern": "keepInList: on || undefined,",
+    "mutation": "keepInList: undefined,",
+    "tests": ["src/lib/tree/ghost.test.ts", "src/lib/tree/archive-back.test.ts"]
   },
   {
     "id": "ghost-kept-elsewhere",
