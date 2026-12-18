@@ -684,6 +684,14 @@ export function createViewMessages(
       if (state.sync.keepFromArchive(message.nodeIds) === 0) return;
       return entriesStep(message.nodeIds, t.background.keepFromArchive);
     },
+    'set-keep-in-list': (message) => {
+      const changed = state.sync.setKeptInList(message.nodeIds, message.on);
+      if (changed.length === 0) return;
+      return entriesStep(
+        changed,
+        message.on ? t.contextMenu.keepFromArchive : t.contextMenu.notKeepInList,
+      );
+    },
     'move-to-archive': async (message, port) => moveToArchive(message.nodeIds, port),
     'take-from-archive': (message, port) => {
       const taken = state.sync.takeFromArchive(message.nodeIds);

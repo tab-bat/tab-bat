@@ -123,7 +123,9 @@ export interface CommitDeps {
   /** The tree with its sync; undefined until the start loaded it (or if that failed). */
   sync: () =>
     | (Pick<TreeSync, 'tree' | 'normalizeLists'> &
-        Partial<Pick<TreeSync, 'settleReadingMarks' | 'settleArchiveTimes'>>)
+        Partial<
+          Pick<TreeSync, 'settleReadingMarks' | 'settleArchiveTimes' | 'dropEmptiedArchived'>
+        >)
     | undefined;
   broadcast: (message: ToViewMessage) => void;
   now: () => number;
@@ -369,7 +371,7 @@ export class Commit {
   }
 
   private get sync(): Pick<TreeSync, 'tree' | 'normalizeLists'> &
-    Partial<Pick<TreeSync, 'settleReadingMarks' | 'settleArchiveTimes'>> {
+    Partial<Pick<TreeSync, 'settleReadingMarks' | 'settleArchiveTimes' | 'dropEmptiedArchived'>> {
     const sync = this.deps.sync();
     if (!sync) throw new Error('Tab-Bat: the tree is not loaded');
     return sync;
@@ -802,6 +804,9 @@ export class Commit {
       sync.tree,
       undoable ? (undoable.kind ?? 'step') : 'change',
     );
+    // A window in the archive that this step left empty goes in it, the same way. After a
+    // crossing was put back, which can bring its last tab back into it.
+    if (!fromElsewhere && kind === 'step') sync.dropEmptiedArchived?.();
     // What this task changed; saved together with what an earlier save left unsaved.
     const taken = sync.tree.takeChanges();
     const changes = this.unsaved.withEarlier(taken, sync.tree);

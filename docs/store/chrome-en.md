@@ -46,7 +46,7 @@ PRIVACY
 
 Without a storage location, everything stays in the browser. With one, your lists go only to the place you set up, end-to-end encrypted by default. Nothing goes to the developer, and there are no analytics.
 
-There is no account, no server of the developer, no tracking and no advertising. Like the browser itself, the tree may load a tab's icon from the tab's website. What is stored where, and what a storage location can still see: https://tab-bat.com/en/privacy/
+There is no account, no server of the developer, no tracking and no advertising. Like the browser itself, the tree may load a tab's icon from the tab's website. "Get missing titles" opens the pages of saved tabs for a moment, only when you choose it, and the websites see a visit. What is stored where, and what a storage location can still see: https://tab-bat.com/en/privacy/
 
 PERMISSIONS
 
@@ -93,7 +93,7 @@ One block per permission of the Chrome manifest (`permissions`, `optional_permis
 #### `tabs`
 
 ```text
-Reads the open windows and tabs (address, title, icon) to show them in the tree, and opens, moves and closes them when the user asks. The windows the user closes are kept, named ones for good, the others in the archive for a while, so that they can be opened again. This is the core of the extension.
+Reads the open windows and tabs (address, title, icon) to show them in the tree, and opens, moves and closes them when the user asks. The windows the user closes are kept, named ones for good, the others in the archive for a while, so that they can be opened again. This is the core of the extension. When the user chooses "Get missing titles" or "Get title again", the page of each saved tab concerned opens for a moment in the background, its title and icon are taken, and it closes again. Never by itself, and never for private windows or private lists.
 ```
 
 #### `tabGroups`
@@ -180,7 +180,7 @@ No, I am not using remote code. All code is in the package; nothing is fetched o
 
 What Tab-Bat handles, for the checkboxes "What user data do you plan to collect from users now or in the future?". Nothing reaches the developer; data leaves the browser only to a storage location the user sets up, encrypted by default. Tick:
 
-- **Web history:** yes. The addresses and titles of the user's tabs are the content of the tree; with a WebDAV or Tab-Bat server as storage location they are sent there, end-to-end encrypted unless the user chose no encryption.
+- **Web history:** yes. The addresses and titles of the user's tabs are the content of the tree; with a WebDAV or Tab-Bat server as storage location they are sent there, end-to-end encrypted unless the user chose no encryption. "Get missing titles" opens saved pages for a moment in the background, only when the user chooses it, and their titles and icons are stored like those of any tab.
 - **Website content:** yes, if the form counts data that stays on the device: with "Also search the text of pages" switched on (off by default), a short part of each page's text is stored locally for the search. It never leaves the device. And, for "Tab-Bat: Add link to", the label of the link the user picked, stored as the saved entry's title (covered under Web history: it syncs like every title). "Tab-Bat › Add this page to" and "Tab-Bat › Move this tab to" store only the tab's address and title, like any tab (Web history).
 - **Authentication information:** yes: the WebDAV password or the Tab-Bat server token the user enters is stored in the browser and sent only to that server, as its login.
 - Personally identifiable information, health, financial and payment information, personal communications, location, user activity: no.

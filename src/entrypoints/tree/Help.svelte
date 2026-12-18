@@ -437,6 +437,11 @@
   <section data-part="tab-by-tab" hidden={!partShown('tab-by-tab')}>
     <h3 id="help-tab-by-tab">{t.help.tabByTabHeading}</h3>
     <p>{t.help.tabByTabText}</p>
+    <ul>
+      <li>{@render rich(t.help.readingMarkItem)}</li>
+      <li>{@render rich(t.help.queueItem)}</li>
+      <li>{@render rich(t.help.markAndQueueItem)}</li>
+    </ul>
   </section>
 
   <section data-part="groups" hidden={!partShown('groups')}>

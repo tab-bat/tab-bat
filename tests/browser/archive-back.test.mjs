@@ -3,7 +3,8 @@
 // the entry of the context menu, closed as they were and still in the list after opening and
 // closing; dragged out, where they were dropped; an open window dragged in, which
 // closes, and one undo that opens it again (with a real mouse); Ctrl+X by keyboard, both ways; the experiments
-// for dragging together, with the mark and the label at the top of the archive. Firefox:
+// for dragging together, with the mark and the label at the top of the archive; "Keep in the
+// list" on an unnamed window, with its mark, and switched off again. Firefox:
 // firefox-archive-back.test.mjs.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -244,6 +245,57 @@ test('with Ctrl+X by keyboard, in and out; onto the heading while it is collapse
     'the heading took the window and did not unfold',
   );
   await undo(async () => !(await archived('two')));
+});
+
+test('“Keep in the list” on an unnamed window: its mark, closing keeps it, off again, undo', async () => {
+  await tree.bringToFront();
+  await tree.click(`${row('one')} .main`);
+  const kept = async () => Boolean((await node('two')).keepInList);
+  const mark = `${row('two')} [role="img"][aria-label^="Kept in the list"]`;
+  /** The labels of the context menu of a row; with `pick`, clicks that entry. */
+  const menu = async (name, pick) => {
+    await tree.click(`${row(name)} .main`, { button: 'right' });
+    await tree.waitForSelector('.context-menu');
+    const labels = await tree.$$eval('.context-menu [role="menuitem"] .label', (all) =>
+      all.map((l) => l.textContent.trim()),
+    );
+    if (pick === undefined) await tree.keyboard.press('Escape');
+    else {
+      await tree.evaluate(
+        (wanted) =>
+          [...document.querySelectorAll('.context-menu [role="menuitem"]')]
+            .find((item) => item.querySelector('.label')?.textContent.trim() === wanted)
+            .click(),
+        pick,
+      );
+    }
+    await tree.waitForSelector('.context-menu', { hidden: true });
+    return labels;
+  };
+  const labels = await menu('two', 'Keep in the list');
+  assert.ok(!labels.includes('Don’t keep in the list'));
+  await until(kept);
+  await tree.waitForSelector(mark);
+
+  await s.send({ type: 'restore', nodeId: ID.two });
+  const windowId = await waitFor(async () => {
+    const tabs = descendants(await s.nodes(), ID.two).filter((n) => n.type === 'tab');
+    return tabs.every((n) => n.chromeTabId !== null) && (await node('two')).chromeWindowId;
+  });
+  assert.ok(windowId);
+  await s.run((id) => chrome.windows.remove(id), windowId);
+  await until(async () => (await node('two')).chromeWindowId === null);
+  assert.equal(await archived('two'), false, 'closed, it stays in the list');
+  assert.equal(await kept(), true);
+
+  assert.ok(!(await menu('two')).includes('Keep in the list'));
+  await menu('two', 'Don’t keep in the list');
+  await until(async () => !(await kept()));
+  await tree.waitForSelector(mark, { hidden: true });
+  await undo(kept);
+  await tree.waitForSelector(mark);
+  await s.send({ type: 'set-keep-in-list', nodeIds: [ID.two], on: false });
+  await until(async () => !(await kept()));
 });
 
 test('the experiments together: mark, label and gray-out at the archive', async () => {

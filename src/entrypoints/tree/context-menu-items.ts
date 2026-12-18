@@ -23,7 +23,7 @@ import { canSortWindows, SORT_WINDOWS_BYS, type SortScope } from '@/lib/tree/sor
 import { titleTargets } from '@/lib/tree/page-title';
 import { keptPrivate, neverStored } from '@/lib/tree/private-list';
 import { oneByOneOpens } from '@/lib/tree/open-window';
-import { canOpenAtStart } from '@/lib/tree/start-windows';
+import { canKeepInList, canOpenAtStart } from '@/lib/tree/start-windows';
 import { closesKept } from '@/lib/tree/tree-actions';
 import { windowOf } from '@/lib/tree/rules';
 import { canOpenNext, hasQueue, queuePlace, queueWindowOf, type QueueMove } from '@/lib/tree/queue';
@@ -128,7 +128,7 @@ export type MenuClient = Omit<
     | 'toggleFavorite'
     | 'toggleLocked'
     | 'isGhost'
-    | 'keepFromArchive'
+    | 'setKeptInList'
     | 'copyTree'
     | 'copyAsCode'
     | 'copyAddress'
@@ -293,6 +293,26 @@ function fromArchiveItems(client: MenuClient, ids: NodeId[]): Item[] {
   const windows = ids.filter((id) => isArchivedWindow(client.nodes.get(id)));
   if (windows.length === 0) return [];
   return [{ label: t.contextMenu.takeFromArchive, run: () => client.takeFromArchive(windows) }];
+}
+
+/**
+ * "Keep in the list" for the unnamed windows among the entries (`canKeepInList`) and those
+ * opened from the archive, or "Don't keep in the list" when all of them are kept already. A
+ * named window stays anyway: nothing for it, unless it came from the archive.
+ */
+function keepItems(client: MenuClient, ids: readonly NodeId[]): Item[] {
+  const windows = ids.filter((id) => canKeepInList(client.nodes, id) || client.isGhost(id));
+  if (windows.length === 0) return [];
+  const on = windows.some((id) => {
+    const node = client.nodes.get(id);
+    return node?.type !== 'window' || !node.keepInList || client.isGhost(id);
+  });
+  return [
+    {
+      label: on ? t.contextMenu.keepFromArchive : t.contextMenu.notKeepInList,
+      run: () => client.setKeptInList(windows, on),
+    },
+  ];
 }
 
 /** "Move to the archive" for the windows among these entries that can go there. */
@@ -605,14 +625,7 @@ function selectionGroups(
       run: () => client.toggleFavorite(ids),
     });
   }
-  // Opened from the archive: keeps those among them in the list, as for one window.
-  const ghosts = each.filter((n) => n.type === 'window' && client.isGhost(n.id));
-  if (ghosts.length > 0) {
-    properties.unshift({
-      label: text.keepFromArchive,
-      run: () => client.keepFromArchive(ghosts.map((w) => w.id)),
-    });
-  }
+  properties.unshift(...keepItems(client, ids));
   properties.unshift(...fromArchiveItems(client, ids));
   if (windows.length > 0) {
     const allLocked = windows.every((w) => w.locked);
@@ -937,8 +950,11 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         run: () => o.choose('merge'),
       });
     }
+    // Opened from the archive, closing would send it back: keeping it comes first then.
+    const ghost = client.isGhost(nodeId);
     properties.push(
       rename(text.rename, k.rename),
+      ...(ghost ? [] : keepItems(client, [nodeId])),
       {
         label: node.favoriteAt !== undefined ? text.unmarkFavorite : text.markFavorite,
         key: k.favorite,
@@ -951,13 +967,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
       ...openAtStartItems(client, [nodeId]),
       ...missingTitleItems(client, [nodeId]),
     );
-    // Opened from the archive: closing would send it back; this keeps it in the list.
-    if (client.isGhost(nodeId)) {
-      properties.unshift({
-        label: text.keepFromArchive,
-        run: () => client.keepFromArchive([nodeId]),
-      });
-    }
+    if (ghost) properties.unshift(...keepItems(client, [nodeId]));
     properties.unshift(...fromArchiveItems(client, [nodeId]));
     // Tab by tab: rarely used, so behind one entry.
     properties.push({

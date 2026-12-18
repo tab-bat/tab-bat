@@ -228,21 +228,22 @@ describe('menuFor', () => {
     expect(entry({}, false).label).toBeUndefined();
   });
 
-  it('a window opened from the archive offers “Keep in the list”; a normal one does not', () => {
+  it('a window opened from the archive offers “Keep in the list”, also when named', () => {
     const tree = new TestTree();
-    tree.window('w', { chromeWindowId: 1 });
+    tree.window('w', { chromeWindowId: 1, name: 'Trip' });
     tree.tab('a', 'w', { chromeTabId: 1 });
     tree.tab('b', 'w');
-    const kept: NodeId[][] = [];
+    const kept: unknown[] = [];
     const client = stubClient(tree.nodes);
     const withGhost = new Proxy(client, {
       get: (target, key: string) =>
         key === 'isGhost'
           ? (id: NodeId) => isGhost((n) => tree.nodes.get(n), id)
-          : key === 'keepFromArchive'
-            ? (ids: NodeId[]) => kept.push(ids)
+          : key === 'setKeptInList'
+            ? (ids: NodeId[], on: boolean) => kept.push([ids, on])
             : target[key as never],
     }) as MenuClient;
+    // Named: it stays anyway.
     expect(labels(withGhost, 'w')).not.toContain(text.keepFromArchive);
 
     tree.nodes.set('w', {
@@ -254,40 +255,63 @@ describe('menuFor', () => {
       .find((item) => item.label === text.keepFromArchive);
     expect(keep).toBeDefined();
     keep!.run();
-    expect(kept).toEqual([['w']]);
+    expect(kept).toEqual([[['w'], true]]);
   });
 
-  it('a selection with windows opened from the archive keeps those, not the others', () => {
+  describe('the switch “Keep in the list”', () => {
     const tree = new TestTree();
-    for (const id of ['g', 'h', 'n']) {
-      tree.window(id, { chromeWindowId: id.charCodeAt(0) });
-      tree.tab(`${id}1`, id, { chromeTabId: id.charCodeAt(0) });
-      tree.tab(`${id}2`, id);
+    tree.window('open', { chromeWindowId: 1 });
+    tree.window('saved');
+    tree.window('kept', { keepInList: true });
+    tree.window('named', { name: 'Trip' });
+    tree.window('namedKept', { name: 'Trip', keepInList: true });
+    tree.window('there', { archivedAt: 1 });
+    tree.window('private', { chromeWindowId: 2, listId: PRIVATE_LIST });
+    for (const id of ['open', 'saved', 'kept', 'named', 'namedKept', 'there', 'private']) {
+      tree.tab(`${id}-1`, id);
     }
-    const kept: NodeId[][] = [];
-    const ghostIn = (selected: NodeId[]) =>
+    const sent: unknown[] = [];
+    const client = (selected: NodeId[] = []) =>
       new Proxy(stubClient(tree.nodes, selected), {
         get: (target, key: string) =>
-          key === 'isGhost'
-            ? (id: NodeId) => isGhost((n) => tree.nodes.get(n), id)
-            : key === 'keepFromArchive'
-              ? (ids: NodeId[]) => kept.push(ids)
-              : target[key as never],
+          key === 'setKeptInList'
+            ? (ids: NodeId[], on: boolean) => sent.push([ids, on])
+            : target[key as never],
       }) as MenuClient;
-    expect(labels(ghostIn(['g', 'n']), 'g')).not.toContain(text.keepFromArchive);
+    const run = (selected: NodeId[], nodeId: NodeId, label: string) =>
+      menuFor(client(selected), { nodeId }, options())
+        .flat()
+        .find((item) => item.label === label)!
+        .run();
 
-    for (const id of ['g', 'h']) {
-      tree.nodes.set(id, {
-        ...tree.nodes.get(id)!,
-        fromArchive: ghostPrint((n) => tree.nodes.get(n), id),
-      } as TreeNode);
-    }
-    const keep = menuFor(ghostIn(['g', 'n', 'h']), { nodeId: 'n' }, options())
-      .flat()
-      .find((item) => item.label === text.keepFromArchive);
-    expect(keep).toBeDefined();
-    keep!.run();
-    expect(kept).toEqual([['g', 'h']]);
+    it('is offered for unnamed windows, open or saved, right after Rename', () => {
+      for (const id of ['open', 'saved']) {
+        const all = labels(client(), id);
+        expect(all).toContain(text.keepFromArchive);
+        expect(all.indexOf(text.keepFromArchive)).toBe(all.indexOf(text.rename) + 1);
+        expect(all).not.toContain(text.notKeepInList);
+      }
+      expect(labels(client(), 'kept')).toContain(text.notKeepInList);
+      expect(labels(client(), 'kept')).not.toContain(text.keepFromArchive);
+    });
+
+    it('is not offered for named windows, the archive or the private windows', () => {
+      for (const id of ['named', 'namedKept', 'there', 'private']) {
+        expect(labels(client(), id)).not.toContain(text.keepFromArchive);
+        expect(labels(client(), id)).not.toContain(text.notKeepInList);
+      }
+    });
+
+    it('acts on the unnamed windows of a selection, off only when all are kept', () => {
+      sent.length = 0;
+      run(['open', 'kept', 'named', 'there'], 'named', text.keepFromArchive);
+      expect(labels(client(['kept', 'named']), 'kept')).toContain(text.notKeepInList);
+      run(['kept', 'named'], 'kept', text.notKeepInList);
+      expect(sent).toEqual([
+        [['open', 'kept'], true],
+        [['kept'], false],
+      ]);
+    });
   });
 
   it('“Move to the archive” stands before Delete, for the windows that are not there yet', () => {
