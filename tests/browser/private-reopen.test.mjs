@@ -34,8 +34,11 @@ after(async () => {
   removeTempDirs();
 });
 
-/** The flow; `reopen` does what Ctrl+Shift+T does in that browser. */
-async function closeAndReopen(s, reopen) {
+/**
+ * The flow; `reopen` does what Ctrl+Shift+T does in that browser, `kept` waits until the
+ * browser's history has these pages of the window before it closes.
+ */
+async function closeAndReopen(s, reopen, kept = async () => undefined) {
   sessions.push(s);
   pages ??= await pageServer();
   await s.ask({
@@ -79,6 +82,7 @@ async function closeAndReopen(s, reopen) {
       vault.chromeWindowId,
     ),
   );
+  await kept(own.map((name) => pages.url(name)));
   await s.run((id) => chrome.windows.remove(id).then(() => undefined), vault.chromeWindowId);
   await waitFor(async () => byName(await s.nodes(), 'Vault window').chromeWindowId === null);
 
@@ -137,12 +141,36 @@ test(
     const s = await launchFirefox({
       profile: firefoxProfile(),
       extension: firefoxExtensionCopy(),
+      // Firefox takes the pages into its history every 15 s, and once more as a window
+      // closes: a tab that loaded just before could come back blank (see `kept` below).
+      prefs: { 'browser.sessionstore.interval': 200 },
     });
-    await closeAndReopen(s, async () => {
-      const [window] = await s.chromeWindows();
-      await s.inChrome(window, () => {
-        SessionStore.undoCloseWindow(0);
-      });
-    });
+    await closeAndReopen(
+      s,
+      async () => {
+        const [window] = await s.chromeWindows();
+        await s.inChrome(window, () => {
+          SessionStore.undoCloseWindow(0);
+        });
+      },
+      // Closed before Firefox had all its pages in its history, under load the window came
+      // back with one tab blank, and so as a new window of two of the three pages (which by
+      // design takes the window of no list).
+      async (urls) => {
+        const window = await s.chromeWindowWith(urls[0]);
+        await waitFor(() =>
+          s.inChrome(
+            window,
+            (want) => {
+              const raw = SessionStore.getWindowState(globalThis);
+              const [state] = (typeof raw === 'string' ? JSON.parse(raw) : raw).windows;
+              const have = state.tabs.map((tab) => tab.entries[tab.index - 1]?.url);
+              return want.every((url) => have.includes(url));
+            },
+            urls,
+          ),
+        );
+      },
+    );
   },
 );

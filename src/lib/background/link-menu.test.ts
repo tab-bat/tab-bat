@@ -71,6 +71,8 @@ interface Faults {
   viewFails?: boolean;
   /** Each entry the browser is given waits for this first (a build that takes its time). */
   createGate?: Promise<void>;
+  /** Called when the browser is given an entry, before `createGate` holds it. */
+  creating?: () => void;
   /** The session's memory and the browser's menu, as a background before this one left them. */
   before?: { session: Map<string, unknown>; items: Map<string, MenuItem> };
   sessionFails?: boolean;
@@ -155,6 +157,7 @@ function setup(start: Faults = {}) {
         ? undefined
         : {
             create: async (item) => {
+              faults.creating?.();
               if (faults.createGate) await faults.createGate;
               if (faults.createFails) throw new Error('menu refused');
               items.set(item.id, item);
@@ -331,10 +334,14 @@ describe('the link menu after the background slept (Chrome keeps it)', () => {
   it('stopped halfway through a build, the next background builds it anew', async () => {
     const before = slept();
     await setup({ before }).links.build();
-    const stopped = setup({ before, createGate: new Promise(() => undefined) });
+    // Halfway: the first entry is being created. Its digest is real work outside the event
+    // loop, so no number of turns of it says the build got that far.
+    let halfway = () => {};
+    const atCreate = new Promise<void>((resolve) => (halfway = resolve));
+    const stopped = setup({ before, createGate: new Promise(() => undefined), creating: halfway });
     stopped.state.sync.rename('o', 'Bureau');
     void stopped.links.build();
-    await stopped.settle();
+    await atCreate;
     expect(before.items.size).toBe(0);
     // The tree is as the menu was before that build.
     expect(await setup({ before }).links.build()).toBe(true);

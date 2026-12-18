@@ -118,9 +118,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     (url) => chrome.windows.create({ url, focused: false }).then((w) => w.id),
     pages.url(`${plain}-1`),
   );
-  const normalPage = await waitFor(async () =>
-    (await s.browser.pages()).find((p) => p.url().includes(`${plain}-1`)),
-  );
+  const normalPage = await s.pageWhere((url) => url.includes(`${plain}-1`));
   await normalPage.goto(pages.url(`${plain}-2`));
   await s.run(
     (w, url) => chrome.tabs.create({ windowId: w, url, active: false }),
@@ -133,9 +131,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     (url) => chrome.windows.create({ url, incognito: true, focused: false }).then((w) => w.id),
     pages.url(`${secret}-1`),
   );
-  const privPage = await waitFor(async () =>
-    (await s.browser.pages()).find((p) => p.url().includes(`${secret}-1`)),
-  );
+  const privPage = await s.pageWhere((url) => url.includes(`${secret}-1`));
   await privPage.goto(pages.url(`${secret}-2`));
   const second = await s.run(
     (w, url) => chrome.tabs.create({ windowId: w, url, active: false }).then((tab) => tab.id),
