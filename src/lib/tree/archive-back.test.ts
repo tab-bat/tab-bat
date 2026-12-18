@@ -9,6 +9,7 @@ import { dropTargetFor } from './drop-target';
 import { canMove } from './rules';
 import { TreeSync, type BrowserTab, type SyncOptions } from './sync';
 import { foldedAway } from './navigation';
+import { KEPT_FROM_ARCHIVE } from './ghost';
 import { TestTree, listId } from './test-tree';
 import { Tree } from './tree';
 import { ROOT_ID, type ListId, type NodeId, type WindowNode } from './types';
@@ -142,14 +143,14 @@ describe('taking windows back from the archive', () => {
     expect(sync.tree.get(id)).toBeUndefined();
   });
 
-  it('a copy of it is a saved window like any other, beside it or in another list', () => {
+  it('a copy of it is kept too, beside it or in another list, as a copy keeps a name', () => {
     const { sync } = setup();
     const [id, other] = [open(sync, 1), open(sync, 2)];
     sync.moveToArchive([id]);
     sync.takeFromArchive([id]);
     for (const copy of [sync.copy(id, other, 'after'), sync.copyToList(id, listId('work'))]) {
       expect(sync.tree.childrenOf(copy!)).toHaveLength(2);
-      expect(windowOf(sync, copy!).keepInList).toBeUndefined();
+      expect(windowOf(sync, copy!).keepInList).toBe(true);
     }
     expect(windowOf(sync, id).keepInList).toBe(true);
   });
@@ -203,6 +204,16 @@ describe('the switch "Keep in the list"', () => {
     expect(sync.setKeptInList([named, there], false)).toEqual([]);
     expect(windowOf(sync, named).keepInList).toBe(true);
     expect(windowOf(sync, there).keepInList).toBeUndefined();
+  });
+
+  it('takes on only where the menu offers it: no named window that is no ghost any more', () => {
+    const { sync } = setup();
+    const id = open(sync, 1);
+    sync.tree.update<WindowNode>(id, { name: 'Trip', fromArchive: KEPT_FROM_ARCHIVE });
+    expect(sync.isGhost(id)).toBe(false);
+    expect(sync.setKeptInList([id], true)).toEqual([]);
+    expect(sync.keepFromArchive([id])).toBe(0);
+    expect(windowOf(sync, id).keepInList).toBeUndefined();
   });
 
   it('on keeps a window opened from the archive, also a named one; off never makes one', () => {

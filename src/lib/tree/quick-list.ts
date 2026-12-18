@@ -3,8 +3,8 @@ import { groupsOf, linkTarget } from './link-targets';
 import type { NextOnClose } from './next-tab';
 import { oneByOneOpens, type OneByOneOpens } from './open-window';
 import { inState } from './state-filter';
+import { countsAsNamed } from './start-windows';
 import {
-  countsAsNamed,
   ROOT_ID,
   type GroupNode,
   type NodeId,

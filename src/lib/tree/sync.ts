@@ -3713,14 +3713,10 @@ export class TreeSync {
    * them (`keepInList`, see `takeFromArchive`). Returns how many changed.
    */
   keepFromArchive(nodeIds: readonly NodeId[]): number {
-    let changed = 0;
-    for (const id of nodeIds) {
-      const node = this.tree.get(id);
-      if (node?.type !== 'window' || node.fromArchive === undefined) continue;
-      this.tree.update<WindowNode>(id, { fromArchive: undefined, keepInList: true });
-      changed++;
-    }
-    return changed;
+    return this.setKeptInList(
+      nodeIds.filter((id) => this.isGhost(id)),
+      true,
+    ).length;
   }
 
   /**
@@ -3736,8 +3732,8 @@ export class TreeSync {
     for (const id of new Set(nodeIds)) {
       const node = this.tree.get(id);
       if (node?.type !== 'window') continue;
-      const fromArchive = node.fromArchive !== undefined && node.archivedAt === undefined;
-      if (!canKeepInList(this.tree.map, id) && !(on && fromArchive)) continue;
+      // What the menu offers, nothing more.
+      if (!canKeepInList(this.tree.map, id) && !(on && this.isGhost(id))) continue;
       // Off only takes the field away: a window from the archive without it stays one.
       if (!on && !node.keepInList) continue;
       if (on && node.keepInList && node.fromArchive === undefined) continue;
@@ -4247,7 +4243,6 @@ export class TreeSync {
         'children',
         'favoriteAt',
         'archivedAt',
-        'keepInList',
         'lastFocusedAt',
         // A copy would open a second time at the browser start.
         'openAtStart',

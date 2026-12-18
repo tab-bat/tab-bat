@@ -344,23 +344,6 @@ export function isKeptWindow(node: WindowNode): boolean {
 }
 
 /**
- * Whether a window counts as a named one where the list shows windows apart (the quick list's
- * closed windows): named, or kept in the list by the user (`keepInList`) outside the archive,
- * where the field keeps nothing. Both stay whole when they close (`staysWhenClosed`).
- */
-export function countsAsNamed(node: WindowNode): boolean {
-  return Boolean(node.name) || isKeptUnnamed(node);
-}
-
-/**
- * Whether an unnamed window is kept in the list by the user ("Keep in the list", "Move back to
- * the list"): the row shows a mark for it. A named window stays anyway and shows none.
- */
-export function isKeptUnnamed(node: WindowNode): boolean {
-  return !node.name && Boolean(node.keepInList) && node.archivedAt === undefined;
-}
-
-/**
  * Whether a window is kept by itself in the archive too, which never deletes it: named, a
  * favourite or set to one by one only. Not by "Open at start" alone: that mark is of this device
  * (`DEVICE_FIELDS`), so another one would see a window like any other in the archive and delete

@@ -188,7 +188,7 @@ export default defineMessages({
       'Einzeln öffnen: öffnet sich mit seinen angehefteten und den mit „Mit dem Fenster öffnen“ markierten Tabs (und Tab für Tab mit dem nächsten), nie als Ganzes',
     openAtStartTitle: 'Öffnet sich beim Start des Browsers',
     keptTitle:
-      'In der Liste behalten: Bleibt beim Schließen mit allen Tabs in der Liste, wie ein benanntes Fenster',
+      'In der Liste behalten: bleibt beim Schließen mit allen Tabs in der Liste, wie ein benanntes Fenster',
     openAtStartSectionTitle: 'Seine Fenster öffnen sich beim Start des Browsers',
     pinnedTitle: 'Im Browser angeheftet',
     opensWithWindowTitle: 'Geht mit dem Fenster auf',

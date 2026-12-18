@@ -23,7 +23,8 @@
   import { dropTargetFor, linkDropTarget } from '@/lib/tree/drop-target';
   import { dropPlace, NO_AIDS, opensOnRest, previewShown } from '@/lib/tree/drop-place';
   import { droppedLinks, LINK_TYPES } from '@/lib/tree/dropped-links';
-  import { isKeptUnnamed, isOpen, ROOT_ID, type NodeId } from '@/lib/tree/types';
+  import { isOpen, ROOT_ID, type NodeId } from '@/lib/tree/types';
+  import { isKeptUnnamed } from '@/lib/tree/start-windows';
   import { listOf } from '@/lib/tree/lists';
   import { closesKept } from '@/lib/tree/tree-actions';
   import { splitNeighbour } from '@/lib/tree/split';
