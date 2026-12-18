@@ -38,6 +38,8 @@ export function createPrivateWindowsController(
   bg: Background,
   actions: Actions,
   session: SessionStore | undefined = browserSession,
+  /** Windows that are none of the user's: the private windows opened to get titles. */
+  hidden: (windowId: number) => boolean = () => false,
 ) {
   const { state, log, notify, toTreeWindow, lists: listsCtl } = bg;
   const { refuseLocked, createWindowAt, addFromBackup } = actions;
@@ -81,7 +83,7 @@ export function createPrivateWindowsController(
   }
 
   function notePrivate(windowId: number): void {
-    if (privateWindowIds.has(windowId)) return;
+    if (privateWindowIds.has(windowId) || hidden(windowId)) return;
     privateWindowIds.add(windowId);
     keepPrivateIds();
   }
@@ -167,6 +169,17 @@ export function createPrivateWindowsController(
       }
     })();
     return refreshed;
+  }
+
+  /**
+   * Forgets windows noted before it was known that they are none of the user's: the private
+   * windows a run for titles left behind, known only once the start read its records.
+   */
+  async function forgetHidden(): Promise<void> {
+    await Promise.all([idsLoaded, refreshed]);
+    const ids = [...privateWindowIds].filter(hidden);
+    for (const id of ids) privateWindowIds.delete(id);
+    if (ids.length > 0) keepPrivateIds();
   }
 
   /**
@@ -365,6 +378,7 @@ export function createPrivateWindowsController(
     tabSeen,
     windowRemoved,
     refreshPrivate,
+    forgetHidden,
     privateWindowOf,
     privateWindowsNow,
     closePrivate,

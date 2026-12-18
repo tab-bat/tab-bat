@@ -195,6 +195,21 @@ describe('the switch "Keep in the list"', () => {
     expect(windowOf(sync, id).archivedAt).toBe(1000);
   });
 
+  it('emptied, a kept window goes when it closes; an empty named one stays', () => {
+    const { sync } = setup();
+    const [kept, named] = [open(sync, 1), open(sync, 2)];
+    sync.setKeptInList([kept], true);
+    sync.tree.update<WindowNode>(named, { name: 'Todo' });
+    for (const id of [kept, named]) {
+      for (const entry of [...sync.tree.childrenOf(id)]) sync.tree.remove(entry.id);
+    }
+    for (const n of [1, 2]) sync.windowRemoved(n);
+    sync.finishPendingClosings();
+    expect(sync.tree.get(kept)).toBeUndefined();
+    expect(windowOf(sync, named)).toMatchObject({ name: 'Todo', chromeWindowId: null });
+    expect(windowOf(sync, named).archivedAt).toBeUndefined();
+  });
+
   it('leaves named windows and the archive alone', () => {
     const { sync } = setup();
     const [named, there] = [open(sync, 1), open(sync, 2)];

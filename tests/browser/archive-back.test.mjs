@@ -315,6 +315,9 @@ test('the experiments together: mark, label and gray-out at the archive', async 
     tree.$eval('[data-drop-label]', (l) => l.textContent.trim()).catch(() => undefined);
   const gray = (selector) => tree.$eval(selector, (e) => getComputedStyle(e).opacity !== '1');
   await tree.evaluate((id) => window.__drag.start(id), ID.two);
+  // The dragged rows fold away just after the start, and the place is then found anew by the
+  // next "dragover" (a real drag sends them on and on): over the archive only after that.
+  await until(() => tree.$(`li.folded:has(> ${row('two')})`).then(Boolean));
   await tree.evaluate((id) => window.__drag.over(id, 0.9), ID.old);
   await until(async () => (await label()) === 'To the top of the archive');
   assert.equal(await gray('[data-archive-head]'), false, 'the heading takes a window');

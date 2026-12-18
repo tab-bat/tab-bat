@@ -24,7 +24,7 @@ function treeOf(windows: Record<string, [ListId, ...string[]]>, open: string[] =
 function recordOf(tree: Tree, id: ListId): ListRecord {
   const record = newListRecord(id, ME);
   const view = listView(tree, id);
-  applyEvents(record.state, diffEvents(view, new Map(), new Clock(ME, () => 1000)));
+  applyEvents(record.state, diffEvents(view, new Map(), new Clock(ME, () => 1000), record.state));
   record.known = projections(view as unknown as ReadonlyMap<NodeId, SharedNode>);
   return record;
 }

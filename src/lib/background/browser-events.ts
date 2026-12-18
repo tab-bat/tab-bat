@@ -44,6 +44,14 @@ export interface BrowserEventDeps {
 /** The browser's tab as far as the events need it. */
 type Tab = Browser.tabs.Tab;
 
+/** After a window's last open tab closed, the window opens again with the next this much later. */
+export const REOPEN_MS = 200;
+/**
+ * How long a window kept open by tabs opened for titles may take to close: the browser closes
+ * it only once those are gone too, which `title-tabs.ts` does a moment later.
+ */
+export const REOPEN_WAIT_MS = 5000;
+
 export function createBrowserEvents(
   bg: Background,
   {
@@ -73,6 +81,49 @@ export function createBrowserEvents(
   keepReopened(state.reopened, session);
   /** The tab in front of each window, also as it was before the background slept. */
   const fronts = createFrontTabs(session);
+  /** What waits for a browser window to close, by window (`watchClose`). */
+  const closeWaiters = new Map<number, Set<() => void>>();
+
+  /**
+   * Waits for a window that tabs opened for titles keep open after its last open tab closed:
+   * the window opens again with the next once it closed (its close is in the queue by then),
+   * not after a fixed time, which came too early at times. Started as the tab's event comes, so
+   * that a close the queue has not got to yet is not missed.
+   */
+  function watchClose(windowId: number): { then(run: () => void): void; drop(): void } {
+    let closed = false;
+    let run: (() => void) | undefined;
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    const waiters = closeWaiters.get(windowId) ?? new Set<() => void>();
+    closeWaiters.set(windowId, waiters);
+    const drop = () => {
+      waiters.delete(onClose);
+      if (waiters.size === 0 && closeWaiters.get(windowId) === waiters) {
+        closeWaiters.delete(windowId);
+      }
+    };
+    const fire = () => {
+      const go = run;
+      run = undefined;
+      clearTimeout(limit);
+      drop();
+      go?.();
+    };
+    function onClose(): void {
+      closed = true;
+      if (run) fire();
+    }
+    waiters.add(onClose);
+    return {
+      then(next) {
+        run = next;
+        if (closed) return fire();
+        // It may not close after all (a tab the user took over): then nothing opens.
+        limit = setTimeout(fire, REOPEN_WAIT_MS);
+      },
+      drop,
+    };
+  }
 
   function tabCreated(
     tab: Tab,
@@ -165,7 +216,12 @@ export function createBrowserEvents(
     tabId: number,
     { isWindowClosing, windowId }: { isWindowClosing: boolean; windowId: number },
   ): void {
-    if (titleTabs.removed(tabId, { windowId, isWindowClosing })) return;
+    // Asked before the tab is forgotten: whether tabs opened for titles keep its window open.
+    const closing = titleTabs.inWindow(windowId) ? watchClose(windowId) : undefined;
+    if (titleTabs.removed(tabId, { windowId, isWindowClosing })) {
+      closing?.drop();
+      return;
+    }
     logUnlessPrivate(windowId, 'tab-removed', {
       tab: tabId,
       window: windowId,
@@ -186,12 +242,17 @@ export function createBrowserEvents(
       const quiet = node !== undefined && state.quietTabs.delete(tabId);
       const plan = node && !quiet ? actions.nextFor(node.id) : undefined;
       if (plan?.stays) {
+        closing?.drop();
         if (!isWindowClosing) enqueue(() => actions.openNext(plan));
       } else if (plan && node) {
         const closedId = node.id;
         actions.awaitReopen(plan);
-        setTimeout(() => enqueue(() => actions.reopenWithNext(plan, closedId)), 200);
-      }
+        const reopen = () => enqueue(() => actions.reopenWithNext(plan, closedId));
+        if (closing) {
+          logUnlessPrivate(windowId, 'next-tab-wait', { window: windowId });
+          closing.then(reopen);
+        } else setTimeout(reopen, REOPEN_MS);
+      } else closing?.drop();
       // The tab in front closed beside several other open tabs: the window's rule, not the
       // browser, picks the one that comes to the front, right after the browser's own choice.
       const front =
@@ -216,7 +277,7 @@ export function createBrowserEvents(
     tabId: number,
     { windowId, fromIndex, toIndex }: { windowId: number; fromIndex: number; toIndex: number },
   ): void {
-    if (titleTabs.moved(tabId)) return;
+    if (titleTabs.moved(tabId, windowId)) return;
     logUnlessPrivate(windowId, 'tab-moved', {
       tab: tabId,
       window: windowId,
@@ -281,6 +342,8 @@ export function createBrowserEvents(
   // Firefox has no onBoundsChanged, so there the size and place of a window are taken
   // when the focus leaves it: moving or resizing a window mostly ends with that.
   function focusChanged(windowId: number): void {
+    // A private window opened for titles: not the user's, and in no list.
+    if (titleTabs.focused(windowId)) return;
     const left = state.focusedWindowId;
     state.focusedWindowId = windowId === noWindow ? undefined : windowId;
     bg.lists.noteFocusedList(state.focusedWindowId);
@@ -318,7 +381,9 @@ export function createBrowserEvents(
 
   function boundsChanged(window: { id?: number }): void {
     const id = window.id;
-    if (id !== undefined) enqueue(() => actions.syncWindowById(id));
+    if (id !== undefined && !titleTabs.hidesWindow({ id })) {
+      enqueue(() => actions.syncWindowById(id));
+    }
   }
 
   /** Tab groups. Firefox before version 139 has none. */
@@ -345,6 +410,8 @@ export function createBrowserEvents(
   }
 
   function windowCreated(window: { id?: number; incognito: boolean }): void {
+    // A private window opened for titles, or one that may be it: not for the tree (yet).
+    if (titleTabs.windowCreated(window)) return;
     // A window after "Save all and quit": the browser goes on.
     void actions.didNotQuit();
     if (window.id !== undefined && !window.incognito) state.reopened.windowCreated(window.id);
@@ -352,11 +419,16 @@ export function createBrowserEvents(
   }
 
   function windowRemoved(windowId: number): void {
-    titleTabs.windowRemoved(windowId);
+    // A private window opened for titles: nothing of it in the tree or the log.
+    if (titleTabs.windowRemoved(windowId)) return;
     state.inFront.delete(windowId);
     fronts.windowGone(windowId);
     // A private window that closes while the background sleeps: still known as private.
-    whenKnown(() => windowGone(windowId));
+    whenKnown(() => {
+      windowGone(windowId);
+      // After its close is in the queue: what waited for it comes after that.
+      for (const closed of [...(closeWaiters.get(windowId) ?? [])]) closed();
+    });
   }
 
   function windowGone(windowId: number): void {

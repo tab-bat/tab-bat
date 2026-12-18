@@ -318,6 +318,35 @@ export function lookAtPage(
 }
 
 /**
+ * Whether what a tab shows belongs to the page it was sent to last (`asked`), when it showed
+ * another page before (`previous`; undefined for a new tab, which starts blank). Only once a
+ * load started there (`started`), and only at the address asked for or at one other than the
+ * page before: Firefox still says "complete" for the page before, with its title, after the tab
+ * was sent on, and Chrome keeps that page's address while the next one loads.
+ */
+export function pageArrived(
+  asked: string,
+  previous: string | undefined,
+  tab: Pick<PageTab, 'url'>,
+  started: boolean,
+): boolean {
+  if (previous === undefined) return true;
+  if (!started) return false;
+  const url = tab.url ?? '';
+  return samePage(asked, url) || url !== previous;
+}
+
+/**
+ * Whether a tab showing `shown` may start no load when sent to `asked`: the same address up to
+ * the part after #, where the browser only scrolls (or does nothing), so that `pageArrived`
+ * would wait in vain. Such a page gets a new tab.
+ */
+export function startsNoLoad(shown: string, asked: string): boolean {
+  const cut = (url: string) => url.split('#')[0];
+  return cut(shown) === cut(asked);
+}
+
+/**
  * The browser window that takes the tab: a normal one that is not private, the one used last
  * first (`preferred`, best first). Never Tab-Bat's own (`treeWindowId`). Undefined: none is
  * open, and none is opened for it.
@@ -343,6 +372,11 @@ export interface TitleTabRecord {
   windowId: number;
   /** Once the browser said so; without it the tab was just being opened. */
   tabId?: number;
+  /**
+   * In a private window Tab-Bat opened for titles (the window and all its tabs are Tab-Bat's).
+   * The window is -1 until the browser named it.
+   */
+  inPrivate?: true;
 }
 
 /** A browser tab as `leftBehind` looks at it. */
@@ -388,6 +422,10 @@ export function leftBehind(
   if (sameSession) {
     const known = new Set(entries.map((node) => node.chromeTabId));
     for (const record of records) {
+      if (record.inPrivate) {
+        take(inPrivateWindow(record, tabs, known, isFree));
+        continue;
+      }
       const unknown = free.filter((tab) => isFree(tab) && !known.has(tab.id ?? null));
       take(
         record.tabId !== undefined
@@ -397,8 +435,10 @@ export function leftBehind(
     }
     return [...left];
   }
+  // A private window never comes back after a browser start.
   const fetched = new Set(records.map((record) => record.nodeId));
   for (const record of records) {
+    if (record.inPrivate) continue;
     const others = entries.some(
       (node) => node.url === record.url && (!fetched.has(node.id) || node.chromeTabId !== null),
     );
@@ -406,4 +446,26 @@ export function leftBehind(
     if (!others) take(free.findLast((tab) => isFree(tab) && tab.url === record.url));
   }
   return [...left];
+}
+
+/**
+ * The tab of a record in a private window Tab-Bat opened, within the same browser session: by
+ * its id; stopped while the window was being opened, the only tab of a private window, unknown
+ * to the tree, at the record's address. The window is Tab-Bat's, so its tab in front is too.
+ */
+function inPrivateWindow(
+  record: TitleTabRecord,
+  tabs: readonly OpenTab[],
+  known: ReadonlySet<number | null>,
+  isFree: (tab: OpenTab) => boolean,
+): OpenTab | undefined {
+  const candidates = tabs.filter(
+    (tab) => tab.incognito === true && isFree(tab) && !known.has(tab.id ?? null),
+  );
+  if (record.tabId !== undefined) return candidates.find((tab) => tab.id === record.tabId);
+  return candidates.findLast(
+    (tab) =>
+      isOpening(record, tab) &&
+      tabs.filter((other) => other.windowId === tab.windowId).length === 1,
+  );
 }

@@ -222,6 +222,58 @@
     "tests": ["src/lib/guards.test.ts"]
   },
   {
+    "id": "deleted-keeps-place",
+    "what": "a deleted entry keeps its place in the order, so that the entry after it needs no new place (which would bring it back)",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "if (place && !nodes.has(id)) byParent.get(place.value.parent)?.push(id);",
+    "mutation": "",
+    "tests": ["src/lib/shared/places.test.ts", "src/lib/shared/large.test.ts"]
+  },
+  {
+    "id": "place-only-for-moved",
+    "what": "a place goes out only for what really moved, not for every entry whose neighbour changed",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "else if (!samePlace) reordered.add(current.place.parent);",
+    "mutation": "else if (!samePlace) moved.add(node.id);",
+    "tests": [
+      "src/lib/shared/places.test.ts",
+      "src/lib/shared/large.test.ts",
+      "src/lib/lists/deleted-back.test.ts"
+    ]
+  },
+  {
+    "id": "no-move-back-from-other-parent",
+    "what": "a move among its siblings here sends no place for an entry another device moved into another parent meanwhile",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "if (there !== undefined && there !== known.get(id)?.place.parent) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/shared/places.test.ts"]
+  },
+  {
+    "id": "lifted-entries-held-on-top",
+    "what": "an entry on the top level only as its parent is gone is held there when its neighbours move, so that all devices agree on the order",
+    "file": "src/lib/shared/places.ts",
+    "pattern": "const left = anchor === null || there.has(anchor) || placed.has(anchor) || lifted;",
+    "mutation": "const left = anchor === null || there.has(anchor) || placed.has(anchor);",
+    "tests": ["src/lib/lists/deleted-back.test.ts"]
+  },
+  {
+    "id": "move-among-siblings-older-than-deletion",
+    "what": "a move among its siblings goes out with a time just after its place, so that it brings back nothing deleted meanwhile",
+    "file": "src/lib/shared/crdt.ts",
+    "pattern": "const at = among ? clock.moveAfter(there.hlc) : hlc;",
+    "mutation": "const at = hlc;",
+    "tests": ["src/lib/shared/places.test.ts", "src/lib/lists/deleted-back.test.ts"]
+  },
+  {
+    "id": "held-place-older-than-deletion",
+    "what": "an entry that only stays where it is while its neighbour moves gets a place older than any deletion it does not know",
+    "file": "src/lib/shared/places.ts",
+    "pattern": "const hlc = clock.after(place.hlc);",
+    "mutation": "const hlc = clock.tick();",
+    "tests": ["src/lib/shared/places.test.ts", "src/lib/lists/deleted-back.test.ts"]
+  },
+  {
     "id": "clock-ignores-far-ahead",
     "what": "a stamp far ahead does not move the clock",
     "file": "src/lib/shared/crdt.ts",
@@ -3500,8 +3552,8 @@
     "id": "titles-tab-not-read",
     "what": "a tab opened to get a title is in no read of the windows, so it never enters the tree",
     "file": "src/lib/background/title-tabs.ts",
-    "pattern": "window.tabs.filter((tab) => !hides({ ...tab, windowId: window.id }))",
-    "mutation": "window.tabs",
+    "pattern": "const tabs = window.tabs.filter(\n        (tab) => !hides({ ...tab, windowId: window.id, incognito: window.incognito }),\n      );",
+    "mutation": "const tabs = window.tabs;",
     "tests": ["src/lib/background/title-run.test.ts"]
   },
   {
@@ -4143,5 +4195,176 @@
     "pattern": "if (waits && this.noAnswer !== undefined && whenLate(message) === undefined) {",
     "mutation": "if (false) {",
     "tests": ["src/entrypoints/tree/tree-client.test.ts"]
+  },
+  {
+    "id": "restored-list-stays",
+    "what": "a list imported after its deletion went out is not deleted again, whatever the clocks say",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (restoredFrom !== undefined) {",
+    "mutation": "if (false as boolean) {",
+    "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "restored-list-once",
+    "what": "the entries a list had when it was deleted do not come back beside the restored ones",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (record.restored !== undefined) {",
+    "mutation": "if (false as boolean) {",
+    "tests": ["src/lib/background/restored-list.test.ts"]
+  },
+  {
+    "id": "restored-list-changed-since",
+    "what": "what another device changed after the list was deleted is not taken away by its restore",
+    "file": "src/lib/lists/restored.ts",
+    "pattern": "Number(state.get(id)?.changed?.split(':')[0]) <= before;",
+    "mutation": "true;",
+    "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/restored.test.ts"]
+  },
+  {
+    "id": "restored-list-only-copies",
+    "what": "a restore removes only entries the file brought back as copies, never what another device added while away",
+    "file": "src/lib/lists/restored.ts",
+    "pattern": "    copied.has(id) &&\n",
+    "mutation": "    true &&\n",
+    "tests": ["src/lib/background/restored-list.test.ts"]
+  },
+  {
+    "id": "restored-list-mark-only",
+    "what": "only a list marked as imported wins over a deletion, not any list without a time (a recovered list)",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "} else if ((list.updatedAt ?? 0) > there.deletedAt) {",
+    "mutation": "} else if ((list.updatedAt ?? Infinity) > there.deletedAt) {",
+    "tests": ["src/lib/lists/registry.test.ts"]
+  },
+  {
+    "id": "restored-list-again",
+    "what": "the copies a restore brought back are taken out again when a storage location brings the entries of before later",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "      events.push(...done);\n    }",
+    "mutation": "      events.push(...done);\n      delete record.restored;\n    }",
+    "tests": ["src/lib/background/restored-list.test.ts"]
+  },
+  {
+    "id": "restored-list-stamp-after-deletion",
+    "what": "a change made while away after the deletion of a restored list wins over the restore's cleanup",
+    "file": "src/lib/lists/restored.ts",
+    "pattern": "for (const node of inside) events.push({ node, hlc: stamp, deleted: true });",
+    "mutation": "for (const node of inside) events.push({ node, hlc: clock.tick(), deleted: true });",
+    "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/restored.test.ts"]
+  },
+  {
+    "id": "restored-list-window-back",
+    "what": "what holds an entry that came back after a restore's cleanup comes back too, with its name",
+    "file": "src/lib/lists/restored.ts",
+    "pattern": "if (state.get(parent)?.deleted !== stamp) break;",
+    "mutation": "break;",
+    "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/restored.test.ts"]
+  },
+  {
+    "id": "restored-list-own-clock",
+    "what": "a deleting device's clock ahead does not reach the entries of a restored list",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "stamp: Math.min(deletedAt, now),",
+    "mutation": "stamp: deletedAt,",
+    "tests": ["src/lib/background/restored-list.test.ts"]
+  },
+  {
+    "id": "titles-window-not-read",
+    "what": "a private window opened for titles is in no read of the windows, so it never enters the tree",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "(await read.allWindows()).filter((window) => !hidesWindow(window))",
+    "mutation": "(await read.allWindows())",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-window-closed-not-told",
+    "what": "the close of a private window opened for titles reaches neither the tree nor the log",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    if (titleTabs.windowRemoved(windowId)) return;",
+    "mutation": "    titleTabs.windowRemoved(windowId);",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-window-no-focus",
+    "what": "a private window opened for titles takes no focus in the tree",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    if (titleTabs.focused(windowId)) return;",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-private-in-session",
+    "what": "the tabs of a private window opened for titles are noted in the session's memory only, never in storage.local",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "stored.set(all.filter((record) => !record.inPrivate))",
+    "mutation": "stored.set(all)",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "next-tab-waits-for-window",
+    "what": "tab by tab: the next tab waits for the close of a window that tabs opened for titles keep open",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "titleTabs.inWindow(windowId) ? watchClose(windowId) : undefined",
+    "mutation": "false ? watchClose(windowId) : undefined",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "titles-window-tabs-not-told",
+    "what": "a tab that opens in a private window opened for titles never reaches the tree",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "      if (windows.has(tab.windowId)) return true;\n      const doubt",
+    "mutation": "      const doubt",
+    "tests": ["src/lib/background/title-tabs.test.ts"]
+  },
+  {
+    "id": "titles-window-changes-not-told",
+    "what": "the changes of any tab in a private window opened for titles never reach the tree",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "if (!ours.has(tabId)) return windows.has(tab.windowId);",
+    "mutation": "if (!ours.has(tabId)) return false;",
+    "tests": ["src/lib/background/title-tabs.test.ts"]
+  },
+  {
+    "id": "titles-known-private-window-kept",
+    "what": "while a private window for titles opens, a private window the tree knows is no candidate, so a read never unlinks it",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "window.incognito === true && window.id !== undefined && !windowInTree(window.id)",
+    "mutation": "window.incognito === true && window.id !== undefined",
+    "tests": ["src/lib/background/title-tabs.test.ts", "src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-window-taken-not-logged",
+    "what": "no id of a tab in a private window opened for titles in the diagnostic log, also when it does not close",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "if (!tab.incognito && !windows.has(tab.windowId)) log('title-tab-taken', { tab: tab.id });",
+    "mutation": "log('title-tab-taken', { tab: tab.id });",
+    "tests": ["src/lib/background/title-tabs.test.ts"]
+  },
+  {
+    "id": "titles-known-private-tab-kept",
+    "what": "while a private window for titles opens, a new tab in a private window the tree knows is no candidate and goes into the tree at once",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "tab.incognito === true && !windowInTree(tab.windowId)",
+    "mutation": "tab.incognito === true",
+    "tests": ["src/lib/background/title-tabs.test.ts", "src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-forget-hidden",
+    "what": "a private window opened for titles that was noted as the user's before the start read its records is forgotten as such",
+    "file": "src/lib/background/private-windows-controller.ts",
+    "pattern": "const ids = [...privateWindowIds].filter(hidden);",
+    "mutation": "const ids: number[] = [];",
+    "tests": [
+      "src/lib/background/private-windows-controller.test.ts",
+      "src/lib/background/title-run.test.ts"
+    ]
+  },
+  {
+    "id": "titles-same-page-keeps-window",
+    "what": "a tab already at the next page closes only once a new one is open, so the private window for titles keeps a tab and the run goes on",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "      slot.retired = tabId;\n      return undefined;",
+    "mutation": "      await tabs.close(tabId);\n      return undefined;",
+    "tests": ["src/lib/background/title-run.test.ts"]
   }
 ]

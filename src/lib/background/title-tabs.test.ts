@@ -40,11 +40,14 @@ function setUp(before: unknown = []) {
     sync: {
       nodeOfTab: (id: number) =>
         [...tree.nodes.values()].find((node) => node.type === 'tab' && node.chromeTabId === id),
-      tree: { all: () => tree.nodes.values() },
+      tree: {
+        all: () => tree.nodes.values(),
+        childrenOf: () => [...tree.nodes.values()].filter((node) => node.type === 'window'),
+      },
     },
   } as unknown as Background['state'];
   const kept = { now: before, fails: false };
-  const asUsual = { created: vi.fn(), activated: vi.fn(), read: vi.fn() };
+  const asUsual = { created: vi.fn(), windowCreated: vi.fn(), activated: vi.fn(), read: vi.fn() };
   const world = {
     open,
     add,
@@ -80,8 +83,9 @@ function setUp(before: unknown = []) {
     if (change.active) world.front(id);
     return Promise.resolve(open.get(id));
   }) as never);
+  const log = vi.fn();
   const tabs = createTitleTabs(
-    { state, log: vi.fn() },
+    { state, log },
     {
       records: {
         get: () => Promise.resolve(kept.now),
@@ -95,7 +99,7 @@ function setUp(before: unknown = []) {
     },
   );
   const openPage = () => tabs.open('saved', { url: PAGE, windowId: 1 });
-  return { ...world, world, tabs, openPage };
+  return { ...world, world, tabs, openPage, log };
 }
 
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
@@ -164,6 +168,64 @@ describe('opening', () => {
     await pass(TITLE_TAB_LATE_MS);
     expect(asUsual.created).toHaveBeenCalledWith(same, 1);
     expect(kept.now).toEqual([]);
+  });
+});
+
+describe('a private window opened for titles', () => {
+  /** Opens it as window 50 with tab 100; `answer` holds back the browser's answer. */
+  function withWindow(answer: Promise<void> = Promise.resolve()) {
+    const one = setUp();
+    vi.spyOn(browser.windows, 'create').mockImplementation((async () => {
+      await answer;
+      const tab = one.add(100, { windowId: 50, incognito: true });
+      return { id: 50, incognito: true, tabs: [tab] };
+    }) as never);
+    const opened = one.tabs.openWindow('saved', PAGE);
+    return { ...one, opened };
+  }
+
+  it('any tab in it, and any change there, is not for the tree', async () => {
+    const { tabs, add, opened } = withWindow();
+    await opened;
+    const other = add(62, { windowId: 50, incognito: true });
+    expect(tabs.created(other, undefined)).toBe(true);
+    expect(tabs.updated(62, { title: 'Other' }, other)).toBe(true);
+  });
+
+  it('a tab there that does not close: not even its id in the log', async () => {
+    const { tabs, opened, world, log } = withWindow();
+    await opened;
+    world.asks = true;
+    const closing = tabs.close(100);
+    await pass(3000);
+    await closing;
+    expect(tabs.stateOf(100)).toBe('taken');
+    expect(log.mock.calls.map(([kind]) => kind as string)).not.toContain('title-tab-taken');
+  });
+
+  it('a tab that came and went while it opened is not handed on as created', async () => {
+    let answer = () => {};
+    const { tabs, add, opened, asUsual } = withWindow(new Promise((go) => (answer = go)));
+    await pass(0);
+    expect(tabs.created(add(80, { windowId: 8, incognito: true }), undefined)).toBe(true);
+    tabs.removed(80, { windowId: 8, isWindowClosing: false });
+    answer();
+    await opened;
+    expect(asUsual.created).not.toHaveBeenCalled();
+  });
+
+  it('a private window the tree knows is never taken for it', async () => {
+    let answer = () => {};
+    const { tabs, add, tree, opened } = withWindow(new Promise((go) => (answer = go)));
+    tree.window('p', { chromeWindowId: 7 });
+    await pass(0);
+    expect(tabs.windowCreated({ id: 7, incognito: true })).toBe(false);
+    expect(tabs.hidesWindow({ id: 7, incognito: true })).toBe(false);
+    expect(tabs.created(add(70, { windowId: 7, incognito: true }), undefined)).toBe(false);
+    // One it does not know may be it until the browser answers.
+    expect(tabs.hidesWindow({ id: 8, incognito: true })).toBe(true);
+    answer();
+    await opened;
   });
 });
 

@@ -40,6 +40,7 @@ import {
   type PrunedWindow,
 } from './archive-return';
 import { bringBack } from './bring-back';
+import { goneWithList, type Restored } from './restored';
 import { listTree, listView, mergeList, withoutForeign } from './list-tree';
 import { SyncError } from '../sync/format';
 import type { SyncTarget } from '../settings';
@@ -122,6 +123,13 @@ export interface ListRecord {
    * device at the same time is there again, whole (see `archive-return.ts`).
    */
   pruned?: PrunedWindow[];
+  /**
+   * The list was imported here after its deletion (`before`: its time), the entries of the file
+   * under these ids: what the storage locations hold of them from before goes (`goneWithList`),
+   * at every exchange that takes state in, until `until` (checked by the round, in
+   * `src/lib/background/list-sync.ts`, on this device's clock).
+   */
+  restored?: Restored;
 }
 
 export function newListRecord(listId: ListId, member: DeviceId): ListRecord {
@@ -699,7 +707,7 @@ export function exchange(
       record.known.set(id, projected);
     }
     const leaving = leavingArchive(record.known, isHere);
-    const events = diffEvents(view, record.known, clock);
+    const events = diffEvents(view, record.known, clock, record.state);
     if (leaving.length > 0) record.pruned = rememberPruned(record.pruned ?? [], leaving, events);
     if (events.length > 0) {
       applyEvents(record.state, events);
@@ -713,6 +721,16 @@ export function exchange(
   // that never met the tree (it knows nothing yet): there the tree is not a change made here.
   if (met) events.push(...ownChanges());
   if (pulled || record.fresh || updated || back) {
+    if (record.restored !== undefined) {
+      let view: ReadonlyMap<NodeId, unknown> | undefined;
+      const isHere = (id: NodeId) => (view ??= listView(tree, record.listId)).has(id);
+      const done = goneWithList(record.state, record.restored, isHere, clock, record.member);
+      if (done.length > 0) {
+        applyEvents(record.state, done);
+        changedInPlace(record);
+      }
+      events.push(...done);
+    }
     const shared: Map<NodeId, SharedNode> = materialize(record.state);
     // Only this list's entries: what the tree has in another list stays there.
     const out = withoutForeign(shared, tree, record.listId);
@@ -797,7 +815,7 @@ function differsFromKnown(record: ListRecord, tree: Tree): boolean {
     const parent = node?.parentId ? view.get(node.parentId) : undefined;
     if (node) known.set(id, project(node, parent?.children ?? []));
   }
-  return diffEvents(view, known, new Clock(record.member)).length > 0;
+  return diffEvents(view, known, new Clock(record.member), record.state).length > 0;
 }
 
 /**

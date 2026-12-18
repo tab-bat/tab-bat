@@ -61,7 +61,12 @@ const BUDGET_MS = 3000;
 function stateOf(tree: Tree): RoomState {
   const state = emptyState();
   const events = withinBudget('diffEvents', BUDGET_MS, () =>
-    diffEvents(tree.map, new Map<NodeId, Projection>(), new Clock('a', () => 1_700_000_000_000)),
+    diffEvents(
+      tree.map,
+      new Map<NodeId, Projection>(),
+      new Clock('a', () => 1_700_000_000_000),
+      state,
+    ),
   );
   applyEvents(state, events);
   return state;
@@ -105,6 +110,33 @@ describe('large lists in the room', () => {
     const shared = withinBudget('materialize', BUDGET_MS, () => materialize(state));
     expect(shared.get('w')!.parentId).toBe(ROOT_ID);
     expect(shared.size).toBe(COUNT + 2);
+  });
+
+  it(`${COUNT} tabs, most of them deleted: moving one holds the others where they are`, () => {
+    const tree = oneWindow(COUNT, 'wide');
+    const state = stateOf(tree);
+    const known = projections(materialize(state));
+    const clock = new Clock('a', () => 1_700_000_001_000);
+    // Every other tab and then some deleted: they stay in the state, with their places.
+    for (const [i, id] of tabIds(COUNT).entries()) if (i % 4 !== 0) tree.remove(id);
+    applyEvents(
+      state,
+      withinBudget('diffEvents, deleted', BUDGET_MS, () =>
+        diffEvents(tree.map, known, clock, state),
+      ),
+    );
+    const left = tree.require('w').children;
+    tree.move(left[1]!, 'w', left.length);
+    const events = withinBudget('diffEvents, moved', BUDGET_MS, () =>
+      diffEvents(tree.map, known, clock, state),
+    );
+    // The tab moved, the deleted one that hung after it (what follows that stays with it), and
+    // the deleted one at the end, newer than the move's time just after the tab's old place.
+    expect(events.map((event) => event.node)).toEqual([left[1], 't5', `t${COUNT - 3}`]);
+    expect(events[1]).toMatchObject({ place: { after: 't3' } });
+    applyEvents(state, events);
+    const shared = withinBudget('materialize', BUDGET_MS, () => materialize(state));
+    expect(shared.get('w')!.children).toEqual(tree.require('w').children);
   });
 
   for (const shape of ['wide', 'deep'] as const) {

@@ -102,9 +102,9 @@ describe('presence', () => {
     tree.remove('b');
     const state = emptyState();
     const clock = new Clock('x');
-    applyEvents(state, diffEvents(tree.map, new Map(), clock));
+    applyEvents(state, diffEvents(tree.map, new Map(), clock, state));
     tree.move('c', 'w', 0);
-    applyEvents(state, diffEvents(tree.map, new Map(), clock));
+    applyEvents(state, diffEvents(tree.map, new Map(), clock, state));
     const fresh = emptyState();
     applyEvents(fresh, snapshotEvents(state, new Clock('y')));
     const strip = (s: typeof state) =>

@@ -29,7 +29,8 @@ type Catalog = Record<string, Lab>;
 
 /**
  * The experiments, in the order the settings show them, with their default. The ones for
- * dragging in the tree each try one way of making it easier; all off means dragging as before.
+ * dragging in the tree (`drop…`) each try one way of making it easier; all off means dragging
+ * as before. The ones for getting titles (`titles…`) change where and how the pages open.
  */
 export const LABS = {
   /**
@@ -67,10 +68,22 @@ export const LABS = {
   dropChip: { default: false },
   /** The dragged rows fold away while dragging, so that their gap closes. */
   dropFold: { default: false },
+  /**
+   * Getting titles of saved tabs opens a few pages at once, each in a tab of its own, instead
+   * of one tab that goes through all pages (`title-run.ts`).
+   */
+  titlesParallel: { default: false },
+  /**
+   * Getting titles opens the pages in a minimized private window, only where Tab-Bat may use
+   * private windows: nothing in the browser's history or its recently closed tabs.
+   */
+  titlesPrivate: { default: false },
 } as const satisfies Catalog;
 
 export type LabId = keyof typeof LABS & string;
 export const LAB_IDS = Object.keys(LABS) as LabId[];
+/** The experiments for dragging in the tree. */
+export const DRAG_LAB_IDS = LAB_IDS.filter((id) => id.startsWith('drop'));
 
 /** The value of one experiment: on or off for a switch, one of its options for a choice. */
 type ValueOf<L> = L extends { readonly options: readonly (infer O)[] } ? O : boolean;

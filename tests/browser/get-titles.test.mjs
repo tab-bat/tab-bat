@@ -11,6 +11,8 @@ import { extensionCopy, launch, removeTempDirs, sleep, tempDir, waitFor } from '
 import {
   chooseInMenu,
   importBare,
+  nextTabStep,
+  oneTabSteps,
   openPages,
   takesOver,
   titlePages,
@@ -49,6 +51,7 @@ after(async () => {
 test('titles fetched from their pages', async (t) => {
   await titleSteps(t, s, tree, pages);
   await wrongPageSteps(t, s, tree, pages);
+  await oneTabSteps(t, s, tree, pages);
 
   await t.test('a tab the user goes to stays', () => takesOver(s, tree, pages));
 
@@ -102,5 +105,9 @@ test('titles fetched from their pages', async (t) => {
     );
   });
 
+  // Last: the window it opens again stays open.
+  await t.test('tab by tab, with a title tab in the window: the next opens', () =>
+    nextTabStep(s, pages),
+  );
   assert.deepEqual(s.errors, []);
 });

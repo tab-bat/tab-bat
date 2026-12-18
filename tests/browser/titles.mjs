@@ -253,7 +253,9 @@ export async function wrongPageSteps(t, s, tree, pages) {
     ]);
   });
 
-  await t.test('many at once: asked first, with how many', async () => {
+  await t.test('many at once, with "parallel": asked first, with how many', async () => {
+    // One tab for all pages leaves one closed tab: only several at once are asked about.
+    await s.setStorage({ labs: { titlesParallel: true } });
     const paths = Array.from({ length: 25 }, (_, n) => `silent-many-${n}`);
     const many = await importBare(s, pages, 'Many', paths);
     const visited = pages.visits.length;
@@ -274,6 +276,7 @@ export async function wrongPageSteps(t, s, tree, pages) {
     await waitFor(async () => pages.visits.length === visited + 3);
     await tree.click('.titles .notice-action');
     await noticeSays(tree, 'Stopped. 0 of 25 titles fetched.');
+    await s.setStorage({ labs: {} });
   });
 
   await t.test('the run ends with the keyboard on "Stop": it goes on in the tree', async () => {
@@ -312,4 +315,124 @@ export async function takesOver(s, tree, pages) {
   const tab = await s.run((id) => chrome.tabs.get(id), tabId);
   assert.equal(tab.mutedInfo.muted, false, 'with sound again');
   await s.run((id) => chrome.tabs.remove(id).then(() => true), tabId);
+}
+
+/** The tabs open in the browser that show pages of the test, by window, with each window's kind. */
+const testWindows = (s, pages) =>
+  s.run(
+    (base) =>
+      chrome.windows.getAll({ populate: true }).then((all) =>
+        all
+          .map((w) => ({
+            incognito: w.incognito,
+            state: w.state,
+            id: w.id,
+            pages: w.tabs
+              .map((tab) => tab.url || tab.pendingUrl || '')
+              .filter((u) => u.startsWith(base)),
+          }))
+          .filter((w) => w.pages.length > 0),
+      ),
+    pages.base,
+  );
+
+/**
+ * One tab goes through all pages of a run, one after another; and with the experiment
+ * "private window", the pages open in a minimized private window that never reaches the tree.
+ */
+export async function oneTabSteps(t, s, tree, pages, { firefox = false } = {}) {
+  await t.test('one tab for all pages: never more than one open at a time', async () => {
+    const names = ['one-a', 'late-one-b', 'one-c'];
+    const run = await importBare(s, pages, 'One', names);
+    await chooseInMenu(tree, run.id, 'Get missing titles');
+    let most = 0;
+    const done = waitFor(
+      async () => (await titlesOf(s, run.tabs)).every((x) => x.startsWith('Page')),
+      {
+        timeout: 20000,
+        every: 100,
+        soft: true,
+      },
+    );
+    for (let n = 0; n < 60 && most <= 1; n++) {
+      most = Math.max(most, (await openPages(s, pages)).length);
+      if ((await titlesOf(s, run.tabs)).every((x) => x.startsWith('Page'))) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.ok(await done, 'all titles fetched');
+    assert.ok(most <= 1, `at most one page open at a time (${most})`);
+    assert.deepEqual(
+      await titlesOf(s, run.tabs),
+      names.map((name) => `Page ${name}`),
+    );
+    await noticeSays(tree, '3 of 3 titles fetched.');
+    assert.deepEqual(await openPages(s, pages), []);
+  });
+
+  await t.test('in a private window: minimized, never in the tree, closed at the end', async () => {
+    await s.setStorage({ labs: { titlesPrivate: true } });
+    const names = ['secret-a', 'untitled-private', 'secret-c'];
+    const run = await importBare(s, pages, 'Secret', names);
+    const count = (await s.nodes()).length;
+    await chooseInMenu(tree, run.id, 'Get missing titles');
+    const seen = await waitFor(async () => (await testWindows(s, pages)).find((w) => w.incognito), {
+      timeout: 10000,
+    });
+    // Headless Firefox reports the window state as it likes: checked in Chrome.
+    if (!firefox) assert.equal(seen.state, 'minimized', 'the private window is minimized');
+    const inTree = await s.nodes();
+    assert.equal(inTree.length, count, 'no entry came for it');
+    assert.ok(
+      !inTree.some((n) => n.chromeWindowId === seen.id),
+      'the private window is not in the tree',
+    );
+    await noticeSays(tree, '2 of 3 titles fetched. 1 page gave no title.', 30000);
+    assert.deepEqual(await titlesOf(s, run.tabs), [
+      'Page secret-a',
+      pages.url('untitled-private'),
+      'Page secret-c',
+    ]);
+    const gone = await waitFor(async () => (await testWindows(s, pages)).length === 0, {
+      soft: true,
+    });
+    assert.ok(gone, 'the private window is closed');
+    assert.equal((await s.nodes()).length, count, 'no entry came or went');
+    await s.setStorage({ labs: {} });
+  });
+}
+
+/**
+ * A window worked tab by tab, with the tab of a title run in it (it opens in the window used
+ * last): closing its last open tab still brings the next. The browser closes the window only
+ * once the title tab is gone too, later than the next tab used to wait for.
+ */
+export async function nextTabStep(s, pages) {
+  const work = await importBare(s, pages, 'Tab by tab', ['next-1', 'next-2']);
+  const node = async (id) => (await s.nodes()).find((n) => n.id === id);
+  await s.send({ type: 'restore', nodeId: work.tabs[0] });
+  await waitFor(async () => (await node(work.tabs[0]))?.chromeTabId != null);
+  await s.send({ type: 'set-next-on-close', nodeId: work.id, mode: 'order' });
+  await waitFor(async () => (await node(work.id))?.nextOnClose === 'order');
+  const browserWindow = (await node(work.id)).chromeWindowId;
+  await s.run((id) => chrome.windows.update(id, { focused: true }).then(() => true), browserWindow);
+  const slow = await importBare(s, pages, 'Slow titles', ['silent-next-1', 'silent-next-2']);
+  await s.send({ type: 'get-titles', nodeIds: [slow.id], missing: true });
+  // The title tab is in the window being worked through.
+  const inWindow = () =>
+    s.run((id) => chrome.tabs.query({ windowId: id }).then((tabs) => tabs.length), browserWindow);
+  assert.ok(await waitFor(async () => (await inWindow()) === 2), 'the title tab is in the window');
+  const skipsBefore = (await s.diagnostics()).filter((e) => e.kind === 'next-tab-skip').length;
+  await s.run(
+    (id) => chrome.tabs.remove(id).then(() => true),
+    (await node(work.tabs[0])).chromeTabId,
+  );
+  const opened = await waitFor(async () => (await node(work.tabs[1]))?.chromeTabId != null, {
+    timeout: 15000,
+    soft: true,
+  });
+  const skips = (await s.diagnostics()).filter((e) => e.kind === 'next-tab-skip').length;
+  assert.ok(opened, 'the next tab opened');
+  assert.equal(skips, skipsBefore, 'no next tab was skipped');
+  await s.send({ type: 'stop-titles' });
+  await waitFor(async () => (await openPages(s, pages)).every((u) => !u.includes('silent-next')));
 }

@@ -43,6 +43,7 @@ import {
   downloadBackupLastSetting,
   downloadBackupSetting,
   followActiveTabSetting,
+  labsSetting,
   languageSetting,
   linkMenuRecentSetting,
   linkMenuSetting,
@@ -66,6 +67,7 @@ import {
   syncSetting,
   syncTargets,
 } from '../settings';
+import { labsOf } from '../labs';
 import { PanelWindows, SIDE_PANEL_QUERY, toggleSidePanel } from '../side-panel';
 import { TreeStore } from '../storage/db';
 import { settleLists, topLevelIn } from '../tree/lists';
@@ -147,7 +149,7 @@ import {
   upgradeCopiesOf,
 } from './update-backup';
 import { createUnseenNotices } from './unseen-notices';
-import { createTitleRun } from './title-run';
+import { createTitleRun, type TitleWay } from './title-run';
 import { createTitleTabs } from './title-tabs';
 import { createViewMessages } from './view-messages';
 import { goingOnNow, noTreeMessage } from './view-greeting';
@@ -516,8 +518,10 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         get: () => titleTabsItem.getValue(),
         set: (records) => titleTabsItem.setValue(records),
       },
+      session: browserSession,
       asUsual: {
         created: (tab, from) => events.tabCreated(tab, from),
+        windowCreated: (window) => events.windowCreated(window),
         activated: (info) => events.tabActivated(info),
         read: (windowId) =>
           enqueue(async () => {
@@ -545,7 +549,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     keepSavedAtQuit: (nodeIds) => savedAtQuitItem.setValue([...nodeIds]),
   };
   const actions = createBrowserActions(bg);
-  const privateWindows = createPrivateWindowsController(bg, actions);
+  const privateWindows = createPrivateWindowsController(bg, actions, undefined, (id) =>
+    titleTabs.hasWindow(id),
+  );
   privateWindowsRef.current = privateWindows;
   // --- "Tab-Bat: Add link to ›" on links, "Add this page to ›" and "Move this tab to ›" ------
 
@@ -647,11 +653,23 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     (setting as { watch(callback: () => void): unknown }).watch(() => linkMenu.changed());
   }
 
+  // How the pages for titles open, as chosen in Labs on this device.
+  let titleWay: TitleWay = { parallel: false, privateWindow: false };
+  const applyTitleLabs = (value: unknown) => {
+    const labs = labsOf(value);
+    titleWay = { parallel: labs.titlesParallel, privateWindow: labs.titlesPrivate };
+  };
+  // ignore: not readable: the defaults, one tab in the user's windows.
+  void labsSetting.getValue().then(applyTitleLabs, () => undefined);
+  labsSetting.watch(applyTitleLabs);
   const titles = createTitleRun(bg, {
     actions,
     tabs: titleTabs,
     treeWindowId: getTreeWindowId,
+    way: () => titleWay,
   });
+  // The private window of a run would keep the browser going after the user's last window.
+  browser.windows.onRemoved.addListener(() => void titles.windowGone());
   const viewMessages = createViewMessages(bg, {
     titles,
     actions,
@@ -1011,6 +1029,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     if (await titleTabs.atStart(() => browserSessionSeen.getValue())) {
       startNotices.push(t.background.titlesInterrupted);
     }
+    // Their private windows were noted as the user's before that was known.
+    void privateWindows.forgetHidden();
     const { newSession, windows, linkedBefore, matched } = await matchSession({
       commit,
       sync,
@@ -1384,8 +1404,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (message.type === 'ping') return;
       log('view', describeMessage(message as unknown as Record<string, unknown>));
       enqueue(
-        () =>
-          viewMessages.askBeforeOpening(message, port)
+        async () =>
+          (await viewMessages.askBeforeOpening(message, port))
             ? undefined
             : viewMessages.handleViewMessage(message, port),
         ask,

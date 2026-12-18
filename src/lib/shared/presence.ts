@@ -9,7 +9,14 @@
 import { own, type DeviceId } from '../guards';
 import { machineLabel } from '../sync/machine-label';
 import { MAIN_LIST, type ListId, type NodeId, type TreeNode } from '../tree/types';
-import { diffEvents, materialize, type Clock, type RoomEvent, type RoomState } from './crdt';
+import {
+  diffEvents,
+  emptyState,
+  materialize,
+  type Clock,
+  type RoomEvent,
+  type RoomState,
+} from './crdt';
 
 /** What a member writes of itself. */
 export interface Presence {
@@ -237,6 +244,6 @@ export function presenceDue(
  * history, but whoever has only the new key reads the tree from these.
  */
 export function snapshotEvents(state: RoomState, clock: Clock): RoomEvent[] {
-  const shared = materialize(state);
-  return diffEvents(shared as unknown as Map<NodeId, TreeNode>, new Map(), clock);
+  const nodes = materialize(state) as unknown as Map<NodeId, TreeNode>;
+  return diffEvents(nodes, new Map(), clock, emptyState());
 }
