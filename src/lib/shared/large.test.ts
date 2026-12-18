@@ -130,8 +130,9 @@ describe('large lists in the room', () => {
     const events = withinBudget('diffEvents, moved', BUDGET_MS, () =>
       diffEvents(tree.map, known, clock, state),
     );
-    // The tab moved, and the deleted one that hung after it: what follows that stays with it.
-    expect(events.map((event) => event.node)).toEqual([left[1], 't5']);
+    // The tab moved, the deleted one that hung after it (what follows that stays with it), and
+    // the deleted one at the end, newer than the move's time just after the tab's old place.
+    expect(events.map((event) => event.node)).toEqual([left[1], 't5', `t${COUNT - 3}`]);
     expect(events[1]).toMatchObject({ place: { after: 't3' } });
     applyEvents(state, events);
     const shared = withinBudget('materialize', BUDGET_MS, () => materialize(state));
