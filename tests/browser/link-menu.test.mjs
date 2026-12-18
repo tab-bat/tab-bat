@@ -92,7 +92,7 @@ const menuNotes = () =>
     rebuilt: self.menuNotes.rebuilt,
   }));
 
-test('a woken background leaves the menu as it is', { timeout: 60000 }, async () => {
+test('a woken background leaves the menu as it is', { timeout: 120000 }, async () => {
   const url = pages.url('wakes');
   const windowId = await s.run(
     (address) => chrome.windows.create({ url: address, focused: false }).then((w) => w.id),
@@ -103,7 +103,7 @@ test('a woken background leaves the menu as it is', { timeout: 60000 }, async ()
   );
   const entry = `tb-link:open:t:${node.id}`;
   assert.ok(await waitFor(() => hasEntry(entry)), 'the window in the menu');
-  const page = (await s.browser.pages()).find((p) => p.url() === url);
+  const page = await s.pageWhere((address) => address === url);
   await s.closeViews();
   // The last build waits a second after the last change.
   await sleep(2000);

@@ -797,13 +797,15 @@ export class Session {
    * protocol directly: puppeteer's worker handles go stale after a stop.
    */
   async inWorker(fn, ...args) {
-    // A worker that is just starting may not have its `chrome` yet.
-    for (let attempt = 0; ; attempt++) {
+    // A worker that is just starting may not have its `chrome` yet. Until a time, not 20
+    // tries, which a slow start under load could use up.
+    const end = Date.now() + 20000;
+    for (;;) {
       try {
         return await this.inWorkerOnce(fn, args);
       } catch (error) {
         if (
-          attempt >= 20 ||
+          Date.now() > end ||
           !/chrome is not defined|context|Target closed|No target/i.test(String(error))
         )
           throw error;
@@ -1037,6 +1039,17 @@ export class Session {
     if (!closed) throw new Error('The tree window did not close');
   }
 
+  /**
+   * The tab whose address `match` accepts, once it is there. Attaches to that one only:
+   * `browser.pages()` attaches to every page, which took 30 s under load.
+   */
+  async pageWhere(match, { timeout = 10000 } = {}) {
+    const target = await this.browser.waitForTarget((t) => t.type() === 'page' && match(t.url()), {
+      timeout,
+    });
+    return target.page();
+  }
+
   /** The extension pages Chrome shows (tree window, side panel, options). */
   extensionPages() {
     return this.browser
@@ -1118,10 +1131,23 @@ export class Session {
     return page.evaluate(() => window.__messages.splice(0));
   }
 
-  /** Asks the background as the settings page does; throws its error. */
+  /**
+   * Asks the background as the settings page does; throws its error. No answer at all means
+   * the background has not finished its start (it drops such a request, and the settings page
+   * says "try again"): asked again until it answers. Taken for done, the request was lost, and
+   * a later one failed with "This list no longer exists" (Firefox, under load).
+   */
   async ask(message) {
     const page = await this.control();
-    const answer = await page.evaluate((m) => chrome.runtime.sendMessage(m), message);
+    const end = Date.now() + 30000;
+    let answer;
+    for (;;) {
+      answer = await page.evaluate((m) => chrome.runtime.sendMessage(m), message);
+      // The one request that never gets an answer.
+      if (answer !== undefined || message?.type === 'sync-now') break;
+      if (Date.now() > end) throw new Error(`No answer from the background to ${message?.type}`);
+      await sleep(100);
+    }
     if (answer && answer.ok === false) throw new Error(answer.error);
     return answer?.value;
   }
