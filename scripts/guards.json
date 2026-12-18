@@ -4143,5 +4143,24 @@
     "pattern": "if (!tab.incognito && !windows.has(tab.windowId)) log('title-tab-taken', { tab: tab.id });",
     "mutation": "log('title-tab-taken', { tab: tab.id });",
     "tests": ["src/lib/background/title-tabs.test.ts"]
+  },
+  {
+    "id": "titles-known-private-tab-kept",
+    "what": "while a private window for titles opens, a new tab in a private window the tree knows is no candidate and goes into the tree at once",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "tab.incognito === true && !windowInTree(tab.windowId)",
+    "mutation": "tab.incognito === true",
+    "tests": ["src/lib/background/title-tabs.test.ts", "src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-forget-hidden",
+    "what": "a private window opened for titles that was noted as the user's before the start read its records is forgotten as such",
+    "file": "src/lib/background/private-windows-controller.ts",
+    "pattern": "const ids = [...privateWindowIds].filter(hidden);",
+    "mutation": "const ids: number[] = [];",
+    "tests": [
+      "src/lib/background/private-windows-controller.test.ts",
+      "src/lib/background/title-run.test.ts"
+    ]
   }
 ]

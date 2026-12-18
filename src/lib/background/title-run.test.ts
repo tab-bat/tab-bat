@@ -171,6 +171,27 @@ async function savedWindow(t: Background, id: string, names: string[], list: Lis
   await t.settle();
 }
 
+/** Saved tabs with these addresses, by id, in the saved window "w". */
+async function savedTabs(t: Background, tabs: Record<string, string>) {
+  t.commit.enqueue(() => {
+    for (const [id, address] of Object.entries(tabs)) {
+      t.state.sync.tree.insert(
+        {
+          id,
+          type: 'tab',
+          chromeTabId: null,
+          url: address,
+          title: address,
+          pinned: false,
+          active: false,
+        },
+        'w',
+      );
+    }
+  });
+  await t.settle();
+}
+
 /** A window open with one tab (1), and the saved window "w" with these tabs. */
 async function setUp(names: string[], kept?: Persisted) {
   const t = await testBackground(kept ? { persisted: kept } : {});
@@ -724,28 +745,31 @@ describe('one tab for all pages of a run', () => {
     expect(world.left()).toEqual([]);
   });
 
-  it('a page that differs from the one before only after # gets a new tab', async () => {
-    const { t, world } = await setUp(['a']);
-    t.commit.enqueue(() => {
-      t.state.sync.tree.insert(
-        {
-          id: 'a2',
-          type: 'tab',
-          chromeTabId: null,
-          url: `${url('a')}#part`,
-          title: `${url('a')}#part`,
-          pinned: false,
-          active: false,
-        },
-        'w',
-      );
-    });
-    await t.settle();
-    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'a2'] });
-    await pass(t, 4000);
+  it('the same page once more, or only another part after #, gets the title just read', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    await savedTabs(t, { a2: url('a'), a3: `${url('a')}#part` });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'a2', 'a3', 'b'] });
+    await pass(t, 5000);
+    expect(world.opened).toEqual([100]);
+    expect(world.sent).toEqual([[100, url('b')]]);
+    expect(['a', 'a2', 'a3', 'b'].map((id) => titleOf(t, id))).toEqual([
+      'Title a',
+      'Title a',
+      'Title a',
+      'Title b',
+    ]);
+    expect(world.left()).toEqual([]);
+    expectSaid(t, { titles: 4, total: 4 });
+  });
+
+  it('a tab at the next page already (after a redirect): a new tab, then the old one closes', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    world.show.set(url('a'), { url: url('b'), title: 'Title b', status: 'complete' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+    await pass(t, 5000);
     expect(world.sent).toEqual([]);
-    expect(world.opened).toHaveLength(2);
-    expect([titleOf(t, 'a'), titleOf(t, 'a2')]).toEqual(['Title a', 'Title a#part']);
+    expect(world.opened).toEqual([100, 101]);
+    expect(titleOf(t, 'b')).toBe('Title b');
     expect(world.left()).toEqual([]);
   });
 
@@ -866,6 +890,17 @@ describe('in a private window (Labs)', () => {
     expectSaid(t, { none: 1, total: 2, privateRefused: true });
   });
 
+  it('refused with "parallel": asked only once', async () => {
+    const { t, world } = await setUp(['a', 'b', 'c', 'd']);
+    Object.assign(t.titleWay, { privateWindow: true, parallel: true });
+    world.refusePrivate = true;
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b', 'c', 'd'] });
+    await pass(t, 1000);
+    // Once, and once more without asking not to take the focus.
+    expect(browser.windows.create).toHaveBeenCalledTimes(2);
+    expect(world.opened).toEqual([]);
+  });
+
   it('the user closes the last of their windows: the run ends and its window closes', async () => {
     const { t, world } = await setUp(['a', 'b']);
     t.titleWay.privateWindow = true;
@@ -978,6 +1013,41 @@ describe('in a private window (Labs)', () => {
     await pass(t, 300);
     expect(t.state.sync.nodeOfTab(80)).toBeUndefined();
     expect(t.state.sync.nodeOfTab(81)).toBeDefined();
+  });
+
+  it('the same page twice in a row, or after a redirect: the run goes on in its window', async () => {
+    const { t, world } = await setUp(['a', 'b', 'c']);
+    t.titleWay.privateWindow = true;
+    await savedTabs(t, { a2: url('a'), a3: `${url('a')}#part` });
+    world.show.set(url('b'), { url: url('c'), title: 'Title c', status: 'complete' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'a2', 'a3', 'b', 'c'] });
+    await pass(t, 8000);
+    expect(world.privateWindows).toHaveLength(1);
+    expect(['a', 'a2', 'a3', 'c'].map((id) => titleOf(t, id))).toEqual([
+      'Title a',
+      'Title a',
+      'Title a',
+      'Title c',
+    ]);
+    expect(world.left()).toEqual([]);
+    expectSaid(t, { titles: 4, elsewhere: 1, total: 5 });
+  });
+
+  it('the user closes their last window while it opens: the run ends at once', async () => {
+    const { t, world } = await setUp(['a', 'b']);
+    t.titleWay.privateWindow = true;
+    let answer = () => {};
+    world.answer = new Promise((resolve) => (answer = resolve));
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+    await pass(t, 100);
+    world.close(1, true);
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await t.titles.windowGone();
+    answer();
+    await pass(t, 1000);
+    expect(t.browserModel.windows.size).toBe(0);
+    expectSaid(t, { total: 2, stopped: true });
   });
 
   it('a stop in between: the next start closes the window, and nothing enters the tree', async () => {

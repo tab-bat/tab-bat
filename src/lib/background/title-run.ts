@@ -64,6 +64,10 @@ export interface TitleCounts {
 interface Slot {
   tabId?: number;
   container?: string;
+  /** The page it read last, with what came of it: the same page once more gets the same. */
+  last?: { url: string; result: TitleResult };
+  /** Its tab before, at the next page already: closed once the new one is open. */
+  retired?: number;
 }
 
 export interface TitleProgress {
@@ -285,6 +289,7 @@ export function createTitleRun(
           if (run === own) tell();
         }
       } finally {
+        if (slot.retired !== undefined) await tabs.close(slot.retired);
         if (slot.tabId !== undefined) await tabs.close(slot.tabId);
       }
     };
@@ -346,20 +351,7 @@ export function createTitleRun(
     // A private window has no containers.
     const container =
       !own.inPrivate && node.container && (await containersAllowed()) ? node.container : undefined;
-    const sent = slot && (await sendOn(own, slot, id, before.url, container));
-    const tabId = sent ? slot!.tabId : await openTab(own, id, before.url, windowId, container);
-    if (tabId === undefined) {
-      if (!own.stopped) own.counts.none++;
-      return;
-    }
-    if (slot && !sent) Object.assign(slot, { tabId, container });
-    let result: TitleResult | 'taken' | 'window-closed' | undefined;
-    try {
-      result = await watch(own, tabId, before, sent || undefined);
-    } finally {
-      // A tab sent on from page to page closes at the end of the run.
-      if (!slot) await tabs.close(tabId);
-    }
+    const result = await read(own, id, before, windowId, container, slot);
     if (result === undefined) return;
     if (result === 'window-closed') {
       // The run's private window: closed by the user, which ends the run instead of opening
@@ -375,6 +367,47 @@ export function createTitleRun(
       if (await write(own, id, before, result)) own.counts.titles++;
       else if (!own.forUndo) own.counts.left++;
     } else own.counts[result.kind]++;
+  }
+
+  /**
+   * What the page of an entry shows; undefined when there is none (no tab, or the run stopped).
+   * With a `slot`, a page the same up to the part after # as the one read just before gets that
+   * result: it is the same document, and the tab would start no load there.
+   */
+  async function read(
+    own: Run,
+    id: NodeId,
+    before: ReturnType<typeof asWas>,
+    windowId: number,
+    container: string | undefined,
+    slot?: Slot,
+  ): Promise<TitleResult | 'taken' | 'window-closed' | undefined> {
+    if (slot?.last && slot.container === container && startsNoLoad(slot.last.url, before.url)) {
+      return slot.last.result;
+    }
+    const sent = slot && (await sendOn(own, slot, id, before.url, container));
+    const tabId = sent ? slot!.tabId : await openTab(own, id, before.url, windowId, container);
+    // Only now, so that the private window keeps a tab and stays open.
+    if (slot?.retired !== undefined) {
+      await tabs.close(slot.retired);
+      slot.retired = undefined;
+    }
+    if (tabId === undefined) {
+      if (!own.stopped) own.counts.none++;
+      return undefined;
+    }
+    if (slot && !sent) Object.assign(slot, { tabId, container });
+    let result: TitleResult | 'taken' | 'window-closed' | undefined;
+    try {
+      result = await watch(own, tabId, before, sent || undefined);
+    } finally {
+      // A tab sent on from page to page closes at the end of the run.
+      if (!slot) await tabs.close(tabId);
+    }
+    if (slot) {
+      slot.last = typeof result === 'object' ? { url: before.url, result } : undefined;
+    }
+    return result;
   }
 
   /**
@@ -396,13 +429,18 @@ export function createTitleRun(
       (!own.inPrivate || (own.privateWindow !== undefined && tabs.hasWindow(own.privateWindow)));
     const tab = usable ? await gone(browser.tabs.get(tabId)) : undefined;
     const loads = tabs.loads(tabId);
-    const loadsThere = tab !== undefined && !startsNoLoad(tab.url ?? '', url);
-    if (loadsThere && (await tabs.navigate(tabId, id, url))) {
+    slot.tabId = undefined;
+    // At that page already (up to the part after #, after a redirect, say): a new tab, and this
+    // one closes after it opened.
+    if (tab && startsNoLoad(tab.url ?? '', url)) {
+      slot.retired = tabId;
+      return undefined;
+    }
+    if (tab && (await tabs.navigate(tabId, id, url))) {
+      slot.tabId = tabId;
       return { previous: tab.url ?? '', loads };
     }
-    // Gone, the user's, in another container than the next page needs, or at that page already
-    // (up to the part after #).
-    slot.tabId = undefined;
+    // Gone, the user's, or in another container than the next page needs.
     await tabs.close(tabId);
     return undefined;
   }
@@ -422,6 +460,8 @@ export function createTitleRun(
         ...(container !== undefined ? { cookieStoreId: container } : {}),
       });
     }
+    // Refused once: not asked again by a page that was on its way meanwhile.
+    if (own.privateRefused) return undefined;
     // Its first page opens the window; others meanwhile wait for it (asked without a pause in
     // between, so that only one opens it).
     if (own.privateWindow !== undefined || own.windowOpening !== undefined) {
@@ -442,7 +482,9 @@ export function createTitleRun(
       return undefined;
     }
     own.privateWindow = made.windowId;
-    return made.tabId;
+    // The user may have closed the last of their windows while it opened.
+    await windowGone();
+    return own.stopped ? undefined : made.tabId;
   }
 
   /**
