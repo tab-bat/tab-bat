@@ -126,7 +126,8 @@ export interface ListRecord {
   /**
    * The list was imported here after its deletion (`before`: its time), the entries of the file
    * under these ids: what the storage locations hold of them from before goes (`goneWithList`),
-   * at every exchange that takes state in, until `until`.
+   * at every exchange that takes state in, until `until` (checked by the round, in
+   * `src/lib/background/list-sync.ts`, on this device's clock).
    */
   restored?: Restored;
 }
@@ -721,10 +722,15 @@ export function exchange(
   if (met) events.push(...ownChanges());
   if (pulled || record.fresh || updated || back) {
     if (record.restored !== undefined) {
-      const view = listView(tree, record.listId);
-      const gone = goneWithList(record.state, record.restored, (id) => view.has(id), clock);
-      if (applyEvents(record.state, gone)) changedInPlace(record);
-      events.push(...gone);
+      let view: ReadonlyMap<NodeId, unknown> | undefined;
+      const isHere = (id: NodeId) => (view ??= listView(tree, record.listId)).has(id);
+      const done = goneWithList(record.state, record.restored, isHere, clock, record.member);
+      // Its revivals are in the state already; its deletions not yet.
+      if (done.length > 0) {
+        applyEvents(record.state, done);
+        changedInPlace(record);
+      }
+      events.push(...done);
     }
     const shared: Map<NodeId, SharedNode> = materialize(record.state);
     // Only this list's entries: what the tree has in another list stays there.

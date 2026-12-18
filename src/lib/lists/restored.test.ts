@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyEvents, Clock, emptyState, isAlive, type RoomEvent } from '../shared/crdt';
 import { ROOT_ID } from '../tree/types';
-import { goneWithList } from './restored';
+import { cleanupTime, goneWithList } from './restored';
 
 const put = (node: string, at: number, parent: string = ROOT_ID): RoomEvent => ({
   node,
@@ -16,7 +16,7 @@ function after(events: RoomEvent[], { here = [] as string[], ids = ['w', 't', 'o
   const clock = new Clock('a', () => 1000);
   applyEvents(
     state,
-    goneWithList(state, { before: 100, ids }, (id) => here.includes(id), clock),
+    goneWithList(state, { before: 100, ids, until: 0 }, (id) => here.includes(id), clock, 'a'),
   );
   return events.map((event) => event.node).filter((id) => isAlive(state, id));
 }
@@ -33,5 +33,26 @@ describe('what a restored list held when it was deleted', () => {
     expect(after(before, { here: ['t'] })).toEqual(['w', 't']);
     expect(after([...before, put('added', 50, 'w')])).toEqual(['w', 't', 'added']);
     expect(after([put('mine', 10)])).toEqual(['mine']);
+  });
+
+  it('stamps its deletions right after the deletion: a later change from away wins, and gets its window back', () => {
+    const state = emptyState();
+    applyEvents(state, [put('w', 10), put('t', 10, 'w')]);
+    const clock = new Clock('a', () => 1000);
+    const restored = { before: 100, ids: ['w', 't'], until: 0 };
+    const gone = goneWithList(state, restored, () => false, clock, 'a');
+    expect(gone.map((event) => event.hlc)).toEqual([cleanupTime(100, 'a'), cleanupTime(100, 'a')]);
+    applyEvents(state, gone);
+    // Renamed on a device that was away, after the deletion, arriving now.
+    applyEvents(state, [{ node: 't', hlc: put('t', 150).hlc, fields: { title: 'renamed' } }]);
+    expect(isAlive(state, 't')).toBe(true);
+    applyEvents(
+      state,
+      goneWithList(state, restored, () => false, clock, 'a'),
+    );
+    expect(isAlive(state, 'w')).toBe(true);
+    expect(isAlive(state, 't')).toBe(true);
+    // Nothing left to do: no more events.
+    expect(goneWithList(state, restored, () => false, clock, 'a')).toEqual([]);
   });
 });

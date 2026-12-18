@@ -1290,7 +1290,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         if (loadedNow) current.fresh = true;
         current.active = active;
         // Looked at long enough: the copies stay as they are now.
-        if (current.restored && (current.restored.until ?? 0) < Date.now()) delete current.restored;
+        if (current.restored && current.restored.until < Date.now()) delete current.restored;
         const clock = clockFor(current);
         const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
         const heldBefore = current.ahead?.length ?? 0;

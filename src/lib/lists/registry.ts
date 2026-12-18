@@ -357,8 +357,13 @@ export function mergeLists(
     // however new it is here.
     const newKeyHere = list.private && unopened.rekeyedHere?.has(list.id);
     if (lockedAt !== undefined && !newKeyHere) {
-      // Decided on all the same: what an import made is no reason to win over a deletion later.
-      lists.push(settled(list));
+      // Decided on all the same: an imported list gets the time of now, as a list made here,
+      // so that a deletion read once it opens here does not count as newer.
+      lists.push(
+        list.restoredFrom !== undefined && !here
+          ? { ...settled(list), updatedAt: now }
+          : settled(list),
+      );
       locked.push(list.id);
       continue;
     }

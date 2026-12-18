@@ -252,6 +252,16 @@ describe('deleting safely', () => {
       invisible: new Map([[list.id, 50]]),
     });
     expect(locked.lists).toEqual([{ id: listId('a'), name: 'A', updatedAt: 9 }]);
+    const lockedNew = mergeLists(
+      [{ id: listId('a'), name: 'A', restoredFrom: ['w'] }],
+      new Map(),
+      new Set(),
+      100,
+      {
+        invisible: new Map([[list.id, 50]]),
+      },
+    );
+    expect(lockedNew.lists).toEqual([{ id: listId('a'), name: 'A', updatedAt: 100 }]);
   });
 
   it('deleted here, its description from a clock ahead: the deletion is newer', () => {

@@ -457,4 +457,28 @@ describe('what another device added while it was away', () => {
     const { all, c, backup } = await addedAway(['a', 'c'], { secret: true });
     await deleteRestoreReturn(all[0]!, [], c, backup);
   });
+
+  it('changed or added to while away after the deletion, arriving after the restore: its window is back, with its name', async () => {
+    for (const change of ['rename', 'add'] as const) {
+      const { all, backup } = await devices(['a', 'c']);
+      const [a, c] = all as [Crashable, Crashable];
+      await deleteList(a);
+      await syncAll(a);
+      await c.edit((tree) => {
+        if (change === 'rename') tree.update<TabNode>('three', { title: 'changed on c' });
+        else c.putTab(tree, 'addedOnC', 'second');
+      });
+      await restore(a, backup);
+      await syncAll(a);
+      await syncAll(c, a);
+      const kept = change === 'rename' ? ['changed on c'] : ['addedOnC'];
+      // ("three" is among the restored copies: the old one stays deleted.)
+      for (const device of [a, c]) {
+        expect(shape(device)).toEqual(
+          expect.arrayContaining([...BOTH, ['second', SAVED_AT, kept]]),
+        );
+        expect(shape(device)).toHaveLength(3);
+      }
+    }
+  });
 });
