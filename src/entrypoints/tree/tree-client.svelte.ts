@@ -619,6 +619,12 @@ export class TreeClient {
   );
   /** Counts the connections to the background: a new one means a new start there. */
   connection = $state(0);
+  /**
+   * Whether the connection is there now. Without it, what is meant for this connection only
+   * (a pick in the small window) goes nowhere, so the small window says at once that its link
+   * no longer waits.
+   */
+  connected = $state(false);
   /** Whether the question about moves between private and normal windows is switched off. */
   private acrossNoAsk = false;
   /** Whether the question about leaving a private list is switched off. */
@@ -881,6 +887,7 @@ export class TreeClient {
     }
     this.port = port;
     this.connection++;
+    this.connected = true;
     // Before anything is sent: a send that throws must not leave the view without them.
     port.onMessage.addListener((message: ToViewMessage) => this.receive(message));
     clearInterval(this.heartbeat);
@@ -890,6 +897,7 @@ export class TreeClient {
       clearInterval(heartbeat);
       if (this.heartbeat === heartbeat) this.heartbeat = undefined;
       this.port = undefined;
+      this.connected = false;
       // A background that stopped opens nothing more; when it connects again it says anew.
       this.nextOpening = [];
       this.titles = undefined;
@@ -918,6 +926,7 @@ export class TreeClient {
     this.stopped = true;
     const port = this.port;
     this.port = undefined;
+    this.connected = false;
     port?.disconnect();
     this.search.stop();
     clearTimeout(this.reconnecting);

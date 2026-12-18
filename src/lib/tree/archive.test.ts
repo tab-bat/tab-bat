@@ -376,6 +376,33 @@ describe('moving windows to the archive', () => {
     expect(windowOf(sync, b).chromeWindowId).toBe(2);
   });
 
+  it('deletes only in the archive it moved to, not in another list over its size', () => {
+    // The other list's smaller size waits for its backup; a move elsewhere does not go past it.
+    const { sync } = setup({ archiveSizeOf: (list) => (list === WORK ? 1 : 5) });
+    const older = ['w1', 'w2', 'w3'];
+    for (const [at, id] of older.entries()) {
+      sync.tree.insert(
+        { id, type: 'window', chromeWindowId: null, createdAt: 0, listId: WORK, archivedAt: at },
+        ROOT_ID,
+      );
+      sync.tree.insert(
+        {
+          id: `${id}-1`,
+          type: 'tab',
+          chromeTabId: null,
+          url: 'https://example.com/',
+          title: id,
+          pinned: false,
+          active: false,
+        },
+        id,
+      );
+    }
+    const id = open(sync, 1);
+    expect(sync.moveToArchive([id])).toMatchObject({ archived: [id], dropped: 0 });
+    expect(older.map((w) => sync.tree.get(w) !== undefined)).toEqual([true, true, true]);
+  });
+
   it('a list without an archive deletes nothing: the window stays', () => {
     const { sync } = setup({ archiveSize: 0 });
     const id = open(sync, 1);

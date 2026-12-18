@@ -8,6 +8,22 @@
     "tests": ["src/lib/background/commit.test.ts"]
   },
   {
+    "id": "confirmed-move-saves-earlier",
+    "what": "the save in the middle of a confirmed move writes what a failed save before it had too, so no entry is stored without its window",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "this.unsaved.withEarlier(sync.tree.changesSoFar(), sync.tree)",
+    "mutation": "sync.tree.changesSoFar()",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "joined-step-undoes-to-first",
+    "what": "a step that goes on over several tasks takes each entry back to how it was before all of it",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "previous: new Map([...later.previous, ...before.previous]),",
+    "mutation": "previous: new Map([...before.previous, ...later.previous]),",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
     "id": "first-list-used-stays",
     "what": "a first list with anything of the user's in it never gives its place to an import",
     "file": "src/lib/lists/empty-first-list.ts",
@@ -354,6 +370,14 @@
       "src/lib/background/lists-controller.test.ts",
       "src/lib/background/interrupted.test.ts"
     ]
+  },
+  {
+    "id": "reported-lists-keep-filled",
+    "what": "a reported value of the lists that lacks a list with entries here keeps that list, so a private list's entries never go into a normal one",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "!reported.some((l) => l.id === list.id) &&",
+    "mutation": "false &&",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
   },
   {
     "id": "unfinished-deletions-keep-last",
@@ -738,6 +762,30 @@
     "file": "src/lib/tree/archive.ts",
     "pattern": "Number(first.has(b.id)) - Number(first.has(a.id)) || ",
     "mutation": "",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
+    "id": "reported-lists-keep-parked",
+    "what": "a reported value of the lists that lacks a list not loaded here, with entries parked for it, keeps that list",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "(this.parked.get(list.id)?.top.length ?? 0) > 0 ||",
+    "mutation": "false ||",
+    "tests": ["src/lib/background/crash-stores.test.ts"]
+  },
+  {
+    "id": "bring-back-keeps-open",
+    "what": "after a crash, an entry another device deleted that is open or holds something open is not handed on as deleted",
+    "file": "src/lib/lists/bring-back.ts",
+    "pattern": "if (!deletedElsewhere || sub.hasOpen(id)) here.delete(id);",
+    "mutation": "if (!deletedElsewhere) here.delete(id);",
+    "tests": ["src/lib/lists/bring-back.test.ts"]
+  },
+  {
+    "id": "archive-by-hand-own-lists",
+    "what": "a move to the archive deletes only beyond the size of the lists it moved to, never in another list",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "this.archiveSurplus(lists, new Set(go))",
+    "mutation": "this.archiveSurplus(undefined, new Set(go))",
     "tests": ["src/lib/tree/archive.test.ts"]
   },
   {
