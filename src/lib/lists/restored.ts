@@ -5,7 +5,6 @@
  * Those entries go instead: what the user restored takes their place.
  */
 import {
-  applyEvents,
   isAlive,
   materialize,
   type Clock,
@@ -16,11 +15,15 @@ import {
 import { ROOT_ID, type NodeId } from '../tree/types';
 
 /**
- * What a list was imported over: the time of its deletion, the ids of the file's entries, and
- * until when what arrives of them is looked at (`RESTORED_FOR_MS`).
+ * What a list was imported over: the time of its deletion (`before`, as the deleting device's
+ * clock had it), the ids of the file's entries, and until when what arrives of them is looked
+ * at (`RESTORED_FOR_MS`). `stamp`: the time its deletions carry, the deletion's time but never
+ * later than this device's clock when it was noted: a deleting device's clock ahead must not
+ * reach the list's entries (this device's clock would follow it).
  */
 export interface Restored {
   before: number;
+  stamp: number;
   ids: NodeId[];
   until: number;
 }
@@ -37,8 +40,8 @@ export const RESTORED_FOR_MS = 7 * 24 * 60 * 60 * 1000;
  * not now. A change another device made to one of them after the deletion, arriving later,
  * is newer and brings it back beside the copies (nothing it did is lost).
  */
-export function cleanupTime(before: number, member: string): Hlc {
-  return `${String(before + 1).padStart(13, '0')}:0000:${member}`;
+export function cleanupTime(stamp: number, member: string): Hlc {
+  return `${String(stamp + 1).padStart(13, '0')}:0000:${member}`;
 }
 
 /**
@@ -52,15 +55,17 @@ export function cleanupTime(before: number, member: string): Hlc {
  * - Changed or added to on a device that was away, after the deletion, and arriving after
  *   that: newer than the deletion (`cleanupTime`), it is there again, and what held it and was
  *   deleted here for the restore comes back too, with its name and place.
+ *
+ * Gives the events (revivals first) and changes nothing: the caller applies them.
  */
 export function goneWithList(
   state: RoomState,
-  { before, ids }: Restored,
+  { before, stamp: at, ids }: Restored,
   isHere: (id: NodeId) => boolean,
   clock: Clock,
   member: string,
 ): RoomEvent[] {
-  const stamp = cleanupTime(before, member);
+  const stamp = cleanupTime(at, member);
   const events: RoomEvent[] = [];
   // Back: what holds an entry that is there again.
   const back = new Set<NodeId>();
@@ -74,10 +79,12 @@ export function goneWithList(
     }
   }
   for (const node of back) events.push({ node, hlc: clock.tick() });
-  applyEvents(state, events);
   const copied = new Set(ids);
   const goes = (id: NodeId) =>
-    copied.has(id) && !isHere(id) && Number(state.get(id)?.changed?.split(':')[0]) <= before;
+    copied.has(id) &&
+    !back.has(id) &&
+    !isHere(id) &&
+    Number(state.get(id)?.changed?.split(':')[0]) <= before;
   // Nothing left that could go (after the first cleanup): the tree is not built for it.
   if (!ids.some((id) => isAlive(state, id) && goes(id))) return events;
   const shared = materialize(state);

@@ -16,7 +16,13 @@ function after(events: RoomEvent[], { here = [] as string[], ids = ['w', 't', 'o
   const clock = new Clock('a', () => 1000);
   applyEvents(
     state,
-    goneWithList(state, { before: 100, ids, until: 0 }, (id) => here.includes(id), clock, 'a'),
+    goneWithList(
+      state,
+      { before: 100, stamp: 100, ids, until: 0 },
+      (id) => here.includes(id),
+      clock,
+      'a',
+    ),
   );
   return events.map((event) => event.node).filter((id) => isAlive(state, id));
 }
@@ -39,8 +45,11 @@ describe('what a restored list held when it was deleted', () => {
     const state = emptyState();
     applyEvents(state, [put('w', 10), put('t', 10, 'w')]);
     const clock = new Clock('a', () => 1000);
-    const restored = { before: 100, ids: ['w', 't'], until: 0 };
+    const restored = { before: 100, stamp: 100, ids: ['w', 't'], until: 0 };
+    const before = JSON.stringify([...state]);
     const gone = goneWithList(state, restored, () => false, clock, 'a');
+    // It only gives the events.
+    expect(JSON.stringify([...state])).toBe(before);
     expect(gone.map((event) => event.hlc)).toEqual([cleanupTime(100, 'a'), cleanupTime(100, 'a')]);
     applyEvents(state, gone);
     // Renamed on a device that was away, after the deletion, arriving now.

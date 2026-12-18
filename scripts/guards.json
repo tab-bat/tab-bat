@@ -4172,8 +4172,8 @@
     "id": "restored-list-only-copies",
     "what": "a restore removes only entries the file brought back as copies, never what another device added while away",
     "file": "src/lib/lists/restored.ts",
-    "pattern": "copied.has(id) && !isHere(id)",
-    "mutation": "!isHere(id)",
+    "pattern": "    copied.has(id) &&\n",
+    "mutation": "    true &&\n",
     "tests": ["src/lib/background/restored-list.test.ts"]
   },
   {
@@ -4207,5 +4207,13 @@
     "pattern": "if (state.get(parent)?.deleted !== stamp) break;",
     "mutation": "break;",
     "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/restored.test.ts"]
+  },
+  {
+    "id": "restored-list-own-clock",
+    "what": "a deleting device's clock ahead does not reach the entries of a restored list",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "stamp: Math.min(deletedAt, now),",
+    "mutation": "stamp: deletedAt,",
+    "tests": ["src/lib/background/restored-list.test.ts"]
   }
 ]

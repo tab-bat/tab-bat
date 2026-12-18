@@ -725,7 +725,6 @@ export function exchange(
       let view: ReadonlyMap<NodeId, unknown> | undefined;
       const isHere = (id: NodeId) => (view ??= listView(tree, record.listId)).has(id);
       const done = goneWithList(record.state, record.restored, isHere, clock, record.member);
-      // Its revivals are in the state already; its deletions not yet.
       if (done.length > 0) {
         applyEvents(record.state, done);
         changedInPlace(record);

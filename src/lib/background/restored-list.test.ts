@@ -7,6 +7,7 @@ import 'fake-indexeddb/auto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { BackupData } from '../backup';
+import { clockFor } from '../lists/replica';
 import { generateKey } from '../sync/format';
 import { keyStore } from '../sync/keystore';
 import { listId, placeId } from '../tree/test-tree';
@@ -234,6 +235,25 @@ describe('a list restored after its deletion', () => {
     await deleteList(a);
     await syncAll(a, b);
     for (const device of [a, b]) expect(device.lists()).not.toContain(HOME);
+  });
+
+  it('deleted by a device whose clock is far ahead: that clock does not reach the restored list', async () => {
+    const { all, backup } = await devices(['a', 'b']);
+    const [a, b] = all as [Crashable, Crashable];
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now + 20 * 60 * 60 * 1000);
+    await deleteList(b);
+    await b.round();
+    clock.mockRestore();
+    // Used on A a moment ago (asked there): deleted there too.
+    await deleteList(a);
+    await syncAll(a);
+    await restore(a, backup);
+    await syncAll(a, b);
+    expect(shape(a)).toEqual(BOTH);
+    const record = (await a.bg.lists.loadRecord(HOME))!;
+    expect(record.restored).toBeDefined();
+    expect(Number(clockFor(record).tick().split(':')[0])).toBeLessThan(Date.now() + 60_000);
   });
 
   it('a private list too, its key here', async () => {
