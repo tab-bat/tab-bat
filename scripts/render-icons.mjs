@@ -5,7 +5,7 @@ import { mkdirSync, readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import puppeteer from 'puppeteer-core';
 
-const SIZES = [16, 32, 48, 128];
+const SIZES = [16, 32, 48, 128, 256, 512];
 
 const chromeDir = resolve('.browsers', 'chrome');
 const buildId = readdirSync(chromeDir, { withFileTypes: true })

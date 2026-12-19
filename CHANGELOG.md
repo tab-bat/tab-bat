@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Tab-Bat brings larger icons (256 and 512 px), so Windows can show a sharper icon in the taskbar and other places at high display scaling.
 - Getting titles opens one tab that goes through the pages one after another and closes at the end, so the browser's recently closed tabs get one entry instead of one per page, and Tab-Bat no longer asks first for many pages. "Get titles again" works for the saved tabs of a selection too.
 - Two experiments in Labs for getting titles: "several pages at once" opens up to three at a time as before, and "in a private window" opens the pages in a minimized private window, which leaves nothing in the history or the recently closed tabs. Pages behind a login usually give no title there, but with private windows of your own open, the pages see their logins and cookies, as all private windows share one session. It needs Tab-Bat to be allowed in private windows.
 - A window worked tab by tab now opens its next tab also when you close its last tab while Tab-Bat is getting titles in that window. Before, it could stay closed.
