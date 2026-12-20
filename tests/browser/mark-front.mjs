@@ -1,16 +1,18 @@
 /* global chrome -- code run in the extension's worker */
 // Labs "Tab by tab: the reading mark follows the active tab", as the tests for Chrome and
-// Firefox share it: the example of the experiment in a real browser. The window opens with a,
-// which takes the mark once in front; b, c, d wait in the queue; E and F open from a in the
-// background. F in front takes the mark after a moment; E brought to the front and the window
-// closed at once leaves the mark on E. Opened again, E opens first; E done, b opens.
+// Firefox share it: the example of the experiment in a real browser, in an unnamed window. a
+// opens on its own and takes the mark once in front; b, c, d wait in the queue; E and F open
+// from a in the background. F in front takes the mark after a moment; E brought to the front
+// and the window closed at once leaves the mark on E, and a and F stay saved in the window.
+// E opened again and done: b opens.
 import assert from 'node:assert/strict';
 import { backupOf, descendants, waitFor } from './lib.mjs';
 
 /**
  * Runs the example in the browser of `s`. `url(name)`: a page of the test's page server;
- * `tag`: what makes the window's pages unique in this browser. The window has no name, so that
- * nothing but the experiment keeps its open tabs when it closes.
+ * `tag`: what makes the window's pages unique in this browser. The window has no name and is
+ * not set to "one by one only", so that nothing but the experiment keeps its open tabs when it
+ * closes.
  */
 export async function markFollowsFront(s, url, tag) {
   const page = (id) => url(`front-${id}-${tag}`);
@@ -38,8 +40,9 @@ export async function markFollowsFront(s, url, tag) {
         .filter((n) => n.readingMark === true)
         .map((n) => n.url.split('/').pop().split('-')[1]);
 
-    // The window opens with a, its next tab; a in front takes the mark.
-    await s.send({ type: 'restore', nodeId: windowId });
+    // a opens on its own (the window opens with it) and, in front, carries the mark. (Opening
+    // the whole window would open all its tabs: it is not set to "one by one only".)
+    await s.send({ type: 'restore', nodeId: (await byUrl('a')).id });
     assert.ok(
       await waitFor(async () => (await byUrl('a'))?.chromeTabId != null, { timeout: 15000 }),
       'a opened',
@@ -101,8 +104,9 @@ export async function markFollowsFront(s, url, tag) {
       assert.notEqual((await byUrl(id)).queueOrder, undefined, `${id} still waits`);
     }
 
-    // Opened again: E first, then the queue.
-    await s.send({ type: 'restore', nodeId: windowId });
+    // E opens first (`nextTab`, in the unit tests); opened on its own, then done: the queue
+    // goes on with b.
+    await s.send({ type: 'restore', nodeId: (await byUrl('E')).id });
     const e = await waitFor(async () => (await byUrl('E'))?.chromeTabId, { timeout: 15000 });
     assert.ok(e, 'E opened');
     assert.equal((await byUrl('b')).chromeTabId, null, 'b waits');
