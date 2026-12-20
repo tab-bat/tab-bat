@@ -6,7 +6,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import type { FromViewMessage } from '../messages';
-import { tabsInOrder, waitingTabs } from '../tree/next-tab';
+import { nextShown, tabsInOrder, waitingTabs } from '../tree/next-tab';
 import { PRIVATE_LIST, ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
 import { frontsAtStart } from './front-tabs';
 import { testBackground } from './test-background';
@@ -1355,5 +1355,170 @@ describe('Chrome unpins a pinned tab just before it closes it', () => {
     setPinned(t, 10, false);
     await t.settle();
     expect(pinnedOf(t, id)).toBe(false);
+  });
+});
+
+describe('Labs: the reading mark follows the tab in front', () => {
+  const marked = (t: Background, windowId: NodeId) =>
+    t.state.sync.tree
+      .descendantsOf(windowId)
+      .filter((n) => n.type === 'tab' && n.readingMark === true)
+      .map((n) => n.id);
+
+  /** Lets the fake time pass, the queue going on meanwhile. */
+  const run = async (ms: number) => {
+    for (let passed = 0; passed < ms; passed += 100) {
+      await vi.advanceTimersByTimeAsync(100);
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+
+  /** The browser brings a tab of window 1 to the front. */
+  function activate(t: Background, tabId: number) {
+    for (const tab of t.browserModel.windows.get(1)!.tabs) tab.active = tab.id === tabId;
+    t.events.tabActivated({ tabId, windowId: 1 });
+  }
+
+  /**
+   * The example of the experiment: window 1 worked in order with A (10) open, in front and
+   * marked, the queue B, C, D (saved); E (12), F (13) and G (14) opened from A in the
+   * background. Another window keeps the browser running.
+   */
+  async function example(marksFollowFront: boolean) {
+    const t = await testBackground({ marksFollowFront });
+    fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, { 10: 'https://example.com/a' });
+    activate(t, 10);
+    t.commit.enqueue(() => {
+      for (const id of ['B', 'C', 'D']) {
+        t.state.sync.tree.insert(
+          {
+            id,
+            type: 'tab',
+            chromeTabId: null,
+            url: `https://example.com/${id}`,
+            title: id,
+            pinned: false,
+            active: false,
+          },
+          w,
+        );
+      }
+    });
+    await t.fromView({ type: 'set-next-on-close', nodeId: w, mode: 'order' });
+    await t.fromView({ type: 'queue', nodeIds: ['B', 'C', 'D'], move: 'end' });
+    await run(2000);
+    const a = t.state.sync.nodeOfTab(10)!.id;
+    for (const [id, url] of [
+      [12, 'https://example.com/e'],
+      [13, 'https://example.com/f'],
+      [14, 'https://example.com/g'],
+    ] as const) {
+      t.events.tabCreated(t.browserModel.addTab(1, id, url), 10);
+    }
+    await run(2000);
+    expect(marked(t, w)).toEqual([a]);
+    expect(waits(t, w)).toEqual(['B', 'C', 'D']);
+    return { t, w, a, e: () => t.state.sync.nodeOfTab(12)!.id };
+  }
+
+  /** The user closes window 1 with its close button: its tabs, then the window. */
+  async function closeWindowOne(t: Background, w: NodeId) {
+    for (const id of [10, 12, 13, 14]) closeTab(t, 1, id, true);
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await run(500);
+    t.commit.enqueue(() => t.state.sync.finishClosingOf(w));
+    await run(500);
+  }
+
+  it('the example: E in front, the window closed; next time E, then B, C, D', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    try {
+      const { t, w, a, e } = await example(true);
+      const eId = e();
+      activate(t, 12);
+      // Quick switches write nothing yet; the mark goes once the front rests.
+      await run(500);
+      expect(marked(t, w)).toEqual([a]);
+      await run(2000);
+      expect(marked(t, w)).toEqual([eId]);
+      expect(waits(t, w)).toEqual(['B', 'C', 'D']);
+      await closeWindowOne(t, w);
+      expect(t.state.sync.tree.get(eId)).toMatchObject({ parentId: w, chromeTabId: null });
+      expect(marked(t, w)).toEqual([eId]);
+      expect(nextShown(t.state.sync.tree.map, w)).toBe(eId);
+      expect(waits(t, w)).toEqual([eId, 'B', 'C', 'D']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('the window closed right after a switch: the mark is on the tab in front all the same', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    try {
+      const { t, w, e } = await example(true);
+      const eId = e();
+      activate(t, 13);
+      activate(t, 12);
+      await closeWindowOne(t, w);
+      expect(marked(t, w)).toEqual([eId]);
+      expect(waits(t, w)).toEqual([eId, 'B', 'C', 'D']);
+      // The timer of the switch does not come back later.
+      await run(3000);
+      expect(marked(t, w)).toEqual([eId]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('"Close and keep" right after a switch: the tab in front keeps the mark', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    try {
+      const { t, w, e } = await example(true);
+      const eId = e();
+      activate(t, 12);
+      await t.fromView({ type: 'save-close', nodeId: w });
+      t.browserModel.windows.delete(1);
+      t.events.windowRemoved(1);
+      await run(3000);
+      expect(marked(t, w)).toEqual([eId]);
+      expect(nextShown(t.state.sync.tree.map, w)).toBe(eId);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a new tab page in front leaves the mark; it takes it once it shows a page', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    try {
+      const { t, w, a } = await example(true);
+      t.events.tabCreated(t.browserModel.addTab(1, 15, 'chrome://newtab/'), 10);
+      activate(t, 15);
+      await run(3000);
+      expect(marked(t, w)).toEqual([a]);
+      const tab = t.browserModel.windows.get(1)!.tabs.find((one) => one.id === 15)!;
+      tab.url = 'https://example.com/typed';
+      t.events.tabUpdated(15, { url: tab.url }, t.browserModel.tab(15)!);
+      await run(3000);
+      expect(marked(t, w)).toEqual([t.state.sync.nodeOfTab(15)!.id]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('off: the mark stays on A, as without Labs', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    try {
+      const { t, w, a } = await example(false);
+      activate(t, 12);
+      await run(3000);
+      expect(marked(t, w)).toEqual([a]);
+      await closeWindowOne(t, w);
+      expect(marked(t, w)).toEqual([a]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

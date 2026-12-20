@@ -25,7 +25,13 @@ import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-lis
 import { pairReopened, Reopened, type ClosedWindow } from './reopened';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
-import { markOnOpening, readOnOpening, settleMarks, type MarkChange } from './reading-mark';
+import {
+  markOnFront,
+  markOnOpening,
+  readOnOpening,
+  settleMarks,
+  type MarkChange,
+} from './reading-mark';
 import {
   pairByPinned,
   pairByPinnedIntoPrivate,
@@ -224,6 +230,11 @@ export interface SyncOptions {
    * what was recognized finds the saved window closed.
    */
   onReopenedClosing?: (nodeId: NodeId, windowId: number) => void;
+  /**
+   * Labs on this device: whether the reading mark of a window worked tab by tab follows the
+   * tab in front (`markOnFront`). Asked each time; without it, it does not.
+   */
+  marksFollowFront?: () => boolean;
 }
 
 /** What "Move to the archive" did (`TreeSync.moveToArchive`). */
@@ -570,6 +581,7 @@ export class TreeSync {
     this.onDecided = options.onDecided;
     this.reopened = options.reopened ?? new Reopened(this.now);
     this.onReopenedClosing = options.onReopenedClosing;
+    this.marksFollowFront = options.marksFollowFront ?? (() => false);
     this.rebuildIndexes();
   }
 
@@ -579,6 +591,7 @@ export class TreeSync {
   private readonly onReopenedClosing: ((nodeId: NodeId, windowId: number) => void) | undefined;
   private readonly privacy: ListPrivacy;
   private readonly listForPrivateWindow: () => ListId;
+  private readonly marksFollowFront: () => boolean;
 
   /** Whether a node's windows are private windows. */
   private isPrivateNode(nodeId: NodeId): boolean {
@@ -666,6 +679,21 @@ export class TreeSync {
    */
   setReadingMarks(changes: readonly MarkChange[]): void {
     this.applyMarks(changes);
+  }
+
+  /**
+   * Labs "the reading mark follows the tab in front": the tab in front of the browser window
+   * takes the mark now, as `markOnFront` decides (nothing with the experiment off). The
+   * background asks a moment after the front changed, so that quick switches write the mark once.
+   */
+  frontTakesMark(windowId: number): void {
+    const nodeId = this.windowNodes.get(windowId);
+    if (nodeId !== undefined) this.markFront(nodeId);
+  }
+
+  /** `frontTakesMark` for a window of the tree; also as it ends, before what it keeps is decided. */
+  private markFront(windowNodeId: NodeId): void {
+    this.applyMarks(markOnFront(this.tree.map, windowNodeId, this.marksFollowFront()));
   }
 
   /**
@@ -2841,6 +2869,10 @@ export class TreeSync {
     this.ours.delete(windowId);
     const nodeId = this.windowNodes.get(windowId);
     if (nodeId === undefined) return;
+    // The window ends: a mark that follows the tab in front and was not written yet (the
+    // background writes it a moment after a switch) is set now, so that the tab in front
+    // opens first next time; also when the browser is ending.
+    this.markFront(nodeId);
     this.noteClosing(nodeId);
     this.tree.update<WindowNode>(nodeId, { closingSince: this.now() });
   }
@@ -3610,6 +3642,8 @@ export class TreeSync {
     if (node?.type === 'window' && node.fromArchive !== undefined) {
       this.tree.update<WindowNode>(nodeId, { fromArchive: undefined });
     }
+    // As when the browser closes it (`windowRemoved`): the tab in front keeps the mark.
+    this.markFront(nodeId);
     this.unlinkWindow(nodeId);
   }
 

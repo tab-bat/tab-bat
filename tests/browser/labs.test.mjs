@@ -137,7 +137,13 @@ test(
       '8.2 Bar at the indent',
       '8.3 Bar and light tint',
     ]);
-    for (const id of ['dropChip', 'dropFold', 'titlesParallel', 'titlesPrivate']) {
+    for (const id of [
+      'dropChip',
+      'dropFold',
+      'titlesParallel',
+      'titlesPrivate',
+      'markFollowsFront',
+    ]) {
       assert.ok(await page.$(`#labs input[data-lab="${id}"]`), `${id} is a switch`);
     }
     // Tab-Bat may use private windows here: the switch for titles in one can be used.

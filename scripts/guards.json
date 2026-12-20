@@ -4366,5 +4366,53 @@
     "pattern": "      slot.retired = tabId;\n      return undefined;",
     "mutation": "      await tabs.close(tabId);\n      return undefined;",
     "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "mark-front-off",
+    "what": "Labs off: the reading mark never follows the tab in front",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "  if (!followsFront) return [];\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/reading-mark.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "mark-front-not-start-or-blank",
+    "what": "Labs: a start tab or an empty new tab page in front leaves the reading mark where it is",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "  if (!front || isStartTab(front, window) || isBlankPage(front.url)) return [];\n",
+    "mutation": "  if (!front) return [];\n",
+    "tests": ["src/lib/tree/reading-mark.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "mark-front-keeps-queue",
+    "what": "Labs: a queued tab brought to the front keeps its place in the queue set by hand",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "  return markOnly(nodes, windowId, front.id, { leavesQueue: false });\n",
+    "mutation": "  return markOnly(nodes, windowId, front.id);\n",
+    "tests": ["src/lib/tree/reading-mark.test.ts"]
+  },
+  {
+    "id": "mark-front-not-closing",
+    "what": "Labs: a window that is closing does not move its reading mark any more",
+    "file": "src/lib/tree/reading-mark.ts",
+    "pattern": "  if (window.chromeWindowId === null || window.closingSince !== undefined) return [];\n",
+    "mutation": "  if (window.chromeWindowId === null) return [];\n",
+    "tests": ["src/lib/tree/reading-mark.test.ts"]
+  },
+  {
+    "id": "mark-front-window-ends",
+    "what": "Labs: a window closed in the browser right after a switch leaves the reading mark on the tab in front",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    this.markFront(nodeId);\n    this.noteClosing(nodeId);\n",
+    "mutation": "    this.noteClosing(nodeId);\n",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "mark-front-close-and-keep",
+    "what": "Labs: \"Close and keep\" right after a switch leaves the reading mark on the tab in front",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    this.markFront(nodeId);\n    this.unlinkWindow(nodeId);\n",
+    "mutation": "    this.unlinkWindow(nodeId);\n",
+    "tests": ["src/lib/background/browser-events.test.ts"]
   }
 ]

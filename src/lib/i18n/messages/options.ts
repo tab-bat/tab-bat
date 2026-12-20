@@ -907,6 +907,7 @@ export default defineMessages({
       dropFold: '10 – Dragged rows fold away',
       titlesParallel: 'Get titles: several pages at once',
       titlesPrivate: 'Get titles: in a private window',
+      markFollowsFront: 'Tab by tab: the reading mark follows the active tab',
     } satisfies Record<LabId, string>,
     labsHints: {
       dropPlaces:
@@ -938,6 +939,8 @@ export default defineMessages({
         '“Get missing titles” and “Get titles again” open up to three pages at once, each in a tab of its own. That is faster, but each page then stays in the browser’s list of recently closed tabs. Otherwise one tab goes through the pages one after another and leaves one entry there.',
       titlesPrivate:
         'The pages for titles open in a minimized private window. They do not go into the browser’s history or its recently closed tabs. A page that needs a login usually gives no title there. All private windows share one session, though: with private windows of your own open, the pages see their logins and cookies and can set cookies there, and that session stays while titles are being fetched.',
+      markFollowsFront:
+        'In a window worked tab by tab, the tab you bring to the front takes the reading mark after a moment, also one opened beside the tab you are reading. Tabs opened in the background, pinned tabs, tabs that open with the window and empty new tabs do not take it. When you close the window, the active tab opens first next time, then the queue. Closing its last open tab still opens the next one.',
     } satisfies Record<LabId, string>,
     labsPrivateNotAllowed:
       'Off: Tab-Bat is not allowed in private windows. Allow it in the browser’s extension details to use this.',
@@ -1869,6 +1872,7 @@ export default defineMessages({
       dropFold: '10 – Gezogene Zeilen klappen weg',
       titlesParallel: 'Titel holen: mehrere Seiten gleichzeitig',
       titlesPrivate: 'Titel holen: in einem privaten Fenster',
+      markFollowsFront: 'Tab für Tab: Die Lesemarke folgt dem aktiven Tab',
     },
     labsHints: {
       dropPlaces:
@@ -1900,6 +1904,8 @@ export default defineMessages({
         '„Fehlende Titel holen“ und „Titel neu holen“ öffnen bis zu drei Seiten gleichzeitig, jede in einem eigenen Tab. Das geht schneller, dafür bleibt jede Seite in der Liste der zuletzt geschlossenen Tabs des Browsers. Sonst geht ein einziger Tab die Seiten nacheinander durch und hinterlässt dort einen Eintrag.',
       titlesPrivate:
         'Die Seiten für die Titel öffnen sich in einem minimierten privaten Fenster. Sie kommen nicht in die Chronik des Browsers und nicht in seine zuletzt geschlossenen Tabs. Eine Seite, die eine Anmeldung braucht, liefert dort meist keinen Titel. Alle privaten Fenster teilen sich aber eine Sitzung: Sind eigene private Fenster offen, sehen die Seiten deren Anmeldungen und Cookies und können dort Cookies setzen, und diese Sitzung bleibt, solange Titel geholt werden.',
+      markFollowsFront:
+        'In einem Fenster, das du Tab für Tab abarbeitest, bekommt der Tab, den du nach vorn holst, nach einem Moment die Lesemarke, auch einer, der neben dem gerade gelesenen aufging. Im Hintergrund geöffnete Tabs, angeheftete, solche, die mit dem Fenster aufgehen, und leere neue Tabs bekommen sie nicht. Schließt du das Fenster, geht beim nächsten Mal zuerst der aktive Tab auf, danach die Warteschlange. Schließt du seinen letzten offenen Tab, geht wie bisher der nächste auf.',
     },
     labsPrivateNotAllowed:
       'Aus: Tab-Bat ist in privaten Fenstern nicht erlaubt. Erlaube es dafür in den Details der Erweiterung im Browser.',

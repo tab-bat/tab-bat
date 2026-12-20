@@ -18,8 +18,11 @@
  *   queue, nor does one that moves along inside something else.
  * - Switching tab by tab on again in an open window sets it on the tab in front
  *   (`markOnSwitchOn`).
+ * - Labs "the reading mark follows the tab in front" (`markOnFront`): the tab in front of an
+ *   open window takes it, and the window ending leaves it there.
  */
 import { markedTab, tabsInOrder, waitingTabs } from './next-tab';
+import { isBlankPage } from './new-tab';
 import { windowOf } from './rules';
 import { isStartTab } from './start-tabs';
 import type { NodeId, TabNode, TreeNode, WindowNode } from './types';
@@ -51,12 +54,17 @@ export function carriesMark(node: TreeNode | null | undefined): node is TabNode 
  * other tab of the window, also a second one from another device. An open tab leaves the queue
  * with it. Empty when it is so already.
  */
-export function markOnly(nodes: Nodes, windowId: NodeId, tabId: NodeId): MarkChange[] {
+export function markOnly(
+  nodes: Nodes,
+  windowId: NodeId,
+  tabId: NodeId,
+  { leavesQueue = true }: { leavesQueue?: boolean } = {},
+): MarkChange[] {
   const changes: MarkChange[] = [];
   for (const tab of tabsInOrder(nodes, windowId)) {
     const marked = tab.readingMark === true;
     if (tab.id === tabId && !marked) {
-      changes.push({ id: tab.id, readingMark: true, ...waitsNoMore(tab) });
+      changes.push({ id: tab.id, readingMark: true, ...(leavesQueue ? waitsNoMore(tab) : {}) });
     }
     if (tab.id !== tabId && marked) changes.push({ id: tab.id, readingMark: undefined });
   }
@@ -104,6 +112,25 @@ export function markOnSwitchOn(nodes: Nodes, windowId: NodeId): MarkChange[] {
     (tab) => tab.active && tab.chromeTabId !== null && !isStartTab(tab, window),
   );
   return front ? markOnly(nodes, windowId, front.id) : [];
+}
+
+/**
+ * Labs "the reading mark follows the tab in front" (`followsFront`; off: nothing, the mark
+ * moves only on steps of reading): in an open window worked tab by tab that is not closing,
+ * the tab in front takes the mark, unless it is a start tab or an empty new tab page, which
+ * leave it where it is. Asked a moment after the front changed, and as the window ends
+ * ("Close and keep", the browser closing it), so that the mark stays on the tab in front then.
+ * A queued tab keeps its place in the queue while it carries the mark open: a look at it does
+ * not reorder the queue set by hand; it leaves the queue once it is done (closed).
+ */
+export function markOnFront(nodes: Nodes, windowId: NodeId, followsFront: boolean): MarkChange[] {
+  if (!followsFront) return [];
+  const window = nodes.get(windowId);
+  if (window?.type !== 'window' || !window.nextOnClose) return [];
+  if (window.chromeWindowId === null || window.closingSince !== undefined) return [];
+  const front = tabsInOrder(nodes, windowId).find((tab) => tab.active && tab.chromeTabId !== null);
+  if (!front || isStartTab(front, window) || isBlankPage(front.url)) return [];
+  return markOnly(nodes, windowId, front.id, { leavesQueue: false });
 }
 
 /** The window a node was in, walking up the parents as `get` gives them. */
