@@ -12,6 +12,7 @@ import { ROOT_ID, type NodeId, type WindowNode } from '../tree/types';
 import { toBrowserTab } from './browser-read';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
+import type { TreeSync } from '../tree/sync';
 import type { TitleTabs } from './title-tabs';
 import { createFrontTabs } from './front-tabs';
 import { keepReopened } from './keep-reopened';
@@ -101,10 +102,16 @@ export function createBrowserEvents(
   /**
    * Labs: the front of a window changed (another tab, or the tab in front shows another page):
    * once it rested for `MARK_FOLLOW_MS`, the tree gives the mark to the tab in front then, as
-   * it decides (`TreeSync.frontTakesMark`). A newer change starts the wait anew.
+   * it decides (`TreeSync.frontTakesMark`). Another tab in front starts the wait anew; a new
+   * address of the same tab (`again: false`) does not, so that a page that keeps changing its
+   * address while it is read does not hold the mark up. Only for windows that may be worked tab
+   * by tab (`mayWorkTabByTab`; the tree not loaded yet after waking: asked all the same).
    */
-  function frontLater(windowId: number): void {
+  function frontLater(windowId: number, { again = true }: { again?: boolean } = {}): void {
     if (!marksFollowFront()) return;
+    const sync = state.sync as TreeSync | undefined;
+    if (sync && !sync.mayWorkTabByTab(windowId)) return;
+    if (!again && frontTimers.has(windowId)) return;
     clearTimeout(frontTimers.get(windowId));
     const timer = setTimeout(() => {
       if (frontTimers.get(windowId) !== timer) return;
@@ -208,7 +215,7 @@ export function createBrowserEvents(
       });
     }
     // The tab in front shows another page (a new tab page that got an address): Labs.
-    if (changeInfo.url !== undefined && tab.active) frontLater(tab.windowId);
+    if (changeInfo.url !== undefined && tab.active) frontLater(tab.windowId, { again: false });
     enqueue(async () => {
       const browserTab = toBrowserTab(tab);
       // Chrome unpins a tab just before it closes it: the entry keeps its pin until the

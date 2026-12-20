@@ -1524,7 +1524,9 @@ export class TreeClient {
       if (node?.type !== 'window' || node.closingSince === undefined) continue;
       const listId = listOf(nodes, id);
       const size = this.archiveSizeOf(listId);
-      const outcome = closingOutcome(nodes, id, size, neverStored(listId));
+      // Labs: closing a window worked tab by tab keeps its open tabs, as the background does.
+      const follows = this.drag.labs.markFollowsFront;
+      const outcome = closingOutcome(nodes, id, size, neverStored(listId), follows);
       if (outcome !== undefined) {
         closing.set(id, { outcome, title: closingTitleOf(outcome, size) });
       }

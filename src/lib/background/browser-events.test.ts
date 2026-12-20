@@ -1450,6 +1450,20 @@ describe('Labs: the reading mark follows the tab in front', () => {
       expect(marked(t, w)).toEqual([eId]);
       expect(nextShown(t.state.sync.tree.map, w)).toBe(eId);
       expect(waits(t, w)).toEqual([eId, 'B', 'C', 'D']);
+      // An unnamed window: A, F and G stay saved in it too, outside the queue, also without
+      // an archive (`closingOutcome` keeps them all).
+      for (const url of ['a', 'f', 'g']) {
+        const kept = t.state.sync.tree
+          .descendantsOf(w)
+          .find((n) => n.type === 'tab' && n.url === `https://example.com/${url}`) as TabNode;
+        expect(kept).toMatchObject({ chromeTabId: null });
+        expect(kept.queueOrder).toBeUndefined();
+        expect(kept.readingMark).toBeUndefined();
+      }
+      expect((t.state.sync.tree.get(w) as WindowNode).archivedAt).toBeUndefined();
+      expect(t.state.sync.tree.childrenOf(ROOT_ID).filter((n) => n.type === 'window')).toHaveLength(
+        2,
+      );
     } finally {
       vi.useRealTimers();
     }
@@ -1503,6 +1517,94 @@ describe('Labs: the reading mark follows the tab in front', () => {
       t.events.tabUpdated(15, { url: tab.url }, t.browserModel.tab(15)!);
       await run(3000);
       expect(marked(t, w)).toEqual([t.state.sync.nodeOfTab(15)!.id]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  /** The example down to E alone: F, G and then the marked A closed beside it. */
+  async function onlyE(t: Background, w: NodeId) {
+    for (const id of [13, 14, 10]) closeTab(t, 1, id, false);
+    await run(500);
+    expect(marked(t, w)).toEqual(['B']);
+    expect(waits(t, w)).toEqual(['B', 'C', 'D']);
+  }
+
+  /** The close button of window 1 with only E open: Chrome closes the tab alone, then the window. */
+  async function closeLastTab(t: Background) {
+    closeTab(t, 1, 12, false);
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await run(3000);
+  }
+
+  for (const rested of [true, false]) {
+    it(`the close button with only one tab open is still "done, next" (${rested ? 'marked' : 'right after the switch'})`, async () => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+      try {
+        const { t, w, e } = await example(true);
+        const eId = e();
+        await onlyE(t, w);
+        activate(t, 12);
+        if (rested) {
+          await run(2000);
+          expect(marked(t, w)).toEqual([eId]);
+          expect(waits(t, w)).toEqual(['B', 'C', 'D']);
+        }
+        await closeLastTab(t);
+        // E is done and gone; B, the first of the queue, opens and is being read.
+        expect(t.state.sync.tree.get(eId)).toBeUndefined();
+        expect((t.state.sync.tree.get('B') as TabNode).chromeTabId).not.toBeNull();
+        expect(marked(t, w)).toEqual(['B']);
+        expect(waits(t, w)).toEqual(['C', 'D']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+  }
+
+  it('the marked tab closed beside others: nothing opens, the new front takes the mark, the queue stays', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    try {
+      const { t, w, a, e } = await example(true);
+      const eId = e();
+      activate(t, 12);
+      await run(2000);
+      expect(marked(t, w)).toEqual([eId]);
+      closeTab(t, 1, 12, false);
+      await run(300);
+      // Done: the first of the queue carries the mark for a moment, with its place kept.
+      expect(t.state.sync.tree.get(eId)).toBeUndefined();
+      expect(waits(t, w)).toEqual(['B', 'C', 'D']);
+      activate(t, 10);
+      await run(2000);
+      expect(marked(t, w)).toEqual([a]);
+      expect(waits(t, w)).toEqual(['B', 'C', 'D']);
+      expect(
+        ['B', 'C', 'D'].map((id) => (t.state.sync.tree.get(id) as TabNode).chromeTabId),
+      ).toEqual([null, null, null]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('a queued tab that took the mark and lost it again waits at its place after the close', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'Date'] });
+    try {
+      const { t, w, a } = await example(true);
+      await t.fromView({ type: 'restore', nodeId: 'C' });
+      await run(500);
+      const c = (t.state.sync.tree.get('C') as TabNode).chromeTabId!;
+      activate(t, c);
+      await run(2000);
+      expect(marked(t, w)).toEqual(['C']);
+      activate(t, 10);
+      await run(2000);
+      expect(marked(t, w)).toEqual([a]);
+      await closeWindowOne(t, w);
+      expect(t.state.sync.tree.get('C')).toMatchObject({ chromeTabId: null });
+      expect((t.state.sync.tree.get('C') as TabNode).readingMark).toBeUndefined();
+      expect(waits(t, w)).toEqual([a, 'B', 'C', 'D']);
     } finally {
       vi.useRealTimers();
     }

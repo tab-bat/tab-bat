@@ -4414,5 +4414,45 @@
     "pattern": "    this.markFront(nodeId);\n    this.unlinkWindow(nodeId);\n",
     "mutation": "    this.unlinkWindow(nodeId);\n",
     "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "mark-front-on-switch",
+    "what": "Labs: another tab brought to the front asks the tree for the reading mark a moment later",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    frontLater(windowId);\n    enqueue(async () => {\n      state.sync.tabActivated(windowId, tabId);",
+    "mutation": "    enqueue(async () => {\n      state.sync.tabActivated(windowId, tabId);",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "mark-front-on-address",
+    "what": "Labs: the tab in front that gets an address (a new tab page) asks the tree for the reading mark a moment later",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    if (changeInfo.url !== undefined && tab.active) frontLater(tab.windowId, { again: false });\n",
+    "mutation": "",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "mark-front-session-ends-unseen",
+    "what": "Labs: a browser end whose window closes never reached the tree leaves the reading mark on the tab in front",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      this.markFront(nodeId);\n      this.unlinkWindow(nodeId);\n    }\n    // They closed",
+    "mutation": "      this.unlinkWindow(nodeId);\n    }\n    // They closed",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "mark-front-stale-links",
+    "what": "Labs: a window that ended while the background slept leaves the reading mark on the tab in front",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      this.markFront(nodeId);\n      this.unlinkWindow(nodeId);\n    }\n    for (const [tabId",
+    "mutation": "      this.unlinkWindow(nodeId);\n    }\n    for (const [tabId",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "mark-front-keeps-open-tabs",
+    "what": "Labs: closing a window worked tab by tab keeps all its open tabs, also an unnamed one",
+    "file": "src/lib/tree/closing.ts",
+    "pattern": "  if (followsFront && n.chromeTabId !== null && !isBlankPage(n.url)) return true;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/closing.test.ts", "src/lib/background/browser-events.test.ts"]
   }
 ]

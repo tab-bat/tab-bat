@@ -43,13 +43,16 @@ export function closingTitleOf(outcome: ClosingOutcome, archiveSize: number): Cl
 
 /**
  * What closing does to a window now: `archiveSize` is how many windows its list's archive
- * keeps (0 for none), `neverStored` whether its list is kept in memory only.
+ * keeps (0 for none), `neverStored` whether its list is kept in memory only. `followsFront`:
+ * Labs "the reading mark follows the tab in front", under which closing a window worked tab by
+ * tab is a pause that keeps all its open tabs (`staysToRead`).
  */
 export function closingOutcome(
   nodes: ReadonlyMap<NodeId, TreeNode>,
   windowId: NodeId,
   archiveSize: number,
   neverStored: boolean,
+  followsFront = false,
 ): ClosingOutcome | undefined {
   const get = (id: NodeId) => nodes.get(id);
   const window = get(windowId);
@@ -72,11 +75,12 @@ export function closingOutcome(
   if (staysWhenClosed(nodes, window) || descendants.some(isFavoriteGroup)) return 'keep';
   // A window of open tabs only goes to the archive whole, unless one of them is the tab being
   // read tab by tab or waits in its queue: that one stays saved as such, as below.
-  if (!descendants.some((n) => !isOpen(n) || isKeptIn(n, window) || staysToRead(window, n))) {
+  const stays = (n: TreeNode) => staysToRead(window, n, followsFront);
+  if (!descendants.some((n) => !isOpen(n) || isKeptIn(n, window) || stays(n))) {
     if (archiveSize === 0 || window.children.length === 0) return 'remove';
     return onlyNewTabs(window, descendants) ? 'remove' : 'archive';
   }
-  const going = goingTabs(descendants, window);
+  const going = goingTabs(descendants, window, followsFront);
   if (going.length === 0) return 'keep';
   return archiveSize === 0 || blankOnly(going) ? 'trim' : 'split';
 }
@@ -88,19 +92,29 @@ export function closingOutcome(
  * window ended while it was open, so it opens next time. So does a tab with a place in the
  * queue that was open beside it, or with the whole window: its queue stays.
  */
-export function goingTabs(descendants: readonly TreeNode[], window?: WindowNode): TabNode[] {
+export function goingTabs(
+  descendants: readonly TreeNode[],
+  window?: WindowNode,
+  followsFront = false,
+): TabNode[] {
   return descendants.filter(
     (n): n is TabNode =>
-      n.type === 'tab' && n.chromeTabId !== null && !isKeptIn(n, window) && !staysToRead(window, n),
+      n.type === 'tab' &&
+      n.chromeTabId !== null &&
+      !isKeptIn(n, window) &&
+      !staysToRead(window, n, followsFront),
   );
 }
 
 /**
  * Whether a tab is still to be read in a window worked through tab by tab: the one being read
- * (its mark), or one with a place in the queue.
+ * (its mark), or one with a place in the queue. With Labs "the reading mark follows the tab in
+ * front" (`followsFront`) closing such a window is a pause: every open tab stays, but empty new
+ * tab pages, which hold nothing to read.
  */
-function staysToRead(window: WindowNode | undefined, n: TreeNode): boolean {
+function staysToRead(window: WindowNode | undefined, n: TreeNode, followsFront = false): boolean {
   if (!window?.nextOnClose || n.type !== 'tab' || isStartTab(n, window)) return false;
+  if (followsFront && n.chromeTabId !== null && !isBlankPage(n.url)) return true;
   return n.readingMark === true || n.queueOrder !== undefined;
 }
 

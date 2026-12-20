@@ -682,6 +682,17 @@ export class TreeSync {
   }
 
   /**
+   * Whether a browser window may be one worked tab by tab: it is, or the tree does not know it
+   * yet (a window still being matched or held back).
+   */
+  mayWorkTabByTab(windowId: number): boolean {
+    const nodeId = this.windowNodes.get(windowId);
+    if (nodeId === undefined) return true;
+    const node = this.tree.get(nodeId);
+    return node?.type === 'window' && Boolean(node.nextOnClose);
+  }
+
+  /**
    * Labs "the reading mark follows the tab in front": the tab in front of the browser window
    * takes the mark now, as `markOnFront` decides (nothing with the experiment off). The
    * background asks a moment after the front changed, so that quick switches write the mark once.
@@ -1042,7 +1053,10 @@ export class TreeSync {
     const tabs = new Set(windows.flatMap((w) => w.tabs.map((t) => t.id)));
     // The windows first: one that just closed remembers which of its tabs were open.
     for (const [windowId, nodeId] of [...this.windowNodes]) {
-      if (!windows.some((w) => w.id === windowId)) this.unlinkWindow(nodeId);
+      if (windows.some((w) => w.id === windowId)) continue;
+      // It ended unseen (the background was not running): Labs, the tab in front keeps the mark.
+      this.markFront(nodeId);
+      this.unlinkWindow(nodeId);
     }
     for (const [tabId, nodeId] of [...this.tabNodes]) {
       if (!tabs.has(tabId)) this.unlinkTab(nodeId);
@@ -1056,7 +1070,12 @@ export class TreeSync {
    * whose ids would hit other entries. Everything open becomes saved, nothing is deleted.
    */
   unlinkAll(): void {
-    for (const nodeId of [...this.windowNodes.values()]) this.unlinkWindow(nodeId);
+    for (const nodeId of [...this.windowNodes.values()]) {
+      // The browser ended without its close reaching the tree: Labs, as on a close
+      // (`windowRemoved`), the tab in front keeps the mark.
+      this.markFront(nodeId);
+      this.unlinkWindow(nodeId);
+    }
     // They closed in a session before this one.
     this.reopened.forgetClosings();
     for (const nodeId of [...this.tabNodes.values()]) this.unlinkTab(nodeId);
@@ -2252,7 +2271,13 @@ export class TreeSync {
         n.archivedAt === undefined &&
         (!closing ||
           (!this.isGhost(n.id) &&
-            closingOutcome(this.tree.map, n.id, this.sizeOf(listId), false) === 'keep'));
+            closingOutcome(
+              this.tree.map,
+              n.id,
+              this.sizeOf(listId),
+              false,
+              this.marksFollowFront(),
+            ) === 'keep'));
       const tabs = this.tabsOf(n.id).filter((t) =>
         closing ? t.chromeTabId !== null : t.openAtClose === true,
       );
@@ -2964,7 +2989,8 @@ export class TreeSync {
     this.tree.update<WindowNode>(nodeId, { closingSince: undefined });
     if (this.closeGhost(nodeId)) return;
     const node = this.tree.require(nodeId) as WindowNode;
-    const outcome = closingOutcome(this.tree.map, nodeId, this.sizeOf(listId), false);
+    const follows = this.marksFollowFront();
+    const outcome = closingOutcome(this.tree.map, nodeId, this.sizeOf(listId), false, follows);
     if (outcome === 'keep') {
       this.unlinkWindow(nodeId);
       return;
@@ -2982,7 +3008,7 @@ export class TreeSync {
     // The open tabs do not just go: into the archive, as a window of their own, like a
     // window of open tabs only. Saved entries below them stay in the window, in their place.
     const open: NodeId[] = [];
-    for (const n of goingTabs(descendants, node)) {
+    for (const n of goingTabs(descendants, node, follows)) {
       if (this.tree.get(n.id)) {
         this.liftChildren(n.id);
         open.push(n.id);

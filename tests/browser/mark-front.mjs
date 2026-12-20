@@ -9,7 +9,8 @@ import { backupOf, descendants, waitFor } from './lib.mjs';
 
 /**
  * Runs the example in the browser of `s`. `url(name)`: a page of the test's page server;
- * `tag`: what makes the window's name and its pages unique in this browser.
+ * `tag`: what makes the window's pages unique in this browser. The window has no name, so that
+ * nothing but the experiment keeps its open tabs when it closes.
  */
 export async function markFollowsFront(s, url, tag) {
   const page = (id) => url(`front-${id}-${tag}`);
@@ -21,15 +22,13 @@ export async function markFollowsFront(s, url, tag) {
       data: backupOf([
         {
           id: 'w',
-          name: `Front ${tag}`,
-          locked: true,
           nextOnClose: 'order',
           tabs: ['a', 'b', 'c', 'd'].map((id) => ({ id, url: page(id) })),
         },
       ]),
     });
     const windowId = await waitFor(
-      async () => (await s.nodes()).find((n) => n.name === `Front ${tag}`)?.id,
+      async () => (await s.nodes()).find((n) => n.url === page('a'))?.parentId,
     );
     assert.ok(windowId, 'imported');
     const tabs = async () => descendants(await s.nodes(), windowId).filter((n) => n.type === 'tab');
@@ -91,6 +90,13 @@ export async function markFollowsFront(s, url, tag) {
       'the window closed',
     );
     assert.equal((await marked()).join(), 'E', 'E keeps the mark');
+    // Everything stays saved in the window, A and F outside the queue.
+    for (const id of ['a', 'F']) {
+      const tab = await byUrl(id);
+      assert.equal(tab?.chromeTabId, null, `${id} stays saved in the window`);
+      assert.equal(tab.queueOrder, undefined, `${id} does not wait`);
+    }
+    assert.equal((await s.nodes()).find((n) => n.id === windowId).archivedAt, undefined);
     for (const id of ['b', 'c', 'd']) {
       assert.notEqual((await byUrl(id)).queueOrder, undefined, `${id} still waits`);
     }
