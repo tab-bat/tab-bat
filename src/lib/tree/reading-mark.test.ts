@@ -626,7 +626,7 @@ describe('markOnFront (Labs: the reading mark follows the tab in front)', () => 
     const tree = issueExample();
     tree.update<TabNode>('c', { chromeTabId: 9 });
     front(tree, 'c');
-    expect(markOnFront(tree.map, 'w', true)).toEqual([
+    expect(markOnFront(tree.map, 'w', true)).toStrictEqual([
       { id: 'a', readingMark: undefined },
       { id: 'c', readingMark: true },
     ]);
