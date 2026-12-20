@@ -1,5 +1,6 @@
 // Labs "Tab by tab: the reading mark follows the active tab" in Chrome (`mark-front.mjs`; the
 // same in Firefox in `firefox.test.mjs`).
+// covers: src/lib/tree/reading-mark.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extensionCopy, launch, pageServer, removeTempDirs, tempDir } from './lib.mjs';
