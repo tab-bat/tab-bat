@@ -7,7 +7,8 @@
 // clears it, following the active tab leaves the filter on, a saved window opens with the tab
 // in front (no tab created and closed; a refused one the old way) and, closed at once, keeps its
 // pages, the reading mark of a window worked tab by tab moves on, stays with "Close and keep"
-// and after the restart, a tab closed beside a pinned tab
+// and after the restart, with Labs it follows the tab in front and stays there when the window
+// closes (`mark-front.mjs`), a tab closed beside a pinned tab
 // of a one-by-one window does not come back when the next opens, a tab opened by hand in a
 // window reopened with the tabs open at close takes no saved entry, a private window leaves no
 // trace, the head shows open/all windows and tabs and follows a window opening, and after a
@@ -45,6 +46,7 @@ import {
   launchFirefox,
   requireFirefox,
 } from './firefox.mjs';
+import { markFollowsFront } from './mark-front.mjs';
 
 let pages;
 let s;
@@ -465,6 +467,11 @@ test(
         );
         markKept = f.id;
       },
+    );
+
+    await t.test(
+      'Labs: the reading mark follows the tab in front and stays there when the window closes',
+      () => markFollowsFront(s, (name) => pages.url(name), plain),
     );
 
     await t.test(
