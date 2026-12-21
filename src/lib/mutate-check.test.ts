@@ -1,15 +1,24 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   applyMutation,
+  dependencies,
   guardsTouchedBy,
+  importsOf,
+  isSourceFile,
+  isTestHelper,
+  resolveImport,
+  SETUP_FILES,
   sharedByGuards,
+  testsReaching,
   outcomeOf,
   parseGuards,
   parseRunReport,
   passedFiles,
   summarize,
   type Guard,
+  type SourceFile,
 } from './mutate-check';
 
 const guard: Guard = {
@@ -224,17 +233,27 @@ describe('guardsTouchedBy', () => {
     expect(guardsTouchedBy([folder], ['src/lib/treehouse.ts'])).toEqual([]);
   });
 
-  it('keeps all when a shared test helper, the test setup, the packages or the check itself changed', () => {
+  it('keeps all when the test configuration, the packages or the check itself changed', () => {
     for (const shared of [
-      'src/lib/background/test-background.ts',
-      'src\\lib\\tree\\test-tree.ts',
-      'src/lib/test/large.ts',
-      'src/test/setup.ts',
       'vitest.config.ts',
       'package.json',
       'package-lock.json',
       'scripts/mutate.mjs',
       'src/lib/mutate-check.ts',
+    ]) {
+      expect(
+        guardsTouchedBy([guard, other], [shared], [guard, other], []).map((g) => g.id),
+        shared,
+      ).toEqual(['g', 'h']);
+    }
+  });
+
+  it('keeps all when a shared test helper changed and the files are not known', () => {
+    for (const shared of [
+      'src/lib/background/test-background.ts',
+      'src\\lib\\tree\\test-tree.ts',
+      'src/lib/test/large.ts',
+      'src/test/setup.ts',
     ]) {
       expect(
         guardsTouchedBy([guard, other], [shared], [guard, other]).map((g) => g.id),
@@ -274,14 +293,194 @@ describe('guardsTouchedBy', () => {
     expect(guardsTouchedBy([changedSince], ['README.md'], [guard])).toEqual([]);
   });
 
-  it('the guards of the repository: a shared helper picks every one', () => {
-    const guards = parseGuards(readFileSync('scripts/guards.json', 'utf8'));
-    expect(guardsTouchedBy(guards, ['src/lib/background/test-background.ts'])).toHaveLength(
-      guards.length,
-    );
+  it('the guards of the repository: only the files of the check and the tests pick every one', () => {
+    expect(sharedByGuards('src/lib/background/test-background.ts')).toBe(false);
+    expect(sharedByGuards('src/test/setup.ts')).toBe(false);
     expect(sharedByGuards('src/lib/background/commit.ts')).toBe(false);
     expect(sharedByGuards('src/lib/background/commit.test.ts')).toBe(false);
     expect(sharedByGuards('scripts/guards.json')).toBe(false);
+  });
+});
+
+describe('importsOf and resolveImport', () => {
+  it('names the modules of imports, re-exports, import() and the mocks of Vitest', () => {
+    const source = [
+      "import { a } from './a';",
+      'import {',
+      '  b, // the second',
+      '  type C,',
+      "} from '../b.ts';",
+      "import type { D } from '@/lib/d';",
+      "import './side-effect';",
+      "export { e } from './e.js';",
+      "export * from '~/f';",
+      "const g = await import('./g');",
+      "vi.mock('./h', () => ({}));",
+      "const i = await vi.importActual('@@/scripts/i.mjs');",
+      "import svelte from 'svelte';",
+      "export const text = 'not a module';",
+      '<script lang="ts">import J from \'./J.svelte\';',
+      `  const source = "import { k } from './k';";`,
+    ].join('\n');
+    expect(importsOf(source).sort()).toEqual(
+      [
+        './a',
+        '../b.ts',
+        '@/lib/d',
+        './side-effect',
+        './e.js',
+        '~/f',
+        './g',
+        './h',
+        '@@/scripts/i.mjs',
+        'svelte',
+        './J.svelte',
+      ].sort(),
+    );
+  });
+
+  it('finds the file of a module of the repository, with or without its ending', () => {
+    const files = new Set([
+      'src/lib/a.ts',
+      'src/lib/b.svelte',
+      'src/lib/c/index.ts',
+      'src/lib/d.ts',
+      'scripts/e.mjs',
+      'src/f.json',
+    ]);
+    const exists = (path: string) => files.has(path);
+    const from = 'src/lib/x/y.test.ts';
+    expect(resolveImport(from, '../a', exists)).toBe('src/lib/a.ts');
+    expect(resolveImport(from, '../a.ts', exists)).toBe('src/lib/a.ts');
+    expect(resolveImport(from, '../d.js', exists)).toBe('src/lib/d.ts');
+    expect(resolveImport(from, './../b.svelte', exists)).toBe('src/lib/b.svelte');
+    expect(resolveImport(from, '../c', exists)).toBe('src/lib/c/index.ts');
+    expect(resolveImport(from, '@/lib/a', exists)).toBe('src/lib/a.ts');
+    expect(resolveImport(from, '~/lib/a?raw', exists)).toBe('src/lib/a.ts');
+    expect(resolveImport(from, '@@/scripts/e.mjs', exists)).toBe('scripts/e.mjs');
+    expect(resolveImport(from, '../../f.json', exists)).toBe('src/f.json');
+  });
+
+  it('leaves packages out, and says when a module of the repository has no file', () => {
+    const exists = () => false;
+    expect(resolveImport('src/a.ts', 'svelte', exists)).toBeNull();
+    expect(resolveImport('src/a.ts', '@testing-library/svelte', exists)).toBeNull();
+    expect(resolveImport('src/a.ts', 'node:fs', exists)).toBeNull();
+    expect(resolveImport('src/a.ts', './gone', exists)).toBeUndefined();
+    expect(resolveImport('src/a.ts', '@/gone', exists)).toBeUndefined();
+  });
+});
+
+describe('a changed shared test helper', () => {
+  const helper = 'src/lib/test/large.ts';
+  const files: SourceFile[] = [
+    { path: helper, source: "import { tree } from '../tree';" },
+    { path: 'src/lib/tree.ts', source: '' },
+    { path: 'src/lib/fixture.ts', source: "export * from './test/large';" },
+    { path: 'src/lib/direct.test.ts', source: "import { large } from './test/large';" },
+    { path: 'src/lib/through.test.ts', source: "import { fixture } from '@/lib/fixture';" },
+    { path: 'src/lib/data.test.ts', source: "readFileSync('src/lib/test/large.ts');" },
+    { path: 'src/lib/folder/inner.test.ts', source: "import '../test/large';" },
+    { path: 'src/lib/other.test.ts', source: "import { tree } from './tree';" },
+    { path: 'src/test/setup.ts', source: "import 'fake-indexeddb/auto';" },
+  ];
+  const at = (id: string, tests: string[], file = 'src/lib/tree.ts'): Guard => ({
+    ...guard,
+    id,
+    file,
+    tests,
+  });
+  const guards = [
+    at('direct', ['src/lib/direct.test.ts']),
+    at('through', ['src/lib/other.test.ts', 'src/lib/through.test.ts']),
+    at('data', ['src/lib/data.test.ts']),
+    at('folder', ['src/lib/folder/']),
+    at('other', ['src/lib/other.test.ts']),
+    at('emptyFolder', ['src/lib/none']),
+  ];
+  const picked = (changed: string[], list: readonly SourceFile[] = files) =>
+    guardsTouchedBy(guards, changed, undefined, list).map((g) => g.id);
+
+  it('keeps only the guards whose tests depend on it, also through other files', () => {
+    expect(picked([helper])).toEqual(['direct', 'through', 'data', 'folder']);
+  });
+
+  it('keeps the guards whose guarded file depends on it', () => {
+    const own = at('own', ['src/lib/other.test.ts'], 'src/lib/fixture.ts');
+    expect(guardsTouchedBy([own], [helper], undefined, files).map((g) => g.id)).toEqual(['own']);
+  });
+
+  it('keeps all when a setup file depends on it, or is it', () => {
+    const setup: SourceFile = { path: 'src/test/setup.ts', source: "import '../lib/test/large';" };
+    const withSetup = [...files.filter((f) => f.path !== setup.path), setup];
+    expect(picked([helper], withSetup)).toHaveLength(guards.length);
+    expect(picked(['src/test/setup.ts'])).toHaveLength(guards.length);
+  });
+
+  it('keeps all when no file depends on it: it may be read in a way not seen', () => {
+    const alone = files.filter((f) => !f.source.includes('large'));
+    expect(picked([helper], alone)).toHaveLength(guards.length);
+    expect(testsReaching(['src/lib/test/gone.ts'], files)).toBeUndefined();
+  });
+
+  it('is a helper only when it is no test and not shared by every guard', () => {
+    expect(isTestHelper('src/lib/background/test-background.ts')).toBe(true);
+    expect(isTestHelper('src/test/view.ts')).toBe(true);
+    expect(isTestHelper('src/lib/test/large.test.ts')).toBe(false);
+    expect(isTestHelper('vitest.config.ts')).toBe(false);
+    expect(isTestHelper('src/lib/tree.ts')).toBe(false);
+  });
+});
+
+/** The files of the repository, as `scripts/mutate.mjs` reads them. */
+function repositoryFiles(): SourceFile[] {
+  return execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], {
+    encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+  })
+    .split('\n')
+    .filter((path) => isSourceFile(path) && existsSync(path))
+    .map((path) => ({ path, source: readFileSync(path, 'utf8') }));
+}
+
+describe('the imports of the repository', () => {
+  it('each module of the repository that a file imports is found', () => {
+    // Files made by a build or by `wxt prepare`, and the examples of this test.
+    const known = [
+      'eslint.config.js ./.wxt/eslint-auto-imports.mjs',
+      'website/src/content/news.ts ./news.json',
+      'website/src/lib/stats.ts ../content/stats/history.json',
+      'src/lib/mutate-check.test.ts ./g',
+      'src/lib/mutate-check.test.ts ./h',
+      'src/lib/mutate-check.test.ts @@/scripts/i.mjs',
+    ];
+    const unresolved = dependencies(repositoryFiles()).unresolved.map(
+      ({ from, name }) => `${from} ${name}`,
+    );
+    expect(unresolved.filter((line) => !known.includes(line))).toEqual([]);
+  });
+
+  it('the setup files are those of vitest.config.ts', () => {
+    const config = readFileSync('vitest.config.ts', 'utf8');
+    const listed = /setupFiles: \[([^\]]*)\]/.exec(config)?.[1] ?? '';
+    const named = [...listed.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+    expect(named.filter((name) => !name?.startsWith('virtual:'))).toEqual(SETUP_FILES);
+  });
+
+  it('a change to the test background picks the guards whose tests use it, not all', () => {
+    const guards = parseGuards(readFileSync('scripts/guards.json', 'utf8'));
+    const files = repositoryFiles();
+    const helper = 'src/lib/background/test-background.ts';
+    const picked = guardsTouchedBy(guards, [helper], undefined, files);
+    const users = files
+      .filter((f) => /\.test\.ts$/.test(f.path) && f.source.includes('test-background'))
+      .map((f) => f.path);
+    expect(users.length).toBeGreaterThan(0);
+    expect(picked.length).toBeGreaterThan(0);
+    expect(picked.length).toBeLessThan(guards.length);
+    for (const g of guards) {
+      if (g.tests.some((t) => users.includes(t))) expect(picked, g.id).toContain(g);
+    }
   });
 });
 

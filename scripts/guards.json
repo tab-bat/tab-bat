@@ -4366,5 +4366,53 @@
     "pattern": "      slot.retired = tabId;\n      return undefined;",
     "mutation": "      await tabs.close(tabId);\n      return undefined;",
     "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "mutate-helper-picks-its-tests",
+    "what": "after a change to a shared test helper, the guards whose tests import it are tried",
+    "file": "src/lib/mutate-check.ts",
+    "pattern": "guard.tests.some(reaches),",
+    "mutation": "false,",
+    "tests": ["src/lib/mutate-check.test.ts"]
+  },
+  {
+    "id": "mutate-helper-through-other-files",
+    "what": "a test that imports a shared test helper through other files counts as importing it",
+    "file": "src/lib/mutate-check.ts",
+    "pattern": "    queue.push(...(usedBy.get(path) ?? []));",
+    "mutation": "",
+    "tests": ["src/lib/mutate-check.test.ts"]
+  },
+  {
+    "id": "mutate-helper-data-read-by-tests",
+    "what": "a test that names a shared test helper's file (reads its data) counts as importing it",
+    "file": "src/lib/mutate-check.ts",
+    "pattern": "const reads = isTest(path) || sharedByTests(path);",
+    "mutation": "const reads = false;",
+    "tests": ["src/lib/mutate-check.test.ts"]
+  },
+  {
+    "id": "mutate-helper-of-setup-tries-all",
+    "what": "a shared test helper that a setup file imports tries every guard",
+    "file": "src/lib/mutate-check.ts",
+    "pattern": "  if (SETUP_FILES.some((setup) => reached.has(setup))) return undefined;",
+    "mutation": "",
+    "tests": ["src/lib/mutate-check.test.ts"]
+  },
+  {
+    "id": "mutate-helper-unused-tries-all",
+    "what": "a shared test helper that no file imports tries every guard: it may be read in a way not seen",
+    "file": "src/lib/mutate-check.ts",
+    "pattern": "  if (helpers.some((helper) => (usedBy.get(helper) ?? []).length === 0)) return undefined;",
+    "mutation": "",
+    "tests": ["src/lib/mutate-check.test.ts"]
+  },
+  {
+    "id": "mutate-helper-unknown-tries-all",
+    "what": "without the files of the repository, a changed shared test helper tries every guard",
+    "file": "src/lib/mutate-check.ts",
+    "pattern": "    if (reaching === undefined) return [...guards];",
+    "mutation": "",
+    "tests": ["src/lib/mutate-check.test.ts"]
   }
 ]

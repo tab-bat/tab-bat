@@ -7,8 +7,8 @@
 //   2. coverage    the unit tests with the coverage floors (the only unit test run), then the
 //                  coverage of the changed files; on a release or hotfix branch a baseline
 //                  whose numbers rose fails too (--strict-baseline)
-//   3. mutation    the mutation spot check, every guard (it changes files in place, so
-//                  nothing else runs meanwhile)
+//   3. mutation    the mutation spot check, every guard (in copies of the tree, two guards
+//                  at once: scripts/mutate.mjs)
 //   4. browser     the browser tests, several files at once (scripts/test-browser.mjs)
 //
 // Each check writes its output to .stats/checks/<name>.log; at the end one table with the
@@ -31,6 +31,9 @@
 //
 // What a check itself left open (a line "NOT CHECKED: …" in its output) is said again under
 // the table, so that "passed" never stands for more than what ran.
+//
+// It runs at below-normal priority, and so does every check it starts (they inherit it), so
+// that the computer stays usable meanwhile.
 import { execFileSync, spawn } from 'node:child_process';
 import {
   createWriteStream,
@@ -41,6 +44,7 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { constants, setPriority } from 'node:os';
 import { join } from 'node:path';
 import {
   browserTestPlan,
@@ -50,6 +54,12 @@ import {
   unitTestPlan,
 } from '../src/lib/changed-checks.ts';
 import { inScope, parseBaseline } from '../src/lib/coverage-check.ts';
+
+try {
+  setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
+} catch {
+  // ignore: the priority is a courtesy to the computer, not needed for the checks.
+}
 
 const LOGS = '.stats/checks';
 const PHASES = ['checks', 'coverage', 'mutation', 'browser'];

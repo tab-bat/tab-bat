@@ -266,6 +266,19 @@ describe('what the website scope skips reads nothing of the website', () => {
           "'website/**',",
         ],
       ],
+      [
+        // Imports of files a build of the website writes: known as not found, not read.
+        'src/lib/mutate-check.test.ts',
+        [
+          "'website/src/content/news.ts ./news.json',",
+          "'website/src/lib/stats.ts ../content/stats/history.json',",
+        ],
+      ],
+      [
+        // Links the website's packages into its copies of the tree; reads nothing of them.
+        'scripts/mutate.mjs',
+        ["const LINKED = ['server/node_modules', 'website/node_modules'];"],
+      ],
     ]);
     const files = [
       ...filesBelow('src'),
