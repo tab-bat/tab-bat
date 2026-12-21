@@ -77,6 +77,6 @@
   },
   "license": "AGPL-3.0-or-later",
   "volta": {
-    "node": "26.13.1"
+    "node": "26.15.1"
   }
 }
