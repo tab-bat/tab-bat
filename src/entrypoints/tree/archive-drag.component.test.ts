@@ -73,7 +73,10 @@ function drag(type: string, element: HTMLElement, init: MouseEventInit = {}) {
     clientY: 1,
     ...init,
   });
-  Object.defineProperty(event, 'dataTransfer', { value: new DataTransfer() });
+  const data = new DataTransfer();
+  // happy-dom has no drag image; the browser takes the chip a drag starts with.
+  data.setDragImage = () => undefined;
+  Object.defineProperty(event, 'dataTransfer', { value: data });
   element.dispatchEvent(event);
   flushSync();
   return event.dataTransfer!.dropEffect !== 'none';
@@ -165,8 +168,9 @@ describe('dragging out of the archive', () => {
     const { sent } = await treeView();
     expect(dragOver('old', rowOf('w2'), { clientY: 1 })).toBe(true);
     drag('drop', rowOf('w2'), { clientY: 1 });
+    // The top of w2 is the gap below w1's block: after w1, the same spot as before w2.
     expect(moved(sent)).toMatchObject([
-      { type: 'move', nodeId: 'old', targetId: 'w2', position: 'before' },
+      { type: 'move', nodeId: 'old', targetId: 'w1', position: 'after' },
     ]);
   });
 });

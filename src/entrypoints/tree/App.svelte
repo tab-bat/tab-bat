@@ -87,8 +87,8 @@
   /** The height of the toolbar and search, under which the window head sticks. */
   let topHeight = $state(0);
   let main: HTMLElement;
-  // The experiments for dragging (Labs): the pointer for the label, the scrolling at the edge
-  // of the list below the toolbar.
+  // While dragging: the pointer for the label, the scrolling at the edge of the list below
+  // the toolbar.
   $effect(() =>
     client.drag.follow(window, {
       dragging: () => client.dragging,
@@ -694,17 +694,14 @@
 <main
   bind:this={main}
   class:shift-held={shiftHeld}
-  class:drop-lines={client.drag.labs.dropGap || client.drag.labs.dropLevel}
-  class:drop-preview={client.drag.labs.dropPlaces === 'preview' ||
-    client.drag.labs.dropPlaces === 'placeholder'}
-  class:drop-greyed={client.drag.labs.dropGreyed && client.dragging}
-  style:--drop-width={client.drag.labs.dropWidth === 'three' ? '3px' : undefined}
+  class:drop-preview={client.drag.previewing}
+  class:drop-greyed={client.dragging}
   onpointerdown={onMainPointerDown}
   onpointermove={onMainPointerMove}
   onpointerup={onMainPointerUp}
   onpointercancel={onMainPointerUp}
 >
-  <!-- Also until the experiments in Labs are read, so that the tree is drawn once. -->
+  <!-- Also until the settings for dragging and Labs are read, so that the tree is drawn once. -->
   {#if !client.loaded || !client.drag.ready}
     <p class="hint">{t.tree.connecting}</p>
   {:else}

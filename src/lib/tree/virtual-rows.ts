@@ -46,18 +46,14 @@ export interface EntryRow {
   windowId: NodeId | undefined;
   /** The last row of its window's block: the block's own gap below goes under it. */
   windowEnd: boolean;
-  /**
-   * Dragged, folded away while the drag lasts (an experiment in Labs): kept in the page
-   * without height, as the browser ends the drag on its row.
-   */
-  folded?: boolean;
 }
 
 export type FlatRow = ListHeadRow | EntryRow;
 
 /**
- * A faint copy of the dragged entries where they would land (an experiment in Labs): a row
- * of the view only, no entry of the tree, gone when the drag ends.
+ * A preview of the dragged entries where they would land (a faint copy or a placeholder,
+ * Settings → Appearance): a row of the view only, no entry of the tree, gone when the drag
+ * ends.
  */
 export interface GhostRow {
   kind: 'ghost';
@@ -181,10 +177,6 @@ const WINDOW_END = 1.6;
  * Rows of one class are taken to be of one height until measured: the kind of row, and
  * whether the gap below a window's block goes under it.
  */
-/** A row folded away while dragging: no height, not measured. */
-const isFolded = (row: ViewRow): boolean =>
-  row.kind !== 'list-head' && row.kind !== 'ghost' && row.folded === true;
-
 const treeClass = (row: ViewRow): string =>
   row.kind !== 'list-head' && row.kind !== 'ghost' && row.windowEnd ? `${row.kind}:end` : row.kind;
 
@@ -210,13 +202,11 @@ export class RowHeights<R extends { key: string }> {
   constructor(
     private readonly classOf: (row: R) => string,
     private readonly guess: (row: R) => number,
-    /** Rows without height for now: they count 0 and are not measured. */
-    private readonly hidden: (row: R) => boolean = () => false,
   ) {}
 
   /** Notes a measured height; whether anything changed. */
   set(row: R, height: number): boolean {
-    if (!Number.isFinite(height) || height < 0 || this.hidden(row)) return false;
+    if (!Number.isFinite(height) || height < 0) return false;
     const rowClass = this.classOf(row);
     if (!this.perClass.has(rowClass) && height > 0) this.perClass.set(rowClass, height);
     if (this.measured.get(row.key)?.height === height) return false;
@@ -226,7 +216,6 @@ export class RowHeights<R extends { key: string }> {
 
   /** The height of a row: as measured, else as measured for its class, else the guess. */
   of(row: R): number {
-    if (this.hidden(row)) return 0;
     return (
       this.measured.get(row.key)?.height ?? this.perClass.get(this.classOf(row)) ?? this.guess(row)
     );
@@ -265,8 +254,7 @@ export class RowHeights<R extends { key: string }> {
 }
 
 /** The heights of the virtual tree's rows. */
-export const treeRowHeights = (): RowHeights<ViewRow> =>
-  new RowHeights(treeClass, treeGuess, isFolded);
+export const treeRowHeights = (): RowHeights<ViewRow> => new RowHeights(treeClass, treeGuess);
 
 /** Where each row starts: `starts[i]` is the top of row i, `starts[rows.length]` the total. */
 export function rowStarts<R extends { key: string }>(
@@ -359,71 +347,6 @@ export function blockEnd(rows: readonly ViewRow[], index: number): number {
     end = i;
   }
   return end;
-}
-
-/**
- * The last row of a block that is shown: past the rows folded away at its end, but not
- * above `from` (its own row).
- */
-export function lastShown(rows: readonly ViewRow[], end: number, from: number): number {
-  let index = end;
-  while (index > from && rows[index] && isFolded(rows[index]!)) index--;
-  return index;
-}
-
-/**
- * The entries whose rows go while the dragged ones fold away (an experiment in Labs): the
- * dragged entries and everything shown inside them. A row inside that takes the drop itself
- * (`takes`: a place in the queue) stays, with the rows it hangs on up to the dragged one, so
- * that its indent and tree lines still say whose it is.
- */
-export function foldedAway(
-  rows: readonly FlatRow[],
-  dragged: ReadonlySet<NodeId>,
-  takes: (row: EntryRow) => boolean,
-): Set<NodeId> {
-  const away = new Set<NodeId>();
-  /** The rows from the dragged one down to the current one, one per level. */
-  let path: EntryRow[] = [];
-  for (const row of rows) {
-    if (row.kind === 'list-head') {
-      path = [];
-      continue;
-    }
-    path = path.filter((above) => above.level < row.level);
-    if (path.length === 0 && !dragged.has(row.id)) continue;
-    path.push(row);
-    away.add(row.id);
-    if (takes(row)) for (const { id } of path) away.delete(id);
-  }
-  return away;
-}
-
-/**
- * The rows while the dragged entries are folded away (an experiment in Labs): each dragged
- * entry that goes keeps a row without height (`folded`), as the browser ends the drag on its
- * row; the rows inside it are left out. The others are taken from `without`, the rows made
- * without those that go (`foldedAway`), so that their tree lines and places among the siblings
- * are as if those were gone.
- */
-export function foldRows(
-  rows: readonly FlatRow[],
-  without: readonly FlatRow[],
-  dragged: ReadonlySet<NodeId>,
-): FlatRow[] {
-  if (dragged.size === 0) return [...rows];
-  const byKey = new Map(without.map((row) => [row.key, row]));
-  const folded: FlatRow[] = [];
-  for (let index = 0; index < rows.length; index++) {
-    const row = rows[index]!;
-    const stays = byKey.get(row.key);
-    if (stays) folded.push(stays);
-    else if (row.kind !== 'list-head' && dragged.has(row.id)) {
-      folded.push({ ...row, folded: true });
-      index = blockEnd(rows, index);
-    }
-  }
-  return folded;
 }
 
 /**

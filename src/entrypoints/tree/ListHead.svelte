@@ -114,8 +114,8 @@
 
   /* Marked as a window is as a target ("into this"): a line in the drop colour, not grey alone. */
   .list-head.drop .list-toggle {
-    outline: var(--drop-width, 2px) solid var(--drop);
-    outline-offset: calc(-1 * var(--drop-width, 2px));
+    outline: var(--drop-width) solid var(--drop);
+    outline-offset: calc(-1 * var(--drop-width));
     background: var(--row-hover);
   }
 

@@ -4534,5 +4534,29 @@
     "pattern": "  'wxt.config.ts',\n];",
     "mutation": "];",
     "tests": ["src/lib/mutate-check.test.ts"]
+  },
+  {
+    "id": "drop-preview-choice",
+    "what": "the preview at the landing spot shows only when Settings → Appearance asks for it",
+    "file": "src/entrypoints/tree/drag-aids.svelte.ts",
+    "pattern": "return this.preview !== 'off';",
+    "mutation": "return false;",
+    "tests": ["src/entrypoints/tree/drag-aids.svelte.component.test.ts"]
+  },
+  {
+    "id": "drop-block-choice",
+    "what": "the landing block is drawn as the chosen kind: a tint only for the tints",
+    "file": "src/entrypoints/tree/TreeItem.svelte",
+    "pattern": "{#if shown === 'tint' || shown === 'barTint'}",
+    "mutation": "{#if shown !== 'off'}",
+    "tests": ["src/entrypoints/tree/TreeItem.component.test.ts"]
+  },
+  {
+    "id": "drop-label-clear-of-cursor",
+    "what": "the label while dragging starts far enough right of the pointer to stay clear of the system cursor's move/copy box",
+    "file": "src/lib/tree/drop-place.ts",
+    "pattern": "Math.min(point.x + LABEL_RIGHT_PX,",
+    "mutation": "Math.min(point.x + 12,",
+    "tests": ["src/lib/tree/drop-place.test.ts"]
   }
 ]

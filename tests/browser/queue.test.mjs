@@ -216,7 +216,7 @@ test('tabs join the queue, move in it and leave it: menu, keys, numbers, draggin
   await tree.close();
 });
 
-test('a tab dragged onto the number of a tab below it: only it joins, also while the dragged rows fold away', async () => {
+test('a tab dragged onto the number of a tab below it: only it joins', async () => {
   // p with tabs below it: p1 (with p1a), p2, p3, p4; o above it, q below. The queue: p2, p3, p1a, q.
   const url = (id) => pages.url(`nest-${id}`);
   const tab = (id) => ({ id, title: `Tab ${id}`, url: url(id) });
@@ -266,13 +266,12 @@ test('a tab dragged onto the number of a tab below it: only it joins, also while
   const before = await children();
 
   const ALL = 'n o p p1 p1a p2 p3 p4 q';
-  const FOLDED = 'n o p p1 p1a p2 p3 q';
-  /** The rows of the window as drawn, without those folded away. */
+  /** The rows of the window as drawn. */
   const drawn = () =>
     tree.evaluate(
       (of) =>
         [...document.querySelectorAll('.row[data-id]')]
-          .filter((one) => of[one.dataset.id] && !one.closest('li.folded'))
+          .filter((one) => of[one.dataset.id])
           .map((one) => of[one.dataset.id])
           .join(' '),
       names,
@@ -282,8 +281,8 @@ test('a tab dragged onto the number of a tab below it: only it joins, also while
       await waitFor(async () => (await drawn()) === expected),
       `${what}: ${expected}, but ${await drawn()}`,
     );
-  const open = async (labs) => {
-    await s.setStorage({ labs });
+  const open = async (settings) => {
+    await s.setStorage(settings);
     tree = await s.browser.newPage();
     tree.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
     await tree.setViewport({ width: 900, height: 700 });
@@ -306,13 +305,13 @@ test('a tab dragged onto the number of a tab below it: only it joins, also while
     );
   const NUMBER = '[data-queue-place]';
 
-  for (const labs of [{}, { dropFold: true, dropLabel: true, dropGap: true }]) {
-    const what = JSON.stringify(labs);
-    await open(labs);
+  {
+    const what = 'dropped';
+    await open({ dropPreview: 'off', dropBlock: 'off' });
     await syntheticDrag(tree);
     const start = async () => {
       await tree.evaluate((id) => window.__drag.start(id), nest.p);
-      await draws(labs.dropFold ? FOLDED : ALL, what);
+      await draws(ALL, what);
     };
     const over = ({ x, y }) => tree.evaluate((...at) => void window.__drag.overPoint(...at), x, y);
     const dropAt = ({ x, y }) => tree.evaluate((...at) => window.__drag.dropPoint(...at), x, y);
@@ -339,12 +338,12 @@ test('a tab dragged onto the number of a tab below it: only it joins, also while
       what,
     );
 
-    // Beside the number nothing lands, and nothing is said or marked.
+    // Beside the number nothing lands: the label says so, and nothing is marked.
     const beside = await box('p3', '.title');
     await over(beside);
-    // A fixed wait: nothing appears.
+    // A fixed wait: no mark appears.
     await sleep(100);
-    assert.equal(await label(), undefined, what);
+    assert.equal(await label(), 'Not here', what);
     assert.equal(await tree.$('.drop-before, .drop-after, .drop-inside'), null, what);
     await dropAt(beside);
     // A fixed wait: nothing is changed.
@@ -359,7 +358,7 @@ test('a tab dragged onto the number of a tab below it: only it joins, also while
     const said = () =>
       tree.$eval(`.row[data-id="${nest.p3}"] [data-queue-place]`, (one) => one.textContent.trim());
     assert.ok(await waitFor(async () => (await said()) === 'Queue at place 2'), what);
-    assert.equal(await label(), labs.dropLabel ? 'Queue at place 2' : undefined);
+    assert.equal(await label(), 'Queue at place 2');
     await dropAt(number);
     await queues('p2 p p3 p1a q', what);
     assert.deepEqual(await children(), before, `${what}: the tree stays`);
@@ -369,16 +368,16 @@ test('a tab dragged onto the number of a tab below it: only it joins, also while
     await tree.close();
   }
 
-  // With the mouse: the dragged row stays under the pointer while the others fold, and no row
-  // moves on the way to the number, with the preview and the block of the experiments.
-  await open({ dropFold: true, dropPlaces: 'preview', dropBlock: 'barTint' });
+  // With the mouse: the dragged row stays under the pointer, and no row moves on the way to the
+  // number, with the preview and the landing block.
+  await open({ dropPreview: 'preview', dropBlock: 'barTint' });
   await tree.bringToFront();
   assert.ok(await waitFor(() => tree.evaluate(() => document.hasFocus())));
   const from = await box('p', '.title');
   await tree.mouse.move(from.x, from.y);
   await tree.mouse.down();
   await tree.mouse.move(from.x, from.y + 4, { steps: 4 });
-  await draws(FOLDED, 'with the mouse');
+  await draws(ALL, 'with the mouse');
   assert.equal((await box('p', '.title')).top, from.top, 'the dragged row stays where it was');
   const tops = async () => {
     const boxes = await Promise.all(['p', 'p1a', 'p3'].map((id) => box(id, '.title')));
@@ -413,7 +412,7 @@ test('a tab dragged onto the number of a tab below it: only it joins, also while
   assert.deepEqual(await children(), before, 'with the mouse: the tree stays');
   await tree.close();
 
-  await s.setStorage({ labs: {} });
+  await s.setStorage({ dropPreview: 'off', dropBlock: 'off' });
   await s.send({ type: 'delete', nodeId: nest.n, withChildren: true });
   assert.ok(await waitFor(async () => (await node(nest.n)) === undefined));
   assert.deepEqual(s.errors, []);

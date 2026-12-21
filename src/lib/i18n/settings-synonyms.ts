@@ -28,6 +28,7 @@ export const settingsSynonyms = defineMessages({
       { typed: ['badge', 'counter'], means: ['toolbar icon'] },
       { typed: ['computer', 'machine'], means: ['device'] },
       { typed: ['changelog', 'updates'], means: ['what is new'] },
+      { typed: ['drop', 'dragging'], means: ['dragged'] },
     ),
   },
   de: {
@@ -54,6 +55,7 @@ export const settingsSynonyms = defineMessages({
       { typed: ['sicherung', 'sicherungskopie'], means: ['backup'] },
       { typed: ['backups'], means: ['sichern'] },
       { typed: ['changelog', 'updates'], means: ['neuigkeiten'] },
+      { typed: ['ziehen', 'ablegen', 'drag', 'drop'], means: ['gezogene'] },
     ),
   },
 });

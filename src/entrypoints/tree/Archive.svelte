@@ -226,12 +226,12 @@
 <style>
   /* Marked as a list's head is: a line in the drop colour, not grey alone. */
   .header.drop .toggle {
-    outline: var(--drop-width, 2px) solid var(--drop);
-    outline-offset: calc(-1 * var(--drop-width, 2px));
+    outline: var(--drop-width) solid var(--drop);
+    outline-offset: calc(-1 * var(--drop-width));
     background: var(--row-hover);
   }
 
-  /* What is dragged may not land on the heading: grayed out while dragging (Labs). */
+  /* What is dragged may not land on the heading: grayed out while dragging. */
   :global(main.drop-greyed) .header:not(.takes) {
     opacity: 0.38;
     filter: grayscale(1);

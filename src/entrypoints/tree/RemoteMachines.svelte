@@ -571,7 +571,7 @@
 {/if}
 
 <style>
-  /* Nothing dragged may land here: grayed out while dragging (an experiment in Labs). */
+  /* Nothing dragged may land here: grayed out while dragging. */
   :global(main.drop-greyed) .remotes {
     opacity: 0.38;
     filter: grayscale(1);

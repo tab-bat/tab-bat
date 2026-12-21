@@ -176,7 +176,7 @@ export default defineMessages({
     queuePlaceAction: 'Move',
     queuePlaceNoNumber: 'That is not a place: enter a whole number.',
     dropNoLinks: 'Only web addresses (http, https) and files can be dropped here.',
-    // The label at the pointer while dragging (an experiment in Labs).
+    // The label at the pointer while dragging.
     dropWhere: {
       into: (name: string) => `Into ›${name}‹`,
       before: (name: string) => `Before ›${name}‹`,
@@ -189,7 +189,7 @@ export default defineMessages({
       windows === dragged
         ? 'To the top of the archive'
         : `${windows} of ${dragged} to the top of the archive`,
-    /** Several dragged entries of mixed kinds, on the compact drag image (Labs). */
+    /** Several dragged entries of mixed kinds, on the compact drag image. */
     dragEntries: (count: number) => (count === 1 ? '1 entry' : `${count} entries`),
     dropRefused: {
       here: 'Not here',

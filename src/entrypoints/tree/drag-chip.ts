@@ -1,5 +1,5 @@
 /**
- * The compact drag image (experiment 9 in Labs): instead of the browser's picture of the
+ * The compact drag image: instead of the browser's picture of the
  * dragged row, a small chip at the pointer with the entry's icon and name, or for several
  * entries how many. It is made for the start of a drag only: the browser takes its picture
  * then, so the chip is put in the page out of view (Firefox draws only an element that is in

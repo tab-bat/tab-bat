@@ -16,18 +16,14 @@ export interface DropTarget {
 }
 
 /**
- * How a row is split where "into" is allowed: a quarter for before, half for into, a
- * quarter for after (as always), or a third each (an experiment in Labs).
+ * The places in order of preference for the pointer's place over a row: where "into" is
+ * allowed, a quarter for before, half for into and a quarter for after.
  */
-export type DropZones = 'quarters' | 'thirds';
-
-/** The places in order of preference for the pointer's place over a row. */
-function preferredPlaces(ratio: number, inside: boolean, zones: DropZones): DropPosition[] {
+function preferredPlaces(ratio: number, inside: boolean): DropPosition[] {
   if (!inside) return ratio < 0.5 ? ['before', 'after'] : ['after', 'before'];
-  const edge = zones === 'thirds' ? 1 / 3 : 0.25;
-  return ratio < edge
+  return ratio < 0.25
     ? ['before', 'inside', 'after']
-    : ratio > 1 - edge
+    : ratio > 0.75
       ? ['after', 'inside', 'before']
       : ['inside', ratio < 0.5 ? 'before' : 'after'];
 }
@@ -37,7 +33,6 @@ function preferredPlaces(ratio: number, inside: boolean, zones: DropZones): Drop
  * @param rowId the row under the pointer
  * @param ratio how far down the row the pointer is, 0 (top) to 1 (bottom)
  * @param alone with Shift: a section heading moves without its windows
- * @param zones how the row is split into before, into and after
  * @returns where they would land, or undefined if nowhere
  */
 export function dropTargetFor(
@@ -45,7 +40,7 @@ export function dropTargetFor(
   dragged: readonly NodeId[],
   rowId: NodeId,
   ratio: number,
-  { alone = false, zones = 'quarters' }: { alone?: boolean; zones?: DropZones } = {},
+  { alone = false }: { alone?: boolean } = {},
 ): DropTarget | undefined {
   const draggedId = dragged[0];
   if (!nodes.has(rowId)) return undefined;
@@ -59,7 +54,7 @@ export function dropTargetFor(
       ? sectionLanding(nodes, first.id, rowId, ratio < 0.5 ? 'before' : 'after')
       : undefined;
   }
-  const position = preferredPlaces(ratio, allowed('inside'), zones).find(allowed);
+  const position = preferredPlaces(ratio, allowed('inside')).find(allowed);
   return position ? { id: rowId, position } : undefined;
 }
 
@@ -73,8 +68,6 @@ export function linkDropTarget(
   ratio: number,
 ): DropTarget | undefined {
   if (!nodes.has(rowId)) return undefined;
-  const position = preferredPlaces(ratio, true, 'quarters').find((p) =>
-    canPlaceNew(nodes, 'tab', rowId, p),
-  );
+  const position = preferredPlaces(ratio, true).find((p) => canPlaceNew(nodes, 'tab', rowId, p));
   return position ? { id: rowId, position } : undefined;
 }

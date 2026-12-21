@@ -869,7 +869,7 @@ describe('the places in the queue of a window worked tab by tab', () => {
    * p with tabs below it: p1 (p1a third in the queue), p2 (opens next), p3 (second); q beside
    * it, fourth.
    */
-  function below(labs: Partial<TreeClient['drag']['labs']> = {}) {
+  function below() {
     const tree = new TestTree();
     tree.window('w', { nextOnClose: 'order' });
     tree.tab('p', 'w');
@@ -880,17 +880,11 @@ describe('the places in the queue of a window worked tab by tab', () => {
     tree.tab('p4', 'p');
     tree.tab('q', 'w', { queueOrder: 4 });
     const view = connectedView(tree.nodes);
-    view.client.drag.labs = { ...view.client.drag.labs, ...labs };
     draw(view.client, 'w');
     return view;
   }
   const grown = () =>
     [...document.querySelectorAll<HTMLElement>('.row:has(.grows)')].map((one) => one.dataset.id);
-  /** The rows in the page, those folded away with a star. */
-  const drawn = () =>
-    [...document.querySelectorAll<HTMLElement>('.row')].map(
-      (one) => one.dataset.id + (one.closest('li')!.classList.contains('folded') ? '*' : ''),
-    );
 
   it('the places of tabs below the dragged one take it, beside them nothing lands', async () => {
     const { client, sent } = below();
@@ -931,8 +925,9 @@ describe('the places in the queue of a window worked tab by tab', () => {
     client.dropTarget = { id: 'q', position: 'before' };
     await fireEvent.dragOver(row('p4'), { clientY: 2 });
     expect(client.dropTarget).toBeUndefined();
-    // The preview of an experiment keeps its room, empty: nothing moves, nothing is promised.
-    client.drag.labs = { ...client.drag.labs, dropPlaces: 'preview' };
+    // The preview at the landing spot keeps its room, empty: nothing moves, nothing is
+    // promised.
+    client.drag.preview = 'preview';
     client.dropTarget = { id: 'q', position: 'before' };
     await fireEvent.dragOver(row('q'), { clientY: 2 });
     const ghost = () => document.querySelector('[data-drop-ghost]')!;
@@ -950,23 +945,20 @@ describe('the places in the queue of a window worked tab by tab', () => {
     expect(ghost().className).toContain('empty');
   });
 
-  it('folding away, the rows with a place stay, with those they hang on', async () => {
-    const { client } = below({ dropFold: true });
-    await fireEvent.dragStart(row('p'));
-    await vi.waitFor(() => expect(client.drag.folded).toBe(true));
+  it('the landing block shows as its setting says, and not at all when it is off', async () => {
+    const { client } = below();
+    await fireEvent.dragStart(row('q'));
+    client.dropTarget = { id: 'p2', position: 'after' };
+    // Off (the default): longer than the block waits, and still nothing.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(document.querySelector('li.in-block')).toBeNull();
+    client.drag.blockShown = 'bar';
+    await vi.waitFor(() => expect(document.querySelector('li.in-block .block-bar')).not.toBeNull());
+    expect(document.querySelector('.block-tint')).toBeNull();
+    client.drag.blockShown = 'tint';
     await tick();
-    expect(drawn()).toEqual(['w', 'p', 'p1', 'p1a', 'p2', 'p3', 'q']);
-    client.drag.copying = true;
-    await tick();
-    expect(drawn()).toEqual(['w', 'p', 'p1', 'p1a', 'p2', 'p3', 'p4', 'q']);
-    client.drag.copying = false;
-    await fireEvent.dragEnd(row('p'));
-    expect(drawn()).toHaveLength(8);
-    // Its own place takes nothing: it folds with it.
-    await fireEvent.dragStart(row('p3'));
-    await vi.waitFor(() => expect(client.drag.folded).toBe(true));
-    await tick();
-    expect(drawn()).toEqual(['w', 'p', 'p1', 'p1a', 'p2', 'p3*', 'p4', 'q']);
+    expect(document.querySelector('.block-bar')).toBeNull();
+    expect(document.querySelector('li.in-block .block-tint')).not.toBeNull();
   });
 
   it('a right-click on the number opens the menu with the entries of the queue', async () => {

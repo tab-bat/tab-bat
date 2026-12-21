@@ -6,9 +6,6 @@ import {
   draggedRows,
   FIRST_GUESS,
   flatRows,
-  foldedAway,
-  foldRows,
-  lastShown,
   GHOST_KEY,
   ghostPlace,
   withGhost,
@@ -377,115 +374,5 @@ describe('the copy of the dragged entries where they land', () => {
     const heights = treeRowHeights();
     const ghost = ghostPlace(rows, indexOf, { id: 't2', position: 'before' })!.row;
     expect(heights.of(ghost)).toBe(FIRST_GUESS.child);
-  });
-});
-
-describe('the dragged rows folded away', () => {
-  const tree = sample();
-  const groups = [{ ids: top(tree) }];
-  const rows = flatRows(tree.nodes, groups, all, open);
-  const fold = (ids: string[]) => {
-    const dragged = new Set(ids);
-    const away = foldedAway(rows, dragged, () => false);
-    const without = flatRows(tree.nodes, groups, (id) => !away.has(id), open);
-    return entries(foldRows(rows, without, dragged));
-  };
-
-  it('keeps each dragged entry as a row without height, and leaves out its block', () => {
-    const folded = fold(['t1']);
-    expect(folded.map((row) => row.id)).toEqual(['w1', 't1', 't2', 's1', 'w2', 'n1']);
-    expect(folded.filter((row) => row.folded).map((row) => row.id)).toEqual(['t1']);
-    const heights = treeRowHeights();
-    expect(heights.of(folded[1]!)).toBe(0);
-    // Not measured while folded: its height stays for when it is back.
-    expect(heights.set(folded[1]!, 0)).toBe(false);
-    expect(heights.of(rows[1]!)).toBe(FIRST_GUESS.child);
-  });
-
-  it('draws the rows around them as if they were gone: tree lines and places', () => {
-    // t2 is the only tab of w1 left: its place 1 of 1.
-    const t2 = fold(['t1']).find((row) => row.id === 't2')!;
-    expect([t2.posinset, t2.setsize, t2.last]).toEqual([1, 1, true]);
-    // Dragging the last tab: the one before it becomes the last.
-    const t1 = fold(['t2']).find((row) => row.id === 't1')!;
-    expect(t1.last).toBe(true);
-  });
-
-  it('several, and nothing dragged changes nothing', () => {
-    expect(fold(['t1a', 'n1']).map((row) => `${row.id}${row.folded ? '*' : ''}`)).toEqual([
-      'w1',
-      't1',
-      't1a*',
-      't1b',
-      't2',
-      's1',
-      'w2',
-      'n1*',
-    ]);
-    expect(foldRows(rows, rows, new Set())).toEqual(rows);
-    expect(foldedAway(rows, new Set(), all)).toEqual(new Set());
-  });
-
-  describe('a row inside that takes the drop itself', () => {
-    /** t1 (t1a (deep (deeper), side), t1b), t2 in w1. */
-    const tree = sample();
-    tree.tab('deep', 't1a');
-    tree.tab('deeper', 'deep');
-    tree.tab('side', 't1a');
-    const rows = flatRows(tree.nodes, [{ ids: top(tree) }], all, open);
-    const fold = (ids: string[], takes: string[]) => {
-      const dragged = new Set(ids);
-      const away = foldedAway(rows, dragged, (row) => takes.includes(row.id));
-      const without = flatRows(tree.nodes, [{ ids: top(tree) }], (id) => !away.has(id), open);
-      return entries(foldRows(rows, without, dragged));
-    };
-    const drawn = (list: EntryRow[]) => list.map((row) => `${row.id}${row.folded ? '*' : ''}`);
-
-    it('stays with the rows it hangs on; those beside and below it go', () => {
-      const folded = fold(['t1'], ['deep']);
-      expect(drawn(folded)).toEqual(['w1', 't1', 't1a', 'deep', 't2', 's1', 'w2', 'n1']);
-      // At their levels, their tree lines ending where the rows beside them went.
-      expect(folded.slice(1, 4).map((row) => [row.level, row.last])).toEqual([
-        [2, false],
-        [3, true],
-        [4, true],
-      ]);
-    });
-
-    it('holds only its own dragged entry, not another one beside it or inside', () => {
-      expect(drawn(fold(['t1', 't2'], ['t1b']))).toEqual([
-        'w1',
-        't1',
-        't1b',
-        't2*',
-        's1',
-        'w2',
-        'n1',
-      ]);
-      expect(drawn(fold(['t1', 'side'], ['t1b']))).toEqual([
-        'w1',
-        't1',
-        'side*',
-        't1b',
-        't2',
-        's1',
-        'w2',
-        'n1',
-      ]);
-    });
-
-    it('a row outside the dragged ones that takes the drop changes nothing', () => {
-      expect(drawn(fold(['t1'], ['t2']))).toEqual(drawn(fold(['t1'], [])));
-    });
-  });
-
-  it('the last row of a block shown skips the rows folded at its end', () => {
-    const folded = fold(['t2']);
-    // w1's block ends with the folded t2: its last row shown is t1b.
-    expect(blockEnd(folded, 0)).toBe(4);
-    expect(lastShown(folded, 4, 0)).toBe(3);
-    // Never above the block's own row.
-    const alone = fold(['t1', 't2']);
-    expect(lastShown(alone, blockEnd(alone, 0), 0)).toBe(0);
   });
 });

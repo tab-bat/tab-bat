@@ -21,7 +21,7 @@
     type IconTone,
   } from '@/lib/favicon';
   import { dropTargetFor, linkDropTarget } from '@/lib/tree/drop-target';
-  import { dropPlace, NO_AIDS, opensOnRest, previewShown } from '@/lib/tree/drop-place';
+  import { dropPlace, opensOnRest } from '@/lib/tree/drop-place';
   import { droppedLinks, LINK_TYPES } from '@/lib/tree/dropped-links';
   import { isOpen, ROOT_ID, type NodeId } from '@/lib/tree/types';
   import { isKeptUnnamed } from '@/lib/tree/start-windows';
@@ -39,7 +39,6 @@
   import type { TreeClient } from './tree-client.svelte';
   import type { Attachment } from 'svelte/attachments';
   import type { EntryRow } from '@/lib/tree/virtual-rows';
-  import type { FaintPlaces } from '@/lib/tree/drop-place';
 
   let {
     client,
@@ -67,12 +66,10 @@
       /** Inside an entry being dragged: dimmed with it. */
       dimmed?: boolean;
       measure: Attachment<HTMLElement>;
-      /** The entries shown directly above and below (for the experiments for dragging). */
+      /** The entries shown directly above and below (for the place while dragging). */
       above?: NodeId;
       below?: NodeId;
-      /** Its drop places shown faintly while dragging (an experiment in Labs). */
-      faint?: FaintPlaces;
-      /** Nothing dragged may land here: grayed out (an experiment in Labs). */
+      /** Nothing dragged may land here: grayed out. */
       greyed?: boolean;
       /**
        * The mark of a drop after the end of a block starts this many levels further left: at
@@ -80,12 +77,10 @@
        */
       endShift?: number;
       /**
-       * Inside the block the dragged entries would land in (an experiment in Labs): the
+       * Inside the block the dragged entries would land in (setting "Landing block"): the
        * block's level, for the bar at its indent, and whether this is its first or last row.
        */
       block?: { level: number; first: boolean; last: boolean };
-      /** Dragged and folded away while the drag lasts (an experiment in Labs). */
-      folded?: boolean;
     };
   } = $props();
 
@@ -414,8 +409,8 @@
   let rowElement = $state<HTMLElement | undefined>();
 
   /**
-   * Opens this collapsed entry after the pointer rested on it while dragging (an experiment
-   * in Labs): only when it is not dragged itself, and only if the row is still under the
+   * Opens this collapsed entry after the pointer rested on it while dragging: only when it
+   * is not dragged itself, and only if the row is still under the
    * pointer when the wait is over (the list may have scrolled at the edge meanwhile).
    */
   function openOnRest(): (() => void) | undefined {
@@ -467,16 +462,7 @@
     client.dragIds = client.targetsFor(id);
     // Shift held when the drag starts counts, too (see onDragOver).
     client.dragAlone = aloneKey(event);
-    const labs = client.drag.labs;
-    if (labs.dropFold) {
-      // The dragged rows fold away right after the start; the place is then found anew
-      // from where the pointer is, by the next "dragover" (so it does not jump).
-      client.drag.foldSoon(copyKey(event), () => {
-        client.dropTarget = undefined;
-        client.drag.hoverId = undefined;
-      });
-    }
-    if (event.dataTransfer && labs.dropChip) {
+    if (event.dataTransfer) {
       // A small chip at the pointer instead of the browser's picture of the row.
       const ids = client.dragIds;
       const icon =
@@ -512,8 +498,8 @@
 
   /**
    * Over the place of a queued tab with tabs that may wait there: they go into the queue, not to
-   * another place in the tree. The preview of an experiment stays where it is, as a row that
-   * goes would move this one away from under the pointer.
+   * another place in the tree. The preview at the landing spot stays where it is, as a row
+   * that goes would move this one away from under the pointer.
    */
   function aimQueue(event: DragEvent): boolean {
     const over =
@@ -523,7 +509,7 @@
       return false;
     }
     if (client.queueTarget !== id) client.queueTarget = id;
-    if (!previewShown(client.drag.labs.dropPlaces)) client.dropTarget = undefined;
+    if (!client.drag.previewing) client.dropTarget = undefined;
     client.drag.hover(id);
     client.drag.refuse(undefined);
     event.preventDefault();
@@ -549,7 +535,7 @@
     const copying = copyKey(event);
     const alone = !copying && (client.dragAlone || aloneKey(event));
     if (client.dragging) {
-      // A collapsed entry opens after the pointer rests on it (when that experiment is on).
+      // A collapsed entry opens after the pointer rests on it.
       client.drag.hover(id, openOnRest());
     }
     const aimed = aim(event, alone);
@@ -574,36 +560,33 @@
     if (!node) return false;
     if (draggedId === undefined) return false;
     // Inside a dragged entry nothing lands: the mark of the gap above it goes, too. The preview
-    // of an experiment stays as an empty row, as rows moving up would take this one away from
-    // under the pointer.
+    // at the landing spot stays, as rows moving up would take this one away from under the
+    // pointer.
     if (client.dragIds.includes(id) || flat.dimmed) {
-      if (client.dragging && !previewShown(client.drag.labs.dropPlaces)) {
+      if (client.dragging && !client.drag.previewing) {
         client.dropTarget = undefined;
       }
       return false;
     }
     const ratio = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
-    // The experiments for finding a place apply to a drag, not to moving with Ctrl+X.
-    const rules = client.dragging ? client.drag.rules : NO_AIDS;
-    const target =
-      rules === NO_AIDS
-        ? dropTargetFor(client.nodes, client.dragIds, id, ratio, { alone })
-        : dropPlace(
-            client.nodes,
-            client.dragIds,
-            {
-              rowId: id,
-              ratio,
-              height: rect.height,
-              // From where the row's chevron would be: a row without one starts at its icon.
-              dx: (event.clientX - rect.left) / indentPx() + (collapsible ? 0 : NO_TOGGLE),
-              indent: indentPx(),
-              above: flat.above,
-              below: flat.below,
-            },
-            rules,
-            { alone, previous: client.dropTarget },
-          );
+    // The helps for finding a place apply to a drag, not to moving with Ctrl+X.
+    const target = !client.dragging
+      ? dropTargetFor(client.nodes, client.dragIds, id, ratio, { alone })
+      : dropPlace(
+          client.nodes,
+          client.dragIds,
+          {
+            rowId: id,
+            ratio,
+            height: rect.height,
+            // From where the row's chevron would be: a row without one starts at its icon.
+            dx: (event.clientX - rect.left) / indentPx() + (collapsible ? 0 : NO_TOGGLE),
+            indent: indentPx(),
+            above: flat.above,
+            below: flat.below,
+          },
+          { alone, previous: client.dropTarget },
+        );
     if (!target) {
       // A whole section's mark may sit on another row: it goes in any case.
       const dragged = client.nodes.get(draggedId);
@@ -658,12 +641,10 @@
 
   /**
    * Whether the item itself (with the indent left of the row) takes a drag, as the row at
-   * the same height: while an experiment for dragging is on. With the level at the end of a
-   * block, the pointer moves left over the indent to go a level or more up; with the others
-   * the indent is no spot of its own that takes nothing (which cleared the mark there, so
-   * that the place changed with the pointer's horizontal place).
+   * the same height: while dragging (not while moving with Ctrl+X). At the end of a block the
+   * pointer moves left over the indent to go a level or more up.
    */
-  const itemTakesDrag = () => client.dragging && client.drag.active;
+  const itemTakesDrag = () => client.dragging;
 
   function onDragLeave(event: DragEvent) {
     const related = event.relatedTarget as Element | null;
@@ -672,20 +653,20 @@
       : (event.currentTarget as HTMLElement);
     if (related && unit?.contains(related)) return;
     if (client.queueTarget === id) client.queueTarget = undefined;
-    // Onto the copy of the dragged entries where they land (Labs): it holds the place, so
-    // that the rows making room for it do not move the place away from under the pointer.
+    // Onto the preview where the entries land: it holds the place, so that the rows making
+    // room for it do not move the place away from under the pointer.
     if (related?.closest('[data-drop-ghost]')) {
       client.drag.leave(id);
       return;
     }
-    // With an experiment on, the mark and the label go when the pointer leaves the rows for a
-    // spot that takes nothing; between two rows the next row sets its own (keeping 2c's hold).
+    // While dragging, the mark and the label go when the pointer leaves the rows for a spot
+    // that takes nothing; between two rows the next row sets its own (keeping the hold of
+    // `dropPlace`).
     const next = related?.closest(itemTakesDrag() ? 'li.flat' : '.row');
-    const away = client.dragging && client.drag.active && !next;
+    const away = client.dragging && !next;
     // Onto a row inside a dragged entry, the preview keeps its room (see `aim`).
     const keeps =
-      previewShown(client.drag.labs.dropPlaces) &&
-      related?.closest('li.flat')?.querySelector('.row.dragging') != null;
+      client.drag.previewing && related?.closest('li.flat')?.querySelector('.row.dragging') != null;
     if ((client.dropTarget?.id === id && !keeps) || away) client.dropTarget = undefined;
     if (away) client.drag.refuse(undefined);
     client.drag.leave(id);
@@ -695,10 +676,9 @@
   const fromRow = (event: DragEvent) => (event.target as Element | null)?.closest('.row') != null;
 
   /**
-   * The pointer over the indent left of the row (or the gap above it), while an experiment
-   * for dragging is on: as over the row at its nearest edge, the horizontal place from the
-   * row's left edge (negative over the indent, which only the level at the end of a block
-   * asks for).
+   * The pointer over the indent left of the row (or the gap above it), while dragging: as
+   * over the row at its nearest edge, the horizontal place from the row's left edge
+   * (negative over the indent, which only the level at the end of a block asks for).
    */
   function onItemDragOver(event: DragEvent) {
     if (fromRow(event) || !itemTakesDrag() || !rowElement) return;
@@ -820,7 +800,6 @@
     class:window-end={flat.row.windowEnd}
     class:ghost={ghost || closingAs !== undefined}
     class:in-block={flat.block !== undefined}
-    class:folded={flat.folded}
     style:--indent="{(level - 1) * 1.05}rem"
     style:--end-shift={flat.endShift ? `${flat.endShift * 1.05}rem` : undefined}
     {@attach flat.measure}
@@ -1234,18 +1213,6 @@
           {/if}
         </div>
       {/if}
-      {#if flat.faint}
-        <!-- Where the dragged entries could go, faintly (an experiment in Labs). -->
-        {#if flat.faint.frame}
-          <span class="faint-frame" style:opacity={flat.faint.opacity}></span>
-        {/if}
-        {#if flat.faint.lineAbove}
-          <span class="faint-line top" style:opacity={flat.faint.opacity}></span>
-        {/if}
-        {#if flat.faint.lineBelow}
-          <span class="faint-line bottom" style:opacity={flat.faint.opacity}></span>
-        {/if}
-      {/if}
       {#if splitFrame === 'top'}
         <!-- On the line between the two rows of a split view, at the left, away from the
              buttons; dragging it (like either row) moves both tabs. -->
@@ -1351,8 +1318,8 @@
       </span>
     </div>
     {#if flat.block}
-      <!-- The block the entries would land in (an experiment in Labs): behind the rows. -->
-      {@const shown = client.drag.labs.dropBlock}
+      <!-- The block the entries would land in (setting "Landing block"): behind the rows. -->
+      {@const shown = client.drag.blockShown}
       {#if shown === 'tint' || shown === 'barTint'}
         <span class="block-tint" class:light={shown === 'barTint'}></span>
       {/if}
@@ -1366,8 +1333,8 @@
       {/if}
     {/if}
     {#if dropPosition === 'before' || (dropPosition === 'after' && !dropAfterBlock) || flat.dropAfter}
-      <!-- The mark as a line of its own, shown only where an experiment asks for it: beside
-           the row, not in it, so that it is not dimmed with a dragged row. -->
+      <!-- The mark as a line of its own: beside the row, not in it, so that it is not dimmed
+           with a dragged row. -->
       <span class="drop-line" class:top={dropPosition === 'before'}></span>
     {/if}
   </li>
@@ -1469,56 +1436,39 @@
     filter: opacity(0.5);
   }
 
-  /* The drop mark; 2 px unless an experiment in Labs makes it wider (`--drop-width`). */
-  .row.drop-before {
-    box-shadow: inset 0 var(--drop-width, 2px) 0 var(--drop);
-  }
-
-  .row.drop-after {
-    box-shadow: inset 0 calc(-1 * var(--drop-width, 2px)) 0 var(--drop);
-  }
-
+  /* The drop mark into a row (`--drop-width`, app.css). */
   .row.drop-inside {
-    outline: var(--drop-width, 2px) solid var(--drop);
-    outline-offset: calc(-1 * var(--drop-width, 2px));
+    outline: var(--drop-width) solid var(--drop);
+    outline-offset: calc(-1 * var(--drop-width));
   }
 
   /*
-   * Experiments in Labs for dragging (the classes on the tree's `main`, see App.svelte).
-   * With the gap as one place or the level at the end of a block (`drop-lines`), the line of before and after is an element of its own with a dot at its
-   * start, centred on the border between the rows. It starts at the level the entries land
-   * on: the dot sits at the start of the icons of that level, on the end of their tree
-   * line's connector, so that it reads as "beside these", not "inside this one".
+   * The mark of before and after is a line of its own with a dot at its start, centred on
+   * the border between the rows (one place for "after A" and "before B"). It starts at the
+   * level the entries land on: the dot sits at the start of the icons of that level, on the
+   * end of their tree line's connector, so that it reads as "beside these", not "inside this
+   * one".
    */
   .drop-line {
-    display: none;
-  }
-
-  :global(main.drop-lines) .row.drop-before,
-  :global(main.drop-lines) .row.drop-after {
-    box-shadow: none;
-  }
-
-  :global(main.drop-lines) .drop-line {
     position: absolute;
     right: 0.5rem;
-    bottom: calc(var(--pad-bottom) - var(--drop-width, 2px) / 2);
+    bottom: calc(var(--pad-bottom) - var(--drop-width) / 2);
     /* The item's indent, then the icon after the chevron's room (see `.toggle`). */
     left: calc(0.5rem + var(--indent) + 0.95rem - 2px + var(--end-shift, 0rem));
     z-index: 2;
     display: block;
-    height: var(--drop-width, 2px);
+    height: var(--drop-width);
     border-radius: 2px;
     background: var(--drop);
     pointer-events: none;
   }
 
-  :global(main.drop-lines) .drop-line.top {
-    top: calc(var(--pad-top) - var(--drop-width, 2px) / 2);
+  .drop-line.top {
+    top: calc(var(--pad-top) - var(--drop-width) / 2);
     bottom: auto;
   }
 
-  :global(main.drop-lines) .drop-line::before {
+  .drop-line::before {
     content: '';
     position: absolute;
     top: 50%;
@@ -1530,18 +1480,13 @@
     transform: translateY(-50%);
   }
 
-  /* With the preview at the landing spot, the copy shows the place: no line. */
-  :global(main.drop-preview) .row.drop-before,
-  :global(main.drop-preview) .row.drop-after {
-    box-shadow: none;
-  }
-
+  /* With the preview at the landing spot, the preview shows the place: no line. */
   :global(main.drop-preview) .drop-line {
     display: none;
   }
 
   /*
-   * The block the entries would land in (experiment 8), shown softly: lightly tinted behind
+   * The block the entries would land in (setting "Landing block"), shown softly: lightly tinted behind
    * the text, which keeps its contrast (`--drop-block`, see contrast.test.ts), and/or a bar
    * at the block's indent along its rows. Below the gap above a window's row.
    */
@@ -1605,33 +1550,8 @@
       outline-offset: -2px;
     }
 
-    .row.drop-before::before,
-    .row.drop-after::before {
-      forced-color-adjust: none;
-      position: absolute;
-      right: 0;
-      left: 0;
-      z-index: 2;
-      height: var(--drop-width, 2px);
-      background: CanvasText;
-      content: '';
-      pointer-events: none;
-    }
-
-    .row.drop-before::before {
-      top: 0;
-    }
-
-    .row.drop-after::before {
-      bottom: 0;
-    }
-
-    :global(main:is(.drop-lines, .drop-preview)) .row:is(.drop-before, .drop-after)::before {
-      content: none;
-    }
-
-    :global(main.drop-lines) .drop-line,
-    :global(main.drop-lines) .drop-line::before,
+    .drop-line,
+    .drop-line::before,
     .block-bar {
       forced-color-adjust: none;
       background: CanvasText;
@@ -1642,50 +1562,7 @@
     }
   }
 
-  /*
-   * Dragged and folded away (experiment 10): no height, nothing to see or hit, but still in
-   * the page, as the browser ends the drag on this row.
-   */
-  li.flat.folded {
-    --pad-top: 0rem;
-    --pad-bottom: 0rem;
-    height: 0;
-    overflow: hidden;
-    pointer-events: none;
-  }
-
-  /* The places a row offers, faintly, around the pointer: dashed, in a pale accent. */
-  .faint-frame,
-  .faint-line {
-    position: absolute;
-    left: 1.15rem;
-    right: 0.25rem;
-    z-index: 1;
-    pointer-events: none;
-  }
-
-  .faint-frame {
-    top: 4px;
-    bottom: 4px;
-    border: 1.5px dashed var(--drop-faint);
-    border-radius: 5px;
-  }
-
-  .faint-line {
-    left: 1.4rem;
-    height: 0;
-    border-top: 1.5px dashed var(--drop-faint);
-  }
-
-  .faint-line.top {
-    top: -0.75px;
-  }
-
-  .faint-line.bottom {
-    bottom: -0.75px;
-  }
-
-  /* Nothing dragged may land here (an experiment in Labs). */
+  /* Nothing dragged may land here. */
   .row.greyed {
     opacity: 0.38;
     filter: grayscale(1);

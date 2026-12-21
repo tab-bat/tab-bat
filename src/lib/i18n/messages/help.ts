@@ -60,6 +60,8 @@ export default defineMessages({
       b('Drag'),
       ': reorder tabs and windows. A tab dropped on the middle of a tab becomes its child tab, and a window dropped on the middle of a window merges the two. Links from a web page, the address bar or another program can be dragged in too. They become tabs at the mark, open in a window that is open, otherwise saved for later.',
     ] as HelpPart[],
+    dragAidsItem:
+      'While you drag, a label next to the pointer says where the entries land, and screen readers hear it. The picture at the pointer is a small chip with the icon and title, or the number for several entries. “After” a row and “before” the next one are one spot, marked by a line in the gap. Below the last entry inside an expanded one, the pointer further left puts the entries one or more levels up, and the line starts at that level. The spot changes only about 4 pixels past a border. Spots that take nothing are grayed out, and over them the label says why. A collapsed window or entry opens when the pointer rests on it for 0.7 seconds. Near the top or bottom edge, the list scrolls at an even pace. In Settings → Appearance you can have a preview of the entries or a placeholder shown where they would land, and the window or entry they land in.',
     closeText: ' closes it in the browser, and the entry stays saved.',
     closeOthersText:
       '“Close the other tabs and keep them” (right-click a tab) closes every other open tab of its window, pinned ones and those in tab groups too. The selected tabs stay open. Each closed tab stays saved where it was. A pinned one is pinned again when you open it, and undo opens them all again.',
@@ -386,23 +388,6 @@ export default defineMessages({
       'Two experiments are for “Get missing titles” and “Get titles again” (see Missing titles): “Get titles: several pages at once” and “Get titles: in a private window”.',
     labsMarkText:
       'One experiment is for windows worked tab by tab (see Reading mark): “Tab by tab: the reading mark follows the active tab”.',
-    labsDragText:
-      'The experiments for dragging in the tree are numbered, so that you can name a combination by its numbers, for example “1.2, 2b, 3”. With all of them off, dragging works as before. Moving with Ctrl+X stays as it is.',
-    labsDragItems: [
-      '1: while you drag, the rows around the pointer show faintly where entries can go (one, two or three rows on each side; with 1.4 the outer ones only as lines). 1.6 instead shows a faint copy of them where they would land, and the rows below make room; the line of the chosen spot is left out then. 1.7 shows an empty slot there instead of the copy: tinted in the accent color, with a bar at its level and the name in the accent color.',
-      '2a: before, into and after a row get a third each instead of a quarter, half and quarter.',
-      '2b: “after” a row and “before” the next one at the same level are one spot, marked once in the gap.',
-      '2c: the spot changes only about 4 pixels past a border.',
-      '2d: the mark of the chosen spot is 3 pixels instead of 2.',
-      '3: a label next to the pointer says where the entries land, and screen readers hear it. Over a grayed-out spot (7) it says that nothing can go there.',
-      '4: a collapsed window or entry opens when the pointer rests on it for the chosen time, and stays open.',
-      '5: near the top or bottom edge of the tree, the list scrolls at an even pace.',
-      '6: below the last entry inside an expanded one, the pointer further left puts the entries one or more levels up. The mark starts at that level, with its dot at the icons of that level.',
-      '7: spots that take nothing are grayed out while you drag, such as read-only lists and, for anything but windows, the archive’s heading.',
-      '8: the window or entry the entries would land in is shown once the pointer stayed on it for a moment, so that it does not flicker on the way: 8.1 tinted softly, 8.2 with a bar at its indent along its rows (a bar jumping left or right means another block), 8.3 both, with a lighter tint.',
-      '9: the picture at the pointer is a small chip with the icon and title, or for several entries their number, instead of the whole row.',
-      '10: the dragged rows and everything inside them leave the list while you drag, so that their gap closes; they come back if you cancel. Tabs whose place in the queue can take the dragged ones stay, with the tabs they are below. Not while copying with Ctrl.',
-    ],
 
     shortcutsHeading: 'Keyboard shortcuts',
     settings: 'Settings …',
@@ -456,6 +441,8 @@ export default defineMessages({
       b('Ziehen'),
       ': Tabs und Fenster umsortieren. Ziehst du einen Tab auf die Mitte eines Tabs, wird er zum Unter-Tab. Ziehst du ein Fenster auf die Mitte eines Fensters, führt Tab-Bat beide zusammen. Auch Links aus einer Webseite, der Adressleiste oder einem anderen Programm kannst du hineinziehen. Sie werden an der Marke zu Tabs, offen in einem offenen Fenster, sonst gespeichert für später.',
     ],
+    dragAidsItem:
+      'Beim Ziehen steht neben dem Zeiger, wo die Einträge landen, und Screenreader lesen es vor. Am Zeiger hängt ein kleines Schild mit Symbol und Titel, bei mehreren Einträgen ihre Anzahl. „Nach“ einer Zeile und „vor“ der nächsten sind eine Stelle, markiert durch eine Linie in der Lücke. Unter dem letzten Eintrag in einem aufgeklappten Eintrag setzt der Zeiger weiter links die Einträge eine oder mehrere Ebenen höher, und die Linie beginnt auf dieser Ebene. Die Stelle wechselt erst etwa 4 Pixel hinter einer Grenze. Stellen, die nichts aufnehmen, sind ausgegraut, und über ihnen steht am Zeiger, warum. Ein zugeklapptes Fenster oder ein zugeklappter Eintrag öffnet sich, wenn der Zeiger 0,7 Sekunden darauf ruht. Nahe am oberen oder unteren Rand scrollt die Liste gleichmäßig. Unter Einstellungen → Darstellung kannst du dir dort, wo sie landen würden, eine Vorschau der Einträge oder einen Platzhalter zeigen lassen, dazu das Fenster oder den Eintrag, in dem sie landen.',
     closeText: ' schließt im Browser, der Eintrag bleibt gespeichert.',
     closeOthersText:
       '„Andere Tabs schließen und behalten“ (Rechtsklick auf einen Tab) schließt alle anderen offenen Tabs seines Fensters, auch angeheftete und die in Tabgruppen. Die ausgewählten Tabs bleiben offen. Die geschlossenen Tabs bleiben an ihrem Platz gespeichert. Ein angehefteter ist wieder angeheftet, wenn du ihn öffnest, und Rückgängig öffnet sie alle wieder.',
@@ -780,23 +767,6 @@ export default defineMessages({
       'Zwei Experimente gelten für „Fehlende Titel holen“ und „Titel neu holen“ (siehe Fehlende Titel): „Titel holen: mehrere Seiten gleichzeitig“ und „Titel holen: in einem privaten Fenster“.',
     labsMarkText:
       'Eines gilt für Fenster, die du Tab für Tab abarbeitest (siehe Lesemarke): „Tab für Tab: Die Lesemarke folgt dem aktiven Tab“.',
-    labsDragText:
-      'Die Experimente fürs Ziehen im Baum sind nummeriert, damit du eine Kombination mit ihren Nummern nennen kannst, zum Beispiel „1.2, 2b, 3“. Sind alle aus, funktioniert das Ziehen wie bisher. Verschieben mit Strg+X bleibt, wie es ist.',
-    labsDragItems: [
-      '1: Beim Ziehen zeigen die Zeilen rund um den Zeiger blass, wohin Einträge können (eine, zwei oder drei Zeilen auf jeder Seite, bei 1.4 die äußeren nur als Linien). 1.6 zeigt stattdessen eine blasse Kopie von ihnen dort, wo sie landen würden, und die Zeilen darunter rücken nach unten; die Linie der gewählten Stelle fällt dann weg. 1.7 zeigt dort statt der Kopie einen leeren Platz: in der Akzentfarbe getönt, mit einem Balken auf seiner Ebene und dem Namen in der Akzentfarbe.',
-      '2a: Davor, hinein und danach bekommen je ein Drittel der Zeile statt Viertel, Hälfte und Viertel.',
-      '2b: „Nach“ einer Zeile und „vor“ der nächsten auf derselben Ebene sind eine Stelle, einmal in der Lücke markiert.',
-      '2c: Die Stelle wechselt erst etwa 4 Pixel hinter einer Grenze.',
-      '2d: Die Markierung der gewählten Stelle ist 3 statt 2 Pixel breit.',
-      '3: Neben dem Zeiger steht, wo die Einträge landen, und Screenreader lesen es vor. Über einer ausgegrauten Stelle (7) steht dort, dass nichts hinein kann.',
-      '4: Ein zugeklapptes Fenster oder ein zugeklappter Eintrag öffnet sich, wenn der Zeiger die gewählte Zeit darauf ruht, und bleibt offen.',
-      '5: Nahe am oberen oder unteren Rand des Baums scrollt die Liste gleichmäßig.',
-      '6: Unter dem letzten Eintrag in einem aufgeklappten Eintrag setzt der Zeiger weiter links die Einträge eine oder mehrere Ebenen höher. Die Markierung beginnt auf dieser Ebene, mit ihrem Punkt an den Symbolen dieser Ebene.',
-      '7: Beim Ziehen sind Stellen ausgegraut, die nichts aufnehmen, etwa lesende Listen und, außer für Fenster, die Überschrift des Archivs.',
-      '8: Das Fenster oder der Eintrag, in dem die Einträge landen würden, wird hervorgehoben, sobald der Zeiger einen Moment darauf bleibt, damit unterwegs nichts flackert: 8.1 weich eingefärbt, 8.2 mit einem Balken an seiner Einrückung entlang seiner Zeilen (springt der Balken nach links oder rechts, ist es ein anderer Block), 8.3 beides, mit leichterer Färbung.',
-      '9: Am Zeiger hängt ein kleines Schild mit Symbol und Titel, bei mehreren Einträgen ihre Anzahl, statt der ganzen Zeile.',
-      '10: Beim Ziehen verschwinden die gezogenen Zeilen samt allem darin aus der Liste, ihre Lücke schließt sich; brichst du ab, kommen sie zurück. Tabs, auf deren Platz in der Warteschlange du ziehen kannst, bleiben stehen, samt den Tabs, unter denen sie hängen. Nicht beim Kopieren mit Strg.',
-    ],
 
     shortcutsHeading: 'Tastenkürzel',
     settings: 'Einstellungen …',

@@ -7,22 +7,18 @@ import {
   dropWords,
   edgeScrollStep,
   entryName,
-  FAINTEST,
-  faintPlaces,
-  faintTier,
+  LABEL_RIGHT_PX,
+  labelPlace,
   levelAtEnd,
   levelsUp,
-  NO_AIDS,
   opensOnRest,
   OPEN_ON_REST_MS,
-  previewShown,
   rowPlaces,
   shortened,
   STEADY_PX,
   takesDrop,
   targetBlock,
   inDragged,
-  type DropAids,
   type PointerOverRow,
 } from './drop-place';
 import { TestTree } from './test-tree';
@@ -72,63 +68,47 @@ function over(rowId: string, ratio: number, dx = 3): PointerOverRow {
   };
 }
 
-const aids = (extra: Partial<DropAids>): DropAids => ({ ...NO_AIDS, ...extra });
-
 describe('dropPlace', () => {
-  it('without helps is what dropTargetFor says', () => {
+  it('a quarter for before, half for into and a quarter for after, where into is allowed', () => {
     const nodes = sample();
-    for (const row of ROWS) {
-      for (const ratio of [0, 0.1, 0.2, 0.3, 0.5, 0.7, 0.8, 0.9, 1]) {
-        for (const dragged of [['d'], ['w2'], ['s'], ['n']]) {
-          expect(dropPlace(nodes, dragged, over(row, ratio), NO_AIDS)).toEqual(
-            dropTargetFor(nodes, dragged, row, ratio),
-          );
-        }
-      }
-    }
-  });
-
-  it('thirds make before and after bigger where into is allowed', () => {
-    const nodes = sample();
-    const thirds = aids({ zones: 'thirds' });
-    // 0.3 of the row: into with quarters, before with thirds.
-    expect(dropPlace(nodes, ['d'], over('a', 0.3), NO_AIDS)?.position).toBe('inside');
-    expect(dropPlace(nodes, ['d'], over('a', 0.3), thirds)?.position).toBe('before');
-    expect(dropPlace(nodes, ['d'], over('a', 0.7), thirds)?.position).toBe('after');
-    expect(dropPlace(nodes, ['d'], over('a', 0.5), thirds)?.position).toBe('inside');
-    expect(dropTargetFor(nodes, ['d'], 'a', 0.34, { zones: 'thirds' })?.position).toBe('inside');
-    // Without into (a window over a window's tab is nowhere; a note over a heading): halves.
-    expect(dropPlace(nodes, ['n'], over('s', 0.4), thirds)?.position).toBe('before');
-    expect(dropPlace(nodes, ['n'], over('s', 0.6), thirds)?.position).toBe('after');
+    expect(dropPlace(nodes, ['d'], over('a', 0.2))?.position).toBe('before');
+    expect(dropPlace(nodes, ['d'], over('a', 0.3))?.position).toBe('inside');
+    expect(dropPlace(nodes, ['d'], over('a', 0.7))?.position).toBe('inside');
+    expect(dropPlace(nodes, ['d'], over('a', 0.8))?.position).toBe('after');
+    expect(dropTargetFor(nodes, ['d'], 'a', 0.26)?.position).toBe('inside');
+    // Without into (a note over a heading): halves.
+    expect(dropTargetFor(nodes, ['n'], 's', 0.4)?.position).toBe('before');
+    expect(dropTargetFor(nodes, ['n'], 's', 0.6)?.position).toBe('after');
   });
 
   describe('the gap as one place', () => {
     it('"before B" is "after A" when A is the sibling right above', () => {
       const nodes = sample();
-      const gap = aids({ gap: true });
-      expect(dropPlace(nodes, ['d'], over('a', 0.1), NO_AIDS)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('a', 0.1))).toEqual({
         id: 'a',
         position: 'before',
       });
       // a's top: the row above (w1) is its parent, not a sibling: it stays "before a".
-      expect(dropPlace(nodes, ['d'], over('a', 0.1), gap)).toEqual({ id: 'a', position: 'before' });
+      expect(dropPlace(nodes, ['d'], over('a', 0.1))).toEqual({ id: 'a', position: 'before' });
       // b's top and a's bottom: the same place, after a.
-      expect(dropPlace(nodes, ['d'], over('b', 0.1), gap)).toEqual({ id: 'a', position: 'after' });
-      expect(dropPlace(nodes, ['d'], over('a', 0.9), gap)).toEqual({ id: 'a', position: 'after' });
+      expect(dropPlace(nodes, ['d'], over('b', 0.1))).toEqual({ id: 'a', position: 'after' });
+      expect(dropPlace(nodes, ['d'], over('a', 0.9))).toEqual({ id: 'a', position: 'after' });
       // b1's top: its parent is above, so before b1.
-      expect(dropPlace(nodes, ['d'], over('b1', 0.1), gap)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('b1', 0.1))).toEqual({
         id: 'b1',
         position: 'before',
       });
-      // c's top: b2 above is not its sibling (the end of b's block): before c, as before.
-      expect(dropPlace(nodes, ['d'], over('c', 0.1), gap)).toEqual({ id: 'c', position: 'before' });
-      // w2's top: the row above is c, the last tab of w1: before w2, as before.
-      expect(dropPlace(nodes, ['w3'], over('w2', 0.1), gap)).toEqual({
-        id: 'w2',
-        position: 'before',
+      // c's top: b2 above is not its sibling, but the end of b's block: the level by the
+      // pointer (see below), here b2's own.
+      expect(dropPlace(nodes, ['d'], over('c', 0.1))).toEqual({ id: 'b2', position: 'after' });
+      // w2's top: the row above is c, the end of w1's block: a window goes after w1 there,
+      // the same spot as before w2.
+      expect(dropPlace(nodes, ['w3'], over('w2', 0.1))).toEqual({
+        id: 'w1',
+        position: 'after',
       });
       // A heading after a window with a note: before the heading, the row above is the note.
-      expect(dropPlace(nodes, ['w2'], over('s', 0.1), gap)).toEqual({
+      expect(dropPlace(nodes, ['w2'], over('s', 0.1))).toEqual({
         id: 's',
         position: 'before',
       });
@@ -149,12 +129,12 @@ describe('dropPlace', () => {
         above: row === 'y' ? 'x' : undefined,
         below: row === 'x' ? 'y' : undefined,
       });
-      expect(dropPlace(nodes, ['z'], at('y', 0.1), aids({ gap: true }))).toEqual({
+      expect(dropPlace(nodes, ['z'], at('y', 0.1))).toEqual({
         id: 'x',
         position: 'after',
       });
       // Not when the dragged one is the row above: after itself is nowhere, before y stays.
-      expect(dropPlace(nodes, ['x'], at('y', 0.1), aids({ gap: true }))).toEqual({
+      expect(dropPlace(nodes, ['x'], at('y', 0.1))).toEqual({
         id: 'y',
         position: 'before',
       });
@@ -162,29 +142,23 @@ describe('dropPlace', () => {
   });
 
   describe('the level at the end of a block', () => {
-    const level = aids({ byLevel: true });
     // The pointer reaches left to the list's edge: a row of level 3 starts two indents and
     // the list's padding (about half an indent) in from there, so dx goes down to about -2.5.
 
     it('below the last child, the pointer further left goes a level up', () => {
       const nodes = sample();
       // b2 is the last row of b's block; c follows on b's level.
-      expect(dropPlace(nodes, ['d'], over('b2', 0.9, 3), level)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('b2', 0.9, 3))).toEqual({
         id: 'b2',
         position: 'after',
       });
-      expect(dropPlace(nodes, ['d'], over('b2', 0.9, 0.5), level)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('b2', 0.9, 0.5))).toEqual({
         id: 'b',
         position: 'after',
       });
       // Further left than c's level is not offered: c follows on b's level.
-      expect(dropPlace(nodes, ['d'], over('b2', 0.9, -2.4), level)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('b2', 0.9, -2.4))).toEqual({
         id: 'b',
-        position: 'after',
-      });
-      // Without the help: after b2.
-      expect(dropPlace(nodes, ['d'], over('b2', 0.9, -2.4), NO_AIDS)).toEqual({
-        id: 'b2',
         position: 'after',
       });
     });
@@ -192,11 +166,11 @@ describe('dropPlace', () => {
     it('at the end of a window, a tab cannot go to the top level; a note can', () => {
       const nodes = sample();
       // c is w1's last tab; w2 follows on the top level.
-      expect(dropPlace(nodes, ['d'], over('c', 0.9, -1.4), level)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('c', 0.9, -1.4))).toEqual({
         id: 'c',
         position: 'after',
       });
-      expect(dropPlace(nodes, ['n'], over('c', 0.9, -1.4), level)).toEqual({
+      expect(dropPlace(nodes, ['n'], over('c', 0.9, -1.4))).toEqual({
         id: 'w1',
         position: 'after',
       });
@@ -204,12 +178,12 @@ describe('dropPlace', () => {
 
     it('in the middle of a block and below an expanded entry it changes nothing', () => {
       const nodes = sample();
-      expect(dropPlace(nodes, ['d'], over('a', 0.9, -1.4), level)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('a', 0.9, -1.4))).toEqual({
         id: 'a',
         position: 'after',
       });
       // After b: below its whole block, its children follow; the level is not asked.
-      expect(dropPlace(nodes, ['d'], over('b', 0.9, -1.4), level)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('b', 0.9, -1.4))).toEqual({
         id: 'b',
         position: 'after',
       });
@@ -217,20 +191,14 @@ describe('dropPlace', () => {
 
     it('with the gap, the top of the row below picks the level too', () => {
       const nodes = sample();
-      const both = aids({ byLevel: true, gap: true });
       // c's top: the gap below b2. Measured from c's row, b2's row starts a level further in.
-      expect(dropPlace(nodes, ['d'], over('c', 0.1, 4), both)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('c', 0.1, 4))).toEqual({
         id: 'b2',
         position: 'after',
       });
-      expect(dropPlace(nodes, ['d'], over('c', 0.1, 0.5), both)).toEqual({
+      expect(dropPlace(nodes, ['d'], over('c', 0.1, 0.5))).toEqual({
         id: 'b',
         position: 'after',
-      });
-      // Without the gap, c's top is before c, as before.
-      expect(dropPlace(nodes, ['d'], over('c', 0.1, 0.5), level)).toEqual({
-        id: 'c',
-        position: 'before',
       });
     });
 
@@ -261,18 +229,16 @@ describe('dropPlace', () => {
       expect(levelAtEnd(nodes, ['d', 'b'], 'b2', 'c', 3)).toBeUndefined();
       // a and c dragged in a window: the top of b is before b, not after a (which would put
       // c's place between them in the wrong order).
-      const gap = aids({ gap: true });
-      expect(dropPlace(nodes, ['a', 'c'], over('b', 0.1), gap)).toEqual({
+      expect(dropPlace(nodes, ['a', 'c'], over('b', 0.1))).toEqual({
         id: 'b',
         position: 'before',
       });
-      expect(dropPlace(nodes, ['d', 'a'], over('b', 0.1), gap)).toEqual({
+      expect(dropPlace(nodes, ['d', 'a'], over('b', 0.1))).toEqual({
         id: 'b',
         position: 'before',
       });
       // With the level too: the gap below b2 for d and b2 offers b's level only.
-      const both = aids({ byLevel: true, gap: true });
-      expect(dropPlace(nodes, ['d', 'b2'], over('c', 0.1, 4), both)).toEqual({
+      expect(dropPlace(nodes, ['d', 'b2'], over('c', 0.1, 4))).toEqual({
         id: 'b',
         position: 'after',
       });
@@ -298,59 +264,48 @@ describe('dropPlace', () => {
   });
 
   describe('holding the place near a border', () => {
-    const steady = aids({ steady: STEADY_PX });
-
     it('changes only a few pixels past the border inside a row', () => {
       const nodes = sample();
+      expect(STEADY_PX).toBe(4);
       // The border between before and into is at 0.25 (6.5 px of 26).
       const previous = { id: 'a', position: 'before' } as const;
       // 2 px past it: still before.
-      expect(dropPlace(nodes, ['d'], over('a', 8.5 / 26), steady, { previous })).toEqual(previous);
+      expect(dropPlace(nodes, ['d'], over('a', 8.5 / 26), { previous })).toEqual(previous);
       // 5 px past it: into.
-      expect(dropPlace(nodes, ['d'], over('a', 11.5 / 26), steady, { previous })).toEqual({
-        id: 'a',
-        position: 'inside',
-      });
-      // Without the help it changes at the border.
-      expect(dropPlace(nodes, ['d'], over('a', 8.5 / 26), NO_AIDS, { previous })).toEqual({
+      expect(dropPlace(nodes, ['d'], over('a', 11.5 / 26), { previous })).toEqual({
         id: 'a',
         position: 'inside',
       });
       // Without a previous place, or one far away, the place is where the pointer is.
-      expect(dropPlace(nodes, ['d'], over('a', 8.5 / 26), steady)?.position).toBe('inside');
+      expect(dropPlace(nodes, ['d'], over('a', 8.5 / 26))?.position).toBe('inside');
       expect(
-        dropPlace(nodes, ['d'], over('a', 13 / 26), steady, {
+        dropPlace(nodes, ['d'], over('a', 13 / 26), {
           previous: { id: 'w2', position: 'inside' },
         }),
       ).toEqual({ id: 'a', position: 'inside' });
     });
 
-    it('holds across the border between two rows', () => {
+    it('holds between the gap and into the row below', () => {
       const nodes = sample();
       const previous = { id: 'a', position: 'after' } as const;
-      // 2 px into b's top: still after a.
-      expect(dropPlace(nodes, ['d'], over('b', 2 / 26), steady, { previous })).toEqual(previous);
-      // 6 px into b: before b.
-      expect(dropPlace(nodes, ['d'], over('b', 6 / 26), steady, { previous })).toEqual({
-        id: 'b',
-        position: 'before',
-      });
-      // And upwards: 2 px into a's bottom from before b.
-      const before = { id: 'b', position: 'before' } as const;
-      expect(dropPlace(nodes, ['d'], over('a', 24 / 26), steady, { previous: before })).toEqual(
-        before,
-      );
+      // 2 px into b's top: the gap, after a.
+      expect(dropPlace(nodes, ['d'], over('b', 2 / 26), { previous })).toEqual(previous);
+      // 2 px past the border to into b (at 6.5 px): still after a.
+      expect(dropPlace(nodes, ['d'], over('b', 8.5 / 26), { previous })).toEqual(previous);
+      // 12 px into b: into b.
+      const into = { id: 'b', position: 'inside' } as const;
+      expect(dropPlace(nodes, ['d'], over('b', 12 / 26), { previous })).toEqual(into);
+      // And upwards: 2 px above that border from into b, still into b; 4 px above it, the gap.
+      expect(dropPlace(nodes, ['d'], over('b', 4.5 / 26), { previous: into })).toEqual(into);
+      expect(dropPlace(nodes, ['d'], over('b', 1 / 26), { previous: into })).toEqual(previous);
     });
 
     it('holds the level a few pixels left or right', () => {
       const nodes = sample();
-      const both = aids({ steady: STEADY_PX, byLevel: true });
       const previous = { id: 'b2', position: 'after' } as const;
       // The border is at dx 1 (17 px): 2 px left of it still holds b2's level.
-      expect(dropPlace(nodes, ['d'], over('b2', 0.9, 1 - 2 / 17), both, { previous })).toEqual(
-        previous,
-      );
-      expect(dropPlace(nodes, ['d'], over('b2', 0.9, 1 - 6 / 17), both, { previous })).toEqual({
+      expect(dropPlace(nodes, ['d'], over('b2', 0.9, 1 - 2 / 17), { previous })).toEqual(previous);
+      expect(dropPlace(nodes, ['d'], over('b2', 0.9, 1 - 6 / 17), { previous })).toEqual({
         id: 'b',
         position: 'after',
       });
@@ -359,9 +314,8 @@ describe('dropPlace', () => {
 
   it('a whole section gets no helps: its mark shows where it lands', () => {
     const nodes = sample();
-    const all = aids({ zones: 'thirds', gap: true, byLevel: true });
     for (const ratio of [0.1, 0.5, 0.9]) {
-      expect(dropPlace(nodes, ['s'], over('w2', ratio, -3), all)).toEqual(
+      expect(dropPlace(nodes, ['s'], over('w2', ratio, -3))).toEqual(
         dropTargetFor(nodes, ['s'], 'w2', ratio),
       );
     }
@@ -387,40 +341,6 @@ describe('rowPlaces and takesDrop', () => {
     expect(rowPlaces(nodes, ['s'], 'w1')).toEqual({ before: true, inside: false, after: true });
     expect(takesDrop(nodes, ['s'], 'a')).toBe(false);
     expect(takesDrop(nodes, ['s'], 'a', { alone: true })).toBe(true);
-  });
-});
-
-describe('faintTier', () => {
-  it('fades with the distance and stops after the chosen number of rows', () => {
-    expect(faintTier('off', 0)).toBeUndefined();
-    expect(faintTier('one', 0)).toEqual({ opacity: 1, frames: true });
-    expect(faintTier('one', 1)?.opacity).toBeLessThan(1);
-    expect(faintTier('one', 2)).toBeUndefined();
-    expect(faintTier('two', -2)?.opacity).toBeLessThan(faintTier('two', 1)!.opacity);
-    expect(faintTier('two', 3)).toBeUndefined();
-    expect(faintTier('three', 3)).toEqual({ opacity: FAINTEST, frames: true });
-    expect(faintTier('three', 4)).toBeUndefined();
-  });
-
-  it('the previews show no faint places', () => {
-    for (const shown of ['preview', 'placeholder'] as const) {
-      expect(previewShown(shown)).toBe(true);
-      expect(faintTier(shown, 0)).toBeUndefined();
-      expect(faintPlaces(shown, 0, { before: true, inside: true, after: true })).toBeUndefined();
-    }
-  });
-
-  it('only the two previews put a row in where the entries land', () => {
-    for (const shown of ['off', 'one', 'two', 'three', 'threeLines'] as const) {
-      expect(previewShown(shown)).toBe(false);
-    }
-  });
-
-  it('three with lines only: the outer rows show no frames', () => {
-    expect(faintTier('threeLines', 0)?.frames).toBe(true);
-    expect(faintTier('threeLines', -1)?.frames).toBe(true);
-    expect(faintTier('threeLines', 2)?.frames).toBe(false);
-    expect(faintTier('threeLines', -3)).toEqual({ opacity: FAINTEST, frames: false });
   });
 });
 
@@ -502,6 +422,31 @@ describe('the label', () => {
   });
 });
 
+describe('labelPlace', () => {
+  const view = { width: 400, height: 600 };
+  const label = { width: 120, height: 20 };
+
+  it('starts right of the pointer, clear of the cursor, and below it', () => {
+    expect(LABEL_RIGHT_PX).toBeGreaterThanOrEqual(24);
+    expect(labelPlace({ x: 100, y: 200 }, label, view)).toEqual({
+      left: 100 + LABEL_RIGHT_PX,
+      top: 230,
+    });
+  });
+
+  it('stays inside the view near the right edge and the bottom', () => {
+    // Near the right edge it moves left, 4 px from the edge.
+    expect(labelPlace({ x: 380, y: 200 }, label, view).left).toBe(400 - 120 - 4);
+    // Near the bottom it goes above the pointer.
+    expect(labelPlace({ x: 100, y: 580 }, label, view).top).toBe(580 - 20 - 12);
+    // Never past the top or left edge.
+    expect(labelPlace({ x: 0, y: 5 }, label, { width: 100, height: 40 })).toEqual({
+      left: 4,
+      top: 4,
+    });
+  });
+});
+
 describe('edgeScrollStep', () => {
   it('scrolls near the edges, faster the nearer, none in between', () => {
     expect(edgeScrollStep(300, 100, 700)).toBe(0);
@@ -526,7 +471,7 @@ describe('opening on rest', () => {
     expect(opensOnRest(nodes.get('a'), false)).toBe(false);
     expect(opensOnRest(undefined, false)).toBe(false);
     expect(opensOnRest(nodes.get('root'), false)).toBe(false);
-    expect(OPEN_ON_REST_MS.medium).toBe(700);
+    expect(OPEN_ON_REST_MS).toBe(700);
   });
 });
 
@@ -536,35 +481,4 @@ it('depthOf: 1 on the top level, 0 for the root', () => {
   expect(depthOf(nodes, 'b1')).toBe(3);
   expect(depthOf(nodes, 'root')).toBe(0);
   expect(depthOf(nodes, 'gone')).toBe(0);
-});
-
-describe('faintPlaces', () => {
-  const all = { before: true, inside: true, after: true };
-
-  it('a frame for into, a line above for before, and below the last row of the range', () => {
-    expect(faintPlaces('one', 0, all)).toEqual({
-      opacity: 1,
-      frame: true,
-      lineAbove: true,
-      lineBelow: false,
-    });
-    expect(faintPlaces('one', 1, all)).toMatchObject({ lineAbove: true, lineBelow: true });
-    // Above the pointer, the first row of the range has no line below.
-    expect(faintPlaces('one', -1, all)?.lineBelow).toBe(false);
-    expect(faintPlaces('one', 2, all)).toBeUndefined();
-    expect(faintPlaces('off', 0, all)).toBeUndefined();
-  });
-
-  it('only what the row offers; nothing for a row that takes nothing', () => {
-    expect(faintPlaces('two', 0, { before: false, inside: true, after: false })).toEqual({
-      opacity: 1,
-      frame: true,
-      lineAbove: false,
-      lineBelow: false,
-    });
-    expect(faintPlaces('two', 0, { before: false, inside: false, after: false })).toBeUndefined();
-    // Lines only for the outer rows of 1.4.
-    expect(faintPlaces('threeLines', 2, all)?.frame).toBe(false);
-    expect(faintPlaces('threeLines', 2, { ...all, before: false })).toBeUndefined();
-  });
 });

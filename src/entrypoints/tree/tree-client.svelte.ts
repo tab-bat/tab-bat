@@ -576,12 +576,12 @@ export class TreeClient {
   }
   /**
    * Whether entries of the tree are being dragged with the mouse (not moved with Ctrl+X,
-   * which marks them as dragged too): only then the experiments for dragging apply.
+   * which marks them as dragged too): only then the helps for dragging apply.
    */
   get dragging(): boolean {
     return this.picked.dragIds.length > 0 && this.picked.moveIds.length === 0;
   }
-  /** The experiments for dragging (Labs), and what a drag needs to show them. */
+  /** What a drag needs besides the place (its settings, the label, the scrolling), and Labs. */
   readonly drag = new DragAids();
   /** The open context menu, if any. */
   /** The context menu: for a row, or for a list's head (`listId`). */

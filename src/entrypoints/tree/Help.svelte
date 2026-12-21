@@ -314,6 +314,7 @@
       <li>{@render rich(t.help.selectItem(client.clickMode === 'double'))}</li>
       <li>{@render rich(t.help.rightClickItem)}</li>
       <li>{@render rich(t.help.dragItem)}</li>
+      <li>{t.help.dragAidsItem}</li>
       <li>{@render rich(t.help.moveItem)}</li>
       <li>{@render rich(t.help.addLinkItem)}</li>
       <li>
@@ -512,10 +513,6 @@
       <p>{t.help.labsText}</p>
       <p>{t.help.labsTitlesText}</p>
       <p>{t.help.labsMarkText}</p>
-      <p>{t.help.labsDragText}</p>
-      <ul>
-        {#each t.help.labsDragItems as item (item)}<li>{item}</li>{/each}
-      </ul>
     </section>
   {/if}
 

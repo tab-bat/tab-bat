@@ -1,19 +1,19 @@
 <script lang="ts">
   import { t } from '@/lib/i18n';
   import { windowOf } from '@/lib/tree/rules';
-  import { dropWords, entryName, shortened } from '@/lib/tree/drop-place';
+  import { dropWords, entryName, labelPlace, shortened } from '@/lib/tree/drop-place';
   import type { TreeClient } from './tree-client.svelte';
 
   /**
-   * The label at the pointer while dragging (an experiment in Labs): where the entries land,
-   * "Into ›Videos‹", "After ›Title‹", "Below ›Window‹, last", or in gray why nothing may land
-   * where the pointer is (when gray-out is on too). The same text goes to a live region for
+   * The label at the pointer while dragging: where the entries land, "Into ›Videos‹",
+   * "After ›Title‹", "Below ›Window‹, last", or in gray why nothing may land where the
+   * pointer is. The same text goes to a live region for
    * screen readers. It names entries of private windows too: on screen only, it is never
    * stored or logged.
    */
   let { client }: { client: TreeClient } = $props();
 
-  const on = $derived(client.drag.labs.dropLabel && client.dragging);
+  const on = $derived(client.dragging);
 
   /** The name of an entry for the label, or its kind where it has none. */
   function nameOf(id: string): string {
@@ -46,8 +46,7 @@
         : undefined;
     }
     if (refusal !== undefined) {
-      // Why nothing may land here: only with gray-out on, as it shows where that is.
-      if (!client.drag.labs.dropGreyed) return undefined;
+      // Why nothing may land here, where it is grayed out.
       return { text: t.tree.dropRefused[refusal], refused: true };
     }
     const queued = client.queueTarget;
@@ -62,25 +61,28 @@
     return { text: t.tree.dropWhere[words.kind](nameOf(words.id)), refused: false };
   });
 
-  /** Kept inside the view: below the dragged row's image, above the pointer near the bottom. */
+  /**
+   * Kept inside the view: below the dragged row's image, above the pointer near the bottom.
+   * It starts right of the pointer, clear of the box and "+" the system's cursor shows for
+   * moving and copying (about 20 px right of its tip on Windows).
+   */
   let width = $state(0);
   let height = $state(0);
   const place = $derived.by(() => {
     const point = client.drag.point;
     if (!point) return undefined;
-    const below = point.y + 30;
-    const top = below + height > window.innerHeight - 4 ? point.y - height - 12 : below;
-    const left = Math.max(4, Math.min(point.x + 12, window.innerWidth - width - 4));
-    return { left, top: Math.max(4, top) };
+    return labelPlace(
+      point,
+      { width, height },
+      { width: window.innerWidth, height: window.innerHeight },
+    );
   });
 </script>
 
-{#if client.drag.labs.dropLabel}
-  <!-- The same words for screen readers, said when they change. -->
-  <div class="sr-only" aria-live="polite" data-drop-announce>
-    {label?.text ?? ''}
-  </div>
-{/if}
+<!-- The same words for screen readers, said when they change. -->
+<div class="sr-only" aria-live="polite" data-drop-announce>
+  {label?.text ?? ''}
+</div>
 {#if label && place}
   <div
     class="drop-label"

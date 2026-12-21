@@ -10,18 +10,18 @@
   import type { TreeClient } from './tree-client.svelte';
 
   /**
-   * The preview at the landing spot (an experiment in Labs): a faint copy of the first
+   * The preview at the landing spot (Settings → Appearance): a faint copy of the first
    * dragged entry, with "+N" for more, as a row of its own where the entries would land, at
-   * their level; the rows below make room. As a placeholder (1.7) it is drawn as an empty
-   * slot instead, clearly no entry: tinted in the accent color, with a bar at the landing
-   * indent and the name in the accent color, without the icon. It is a row of the view only, no entry of the
-   * tree: nothing of it is stored, sent or logged, and screen readers skip it (the label of
-   * experiment 3 says the place).
+   * their level; the rows below make room. As a placeholder it is drawn as an empty slot
+   * instead, clearly no entry: tinted in the accent color, with a bar at the landing indent
+   * and the name in the accent color, without the icon. It is a row of the view only, no
+   * entry of the tree: nothing of it is stored, sent or logged, and screen readers skip it
+   * (the label at the pointer says the place).
    *
-   * The copy holds the place it shows: the pointer over it keeps the drop place, so that the
-   * rows moving to make room never move the place away from under the pointer. With the
-   * level at the end of a block (experiment 6), the pointer's horizontal place over it still
-   * picks the level; all those levels land in the same spot.
+   * The preview holds the place it shows: the pointer over it keeps the drop place, so that
+   * the rows moving to make room never move the place away from under the pointer. At the
+   * end of a block, the pointer's horizontal place over it still picks the level; all those
+   * levels land in the same spot.
    */
   let {
     client,
@@ -44,8 +44,8 @@
   } = $props();
 
   const first = $derived(client.dragIds[0]);
-  /** Drawn as a slot (1.7), not as a faint copy (1.6). */
-  const slot = $derived(client.drag.labs.dropPlaces === 'placeholder');
+  /** Drawn as a placeholder, not as a faint copy. */
+  const slot = $derived(client.drag.preview === 'placeholder');
   const node = $derived(first === undefined ? undefined : client.nodes.get(first));
   const more = $derived(Math.max(0, client.dragIds.length - 1));
   const name = $derived.by(() => {
@@ -98,7 +98,7 @@
     if (event.dataTransfer) event.dataTransfer.dropEffect = copying ? 'copy' : 'move';
     client.drag.refuse(undefined);
     const current = client.dropTarget;
-    if (!client.drag.rules.byLevel || current.position === 'inside' || above === undefined) return;
+    if (current.position === 'inside' || above === undefined) return;
     // The horizontal place as over the row above, from where its chevron would be.
     const rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     const indent = 1.05 * rem;
@@ -233,7 +233,7 @@
     opacity: 0.6;
   }
 
-  /* As a slot (1.7): a tinted place with a bar at the landing indent, the name in the accent. */
+  /* As a placeholder: a tinted place with a bar at the landing indent, the name in the accent. */
   .ghost-row.slot {
     padding-left: 0.5rem;
     border: none;

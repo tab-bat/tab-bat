@@ -1,12 +1,12 @@
 /**
- * The experiments for dragging as the tree view uses them: the choices read and followed,
- * the row under the pointer with the wait before a collapsed entry opens, the label's pointer
- * and the even scrolling at the edge, and nothing left after the drag.
+ * What a drag needs in the tree view: the settings read and followed, the row under the
+ * pointer with the wait before a collapsed entry opens, the label's pointer and the even
+ * scrolling at the edge, and nothing left after the drag.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { labsSetting } from '@/lib/settings';
-import { BLOCK_SETTLE_MS, NO_AIDS, STEADY_PX } from '@/lib/tree/drop-place';
+import { dropBlockSetting, dropPreviewSetting, labsSetting } from '@/lib/settings';
+import { BLOCK_SETTLE_MS, OPEN_ON_REST_MS } from '@/lib/tree/drop-place';
 import type { ListId } from '@/lib/tree/types';
 import { DragAids } from './drag-aids.svelte';
 
@@ -32,46 +32,47 @@ function fakeWindow() {
 
 const edges = () => ({ top: 0, bottom: 500 });
 
-describe('the experiments for dragging in the view', () => {
+describe('dragging in the view', () => {
   beforeEach(() => fakeBrowser.reset());
   afterEach(() => vi.useRealTimers());
 
-  it('reads the choices, then is ready, and follows changes', async () => {
-    await labsSetting.setValue({ dropGap: true, dropPlaces: 'two' });
+  it('reads the settings and Labs, then is ready, and follows changes', async () => {
+    await dropPreviewSetting.setValue('placeholder');
+    await dropBlockSetting.setValue('bar');
+    await labsSetting.setValue({ markFollowsFront: true });
     const aids = new DragAids();
     expect(aids.ready).toBe(false);
-    expect(aids.rules).toBe(NO_AIDS);
+    expect([aids.preview, aids.blockShown, aids.previewing]).toEqual(['off', 'off', false]);
     aids.watch();
     await vi.waitFor(() => expect(aids.ready).toBe(true));
-    expect(aids.labs.dropGap).toBe(true);
-    expect(aids.labs.dropPlaces).toBe('two');
-    expect(aids.rules).toEqual({ zones: 'quarters', gap: true, steady: 0, byLevel: false });
-    await labsSetting.setValue({ dropSteady: true, dropZones: 'thirds', dropLevel: true });
-    await vi.waitFor(() => expect(aids.labs.dropSteady).toBe(true));
-    expect(aids.rules).toEqual({ zones: 'thirds', gap: false, steady: STEADY_PX, byLevel: true });
+    expect([aids.preview, aids.blockShown, aids.previewing]).toEqual(['placeholder', 'bar', true]);
+    expect(aids.labs.markFollowsFront).toBe(true);
+    await dropPreviewSetting.setValue('off');
+    await dropBlockSetting.setValue('barTint');
+    await vi.waitFor(() => expect(aids.blockShown).toBe('barTint'));
+    expect([aids.preview, aids.previewing]).toEqual(['off', false]);
+    await dropPreviewSetting.setValue('preview');
+    await vi.waitFor(() => expect(aids.previewing).toBe(true));
   });
 
-  it('is ready with every experiment off when the choices cannot be read', async () => {
+  it('is ready with the defaults when the settings cannot be read', async () => {
     vi.spyOn(labsSetting, 'getValue').mockRejectedValueOnce(new Error('gone'));
+    vi.spyOn(dropPreviewSetting, 'getValue').mockRejectedValueOnce(new Error('gone'));
+    vi.spyOn(dropBlockSetting, 'getValue').mockRejectedValueOnce(new Error('gone'));
     const aids = new DragAids();
     aids.watch();
     await vi.waitFor(() => expect(aids.ready).toBe(true));
-    expect(aids.rules).toBe(NO_AIDS);
+    expect([aids.preview, aids.blockShown]).toEqual(['off', 'off']);
   });
 
-  it('opens a collapsed entry after the chosen rest, not when the pointer moved on', () => {
+  it('opens a collapsed entry after a rest, not when the pointer moved on', () => {
     vi.useFakeTimers();
     const aids = new DragAids();
     const open = vi.fn();
-    // Off: never.
-    aids.hover('a', open);
-    vi.advanceTimersByTime(2000);
-    expect(open).not.toHaveBeenCalled();
-    aids.labs = { ...aids.labs, dropOpen: 'short' };
     aids.hover('b', open);
     // The same row again changes nothing.
     aids.hover('b', open);
-    vi.advanceTimersByTime(499);
+    vi.advanceTimersByTime(OPEN_ON_REST_MS - 1);
     expect(open).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
     expect(open).toHaveBeenCalledTimes(1);
@@ -105,14 +106,14 @@ describe('the experiments for dragging in the view', () => {
     expect(aids.overList).toBeUndefined();
   });
 
-  it('follows the pointer for the label only with the label on, and only while dragging', () => {
+  it('follows the pointer for the label only while dragging', () => {
     const aids = new DragAids();
     const win = fakeWindow();
-    let dragging = true;
+    let dragging = false;
     const stop = aids.follow(win.target, { dragging: () => dragging, edges });
     win.fire('dragover', 100);
     expect(aids.point).toBeUndefined();
-    aids.labs = { ...aids.labs, dropLabel: true };
+    dragging = true;
     win.fire('dragover', 100, 20);
     expect(aids.point).toEqual({ x: 20, y: 100 });
     dragging = false;
@@ -130,15 +131,14 @@ describe('the experiments for dragging in the view', () => {
     expect(win.listeners.size).toBe(0);
   });
 
-  it('scrolls evenly near an edge with the experiment on, and stops away from it', () => {
+  it('scrolls evenly near an edge, and stops away from it', () => {
     const aids = new DragAids();
     const win = fakeWindow();
     let dragging = true;
     aids.follow(win.target, { dragging: () => dragging, edges });
-    // Off: the browser's own scrolling.
-    win.fire('dragover', 495);
+    // In the middle: nothing.
+    win.fire('dragover', 250);
     expect(win.frames).toHaveLength(0);
-    aids.labs = { ...aids.labs, dropScroll: true };
     win.fire('dragover', 495);
     win.runFrames();
     win.runFrames();
@@ -183,15 +183,6 @@ describe('the experiments for dragging in the view', () => {
     expect(aids.pointer()).toEqual({ x: 30, y: 120 });
   });
 
-  it('is active only with an experiment on', () => {
-    const aids = new DragAids();
-    expect(aids.active).toBe(false);
-    aids.labs = { ...aids.labs, dropPlaces: 'one' };
-    expect(aids.active).toBe(true);
-    aids.labs = { ...aids.labs, dropPlaces: 'off', dropGreyed: true };
-    expect(aids.active).toBe(true);
-  });
-
   it('shows a new target block only after the pointer stayed on it for a moment', () => {
     vi.useFakeTimers();
     const aids = new DragAids();
@@ -222,37 +213,5 @@ describe('the experiments for dragging in the view', () => {
     expect(aids.block).toBeUndefined();
     vi.advanceTimersByTime(BLOCK_SETTLE_MS * 2);
     expect(aids.block).toBeUndefined();
-  });
-
-  it('folds the dragged rows away just after the start, until the drag ends', () => {
-    vi.useFakeTimers();
-    const aids = new DragAids();
-    const folded = vi.fn();
-    aids.foldSoon(false, folded);
-    // Not during the start itself: Firefox ends a drag whose page changes then.
-    expect(aids.folded).toBe(false);
-    vi.advanceTimersByTime(0);
-    expect(aids.folded).toBe(true);
-    expect(folded).toHaveBeenCalledOnce();
-    aids.reset();
-    expect(aids.folded).toBe(false);
-    // Ended before it folded: it does not fold afterwards.
-    aids.foldSoon(true, folded);
-    expect(aids.copying).toBe(true);
-    aids.reset();
-    vi.advanceTimersByTime(10);
-    expect(aids.folded).toBe(false);
-    expect(aids.copying).toBe(false);
-    expect(folded).toHaveBeenCalledOnce();
-  });
-
-  it('follows the copy key during a drag', () => {
-    const aids = new DragAids();
-    const win = fakeWindow();
-    aids.follow(win.target, { dragging: () => true, edges });
-    win.fire('dragover', 100, 10, { ctrlKey: true, altKey: true });
-    expect(aids.copying).toBe(true);
-    win.fire('dragover', 100, 10, { ctrlKey: false, altKey: false });
-    expect(aids.copying).toBe(false);
   });
 });

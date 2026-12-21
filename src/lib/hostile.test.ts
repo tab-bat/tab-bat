@@ -575,6 +575,8 @@ const SETTING_KINDS: Record<string, readonly FieldKind[]> = {
   language: [],
   motion: [],
   windowLabel: [],
+  dropPreview: [],
+  dropBlock: [],
   autostart: ['flag'],
   closeStartWindow: ['flag'],
   badgeSync: ['flag'],

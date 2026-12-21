@@ -33,25 +33,9 @@ describe('the help', () => {
     const links = [...container.querySelectorAll('nav a')].map((a) => a.textContent?.trim());
     expect(links).toContain(t.help.bugsHeading);
     expect(links).toContain(t.help.labsHeading);
-    // Each experiment for dragging is described by its number.
-    const items = [...container.querySelectorAll('[data-part="labs"] li')].map((li) =>
-      li.textContent?.trim(),
-    );
-    expect(items.map((item) => item?.split(':')[0])).toEqual([
-      '1',
-      '2a',
-      '2b',
-      '2c',
-      '2d',
-      '3',
-      '4',
-      '5',
-      '6',
-      '7',
-      '8',
-      '9',
-      '10',
-    ]);
+    // Dragging is no experiment any more: its helps are described with dragging.
+    expect(container.querySelector('[data-part="labs"] li')).toBeNull();
+    expect(container.textContent).toContain(t.help.dragAidsItem);
   });
 
   it('names the side panel and docking in Chrome, the sidebar without docking in Firefox', () => {

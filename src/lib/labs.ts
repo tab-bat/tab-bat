@@ -29,45 +29,9 @@ type Catalog = Record<string, Lab>;
 
 /**
  * The experiments, in the order the settings show them, with their default. The ones for
- * dragging in the tree (`drop…`) each try one way of making it easier; all off means dragging
- * as before. The ones for getting titles (`titles…`) change where and how the pages open.
+ * getting titles (`titles…`) change where and how the pages open.
  */
 export const LABS = {
-  /**
-   * Faint drop places on the rows around the pointer while dragging, or a preview where the
-   * entries would land: a faint copy of them, or a slot in the accent color.
-   */
-  dropPlaces: {
-    options: ['off', 'one', 'two', 'three', 'threeLines', 'preview', 'placeholder'],
-    default: 'off',
-  },
-  /** How a row is split into before, into and after. */
-  dropZones: { options: ['quarters', 'thirds'], default: 'quarters' },
-  /** "After A" and "before B" as one place in the gap between the rows. */
-  dropGap: { default: false },
-  /** The place changes only a few pixels past a border. */
-  dropSteady: { default: false },
-  /** The width of the drop mark. */
-  dropWidth: { options: ['two', 'three'], default: 'two' },
-  /** A label at the pointer saying where the entries land, also for screen readers. */
-  dropLabel: { default: false },
-  /** Collapsed entries open while the pointer rests on them. */
-  dropOpen: { options: ['off', 'short', 'medium', 'long'], default: 'off' },
-  /** Even scrolling at the top and bottom edge while dragging. */
-  dropScroll: { default: false },
-  /** At the end of a block, the pointer's horizontal place picks the level. */
-  dropLevel: { default: false },
-  /** Places where nothing may be dropped are greyed out while dragging. */
-  dropGreyed: { default: false },
-  /**
-   * The block the entries would land in, shown after a short rest on it: tinted, or a bar at
-   * its indent, or both.
-   */
-  dropBlock: { options: ['off', 'tint', 'bar', 'barTint'], default: 'off' },
-  /** A small chip as the image at the pointer instead of the browser's picture of the row. */
-  dropChip: { default: false },
-  /** The dragged rows fold away while dragging, so that their gap closes. */
-  dropFold: { default: false },
   /**
    * Getting titles of saved tabs opens a few pages at once, each in a tab of its own, instead
    * of one tab that goes through all pages (`title-run.ts`).
@@ -87,8 +51,6 @@ export const LABS = {
 
 export type LabId = keyof typeof LABS & string;
 export const LAB_IDS = Object.keys(LABS) as LabId[];
-/** The experiments for dragging in the tree. */
-export const DRAG_LAB_IDS = LAB_IDS.filter((id) => id.startsWith('drop'));
 
 /** The value of one experiment: on or off for a switch, one of its options for a choice. */
 type ValueOf<L> = L extends { readonly options: readonly (infer O)[] } ? O : boolean;

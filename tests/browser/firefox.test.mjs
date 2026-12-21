@@ -374,8 +374,8 @@ test(
           assert.equal(await of(g.id), '2', 'g is where it was dropped');
           assert.ok((await of(e.id)).includes('Opens next'), 'e stays first');
 
-          // d below g: g dropped on the number of d changes only the queue, also while the
-          // dragged rows fold away; beside the number nothing happens.
+          // d below g: g dropped on the number of d changes only the queue; beside the number
+          // nothing happens.
           await s.send({ type: 'move', nodeId: d.id, targetId: g.id, position: 'inside' });
           assert.ok(await waitFor(async () => (await byUrl('d')).parentId === g.id));
           const f = await byUrl('f');
@@ -384,22 +384,14 @@ test(
           const below = (await byUrl('g')).children;
           const shows = (id) =>
             tree.evaluate((row) => Boolean(document.querySelector(`.row[data-id="${row}"]`)), id);
-          for (const dropFold of [false, true]) {
-            await s.setStorage({ labs: { dropFold } });
-            // f has no place: it folds away, where that is on; read by the tree in a moment.
+          {
+            // f, without a place, stays in the list, dimmed with g.
             const start = async () => {
               await tree.evaluate((id) => window.__drag.start(id), g.id);
               await sleep(100);
-              return (await shows(f.id)) === !dropFold;
+              return shows(f.id);
             };
-            assert.ok(
-              await waitFor(async () => {
-                if (await start()) return true;
-                await tree.evaluate(() => window.__drag.end());
-                return false;
-              }),
-              `the rows while dragging (fold: ${dropFold})`,
-            );
+            assert.ok(await start(), 'the rows while dragging');
             const dropIn = (selector) =>
               tree.evaluate(
                 (id, inside) => {
@@ -418,14 +410,13 @@ test(
             // Both wait already: g gets place 3, d moves up.
             assert.ok(
               await waitFor(async () => (await of(d.id)) === '2' && (await of(g.id)) === '3'),
-              `g is at the place d had (fold: ${dropFold})`,
+              'g is at the place d had',
             );
             assert.deepEqual((await byUrl('g')).children, below, 'the tree stays');
             // Not by undo, whose notice would cover the rows at the bottom.
             await s.send({ type: 'queue', nodeIds: [g.id], move: 2 });
             assert.ok(await waitFor(async () => (await of(g.id)) === '2'), 'as before');
           }
-          await s.setStorage({ labs: {} });
           await s.send({ type: 'move', nodeId: d.id, targetId: e.id, position: 'before' });
           await s.send({ type: 'move', nodeId: f.id, targetId: g.id, position: 'before' });
           assert.ok(await waitFor(async () => (await byUrl('g')).children.length === 0));
@@ -967,241 +958,209 @@ test(
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
 
-    await t.test(
-      'the experiments for dragging: the gap, the label, scrolling at the edge',
-      async () => {
-        await manyImported();
-        await s.setStorage({ language: 'en' });
-        await s.setStorage({ labs: { dropGap: true, dropLabel: true, dropScroll: true } });
-        const tree = await s.extensionPage('tree.html');
-        try {
-          assert.ok(
-            await waitFor(async () => (await tree.$$('.tree .row[data-id]')).length > 10),
-            'rows are drawn',
-          );
-          await syntheticDrag(tree);
-          // Three tabs one after the other in a window drawn near the top.
-          // Three tabs in view: the list may still be drawing its rows for its height.
-          const [a, b, c] = await waitFor(() =>
-            tree.evaluate(() => {
-              const rows = [...document.querySelectorAll('.tree .row[data-id]')];
-              const title = (row) => row.textContent.trim();
-              for (let i = 0; i + 3 < rows.length; i++) {
-                if (/^Firefox \d+-0/.test(title(rows[i]))) {
-                  return [1, 2, 3].map((k) => rows[i + k].dataset.id);
-                }
+    await t.test('dragging: the gap, the label, scrolling at the edge', async () => {
+      await manyImported();
+      await s.setStorage({ language: 'en' });
+      const tree = await s.extensionPage('tree.html');
+      try {
+        assert.ok(
+          await waitFor(async () => (await tree.$$('.tree .row[data-id]')).length > 10),
+          'rows are drawn',
+        );
+        await syntheticDrag(tree);
+        // Three tabs one after the other in a window drawn near the top.
+        // Three tabs in view: the list may still be drawing its rows for its height.
+        const [a, b, c] = await waitFor(() =>
+          tree.evaluate(() => {
+            const rows = [...document.querySelectorAll('.tree .row[data-id]')];
+            const title = (row) => row.textContent.trim();
+            for (let i = 0; i + 3 < rows.length; i++) {
+              if (/^Firefox \d+-0/.test(title(rows[i]))) {
+                return [1, 2, 3].map((k) => rows[i + k].dataset.id);
               }
-              return undefined;
-            }),
-          );
-          const titleOf = async (id) => (await s.nodes()).find((node) => node.id === id).title;
-          const after = `After ›${await titleOf(b)}‹`;
-          // The top of the third is the gap below the second: one mark, and the label says so.
-          await tree.evaluate((id) => window.__drag.start(id), a);
-          await tree.evaluate((id) => window.__drag.over(id, 0.1), c);
-          const label = () =>
-            tree.evaluate(() => document.querySelector('[data-drop-label]')?.textContent.trim());
-          assert.ok(
-            await waitFor(async () => (await label()) === after),
-            'the label names the place',
-          );
-          const announced = await tree.evaluate(() =>
-            document.querySelector('[data-drop-announce]')?.textContent.trim(),
-          );
-          assert.equal(announced, after, 'screen readers hear the same');
-          assert.ok(await tree.$(`.row[data-id="${b}"].drop-after`), 'the mark below the second');
-          assert.equal(await tree.$(`.row[data-id="${c}"].drop-before`), null, 'one mark only');
-          await tree.evaluate((id) => window.__drag.drop(id, 0.1), c);
-          const order = async () => {
-            const nodes = await s.nodes();
-            const parentId = nodes.find((node) => node.id === a).parentId;
-            return nodes.find((node) => node.id === parentId).children;
-          };
-          assert.ok(
-            await waitFor(async () => {
-              const now = await order();
-              return now.indexOf(a) === now.indexOf(b) + 1 && now.indexOf(c) === now.indexOf(a) + 1;
-            }),
-            'the tab landed in the gap',
-          );
-          await s.send({ type: 'move', nodeId: a, targetId: b, position: 'before' });
-          assert.ok(
-            await waitFor(async () => {
-              const now = await order();
-              return now.indexOf(a) === now.indexOf(b) - 1;
-            }),
-            'and back',
-          );
-
-          // Held at the bottom edge, the list scrolls (the page's own events: Firefox does not
-          // scroll for them by itself).
-          await tree.evaluate(() => window.scrollTo(0, 0));
-          await tree.evaluate((id) => window.__drag.start(id), a);
-          const height = await tree.evaluate(() => window.innerHeight);
-          for (let i = 0; i < 10; i++) {
-            await tree.evaluate((y) => window.__drag.overPoint(100, y), height - 6);
-            await sleep(100);
-          }
-          const scrolled = await tree.evaluate(() => window.scrollY);
-          await tree.evaluate(() => window.__drag.end());
-          assert.ok(scrolled > 200, `the list scrolled (${scrolled} px)`);
-        } finally {
-          await tree.close();
-          await s.setStorage({ labs: {} });
-        }
-        assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
-      },
-    );
-
-    await t.test(
-      'the experiments for dragging: the slot, the target block, the chip, folding away',
-      async () => {
-        await manyImported();
-        await s.setStorage({ language: 'en' });
-        await s.setStorage({
-          labs: {
-            dropPlaces: 'placeholder',
-            dropBlock: 'barTint',
-            dropChip: true,
-            dropFold: true,
-            dropLabel: true,
-          },
-        });
-        const tree = await s.extensionPage('tree.html');
-        try {
-          assert.ok(
-            await waitFor(async () => (await tree.$$('.tree .row[data-id]')).length > 10),
-            'rows are drawn',
-          );
-          await syntheticDrag(tree);
-          await tree.evaluate(() => {
-            window.chips = [];
-            const own = DataTransfer.prototype.setDragImage;
-            DataTransfer.prototype.setDragImage = function (element, x, y) {
-              const icon = element.querySelector('.drag-chip-icon');
-              window.chips.push({
-                inPage: element.isConnected,
-                text: element.textContent.trim(),
-                // Only pixels already drawn count: the browser takes the picture at once.
-                iconDrawn:
-                  icon instanceof HTMLCanvasElement &&
-                  icon
-                    .getContext('2d')
-                    .getImageData(0, 0, icon.width, icon.height)
-                    .data.some((value, i) => i % 4 === 3 && value > 0),
-              });
-              return own.call(this, element, x, y);
-            };
-          });
-          // Three tabs in view: the list may still be drawing its rows for its height.
-          const [a, b, c] = await waitFor(() =>
-            tree.evaluate(() => {
-              const rows = [...document.querySelectorAll('.tree .row[data-id]')];
-              const title = (row) => row.textContent.trim();
-              for (let i = 0; i + 3 < rows.length; i++) {
-                if (/^Firefox \d+-0/.test(title(rows[i]))) {
-                  return [1, 2, 3].map((k) => rows[i + k].dataset.id);
-                }
-              }
-              return undefined;
-            }),
-          );
+            }
+            return undefined;
+          }),
+        );
+        const titleOf = async (id) => (await s.nodes()).find((node) => node.id === id).title;
+        const after = `After ›${await titleOf(b)}‹`;
+        // The top of the third is the gap below the second: one mark, and the label says so.
+        await tree.evaluate((id) => window.__drag.start(id), a);
+        await tree.evaluate((id) => window.__drag.over(id, 0.1), c);
+        const label = () =>
+          tree.evaluate(() => document.querySelector('[data-drop-label]')?.textContent.trim());
+        assert.ok(
+          await waitFor(async () => (await label()) === after),
+          'the label names the place',
+        );
+        const announced = await tree.evaluate(() =>
+          document.querySelector('[data-drop-announce]')?.textContent.trim(),
+        );
+        assert.equal(announced, after, 'screen readers hear the same');
+        assert.ok(await tree.$(`.row[data-id="${b}"].drop-after`), 'the mark below the second');
+        assert.equal(await tree.$(`.row[data-id="${c}"].drop-before`), null, 'one mark only');
+        await tree.evaluate((id) => window.__drag.drop(id, 0.1), c);
+        const order = async () => {
           const nodes = await s.nodes();
-          const titleOf = (id) => nodes.find((node) => node.id === id).title;
-          const windowId = nodes.find((node) => node.id === a).parentId;
-          const top = (id) =>
-            tree.$eval(`.row[data-id="${id}"]`, (row) => row.getBoundingClientRect().top);
-          const aTop = await top(a);
-          // The chip: in the page while the browser takes its picture, gone right after; with
-          // the row's icon on the first drag already. The tabs here have no icon of their own
-          // (Firefox has no favicon store), so the row gets a loaded one for this.
-          await tree.$eval(`.row[data-id="${a}"] .favicon`, async (square) => {
-            const icon = document.createElement('img');
-            icon.className = 'favicon';
-            icon.src =
-              'data:image/svg+xml,' +
-              encodeURIComponent(
-                '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>',
-              );
-            await icon.decode();
-            square.before(icon);
-          });
-          await tree.evaluate((id) => window.__drag.start(id), a);
-          const chips = await tree.evaluate(() => window.chips);
-          assert.deepEqual(chips, [{ inPage: true, text: titleOf(a), iconDrawn: true }]);
-          assert.ok(
-            await waitFor(async () => (await tree.$('[data-drag-chip]')) === null),
-            'the chip is taken out again',
-          );
-          // Folded away: the next tab moves up into its place, its row stays without height.
-          assert.ok(
-            await waitFor(async () => Math.abs((await top(b)) - aTop) < 1),
-            'the gap closes',
-          );
-          assert.equal(
-            await tree.$eval(
-              `.row[data-id="${a}"]`,
-              (row) => row.closest('li').getBoundingClientRect().height,
-            ),
-            0,
-          );
-          // The top of the third: a slot before it, no icon.
-          await tree.evaluate((id) => window.__drag.over(id, 0.1), c);
-          assert.ok(
-            await waitFor(async () => Boolean(await tree.$('[data-drop-ghost] .ghost-row.slot'))),
-            'a slot where the tab lands',
-          );
-          assert.equal(await tree.$('[data-drop-ghost] img, [data-drop-ghost] svg'), null);
-          // After a moment, the window it lands in shows its bar and light tint.
-          assert.ok(
-            await waitFor(async () =>
-              tree.evaluate(
-                (id) =>
-                  Boolean(
-                    document
-                      .querySelector(`.row[data-id="${id}"]`)
-                      ?.closest('li.in-block')
-                      ?.querySelector('.block-bar'),
-                  ) && document.querySelector('li.in-block .block-tint.light') !== null,
-                windowId,
-              ),
-            ),
-            'the target block',
-          );
-          await tree.evaluate((id) => window.__drag.drop(id, 0.1), c);
-          const order = async () => {
-            const now = await s.nodes();
-            return now.find((node) => node.id === windowId).children;
-          };
-          assert.ok(
-            await waitFor(async () => {
-              const now = await order();
-              return now.indexOf(a) === now.indexOf(b) + 1 && now.indexOf(c) === now.indexOf(a) + 1;
-            }),
-            'the tab landed in the slot',
-          );
-          assert.ok(
-            await waitFor(
-              async () =>
-                (await tree.$$('li.flat.folded, li.flat.in-block, [data-drop-ghost]')).length === 0,
-            ),
-            'nothing of the drag is left',
-          );
-          await s.send({ type: 'move', nodeId: a, targetId: b, position: 'before' });
-          assert.ok(
-            await waitFor(async () => {
-              const now = await order();
-              return now.indexOf(a) === now.indexOf(b) - 1;
-            }),
-            'and back',
-          );
-        } finally {
-          await tree.close();
-          await s.setStorage({ labs: {} });
+          const parentId = nodes.find((node) => node.id === a).parentId;
+          return nodes.find((node) => node.id === parentId).children;
+        };
+        assert.ok(
+          await waitFor(async () => {
+            const now = await order();
+            return now.indexOf(a) === now.indexOf(b) + 1 && now.indexOf(c) === now.indexOf(a) + 1;
+          }),
+          'the tab landed in the gap',
+        );
+        await s.send({ type: 'move', nodeId: a, targetId: b, position: 'before' });
+        assert.ok(
+          await waitFor(async () => {
+            const now = await order();
+            return now.indexOf(a) === now.indexOf(b) - 1;
+          }),
+          'and back',
+        );
+
+        // Held at the bottom edge, the list scrolls (the page's own events: Firefox does not
+        // scroll for them by itself).
+        await tree.evaluate(() => window.scrollTo(0, 0));
+        await tree.evaluate((id) => window.__drag.start(id), a);
+        const height = await tree.evaluate(() => window.innerHeight);
+        for (let i = 0; i < 10; i++) {
+          await tree.evaluate((y) => window.__drag.overPoint(100, y), height - 6);
+          await sleep(100);
         }
-        assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
-      },
-    );
+        const scrolled = await tree.evaluate(() => window.scrollY);
+        await tree.evaluate(() => window.__drag.end());
+        assert.ok(scrolled > 200, `the list scrolled (${scrolled} px)`);
+      } finally {
+        await tree.close();
+      }
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+    });
+
+    await t.test('dragging: the placeholder, the landing block, the chip', async () => {
+      await manyImported();
+      await s.setStorage({ language: 'en' });
+      await s.setStorage({ dropPreview: 'placeholder', dropBlock: 'barTint' });
+      const tree = await s.extensionPage('tree.html');
+      try {
+        assert.ok(
+          await waitFor(async () => (await tree.$$('.tree .row[data-id]')).length > 10),
+          'rows are drawn',
+        );
+        await syntheticDrag(tree);
+        await tree.evaluate(() => {
+          window.chips = [];
+          const own = DataTransfer.prototype.setDragImage;
+          DataTransfer.prototype.setDragImage = function (element, x, y) {
+            const icon = element.querySelector('.drag-chip-icon');
+            window.chips.push({
+              inPage: element.isConnected,
+              text: element.textContent.trim(),
+              // Only pixels already drawn count: the browser takes the picture at once.
+              iconDrawn:
+                icon instanceof HTMLCanvasElement &&
+                icon
+                  .getContext('2d')
+                  .getImageData(0, 0, icon.width, icon.height)
+                  .data.some((value, i) => i % 4 === 3 && value > 0),
+            });
+            return own.call(this, element, x, y);
+          };
+        });
+        // Three tabs in view: the list may still be drawing its rows for its height.
+        const [a, b, c] = await waitFor(() =>
+          tree.evaluate(() => {
+            const rows = [...document.querySelectorAll('.tree .row[data-id]')];
+            const title = (row) => row.textContent.trim();
+            for (let i = 0; i + 3 < rows.length; i++) {
+              if (/^Firefox \d+-0/.test(title(rows[i]))) {
+                return [1, 2, 3].map((k) => rows[i + k].dataset.id);
+              }
+            }
+            return undefined;
+          }),
+        );
+        const nodes = await s.nodes();
+        const titleOf = (id) => nodes.find((node) => node.id === id).title;
+        const windowId = nodes.find((node) => node.id === a).parentId;
+        // The chip: in the page while the browser takes its picture, gone right after; with
+        // the row's icon on the first drag already. The tabs here have no icon of their own
+        // (Firefox has no favicon store), so the row gets a loaded one for this.
+        await tree.$eval(`.row[data-id="${a}"] .favicon`, async (square) => {
+          const icon = document.createElement('img');
+          icon.className = 'favicon';
+          icon.src =
+            'data:image/svg+xml,' +
+            encodeURIComponent(
+              '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>',
+            );
+          await icon.decode();
+          square.before(icon);
+        });
+        await tree.evaluate((id) => window.__drag.start(id), a);
+        const chips = await tree.evaluate(() => window.chips);
+        assert.deepEqual(chips, [{ inPage: true, text: titleOf(a), iconDrawn: true }]);
+        assert.ok(
+          await waitFor(async () => (await tree.$('[data-drag-chip]')) === null),
+          'the chip is taken out again',
+        );
+        // The top of the third: a placeholder before it, no icon.
+        await tree.evaluate((id) => window.__drag.over(id, 0.1), c);
+        assert.ok(
+          await waitFor(async () => Boolean(await tree.$('[data-drop-ghost] .ghost-row.slot'))),
+          'a slot where the tab lands',
+        );
+        assert.equal(await tree.$('[data-drop-ghost] img, [data-drop-ghost] svg'), null);
+        // After a moment, the window it lands in shows its bar and light tint.
+        assert.ok(
+          await waitFor(async () =>
+            tree.evaluate(
+              (id) =>
+                Boolean(
+                  document
+                    .querySelector(`.row[data-id="${id}"]`)
+                    ?.closest('li.in-block')
+                    ?.querySelector('.block-bar'),
+                ) && document.querySelector('li.in-block .block-tint.light') !== null,
+              windowId,
+            ),
+          ),
+          'the landing block',
+        );
+        await tree.evaluate((id) => window.__drag.drop(id, 0.1), c);
+        const order = async () => {
+          const now = await s.nodes();
+          return now.find((node) => node.id === windowId).children;
+        };
+        assert.ok(
+          await waitFor(async () => {
+            const now = await order();
+            return now.indexOf(a) === now.indexOf(b) + 1 && now.indexOf(c) === now.indexOf(a) + 1;
+          }),
+          'the tab landed in the placeholder',
+        );
+        assert.ok(
+          await waitFor(
+            async () => (await tree.$$('li.flat.in-block, [data-drop-ghost]')).length === 0,
+          ),
+          'nothing of the drag is left',
+        );
+        await s.send({ type: 'move', nodeId: a, targetId: b, position: 'before' });
+        assert.ok(
+          await waitFor(async () => {
+            const now = await order();
+            return now.indexOf(a) === now.indexOf(b) - 1;
+          }),
+          'and back',
+        );
+      } finally {
+        await tree.close();
+        await s.setStorage({ dropPreview: 'off', dropBlock: 'off' });
+      }
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+    });
 
     await t.test('a section sorted once by name from its heading, and undone', async () => {
       await manyImported();

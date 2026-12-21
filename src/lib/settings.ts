@@ -247,6 +247,30 @@ export const windowLabelSetting = storage.defineItem<WindowLabelMode>('local:win
 });
 
 /**
+ * What the tree shows where dragged entries would land, besides the mark: nothing more
+ * (`off`), a faint copy of them as a row of its own (`preview`), or an empty placeholder in
+ * the accent color (`placeholder`); the rows below make room for both.
+ */
+export const DROP_PREVIEW_MODES = ['off', 'preview', 'placeholder'] as const;
+export type DropPreviewMode = (typeof DROP_PREVIEW_MODES)[number];
+
+export const dropPreviewSetting = storage.defineItem<DropPreviewMode>('local:dropPreview', {
+  fallback: 'off',
+});
+
+/**
+ * How the tree shows the block (window or entry) dragged entries would land in, once the
+ * pointer stayed on it for a moment: not at all, tinted, with a bar at its indent along its
+ * rows, or with the bar and a lighter tint.
+ */
+export const DROP_BLOCK_MODES = ['off', 'tint', 'bar', 'barTint'] as const;
+export type DropBlockMode = (typeof DROP_BLOCK_MODES)[number];
+
+export const dropBlockSetting = storage.defineItem<DropBlockMode>('local:dropBlock', {
+  fallback: 'off',
+});
+
+/**
  * A whole number between 0 and `MAX_ARCHIVE_SIZE`, `UNLIMITED_ARCHIVE` for any negative
  * number, or undefined for anything that is not a number.
  */
@@ -582,6 +606,8 @@ const PORTABLE_ITEMS = {
   language: languageSetting,
   motion: motionSetting,
   windowLabel: windowLabelSetting,
+  dropPreview: dropPreviewSetting,
+  dropBlock: dropBlockSetting,
   autostart: autostartSetting,
   closeStartWindow: closeStartWindowSetting,
   badgeSync: badgeSyncSetting,

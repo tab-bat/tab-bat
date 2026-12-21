@@ -99,6 +99,14 @@ const LABELS: Record<ResettableKey, Label> = {
     name: () => t.options.windowLabel,
     value: (mode) => named(t.options.windowLabelChoices)(mode),
   },
+  dropPreview: {
+    name: () => t.options.dropPreview,
+    value: (mode) => named(t.options.dropPreviewChoices)(mode),
+  },
+  dropBlock: {
+    name: () => t.options.dropBlock,
+    value: (mode) => named(t.options.dropBlockChoices)(mode),
+  },
   searchMode: { name: () => t.tree.searchMode, value: (mode) => onOff(mode === 'context') },
   searchWords: { name: () => t.options.searchWords, value: yesIf },
   searchPageText: { name: () => t.options.searchPageText, value: yesIf },

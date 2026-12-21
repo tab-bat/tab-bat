@@ -1,28 +1,25 @@
 /**
- * The experiments for dragging in the tree (Labs, see `labs.ts`) as the tree view uses them:
- * the choices read from the settings, and what a drag needs to show them, the row under the
- * pointer, the pointer itself, why nothing may land where it is, the wait before a collapsed
- * entry opens and the scrolling at the edge. The rules for the places are in
- * `src/lib/tree/drop-place.ts`; with every experiment off nothing here changes how dragging
- * works.
+ * What a drag in the tree view needs besides the place: the settings for the preview at the
+ * landing spot and the landing block, the row under the pointer, the pointer itself (for the
+ * label), why nothing may land where it is, the wait before a collapsed entry opens and the
+ * scrolling at the edge. The rules for the places are in `src/lib/tree/drop-place.ts`. Also
+ * the choices in Labs, which the tree reads here.
  *
  * Nothing here is stored or logged: the row under the pointer is only an id, and the label's
  * text (which may name a private entry) is made where it is shown.
  */
-import { DRAG_LAB_IDS, labsOf, type Labs } from '@/lib/labs';
-import { labsSetting } from '@/lib/settings';
-import { isMac } from '@/lib/platform';
+import { labsOf, type Labs } from '@/lib/labs';
 import {
-  BLOCK_SETTLE_MS,
-  edgeScrollStep,
-  NO_AIDS,
-  OPEN_ON_REST_MS,
-  STEADY_PX,
-  type DropAids,
-} from '@/lib/tree/drop-place';
+  dropBlockSetting,
+  dropPreviewSetting,
+  labsSetting,
+  type DropBlockMode,
+  type DropPreviewMode,
+} from '@/lib/settings';
+import { BLOCK_SETTLE_MS, edgeScrollStep, OPEN_ON_REST_MS } from '@/lib/tree/drop-place';
 import type { ListId, NodeId } from '@/lib/tree/types';
 
-/** Why nothing may land where the pointer is (shown by the label when gray-out is on). */
+/** Why nothing may land where the pointer is (said by the label). */
 export type Refusal = 'here' | 'archive' | 'readOnly';
 
 /**
@@ -31,15 +28,16 @@ export type Refusal = 'here' | 'archive' | 'readOnly';
  */
 const QUIET_MS = 1000;
 
-/** Every experiment as without Labs. */
-const DEFAULTS = labsOf(undefined);
-
 export class DragAids {
-  /** Each experiment's value; every one off until the choices are read. */
+  /** Each experiment's value in Labs; every one off until the choices are read. */
   labs = $state<Labs>(labsOf(undefined));
-  /** Whether the choices were read: the tree waits for them, so it is not drawn twice. */
+  /** What shows where the entries would land (Settings → Appearance). */
+  preview = $state<DropPreviewMode>(dropPreviewSetting.fallback);
+  /** How the block the entries would land in shows (Settings → Appearance). */
+  blockShown = $state<DropBlockMode>(dropBlockSetting.fallback);
+  /** Whether these were read: the tree waits for them, so it is not drawn twice. */
   ready = $state(false);
-  /** The row under the pointer during a drag (for the faint places and opening on rest). */
+  /** The row under the pointer during a drag (for opening on rest). */
   hoverId = $state<NodeId | undefined>();
   /** The pointer during a drag, in the view's pixels (for the label). */
   point = $state<{ x: number; y: number } | undefined>();
@@ -50,42 +48,20 @@ export class DragAids {
   /** Over the archive with windows that go there. */
   overArchive = $state(false);
   /**
-   * The block shown as the one the entries would land in (experiment 8): it follows the
+   * The block shown as the one the entries would land in (`blockShown`): it follows the
    * target only after the pointer stayed on a new one for a moment (`aimBlock`).
    */
   block = $state<NodeId | undefined>();
-  /** Whether the copy key is held: a copy leaves the dragged rows where they are. */
-  copying = $state(false);
-  /** Whether the dragged rows are folded away (experiment 10), from just after the start. */
-  folded = $state(false);
 
-  /** The rules for finding a place, from the experiments. */
-  readonly rules: DropAids = $derived(
-    this.labs.dropZones === 'quarters' &&
-      !this.labs.dropGap &&
-      !this.labs.dropSteady &&
-      !this.labs.dropLevel
-      ? NO_AIDS
-      : {
-          zones: this.labs.dropZones,
-          gap: this.labs.dropGap,
-          steady: this.labs.dropSteady ? STEADY_PX : 0,
-          byLevel: this.labs.dropLevel,
-        },
-  );
-
-  /**
-   * Whether any experiment for dragging is on. Only then a drag that leaves the rows for a
-   * spot that takes nothing clears the mark and the label (as before, without them, the mark
-   * stays on another row only for a whole section).
-   */
-  readonly active: boolean = $derived(DRAG_LAB_IDS.some((id) => this.labs[id] !== DEFAULTS[id]));
+  /** Whether a row stands where the entries would land: a faint copy or a placeholder. */
+  get previewing(): boolean {
+    return this.preview !== 'off';
+  }
 
   #restTimer: ReturnType<typeof setTimeout> | undefined;
   #blockTimer: ReturnType<typeof setTimeout> | undefined;
   /** The block the target is in now, waiting to be shown. */
   #blockNext: NodeId | undefined;
-  #foldTimer: ReturnType<typeof setTimeout> | undefined;
   /** The running loop of the scrolling at the edge: a new loop or a reset ends the old one. */
   #scrolling: object | undefined;
   #lastOver = 0;
@@ -93,20 +69,33 @@ export class DragAids {
   #x = 0;
   #y = 0;
 
-  /** Reads the choices and follows changes made on the settings page. */
+  /** Reads the settings and Labs and follows changes made on the settings page. */
   watch(): void {
-    void labsSetting
-      .getValue()
-      .then((value) => (this.labs = labsOf(value)))
-      // ignore: not readable: every experiment stays off, the tree is drawn as before.
-      .catch(() => undefined)
-      .finally(() => (this.ready = true));
+    void Promise.all([
+      labsSetting
+        .getValue()
+        .then((value) => (this.labs = labsOf(value)))
+        // ignore: not readable: every experiment stays off.
+        .catch(() => undefined),
+      dropPreviewSetting
+        .getValue()
+        .then((mode) => (this.preview = mode))
+        // ignore: not readable: the default, only the mark.
+        .catch(() => undefined),
+      dropBlockSetting
+        .getValue()
+        .then((mode) => (this.blockShown = mode))
+        // ignore: not readable: the default, no block shown.
+        .catch(() => undefined),
+    ]).finally(() => (this.ready = true));
     labsSetting.watch((value) => (this.labs = labsOf(value)));
+    dropPreviewSetting.watch((mode) => (this.preview = mode));
+    dropBlockSetting.watch((mode) => (this.blockShown = mode));
   }
 
   /**
    * The pointer is over a row during a drag. `open` is given for a collapsed entry with
-   * something inside: it opens after the chosen rest, unless the pointer moved on before;
+   * something inside: it opens after a rest (`OPEN_ON_REST_MS`), unless the pointer moved on before;
    * `open` checks itself that the row is still under the pointer (the list may have
    * scrolled away below a pointer held still).
    */
@@ -118,12 +107,11 @@ export class DragAids {
     this.overArchive = false;
     clearTimeout(this.#restTimer);
     this.#restTimer = undefined;
-    const wait = OPEN_ON_REST_MS[this.labs.dropOpen];
-    if (open && wait > 0) {
+    if (open) {
       this.#restTimer = setTimeout(() => {
         this.#restTimer = undefined;
         if (this.hoverId === id) open();
-      }, wait);
+      }, OPEN_ON_REST_MS);
     }
   }
 
@@ -167,21 +155,6 @@ export class DragAids {
     }, BLOCK_SETTLE_MS);
   }
 
-  /**
-   * A drag started that folds the dragged rows away: they go just after the start (Firefox
-   * cancels a drag whose page changes during its start). `folded` then calls back, so that
-   * the place is found anew where the pointer is after the rows moved.
-   */
-  foldSoon(copying: boolean, folded: () => void): void {
-    this.copying = copying;
-    clearTimeout(this.#foldTimer);
-    this.#foldTimer = setTimeout(() => {
-      this.#foldTimer = undefined;
-      this.folded = true;
-      folded();
-    }, 0);
-  }
-
   /** The drag ended: nothing of it is left. */
   reset(): void {
     clearTimeout(this.#restTimer);
@@ -190,10 +163,6 @@ export class DragAids {
     this.#blockTimer = undefined;
     this.#blockNext = undefined;
     this.block = undefined;
-    clearTimeout(this.#foldTimer);
-    this.#foldTimer = undefined;
-    this.folded = false;
-    this.copying = false;
     this.hoverId = undefined;
     this.point = undefined;
     this.refusal = undefined;
@@ -214,19 +183,15 @@ export class DragAids {
     const onOver = (event: DragEvent) => {
       if (!dragging()) return;
       this.#lastOver = performance.now();
-      const copying = isMac ? event.altKey : event.ctrlKey;
-      if (this.copying !== copying) this.copying = copying;
-      if (this.labs.dropLabel) {
-        const point = this.point;
-        if (point?.x !== event.clientX || point.y !== event.clientY) {
-          this.point = { x: event.clientX, y: event.clientY };
-        }
+      const point = this.point;
+      if (point?.x !== event.clientX || point.y !== event.clientY) {
+        this.point = { x: event.clientX, y: event.clientY };
       }
-      if (this.labs.dropScroll && this.#scrolling === undefined) {
+      if (this.#scrolling === undefined) {
         const { top, bottom } = edges();
         if (edgeScrollStep(event.clientY, top, bottom) !== 0) this.#scroll(target, edges, dragging);
       }
-      // The latest pointer place for the scrolling and the rest, also without the label.
+      // The latest pointer place for the scrolling and the rest, not reactive.
       this.#x = event.clientX;
       this.#y = event.clientY;
     };

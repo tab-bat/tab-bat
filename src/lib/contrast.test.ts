@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { resolveTheme, THEME_PRESETS } from './themes';
-import { FAINTEST } from './tree/drop-place';
 
 /**
  * Contrast in every theme: the pairs the interface really shows, with the colours
@@ -65,7 +64,6 @@ function themeColors(id: string) {
     open: mix(accent, 0.04, bg),
     selectedInOpen: mix(accent, 0.18, mix(accent, 0.04, bg)),
     ghostLine: mix(text, GHOST_LINE, bg),
-    faint: mix(accent, FAINT, bg),
     block: mix(accent, BLOCK, bg),
     blockInOpen: mix(accent, BLOCK, mix(accent, 0.04, bg)),
     blockLight: mix(accent, BLOCK_LIGHT, mix(accent, 0.04, bg)),
@@ -84,10 +82,6 @@ const GHOST_LINE =
 /** How much of the accent small text in it has (`--accent-text`). */
 const ACCENT_TEXT =
   Number(/--accent-text: color-mix\(in srgb, var\(--accent\) (\d+)%/.exec(css)![1]) / 100;
-
-/** How much of the accent the faint drop places have (app.css `--drop-faint`). */
-const FAINT =
-  Number(/--drop-faint: color-mix\(in srgb, var\(--accent\) (\d+)%/.exec(css)![1]) / 100;
 
 /** How much of the accent the tint of the block the entries land in has (`--drop-block`). */
 const BLOCK =
@@ -140,24 +134,20 @@ describe('contrast in every theme', () => {
         ['ghost line on open', c.ghostLine, c.open, 3],
         ['ghost line on selected', c.ghostLine, c.selectedInOpen, 3],
         ['ghost line on hover', c.ghostLine, mix(c.text, 0.09, c.open), 3],
-        // The drop mark while dragging, and the label at the pointer (Labs) with its gray
+        // The drop mark while dragging, and the label at the pointer with its gray
         // "not allowed" variant.
         ['drop mark on bg', c.accent, c.bg, 3],
         ['drop mark on open', c.accent, c.open, 3],
         ['drop mark on selected', c.accent, c.selected, 3],
         ['refused label', c.bg, c.muted, 4.5],
-        // The faint drop places (Labs): decoration, the chosen mark carries the information;
-        // still visible, the farthest included.
-        ['faint place near', c.faint, c.bg, 2.5],
-        ['faint place farthest', mix(c.faint, FAINTEST, c.bg), c.bg, 1.3],
-        // The tinted block the entries would land in (Labs): its text stays readable.
+        // The tinted block the entries would land in: its text stays readable.
         ['text on block', c.text, c.block, 4.5],
         ['saved on block', c.saved, c.block, 4.5],
         ['muted on block', c.muted, c.block, 4.5],
         ['saved on block in open', c.saved, c.blockInOpen, 4.5],
         ['muted on block in open', c.muted, c.blockInOpen, 4.5],
         ['drop mark on block', c.accent, c.blockInOpen, 3],
-        // The lighter tint beside the bar, and the bar itself (experiment 8).
+        // The lighter tint beside the bar, and the bar itself ("Landing block").
         ['text on light block', c.text, c.blockLight, 4.5],
         ['saved on light block', c.saved, c.blockLight, 4.5],
         ['muted on light block', c.muted, c.blockLight, 4.5],

@@ -4,6 +4,8 @@
 //
 //   window-label-<mode>   how unnamed windows are labelled (sites, icons, active tab)
 //   new-tab-<on|off>      where Ctrl+T puts the new tab
+//   drop-preview-<mode>   what shows where dragged entries land (mark, preview, placeholder)
+//   drop-block-<mode>     how the window they land in shows (not, tint, bar, bar and tint)
 //   quick-list            the quick list at the toolbar icon
 //
 // No network: the sample pages are saved entries with drawn icons. Headless, in Chrome
@@ -193,8 +195,12 @@ for (const lang of ['de', 'en']) {
     await sleep(800);
   }
 
-  /** The rows of the given windows, light and dark. */
-  async function shoot(name, ids, settings = {}) {
+  /**
+   * The rows of the given windows, light and dark; `drag` holds a drag in the middle: the
+   * entry dragged and the row and height over which the pointer rests (made in the page, as
+   * the browser tests do).
+   */
+  async function shoot(name, ids, settings = {}, drag = undefined) {
     await view.evaluate((value) => chrome.storage.local.set(value), settings);
     for (const scheme of ['light', 'dark']) {
       const page = await browser.newPage();
@@ -203,6 +209,44 @@ for (const lang of ['de', 'en']) {
       await page.goto(`${base}/tree.html`);
       await page.waitForSelector('.tree');
       await sleep(1500);
+      if (drag) {
+        await page.evaluate(({ from, over, ratio }) => {
+          const data = new DataTransfer();
+          const fire = (row, type, at) => {
+            const rect = row.getBoundingClientRect();
+            row.dispatchEvent(
+              new DragEvent(type, {
+                bubbles: true,
+                cancelable: true,
+                composed: true,
+                clientX: rect.left + 60,
+                clientY: rect.top + rect.height * at,
+                dataTransfer: data,
+              }),
+            );
+          };
+          const row = (nodeId) => document.querySelector(`.row[data-id="${nodeId}"]`);
+          fire(row(from), 'dragstart', 0.5);
+          fire(row(over), 'dragover', ratio);
+        }, drag);
+        // The preview makes room, the block shows after a moment: over the same spot again.
+        await sleep(400);
+        await page.evaluate(({ over, ratio }) => {
+          const row = document.querySelector(`.row[data-id="${over}"]`);
+          const rect = row.getBoundingClientRect();
+          row.dispatchEvent(
+            new DragEvent('dragover', {
+              bubbles: true,
+              cancelable: true,
+              composed: true,
+              clientX: rect.left + 60,
+              clientY: rect.top + rect.height * ratio,
+              dataTransfer: new DataTransfer(),
+            }),
+          );
+        }, drag);
+        await sleep(600);
+      }
       const box = await page.evaluate((ids) => {
         const rects = ids
           .map((nodeId) => document.querySelector(`[data-id="${nodeId}"]`)?.closest('li'))
@@ -259,6 +303,38 @@ for (const lang of ['de', 'en']) {
   ]);
   await shoot('new-tab-off', atEnd);
   await deleteAll(atEnd);
+
+  // While dragging: what shows where the entries land, and the window they land in. The
+  // third tab of the first window goes below the first tab of the second.
+  const dragged = await load([
+    { name: words.research, collapsed: false, tabs: sites[0].map((site) => tab(site)) },
+    { collapsed: false, tabs: sites[1].map((site) => tab(site)) },
+  ]);
+  // The tabs of the two windows, in the tree's order.
+  const tabIds = await view.evaluate(
+    (ids) =>
+      new Promise((done) => {
+        const open = indexedDB.open('tab-bat');
+        open.onsuccess = () => {
+          const all = open.result.transaction('nodes').objectStore('nodes').getAll();
+          all.onsuccess = () => {
+            const byId = new Map(all.result.map((node) => [node.id, node]));
+            const windows = byId.get('root').children.filter((id) => ids.includes(id));
+            done(windows.map((id) => byId.get(id).children));
+          };
+        };
+      }),
+    dragged,
+  );
+  const drag = { from: tabIds[0][2], over: tabIds[1][0], ratio: 0.95 };
+  for (const mode of ['off', 'preview', 'placeholder']) {
+    await shoot(`drop-preview-${mode}`, dragged, { dropPreview: mode, dropBlock: 'off' }, drag);
+  }
+  for (const mode of ['off', 'tint', 'bar', 'barTint']) {
+    await shoot(`drop-block-${mode}`, dragged, { dropPreview: 'off', dropBlock: mode }, drag);
+  }
+  await view.evaluate(() => chrome.storage.local.set({ dropPreview: 'off', dropBlock: 'off' }));
+  await deleteAll(dragged);
 
   // The quick list: open windows and favourites.
   const favourites = await load([

@@ -1,34 +1,19 @@
 /**
- * Helps for dragging in the tree, each tried as an experiment in Labs (see `labs.ts`): the
- * size of the places in a row, "after A" and "before B" as one place in the gap, a place that
- * holds a few pixels past a border, the level at the end of a block by the pointer's
- * horizontal place, the faint places around the pointer, the words of the label at the
- * pointer, the scrolling at the edge and the wait before a collapsed entry opens. Without
- * any of them (`NO_AIDS`), a place is what `dropTargetFor` says, as before.
+ * Helps for dragging in the tree: "after A" and "before B" as one place in the gap, a place
+ * that holds a few pixels past a border, the level at the end of a block by the pointer's
+ * horizontal place, the block the entries land in, the words of the label at the pointer, the
+ * scrolling at the edge and the wait before a collapsed entry opens. Moving without dragging
+ * (Ctrl+X) takes the place from `dropTargetFor` alone.
  */
 import { closedToWindows } from './archive-drop';
 import { autoWindowLabel, tabsOf, type WindowLabelMode } from './labels';
-import { dropTargetFor, type DropTarget, type DropZones } from './drop-target';
+import { dropTargetFor, type DropTarget } from './drop-target';
 import { canMove, type DropPosition } from './rules';
 import { ROOT_ID, type NodeId, type TreeNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
-/** The helps for finding a place that are switched on. */
-export interface DropAids {
-  /** How a row is split into before, into and after. */
-  zones: DropZones;
-  /** "After A" and "before B" of two neighbouring siblings are one place, in the gap. */
-  gap: boolean;
-  /** How many pixels past a border the place changes; 0: at the border. */
-  steady: number;
-  /** At the end of a block, the pointer's horizontal place picks the level. */
-  byLevel: boolean;
-}
-
-export const NO_AIDS: DropAids = { zones: 'quarters', gap: false, steady: 0, byLevel: false };
-
-/** About 4 px: the place changes only this far past a border (when `steady` is on). */
+/** About 4 px: the place changes only this far past a border. */
 export const STEADY_PX = 4;
 
 /** Where the pointer is over a row, and the rows next to it in the view. */
@@ -135,27 +120,28 @@ export function levelAtEnd(
   return best && { id: best.id, position: 'after' };
 }
 
-/** The place for the pointer, with the helps but without holding the previous one. */
+/**
+ * The place for the pointer, without holding the previous one: "before" a row is "after" its
+ * sibling above, in the gap between them, and at the end of a block the pointer's horizontal
+ * place picks the level.
+ */
 function placeNow(
   nodes: Nodes,
   dragged: readonly NodeId[],
   at: PointerOverRow,
-  aids: DropAids,
   alone: boolean,
 ): DropTarget | undefined {
-  const base = dropTargetFor(nodes, dragged, at.rowId, at.ratio, { alone, zones: aids.zones });
+  const base = dropTargetFor(nodes, dragged, at.rowId, at.ratio, { alone });
   if (!base || base.id !== at.rowId || wholeSection(nodes, dragged, alone)) return base;
-  if (base.position === 'after' && aids.byLevel) {
+  if (base.position === 'after') {
     return levelAtEnd(nodes, dragged, at.rowId, at.below, at.dx, { alone }) ?? base;
   }
-  if (base.position !== 'before' || at.above === undefined || !aids.gap) return base;
-  if (aids.byLevel) {
-    // The gap below the row above: where blocks end there, the level by the pointer, as
-    // from the row above (whose left edge is further right by its deeper level).
-    const dx = at.dx + depthOf(nodes, at.rowId) - depthOf(nodes, at.above);
-    const end = levelAtEnd(nodes, dragged, at.above, at.rowId, dx, { alone });
-    if (end) return end;
-  }
+  if (base.position !== 'before' || at.above === undefined) return base;
+  // The gap below the row above: where blocks end there, the level by the pointer, as from
+  // the row above (whose left edge is further right by its deeper level).
+  const dx = at.dx + depthOf(nodes, at.rowId) - depthOf(nodes, at.above);
+  const end = levelAtEnd(nodes, dragged, at.above, at.rowId, dx, { alone });
+  if (end) return end;
   const draggedId = dragged[0]!;
   return siblingBefore(nodes, at.above, at.rowId) &&
     !inDragged(nodes, dragged, at.above) &&
@@ -165,20 +151,19 @@ function placeNow(
 }
 
 /**
- * Whether the previous place is still near the pointer: within `steady` pixels up or down
- * (on the row above or below when that is past this row's edge), or left or right.
+ * Whether the previous place is still near the pointer: within `STEADY_PX` up or down (on
+ * the row above or below when that is past this row's edge), or left or right.
  */
 function stillNear(
   nodes: Nodes,
   dragged: readonly NodeId[],
   at: PointerOverRow,
-  aids: DropAids,
   alone: boolean,
   previous: DropTarget,
 ): boolean {
   const height = Math.max(1, at.height);
-  const dy = aids.steady / height;
-  const dxs = aids.steady / Math.max(1, at.indent);
+  const dy = STEADY_PX / height;
+  const dxs = STEADY_PX / Math.max(1, at.indent);
   const probes: PointerOverRow[] = [
     { ...at, dx: at.dx - dxs },
     { ...at, dx: at.dx + dxs },
@@ -205,24 +190,22 @@ function stillNear(
       });
     }
   }
-  return probes.some((probe) => same(placeNow(nodes, dragged, probe, aids, alone), previous));
+  return probes.some((probe) => same(placeNow(nodes, dragged, probe, alone), previous));
 }
 
 /**
- * Where dragged entries would land for the pointer over a row, with the helps switched on.
- * With `steady`, the previous place holds until the pointer is that many pixels past the
- * border where the place changes.
+ * Where dragged entries would land for the pointer over a row. The previous place holds until
+ * the pointer is `STEADY_PX` past the border where the place changes.
  */
 export function dropPlace(
   nodes: Nodes,
   dragged: readonly NodeId[],
   at: PointerOverRow,
-  aids: DropAids,
   { alone = false, previous }: { alone?: boolean; previous?: DropTarget } = {},
 ): DropTarget | undefined {
-  const now = placeNow(nodes, dragged, at, aids, alone);
-  if (aids.steady <= 0 || previous === undefined || same(now, previous)) return now;
-  return stillNear(nodes, dragged, at, aids, alone, previous) ? previous : now;
+  const now = placeNow(nodes, dragged, at, alone);
+  if (previous === undefined || same(now, previous)) return now;
+  return stillNear(nodes, dragged, at, alone, previous) ? previous : now;
 }
 
 /** Which places a row has for the dragged entries: before it, into it, after it. */
@@ -260,51 +243,7 @@ export function takesDrop(
 }
 
 /**
- * What is shown around the pointer while dragging: how many rows show their places
- * faintly, and how; or instead a row where the dragged entries would land, a faint copy of
- * the first one (`preview`) or an empty slot in the accent color (`placeholder`).
- */
-export type PlacesShown =
-  'off' | 'one' | 'two' | 'three' | 'threeLines' | 'preview' | 'placeholder';
-
-/** The choices that show a row where the entries would land. */
-export const previewShown = (shown: PlacesShown): boolean =>
-  shown === 'preview' || shown === 'placeholder';
-
-/** The choices that show the places of rows faintly. */
-type FaintShown = Exclude<PlacesShown, 'off' | 'preview' | 'placeholder'>;
-
-/**
- * How faint the places of each row are by its distance from the row under the pointer
- * (index 0); the farthest stay at about 1.4:1 against the background in both themes.
- */
-const FADES: Record<FaintShown, readonly number[]> = {
-  one: [1, 0.55],
-  two: [1, 0.65, 0.4],
-  three: [1, 0.75, 0.5, 0.35],
-  threeLines: [1, 0.75, 0.5, 0.35],
-};
-
-/** The lowest opacity a faint place gets (for the contrast test). */
-export const FAINTEST = Math.min(...Object.values(FADES).flat());
-
-/**
- * How a row at a distance from the row under the pointer shows its places: its opacity, and
- * whether "into" shows as a frame (the outer rows of `threeLines` show only the lines).
- * Undefined when it is too far, or nothing is shown.
- */
-export function faintTier(
-  shown: PlacesShown,
-  distance: number,
-): { opacity: number; frames: boolean } | undefined {
-  if (shown === 'off' || shown === 'preview' || shown === 'placeholder') return undefined;
-  const opacity = FADES[shown][Math.abs(distance)];
-  if (opacity === undefined) return undefined;
-  return { opacity, frames: shown !== 'threeLines' || Math.abs(distance) <= 1 };
-}
-
-/**
- * The block the entries would land in, shown while dragging (experiment 8): for "into" the
+ * The block the entries would land in, shown while dragging (setting "Landing block"): for "into" the
  * entry itself (with everything inside it), else the window or entry that holds the place.
  * Undefined on the top level, where the whole list holds it.
  */
@@ -316,11 +255,11 @@ export function targetBlock(nodes: Nodes, target: DropTarget | undefined): NodeI
   return parent && parent.type !== 'root' ? parent.id : undefined;
 }
 
-/** How long the pointer stays on a new target block before it is shown (experiment 8). */
+/** How long the pointer stays on a new target block before it is shown. */
 export const BLOCK_SETTLE_MS = 150;
 
 /**
- * What the small image at the pointer says while dragging (experiment 9): the one entry by
+ * What the small image at the pointer says while dragging: the one entry by
  * its name, or how many: tabs, windows, or entries of mixed kinds.
  */
 export type ChipWords =
@@ -358,6 +297,40 @@ export function dropWords(nodes: Nodes, target: DropTarget): DropWords {
     return { kind: 'last', id: parent.id };
   }
   return { kind: 'after', id: target.id };
+}
+
+/**
+ * How far right of the pointer the label at the pointer starts: clear of the box and "+"
+ * that the system's cursor shows for moving and copying, which reach about 20 px right of its
+ * tip on Windows (and 33 px down, so the label's start would sit below them).
+ */
+export const LABEL_RIGHT_PX = 28;
+/** How far below the pointer the label is: below the dragged row's image. */
+const LABEL_BELOW_PX = 30;
+/** How far above the pointer it is where there is no room below. */
+const LABEL_ABOVE_PX = 12;
+/** The least room between the label and the edge of the view. */
+const LABEL_EDGE_PX = 4;
+
+/**
+ * Where the label at the pointer goes, in the view's pixels: right of and below the pointer,
+ * above it near the bottom, and always inside the view (near the right edge it moves left).
+ */
+export function labelPlace(
+  point: { x: number; y: number },
+  label: { width: number; height: number },
+  view: { width: number; height: number },
+): { left: number; top: number } {
+  const below = point.y + LABEL_BELOW_PX;
+  const top =
+    below + label.height > view.height - LABEL_EDGE_PX
+      ? point.y - label.height - LABEL_ABOVE_PX
+      : below;
+  const left = Math.max(
+    LABEL_EDGE_PX,
+    Math.min(point.x + LABEL_RIGHT_PX, view.width - label.width - LABEL_EDGE_PX),
+  );
+  return { left, top: Math.max(LABEL_EDGE_PX, top) };
 }
 
 /** The longest name the label shows; longer ones end in "…". */
@@ -426,42 +399,10 @@ export function edgeScrollStep(
   return 0;
 }
 
-/** How long the pointer rests on a collapsed entry before it opens, by the choice in Labs. */
-export const OPEN_ON_REST_MS = { off: 0, short: 500, medium: 700, long: 1000 } as const;
+/** How long the pointer rests on a collapsed entry while dragging before it opens. */
+export const OPEN_ON_REST_MS = 700;
 
 /** Whether resting on an entry while dragging opens it: collapsed, with something inside. */
 export function opensOnRest(node: TreeNode | undefined, shownOpen: boolean): boolean {
   return node !== undefined && node.type !== 'root' && node.children.length > 0 && !shownOpen;
-}
-
-/** What a row shows faintly while dragging: "into" as a frame, the gaps as lines. */
-export interface FaintPlaces {
-  opacity: number;
-  frame: boolean;
-  /** The gap above the row (before it). */
-  lineAbove: boolean;
-  /** The gap below it, for the last row shown faintly (after it). */
-  lineBelow: boolean;
-}
-
-/**
- * The faint places of a row at a distance from the row under the pointer (negative: above
- * it): a frame where it takes entries into it, a line in the gap above where they may go
- * before it, and for the last row of the range a line below where they may go after it.
- */
-export function faintPlaces(
-  shown: PlacesShown,
-  distance: number,
-  places: RowPlaces,
-): FaintPlaces | undefined {
-  const tier = faintTier(shown, distance);
-  if (!tier) return undefined;
-  const last = faintTier(shown, distance + 1) === undefined;
-  const faint = {
-    opacity: tier.opacity,
-    frame: tier.frames && places.inside,
-    lineAbove: places.before,
-    lineBelow: last && places.after,
-  };
-  return faint.frame || faint.lineAbove || faint.lineBelow ? faint : undefined;
 }

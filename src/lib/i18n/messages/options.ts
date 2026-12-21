@@ -181,6 +181,28 @@ export default defineMessages({
       'active-tab': 'The active tab',
     } as Record<'domains' | 'favicons' | 'active-tab', string>,
     windowLabelHint: 'Named windows always show their name.',
+    dropPreview: 'The spot where dragged entries land',
+    dropPreviewChoices: {
+      off: 'Only the mark',
+      preview: 'With a preview of the entries',
+      placeholder: 'With a placeholder',
+    } as Record<'off' | 'preview' | 'placeholder', string>,
+    dropPreviewHints: {
+      off: 'A line marks the spot, a frame the entry they go into.',
+      preview:
+        'A faint copy of the first entry stands where they would land, and the rows below make room.',
+      placeholder:
+        'An empty row in the accent color stands where they would land, and the rows below make room.',
+    } as Record<'off' | 'preview' | 'placeholder', string>,
+    dropBlock: 'The window or entry dragged entries land in',
+    dropBlockChoices: {
+      off: 'Not shown',
+      tint: 'Tinted',
+      bar: 'With a bar at its indent',
+      barTint: 'With a bar and a light tint',
+    } as Record<'off' | 'tint' | 'bar' | 'barTint', string>,
+    dropBlockHint:
+      'It shows once the pointer stays on it for a moment, so that nothing flickers while you drag on.',
     motion: 'Animations',
     motionChoices: {
       system: 'As the system says',
@@ -889,52 +911,13 @@ export default defineMessages({
     labsIntro:
       'Experiments, each switched on or off on this device only. They may change or go away in a later version.',
     labsOnAtFirst: 'On at first.',
-    // Per experiment: its name and a line on what it changes; per choice, its options. The
-    // experiments for dragging are numbered, so that a variant can be named by its numbers.
+    // Per experiment: its name and a line on what it changes; per choice, its options.
     labsNames: {
-      dropPlaces: '1 – Drop spots around the pointer',
-      dropZones: '2a – Size of the spots in a row',
-      dropGap: '2b – One spot in the gap between two rows',
-      dropSteady: '2c – No flicker at a border',
-      dropWidth: '2d – Width of the drop mark',
-      dropLabel: '3 – Label at the pointer',
-      dropOpen: '4 – Collapsed entries open while the pointer rests on them',
-      dropScroll: '5 – Even scrolling at the edge',
-      dropLevel: '6 – Level at the end of a block',
-      dropGreyed: '7 – Gray out where nothing can be dropped',
-      dropBlock: '8 – Target block',
-      dropChip: '9 – Compact drag image',
-      dropFold: '10 – Dragged rows fold away',
       titlesParallel: 'Get titles: several pages at once',
       titlesPrivate: 'Get titles: in a private window',
       markFollowsFront: 'Tab by tab: the reading mark follows the active tab',
     } satisfies Record<LabId, string>,
     labsHints: {
-      dropPlaces:
-        'While you drag, the rows around the pointer show faintly where entries can go: a line above and below, a frame for “into”. The chosen spot keeps its color. 1.6 shows a faint copy of them where they would land instead, and the rows below make room. 1.7 shows an empty slot in the accent color there.',
-      dropZones:
-        'Where entries can go into a row, it is split into a quarter for before, half for into and a quarter for after, or into thirds.',
-      dropGap:
-        '“After” a row and “before” the next one at the same level are one spot. It is marked once, in the gap, and both rows reach it.',
-      dropSteady:
-        'The spot changes only about 4 pixels past a border, so that the mark does not jump back and forth.',
-      dropWidth: 'How thick the line or frame of the chosen spot is.',
-      dropLabel:
-        'A label next to the pointer says where the entries land, for example “Into ›Reading list‹”. Screen readers hear the same.',
-      dropOpen:
-        'A collapsed window or entry opens when the pointer rests on it while you drag. It stays open afterwards.',
-      dropScroll:
-        'Near the top or bottom edge of the tree, the list scrolls at an even pace while you drag.',
-      dropLevel:
-        'Below the last entry inside an expanded one, moving the pointer to the left puts the entries one or more levels up. The mark starts at that level.',
-      dropGreyed:
-        'While you drag, spots that take nothing are grayed out, such as read-only lists and, for anything but windows, the archive’s heading.',
-      dropBlock:
-        'Shows the window or entry the entries would land in. It changes only once the pointer stays on a new one for a moment, so that it does not flicker while you move on. 8.1 tints it softly, 8.2 draws a bar at its indent along its rows, 8.3 both with a lighter tint.',
-      dropChip:
-        'The picture at the pointer is a small chip with the icon and title, or the number for several entries, instead of the whole row.',
-      dropFold:
-        'While you drag, the dragged rows and everything inside them leave the list, so that their gap closes. They come back if you cancel. Tabs whose place in the queue can take the dragged ones stay, with the tabs they are below. Not while copying with Ctrl.',
       titlesParallel:
         '“Get missing titles” and “Get titles again” open up to three pages at once, each in a tab of its own. That is faster, but each page then stays in the browser’s list of recently closed tabs. Otherwise one tab goes through the pages one after another and leaves one entry there.',
       titlesPrivate:
@@ -944,31 +927,7 @@ export default defineMessages({
     } satisfies Record<LabId, string>,
     labsPrivateNotAllowed:
       'Off: Tab-Bat is not allowed in private windows. Allow it in the browser’s extension details to use this.',
-    labsOptions: {
-      dropPlaces: {
-        off: '1.0 Off',
-        one: '1.1 One neighbor on each side',
-        two: '1.2 Two neighbors on each side',
-        three: '1.3 Three neighbors on each side, fading',
-        threeLines: '1.4 Three on each side, the outer ones only lines',
-        preview: '1.6 Preview at the landing spot',
-        placeholder: '1.7 Preview as a placeholder',
-      },
-      dropZones: { quarters: '2a.0 Quarter, half, quarter', thirds: '2a.1 Thirds' },
-      dropWidth: { two: '2d.0 2 pixels', three: '2d.1 3 pixels' },
-      dropOpen: {
-        off: '4.0 Off',
-        short: '4.1 After 0.5 seconds',
-        medium: '4.2 After 0.7 seconds',
-        long: '4.3 After 1 second',
-      },
-      dropBlock: {
-        off: '8.0 Off',
-        tint: '8.1 Tint, delayed and soft',
-        bar: '8.2 Bar at the indent',
-        barTint: '8.3 Bar and light tint',
-      },
-    } satisfies LabOptionTexts,
+    labsOptions: {} satisfies LabOptionTexts,
   },
   de: {
     title: 'Tab-Bat – Einstellungen',
@@ -1145,6 +1104,28 @@ export default defineMessages({
       'active-tab': 'Den aktiven Tab',
     } as Record<'domains' | 'favicons' | 'active-tab', string>,
     windowLabelHint: 'Benannte Fenster zeigen immer ihren Namen.',
+    dropPreview: 'Die Stelle, an der gezogene Einträge landen',
+    dropPreviewChoices: {
+      off: 'Nur die Markierung',
+      preview: 'Mit einer Vorschau der Einträge',
+      placeholder: 'Mit einem Platzhalter',
+    },
+    dropPreviewHints: {
+      off: 'Eine Linie markiert die Stelle, ein Rahmen den Eintrag, in den sie kommen.',
+      preview:
+        'Eine blasse Kopie des ersten Eintrags steht dort, wo sie landen würden, und die Zeilen darunter rücken nach unten.',
+      placeholder:
+        'Eine leere Zeile in der Akzentfarbe steht dort, wo sie landen würden, und die Zeilen darunter rücken nach unten.',
+    },
+    dropBlock: 'Das Fenster oder der Eintrag, in dem gezogene Einträge landen',
+    dropBlockChoices: {
+      off: 'Nicht hervorgehoben',
+      tint: 'Eingefärbt',
+      bar: 'Mit einem Balken an seiner Einrückung',
+      barTint: 'Mit Balken und leichter Färbung',
+    },
+    dropBlockHint:
+      'Er zeigt sich, sobald der Zeiger einen Moment darauf bleibt, damit beim Weiterziehen nichts flackert.',
     motion: 'Animationen',
     motionChoices: {
       system: 'Wie das System',
@@ -1857,49 +1838,11 @@ export default defineMessages({
       'Experimente, jedes nur auf diesem Gerät ein- oder ausgeschaltet. Sie können sich in einer späteren Version ändern oder wegfallen.',
     labsOnAtFirst: 'Anfangs an.',
     labsNames: {
-      dropPlaces: '1 – Ablagestellen rund um den Zeiger',
-      dropZones: '2a – Größe der Stellen in einer Zeile',
-      dropGap: '2b – Eine Stelle in der Lücke zwischen zwei Zeilen',
-      dropSteady: '2c – Kein Flackern an einer Grenze',
-      dropWidth: '2d – Breite der Markierung',
-      dropLabel: '3 – Beschriftung am Zeiger',
-      dropOpen: '4 – Zugeklappte Einträge öffnen sich, wenn der Zeiger darauf ruht',
-      dropScroll: '5 – Gleichmäßiges Scrollen am Rand',
-      dropLevel: '6 – Ebene am Ende eines Blocks',
-      dropGreyed: '7 – Ausgegraut, wo nichts abgelegt werden kann',
-      dropBlock: '8 – Zielblock',
-      dropChip: '9 – Kompaktes Ziehbild',
-      dropFold: '10 – Gezogene Zeilen klappen weg',
       titlesParallel: 'Titel holen: mehrere Seiten gleichzeitig',
       titlesPrivate: 'Titel holen: in einem privaten Fenster',
       markFollowsFront: 'Tab für Tab: Die Lesemarke folgt dem aktiven Tab',
     },
     labsHints: {
-      dropPlaces:
-        'Beim Ziehen zeigen die Zeilen rund um den Zeiger blass, wohin Einträge können: eine Linie darüber und darunter, einen Rahmen für „hinein“. Die gewählte Stelle behält ihre Farbe. 1.6 zeigt stattdessen eine blasse Kopie von ihnen dort, wo sie landen würden, und die Zeilen darunter rücken nach unten. 1.7 zeigt dort einen leeren Platz in der Akzentfarbe.',
-      dropZones:
-        'Wo Einträge in eine Zeile hinein können, ist sie in ein Viertel für davor, die Hälfte für hinein und ein Viertel für danach geteilt, oder in Drittel.',
-      dropGap:
-        '„Nach“ einer Zeile und „vor“ der nächsten auf derselben Ebene sind eine Stelle. Sie ist einmal markiert, in der Lücke, und beide Zeilen erreichen sie.',
-      dropSteady:
-        'Die Stelle wechselt erst etwa 4 Pixel hinter einer Grenze, damit die Markierung nicht hin und her springt.',
-      dropWidth: 'Wie dick die Linie oder der Rahmen der gewählten Stelle ist.',
-      dropLabel:
-        'Neben dem Zeiger steht, wo die Einträge landen, zum Beispiel „In ›Leseliste‹“. Screenreader lesen dasselbe vor.',
-      dropOpen:
-        'Ein zugeklapptes Fenster oder ein zugeklappter Eintrag öffnet sich, wenn der Zeiger beim Ziehen darauf ruht. Danach bleibt er offen.',
-      dropScroll:
-        'Nahe am oberen oder unteren Rand des Baums scrollt die Liste beim Ziehen gleichmäßig.',
-      dropLevel:
-        'Unter dem letzten Eintrag in einem aufgeklappten Eintrag setzt der Zeiger weiter links die Einträge eine oder mehrere Ebenen höher. Die Markierung beginnt auf dieser Ebene.',
-      dropGreyed:
-        'Beim Ziehen sind Stellen ausgegraut, die nichts aufnehmen, etwa lesende Listen und, außer für Fenster, die Überschrift des Archivs.',
-      dropBlock:
-        'Zeigt das Fenster oder den Eintrag, in dem die Einträge landen würden. Er wechselt erst, wenn der Zeiger einen Moment auf einem neuen bleibt, damit beim Weiterziehen nichts flackert. 8.1 färbt ihn weich ein, 8.2 zeichnet einen Balken an seiner Einrückung entlang seiner Zeilen, 8.3 beides mit leichterer Färbung.',
-      dropChip:
-        'Am Zeiger hängt ein kleines Schild mit Symbol und Titel, bei mehreren Einträgen ihre Anzahl, statt der ganzen Zeile.',
-      dropFold:
-        'Beim Ziehen verschwinden die gezogenen Zeilen samt allem darin aus der Liste, ihre Lücke schließt sich. Brichst du ab, kommen sie zurück. Tabs, auf deren Platz in der Warteschlange du ziehen kannst, bleiben stehen, samt den Tabs, unter denen sie hängen. Nicht beim Kopieren mit Strg.',
       titlesParallel:
         '„Fehlende Titel holen“ und „Titel neu holen“ öffnen bis zu drei Seiten gleichzeitig, jede in einem eigenen Tab. Das geht schneller, dafür bleibt jede Seite in der Liste der zuletzt geschlossenen Tabs des Browsers. Sonst geht ein einziger Tab die Seiten nacheinander durch und hinterlässt dort einen Eintrag.',
       titlesPrivate:
@@ -1909,30 +1852,6 @@ export default defineMessages({
     },
     labsPrivateNotAllowed:
       'Aus: Tab-Bat ist in privaten Fenstern nicht erlaubt. Erlaube es dafür in den Details der Erweiterung im Browser.',
-    labsOptions: {
-      dropPlaces: {
-        off: '1.0 Aus',
-        one: '1.1 Eine Nachbarzeile auf jeder Seite',
-        two: '1.2 Zwei Nachbarzeilen auf jeder Seite',
-        three: '1.3 Drei Nachbarzeilen auf jeder Seite, verblassend',
-        threeLines: '1.4 Drei auf jeder Seite, die äußeren nur als Linien',
-        preview: '1.6 Vorschau an der Zielstelle',
-        placeholder: '1.7 Vorschau als Platzhalter',
-      },
-      dropZones: { quarters: '2a.0 Viertel, Hälfte, Viertel', thirds: '2a.1 Drittel' },
-      dropWidth: { two: '2d.0 2 Pixel', three: '2d.1 3 Pixel' },
-      dropOpen: {
-        off: '4.0 Aus',
-        short: '4.1 Nach 0,5 Sekunden',
-        medium: '4.2 Nach 0,7 Sekunden',
-        long: '4.3 Nach 1 Sekunde',
-      },
-      dropBlock: {
-        off: '8.0 Aus',
-        tint: '8.1 Einfärben, verzögert und weich',
-        bar: '8.2 Balken an der Einrückung',
-        barTint: '8.3 Balken und leichte Färbung',
-      },
-    },
+    labsOptions: {},
   },
 });

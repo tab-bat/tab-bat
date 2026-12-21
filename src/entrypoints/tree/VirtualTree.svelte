@@ -6,23 +6,14 @@
     blockEnd,
     draggedRows,
     flatRows,
-    foldedAway,
-    foldRows,
     ghostPlace,
-    lastShown,
     treeRowHeights,
     withGhost,
     type EntryRow,
     type RowGroup,
     type ViewRow,
   } from '@/lib/tree/virtual-rows';
-  import {
-    faintPlaces,
-    previewShown,
-    rowPlaces,
-    takesDrop,
-    targetBlock,
-  } from '@/lib/tree/drop-place';
+  import { takesDrop, targetBlock } from '@/lib/tree/drop-place';
   import DropGhost from './DropGhost.svelte';
   import ListHead from './ListHead.svelte';
   import TreeItem from './TreeItem.svelte';
@@ -62,37 +53,16 @@
     return map;
   }
 
-  /** The rows of the tree as they are, without the copy of the dragged entries. */
-  const allRows = $derived(
+  /** The rows of the tree as they are, without the preview of the dragged entries. */
+  const treeRows = $derived(
     flatRows(client.nodes, groups, shown, (node) => client.expandedNow(node)),
   );
   /**
-   * While the dragged rows fold away (an experiment in Labs; not for a copy): each dragged
-   * entry keeps a row without height, the rows inside it are left out, and the rows around
-   * them are drawn as if they were gone. Where tabs below a dragged one have a place in the
-   * queue that takes it, these stay with the rows they hang on.
-   */
-  const folding = $derived(
-    client.drag.labs.dropFold && client.dragging && client.drag.folded && !client.drag.copying,
-  );
-  const treeRows = $derived.by(() => {
-    if (!folding) return allRows;
-    const dragged = new Set(client.dragIds);
-    const away = foldedAway(allRows, dragged, (row) => client.queueDrop(row.id, row.windowId));
-    const without = flatRows(
-      client.nodes,
-      groups,
-      (id) => !away.has(id) && shown(id),
-      (node) => client.expandedNow(node),
-    );
-    return foldRows(allRows, without, dragged);
-  });
-  /**
-   * While dragging with a preview at the landing spot (an experiment in Labs): a faint copy
-   * of the dragged entries, or a slot, where they would land, a row of the view only.
+   * While dragging with a preview at the landing spot (Settings → Appearance): a faint copy
+   * of the dragged entries, or a placeholder, where they would land, a row of the view only.
    */
   const ghost = $derived.by(() => {
-    if (!previewShown(client.drag.labs.dropPlaces) || !client.dragging) return undefined;
+    if (!client.drag.previewing || !client.dragging) return undefined;
     return ghostPlace(treeRows, lookup(treeRows), client.dropTarget);
   });
   const rows = $derived(withGhost(treeRows, ghost));
@@ -131,9 +101,7 @@
   );
 
   /**
-   * A drop after an expanded entry: the mark goes below the last row of its block that is
-   * shown (rows folded away at its end have no height: on the entry's own row, if all of
-   * its block is folded away).
+   * A drop after an expanded entry: the mark goes below the last row of its block.
    */
   const dropEndIndex = $derived.by(() => {
     const target = client.dropTarget;
@@ -141,51 +109,23 @@
     const index = indexOf.get(target.id);
     if (index === undefined) return undefined;
     const end = blockEnd(rows, index);
-    const shownEnd = lastShown(rows, end, index);
-    return end > index ? shownEnd : undefined;
+    return end > index ? end : undefined;
   });
 
-  /** A row folded away while dragging: no height, nothing next to it. */
-  const foldedAt = (index: number) => {
-    const row = rows[index];
-    return row !== undefined && row.kind !== 'list-head' && row.kind !== 'ghost' && !!row.folded;
-  };
-
   /**
-   * The entry shown at a place in the list (not a list's head), if any; past the copy of the
-   * dragged entries in the direction given.
+   * The entry shown at a place in the list (not a list's head), if any; past the preview of
+   * the dragged entries in the direction given.
    */
   const entryAt = (index: number, step: -1 | 1): NodeId | undefined => {
     let at = index;
-    while (rows[at]?.kind === 'ghost' || foldedAt(at)) at += step;
+    while (rows[at]?.kind === 'ghost') at += step;
     const row = rows[at];
     return row && row.kind !== 'list-head' && row.kind !== 'ghost' ? row.id : undefined;
   };
 
-  /*
-   * The experiments for dragging (Labs): each reads what it needs only while it is on and
-   * entries are dragged, so that with all of them off a drag draws as before.
-   */
-  const labs = $derived(client.drag.labs);
-  /** Where the row under the pointer is, for the faint places around it. */
-  const hoverIndex = $derived.by(() => {
-    if (labs.dropPlaces === 'off' || !client.dragging) return undefined;
-    const id = client.drag.hoverId;
-    return id === undefined ? undefined : indexOf.get(id);
-  });
-  /** The faint places of a row near the pointer. */
-  function faintAt(index: number, id: NodeId) {
-    if (hoverIndex === undefined || dragged.has(index)) return undefined;
-    if (Math.abs(index - hoverIndex) > 3) return undefined;
-    return faintPlaces(
-      labs.dropPlaces,
-      index - hoverIndex,
-      rowPlaces(client.nodes, client.dragIds, id, { alone: client.dragAlone }),
-    );
-  }
-  /** Whether a row is grayed out: nothing dragged may land there. */
+  /** Whether a row is grayed out while dragging: nothing dragged may land there. */
   function greyedAt(index: number, id: NodeId): boolean {
-    if (!labs.dropGreyed || !client.dragging || dragged.has(index)) return false;
+    if (!client.dragging || dragged.has(index)) return false;
     // The archive as a whole takes the dragged windows (see Archive.svelte).
     if (client.archiveTakes && inArchive(client.nodes, id)) return false;
     return !takesDrop(client.nodes, client.dragIds, id, { alone: client.dragAlone });
@@ -204,42 +144,38 @@
   });
 
   /**
-   * The block the entries would land in (an experiment in Labs): the drag follows the target
+   * The block the entries would land in (Settings → Appearance): the drag follows the target
    * and shows its block only after the pointer stayed on a new one for a moment.
    */
   const blockNow = $derived(
-    labs.dropBlock !== 'off' && client.dragging && client.dropLands
+    client.drag.blockShown !== 'off' && client.dragging && client.dropLands
       ? targetBlock(client.nodes, client.dropTarget)
       : undefined,
   );
   $effect(() => client.drag.aimBlock(blockNow));
-  /** Its rows: from the block's own row to the last row inside it that is shown. */
+  /** Its rows: from the block's own row to the last row inside it. */
   const block = $derived.by(() => {
-    if (labs.dropBlock === 'off' || !client.dragging) return undefined;
+    if (client.drag.blockShown === 'off' || !client.dragging) return undefined;
     const id = client.drag.block;
     const index = id === undefined ? undefined : indexOf.get(id);
     const row = index === undefined ? undefined : rows[index];
     if (index === undefined || !row || row.kind === 'list-head') return undefined;
-    return { from: index, to: lastShown(rows, blockEnd(rows, index), index), level: row.level };
+    return { from: index, to: blockEnd(rows, index), level: row.level };
   });
   /**
-   * The tree lines passing the copy of the dragged entries on the left, as for a row of its
+   * The tree lines passing the preview of the dragged entries on the left, as for a row of its
    * level there: those of the row above, with that row's own line where it is the parent.
    */
   function ghostGuides(index: number, level: number): { guides: boolean[]; end: boolean } {
-    let above = index - 1;
-    while (foldedAt(above)) above--;
-    let below = index + 1;
-    while (foldedAt(below)) below++;
-    const up = rows[above];
-    const down = rows[below];
+    const up = rows[index - 1];
+    const down = rows[index + 1];
     const end = !down || down.kind === 'list-head' || down.level < level;
     if (!up || up.kind === 'list-head' || up.kind === 'ghost') return { guides: [], end };
     const guides = up.level === level - 1 ? [...up.guides, !up.last] : up.guides;
     return { guides: guides.slice(0, Math.max(0, level - 2)), end };
   }
   const blockAt = (index: number) =>
-    block !== undefined && index >= block.from && index <= block.to && !foldedAt(index)
+    block !== undefined && index >= block.from && index <= block.to
       ? { level: block.level, first: index === block.from, last: index === block.to }
       : undefined;
 
@@ -305,11 +241,9 @@
           measure: view.measure(entry),
           above: entryAt(item.index - 1, -1),
           below: entryAt(item.index + 1, 1),
-          faint: faintAt(item.index, entry.id),
           greyed: greyedAt(item.index, entry.id),
           endShift: endMark?.at === item.index ? endMark.shift : undefined,
           block: blockAt(item.index),
-          folded: foldedAt(item.index),
         }}
       />
     {/if}

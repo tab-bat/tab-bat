@@ -2,7 +2,7 @@
 // Windows taken back from the archive and dragged into and out of it: the icon on the row and
 // the entry of the context menu, closed as they were and still in the list after opening and
 // closing; dragged out, where they were dropped; an open window dragged in, which
-// closes, and one undo that opens it again (with a real mouse); Ctrl+X by keyboard, both ways; the experiments
+// closes, and one undo that opens it again (with a real mouse); Ctrl+X by keyboard, both ways; the helps
 // for dragging together, with the mark and the label at the top of the archive; "Keep in the
 // list" on an unnamed window, with its mark, and switched off again. Firefox:
 // firefox-archive-back.test.mjs.
@@ -60,9 +60,9 @@ after(async () => {
   removeTempDirs();
 });
 
-/** A tree view with these experiments and the archive open. */
-async function openTree(labs = {}) {
-  await s.setStorage({ labs });
+/** A tree view with these settings for dragging (else their defaults) and the archive open. */
+async function openTree(settings = {}) {
+  await s.setStorage({ dropPreview: 'off', dropBlock: 'off', ...settings });
   const page = await s.browser.newPage();
   page.on('pageerror', (error) => s.errors.push(`tree: ${error.message}`));
   await page.setViewport({ width: 500, height: 900 });
@@ -298,26 +298,13 @@ test('“Keep in the list” on an unnamed window: its mark, closing keeps it, o
   await until(async () => !(await kept()));
 });
 
-test('the experiments together: mark, label and gray-out at the archive', async () => {
+test('the helps for dragging together: mark, label and gray-out at the archive', async () => {
   await tree.close();
-  tree = await openTree({
-    dropPlaces: 'preview',
-    dropGap: true,
-    dropLabel: true,
-    dropSteady: true,
-    dropLevel: true,
-    dropGreyed: true,
-    dropBlock: 'tint',
-    dropFold: true,
-    dropChip: true,
-  });
+  tree = await openTree({ dropPreview: 'preview', dropBlock: 'tint' });
   const label = () =>
     tree.$eval('[data-drop-label]', (l) => l.textContent.trim()).catch(() => undefined);
   const gray = (selector) => tree.$eval(selector, (e) => getComputedStyle(e).opacity !== '1');
   await tree.evaluate((id) => window.__drag.start(id), ID.two);
-  // The dragged rows fold away just after the start, and the place is then found anew by the
-  // next "dragover" (a real drag sends them on and on): over the archive only after that.
-  await until(() => tree.$(`li.folded:has(> ${row('two')})`).then(Boolean));
   await tree.evaluate((id) => window.__drag.over(id, 0.9), ID.old);
   await until(async () => (await label()) === 'To the top of the archive');
   assert.equal(await gray('[data-archive-head]'), false, 'the heading takes a window');
