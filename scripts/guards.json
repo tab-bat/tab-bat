@@ -4518,5 +4518,21 @@
     "pattern": "    if (reaching === undefined) return [...guards];",
     "mutation": "",
     "tests": ["src/lib/mutate-check.test.ts"]
+  },
+  {
+    "id": "mutate-budget-not-evidence",
+    "what": "a test that only went over a time budget does not count as catching a mutation: a busy machine does that too",
+    "file": "src/lib/mutate-check.ts",
+    "pattern": "(message) => !TIMED_OUT.test(message) && !OVER_BUDGET.test(message),",
+    "mutation": "(message) => !TIMED_OUT.test(message),",
+    "tests": ["src/lib/mutate-check.test.ts"]
+  },
+  {
+    "id": "mutate-wxt-config-tries-all",
+    "what": "a change to WXT's configuration, which every unit test is built with, tries every guard",
+    "file": "src/lib/mutate-check.ts",
+    "pattern": "  'wxt.config.ts',\n];",
+    "mutation": "];",
+    "tests": ["src/lib/mutate-check.test.ts"]
   }
 ]

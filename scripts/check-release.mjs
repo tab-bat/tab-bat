@@ -7,8 +7,8 @@
 //   2. coverage    the unit tests with the coverage floors (the only unit test run), then the
 //                  coverage of the changed files; on a release or hotfix branch a baseline
 //                  whose numbers rose fails too (--strict-baseline)
-//   3. mutation    the mutation spot check, every guard (in copies of the tree, two guards
-//                  at once: scripts/mutate.mjs)
+//   3. mutation    the mutation spot check, every guard (in copies of the tree, as many at
+//                  once as TAB_BAT_MUTATE_WORKERS says, 2 by default: scripts/mutate.mjs)
 //   4. browser     the browser tests, several files at once (scripts/test-browser.mjs)
 //
 // Each check writes its output to .stats/checks/<name>.log; at the end one table with the

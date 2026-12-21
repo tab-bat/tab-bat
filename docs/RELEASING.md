@@ -38,8 +38,8 @@ To see that a release ran once: in the Actions list, the release branch's last p
 
 There are two ways to run the checks:
 
-- **Targeted, for each change** (an issue branch before its merge, a fix): only what the change can have broken. About 1 to 3 minutes.
-- **Full, before each review with Fable and at the release:** everything. About 19 minutes.
+- **Targeted, for each change** (an issue branch before its merge, a fix): only what the change can have broken. About 2 to 3 minutes, plus the mutation spot check of the guards the change picks (about 3 seconds per guard with two workers: a change to `test-background.ts` picks 171 guards, a change to the check itself all of them, 26 minutes).
+- **Full, before each review with Fable and at the release:** everything. About 35 minutes.
 
 CI runs the full checks on each push ([What CI runs](#what-ci-runs)), but for the mutation spot check: that runs only here, for the guards a change touched and, in the full checks, for all.
 
@@ -62,14 +62,14 @@ What the targeted checks can miss: a browser test that is not picked, a test tha
 
 The rules are in `src/lib/changed-checks.ts`. The output and the table at the end are the same as for the full checks; the table also names what was left out and why, and what the checks that passed did not look at (`NOT CHECKED: …`). `--skip` works here too, and `--plan` only says what would run.
 
-Measured on an 8-core Windows machine: the change that added sorting in both directions (18 files: code, texts, guards, browser tests) took 3 minutes instead of 19; a change of texts only 1.5 minutes; a change of the server only under a minute.
+Measured on an 8-core Windows machine: the change that added sorting in both directions (18 files: code, texts, guards, browser tests) took 3 minutes instead of 19 (then); a change of texts only 1.5 minutes; a change of the server only under a minute.
 
 ### Full checks
 
 For a review with Fable and for a release, all of step 1 in one command:
 
 ```bash
-npm run check:release   # about 19 minutes on an 8-core Windows machine (32 when run one after another)
+npm run check:release   # about 35 minutes on an 8-core Windows machine (26 of them the mutation spot check)
 ```
 
 It runs in phases, so that the heavy ones do not starve each other: the checks below that use about one core each at once (tsc, svelte-check, ESLint, Prettier, knip, the pitfalls, the server's type check and tests, and the website when `npm ci` ran in `website/`, which a change to something it reads needs; under a minute, was 2), then the coverage run with the coverage of the changed files (under a minute; the only run of the unit tests), the mutation spot check (26 minutes with two workers, was 43) and the browser tests (7 minutes, was 15.5). Each check writes its output to `.stats/checks/<name>.log`, and a table at the end names the result and time of each; it exits with 1 when one failed, after running the rest. `--base <ref>` sets the base of the coverage check (default `main`, which a release branch left at the last release); `--skip mutation,browser` leaves phases out. On a `release/` or `hotfix/` branch the coverage check runs with `--strict-baseline` (below).

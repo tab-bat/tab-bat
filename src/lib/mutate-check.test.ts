@@ -108,13 +108,30 @@ describe('outcomeOf and summarize', () => {
     expect(outcomeOf(0, undefined)).toEqual({ outcome: 'survived' });
   });
 
-  it('a test that failed a check caught it', () => {
-    expect(outcomeOf(1, failed('AssertionError: expected 1 to be 2'))).toEqual({
+  it('a test that failed a check caught it, and the first such failure is named', () => {
+    expect(outcomeOf(1, failed('AssertionError: expected 1 to be 2\n    at a.test.ts:3'))).toEqual({
       outcome: 'caught',
+      detail: 'AssertionError: expected 1 to be 2',
     });
     expect(
       outcomeOf(1, failed('Error: Test timed out in 5000ms.', 'TypeError: x is not a function')),
-    ).toEqual({ outcome: 'caught' });
+    ).toEqual({ outcome: 'caught', detail: 'TypeError: x is not a function' });
+    expect(outcomeOf(1, failed(`Error: ${'x'.repeat(300)}`)).detail).toHaveLength(160);
+  });
+
+  it('a step over its time budget says nothing about the guard: a busy machine does that too', () => {
+    const budget =
+      'AssertionError: moving one: took 912 ms, budget 400 ms (800 ms on this machine now: its unit takes 90 ms, 45 ms where the budgets were set): expected 912 to be less than 800';
+    expect(outcomeOf(1, failed(budget))).toEqual({
+      outcome: 'broken',
+      detail: 'tests only timed out or went over a time budget, none failed a check',
+    });
+    expect(outcomeOf(1, failed('Error: Test timed out in 30000ms.', budget)).outcome).toBe(
+      'broken',
+    );
+    expect(outcomeOf(1, failed(budget, 'AssertionError: expected 1 to be 2')).outcome).toBe(
+      'caught',
+    );
   });
 
   it('a run that only timed out, broke or wrote no report says nothing about the guard', () => {
@@ -238,6 +255,8 @@ describe('guardsTouchedBy', () => {
       'vitest.config.ts',
       'package.json',
       'package-lock.json',
+      'tsconfig.json',
+      'wxt.config.ts',
       'scripts/mutate.mjs',
       'src/lib/mutate-check.ts',
     ]) {

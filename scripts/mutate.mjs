@@ -268,9 +268,12 @@ function makeWorker(index) {
 
 /** The worker's configuration of Vitest (`makeWorker`), in its own node_modules. */
 const CONFIG = 'node_modules/.mutate/vitest.config.mjs';
+/** Vitest's workers per test run: the cores shared among the workers (set below). */
+let share = 1;
 const vitest = (report) => [
   'node_modules/vitest/vitest.mjs',
   'run',
+  `--maxWorkers=${share}`,
   `--config=${CONFIG}`,
   '--root=.',
   '--reporter=json',
@@ -278,10 +281,10 @@ const vitest = (report) => [
 ];
 
 /** Runs tests in a worker: the exit code, and what the report says (undefined without one). */
-function run(worker, tests, extra = []) {
+function run(worker, tests) {
   rmSync(worker.report, { force: true });
   return new Promise((done) => {
-    const child = spawn(process.execPath, [...vitest(worker.report), ...extra, ...tests], {
+    const child = spawn(process.execPath, [...vitest(worker.report), ...tests], {
       cwd: worker.dir,
       stdio: 'ignore',
       detached: process.platform !== 'win32',
@@ -357,6 +360,8 @@ const results = new Array(guards.length);
 const started = Date.now();
 removeLeftovers();
 const count = Math.min(wanted, guards.length);
+// Each worker's test runs share the cores with the others': none counts on all of them.
+share = Math.max(1, Math.floor(availableParallelism() / count));
 for (let i = 1; i <= count; i++) makeWorker(i);
 console.log(`${count} worker(s) in ${root} (${Math.round((Date.now() - started) / 1000)} s)`);
 
@@ -366,10 +371,9 @@ console.log(`${count} worker(s) in ${root} (${Math.round((Date.now() - started) 
 // there are run again alone, so that a busy run does not count against a guard.
 const allTests = [...new Set(guards.flatMap((g) => g.tests))];
 console.log(`Without a change: ${allTests.length} test files at once in each worker`);
-const share = Math.max(1, Math.floor(availableParallelism() / count));
 await Promise.all(
   workers.map(async (worker) => {
-    const { text } = await run(worker, allTests, [`--maxWorkers=${share}`]);
+    const { text } = await run(worker, allTests);
     const passed = new Set([...(text === undefined ? [] : passedFiles(text))].map(key));
     const slash = (path) => key(resolve(worker.dir, path).replaceAll('\\', '/'));
     for (const guard of guards) {

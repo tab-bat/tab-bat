@@ -86,20 +86,30 @@ export function sharedByTests(path: string): boolean {
 }
 
 /**
- * Files every guard depends on: Vitest's configuration, the packages, and the mutation spot
- * check itself, which applies each mutation and judges its outcome. A change to one can
- * weaken any guard. A shared test helper is not one of them: it weakens the guards whose tests
- * import it (`testsReaching`). The list is not one either: a change to it is read entry by
- * entry (`guardsTouchedBy`).
+ * The configuration every unit test is built with: Vitest's, the packages, and TypeScript's
+ * and WXT's (Vitest builds with them; WXT's plugin reads `wxt.config.ts`). A change to one
+ * runs all unit tests (`runsAllUnitTests` in `changed-checks.ts`) and tries every guard.
+ */
+export const TEST_CONFIGURATION = [
+  'vitest.config.ts',
+  'package.json',
+  'package-lock.json',
+  'tsconfig.json',
+  'wxt.config.ts',
+];
+
+/**
+ * Files every guard depends on: the configuration of the tests (`TEST_CONFIGURATION`) and the
+ * mutation spot check itself, which applies each mutation and judges its outcome. A change to
+ * one can weaken any guard. A shared test helper is not one of them: it weakens the guards
+ * whose tests import it (`testsReaching`). The list is not one either: a change to it is read
+ * entry by entry (`guardsTouchedBy`).
  */
 export function sharedByGuards(path: string): boolean {
-  return [
-    'vitest.config.ts',
-    'package.json',
-    'package-lock.json',
-    'scripts/mutate.mjs',
-    'src/lib/mutate-check.ts',
-  ].includes(path);
+  return (
+    TEST_CONFIGURATION.includes(path) ||
+    ['scripts/mutate.mjs', 'src/lib/mutate-check.ts'].includes(path)
+  );
 }
 
 /**
@@ -413,11 +423,18 @@ export function passedFiles(text: string): Set<string> {
 /** The message of a test that Vitest stopped for taking too long. */
 const TIMED_OUT = /^(Error: )?(Test|Hook) timed out in \d+ ?ms/;
 
+/** The message of a step over its time budget (`expectInBudget`, `src/lib/test/large.ts`). */
+const OVER_BUDGET = /: took \d+ ms, budget \d+ ms\b/;
+
+/** The longest part of a failure's message `outcomeOf` names: its first line, shortened. */
+const SHOWN = 160;
+
 /**
  * Whether a run of the tests caught the mutation. A passing run did not; a run in which a
- * test failed with something else than its timeout did. Everything else says nothing about
- * the guard and is `broken`: a run without a report (crashed, stopped), a test file that
- * could not be run, or only timeouts (a busy machine fails a test that way too).
+ * test failed a check did, and the first such failure is named. Everything else says nothing
+ * about the guard and is `broken`: a run without a report (crashed, stopped), a test file
+ * that could not be run, or only timeouts and time budgets (a busy machine fails a test that
+ * way too).
  */
 export function outcomeOf(
   exitCode: number | null,
@@ -425,7 +442,22 @@ export function outcomeOf(
 ): { outcome: Outcome; detail?: string } {
   if (exitCode === 0) return { outcome: 'survived' };
   if (!report) return { outcome: 'broken', detail: 'the test run ended without a report' };
-  if (report.failures.some((message) => !TIMED_OUT.test(message))) return { outcome: 'caught' };
+  const evidence = report.failures.find(
+    (message) => !TIMED_OUT.test(message) && !OVER_BUDGET.test(message),
+  );
+  if (evidence !== undefined) {
+    const line = evidence.split('\n')[0]?.trim() ?? '';
+    return {
+      outcome: 'caught',
+      detail: line.length > SHOWN ? `${line.slice(0, SHOWN - 1)}…` : line,
+    };
+  }
+  if (report.failures.some((message) => OVER_BUDGET.test(message))) {
+    return {
+      outcome: 'broken',
+      detail: 'tests only timed out or went over a time budget, none failed a check',
+    };
+  }
   if (report.failures.length > 0) {
     return { outcome: 'broken', detail: 'tests only timed out, none failed a check' };
   }

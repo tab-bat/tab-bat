@@ -1,4 +1,4 @@
-import { sharedByTests } from './mutate-check.ts';
+import { sharedByTests, TEST_CONFIGURATION } from './mutate-check.ts';
 import { isWebsiteInput } from './website-texts.ts';
 
 /**
@@ -22,7 +22,7 @@ export interface TestFile {
  * with them). A change to one runs all unit tests.
  */
 export function runsAllUnitTests(path: string): boolean {
-  return sharedByTests(path) || ['tsconfig.json', 'wxt.config.ts'].includes(path);
+  return sharedByTests(path) || TEST_CONFIGURATION.includes(path);
 }
 
 /**
