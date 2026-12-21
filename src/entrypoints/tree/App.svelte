@@ -702,7 +702,7 @@
   onpointercancel={onMainPointerUp}
 >
   <!-- Also until the settings for dragging and Labs are read, so that the tree is drawn once. -->
-  {#if !client.loaded || !client.drag.ready}
+  {#if !client.loaded || !client.drag.ready || !client.labsReady}
     <p class="hint">{t.tree.connecting}</p>
   {:else}
     {#if client.filter && client.filter.tabCount === 0}

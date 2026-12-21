@@ -189,14 +189,16 @@ describe('the search on the client', () => {
     vi.useRealTimers();
     const { client } = connectedView();
     await labsSetting.setValue({ markFollowsFront: true });
+    expect(client.labsReady).toBe(false);
     client.watchSettings();
-    await vi.waitFor(() => expect(client.labs.markFollowsFront).toBe(true));
+    await vi.waitFor(() => expect(client.labsReady).toBe(true));
+    expect(client.labs.markFollowsFront).toBe(true);
     await labsSetting.setValue({});
     await vi.waitFor(() => expect(client.labs.markFollowsFront).toBe(false));
     vi.spyOn(labsSetting, 'getValue').mockRejectedValueOnce(new Error('gone'));
     const other = connectedView().client;
     other.watchSettings();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await vi.waitFor(() => expect(other.labsReady).toBe(true));
     expect(other.labs.markFollowsFront).toBe(false);
   });
 

@@ -290,6 +290,8 @@ export class TreeClient {
   windowLabel = $state<WindowLabelMode>(windowLabelSetting.fallback);
   /** Each experiment's value in Labs; every one off until the choices are read. */
   labs = $state<Labs>(labsOf(undefined));
+  /** Whether the choices in Labs were read: the tree waits for them, so it is drawn once. */
+  labsReady = $state(false);
   /** The lists, how they are loaded here, and which heads are collapsed here. */
   lists = $state<ListInfo[]>(listsSetting.fallback);
   listStatus = $state<Record<string, ListStatus>>({});
@@ -819,7 +821,8 @@ export class TreeClient {
       .getValue()
       .then((value) => (this.labs = labsOf(value)))
       // ignore: not readable: every experiment stays off.
-      .catch(() => undefined);
+      .catch(() => undefined)
+      .finally(() => (this.labsReady = true));
     labsSetting.watch((value) => (this.labs = labsOf(value)));
     void partialWindowSetting.getValue().then((mode) => (this.partialWindow = mode));
     partialWindowSetting.watch((mode) => (this.partialWindow = mode));
