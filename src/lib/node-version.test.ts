@@ -1,7 +1,8 @@
 /**
  * The Node version is written in several places; a new major has to go into all of them at
  * once (see .github/dependabot.yml): the server's and the website's image, the workflows, the
- * Volta pin (exactly the same version in all three) and the lowest version in `engines`, of the extension, the server and the website;
+ * Volta pin (exactly the same version in all three) and the lowest version in `engines`, of
+ * the extension, the server and the website;
  * and the documents that name it.
  */
 import { readdirSync, readFileSync } from 'node:fs';
