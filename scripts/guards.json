@@ -4454,5 +4454,21 @@
     "pattern": "  if (followsFront && n.chromeTabId !== null && !isBlankPage(n.url)) return true;\n",
     "mutation": "",
     "tests": ["src/lib/tree/closing.test.ts", "src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "mark-front-finish-closing-keeps",
+    "what": "Labs: finishing the close of a window worked tab by tab keeps its open tabs saved, only empty new tab pages go",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    for (const n of goingTabs(descendants, node, follows)) {\n",
+    "mutation": "    for (const n of goingTabs(descendants, node)) {\n",
+    "tests": ["src/lib/tree/closing.test.ts"]
+  },
+  {
+    "id": "mark-front-closing-tooltip",
+    "what": "Labs: the tree's closing mark of a window worked tab by tab says it keeps its tabs, as closing then does",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "      const outcome = closingOutcome(nodes, id, size, neverStored(listId), follows);\n",
+    "mutation": "      const outcome = closingOutcome(nodes, id, size, neverStored(listId));\n",
+    "tests": ["src/entrypoints/tree/tree-client.test.ts"]
   }
 ]

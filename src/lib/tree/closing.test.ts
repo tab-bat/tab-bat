@@ -397,6 +397,28 @@ describe('a window of new tab pages only', () => {
     expect(goingTabs(all, window, true).map((n) => n.id)).toEqual(['a', 'e', 'f', 'g']);
   });
 
+  it('Labs: closing drops only the empty new tab page, the other open tabs stay saved', () => {
+    for (const archiveSize of [5, 0]) {
+      const { sync, clock } = setup({ archiveSize, marksFollowFront: () => true });
+      sync.syncWindow({
+        id: 1,
+        tabs: [tab(10, 1), tab(11, 1), tab(12, 1, 'chrome://newtab/')],
+      });
+      const windowId = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+      sync.tree.update<WindowNode>(windowId, { nextOnClose: 'order' });
+      for (const id of [10, 11, 12]) sync.tabRemoved(id, { isWindowClosing: true });
+      sync.windowRemoved(1);
+      expect(closingOutcome(sync.tree.map, windowId, archiveSize, false, true)).toBe('trim');
+      clock.now = 5000;
+      sync.finishPendingClosings();
+      expect(tabsOf(sync, windowId).map((n) => [n.url, n.chromeTabId])).toEqual([
+        ['https://example.com/10', null],
+        ['https://example.com/11', null],
+      ]);
+      expect(sync.tree.childrenOf(ROOT_ID)).toHaveLength(1);
+    }
+  });
+
   it('Labs: the closing a window shows beforehand is what it then does', () => {
     const { predicted, actual } = predictAndClose(
       (sync, windowId) => sync.tree.update<WindowNode>(windowId, { nextOnClose: 'order' }),
