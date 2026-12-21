@@ -8,6 +8,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
 import {
+  labsSetting,
   searchPageTextSetting,
   searchWordsSetting,
   settingsWaiting,
@@ -182,6 +183,21 @@ describe('the search on the client', () => {
     client.goToHit(1);
     expect(client.currentHit).toBeUndefined();
     expect(client.filter?.hits.size).toBe(0);
+  });
+
+  it('reads Labs and follows changes; not readable, every experiment stays off', async () => {
+    vi.useRealTimers();
+    const { client } = connectedView();
+    await labsSetting.setValue({ markFollowsFront: true });
+    client.watchSettings();
+    await vi.waitFor(() => expect(client.labs.markFollowsFront).toBe(true));
+    await labsSetting.setValue({});
+    await vi.waitFor(() => expect(client.labs.markFollowsFront).toBe(false));
+    vi.spyOn(labsSetting, 'getValue').mockRejectedValueOnce(new Error('gone'));
+    const other = connectedView().client;
+    other.watchSettings();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(other.labs.markFollowsFront).toBe(false);
   });
 
   it('searching in words and page texts follows the settings', async () => {
