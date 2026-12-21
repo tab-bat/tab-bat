@@ -11,6 +11,7 @@ import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
 import { diagnosticsFileName } from '@/lib/diagnostics';
 import { t } from '@/lib/i18n';
 import { savePageText } from '@/lib/page-text';
+import { labsOf } from '@/lib/labs';
 import { TestTree } from '@/lib/tree/test-tree';
 import { MAIN_LIST, PRIVATE_LIST, type TreeNode } from '@/lib/tree/types';
 import { addVirtualRows, TreeClient } from './tree-client.svelte';
@@ -180,6 +181,18 @@ describe('TreeClient', () => {
     expect(client.closingOutcome('k')).toBe('remove');
     // The private windows: nothing of them stays, whatever the size.
     expect(client.closingOutcome('p')).toBe('remove');
+  });
+
+  it('Labs, the mark follows the front: a closing window worked tab by tab shows that it keeps its tabs', () => {
+    const { client, background, tree } = connectedView();
+    tree.window('t', { chromeWindowId: 5, closingSince: 1000, nextOnClose: 'order' });
+    tree.tab('t1', 't', { chromeTabId: 50 });
+    background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
+    client.lists = [{ id: MAIN_LIST, name: 'Main', archiveSize: 50 }];
+    expect(client.closingOutcome('t')).toBe('archive');
+    client.drag.labs = labsOf({ markFollowsFront: true });
+    expect(client.closingOutcome('t')).toBe('keep');
+    expect(client.closingTitle('t')).toBe('keep');
   });
 
   it('takes the tree from the snapshot and patches', () => {

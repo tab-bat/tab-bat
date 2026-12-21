@@ -12,6 +12,7 @@ import { ROOT_ID, type NodeId, type WindowNode } from '../tree/types';
 import { toBrowserTab } from './browser-read';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
+import type { TreeSync } from '../tree/sync';
 import type { TitleTabs } from './title-tabs';
 import { createFrontTabs } from './front-tabs';
 import { keepReopened } from './keep-reopened';
@@ -39,6 +40,11 @@ export interface BrowserEventDeps {
   titleTabs: TitleTabs;
   /** Chrome reports `pinned: false` just before it closes a pinned tab; Firefox does not. */
   unpinsBeforeClose?: boolean;
+  /**
+   * Whether the reading mark may follow the tab in front (Labs, or not known yet): then a
+   * change of the front asks the tree a moment later (`frontLater`), which decides.
+   */
+  marksFollowFront?: () => boolean;
 }
 
 /** The browser's tab as far as the events need it. */
@@ -51,6 +57,12 @@ export const REOPEN_MS = 200;
  * it only once those are gone too, which `title-tabs.ts` does a moment later.
  */
 export const REOPEN_WAIT_MS = 5000;
+/**
+ * Labs "the reading mark follows the tab in front": the mark goes to the tab in front once the
+ * front has rested this long, so that switching through tabs writes (and syncs) it once. A
+ * window that ends before sets it as it ends (`TreeSync.windowRemoved`, `saveWindow`).
+ */
+export const MARK_FOLLOW_MS = 1500;
 
 export function createBrowserEvents(
   bg: Background,
@@ -64,6 +76,7 @@ export function createBrowserEvents(
     titleTabs,
     session = browserSession,
     unpinsBeforeClose = !isFirefox,
+    marksFollowFront = () => false,
   }: BrowserEventDeps,
 ) {
   const { state, commit, log } = bg;
@@ -83,6 +96,30 @@ export function createBrowserEvents(
   const fronts = createFrontTabs(session);
   /** What waits for a browser window to close, by window (`watchClose`). */
   const closeWaiters = new Map<number, Set<() => void>>();
+  /** Per browser window, the timer that gives the reading mark to its tab in front (`frontLater`). */
+  const frontTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+  /**
+   * Labs: the front of a window changed (another tab, or the tab in front shows another page):
+   * once it rested for `MARK_FOLLOW_MS`, the tree gives the mark to the tab in front then, as
+   * it decides (`TreeSync.frontTakesMark`). Another tab in front starts the wait anew; a new
+   * address of the same tab (`again: false`) does not, so that a page that keeps changing its
+   * address while it is read does not hold the mark up. Only for windows that may be worked tab
+   * by tab (`mayWorkTabByTab`; the tree not loaded yet after waking: asked all the same).
+   */
+  function frontLater(windowId: number, { again = true }: { again?: boolean } = {}): void {
+    if (!marksFollowFront()) return;
+    const sync = state.sync as TreeSync | undefined;
+    if (sync && !sync.mayWorkTabByTab(windowId)) return;
+    if (!again && frontTimers.has(windowId)) return;
+    clearTimeout(frontTimers.get(windowId));
+    const timer = setTimeout(() => {
+      if (frontTimers.get(windowId) !== timer) return;
+      frontTimers.delete(windowId);
+      enqueue(() => state.sync.frontTakesMark(windowId));
+    }, MARK_FOLLOW_MS);
+    frontTimers.set(windowId, timer);
+  }
 
   /**
    * Waits for a window that tabs opened for titles keep open after its last open tab closed:
@@ -177,6 +214,8 @@ export function createBrowserEvents(
         ...(changeInfo.pinned !== undefined ? { pinned: changeInfo.pinned } : {}),
       });
     }
+    // The tab in front shows another page (a new tab page that got an address): Labs.
+    if (changeInfo.url !== undefined && tab.active) frontLater(tab.windowId, { again: false });
     enqueue(async () => {
       const browserTab = toBrowserTab(tab);
       // Chrome unpins a tab just before it closes it: the entry keeps its pin until the
@@ -331,6 +370,7 @@ export function createBrowserEvents(
     state.inFront.set(windowId, tabId);
     fronts.activated(windowId);
     whenAllKnown(() => fronts.keep(state.inFront, isPrivate));
+    frontLater(windowId);
     enqueue(async () => {
       state.sync.tabActivated(windowId, tabId);
       mirrorFront(windowId, tabId);
@@ -423,6 +463,9 @@ export function createBrowserEvents(
     if (titleTabs.windowRemoved(windowId)) return;
     state.inFront.delete(windowId);
     fronts.windowGone(windowId);
+    // The tree sets the mark as the window ends (`TreeSync.windowRemoved`).
+    clearTimeout(frontTimers.get(windowId));
+    frontTimers.delete(windowId);
     // A private window that closes while the background sleeps: still known as private.
     whenKnown(() => {
       windowGone(windowId);

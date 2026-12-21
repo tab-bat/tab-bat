@@ -4608,3 +4608,44 @@ describe('a read of the window that still lists a tab just closed (Firefox)', ()
     expect(sync.nodeOfTab(11)).toBeDefined();
   });
 });
+
+describe('Labs: the reading mark follows the tab in front, also when the close went unseen', () => {
+  /** Window 1 worked in order: 10 marked, then 11 brought to the front; no close came. */
+  function switched(follows: boolean) {
+    const sync = new TreeSync(Tree.empty(), {
+      newId: () => `n${++idCounter}`,
+      now: () => 0,
+      marksFollowFront: () => follows,
+    });
+    sync.reconcile([win(1, [10, 11, 12])]);
+    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
+    sync.tree.update<WindowNode>(windowNode.id, { nextOnClose: 'order' });
+    const [a, e] = [sync.nodeOfTab(10)!.id, sync.nodeOfTab(11)!.id];
+    sync.tree.update<TabNode>(a, { readingMark: true });
+    sync.tabActivated(1, 11);
+    return { sync, a, e };
+  }
+  const marked = (sync: TreeSync) =>
+    [...sync.tree.all()].filter((n) => n.type === 'tab' && n.readingMark).map((n) => n.id);
+
+  it('a new session: the tab in front keeps the mark', () => {
+    const { sync, e } = switched(true);
+    sync.reconcile([], { newSession: true });
+    expect(marked(sync)).toEqual([e]);
+  });
+
+  it('links dropped after the background slept: the tab in front keeps the mark', () => {
+    const { sync, e } = switched(true);
+    sync.dropStaleLinks([]);
+    expect(marked(sync)).toEqual([e]);
+  });
+
+  it('off: the mark stays where it was', () => {
+    for (const end of ['session', 'stale'] as const) {
+      const { sync, a } = switched(false);
+      if (end === 'session') sync.reconcile([], { newSession: true });
+      else sync.dropStaleLinks([]);
+      expect(marked(sync)).toEqual([a]);
+    }
+  });
+});

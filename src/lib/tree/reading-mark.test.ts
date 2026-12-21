@@ -3,6 +3,7 @@ import { expectInBudget, LONG_TEST_MS } from '../test/large';
 import { markedTab, nextShown, nextTab, tabsInOrder } from './next-tab';
 import {
   carriesMark,
+  markOnFront,
   markOnly,
   markOnOpening,
   markOnSwitchOn,
@@ -567,4 +568,113 @@ describe('a marked tab that moves along inside something else', () => {
     settle(chance, (t) => t.move('b', 'x'));
     expect([marks(chance), marks(chance, 'x')]).toEqual([[], []]);
   });
+});
+
+describe('markOnFront (Labs: the reading mark follows the tab in front)', () => {
+  /** Window w with a (open, marked, in front) and b, c, d queued; E, F, G open beside a. */
+  function issueExample() {
+    const tree = setup();
+    tree.update<TabNode>('b', { queueOrder: 1 });
+    tree.update<TabNode>('c', { queueOrder: 2 });
+    tree.update<TabNode>('d', { queueOrder: 3 });
+    for (const [id, chromeTabId] of [
+      ['E', 5],
+      ['F', 6],
+      ['G', 7],
+    ] as const) {
+      tree.insert(tab(id, { chromeTabId }), 'w');
+    }
+    tree.takeChanges();
+    return tree;
+  }
+  const front = (tree: Tree, id: NodeId) => {
+    for (const node of tabsInOrder(tree.map, 'w')) {
+      tree.update<TabNode>(node.id, { active: node.id === id });
+    }
+  };
+  const apply = (tree: Tree, changes: MarkChange[]) => {
+    for (const { id, ...fields } of changes) tree.update<TabNode>(id, fields);
+  };
+
+  it('off: never moves the mark', () => {
+    const tree = issueExample();
+    front(tree, 'E');
+    expect(markOnFront(tree.map, 'w', false)).toEqual([]);
+  });
+
+  it('the tab in front takes the mark; the queue stays as it is', () => {
+    const tree = issueExample();
+    // Opened in the background: not in front, the mark stays on a.
+    expect(markOnFront(tree.map, 'w', true)).toEqual([]);
+    front(tree, 'E');
+    apply(tree, markOnFront(tree.map, 'w', true));
+    expect(marks(tree)).toEqual(['E']);
+    // The window ends: E opens first, then the queue b, c, d.
+    for (const node of tabsInOrder(tree.map, 'w')) {
+      tree.update<TabNode>(node.id, { chromeTabId: null });
+    }
+    tree.update<WindowNode>('w', { chromeWindowId: null });
+    expect(nextTab(tree.map, 'w', 'order')?.id).toBe('E');
+    expect(nextShown(tree.map, 'w')).toBe('E');
+    // E done (closed): the queue comes next.
+    tree.update<TabNode>('E', { readingMark: undefined });
+    expect(nextTab(tree.map, 'w', 'order')?.id).toBe('b');
+    expect(['b', 'c', 'd'].map((id) => (tree.get(id) as TabNode).queueOrder)).toEqual([1, 2, 3]);
+  });
+
+  it('a queued open tab in front keeps its place in the queue', () => {
+    const tree = issueExample();
+    tree.update<TabNode>('c', { chromeTabId: 9 });
+    front(tree, 'c');
+    expect(markOnFront(tree.map, 'w', true)).toStrictEqual([
+      { id: 'a', readingMark: undefined },
+      { id: 'c', readingMark: true },
+    ]);
+  });
+
+  it('a start tab or an empty new tab page in front leaves the mark where it is', () => {
+    const tree = issueExample();
+    tree.update<TabNode>('E', { pinned: true });
+    front(tree, 'E');
+    expect(markOnFront(tree.map, 'w', true)).toEqual([]);
+    tree.update<TabNode>('E', { pinned: false, startTab: true });
+    expect(markOnFront(tree.map, 'w', true)).toEqual([]);
+    tree.update<TabNode>('E', { startTab: undefined, url: 'chrome://newtab/' });
+    expect(markOnFront(tree.map, 'w', true)).toEqual([]);
+    tree.update<TabNode>('E', { url: 'about:blank' });
+    expect(markOnFront(tree.map, 'w', true)).toEqual([]);
+    // It shows a page now: it takes the mark.
+    tree.update<TabNode>('E', { url: 'https://E' });
+    expect(marksAfter(tree)).toEqual(['E']);
+  });
+
+  it('only an open window worked tab by tab that is not closing', () => {
+    const tree = issueExample();
+    front(tree, 'E');
+    tree.update<WindowNode>('w', { closingSince: 1 });
+    expect(markOnFront(tree.map, 'w', true)).toEqual([]);
+    tree.update<WindowNode>('w', { closingSince: undefined, nextOnClose: undefined });
+    expect(markOnFront(tree.map, 'w', true)).toEqual([]);
+    tree.update<WindowNode>('w', { nextOnClose: 'random', chromeWindowId: null });
+    expect(markOnFront(tree.map, 'w', true)).toEqual([]);
+    expect(markOnFront(tree.map, 'E', true)).toEqual([]);
+    expect(markOnFront(tree.map, 'nothing', true)).toEqual([]);
+  });
+
+  it('a saved tab that still says it was in front does not take it', () => {
+    const tree = issueExample();
+    front(tree, 'b');
+    expect(markOnFront(tree.map, 'w', true)).toEqual([]);
+  });
+
+  it('the tab in front that has the mark already: nothing to change', () => {
+    const tree = issueExample();
+    front(tree, 'a');
+    expect(markOnFront(tree.map, 'w', true)).toEqual([]);
+  });
+
+  function marksAfter(tree: Tree) {
+    apply(tree, markOnFront(tree.map, 'w', true));
+    return marks(tree);
+  }
 });

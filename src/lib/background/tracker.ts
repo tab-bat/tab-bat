@@ -653,20 +653,28 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     (setting as { watch(callback: () => void): unknown }).watch(() => linkMenu.changed());
   }
 
-  // How the pages for titles open, as chosen in Labs on this device.
-  let titleWay: TitleWay = { parallel: false, privateWindow: false };
-  const applyTitleLabs = (value: unknown) => {
-    const labs = labsOf(value);
-    titleWay = { parallel: labs.titlesParallel, privateWindow: labs.titlesPrivate };
+  // The experiments chosen in Labs on this device: how the pages for titles open, and whether
+  // the reading mark follows the tab in front. Read before the tree is in use (`treeAtStart`).
+  let labs = labsOf(undefined);
+  let labsKnown = false;
+  const applyLabs = (value: unknown) => {
+    labs = labsOf(value);
+    labsKnown = true;
   };
-  // ignore: not readable: the defaults, one tab in the user's windows.
-  void labsSetting.getValue().then(applyTitleLabs, () => undefined);
-  labsSetting.watch(applyTitleLabs);
+  // ignore: not readable: the defaults (one tab in the user's windows; the mark as without Labs).
+  const labsRead = labsSetting.getValue().then(applyLabs, () => {
+    labsKnown = true;
+  });
+  labsSetting.watch(applyLabs);
+  const titleWay = (): TitleWay => ({
+    parallel: labs.titlesParallel,
+    privateWindow: labs.titlesPrivate,
+  });
   const titles = createTitleRun(bg, {
     actions,
     tabs: titleTabs,
     treeWindowId: getTreeWindowId,
-    way: () => titleWay,
+    way: titleWay,
   });
   // The private window of a run would keep the browser going after the user's last window.
   browser.windows.onRemoved.addListener(() => void titles.windowGone());
@@ -687,6 +695,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     treeWindowId: getTreeWindowId,
     hasBoundsEvent: Boolean(browser.windows.onBoundsChanged),
     noWindow: browser.windows.WINDOW_ID_NONE,
+    // Not known yet (the background woke): asked all the same, the tree decides then.
+    marksFollowFront: () => !labsKnown || labs.markFollowsFront,
   });
 
   // --- The quick list and the shortcuts ---------------------------------------------------
@@ -980,6 +990,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   /** The tree from the database and the session's memory, in use from here on. */
   async function treeAtStart(store: TreeStore): Promise<TreeSync> {
+    // Labs first: the tree asks it from its first step on.
+    await labsRead;
     if (await saveMarker.atStart()) {
       lostBefore = true;
       startNotices.push(t.background.saveLostBefore);
@@ -1010,6 +1022,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       onReopenedClosing: (nodeId, windowId) => actions.finishBroughtBack(nodeId, windowId),
       onDecided: (windowId) => events.windowDecided(windowId),
       reopened: state.reopened,
+      marksFollowFront: () => labs.markFollowsFront,
     });
     state.sync = sync;
     commit.holdPrivate(isKnown(kept) ? privateNodes : UNKNOWN);

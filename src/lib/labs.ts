@@ -78,6 +78,11 @@ export const LABS = {
    * private windows: nothing in the browser's history or its recently closed tabs.
    */
   titlesPrivate: { default: false },
+  /**
+   * In a window worked tab by tab, the reading mark follows the tab in front, and the window
+   * ending leaves it there (`markOnFront` in `reading-mark.ts`).
+   */
+  markFollowsFront: { default: false },
 } as const satisfies Catalog;
 
 export type LabId = keyof typeof LABS & string;

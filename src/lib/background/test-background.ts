@@ -255,7 +255,10 @@ export async function testBackground({
   flushLog,
   showTreeWindow = () => Promise.resolve(),
   newSession = false,
+  marksFollowFront = false,
 }: {
+  /** Labs "the reading mark follows the tab in front"; off by default. */
+  marksFollowFront?: boolean;
   /** With `persisted` started before: the browser started anew, not only the background. */
   newSession?: boolean;
   /** Writes the diagnostic log at once; none by default. */
@@ -462,6 +465,7 @@ export async function testBackground({
   };
   const actions = createBrowserActions(bg);
   const holding = {
+    marksFollowFront: () => marksFollowFront,
     onHeldBack: (windowId: number) => actions.lookAgainAt(windowId),
     onReopenedClosing: (nodeId: string, windowId: number) =>
       actions.finishBroughtBack(nodeId, windowId),
@@ -500,6 +504,7 @@ export async function testBackground({
     unpinsBeforeClose,
     noWindow: -1,
     session: sessionStore,
+    marksFollowFront: () => marksFollowFront,
   });
   /** The diagnostic file, as the tracker makes it: private lists left out too. */
   const diagnostics = () =>
