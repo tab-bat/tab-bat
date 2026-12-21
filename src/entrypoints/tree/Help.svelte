@@ -314,7 +314,7 @@
       <li>{@render rich(t.help.selectItem(client.clickMode === 'double'))}</li>
       <li>{@render rich(t.help.rightClickItem)}</li>
       <li>{@render rich(t.help.dragItem)}</li>
-      <li>{t.help.dragAidsItem}</li>
+      <li>{@render rich(t.help.dragAidsItem)}</li>
       <li>{@render rich(t.help.moveItem)}</li>
       <li>{@render rich(t.help.addLinkItem)}</li>
       <li>

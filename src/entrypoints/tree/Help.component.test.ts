@@ -34,8 +34,14 @@ describe('the help', () => {
     expect(links).toContain(t.help.bugsHeading);
     expect(links).toContain(t.help.labsHeading);
     // Dragging is no experiment any more: its helps are described with dragging.
-    expect(container.querySelector('[data-part="labs"] li')).toBeNull();
-    expect(container.textContent).toContain(t.help.dragAidsItem);
+    const lead = t.help.dragAidsItem[0];
+    const term = typeof lead === 'object' && 'b' in lead ? lead.b : '';
+    expect(term).not.toBe('');
+    const aids = [...container.querySelectorAll('li')].find((li) =>
+      li.textContent?.startsWith(term),
+    );
+    expect(aids?.closest('#help-labs')).toBeNull();
+    expect(aids?.querySelector('b')?.textContent).toBe(term);
   });
 
   it('names the side panel and docking in Chrome, the sidebar without docking in Firefox', () => {

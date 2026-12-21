@@ -258,6 +258,13 @@ export const dropPreviewSetting = storage.defineItem<DropPreviewMode>('local:dro
   fallback: 'off',
 });
 
+/** A stored preview choice as one this version has, else the default (a newer version's). */
+export function dropPreviewOf(value: unknown): DropPreviewMode {
+  return (DROP_PREVIEW_MODES as readonly unknown[]).includes(value)
+    ? (value as DropPreviewMode)
+    : dropPreviewSetting.fallback;
+}
+
 /**
  * How the tree shows the block (window or entry) dragged entries would land in, once the
  * pointer stayed on it for a moment: not at all, tinted, with a bar at its indent along its
@@ -269,6 +276,13 @@ export type DropBlockMode = (typeof DROP_BLOCK_MODES)[number];
 export const dropBlockSetting = storage.defineItem<DropBlockMode>('local:dropBlock', {
   fallback: 'off',
 });
+
+/** A stored block choice as one this version has, else the default (a newer version's). */
+export function dropBlockOf(value: unknown): DropBlockMode {
+  return (DROP_BLOCK_MODES as readonly unknown[]).includes(value)
+    ? (value as DropBlockMode)
+    : dropBlockSetting.fallback;
+}
 
 /**
  * A whole number between 0 and `MAX_ARCHIVE_SIZE`, `UNLIMITED_ARCHIVE` for any negative

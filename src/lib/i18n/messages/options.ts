@@ -1125,7 +1125,7 @@ export default defineMessages({
       barTint: 'Mit Balken und leichter Färbung',
     },
     dropBlockHint:
-      'Er zeigt sich, sobald der Zeiger einen Moment darauf bleibt, damit beim Weiterziehen nichts flackert.',
+      'Tab-Bat hebt es erst hervor, wenn der Zeiger einen Moment darauf bleibt, damit beim Weiterziehen nichts flackert.',
     motion: 'Animationen',
     motionChoices: {
       system: 'Wie das System',

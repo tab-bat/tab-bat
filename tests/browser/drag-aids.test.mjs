@@ -168,13 +168,13 @@ test(
       const box = row.getBoundingClientRect();
       return {
         after: row.classList.contains('drop-after'),
-        shadow: getComputedStyle(row).boxShadow,
+        inRow: row.contains(line),
         height: rect.height,
         middle: (rect.top + rect.bottom) / 2 - box.bottom,
       };
     });
     assert.ok(mark.after, 'after "Lentil curry"');
-    assert.equal(mark.shadow, 'none', 'no line inside the row');
+    assert.equal(mark.inRow, false, 'beside the row, not inside the dimmed row');
     assert.equal(mark.height, 3, 'the mark is 3 px');
     assert.ok(Math.abs(mark.middle) <= 0.5, `centred on the border (${mark.middle})`);
     assert.equal(await tree.$(`.row[data-id="${ID.sour}"].drop-before`), null, 'one mark only');

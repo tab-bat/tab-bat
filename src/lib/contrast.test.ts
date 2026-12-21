@@ -152,7 +152,7 @@ describe('contrast in every theme', () => {
         ['saved on light block', c.saved, c.blockLight, 4.5],
         ['muted on light block', c.muted, c.blockLight, 4.5],
         ['bar on block', c.accent, c.blockLight, 3],
-        // The slot where the entries would land (1.7): its name in the accent, its bar.
+        // The placeholder where the entries would land: its name in the accent, its bar.
         ['slot text on slot', c.slotText, c.slot, 4.5],
         ['slot text on slot in open', c.slotText, c.slotInOpen, 4.5],
         ['slot bar on slot', c.accent, c.slotInOpen, 3],

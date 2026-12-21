@@ -5,7 +5,8 @@
 //   window-label-<mode>   how unnamed windows are labelled (sites, icons, active tab)
 //   new-tab-<on|off>      where Ctrl+T puts the new tab
 //   drop-preview-<mode>   what shows where dragged entries land (mark, preview, placeholder)
-//   drop-block-<mode>     how the window they land in shows (not, tint, bar, bar and tint)
+//   drop-block-<mode>     how the window they land in shows (tint, bar, bar and tint; "not"
+//                         uses drop-preview-off, the same picture)
 //   quick-list            the quick list at the toolbar icon
 //
 // No network: the sample pages are saved entries with drawn icons. Headless, in Chrome
@@ -246,6 +247,11 @@ for (const lang of ['de', 'en']) {
           );
         }, drag);
         await sleep(600);
+        // The label at the pointer would cover rows the picture is about.
+        await page.evaluate(() => {
+          const label = document.querySelector('[data-drop-label]');
+          if (label) label.style.visibility = 'hidden';
+        });
       }
       const box = await page.evaluate((ids) => {
         const rects = ids
@@ -330,7 +336,7 @@ for (const lang of ['de', 'en']) {
   for (const mode of ['off', 'preview', 'placeholder']) {
     await shoot(`drop-preview-${mode}`, dragged, { dropPreview: mode, dropBlock: 'off' }, drag);
   }
-  for (const mode of ['off', 'tint', 'bar', 'barTint']) {
+  for (const mode of ['tint', 'bar', 'barTint']) {
     await shoot(`drop-block-${mode}`, dragged, { dropPreview: 'off', dropBlock: mode }, drag);
   }
   await view.evaluate(() => chrome.storage.local.set({ dropPreview: 'off', dropBlock: 'off' }));

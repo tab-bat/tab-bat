@@ -8,6 +8,7 @@ import {
   edgeScrollStep,
   entryName,
   LABEL_RIGHT_PX,
+  CURSOR_BOX,
   labelPlace,
   levelAtEnd,
   levelsUp,
@@ -444,6 +445,46 @@ describe('labelPlace', () => {
       left: 4,
       top: 4,
     });
+  });
+
+  it('moved left at the right edge, it goes below the cursor box (above near the bottom)', () => {
+    // A 420 px tree window, a 200 px label, the pointer over a title.
+    const wide = { width: 200, height: 20 };
+    const tree = { width: 420, height: 600 };
+    expect(labelPlace({ x: 250, y: 200 }, wide, tree)).toEqual({
+      left: 420 - 200 - 4,
+      top: 200 + CURSOR_BOX.height + 2,
+    });
+    expect(labelPlace({ x: 250, y: 570 }, wide, tree).top).toBe(570 - 20 - 12);
+    // Moved left only a little, still right of the box: as usual, just below the pointer.
+    expect(labelPlace({ x: 190, y: 200 }, wide, tree)).toEqual({ left: 216, top: 230 });
+  });
+
+  it('never meets the cursor box, at any edge and for any width', () => {
+    const view = { width: 420, height: 600 };
+    const meets = (
+      point: { x: number; y: number },
+      place: { left: number; top: number },
+      size: { width: number; height: number },
+    ) =>
+      place.left < point.x + CURSOR_BOX.width &&
+      place.left + size.width > point.x &&
+      place.top < point.y + CURSOR_BOX.height &&
+      place.top + size.height > point.y;
+    for (const width of [40, 120, 200, 260]) {
+      const size = { width, height: 20 };
+      for (let x = 0; x <= view.width; x += 10) {
+        for (const y of [0, 10, 40, 200, 520, 560, 580, 600]) {
+          const point = { x, y };
+          const place = labelPlace(point, size, view);
+          expect(meets(point, place, size), `${width} px at ${x}, ${y}`).toBe(false);
+          // And inside the view.
+          expect(place.left).toBeGreaterThanOrEqual(4);
+          expect(place.left + width).toBeLessThanOrEqual(view.width - 4);
+          expect(place.top + 20).toBeLessThanOrEqual(view.height);
+        }
+      }
+    }
   });
 });
 

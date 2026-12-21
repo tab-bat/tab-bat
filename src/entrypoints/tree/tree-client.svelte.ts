@@ -20,8 +20,10 @@ import {
   type ToViewMessage,
   type LinkWaiting,
 } from '@/lib/messages';
+import { labsOf, type Labs } from '@/lib/labs';
 import {
   clickModeSetting,
+  labsSetting,
   linkMenuRecentSetting,
   linkTargetsUsedSetting,
   windowLabelSetting,
@@ -286,6 +288,8 @@ export class TreeClient {
   clickMode = $state<ClickMode>(clickModeSetting.fallback);
   /** How unnamed windows are labelled. */
   windowLabel = $state<WindowLabelMode>(windowLabelSetting.fallback);
+  /** Each experiment's value in Labs; every one off until the choices are read. */
+  labs = $state<Labs>(labsOf(undefined));
   /** The lists, how they are loaded here, and which heads are collapsed here. */
   lists = $state<ListInfo[]>(listsSetting.fallback);
   listStatus = $state<Record<string, ListStatus>>({});
@@ -811,6 +815,12 @@ export class TreeClient {
     void windowLabelSetting.getValue().then((mode) => (this.windowLabel = mode));
     clickModeSetting.watch((mode) => (this.clickMode = mode));
     windowLabelSetting.watch((mode) => (this.windowLabel = mode));
+    void labsSetting
+      .getValue()
+      .then((value) => (this.labs = labsOf(value)))
+      // ignore: not readable: every experiment stays off.
+      .catch(() => undefined);
+    labsSetting.watch((value) => (this.labs = labsOf(value)));
     void partialWindowSetting.getValue().then((mode) => (this.partialWindow = mode));
     partialWindowSetting.watch((mode) => (this.partialWindow = mode));
     void openLoadSetting.getValue().then((mode) => (this.openLoad = mode));
@@ -1525,7 +1535,7 @@ export class TreeClient {
       const listId = listOf(nodes, id);
       const size = this.archiveSizeOf(listId);
       // Labs: closing a window worked tab by tab keeps its open tabs, as the background does.
-      const follows = this.drag.labs.markFollowsFront;
+      const follows = this.labs.markFollowsFront;
       const outcome = closingOutcome(nodes, id, size, neverStored(listId), follows);
       if (outcome !== undefined) {
         closing.set(id, { outcome, title: closingTitleOf(outcome, size) });

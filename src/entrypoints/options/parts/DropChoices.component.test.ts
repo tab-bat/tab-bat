@@ -32,6 +32,16 @@ describe('DropPreview', () => {
   });
 });
 
+it('a choice this version does not have shows as the default', async () => {
+  await dropPreviewSetting.setValue('copy' as never);
+  await dropBlockSetting.setValue('glow' as never);
+  render(DropPreview);
+  render(DropBlock);
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  expect(radio(t.options.dropPreviewChoices.off).checked).toBe(true);
+  expect(radio(t.options.dropBlockChoices.off).checked).toBe(true);
+});
+
 describe('DropBlock', () => {
   it('not shown by default; a choice is stored', async () => {
     render(DropBlock);

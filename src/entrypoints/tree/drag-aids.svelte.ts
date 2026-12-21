@@ -2,17 +2,16 @@
  * What a drag in the tree view needs besides the place: the settings for the preview at the
  * landing spot and the landing block, the row under the pointer, the pointer itself (for the
  * label), why nothing may land where it is, the wait before a collapsed entry opens and the
- * scrolling at the edge. The rules for the places are in `src/lib/tree/drop-place.ts`. Also
- * the choices in Labs, which the tree reads here.
+ * scrolling at the edge. The rules for the places are in `src/lib/tree/drop-place.ts`.
  *
  * Nothing here is stored or logged: the row under the pointer is only an id, and the label's
  * text (which may name a private entry) is made where it is shown.
  */
-import { labsOf, type Labs } from '@/lib/labs';
 import {
+  dropBlockOf,
   dropBlockSetting,
+  dropPreviewOf,
   dropPreviewSetting,
-  labsSetting,
   type DropBlockMode,
   type DropPreviewMode,
 } from '@/lib/settings';
@@ -29,8 +28,6 @@ export type Refusal = 'here' | 'archive' | 'readOnly';
 const QUIET_MS = 1000;
 
 export class DragAids {
-  /** Each experiment's value in Labs; every one off until the choices are read. */
-  labs = $state<Labs>(labsOf(undefined));
   /** What shows where the entries would land (Settings → Appearance). */
   preview = $state<DropPreviewMode>(dropPreviewSetting.fallback);
   /** How the block the entries would land in shows (Settings → Appearance). */
@@ -69,28 +66,25 @@ export class DragAids {
   #x = 0;
   #y = 0;
 
-  /** Reads the settings and Labs and follows changes made on the settings page. */
+  /**
+   * Reads the settings and follows changes made on the settings page; a choice this version
+   * does not have (stored by a newer one) counts as the default.
+   */
   watch(): void {
     void Promise.all([
-      labsSetting
-        .getValue()
-        .then((value) => (this.labs = labsOf(value)))
-        // ignore: not readable: every experiment stays off.
-        .catch(() => undefined),
       dropPreviewSetting
         .getValue()
-        .then((mode) => (this.preview = mode))
+        .then((mode) => (this.preview = dropPreviewOf(mode)))
         // ignore: not readable: the default, only the mark.
         .catch(() => undefined),
       dropBlockSetting
         .getValue()
-        .then((mode) => (this.blockShown = mode))
+        .then((mode) => (this.blockShown = dropBlockOf(mode)))
         // ignore: not readable: the default, no block shown.
         .catch(() => undefined),
     ]).finally(() => (this.ready = true));
-    labsSetting.watch((value) => (this.labs = labsOf(value)));
-    dropPreviewSetting.watch((mode) => (this.preview = mode));
-    dropBlockSetting.watch((mode) => (this.blockShown = mode));
+    dropPreviewSetting.watch((mode) => (this.preview = dropPreviewOf(mode)));
+    dropBlockSetting.watch((mode) => (this.blockShown = dropBlockOf(mode)));
   }
 
   /**

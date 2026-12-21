@@ -300,10 +300,11 @@ export function dropWords(nodes: Nodes, target: DropTarget): DropWords {
 }
 
 /**
- * How far right of the pointer the label at the pointer starts: clear of the box and "+"
- * that the system's cursor shows for moving and copying, which reach about 20 px right of its
- * tip on Windows (and 33 px down, so the label's start would sit below them).
+ * The box and "+" that the system's cursor shows for moving and copying, from its tip: about
+ * 20 px right and 33 px down on Windows. The label stays out of it.
  */
+export const CURSOR_BOX = { width: 22, height: 34 };
+/** How far right of the pointer the label starts: right of the cursor's box. */
 export const LABEL_RIGHT_PX = 28;
 /** How far below the pointer the label is: below the dragged row's image. */
 const LABEL_BELOW_PX = 30;
@@ -314,22 +315,25 @@ const LABEL_EDGE_PX = 4;
 
 /**
  * Where the label at the pointer goes, in the view's pixels: right of and below the pointer,
- * above it near the bottom, and always inside the view (near the right edge it moves left).
+ * above it near the bottom, and always inside the view. Near the right edge it moves left;
+ * where it then reaches into the column of the cursor's box, it moves below that box (or
+ * above the pointer near the bottom), so that the cursor never covers it.
  */
 export function labelPlace(
   point: { x: number; y: number },
   label: { width: number; height: number },
   view: { width: number; height: number },
 ): { left: number; top: number } {
-  const below = point.y + LABEL_BELOW_PX;
-  const top =
-    below + label.height > view.height - LABEL_EDGE_PX
-      ? point.y - label.height - LABEL_ABOVE_PX
-      : below;
   const left = Math.max(
     LABEL_EDGE_PX,
     Math.min(point.x + LABEL_RIGHT_PX, view.width - label.width - LABEL_EDGE_PX),
   );
+  const besideBox = left >= point.x + CURSOR_BOX.width || left + label.width <= point.x;
+  const below = point.y + (besideBox ? LABEL_BELOW_PX : CURSOR_BOX.height + 2);
+  const top =
+    below + label.height > view.height - LABEL_EDGE_PX
+      ? point.y - label.height - LABEL_ABOVE_PX
+      : below;
   return { left, top: Math.max(LABEL_EDGE_PX, top) };
 }
 

@@ -190,7 +190,7 @@ describe('TreeClient', () => {
     background.receive({ type: 'snapshot', nodes: [...tree.nodes.values()] });
     client.lists = [{ id: MAIN_LIST, name: 'Main', archiveSize: 50 }];
     expect(client.closingOutcome('t')).toBe('archive');
-    client.drag.labs = labsOf({ markFollowsFront: true });
+    client.labs = labsOf({ markFollowsFront: true });
     expect(client.closingOutcome('t')).toBe('keep');
     expect(client.closingTitle('t')).toBe('keep');
   });

@@ -4558,5 +4558,21 @@
     "pattern": "Math.min(point.x + LABEL_RIGHT_PX,",
     "mutation": "Math.min(point.x + 12,",
     "tests": ["src/lib/tree/drop-place.test.ts"]
+  },
+  {
+    "id": "drop-label-below-cursor-at-edge",
+    "what": "moved left at the right edge into the column of the cursor's box, the label goes below the box, not under it",
+    "file": "src/lib/tree/drop-place.ts",
+    "pattern": "const below = point.y + (besideBox ? LABEL_BELOW_PX : CURSOR_BOX.height + 2);",
+    "mutation": "const below = point.y + LABEL_BELOW_PX;",
+    "tests": ["src/lib/tree/drop-place.test.ts"]
+  },
+  {
+    "id": "drop-choice-unknown-is-default",
+    "what": "a preview choice this version does not have counts as the default, not as a preview",
+    "file": "src/lib/settings.ts",
+    "pattern": "return (DROP_PREVIEW_MODES as readonly unknown[]).includes(value)",
+    "mutation": "return true",
+    "tests": ["src/entrypoints/tree/drag-aids.svelte.component.test.ts"]
   }
 ]

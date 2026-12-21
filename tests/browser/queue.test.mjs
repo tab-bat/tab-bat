@@ -305,68 +305,66 @@ test('a tab dragged onto the number of a tab below it: only it joins', async () 
     );
   const NUMBER = '[data-queue-place]';
 
-  {
-    const what = 'dropped';
-    await open({ dropPreview: 'off', dropBlock: 'off' });
-    await syntheticDrag(tree);
-    const start = async () => {
-      await tree.evaluate((id) => window.__drag.start(id), nest.p);
-      await draws(ALL, what);
+  const what = "by the page's own drag events";
+  await open({ dropPreview: 'off', dropBlock: 'off' });
+  await syntheticDrag(tree);
+  const start = async () => {
+    await tree.evaluate((id) => window.__drag.start(id), nest.p);
+    await draws(ALL, what);
+  };
+  const over = ({ x, y }) => tree.evaluate((...at) => void window.__drag.overPoint(...at), x, y);
+  const dropAt = ({ x, y }) => tree.evaluate((...at) => window.__drag.dropPoint(...at), x, y);
+  const label = () =>
+    tree.evaluate(() => document.querySelector('[data-drop-label]')?.textContent.trim());
+
+  // The row is dimmed, the number that takes the drop is not.
+  await start();
+  const look = await tree.$eval(`.row[data-id="${nest.p3}"]`, (one) => {
+    const look = (element) => {
+      const { opacity, filter } = getComputedStyle(element);
+      return `${opacity} ${filter}`;
     };
-    const over = ({ x, y }) => tree.evaluate((...at) => void window.__drag.overPoint(...at), x, y);
-    const dropAt = ({ x, y }) => tree.evaluate((...at) => window.__drag.dropPoint(...at), x, y);
-    const label = () =>
-      tree.evaluate(() => document.querySelector('[data-drop-label]')?.textContent.trim());
+    return {
+      row: look(one),
+      main: look(one.querySelector('.main')),
+      number: look(one.querySelector('[data-queue-place]')),
+      title: getComputedStyle(one.querySelector('.title')).filter,
+    };
+  });
+  assert.deepEqual(
+    look,
+    { row: '1 none', main: '1 none', number: '1 none', title: 'opacity(0.5)' },
+    what,
+  );
 
-    // The row is dimmed, the number that takes the drop is not.
-    await start();
-    const look = await tree.$eval(`.row[data-id="${nest.p3}"]`, (one) => {
-      const look = (element) => {
-        const { opacity, filter } = getComputedStyle(element);
-        return `${opacity} ${filter}`;
-      };
-      return {
-        row: look(one),
-        main: look(one.querySelector('.main')),
-        number: look(one.querySelector('[data-queue-place]')),
-        title: getComputedStyle(one.querySelector('.title')).filter,
-      };
-    });
-    assert.deepEqual(
-      look,
-      { row: '1 none', main: '1 none', number: '1 none', title: 'opacity(0.5)' },
-      what,
-    );
+  // Beside the number nothing lands: the label says so, and nothing is marked.
+  const beside = await box('p3', '.title');
+  await over(beside);
+  // A fixed wait: no mark appears.
+  await sleep(100);
+  assert.equal(await label(), 'Not here', what);
+  assert.equal(await tree.$('.drop-before, .drop-after, .drop-inside'), null, what);
+  await dropAt(beside);
+  // A fixed wait: nothing is changed.
+  await sleep(300);
+  assert.deepEqual(await children(), before, `${what}: beside the number`);
+  assert.equal(await queue(), 'p2 p3 p1a q', `${what}: beside the number`);
 
-    // Beside the number nothing lands: the label says so, and nothing is marked.
-    const beside = await box('p3', '.title');
-    await over(beside);
-    // A fixed wait: no mark appears.
-    await sleep(100);
-    assert.equal(await label(), 'Not here', what);
-    assert.equal(await tree.$('.drop-before, .drop-after, .drop-inside'), null, what);
-    await dropAt(beside);
-    // A fixed wait: nothing is changed.
-    await sleep(300);
-    assert.deepEqual(await children(), before, `${what}: beside the number`);
-    assert.equal(await queue(), 'p2 p3 p1a q', `${what}: beside the number`);
-
-    // On the number of p3: p gets its place, the others move back by one, the tree stays.
-    await start();
-    const number = await box('p3', NUMBER);
-    await over(number);
-    const said = () =>
-      tree.$eval(`.row[data-id="${nest.p3}"] [data-queue-place]`, (one) => one.textContent.trim());
-    assert.ok(await waitFor(async () => (await said()) === 'Queue at place 2'), what);
-    assert.equal(await label(), 'Queue at place 2');
-    await dropAt(number);
-    await queues('p2 p p3 p1a q', what);
-    assert.deepEqual(await children(), before, `${what}: the tree stays`);
-    await draws(ALL, 'all rows are back');
-    await s.send({ type: 'undo' });
-    await queues('p2 p3 p1a q', `${what}: undone`);
-    await tree.close();
-  }
+  // On the number of p3: p gets its place, the others move back by one, the tree stays.
+  await start();
+  const number = await box('p3', NUMBER);
+  await over(number);
+  const said = () =>
+    tree.$eval(`.row[data-id="${nest.p3}"] [data-queue-place]`, (one) => one.textContent.trim());
+  assert.ok(await waitFor(async () => (await said()) === 'Queue at place 2'), what);
+  assert.equal(await label(), 'Queue at place 2');
+  await dropAt(number);
+  await queues('p2 p p3 p1a q', what);
+  assert.deepEqual(await children(), before, `${what}: the tree stays`);
+  await draws(ALL, 'all rows are back');
+  await s.send({ type: 'undo' });
+  await queues('p2 p3 p1a q', `${what}: undone`);
+  await tree.close();
 
   // With the mouse: the dragged row stays under the pointer, and no row moves on the way to the
   // number, with the preview and the landing block.

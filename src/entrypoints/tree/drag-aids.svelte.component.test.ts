@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
-import { dropBlockSetting, dropPreviewSetting, labsSetting } from '@/lib/settings';
+import { dropBlockSetting, dropPreviewSetting } from '@/lib/settings';
 import { BLOCK_SETTLE_MS, OPEN_ON_REST_MS } from '@/lib/tree/drop-place';
 import type { ListId } from '@/lib/tree/types';
 import { DragAids } from './drag-aids.svelte';
@@ -36,17 +36,15 @@ describe('dragging in the view', () => {
   beforeEach(() => fakeBrowser.reset());
   afterEach(() => vi.useRealTimers());
 
-  it('reads the settings and Labs, then is ready, and follows changes', async () => {
+  it('reads the settings, then is ready, and follows changes', async () => {
     await dropPreviewSetting.setValue('placeholder');
     await dropBlockSetting.setValue('bar');
-    await labsSetting.setValue({ markFollowsFront: true });
     const aids = new DragAids();
     expect(aids.ready).toBe(false);
     expect([aids.preview, aids.blockShown, aids.previewing]).toEqual(['off', 'off', false]);
     aids.watch();
     await vi.waitFor(() => expect(aids.ready).toBe(true));
     expect([aids.preview, aids.blockShown, aids.previewing]).toEqual(['placeholder', 'bar', true]);
-    expect(aids.labs.markFollowsFront).toBe(true);
     await dropPreviewSetting.setValue('off');
     await dropBlockSetting.setValue('barTint');
     await vi.waitFor(() => expect(aids.blockShown).toBe('barTint'));
@@ -56,13 +54,25 @@ describe('dragging in the view', () => {
   });
 
   it('is ready with the defaults when the settings cannot be read', async () => {
-    vi.spyOn(labsSetting, 'getValue').mockRejectedValueOnce(new Error('gone'));
     vi.spyOn(dropPreviewSetting, 'getValue').mockRejectedValueOnce(new Error('gone'));
     vi.spyOn(dropBlockSetting, 'getValue').mockRejectedValueOnce(new Error('gone'));
     const aids = new DragAids();
     aids.watch();
     await vi.waitFor(() => expect(aids.ready).toBe(true));
     expect([aids.preview, aids.blockShown]).toEqual(['off', 'off']);
+  });
+
+  it('takes a choice this version does not have as the default', async () => {
+    await dropPreviewSetting.setValue('copy' as never);
+    await dropBlockSetting.setValue('glow' as never);
+    const aids = new DragAids();
+    aids.watch();
+    await vi.waitFor(() => expect(aids.ready).toBe(true));
+    expect([aids.preview, aids.blockShown, aids.previewing]).toEqual(['off', 'off', false]);
+    await dropBlockSetting.setValue('tint');
+    await vi.waitFor(() => expect(aids.blockShown).toBe('tint'));
+    await dropBlockSetting.setValue('glow' as never);
+    await vi.waitFor(() => expect(aids.blockShown).toBe('off'));
   });
 
   it('opens a collapsed entry after a rest, not when the pointer moved on', () => {
