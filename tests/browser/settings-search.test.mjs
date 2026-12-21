@@ -76,7 +76,12 @@ test('by keys: to a setting on another page, in a shut section, with the focus i
 
   // A click on a match does the same; a section's match gives its title the focus.
   await search(page, 'cloud', 'Storage location');
-  await page.click('[role="option"]');
+  // That match, not the first: "WebDAV (Nextcloud …)" has the word in its name, too.
+  await page.evaluate(() =>
+    [...document.querySelectorAll('[role="option"]')]
+      .find((option) => option.querySelector('.name')?.textContent === 'Storage location')
+      .click(),
+  );
   assert.ok(await waitFor(async () => (await focused(page)).tag === 'BUTTON'));
   const title = await focused(page);
   assert.ok(title.text.includes('Storage location'), title.text);
