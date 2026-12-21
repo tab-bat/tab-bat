@@ -18,16 +18,16 @@
     "format:check": "prettier --check ."
   },
   "dependencies": {
-    "ws": "^8.23.2"
+    "ws": "^8.23.3"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/ws": "^8.5.12",
-    "eslint": "^10.16.0",
+    "eslint": "^10.17.0",
     "globals": "^17.15.0",
-    "prettier": "^3.10.2",
+    "prettier": "^3.10.3",
     "typescript": "~6.0.3",
-    "typescript-eslint": "^8.75.0"
+    "typescript-eslint": "^8.76.0"
   },
   "volta": {
     "node": "26.13.1"
