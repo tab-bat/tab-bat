@@ -148,11 +148,17 @@ export function moveCrossing(
  * The private lists that taking back a step (undo, or redo of an undo) leaves (see
  * `privateListsLeft`): an entry goes back from the list it had after the step (`listsAfter`)
  * into the one it had before (`lists`), if it is still in the list the step left it in (`now`);
- * one that changed its list since stays where it is (decision 0004), so it leaves nothing.
+ * one that changed its list since stays where it is (decision 0004), so it leaves nothing. What
+ * the step took into the private windows with it (`held`) leaves them too, wherever it hangs there
+ * by now: its tab closes.
  */
 export function privateListsUndoLeaves(
   isKeptPrivate: (listId: ListId) => boolean,
-  step: { lists: ReadonlyMap<NodeId, ListId>; listsAfter: ReadonlyMap<NodeId, ListId> },
+  step: {
+    lists: ReadonlyMap<NodeId, ListId>;
+    listsAfter: ReadonlyMap<NodeId, ListId>;
+    held?: ReadonlyMap<NodeId, { list: ListId }>;
+  },
   now: ReadonlyMap<NodeId, TreeNode>,
 ): ListId[] {
   const left = new Set<ListId>();
@@ -160,6 +166,10 @@ export function privateListsUndoLeaves(
     const before = step.lists.get(id);
     if (before === undefined || !now.has(id) || listOf(now, id) !== after) continue;
     for (const listId of privateListsLeftBy(isKeptPrivate, [after], before)) left.add(listId);
+  }
+  for (const [id, { list }] of step.held ?? []) {
+    if (!now.has(id) || !neverStored(listOf(now, id))) continue;
+    for (const listId of privateListsLeftBy(isKeptPrivate, [PRIVATE_LIST], list)) left.add(listId);
   }
   return [...left];
 }

@@ -56,6 +56,8 @@ export function fakeChrome(t: TestBackground) {
           { id, title: '', color: 'grey', collapsed: false },
         ];
       }
+      // A tab group goes with its last tab, also when that went to another group.
+      window.groups = window.groups?.filter((g) => window.tabs.some((tab) => tab.groupId === g.id));
     }
     return Promise.resolve(id);
   }) as never);
@@ -128,12 +130,22 @@ export function fakeChrome(t: TestBackground) {
     [ids].flat().forEach((id, i) => {
       const tab = t.browserModel.tab(id)!;
       const windowId = props.windowId ?? tab.windowId;
+      const from = t.browserModel.windows.get(tab.windowId)!;
+      const groups = from.groups;
+      const alone = !from.tabs.some((one) => one.id !== id && one.groupId === tab.groupId);
       t.browserModel.removeTab(id);
       t.browserModel.addTab(windowId, id, tab.url!);
       // At the index asked (-1: the end), as the browser puts it.
       const strip = t.browserModel.windows.get(windowId)!.tabs;
       const moved = strip.pop()!;
-      strip.splice(props.index < 0 ? strip.length : props.index + i, 0, moved);
+      const at = props.index < 0 ? strip.length : props.index + i;
+      strip.splice(at, 0, moved);
+      // Within its window a tab keeps its group, unless it leaves the group's place.
+      const beside = [strip[at - 1], strip[at + 1]].some((one) => one?.groupId === tab.groupId);
+      if (windowId === tab.windowId && (tab.groupId ?? -1) !== -1 && (alone || beside)) {
+        moved.groupId = tab.groupId;
+        from.groups = groups;
+      }
     });
     moves.push(...[ids].flat());
     return Promise.resolve([]);

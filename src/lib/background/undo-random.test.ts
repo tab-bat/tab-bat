@@ -4,10 +4,14 @@
  * moved, merged, closed, deleted, opened, undone and redone in any order, while private windows
  * close in between. After every step:
  *
- * - what only ever was in a private window is in no other list, not in the database, not in the
- *   session's undo steps, and in no step at all once its window has closed;
+ * - what is private is in no other list, not in the database, not in the session's undo steps, and
+ *   in no step at all once its window has closed: a private entry unless a move of the user took
+ *   it out, and a page visited in a private window unless its tab itself was moved out. What undo
+ *   takes back into the private windows is private again;
+ * - undo and redo take over the line between private windows and lists just what their step had
+ *   taken over it;
  * - every other entry is in the tree or held by a step that undo can take back, unless the user
- *   deleted it; in the end undo of everything brings all of those back;
+ *   deleted it; in the end undo of everything brings all of those back, into a list;
  * - the tree is whole: no entry twice, every one where its parent has it, and the database has
  *   just what is not in a private window.
  *
@@ -28,6 +32,7 @@ import {
   type ListId,
   type NodeId,
   type TreeNode,
+  type TabNode,
   type WindowNode,
 } from '../tree/types';
 import { WINDOW_CLOSE_GRACE_MS } from './context';
@@ -46,7 +51,8 @@ const LEAVE = [PRIVATE_LIST, VAULT];
 const MARK = /\b[np]\d+_/g;
 const only = process.env.UNDO_SEED;
 /** The seeds of every run. */
-const FAST = Array.from({ length: 80 }, (_, i) => i + 1);
+// The last three: what came below a moved entry since, and pages visited in tabs from a list.
+const FAST = [...Array.from({ length: 80 }, (_, i) => i + 1), 72271, 1188850, 2036183];
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
@@ -94,14 +100,22 @@ class Run {
   /** Far from the ids `fakeChrome` gives. */
   private nextWindow = 1001;
   readonly done: string[] = [];
-  /** The marks of entries that were in a stored list by the user's own doing. */
+  /** The marks of what may be in a stored list now, and of what was allowed there at any time. */
   private readonly normal = new Set<string>();
-  /** Each entry's mark, and the last private window and list it was seen in. */
+  private readonly everNormal = new Set<string>();
+  /**
+   * What the latest thing the user did may have taken out of the private windows: as it is now,
+   * and only with what it had shown in a list (no page visited privately since).
+   */
+  private takenOut: ReadonlySet<NodeId> = new Set();
+  private broughtBack: ReadonlySet<NodeId> = new Set();
+  /** Per step: the entries it took into the private windows (true) or out of them (false). */
+  private readonly over = new Map<string, ReadonlyMap<NodeId, boolean>>();
+  /** Each mark, also of a page visited since, and the window it was seen in last. */
+  private readonly windowOf = new Map<string, { id: NodeId; beside: boolean }>();
+  /** Each entry's first mark, and the last list it was seen in. */
   private readonly markOf = new Map<NodeId, string>();
-  private readonly seen = new Map<
-    NodeId,
-    { list: ListId; window: NodeId; beside: boolean; node: TreeNode }
-  >();
+  private readonly seen = new Map<NodeId, { list: ListId; node: TreeNode }>();
   private readonly deleted = new Set<NodeId>();
   /** Gone without the user deleting them: undo must have them. */
   private readonly owed = new Set<NodeId>();
@@ -180,9 +194,106 @@ class Run {
     await this.t.settle();
   }
 
+  private isPrivate(): Map<NodeId, boolean> {
+    const { map } = this.tree;
+    return new Map(this.nodes().map(({ id }) => [id, listOf(map, id) === PRIVATE_LIST]));
+  }
+  private stepIds(): string[] {
+    const { undo, redo } = this.t.commit.undoState();
+    return [...undo, ...redo].map(({ id }) => id);
+  }
+
+  /**
+   * What went over the line since, as the doing of the step made since; none made: unknown.
+   * `back`: what the step taken back by it had taken over the line, also what is gone meanwhile.
+   */
+  private noteOver(
+    before: ReadonlyMap<NodeId, boolean>,
+    steps: readonly string[],
+    back: ReadonlyMap<NodeId, boolean> = new Map(),
+  ): void {
+    const made = this.stepIds().filter((id) => !steps.includes(id));
+    // Two steps in one (a window closed by what was moved): not told apart.
+    if (made.length !== 1) return;
+    const now = this.isPrivate();
+    const went = [...before].filter(([id, was]) => now.has(id) && now.get(id) !== was);
+    this.over.set(
+      made[0]!,
+      new Map([
+        ...[...back].map(([id, into]) => [id, !into] as const),
+        ...went.map(([id, was]) => [id, !was] as const),
+      ]),
+    );
+  }
+
+  /** Takes the latest step back, and checks what went over the line with it. */
+  private async takeBack(kind: 'undo' | 'redo'): Promise<void> {
+    const { tree, t } = this;
+    const step = t.commit.latest(kind)!;
+    const before = this.isPrivate();
+    const ids = this.stepIds();
+    const over = this.over.get(step.id);
+    /** What the step moved over the line itself: the question before it goes out is about these. */
+    const moved = new Set(
+      [...step.lists.keys()].filter((id) => {
+        const lists = [step.lists.get(id), step.listsAfter.get(id)];
+        return lists.filter((list) => list === PRIVATE_LIST).length === 1;
+      }),
+    );
+    /** In a list, but no longer below anything the step had moved there. */
+    const parted = new Set(
+      [...before.keys()].filter((id) => {
+        for (let at: NodeId | null = id; at !== null; at = tree.get(at)?.parentId ?? null) {
+          if (moved.has(at)) return false;
+        }
+        return true;
+      }),
+    );
+    /** In another list since than the step had put it, with what hangs below it. */
+    const movedOn = new Set(
+      [...step.listsAfter].flatMap(([id, list]) =>
+        tree.get(id) && listOf(tree.map, id) !== list
+          ? [id, ...tree.descendantsOf(id).map((node) => node.id)]
+          : [],
+      ),
+    );
+    // With what hangs below it, the user's yes was asked for (`leave`).
+    this.takenOut = new Set([...before.keys()].filter((id) => !parted.has(id)));
+    const gone = [...step.lists].flatMap(([id, list]) =>
+      tree.get(id) || list === PRIVATE_LIST ? [] : [id],
+    );
+    // Without a note of the step, by what it says itself.
+    const into = over
+      ? [...over].flatMap(([id, went]) => (went ? [id] : []))
+      : [...moved, ...(step.held?.keys() ?? [])];
+    this.broughtBack = new Set([...gone, ...into]);
+    this.done.push(`${kind} ${step.label}`);
+    await this.view({ type: kind, leave: LEAVE });
+    this.noteOver(before, ids, over);
+    if (!over) return;
+    const why = `\n${this.done.join('\n')}\n`;
+    for (const [id, now] of this.isPrivate()) {
+      const was = before.get(id);
+      const name = this.markOf.get(id) ?? id;
+      const by = over.get(id);
+      if (by === undefined) {
+        const what = `${name} went ${now ? 'private' : 'normal'}, not by the step`;
+        expect(was === undefined || was === now, `${what}${why}`).toBe(true);
+      } else if (now === by) {
+        // Taken out of the private windows by the user's move, then parted from what was moved,
+        // or gone on to another list (decision 0004): it stays in the list the user agreed to.
+        const staysInList = !by && (parted.has(id) || movedOn.has(id));
+        expect(staysInList, `${name} stays ${by ? 'private' : 'normal'}${why}`).toBe(true);
+      }
+    }
+  }
+
   /** One thing the user does. */
   async act(): Promise<void> {
     const { random, tree, t } = this;
+    const line = this.isPrivate();
+    const steps = this.stepIds();
+    this.takenOut = this.broughtBack = new Set();
     const before = new Set(this.nodes().map(({ id }) => id));
     const all = this.nodes();
     let kind = 'other';
@@ -197,7 +308,7 @@ class Run {
     const privates = openWindows.filter((n) => n.listId === PRIVATE_LIST);
     if (privates.length === 0 || all.length < 12) {
       await this.open(privates.length === 0 ? PRIVATE_LIST : MAIN_LIST);
-    } else if (what < 38) {
+    } else if (what < 36) {
       kind = 'move';
       const target = random.pick(all);
       const position = random.pick(['before', 'after', 'inside', 'inside'] as const);
@@ -207,6 +318,7 @@ class Run {
         .map(({ id }) => id)
         .filter((id) => canMove(tree.map, id, target.id, position));
       if (ids.length === 0) return;
+      this.takenOut = below(ids);
       this.done.push(
         `move ${ids.map((id) => this.name(id)).join(' + ')} ${position} ${this.name(target.id)}` +
           ` (${listAt(tree.map, target.id)})`,
@@ -219,57 +331,73 @@ class Run {
           ? messages[0]!
           : { type: 'batch', label: 'Moved', step: 'moved', messages },
       );
-    } else if (what < 44) {
+    } else if (what < 42) {
       kind = 'move';
       const ids = random
         .shuffle(all.filter((n) => n.type === 'window'))
         .slice(0, 1 + random.int(2))
         .map(({ id }) => id);
       const list = random.pick([MAIN_LIST, VAULT]);
+      this.takenOut = below(ids);
       this.done.push(`to the list ${list}: ${ids.map((id) => this.name(id)).join(' + ')}`);
       await this.view({ type: 'move-to-list', nodeIds: ids, listId: list, ...YES });
-    } else if (what < 54) {
+    } else if (what < 50) {
       const node = random.pick(all);
       const withChildren = random.chance(0.5);
-      gone = below([node.id]);
+      gone = withChildren || node.type === 'window' ? below([node.id]) : new Set([node.id]);
       this.done.push(`delete ${this.name(node.id)}${withChildren ? ' with its children' : ''}`);
       await this.view({ type: 'delete', nodeId: node.id, withChildren });
-    } else if (what < 60) {
+    } else if (what < 55) {
       const node = random.pick(all.filter((n) => n.type === 'tab' || n.type === 'window'));
       // An entry of a private window that closes is gone, as the user knows.
       if (listOf(tree.map, node.id) === PRIVATE_LIST && node.type === 'tab')
         gone = new Set([node.id]);
       this.done.push(`close ${this.name(node.id)}`);
       await this.view({ type: 'save-close', nodeId: node.id });
-    } else if (what < 66) {
+    } else if (what < 60) {
       const node = random.pick(all.filter((n) => n.type === 'tab' || n.type === 'window'));
       this.done.push(`open ${this.name(node.id)}`);
       await this.view({ type: 'restore', nodeId: node.id, confirmed: true });
-    } else if (what < 74) {
+    } else if (what < 67) {
       const window = random.pick(privates);
       this.done.push(`the private window ${window.id.slice(0, 6)} closes`);
       await this.closes(window.chromeWindowId!);
-    } else if (what < 77) {
+    } else if (what < 70) {
       const window = random.pick(openWindows);
-      if (window.listId !== PRIVATE_LIST) gone = below([window.id]);
       this.done.push(`the window ${window.id.slice(0, 6)} (${window.listId}) closes`);
       await this.closes(window.chromeWindowId!);
-    } else if (what < 80) {
+    } else if (what < 73) {
       this.done.push('a while passes');
       await vi.advanceTimersByTimeAsync(WINDOW_CLOSE_GRACE_MS + 200);
       await t.settle();
+    } else if (what < 83) {
+      // Another page in a tab of a private window, mostly in one that came from a list.
+      const tabs = this.nodes(
+        ({ id, type }) => type === 'tab' && listOf(tree.map, id) === PRIVATE_LIST,
+      );
+      const came = tabs.filter(({ id }) => this.markOf.get(id)?.startsWith('n'));
+      const { id } = random.pick(came.length > 0 && random.chance(0.8) ? came : tabs);
+      if ((tree.get(id) as TabNode).chromeTabId === null) {
+        this.done.push(`open ${this.name(id)}`);
+        await this.view({ type: 'restore', nodeId: id, confirmed: true });
+      }
+      const chromeTabId = (tree.get(id) as TabNode).chromeTabId;
+      const tab = [...t.browserModel.windows.values()]
+        .flatMap((window) => window.tabs)
+        .find((one) => one.id === chromeTabId);
+      if (!tab) return;
+      tab.url = `https://example.com/p${this.next++}_`;
+      tab.title = `Title of ${tab.url}`;
+      this.done.push(`${this.name(id)} goes to ${tab.url}`);
+      const { url, title } = tab;
+      t.events.tabUpdated(tab.id, { url, title }, t.browserModel.tab(tab.id)!);
+      await t.settle();
     } else {
       kind = random.chance(0.6) ? 'undo' : 'redo';
-      const steps = t.commit.undoState()[kind as 'undo' | 'redo'];
-      if (steps.length === 0) return;
-      const through = random.chance(0.2) ? steps[Math.min(2, steps.length - 1)]!.id : undefined;
-      this.done.push(`${kind} ${steps[0]!.label}${through ? ' and up to two before' : ''}`);
-      await this.view({
-        type: kind as 'undo' | 'redo',
-        leave: LEAVE,
-        ...(through ? { through } : {}),
-      });
+      if (t.commit.undoState()[kind as 'undo' | 'redo'].length === 0) return;
+      await this.takeBack(kind as 'undo' | 'redo');
     }
+    if (kind !== 'undo' && kind !== 'redo') this.noteOver(line, steps);
     for (const id of gone) if (!tree.get(id)) this.deleted.add(id);
     await this.check(kind, before, gone);
   }
@@ -304,27 +432,32 @@ class Run {
     const marks = new Map<string, NodeId>();
     for (const node of reached) {
       const text = node.type === 'tab' ? node.url : node.type === 'note' ? node.text : '';
-      const mark = text.match(MARK)?.[0] ?? (node.type === 'group' ? node.title : undefined);
-      if (!mark) continue;
-      expect(marks.get(mark), `${mark} twice${why}`).toBeUndefined();
-      marks.set(mark, node.id);
+      const shown = text.match(MARK)?.[0] ?? (node.type === 'group' ? node.title : undefined);
+      if (!shown) continue;
+      expect(marks.get(shown), `${shown} twice${why}`).toBeUndefined();
+      marks.set(shown, node.id);
+      const mark = this.markOf.get(node.id) ?? shown;
       this.markOf.set(node.id, mark);
       const list = listOf(tree.map, node.id);
-      // Moved out by the user: from now on as any other.
-      if (list !== PRIVATE_LIST && (kind === 'move' || mark.startsWith('n'))) this.normal.add(mark);
+      const both = [mark, shown];
+      if (list === PRIVATE_LIST) for (const one of both) this.normal.delete(one);
+      else if (this.takenOut.has(node.id)) for (const one of both) this.normal.add(one);
+      // One of a list at first may be in one, but not with a page visited privately.
+      if (mark.startsWith('n')) this.normal.add(mark);
+      // One that comes back into a list may show there again what it had shown in one.
+      if (list !== PRIVATE_LIST && this.broughtBack.has(node.id)) {
+        for (const one of both) if (this.everNormal.has(one)) this.normal.add(one);
+      }
+      for (const one of both) if (this.normal.has(one)) this.everNormal.add(one);
       let window: TreeNode = node;
       while (window.parentId !== ROOT_ID) window = tree.get(window.parentId!)!;
-      this.seen.set(node.id, {
-        list,
-        window: window.id,
-        beside: window.type !== 'window',
-        node,
-      });
+      this.windowOf.set(shown, { id: window.id, beside: window.type !== 'window' });
+      this.seen.set(node.id, { list, node });
       this.owed.delete(node.id);
     }
     // Private stays private.
-    const onlyPrivate = (text: string) =>
-      [...new Set(text.match(MARK) ?? [])].filter((mark) => !this.normal.has(mark));
+    const onlyPrivate = (text: string, allowed = this.normal) =>
+      [...new Set(text.match(MARK) ?? [])].filter((mark) => !allowed.has(mark));
     const elsewhere = reached.filter((n) => listOf(tree.map, n.id) !== PRIVATE_LIST);
     expect(onlyPrivate(JSON.stringify(elsewhere)), `private in another list${why}`).toEqual([]);
     const stored = await t.state.store.loadNodes();
@@ -342,13 +475,12 @@ class Run {
       expect(onlyPrivate(kept), `private in the session's steps${why}`).toEqual([]);
     }
     this.sessions = t.session.length;
-    const held = onlyPrivate(this.steps(['undo', 'redo']));
-    for (const [id, mark] of this.markOf) {
-      if (!held.includes(mark)) continue;
-      const last = this.seen.get(id)!;
+    // A step made while it was in a list may name it.
+    for (const mark of onlyPrivate(this.steps(['undo', 'redo']), this.everNormal)) {
+      const last = this.windowOf.get(mark);
       // Beside the windows (a note): in none that could close.
-      if (last.beside) continue;
-      const window = tree.get(last.window);
+      if (!last || last.beside) continue;
+      const window = tree.get(last.id);
       expect(
         window && listOf(tree.map, window.id) === PRIVATE_LIST,
         `${mark} in a step, its private window closed${why}`,
@@ -390,14 +522,17 @@ class Run {
     while (this.t.commit.undoState().undo.length > 0) {
       const { length } = this.t.commit.undoState().undo;
       const before = new Set(this.nodes().map(({ id }) => id));
-      this.done.push(`undo ${this.t.commit.undoState().undo[0]!.label}`);
-      await this.view({ type: 'undo', leave: LEAVE });
+      await this.takeBack('undo');
       await this.check('undo', before);
       const left = this.t.commit.undoState().undo.length;
       expect(left, `the step went\n${this.done.join('\n')}`).toBeLessThan(length);
     }
     const lost = wanted.filter((id) => !this.tree.get(id)).map((id) => this.markOf.get(id));
     expect(lost, `not brought back\n${this.done.join('\n')}`).toEqual([]);
+    const left = this.nodes(({ id }) => listOf(this.tree.map, id) === PRIVATE_LIST)
+      .map(({ id }) => this.markOf.get(id))
+      .filter((mark) => mark?.startsWith('n'));
+    expect(left, `left in the private windows\n${this.done.join('\n')}`).toEqual([]);
   }
 }
 

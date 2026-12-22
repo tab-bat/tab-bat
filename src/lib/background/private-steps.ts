@@ -304,7 +304,7 @@ function leaveBelow(
 /**
  * What of a step's `held` does not come back with the entry it hung below: gone with its private
  * window, or still in the private windows but elsewhere by now (a later step taken back left it
- * there). It goes back where it hung, one still there as it is now.
+ * there). It goes back where it hung, as it was then.
  */
 export function heldToBring(
   step: Pick<UndoStep, 'lists' | 'held'>,
@@ -321,8 +321,8 @@ export function heldToBring(
     const node = now.get(id);
     if (!node) return [[id, one]];
     if (!neverStored(listOf(now, id)) || comesAlong(id)) return [];
-    const { parentId, children } = one.node;
-    return [[id, { ...one, node: { ...node, parentId, children } }]];
+    // As the step held it: what it became there since (a page visited privately) stays private.
+    return [[id, one]];
   });
 }
 

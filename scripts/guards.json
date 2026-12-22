@@ -4910,6 +4910,22 @@
     "tests": ["src/lib/background/private-steps.test.ts"]
   },
   {
+    "id": "held-comes-back-as-held",
+    "what": "what undo brings back from elsewhere in the private windows comes as the step held it, without a page visited there since",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "    return [[id, one]];\n  });",
+    "mutation": "    const { parentId, children } = one.node;\n    return [[id, { ...one, node: { ...node, parentId, children } }]];\n  });",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "undo-asks-for-held",
+    "what": "undo asks before it takes back out of the private windows what a step took in with it",
+    "file": "src/lib/tree/private-list.ts",
+    "pattern": "  for (const [id, { list }] of step.held ?? []) {",
+    "mutation": "  for (const [id, { list }] of new Map<NodeId, { list: ListId }>()) {",
+    "tests": ["src/lib/tree/private-list.test.ts", "src/lib/background/private-steps.test.ts"]
+  },
+  {
     "id": "closed-tab-names-its-list",
     "what": "the step of a tab the browser closed tells the list of the title it names, so that a private one stays out of the session's memory",
     "file": "src/lib/background/browser-events.ts",

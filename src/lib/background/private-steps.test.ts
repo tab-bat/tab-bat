@@ -1107,6 +1107,44 @@ describe('what changed in the private windows since the step', () => {
     expect(stored).not.toContain('below');
   });
 
+  it.each([[], [PRIVATE_LIST]].map((leave) => ({ leave })))(
+    'one opened elsewhere there comes back without the page visited there, after a yes ($leave)',
+    async ({ leave }) => {
+      const { t, p } = await movedIn();
+      const q = await openWindow(t, 8, { incognito: true });
+      await t.fromView({ type: 'move', nodeId: 'child', targetId: q.window, position: 'inside' });
+      await t.fromView({ type: 'restore', nodeId: 'child' });
+      const { tree } = t.state.sync;
+      const tabId = (tree.get('child') as TabNode).chromeTabId!;
+      const page = { url: 'https://secret.example/', title: 'Secret' };
+      Object.assign(
+        t.browserModel.windows.get(8)!.tabs.find(({ id }) => id === tabId)!,
+        page,
+      );
+      t.events.tabUpdated(tabId, page, t.browserModel.tab(tabId)!);
+      await t.settle();
+      await closed(t, 7);
+      await grace(t);
+      expect(tree.get(p.window)).toBeUndefined();
+      while (!t.commit.latest('undo')!.previous.has('mine')) {
+        await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+      }
+      // What it takes out of the other private window is asked about: its tab closes there.
+      expect(t.commit.undoState().undo[0]?.leaves).toEqual([PRIVATE_LIST]);
+      await t.fromView({ type: 'undo', leave });
+      await t.settle();
+      const child = tree.get('child') as TabNode;
+      if (leave.length === 0) {
+        expect(listOf(tree.map, 'child')).toBe(PRIVATE_LIST);
+        expect(child.chromeTabId).toBe(tabId);
+      } else {
+        expect(child).toMatchObject({ parentId: 'mine', url: savedTab('child').url });
+        expect(t.browserModel.tab(tabId)).toBeUndefined();
+      }
+      expect(JSON.stringify(await t.state.store.loadNodes())).not.toMatch(/secret/i);
+    },
+  );
+
   it('one opened there goes back too, and does not go with the private window', async () => {
     const { t, n, p } = await movedIn();
     await t.fromView({ type: 'restore', nodeId: 'child' });
