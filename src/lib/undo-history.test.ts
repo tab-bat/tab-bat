@@ -7,6 +7,7 @@ import {
   historyOf,
   historyRows,
   leavesUpTo,
+  PRIVATE_STEPS_KEPT,
   stepCount,
   UNDO_STEPS_KEPT,
   type HistoryStep,
@@ -18,7 +19,9 @@ const DIARY = listId('diary');
 describe('the undo history', () => {
   it('keeps the number of steps the help texts name', () => {
     for (const language of ['en', 'de'] as const) {
-      expect(JSON.stringify(textsIn(help, language).undoText)).toContain(String(UNDO_STEPS_KEPT));
+      const text = JSON.stringify(textsIn(help, language).undoText);
+      expect(text).toMatch(new RegExp(`(last|letzten) ${UNDO_STEPS_KEPT} (steps|Schritte)`));
+      expect(text).toMatch(new RegExp(`(have|es) ${PRIVATE_STEPS_KEPT} (of their own|eigene)`));
     }
   });
 

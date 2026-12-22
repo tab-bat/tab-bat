@@ -927,6 +927,7 @@ export function createViewMessages(
       reopen: done.flatMap((step) => step.reopen ?? []),
       close: done.flatMap((step) => step.close ?? []),
       ...(moveBack.length > 0 ? { moveBack } : {}),
+      ...(done.every((step) => step.onlyInOthers) ? { onlyInOthers: true } : {}),
     };
   }
 

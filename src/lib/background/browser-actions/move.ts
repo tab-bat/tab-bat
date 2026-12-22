@@ -100,7 +100,7 @@ export function createMoveActions(
     if (created?.id === undefined) return;
     state.sync.linkWindow(result.windowNodeId, created.id);
     if (rest.length > 0) {
-      await ignoreGone(browser.tabs.move(rest, { windowId: created.id, index: -1 }));
+      await ignoreGone(moveToWindow(rest, created.id, -1));
     }
     await applyGroups(result.windowNodeId);
   }
@@ -591,12 +591,7 @@ export function createMoveActions(
     if (!result.sameWindow) emptiedBy(sourceWindowId, merging);
     try {
       if (result.sameWindow) await moveWithin(result);
-      else {
-        await browser.tabs.move(result.tabIds, {
-          windowId: result.windowId,
-          index: await moveIndex(result),
-        });
-      }
+      else await moveToWindow(result.tabIds, result.windowId, await moveIndex(result));
     } catch (error) {
       console.warn('Tab-Bat: could not move tabs', errorForLog(error));
       notify(t.background.movingRefused, { outcome: 'failed' });
@@ -620,10 +615,13 @@ export function createMoveActions(
     // The browser can keep tabs elsewhere (a pinned one stays left), and a pinned one loses its
     // pin in another window: that is the step then, and undo pins it again.
     if (destinationId !== undefined) await followStrip(destinationId, openMoved);
-    // Undo moves them back, open. Within the private windows no step: the browser keeps its
-    // order there, and the tree follows.
+    // Undo moves them back, open. Within the private windows no step of its own: the browser
+    // keeps its order there, and the tree follows. In a move with others it must not cost
+    // those their step: a normal tab moved into a private window would be lost with it.
     const landed = merging ? targetId : nodeId;
-    if (neverStored(listOf(state.sync.tree.map, landed))) return;
+    if (neverStored(listOf(state.sync.tree.map, landed))) {
+      return { ...named, moveBack: openMoved, onlyInOthers: true };
+    }
     return { ...named, moveBack: openMoved };
   }
 
@@ -764,7 +762,7 @@ export function createMoveActions(
         const index = openTabIdsOf(windowNodeId).indexOf(id);
         if (tabId === null) continue;
         try {
-          await browser.tabs.move(tabId, { windowId: window.chromeWindowId!, index });
+          await moveToWindow([tabId], window.chromeWindowId!, index);
         } catch (error) {
           console.warn('Tab-Bat: could not move a tab back', errorForLog(error));
           stays(id);
@@ -803,6 +801,26 @@ export function createMoveActions(
       // Still open where they are: nothing to close and load again for their order.
       console.warn('Tab-Bat: could not move a tab back', errorForLog(error));
       notify(t.background.movingRefused, { outcome: 'partly' });
+    }
+  }
+
+  /**
+   * Moves open tabs to another window. Pinned ones are unpinned first: Chrome takes the pin
+   * anyway, and Firefox leaves a pinned tab where it is, without an error, when its place is
+   * behind tabs that are not pinned. Refused, they have their pin again.
+   */
+  async function moveToWindow(
+    tabIds: readonly number[],
+    windowId: number,
+    index: number,
+  ): Promise<void> {
+    const pinned = tabIds.filter((id) => state.sync.nodeOfTab(id)?.pinned === true);
+    for (const id of pinned) await ignoreGone(browser.tabs.update(id, { pinned: false }));
+    try {
+      await browser.tabs.move([...tabIds], { windowId, index });
+    } catch (error) {
+      for (const id of pinned) await ignoreGone(browser.tabs.update(id, { pinned: true }));
+      throw error;
     }
   }
 
@@ -883,7 +901,7 @@ export function createMoveActions(
       );
     }
     if (rest.length > 0) {
-      await ignoreGone(browser.tabs.move(rest, { windowId, index: -1 }));
+      await ignoreGone(moveToWindow(rest, windowId, -1));
     }
     await timed('move-groups', windowNodeId, applyGroups);
     return true;

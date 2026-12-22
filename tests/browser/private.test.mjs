@@ -20,6 +20,7 @@ import {
   removeTempDirs,
   sleep,
   tempDir,
+  viewGreeting,
   waitFor,
 } from './lib.mjs';
 
@@ -574,6 +575,44 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
       );
     },
   );
+
+  await t.test('a private window closes: its undo and redo steps go, the others stay', async () => {
+    const steps = async () => {
+      const state = (await viewGreeting(s)).findLast((m) => m.type === 'undo-state');
+      return [...(state?.undo ?? []), ...(state?.redo ?? [])].map((step) => step.label);
+    };
+    const opened = async (name, incognito) => {
+      const id = await s.run(
+        (url, inPrivate) => chrome.windows.create({ url, incognito: inPrivate }).then((w) => w.id),
+        pages.url(name),
+        incognito,
+      );
+      const node = await waitFor(async () =>
+        (await s.viewNodes()).find((n) => n.type === 'window' && n.chromeWindowId === id),
+      );
+      return { id, node };
+    };
+    const normal = await opened(`${plain}-steps`, false);
+    const hidden = await opened(`${secret}-steps`, true);
+    await s.send({ type: 'rename', nodeId: normal.node.id, name: `${plain} named` });
+    await s.send({ type: 'rename', nodeId: hidden.node.id, name: `${secret} one` });
+    await s.send({ type: 'rename', nodeId: hidden.node.id, name: `${secret} two` });
+    await s.send({ type: 'undo' });
+    assert.equal((await steps()).filter((label) => label.includes(secret)).length, 2);
+
+    await s.run((id) => chrome.windows.remove(id), hidden.id);
+    assert.ok(
+      await waitFor(async () => !(await s.viewNodes()).some((n) => n.id === hidden.node.id)),
+      'gone from the tree',
+    );
+    const left = await steps();
+    assert.deepEqual(
+      left.filter((label) => label.includes(secret)),
+      [],
+    );
+    assert.ok(left[0].includes(`${plain} named`), `the normal step is next: ${left[0]}`);
+    await s.run((id) => chrome.windows.remove(id), normal.id);
+  });
 
   await t.test('no file of the profile holds the private address', async () => {
     const last = await everything();

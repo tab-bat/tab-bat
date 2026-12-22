@@ -1450,6 +1450,82 @@ test(
       },
     );
 
+    await t.test('reordering and merging open windows, undone: the same tabs, moved', async () => {
+      const make = async (prefix) => {
+        const windowId = await s.run(
+          (urls) => chrome.windows.create({ url: urls, focused: false }).then((w) => w.id),
+          ['a', 'b', 'c'].map((n) => pages.url(`${prefix}-${n}`)),
+        );
+        const node = await waitFor(async () => {
+          const now = await s.nodes();
+          const found = now.find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+          return found && descendants(now, found.id).length === 3 ? found : undefined;
+        });
+        const nodes = descendants(await s.nodes(), node.id);
+        assert.ok(nodes.every((n) => n.chromeTabId !== null));
+        return { id: node.id, nodes, tabs: nodes.map((n) => n.chromeTabId) };
+      };
+      /** The open tabs of a window's entry: in the browser, and in the tree. */
+      const now = async (id) => {
+        const nodes = await s.nodes();
+        const windowId = nodes.find((n) => n.id === id)?.chromeWindowId;
+        const strip =
+          windowId == null
+            ? []
+            : await s.run(
+                (w) =>
+                  chrome.tabs.query({ windowId: w }).then(
+                    (tabs) => tabs.map((tab) => `${tab.id}${tab.pinned ? ' pinned' : ''}`),
+                    () => [],
+                  ),
+                windowId,
+              );
+        return { strip, tree: descendants(nodes, id).map((n) => n.id) };
+      };
+      const shows = async (id, strip, tree) => {
+        const wanted = JSON.stringify({ strip: strip.map(String), tree });
+        await waitFor(async () => JSON.stringify(await now(id)) === wanted, { soft: true });
+        assert.equal(JSON.stringify(await now(id)), wanted);
+      };
+      const one = await make('ff-order');
+      const [a, b, c] = one.tabs;
+      const [na, nb, nc] = one.nodes.map((n) => n.id);
+      await s.send({ type: 'move', nodeId: na, targetId: nc, position: 'after' });
+      await shows(one.id, [b, c, a], [nb, nc, na]);
+      await s.send({ type: 'undo' });
+      await shows(one.id, [a, b, c], [na, nb, nc]);
+      await s.send({ type: 'redo' });
+      await shows(one.id, [b, c, a], [nb, nc, na]);
+      await s.send({ type: 'undo' });
+      await shows(one.id, [a, b, c], [na, nb, nc]);
+
+      const two = await make('ff-into');
+      await s.send({ type: 'rename', nodeId: one.id, name: 'ff merged' });
+      await s.run((id) => chrome.tabs.update(id, { pinned: true }), a);
+      await shows(one.id, [`${a} pinned`, b, c], [na, nb, nc]);
+      for (const message of [
+        { type: 'move', nodeId: one.id, targetId: two.id, position: 'inside' },
+        { type: 'redo' },
+      ]) {
+        await s.send(message);
+        assert.ok(
+          await waitFor(async () => !(await s.nodes()).some((n) => n.id === one.id)),
+          'nothing of the merged window is left',
+        );
+        assert.equal((await now(two.id)).tree.length, 6);
+        await s.send({ type: 'undo' });
+        await shows(one.id, [`${a} pinned`, b, c], [na, nb, nc]);
+        await shows(
+          two.id,
+          two.tabs,
+          two.nodes.map((n) => n.id),
+        );
+        assert.equal((await s.nodes()).find((n) => n.id === one.id).name, 'ff merged');
+      }
+      for (const id of [one.id, two.id]) await s.send({ type: 'delete', nodeId: id });
+      await waitFor(async () => (await s.nodes()).every((n) => n.id !== one.id && n.id !== two.id));
+    });
+
     await t.test('a private window is shown, but stored nowhere', async () => {
       const privateId = await s.run(
         (url) => chrome.windows.create({ url, incognito: true }).then((w) => w.id),

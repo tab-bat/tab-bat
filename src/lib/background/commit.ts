@@ -42,6 +42,11 @@ export interface Undoable {
    * label goes on without names (`private-steps.ts`).
    */
   labelPrivate?: PrivateLabel;
+  /**
+   * No step on its own (moving open tabs within or between private windows): only a part of
+   * one, so that it does not keep the rest of the step from being undone.
+   */
+  onlyInOthers?: true;
   /** Nodes to open again after undoing, because the step closed them in the browser. */
   reopen?: string[];
   /** Tabs to close again (they stay saved) before undoing, because the step opened them. */
@@ -447,7 +452,9 @@ export class Commit {
               this.deps.log('task-error', { message: errorForLog(error) });
               return undefined;
             });
-          await this.flush(undoable ?? undefined, { answers });
+          await this.flush(undoable?.onlyInOthers ? undefined : (undoable ?? undefined), {
+            answers,
+          });
         }),
       )
       .catch((error: unknown) => this.failed(error));

@@ -5,6 +5,7 @@
  */
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
 import { t as texts } from '../i18n';
 import type { ToViewMessage } from '../messages';
 import type { ListInfo } from '../tree/lists';
@@ -163,6 +164,34 @@ describe('a private window closes', () => {
     expect(t.state.sync.tree.get(p.window)).toBeUndefined();
   });
 
+  it('moved there together with a private tab: the step stays without the name of that one', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1);
+    const p = await openWindow(t, 7, { incognito: true });
+    const q = await openWindow(t, 8, { incognito: true });
+    fakeChrome(t);
+    const agreed = { reopen: true, leave: true };
+    await t.fromView({
+      type: 'batch',
+      label: 'Moved',
+      step: 'moved',
+      messages: [
+        { type: 'move', nodeId: p.tabs[0]!, targetId: q.window, position: 'inside', ...agreed },
+        // Without a name of its own: the step is named by the private tab.
+        { type: 'move', nodeId: n.window, targetId: q.window, position: 'after', ...agreed },
+      ],
+    });
+    expect(labels(t).undo[0]).toContain('example.com/71');
+    await closed(t, 8);
+    expect(labels(t).undo).toEqual(['Moved']);
+    expect(held(t)).not.toContain('example.com/71');
+    // The window moved is open privately itself: asked, as any move out.
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    expect(listOf(t.state.sync.tree.map, n.window)).toBe(MAIN_LIST);
+    expect(t.state.sync.tree.get(n.tabs[0]!)?.parentId).toBe(n.window);
+    expect(t.state.sync.tree.get(p.tabs[0]!)).toBeUndefined();
+  });
+
   it('the steps of a private list are not touched', async () => {
     const t = await testBackground({ lists: LISTS });
     const v = await openWindow(t, 2, { list: VAULT });
@@ -177,15 +206,36 @@ describe('a private window closes', () => {
   it('a run of undo that closes it takes only the steps chosen', async () => {
     const t = await testBackground({ lists: LISTS });
     const n = await openWindow(t, 1);
-    const p = await openWindow(t, 7, { incognito: true });
+    const p = await openWindow(t, 7, { incognito: true, tabs: 1 });
+    const q = await openWindow(t, 8, { incognito: true });
     fakeChrome(t);
+    // Closing its last tab closes the window, as in the browser.
+    const remove = vi.mocked(browser.tabs.remove).getMockImplementation()!;
+    vi.mocked(browser.tabs.remove).mockImplementation((async (ids: number[]) => {
+      await remove(ids, undefined as never);
+      if (t.browserModel.windows.get(7)?.tabs.length !== 0) return;
+      t.browserModel.windows.delete(7);
+      t.events.windowRemoved(7);
+    }) as never);
     for (const name of ['one', 'two']) await rename(t, n.window, name);
     await rename(t, p.window, 'secret');
-    // The window goes between choosing two steps and taking them back.
-    const chosen = t.fromView({ type: 'undo', steps: 2 });
-    await chosen;
-    expect(nameOf(t, n.window)).toBe('one');
-    expect(nameOf(t, p.window)).toBeUndefined();
+    await t.fromView({
+      type: 'move',
+      nodeId: n.tabs[0]!,
+      targetId: p.window,
+      position: 'inside',
+      reopen: true,
+      leave: true,
+    });
+    // No step, as within the private windows; only the normal tab is left in the first.
+    await t.fromView({ type: 'move', nodeId: p.tabs[0]!, targetId: q.window, position: 'inside' });
+    expect(labels(t).undo).toHaveLength(4);
+
+    // Two chosen: the tab back out, which closes the window and takes its rename along.
+    await t.fromView({ type: 'undo', steps: 2, leave: [PRIVATE_LIST] });
+    expect(t.state.sync.tree.get(p.window)).toBeUndefined();
+    expect(nameOf(t, n.window)).toBe('two');
+    expect(labels(t).undo).toHaveLength(2);
   });
 });
 

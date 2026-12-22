@@ -62,7 +62,16 @@ export function fakeChrome(t: TestBackground) {
     }
     return Promise.resolve();
   }) as never);
-  vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+  vi.spyOn(browser.tabs, 'update').mockImplementation(((
+    id: number,
+    { pinned }: Browser.tabs.UpdateProperties,
+  ) => {
+    for (const window of t.browserModel.windows.values()) {
+      const tab = window.tabs.find((one) => one.id === id);
+      if (tab && pinned !== undefined) tab.pinned = pinned;
+    }
+    return Promise.resolve({});
+  }) as never);
   vi.spyOn(browser.tabs, 'move').mockImplementation(((
     ids: number | number[],
     props: { windowId?: number; index: number },

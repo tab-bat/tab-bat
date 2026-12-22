@@ -816,6 +816,7 @@ export function createLinkMenu(
       ...(close.length > 0 ? { close } : {}),
       ...(reopen.length > 0 ? { reopen } : {}),
       ...(moveBack.length > 0 ? { moveBack } : {}),
+      ...(done.every((step) => step.onlyInOthers) ? { onlyInOthers: true } : {}),
     };
   }
 

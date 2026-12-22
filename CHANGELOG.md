@@ -18,15 +18,20 @@ New:
 - Dragging in the tree is easier: a label at the pointer says where the entries land, the spot between two rows is one place, the pointer further left picks the level at the end of a block, spots that take nothing are grayed out, collapsed entries open when you rest on them, and the list scrolls evenly at the edge. Settings → Appearance can show a preview or a placeholder where they land, and the window or entry they land in.
 - The settings have a search at the top left. It finds settings on all pages by name, option or hint, also by a few other words ("dark" finds the colors). Enter or a click opens the setting on its page, the arrow keys move through the matches, and Esc clears the field.
 - Larger icons, so Windows shows a sharper icon in the taskbar and other places at high display scaling.
+- "Clear history" at the bottom of the undo history forgets all steps to undo and to redo, after a question.
 
 Changed:
 
 - A named window opened from the archive goes back there when you close it. "Keep in the list" now keeps it in the list for good and on all your devices. Named windows worked tab by tab and windows marked "Open at start" always stay in the list.
 - Taking the name or the last mark from a window in the archive makes it the newest there, so it is not the next to go. "Clear archive" says how many of its windows have a name, a mark or a note before it deletes them.
 - Undo steps without a name of their own say what was done, such as “Moved” instead of “Move”.
+- Steps of private windows no longer count toward the 30 undo steps. They have 30 of their own.
 
 Fixed:
 
+- Reordering open tabs in their window and merging open windows are undo steps now. Undo and redo move the tabs back open, without loading them again. Before, undo took back the step before instead.
+- When a private window closes, its undo and redo steps go too, also from the history. A tab you moved between a private and a normal window can still be moved back.
+- A tab group keeps its name and color when it moves to another open window, and undo pins a tab again that lost its pin by such a move.
 - After a system crash or a power cut, nothing missing is deleted on your other devices any more. What had been synced comes back with a notice, also something you deleted shortly before. A device that uses a storage location keeps its identity; an old entry for it left in the list of other devices can be removed there. Changes that reached only one of several storage locations get to your other devices. A list whose name is lost is kept as the private list "Recovered list", which is not synced and in no backup, until a storage location brings the name back.
 - A deleted entry no longer comes back when another device deletes or moves its neighbor at the same time. A device still on 1.5 can still bring such an entry back, and may show the entries after it at the end of their window or list. A window taken out of the archive, or marked there, stays whole when another device deletes it from its archive meanwhile; the device that deletes it needs this version too.
 - A list you restore from a backup or import after deleting it stays, also on your other devices. Two devices that restore the same backup before they sync still get its entries twice, and a device still on 1.5 loses a list it restores. A window moved to another list, and a list set to "Keep all windows", reach your other devices with the next sync.

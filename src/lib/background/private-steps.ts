@@ -173,7 +173,14 @@ export function withoutGoneWindows(
       }
     }
     if (out.size === 0) return step;
-    return { ...step, ...remaining(step, out), privately: partsWithout(parts, out, closed) };
+    const privately = partsWithout(parts, out, closed);
+    const named = step.labelPrivate?.entries.some((id) => out.has(id)) === true;
+    return {
+      ...step,
+      ...remaining(step, out),
+      ...(named ? labelWithout(step, out, privately, noName) : {}),
+      privately,
+    };
   }
 
   const left = remaining(step, out);

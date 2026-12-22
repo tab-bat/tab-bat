@@ -4,6 +4,7 @@ import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { openBefore } from '../../tree/open-window';
 import { neverStored } from '../../tree/private-list';
+import type { BrowserWindow } from '../../tree/sync';
 import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
 import type { Undoable, UndoStep } from '../commit';
 import type { Background } from '../context';
@@ -98,7 +99,9 @@ export function createUndoActions(
       if (node.type === 'window' && node.chromeWindowId !== null) await applyGroups(node.id);
     }
     // Bring order and links in line with the browser again after the restore.
-    state.sync.reconcile(await bg.read.allWindows());
+    const windows = await bg.read.allWindows();
+    dropClosedPrivate(windows, new Set([...(step.reopen ?? []), ...refused]));
+    state.sync.reconcile(windows);
     // As they were before: a one-by-one window opens with the tabs open then, not as a click
     // opens it.
     // Redo opens what the step had open, not the other saved tabs of a window it opened.
@@ -116,6 +119,23 @@ export function createUndoActions(
       ...(step.moveBack ? { moveBack: step.moveBack } : {}),
       kind,
     };
+  }
+
+  /**
+   * Private windows the browser has closed by now, the event still to come (what was taken back
+   * took their last tab): gone at once, as the event does it. `reconcile` would leave them as
+   * closed windows no event ever takes out. Not one that opens again with an entry of `reopen`.
+   */
+  function dropClosedPrivate(windows: readonly BrowserWindow[], reopen: ReadonlySet<NodeId>): void {
+    const open = new Set(windows.map((window) => window.id));
+    for (const node of state.sync.tree.childrenOf(ROOT_ID)) {
+      if (node.type !== 'window' || node.chromeWindowId === null || open.has(node.chromeWindowId)) {
+        continue;
+      }
+      const inside = [node, ...state.sync.tree.descendantsOf(node.id)];
+      if (inside.some(({ id }) => reopen.has(id))) continue;
+      state.sync.privateWindowClosed(node.chromeWindowId);
+    }
   }
 
   /** The browser's tabs and windows entries are open as. */

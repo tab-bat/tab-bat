@@ -195,6 +195,32 @@ describe('merging open windows', () => {
     expect(fake.removed).toEqual([]);
   });
 
+  it('a pinned tab moves along without its pin, and undo pins it again', async () => {
+    const t = await testBackground();
+    const a = await openWindow(t, 1);
+    const b = await openWindow(t, 2);
+    fakeChrome(t);
+    t.browserModel.windows.get(1)!.tabs[0]!.pinned = true;
+    t.events.tabUpdated(11, { pinned: true }, t.browserModel.tab(11)!);
+    await t.settle();
+    const pinned = () => t.browserModel.tab(11)!.pinned;
+    const inTree = () => (t.state.sync.tree.get(a.tabs[0]!) as TabNode).pinned;
+    expect(inTree()).toBe(true);
+    // Unpinned before it moves: Firefox would leave a pinned one where it is, without an error.
+    const move = vi.mocked(browser.tabs.move).getMockImplementation()!;
+    vi.mocked(browser.tabs.move).mockImplementation(((ids: number[], to: { index: number }) => {
+      if ([ids].flat().some((id) => t.browserModel.tab(id)!.pinned)) return Promise.resolve([]);
+      return move(ids, to, undefined as never);
+    }) as never);
+    await t.fromView({ type: 'move', nodeId: a.window, targetId: b.window, position: 'inside' });
+    expect(strip(t, 2)).toEqual([21, 22, 11, 12]);
+    expect([pinned(), inTree()]).toEqual([false, false]);
+    await browserCloses(t, 1);
+    await t.fromView({ type: 'undo' });
+    expect(childIds(t, a.window)).toEqual(a.tabs);
+    expect([pinned(), inTree()]).toEqual([true, true]);
+  });
+
   it('undone after one of its tabs closed: the other goes back open, none is lost', async () => {
     const { t, a } = await merged();
     t.browserModel.removeTab(12);
