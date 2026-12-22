@@ -4806,7 +4806,7 @@
     "id": "step-holds-below-moved",
     "what": "a step that takes entries into the private windows holds what hangs below them, so undo brings it back once the private window is closed",
     "file": "src/lib/background/commit.ts",
-    "pattern": "        held: heldBelow(changes.lists, sync.tree.map),\n",
+    "pattern": "        held: heldBelow(lists, sync.tree.map),\n",
     "mutation": "",
     "tests": ["src/lib/background/private-steps.test.ts"]
   },
@@ -4839,6 +4839,30 @@
     "what": "a window marked as emptied by a move whose tab stayed open is a window closed as any later",
     "file": "src/lib/background/browser-events.ts",
     "pattern": "        if (open) return actions.finishClosingLater();\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "removed-below-tells-list",
+    "what": "the list of a removed entry is known also when what it hung in went before it: a nested private tab must not count as normal",
+    "file": "src/lib/tree/tree.ts",
+    "pattern": "      if (list !== undefined) lists.set(id, list);\n    }\n    return lists;",
+    "mutation": "    }\n    return lists;",
+    "tests": ["src/lib/background/private-steps.test.ts", "src/lib/tree/tree.test.ts"]
+  },
+  {
+    "id": "unknown-list-is-private",
+    "what": "an entry of a step whose list cannot be told counts as private when the step touches a private list",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "  if (list === undefined) return changes.lists;\n",
+    "mutation": "  return changes.lists;\n",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "unplaced-goes-with-window",
+    "what": "an entry of a step whose private window cannot be told goes with the private windows of the step",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "  if (windows.size > 0) for (const id of unplaced) entries.set(id, [...windows.keys()]);\n",
     "mutation": "",
     "tests": ["src/lib/background/private-steps.test.ts"]
   }

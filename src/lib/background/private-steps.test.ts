@@ -11,9 +11,19 @@ import type { FromViewMessage, ToViewMessage } from '../messages';
 import type { ListInfo } from '../tree/lists';
 import { listOf } from '../tree/lists';
 import { listId } from '../tree/test-tree';
-import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type NodeId, type WindowNode } from '../tree/types';
+import {
+  MAIN_LIST,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TabNode,
+  type TreeNode,
+  type WindowNode,
+} from '../tree/types';
 import { PRIVATE_STEPS_KEPT, UNDO_STEPS_KEPT } from '../undo-history';
 import { WINDOW_CLOSE_GRACE_MS } from './context';
+import { listsNoted, privatePartsOf } from './private-steps';
 import { testBackground, type TestBackground } from './test-background';
 import { closesEmptied, fakeChrome, openWindow } from './test-chrome';
 
@@ -859,5 +869,138 @@ describe('a move between normal and private that empties a window', () => {
     await closed(t, 1);
     await grace(t);
     expect(labels(t).undo).toHaveLength(steps + 1);
+  });
+});
+
+describe('nested tabs of a private window', () => {
+  /** A normal window, and a private one of a tab, two levels nested below it, and another. */
+  async function nested() {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1);
+    const p = await openWindow(t, 7, { incognito: true, tabs: 4 });
+    fakeChrome(t);
+    closesEmptied(t);
+    const [top, below, lowest] = p.tabs as [NodeId, NodeId, NodeId];
+    t.commit.enqueue(() => {
+      t.state.sync.tree.move(below, top);
+      t.state.sync.tree.move(lowest, below);
+    });
+    await t.settle();
+    await rename(t, n.window, 'Work');
+    return { t, n, p, top, below, lowest };
+  }
+  type Nested = Awaited<ReturnType<typeof nested>>;
+  const PRIVATE_PAGE = /example\.com\/7\d/;
+
+  const ways: Record<string, (at: Nested) => FromViewMessage> = {
+    'the window deleted': ({ p }) => ({ type: 'delete', nodeId: p.window }),
+    'the window closed': ({ p }) => ({ type: 'save-close', nodeId: p.window }),
+    'the tab deleted with its child tabs': ({ top }) => ({
+      type: 'delete',
+      nodeId: top,
+      withChildren: true,
+    }),
+    'the tab closed': ({ top }) => ({ type: 'save-close', nodeId: top }),
+    'the lowest tab deleted': ({ lowest }) => ({ type: 'delete', nodeId: lowest }),
+  };
+  for (const [name, message] of Object.entries(ways)) {
+    it(`${name}, the window gone: no step holds them, undo and redo store none`, async () => {
+      const at = await nested();
+      const { t } = at;
+      await t.fromView(message(at));
+      await t.settle();
+      if (t.browserModel.windows.has(7)) await closed(t, 7);
+      else t.events.windowRemoved(7);
+      await grace(t);
+      expect(held(t)).not.toMatch(PRIVATE_PAGE);
+      expect(labels(t).undo).toEqual(['Renamed: “Work”']);
+      for (const type of ['undo', 'redo'] as const) {
+        await t.fromView({ type, leave: [PRIVATE_LIST] });
+        await t.settle();
+        expect(JSON.stringify([...t.state.sync.tree.map.values()])).not.toMatch(PRIVATE_PAGE);
+        expect(JSON.stringify(await t.state.store.loadNodes())).not.toMatch(PRIVATE_PAGE);
+      }
+    });
+  }
+
+  it('deleted and undone while the window is open: back below each other, still private', async () => {
+    const { t, p, top, below, lowest } = await nested();
+    await t.fromView({ type: 'delete', nodeId: top, withChildren: true });
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    const parents = [top, below, lowest].map((id) => t.state.sync.tree.get(id)?.parentId);
+    expect(parents).toEqual([p.window, top, below]);
+    expect(listOf(t.state.sync.tree.map, lowest)).toBe(PRIVATE_LIST);
+    expect(JSON.stringify(await t.state.store.loadNodes())).not.toMatch(PRIVATE_PAGE);
+  });
+
+  it('put into a normal window by a change without leave: back to the private list, not stored', async () => {
+    const { t, n, p, lowest } = await nested();
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const node = t.state.sync.tree.get(lowest) as TabNode;
+    t.commit.enqueue(() => {
+      t.state.sync.tree.remove(p.window);
+      t.state.sync.tree.insert(node, n.window);
+    });
+    await t.settle();
+    expect(listOf(t.state.sync.tree.map, lowest)).toBe(PRIVATE_LIST);
+    expect(JSON.stringify(await t.state.store.loadNodes())).not.toMatch(PRIVATE_PAGE);
+  });
+
+  it('open normal tabs nested below a tab moved in, the window closed: undo brings all back', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1, { tabs: 4 });
+    const p = await openWindow(t, 7, { incognito: true });
+    fakeChrome(t);
+    closesEmptied(t);
+    const [top, below, lowest] = n.tabs as [NodeId, NodeId, NodeId];
+    t.commit.enqueue(() => {
+      t.state.sync.tree.move(below, top);
+      t.state.sync.tree.move(lowest, below);
+    });
+    await t.settle();
+    await t.fromView({ type: 'move', nodeId: top, targetId: p.window, position: 'inside', ...YES });
+    expect(listOf(t.state.sync.tree.map, lowest)).toBe(PRIVATE_LIST);
+    await closed(t, 7);
+    await t.fromView({ type: 'undo' });
+    const parents = [top, below, lowest].map((id) => t.state.sync.tree.get(id)?.parentId);
+    expect(parents).toEqual([n.window, top, below]);
+    expect(listOf(t.state.sync.tree.map, lowest)).toBe(MAIN_LIST);
+  });
+});
+
+describe('an entry whose list cannot be told', () => {
+  const at = (id: NodeId, parentId: NodeId, listId?: ListId) =>
+    ({
+      id,
+      type: 'window',
+      parentId,
+      children: [],
+      chromeWindowId: 7,
+      createdAt: 0,
+      listId,
+    }) as TreeNode;
+  const orphan = { ...at('o', 'nowhere'), type: 'tab', chromeTabId: null } as unknown as TreeNode;
+  const isPrivate = (list: ListId) => list === PRIVATE_LIST || list === VAULT;
+  const changes = (...lists: ListId[]) => ({
+    previous: new Map(
+      [orphan, ...lists.map((list, i) => at(`w${i}`, ROOT_ID, list))].map((n) => [n.id, n]),
+    ),
+    lists: new Map(lists.map((list, i) => [`w${i}`, list] as const)),
+  });
+  const none = new Map<NodeId, TreeNode>();
+
+  it('counts as of the private windows, else of the private list, the step touches', () => {
+    const noted = (...lists: ListId[]) => listsNoted(changes(...lists), none, isPrivate).get('o');
+    expect(noted(MAIN_LIST, VAULT, PRIVATE_LIST)).toBe(PRIVATE_LIST);
+    expect(noted(MAIN_LIST, VAULT)).toBe(VAULT);
+    // Nothing private near it: left to where undo puts every entry without a list.
+    expect(noted(MAIN_LIST)).toBeUndefined();
+  });
+
+  it('goes with the private windows of the step', () => {
+    const of = changes(MAIN_LIST, PRIVATE_LIST);
+    const parts = privatePartsOf({ ...of, lists: listsNoted(of, none, isPrivate) }, none);
+    expect(parts?.entries.get('o')).toEqual(['w1']);
   });
 });

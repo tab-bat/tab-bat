@@ -722,6 +722,56 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     },
   );
 
+  await t.test(
+    'undo after a private window with nested tabs was deleted stores none of them',
+    async () => {
+      const page = `${secret}-nested`;
+      const id = await s.run(
+        (url) => chrome.windows.create({ url, incognito: true }).then((w) => w.id),
+        [1, 2, 3].map((n) => pages.url(`${page}-${n}`)),
+      );
+      const tabs = await waitFor(async () => {
+        const nodes = await s.viewNodes();
+        const found = [1, 2, 3].map((n) =>
+          nodes.find((one) => one.url === pages.url(`${page}-${n}`)),
+        );
+        return found.every(Boolean) ? found : undefined;
+      });
+      const node = async (nodeId) => (await s.viewNodes()).find((n) => n.id === nodeId);
+      const win = (await s.viewNodes()).find((n) => n.type === 'window' && n.chromeWindowId === id);
+      await s.send({ type: 'move', nodeId: tabs[1].id, targetId: tabs[0].id, position: 'inside' });
+      await s.send({ type: 'move', nodeId: tabs[2].id, targetId: tabs[1].id, position: 'inside' });
+      assert.ok(
+        await waitFor(
+          async () =>
+            (await node(tabs[2].id))?.parentId === tabs[1].id &&
+            (await node(tabs[1].id))?.parentId === tabs[0].id,
+        ),
+        'nested two levels deep',
+      );
+      // Undo then has a step of its own to take back, whatever the tests before left.
+      const normal = await s.run(
+        (url) => chrome.windows.create({ url }).then((w) => w.id),
+        pages.url(`${plain}-beside`),
+      );
+      const beside = await waitFor(async () =>
+        (await s.viewNodes()).find((n) => n.type === 'window' && n.chromeWindowId === normal),
+      );
+      await s.send({ type: 'rename', nodeId: beside.id, name: `${plain} beside` });
+      await s.send({ type: 'delete', nodeId: win.id });
+      assert.ok(await waitFor(async () => !(await node(win.id))), 'deleted');
+      await s.send({ type: 'undo', leave: ['private'] });
+      assert.ok(await waitFor(async () => (await node(beside.id))?.name !== `${plain} beside`));
+      assert.deepEqual(
+        (await s.viewNodes()).filter((n) => n.url?.includes(page)),
+        [],
+        'not in the tree',
+      );
+      assert.deepEqual(placesWith(await everything(), page), [], 'nor stored anywhere');
+      await s.run((windowId) => chrome.windows.remove(windowId), normal);
+    },
+  );
+
   await t.test('no file of the profile holds the private address', async () => {
     const last = await everything();
     assert.deepEqual(placesWith(last, secret), [], 'also after closing');

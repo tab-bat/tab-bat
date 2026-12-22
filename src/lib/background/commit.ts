@@ -20,6 +20,7 @@ import { historyOf, PRIVATE_STEPS_KEPT, UNDO_STEPS_KEPT } from '../undo-history'
 import {
   heldBelow,
   joinedParts,
+  listsNoted,
   privatePartsOf,
   privateWindowGone,
   trimSteps,
@@ -898,12 +899,15 @@ export class Commit {
     if (undoable && !(kind === 'step' && changedNothing(undoable, taken, sync.tree.map))) {
       const { kind = 'step', ...rest } = undoable;
       const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;
+      const noted = (of: TreeChanges) =>
+        listsNoted(of, sync.tree.map, (listId) => this.keptPrivateNow().has(listId));
+      const lists = noted(changes);
       const made: UndoStep = {
         ...rest,
         id: crypto.randomUUID(),
         at: this.deps.now(),
         previous: changes.previous,
-        lists: changes.lists,
+        lists,
         listsAfter: new Map(
           [...changes.previous.keys()].flatMap((id) =>
             sync.tree.get(id) ? [[id, listOf(sync.tree.map, id)] as const] : [],
@@ -916,8 +920,12 @@ export class Commit {
           ...taken.upserts.map((node) => [node.id, node] as const),
         ]),
         ...(crossing ? { crossing } : {}),
-        held: heldBelow(changes.lists, sync.tree.map),
-        privately: privatePartsOf(taken, sync.tree.map, rest.labelPrivate?.entries),
+        held: heldBelow(lists, sync.tree.map),
+        privately: privatePartsOf(
+          { ...taken, lists: noted(taken) },
+          sync.tree.map,
+          rest.labelPrivate?.entries,
+        ),
       };
       // Of a private window that closed with this step, nothing is kept, not even for undo.
       const step = this.withoutGone(made);

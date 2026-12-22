@@ -55,9 +55,49 @@ function windowIn(
 }
 
 /**
+ * The lists a step's entries were in (`changes.lists`), none left open where it matters. The
+ * tree tells the list of every entry; one it cannot tell (a damaged tree) would come back by
+ * undo in the main list. In a step that touches a list kept private (`isPrivate`) it counts as
+ * one of that list, of the private windows first: a page must not get from there into the
+ * database, at the price that an entry that was normal goes with the private window. In any
+ * other step it stays open, and undo puts it where every entry without a list goes.
+ */
+export function listsNoted(
+  changes: Pick<TreeChanges, 'previous' | 'lists'>,
+  now: Nodes,
+  isPrivate: (listId: ListId) => boolean,
+): TreeChanges['lists'] {
+  const open = [...changes.previous].flatMap(([id, node]) =>
+    id !== ROOT_ID && node !== null && !changes.lists.has(id) ? [id] : [],
+  );
+  if (open.length === 0) return changes.lists;
+  const touched = [
+    ...changes.lists.values(),
+    ...[...changes.previous.keys()].flatMap((id) =>
+      id !== ROOT_ID && now.has(id) ? [listOf(now, id)] : [],
+    ),
+  ];
+  const list = touched.find(neverStored) ?? touched.find(isPrivate);
+  if (list === undefined) return changes.lists;
+  return new Map([...changes.lists, ...open.map((id) => [id, list] as const)]);
+}
+
+/** Whether an entry hangs on the top level, itself or by what it is in. */
+function reachesTop(get: (id: NodeId) => TreeNode | null | undefined, id: NodeId): boolean {
+  const seen = new Set<NodeId>();
+  let node = get(id);
+  while (node && node.parentId !== ROOT_ID && node.parentId !== null && !seen.has(node.id)) {
+    seen.add(node.id);
+    node = get(node.parentId);
+  }
+  return node?.parentId === ROOT_ID;
+}
+
+/**
  * The private entries among those a step changed (and `named`, those of its label) with the
  * private windows they were in before it and are in after it. Undefined without any. Entries on
  * the top level beside the windows (a note) are in no window: no window's closing concerns them.
+ * One whose window cannot be told (`listsNoted`) goes with any of the step's.
  */
 export function privatePartsOf(
   changes: Pick<TreeChanges, 'previous' | 'lists'>,
@@ -68,6 +108,7 @@ export function privatePartsOf(
   const entries = new Map<NodeId, readonly NodeId[]>();
   const before = (id: NodeId) =>
     changes.previous.has(id) ? changes.previous.get(id) : now.get(id);
+  const unplaced: NodeId[] = [];
   for (const id of new Set([...changes.previous.keys(), ...named])) {
     if (id === ROOT_ID) continue;
     const then = changes.lists.get(id);
@@ -75,12 +116,16 @@ export function privatePartsOf(
       then !== undefined && neverStored(then) ? windowIn(before, id) : undefined,
       now.has(id) && neverStored(listOf(now, id)) ? windowIn((one) => now.get(one), id) : undefined,
     ].filter((window) => window !== undefined);
-    if (inside.length === 0) continue;
+    if (inside.length === 0) {
+      if (then !== undefined && neverStored(then) && !reachesTop(before, id)) unplaced.push(id);
+      continue;
+    }
     entries.set(id, [...new Set(inside.map((window) => window.id))]);
     for (const window of inside) {
       windows.set(window.id, window.chromeWindowId ?? windows.get(window.id) ?? null);
     }
   }
+  if (windows.size > 0) for (const id of unplaced) entries.set(id, [...windows.keys()]);
   return entries.size > 0 ? { windows, entries } : undefined;
 }
 
