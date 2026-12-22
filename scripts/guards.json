@@ -542,7 +542,7 @@
     "id": "undo-across-keeps-browser-open",
     "what": "undo of a move between private and normal windows keeps the browser open too",
     "file": "src/lib/background/browser-actions/undo.ts",
-    "pattern": "    if (step.crossing) await keepBrowserOpen(openOf(step.close ?? []));\n",
+    "pattern": "    if (step.crossing) await keepBrowserOpen(openOf(close));\n",
     "mutation": "",
     "tests": ["src/lib/background/move-across-order.test.ts"]
   },
@@ -3224,7 +3224,7 @@
     "id": "kept-last-tab-undo-step",
     "what": "tab by tab: the close of the window's last open tab, kept, is a step of its own, so that undo does not take back an older one",
     "file": "src/lib/background/browser-actions/closing.ts",
-    "pattern": "        await commit.flush(closedStep(closedId, closed.title));\n",
+    "pattern": "        await commit.flush(closedStep(closedId));\n",
     "mutation": "",
     "tests": ["src/lib/background/browser-events.test.ts"]
   },
@@ -4864,6 +4864,65 @@
     "file": "src/lib/background/private-steps.ts",
     "pattern": "  if (windows.size > 0) for (const id of unplaced) entries.set(id, [...windows.keys()]);\n",
     "mutation": "",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "list-told-before-change",
+    "what": "the list of a changed entry is told by the tree before the whole change, not by what was noted after its parent had moved",
+    "file": "src/lib/tree/tree.ts",
+    "pattern": "      if (node === null) continue;\n      const list = listIn(before, id);",
+    "mutation": "      if (node === null || lists.has(id)) continue;\n      const list = listIn(before, id);",
+    "tests": [
+      "src/lib/background/private-steps.test.ts",
+      "src/lib/tree/lists-before-random.test.ts"
+    ]
+  },
+  {
+    "id": "private-stays-on-undo",
+    "what": "undo of a move into the private windows leaves private entries put below the moved ones there",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "    leaveBehind(state.sync.tree, step, { id: () => crypto.randomUUID(), now: Date.now() });\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "opened-across-closes",
+    "what": "undo of a move into the private windows closes what was opened there since, else it goes with that window",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "    if (open) found.push(id);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "moved-out-normal-window-counts-not",
+    "what": "a private window moved out and open as a normal one does not count as the private window still open",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "      const windowId = isPrivate ? window.chromeWindowId : null;\n",
+    "mutation": "      const windowId = window.chromeWindowId;\n",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "held-elsewhere-comes-back",
+    "what": "undo brings back what a step took into the private windows also when it hangs elsewhere there by now",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "    if (!neverStored(listOf(now, id)) || comesAlong(id)) return [];\n",
+    "mutation": "    if (now.has(id)) return [];\n",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "closed-tab-names-its-list",
+    "what": "the step of a tab the browser closed tells the list of the title it names, so that a private one stays out of the session's memory",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "      if (node && !isWindowClosing) return { ...named!, reopen: [node.id] };",
+    "mutation": "      if (node && !isWindowClosing) return { label: named!.label, reopen: [node.id] };",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "normal-stays-on-undo",
+    "what": "undo that takes entries back into the private windows leaves normal ones that came below them since in their list",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "  for (const fromPrivate of [true, false]) leaveBelow(",
+    "mutation": "  for (const fromPrivate of [true]) leaveBelow(",
     "tests": ["src/lib/background/private-steps.test.ts"]
   }
 ]

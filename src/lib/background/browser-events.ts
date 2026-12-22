@@ -6,7 +6,6 @@
  */
 import { browser, type Browser } from 'wxt/browser';
 import { t } from '../i18n';
-import { namedLabel } from '../undo-label';
 import { isFirefox } from '../platform';
 import { ROOT_ID, type NodeId, type WindowNode } from '../tree/types';
 import { toBrowserTab } from './browser-read';
@@ -302,13 +301,11 @@ export function createBrowserEvents(
         logUnlessPrivate(windowId, 'next-front', { window: windowId });
         enqueue(() => actions.bringToFront(front));
       }
+      // Named before: with the lists the label tells of, as long as the entry is there.
+      const named =
+        node && actions.naming([node.id], t.background.tabClosed, t.background.tabClosedPlain);
       sync.tabRemoved(tabId, { isWindowClosing });
-      if (node && !isWindowClosing) {
-        return {
-          label: namedLabel(t.background.tabClosed, t.background.tabClosedPlain, [node.title]),
-          reopen: [node.id],
-        };
-      }
+      if (node && !isWindowClosing) return { ...named!, reopen: [node.id] };
     });
   }
 

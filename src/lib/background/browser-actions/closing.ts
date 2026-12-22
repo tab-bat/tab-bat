@@ -4,7 +4,6 @@
  */
 import { browser } from 'wxt/browser';
 import { t } from '../../i18n';
-import { namedLabel } from '../../undo-label';
 import { listOf } from '../../tree/lists';
 import { isBlankPage } from '../../tree/new-tab';
 import { nextOpenings } from '../../tree/next-tab';
@@ -226,7 +225,7 @@ export function createClosingActions(
       // It is done, so it does not wait in the queue again; its mark goes to the next tab.
       if (isKeptIn(closed, window)) {
         if (closed.queueOrder !== undefined) state.sync.doneReading(closedId);
-        await commit.flush(closedStep(closedId, closed.title));
+        await commit.flush(closedStep(closedId));
       }
     }
     state.sync.finishClosingOf(window.id);
@@ -243,15 +242,16 @@ export function createClosingActions(
       // Kept (a note, a star, "Open with the window"): it stays saved in its place. Its close
       // is a step already (above, or where the browser told it alone).
       if (isKeptIn(tab, windowOf(state.sync.tree.map, closedId))) return;
+      const step = closedStep(closedId);
       state.sync.deleteNode(closedId);
-      return closedStep(closedId, tab.title);
+      return step;
     });
   }
 
-  /** A tab closed in the browser, as a step: undo opens it again. */
-  function closedStep(id: NodeId, title: string): Undoable {
+  /** A tab closed in the browser, as a step, named while it is there: undo opens it again. */
+  function closedStep(id: NodeId): Undoable {
     return {
-      label: namedLabel(t.background.tabClosed, t.background.tabClosedPlain, [title]),
+      ...naming([id], t.background.tabClosed, t.background.tabClosedPlain),
       reopen: [id],
     };
   }

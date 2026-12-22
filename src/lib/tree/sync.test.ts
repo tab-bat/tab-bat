@@ -14,7 +14,14 @@ import {
 import { isAddressTitle } from './address-title';
 import { Tree } from './tree';
 import { listPrivacy } from './private-list';
-import { MAIN_LIST, ROOT_ID, type TabNode, type WindowNode, type ListId } from './types';
+import {
+  MAIN_LIST,
+  ROOT_ID,
+  type GroupNode,
+  type TabNode,
+  type WindowNode,
+  type ListId,
+} from './types';
 import { listId } from './test-tree';
 import { listOf } from './lists';
 
@@ -4054,6 +4061,20 @@ describe('the archive never deletes what the user chose to keep', () => {
     expect((sync.tree.require(window) as WindowNode).archivedAt).toBeUndefined();
     expect(sync.tree.childrenOf(window).map((n) => n.id)).toContain('g');
     expect(sync.tree.childrenOf(window)).toHaveLength(3);
+  });
+
+  it('undo keeps a tab group open that opened since the step', () => {
+    const sync = clocked();
+    sync.syncWindow(win(1, [10, 11]));
+    const window = nodeOfWindow(sync, 1).id;
+    sync.tree.insert({ id: 'g', type: 'group', chromeGroupId: null, color: 'blue' }, window);
+    sync.tree.takeChanges();
+    sync.tree.update<GroupNode>('g', { title: 'Renamed' });
+    const step = sync.tree.takeChanges();
+    sync.linkGroup('g', 5);
+    sync.undo(step.previous, step.lists);
+    expect(sync.tree.get('g')).toMatchObject({ chromeGroupId: 5 });
+    expect(sync.tree.get('g')).not.toMatchObject({ title: 'Renamed' });
   });
 
   it('adds a link at the end of a window or group, not to anything else', () => {

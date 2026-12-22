@@ -8,6 +8,7 @@ import type { BrowserWindow } from '../../tree/sync';
 import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
 import type { Undoable, UndoStep } from '../commit';
 import type { Background } from '../context';
+import { heldToBring, leaveBehind, openedAcross } from '../private-steps';
 import type { ClosingActions } from './closing';
 import type { GroupActions } from './groups';
 import type { MoveActions } from './move';
@@ -64,9 +65,11 @@ export function createUndoActions(
     // Close what the step opened first; otherwise the tabs would be found again as new ones.
     // Between private and normal windows the entries then open in another window: until it is
     // there, the browser must not be left without one.
-    if (step.crossing) await keepBrowserOpen(openOf(step.close ?? []));
+    const across = openedAcross(step, state.sync.tree.map);
+    const close = [...(step.close ?? []), ...across];
+    if (step.crossing) await keepBrowserOpen(openOf(close));
     const movesOn = step.crossing !== undefined;
-    for (const nodeId of step.close ?? []) await saveAndClose(nodeId, { movesOn });
+    for (const nodeId of close) await saveAndClose(nodeId, { movesOn });
     // Without the label, which names tabs and windows. The entries of private windows by the
     // list the step remembers: one deleted then is not in the tree to tell when logging.
     const shown = (id: NodeId) =>
@@ -74,7 +77,7 @@ export function createUndoActions(
     log(kind, {
       nodes: [...step.previous.keys()].map(shown),
       reopenNodes: (step.reopen ?? []).map(shown),
-      closeNodes: (step.close ?? []).map(shown),
+      closeNodes: close.map(shown),
       moveBackNodes: (step.moveBack ?? []).map(shown),
     });
     // A step that crossed between private and normal with leave may cross back, and one the
@@ -82,8 +85,10 @@ export function createUndoActions(
     // `leavesOf` alike); no other.
     if (step.crossing) commit.allowCrossing('undo-of-crossing');
     else if (leaves.length > 0) commit.allowCrossing('confirmed-undo');
-    // What went into the private windows with the entries it moved, and is gone with them.
-    const lost = [...(step.held ?? [])].filter(([id]) => !state.sync.tree.get(id));
+    // What came below them since stays in the list it is in now.
+    leaveBehind(state.sync.tree, step, { id: () => crypto.randomUUID(), now: Date.now() });
+    // What went into the private windows with the entries it moved, and is gone or elsewhere.
+    const lost = heldToBring(step, state.sync.tree.map);
     const previous = new Map([
       ...lost.map(([id, { node }]) => [id, node] as const),
       ...step.previous,
@@ -121,7 +126,7 @@ export function createUndoActions(
       // The names stay with the step taken back: so does the rule for the session's memory.
       ...(step.labelLists ? { labelLists: step.labelLists } : {}),
       ...(step.labelPrivate ? { labelPrivate: step.labelPrivate } : {}),
-      reopen: step.close,
+      reopen: across.length > 0 ? close : step.close,
       close: step.reopen,
       ...(step.moveBack ? { moveBack: step.moveBack } : {}),
       kind,

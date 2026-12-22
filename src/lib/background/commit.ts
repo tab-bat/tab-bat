@@ -18,6 +18,7 @@ import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '
 import { isKnown, UNKNOWN, unknownOnError, type Unknown } from '../unknown';
 import { historyOf, PRIVATE_STEPS_KEPT, UNDO_STEPS_KEPT } from '../undo-history';
 import {
+  alongOut,
   heldBelow,
   joinedParts,
   listsNoted,
@@ -100,6 +101,8 @@ export interface UndoStep extends Undoable {
    * what of it is gone by then. What is still there is not touched.
    */
   held?: ReadonlyMap<NodeId, HeldEntry>;
+  /** What went out of the private windows with what it moved (`alongOut`): goes back with it. */
+  along?: ReadonlySet<NodeId>;
 }
 
 /**
@@ -253,6 +256,9 @@ function joined(before: UndoStep, later: UndoStep): UndoStep {
     privately: joinedParts(before.privately, later.privately),
     ...(before.held || later.held
       ? { held: new Map([...(later.held ?? []), ...(before.held ?? [])]) }
+      : {}),
+    ...(before.along || later.along
+      ? { along: new Set([...(before.along ?? []), ...(later.along ?? [])]) }
       : {}),
     // As each entry was before all of it, and as it is after all of it.
     previous: new Map([...later.previous, ...before.previous]),
@@ -902,25 +908,30 @@ export class Commit {
       const noted = (of: TreeChanges) =>
         listsNoted(of, sync.tree.map, (listId) => this.keptPrivateNow().has(listId));
       const lists = noted(changes);
+      // What came and went within the step (an entry made for a moment) is nothing to take back.
+      const lasting = new Map(
+        [...changes.previous].filter(([id, node]) => node !== null || sync.tree.get(id)),
+      );
       const made: UndoStep = {
         ...rest,
         id: crypto.randomUUID(),
         at: this.deps.now(),
-        previous: changes.previous,
+        previous: lasting,
         lists,
         listsAfter: new Map(
-          [...changes.previous.keys()].flatMap((id) =>
+          [...lasting.keys()].flatMap((id) =>
             sync.tree.get(id) ? [[id, listOf(sync.tree.map, id)] as const] : [],
           ),
         ),
         // Only what this step changed: the entries of an earlier change still unsaved (of
         // another list, a private one perhaps) are not part of it.
         nodesAfter: new Map<NodeId, TreeNode | null>([
-          ...taken.deletes.map((id) => [id, null] as const),
+          ...taken.deletes.flatMap((id) => (lasting.has(id) ? [[id, null] as const] : [])),
           ...taken.upserts.map((node) => [node.id, node] as const),
         ]),
         ...(crossing ? { crossing } : {}),
         held: heldBelow(lists, sync.tree.map),
+        along: alongOut(lists, sync.tree.map),
         privately: privatePartsOf(
           { ...taken, lists: noted(taken) },
           sync.tree.map,

@@ -79,6 +79,16 @@ const held = (t: TestBackground) =>
     t.session.at(-1),
   ]);
 
+const savedTab = (id: string) => ({
+  id,
+  type: 'tab' as const,
+  chromeTabId: null,
+  url: `https://saved.example/${id}`,
+  title: id,
+  pinned: false,
+  active: false,
+});
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
 });
@@ -581,15 +591,6 @@ describe('what a step holds though only its parent moved', () => {
       const what = n.type === 'tab' ? n.url : n.type === 'note' ? n.text : n.type;
       return [`${of}/${n.id} ${what}`, ...entries(t, n.id)];
     });
-  const savedTab = (id: string) => ({
-    id,
-    type: 'tab' as const,
-    chromeTabId: null,
-    url: `https://saved.example/${id}`,
-    title: id,
-    pinned: false,
-    active: false,
-  });
 
   /**
    * Window 1 with an open tab that holds a saved tab with a note below it, a group of a saved
@@ -657,7 +658,7 @@ describe('what a step holds though only its parent moved', () => {
     });
   }
 
-  it('undone while the private window is open: nothing doubled, and what moved on there stays', async () => {
+  it('undone while the private window is open: nothing doubled, and what is elsewhere there by now comes back', async () => {
     const { t, n, p } = await nested();
     const q = await openWindow(t, 8, { incognito: true });
     const before = entries(t, n.window);
@@ -679,8 +680,8 @@ describe('what a step holds though only its parent moved', () => {
     t.commit.enqueue(() => t.state.sync.tree.move('note', q.window));
     await t.settle();
     await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
-    expect(t.state.sync.tree.get('note')?.parentId).toBe(q.window);
-    expect(t.state.sync.tree.get('below')?.parentId).toBe(n.tabs[0]);
+    // Left there, it would go with that private window.
+    expect(entries(t, n.window)).toEqual(before);
   });
 
   it('a private tab moved out, undone, its window closed: redo brings what is below it too', async () => {
@@ -967,6 +968,190 @@ describe('nested tabs of a private window', () => {
     expect(parents).toEqual([n.window, top, below]);
     expect(listOf(t.state.sync.tree.map, lowest)).toBe(MAIN_LIST);
   });
+});
+
+describe('nested tabs of a whole window moved', () => {
+  /** A window's three tabs nested below each other, with saved a > b > c below the lowest. */
+  async function nest(of: 'normal' | 'private') {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1, { tabs: 3 });
+    const p = await openWindow(t, 7, { incognito: true, tabs: 3 });
+    fakeChrome(t);
+    closesEmptied(t);
+    const { window, tabs } = of === 'normal' ? n : p;
+    t.commit.enqueue(() => {
+      const { tree } = t.state.sync;
+      tree.move(tabs[1]!, tabs[0]!);
+      tree.move(tabs[2]!, tabs[1]!);
+      tree.insert(savedTab('a'), tabs[2]!);
+      tree.insert(savedTab('b'), 'a');
+      tree.insert(savedTab('c'), 'b');
+      tree.insert(savedTab('top'), window);
+      tree.insert(savedTab('under'), 'top');
+    });
+    await t.settle();
+    return { t, n, p, ids: [...tabs, 'a', 'b', 'c', 'top', 'under'] };
+  }
+  const place = (t: TestBackground, ids: readonly NodeId[]) =>
+    ids.map((id) => [t.state.sync.tree.get(id)?.parentId, listOf(t.state.sync.tree.map, id)]);
+  const stored = async (t: TestBackground) => {
+    await t.settle();
+    return (await t.state.store.loadNodes()).map((node) => node.id);
+  };
+  const closeAllPrivate = async (t: TestBackground) => {
+    for (const [id, window] of [...t.browserModel.windows]) {
+      if (window.incognito) await closed(t, id);
+    }
+    await grace(t);
+  };
+  const cases = (['after', 'inside'] as const).flatMap((position) =>
+    [false, true].map((close) => ({ position, close })),
+  );
+
+  it.each(cases)(
+    'a normal one $position a private one, closed: $close; undo brings all back as normal',
+    async ({ position, close }) => {
+      const { t, n, p, ids } = await nest('normal');
+      const before = place(t, ids);
+      const move = { type: 'move', nodeId: n.window, targetId: p.window, position } as const;
+      await t.fromView({ ...move, ...YES });
+      expect(place(t, ids).every(([, list]) => list === PRIVATE_LIST)).toBe(true);
+      if (close) await closeAllPrivate(t);
+      await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+      expect(place(t, ids)).toEqual(before);
+      expect(await stored(t)).toEqual(expect.arrayContaining(ids));
+    },
+  );
+
+  it.each(cases)(
+    'a private one $position a normal one, undone, closed: $close; all private again',
+    async ({ position, close }) => {
+      const { t, n, p, ids } = await nest('private');
+      const before = place(t, ids);
+      const move = { type: 'move', nodeId: p.window, targetId: n.window, position } as const;
+      await t.fromView({ ...move, ...YES });
+      expect(place(t, ids).every(([, list]) => list === MAIN_LIST)).toBe(true);
+      await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+      expect(place(t, ids)).toEqual(before);
+      const none = async () => (await stored(t)).filter((id) => ids.includes(id));
+      expect(await none()).toEqual([]);
+      if (!close) return;
+      await closeAllPrivate(t);
+      await t.fromView({ type: 'redo' });
+      await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+      const lists = place(t, ids).filter(([parent]) => parent !== undefined);
+      expect(lists.every(([, list]) => list === PRIVATE_LIST)).toBe(true);
+      expect(await none()).toEqual([]);
+    },
+  );
+});
+
+describe('what changed in the private windows since the step', () => {
+  /** A saved normal tab `mine` with `child` below it, moved into the private window 7. */
+  async function movedIn() {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1);
+    const p = await openWindow(t, 7, { incognito: true });
+    fakeChrome(t);
+    closesEmptied(t);
+    t.commit.enqueue(() => {
+      t.state.sync.tree.insert(savedTab('mine'), n.window);
+      t.state.sync.tree.insert(savedTab('child'), 'mine');
+    });
+    await t.settle();
+    const move = { type: 'move', nodeId: 'mine', targetId: p.window, position: 'inside' } as const;
+    await t.fromView({ ...move, ...YES });
+    return { t, n, p };
+  }
+
+  it('a private tab put below a normal one there stays private when that one goes back', async () => {
+    const { t, n, p } = await movedIn();
+    t.commit.enqueue(() => {
+      t.state.sync.tree.move(p.tabs[0]!, 'mine');
+      t.state.sync.tree.insert(savedTab('secret'), 'mine');
+    });
+    await t.settle();
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    const { tree } = t.state.sync;
+    expect(tree.get('mine')?.parentId).toBe(n.window);
+    expect(tree.get(p.tabs[0]!)?.parentId).toBe(p.window);
+    await t.settle();
+    const stored = JSON.stringify(await t.state.store.loadNodes());
+    expect(tree.get('secret')?.parentId).toBe(p.window);
+    expect(stored).toContain('mine');
+    expect(stored).not.toContain('secret');
+    expect(stored).not.toContain('example.com/71');
+  });
+
+  it('a normal tab opened in a window that was private stays normal when that goes back', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await openWindow(t, 1);
+    const p = await openWindow(t, 7, { incognito: true });
+    fakeChrome(t);
+    closesEmptied(t);
+    t.commit.enqueue(() => void t.state.sync.tree.insert(savedTab('below'), p.tabs[0]!));
+    await t.settle();
+    await t.fromView({ type: 'move-to-list', nodeIds: [p.window], listId: MAIN_LIST, ...YES });
+    const { tree } = t.state.sync;
+    const windowId = (tree.get(p.window) as WindowNode).chromeWindowId!;
+    t.events.tabCreated(t.browserModel.addTab(windowId, 99, 'https://example.com/new'));
+    await t.settle();
+    const added = t.state.sync.nodeOfTab(99)!.id;
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    expect(listOf(tree.map, p.window)).toBe(PRIVATE_LIST);
+    expect(tree.get('below')?.parentId).toBe(p.tabs[0]);
+    expect(listOf(tree.map, added)).toBe(MAIN_LIST);
+    await t.settle();
+    const stored = (await t.state.store.loadNodes()).map((node) => node.id);
+    expect(stored).toContain(added);
+    expect(stored).not.toContain('below');
+  });
+
+  it('one opened there goes back too, and does not go with the private window', async () => {
+    const { t, n, p } = await movedIn();
+    await t.fromView({ type: 'restore', nodeId: 'child' });
+    expect(t.browserModel.windows.get(7)!.tabs).toHaveLength(3);
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    expect(t.browserModel.windows.get(7)!.tabs).toHaveLength(2);
+    if (t.browserModel.windows.has(7)) await closed(t, 7);
+    await grace(t);
+    expect(t.state.sync.tree.get(p.window)).toBeUndefined();
+    expect(t.state.sync.tree.get('mine')?.parentId).toBe(n.window);
+    expect(t.state.sync.tree.get('child')?.parentId).toBe('mine');
+  });
+});
+
+it('a private tab the browser closes: its step tells the private list of the name', async () => {
+  const t = await testBackground({ lists: LISTS });
+  await openWindow(t, 7, { incognito: true });
+  fakeChrome(t);
+  t.browserModel.removeTab(72);
+  t.events.tabRemoved(72, { windowId: 7, isWindowClosing: false });
+  await t.settle();
+  expect(t.commit.latest('undo')?.labelLists).toEqual([PRIVATE_LIST]);
+});
+
+it('an entry that came and went within a step is no part of it', async () => {
+  const t = await testBackground({ lists: LISTS });
+  const n = await openWindow(t, 1);
+  t.commit.enqueue(() => {
+    t.state.sync.tree.insert(savedTab('moment'), n.window);
+    t.state.sync.tree.remove('moment');
+    t.state.sync.tree.update<WindowNode>(n.window, { name: 'Work' });
+    return { label: 'step' };
+  });
+  await t.settle();
+  const step = t.commit.latest('undo')!;
+  expect([...step.previous.keys(), ...step.nodesAfter.keys()]).not.toContain('moment');
+});
+
+it('a private window moved out and open as a normal one: that one is not the private window', () => {
+  const window = { id: 'w', type: 'window', parentId: ROOT_ID, children: [], createdAt: 0 };
+  const now = new Map([['w', { ...window, chromeWindowId: 52, listId: MAIN_LIST } as TreeNode]]);
+  const tab = { ...savedTab('x'), parentId: 'w', children: [] } as TreeNode;
+  const lists = new Map([['x', PRIVATE_LIST]]);
+  const parts = privatePartsOf({ previous: new Map([['x', tab]]), lists }, now);
+  expect([...parts!.windows]).toEqual([['w', null]]);
 });
 
 describe('an entry whose list cannot be told', () => {

@@ -241,15 +241,16 @@ export class Tree {
   }
 
   /**
-   * The lists the changed nodes were in. For one that could not tell its list any more when it
-   * changed, what it hung in went before it in the same change: told by where that was.
+   * The lists the changed nodes were in, told by the tree as it was before the whole change:
+   * when a node changes, what it hangs in may have gone already, or be in another list. What
+   * was noted then counts only where the tree before cannot tell.
    */
   private listsBefore(): Map<NodeId, ListId> {
     const lists = new Map(this.previousLists);
     const before = (id: NodeId) =>
       this.previous.has(id) ? this.previous.get(id) : this.nodes.get(id);
     for (const [id, node] of this.previous) {
-      if (node === null || lists.has(id)) continue;
+      if (node === null) continue;
       const list = listIn(before, id);
       if (list !== undefined) lists.set(id, list);
     }

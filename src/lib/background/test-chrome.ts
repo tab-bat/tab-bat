@@ -32,6 +32,21 @@ export function fakeChrome(t: TestBackground) {
   vi.spyOn(browser.tabs, 'group').mockImplementation(((options: Browser.tabs.GroupOptions) => {
     const id = options.groupId ?? nextGroupId++;
     const tabIds = [options.tabIds].flat();
+    if (tabIds.some((one) => !t.browserModel.tab(one))) return Promise.reject(new Error('No tab'));
+    const groups = [...t.browserModel.windows.values()].flatMap((window) => window.groups ?? []);
+    if (options.groupId !== undefined && !groups.some((one) => one.id === options.groupId)) {
+      return Promise.reject(new Error('No group'));
+    }
+    // As Chrome does it: tabs of another window move into the group's.
+    const to =
+      options.createProperties?.windowId ??
+      [...t.browserModel.windows.values()].find((w) => w.groups?.some((g) => g.id === id))?.id;
+    for (const one of tabIds) {
+      const tab = t.browserModel.tab(one)!;
+      if (to === undefined || tab.windowId === to) continue;
+      t.browserModel.removeTab(one);
+      t.browserModel.addTab(to, one, tab.url!);
+    }
     for (const window of t.browserModel.windows.values()) {
       const inside = window.tabs.filter((tab) => tabIds.includes(tab.id));
       for (const tab of inside) tab.groupId = id;
@@ -43,6 +58,13 @@ export function fakeChrome(t: TestBackground) {
       }
     }
     return Promise.resolve(id);
+  }) as never);
+  vi.spyOn(browser.tabs, 'ungroup').mockImplementation(((ids: number | number[]) => {
+    for (const window of t.browserModel.windows.values()) {
+      for (const tab of window.tabs) if ([ids].flat().includes(tab.id)) delete tab.groupId;
+      window.groups = window.groups?.filter((g) => window.tabs.some((tab) => tab.groupId === g.id));
+    }
+    return Promise.resolve();
   }) as never);
   vi.spyOn(browser.windows, 'create').mockImplementation(((data?: Browser.windows.CreateData) => {
     const id = nextWindowId++;

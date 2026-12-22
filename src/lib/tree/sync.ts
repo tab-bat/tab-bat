@@ -807,6 +807,9 @@ export class TreeSync {
       const current = browserKey(now);
       if (now === undefined || current === undefined || reclaimed.has(current)) return undefined;
       const key = browserKey(node);
+      // A tab group open now, a saved heading before: a tab opened in it since may keep it open,
+      // and would else come in below a second heading.
+      if (now.type === 'group' && key === undefined) return now;
       const lost = key !== undefined && !mayKeep(id, key);
       const since = after.nodes?.has(id) && browserKey(after.nodes.get(id)) !== current;
       return lost || (since && key !== current) ? now : undefined;

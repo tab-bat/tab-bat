@@ -204,6 +204,8 @@ export class FakeWindows {
   removeTab(id: number): void {
     for (const window of this.windows.values()) {
       window.tabs = window.tabs.filter((tab) => tab.id !== id);
+      // A tab group goes with its last tab.
+      window.groups = window.groups?.filter((g) => window.tabs.some((tab) => tab.groupId === g.id));
     }
   }
 
