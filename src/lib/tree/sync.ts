@@ -941,6 +941,9 @@ export class TreeSync {
    * such event left is dropped a moment later by `dropStaleLinks`. `savedAtQuit`: in a new
    * session, the windows "Save all and quit" saved at the end of the last one. `broughtBack`: in
    * a new session, entries put back after a crash: the tree does not know whether they were open.
+   * `linkedHere`: every link was made in this browser session and followed since (an undo), so an
+   * open window or tab stays its entry whatever address either has: its page may load at this moment
+   * (Firefox says `about:blank` until then). Never after a browser start, where ids prove nothing.
    */
   reconcile(
     windows: BrowserWindow[],
@@ -949,9 +952,11 @@ export class TreeSync {
       waking = false,
       savedAtQuit = [],
       broughtBack = new Set(),
+      linkedHere = false,
     }: {
       newSession?: boolean;
       waking?: boolean;
+      linkedHere?: boolean;
       savedAtQuit?: Iterable<NodeId>;
       broughtBack?: ReadonlySet<NodeId>;
     } = {},
@@ -976,6 +981,7 @@ export class TreeSync {
         newSession,
         waking,
         broughtBack,
+        linkedHere,
       );
       this.settleGhosts();
     } finally {
@@ -998,6 +1004,7 @@ export class TreeSync {
     newSession: boolean,
     waking: boolean,
     broughtBack: ReadonlySet<NodeId>,
+    linkedHere: boolean,
   ): void {
     if (newSession) {
       this.reconcileNewSession(windows, broughtBack);
@@ -1020,7 +1027,10 @@ export class TreeSync {
         // The background slept while the entry waited for its tab's address: it waits on. Any
         // other tab that is blank now went to a blank page meanwhile, and its entry follows it.
         if (node.awaitsPage) this.awaitingAddress.set(nodeId, null);
-      } else if (!browserTab || !this.showsOrAwaits(nodeId, node.url, browserTab)) {
+      } else if (
+        !browserTab ||
+        (!linkedHere && !this.showsOrAwaits(nodeId, node.url, browserTab))
+      ) {
         this.unlinkTab(nodeId);
       }
     }
@@ -1028,6 +1038,8 @@ export class TreeSync {
     for (const [windowId, nodeId] of [...this.windowNodes]) {
       const browserWindow = windows.find((w) => w.id === windowId);
       if (waking && !browserWindow) continue;
+      // Still open, though the undo took the entry of its only tab elsewhere.
+      if (linkedHere && browserWindow) continue;
       const stillHasOwnTab = browserWindow?.tabs.some((tab) => {
         const tabNodeId = this.tabNodes.get(tab.id);
         return tabNodeId !== undefined && this.windowOf(tabNodeId) === nodeId;

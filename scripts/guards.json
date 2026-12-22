@@ -4924,5 +4924,29 @@
     "pattern": "  for (const fromPrivate of [true, false]) leaveBelow(",
     "mutation": "  for (const fromPrivate of [true]) leaveBelow(",
     "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "undo-keeps-loading-tab",
+    "what": "undo while a page loads: an open tab linked in this session stays its entry, with its note, whatever address either shows",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "    state.sync.reconcile(windows, { linkedHere: true });",
+    "mutation": "    state.sync.reconcile(windows);",
+    "tests": ["src/lib/background/undo-moves.test.ts"]
+  },
+  {
+    "id": "linked-here-not-at-start",
+    "what": "after a browser start a tab id proves nothing: entries are matched by address",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (newSession) {\n      this.reconcileNewSession(windows, broughtBack);",
+    "mutation": "    if (newSession && !linkedHere) {\n      this.reconcileNewSession(windows, broughtBack);",
+    "tests": ["src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "undo-keeps-open-window",
+    "what": "undo that takes the entry of a window's only open tab elsewhere leaves the open window its entry, with its name",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      if (linkedHere && browserWindow) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-moves.test.ts"]
   }
 ]

@@ -874,6 +874,23 @@ describe('TreeSync', () => {
       ]);
     });
 
+    it('linked in this session, an open tab stays its entry whatever address it shows', () => {
+      const sync = newSync();
+      sync.reconcile([win(1, [10, 11])]);
+      const entry = sync.nodeOfTab(10)!.id;
+      const loading = [{ id: 1, tabs: [tab(10, 1, { url: 'https://other.example' })] }];
+      sync.reconcile(loading, { linkedHere: true });
+      expect(sync.nodeOfTab(10)).toMatchObject({ id: entry, url: 'https://other.example' });
+      // One the browser has nowhere is saved all the same.
+      expect(sync.nodeOfTab(11)).toBeUndefined();
+
+      // After a browser start the same id proves nothing, whatever is said.
+      const next = newSync(sync.tree);
+      const others = [{ id: 1, tabs: [tab(10, 1, { url: 'https://new.example' })] }];
+      next.reconcile(others, { newSession: true, linkedHere: true });
+      expect(next.nodeOfTab(10)?.id).not.toBe(entry);
+    });
+
     it('saves windows that are gone instead of deleting them', () => {
       const first = newSync();
       first.reconcile([win(1, [10]), win(2, [20])]);

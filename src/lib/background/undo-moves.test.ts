@@ -195,6 +195,72 @@ describe('merging open windows', () => {
     expect(fake.removed).toEqual([]);
   });
 
+  it('a saved tab moved into a window it then opens, undone: the open window keeps its entry', async () => {
+    const t = await testBackground();
+    await openWindow(t, 1);
+    fakeChrome(t);
+    t.commit.enqueue(() => {
+      const { tree } = t.state.sync;
+      const tab = { type: 'tab', chromeTabId: null, pinned: false, active: false } as const;
+      for (const id of ['work', 'other']) {
+        tree.insert({ id, type: 'window', chromeWindowId: null, createdAt: 0, name: id }, ROOT_ID);
+        const page = `${id}-tab`;
+        tree.insert({ ...tab, id: page, url: `https://example.com/${page}`, title: page }, id);
+      }
+    });
+    await t.settle();
+    const move = {
+      type: 'move',
+      nodeId: 'other-tab',
+      targetId: 'work',
+      position: 'inside',
+    } as const;
+    await t.fromView(move);
+    await t.fromView({ type: 'restore', nodeId: 'other-tab' });
+    await t.settle();
+    const windowId = (t.state.sync.tree.get('work') as WindowNode).chromeWindowId;
+    expect(strip(t, windowId!)).toEqual([tabIdOf(t, 'other-tab')]);
+    await t.fromView({ type: 'undo' });
+    expect(t.state.sync.tree.get('work')).toMatchObject({ name: 'work', chromeWindowId: windowId });
+    expect(t.state.sync.tree.childrenOf(ROOT_ID)).toHaveLength(3);
+  });
+
+  it.each([
+    ['the entry still blank (Firefox)', 'about:blank', 'https://example.com/12'],
+    ['the tab blank again', 'https://example.com/12', 'about:blank'],
+  ])(
+    'undone while a page loads, %s: its note stays with the open tab',
+    async (_, inTree, shown) => {
+      const t = await testBackground();
+      const a = await openWindow(t, 1);
+      const b = await openWindow(t, 2);
+      fakeChrome(t);
+      const show = (url: string) => {
+        const window = [...t.browserModel.windows.values()].find((w) =>
+          w.tabs.some((tab) => tab.id === 12),
+        )!;
+        window.tabs.find((tab) => tab.id === 12)!.url = url;
+      };
+      show(inTree);
+      t.events.tabUpdated(12, { url: inTree }, t.browserModel.tab(12)!);
+      await t.settle();
+      const entry = a.tabs[1]!;
+      await t.fromView({ type: 'rename', nodeId: a.window, name: 'Work' });
+      await t.fromView({ type: 'rename', nodeId: entry, name: 'My note' });
+      await t.fromView({ type: 'move', nodeId: a.window, targetId: b.window, position: 'inside' });
+      await browserCloses(t, 1);
+      expect((t.state.sync.tree.get(entry) as TabNode).url).toBe(inTree);
+
+      // The browser tells of the page only after the undo.
+      show(shown);
+      await t.fromView({ type: 'undo' });
+      expect(childIds(t, a.window)).toEqual(a.tabs);
+      expect(tabIdOf(t, entry)).toBe(12);
+      expect(t.state.sync.tree.get(entry)).toMatchObject({ note: 'My note' });
+      expect(t.state.sync.tree.get(a.window)).toMatchObject({ name: 'Work' });
+    },
+  );
+
   it('a pinned tab moves along without its pin, and undo pins it again', async () => {
     const t = await testBackground();
     const a = await openWindow(t, 1);

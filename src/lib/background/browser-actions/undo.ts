@@ -113,7 +113,7 @@ export function createUndoActions(
     // Bring order and links in line with the browser again after the restore.
     const windows = await bg.read.allWindows();
     dropClosed(windows, new Set([...(step.reopen ?? []), ...refused]));
-    state.sync.reconcile(windows);
+    state.sync.reconcile(windows, { linkedHere: true });
     // As they were before: a one-by-one window opens with the tabs open then, not as a click
     // opens it.
     // Redo opens what the step had open, not the other saved tabs of a window it opened.

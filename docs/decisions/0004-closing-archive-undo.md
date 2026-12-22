@@ -46,6 +46,7 @@ What closing a window keeps, how the archive is bounded without deleting what th
 ### Undo steps
 
 - Every tree change records the previous version of the nodes it touches and their version and list right after it. Undo restores them, repairs links and then reconciles with the browser. What a step closed is reopened at its place.
+- 2026-12-22 (#397): in the reconcile after an undo, an open window or tab linked in this browser session stays its entry, whatever address the entry or the tab shows (`linkedHere`); only what the browser has nowhere any more is unlinked. A tab id is a proof only within a session: after a browser start entries are matched by address, as before.
 - One user action is one step, also for batches, imports and "delete all"; side effects (a window that empties, a last tab closing) do not create their own steps. Actions that undo cannot cover need a confirmation and a backup first.
 - Undo never removes open nodes. An undo is itself a step that goes onto the redo stack; any new step clears redo.
 - At most the last 30 steps per stack (`UNDO_STEPS_KEPT` in `src/lib/undo-history.ts`). 2026-12-22 (#397): steps only about the private windows do not count toward them and have a limit of 30 of their own (`PRIVATE_STEPS_KEPT`), so neither kind pushes out the other; one that also changed something else counts as normal. The history still shows one list. When their window closes, they go ([0002](0002-private-data.md)); a run of undo through the history therefore takes the steps chosen, not a number of them.
