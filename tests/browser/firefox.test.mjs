@@ -1451,6 +1451,17 @@ test(
     );
 
     await t.test('reordering and merging open windows, undone: the same tabs, moved', async () => {
+      // A window an earlier step closed becomes a step of its own only after the grace period:
+      // in between a move and its undo, that one would be taken back.
+      await waitFor(async () => {
+        const open = await s.run(() =>
+          chrome.windows.getAll().then((all) => all.map((window) => window.id)),
+        );
+        return (await s.nodes()).every(
+          (n) =>
+            n.type !== 'window' || n.chromeWindowId === null || open.includes(n.chromeWindowId),
+        );
+      });
       const make = async (prefix) => {
         const windowId = await s.run(
           (urls) => chrome.windows.create({ url: urls, focused: false }).then((w) => w.id),
