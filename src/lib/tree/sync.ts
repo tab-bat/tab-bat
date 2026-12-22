@@ -284,8 +284,6 @@ export const DEFAULT_ARCHIVE_SIZE = 20;
  * What undo puts back for a node, from its version before the step, right after it and now:
  * the fields the step changed as they were before it, every other field as it is now. A node
  * the step made or removed, or one gone since, gets its whole earlier version (or none).
- * Whether a window counts as one from the archive (`fromArchive`) goes with the archive mark:
- * put there by the step and opened from there since, it is none once the step is taken back.
  */
 export function fieldsUndone(
   before: TreeNode | null,
@@ -298,9 +296,6 @@ export function fieldsUndone(
   const next = new Map(Object.entries(now));
   const fields = new Map(Object.entries(before));
   const then = new Map(Object.entries(after));
-  if (fields.get('archivedAt') === undefined && then.get('archivedAt') !== undefined) {
-    next.delete('fromArchive');
-  }
   for (const key of new Set([...fields.keys(), ...then.keys()])) {
     const value = fields.get(key);
     if (JSON.stringify(value) === JSON.stringify(then.get(key))) continue;
@@ -762,6 +757,17 @@ export class TreeSync {
     } = {},
   ): void {
     const listsAfter = after.lists ?? new Map<NodeId, ListId>();
+    /** What the step put into the archive, not opened from there before it. */
+    const archived = new Set(
+      [...previous].flatMap(([id, before]) =>
+        before?.type === 'window' &&
+        before.archivedAt === undefined &&
+        before.fromArchive === undefined &&
+        isArchivedWindow(after.nodes?.get(id) ?? undefined)
+          ? [id]
+          : [],
+      ),
+    );
     previous = new Map(
       [...previous].map(([id, before]) => [
         id,
@@ -891,7 +897,7 @@ export class TreeSync {
     }
     this.tree.restore(adjusted, lists);
     this.keepLists(wanted, before);
-    this.settleArchived(previous, after.closed);
+    this.settleArchived(previous, archived, after.closed);
     this.rebuildIndexes();
   }
 
@@ -900,9 +906,13 @@ export class TreeSync {
    * - Open by now: never in the archive, which would delete it one day. It is as if it had been
    *   opened from there: closed, it goes back.
    * - Closed by this redo (`closed`), and opened from the archive before the undo: there again.
+   * - Put there by the step (`archived`) and opened from there since: one that stays
+   *   in the list by itself does not count as from the archive any more. Any other goes there when
+   *   it closes anyway, and only as from the archive it goes whole, with its saved tabs.
    */
   private settleArchived(
     undone: ReadonlyMap<NodeId, TreeNode | null>,
+    archived: ReadonlySet<NodeId>,
     closed: ReadonlySet<NodeId> = new Set(),
   ): void {
     for (const [id, back] of undone) {
@@ -924,6 +934,8 @@ export class TreeSync {
         this.sizeOf(listId) !== 0
       ) {
         this.tree.update<WindowNode>(id, this.inArchiveNow());
+      } else if (archived.has(id) && staysWhenClosed(this.tree.map, node)) {
+        this.tree.update<WindowNode>(id, { fromArchive: undefined });
       }
     }
   }

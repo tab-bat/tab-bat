@@ -115,8 +115,10 @@ export function createUndoActions(
     const windows = await bg.read.allWindows();
     dropClosed(windows, new Set([...(step.reopen ?? []), ...refused]));
     state.sync.reconcile(windows, { linkedHere: true });
-    // Back in the archive, but its entries stay in the window they were opened in since.
-    state.sync.dropEmptiedArchived(step.previous);
+    // Back in the archive, but its entries stay in the window they were opened in since; or
+    // made there by a close that this undo finished.
+    const { previous: changed } = state.sync.tree.pendingChanges();
+    state.sync.dropEmptiedArchived(new Map([...changed, ...step.previous]));
     // As they were before: a one-by-one window opens with the tabs open then, not as a click
     // opens it.
     // Redo opens what the step had open, not the other saved tabs of a window it opened.

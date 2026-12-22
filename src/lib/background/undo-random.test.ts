@@ -12,7 +12,8 @@
  *   taken over it;
  * - every other entry is in the tree or held by a step that undo can take back, unless the user
  *   deleted it; in the end undo of everything brings all of those back, into a list;
- * - every open window and tab has its entry, and none of them is in the archive;
+ * - every open window and tab has its entry, and none of them is in the archive (with every
+ *   third seed the archive has room for two windows only, and deletes the older ones);
  * - the tree is whole: no entry twice, every one where its parent has it, and the database has
  *   just what is not in a private window.
  *
@@ -44,9 +45,9 @@ import { closesEmptied, fakeChrome } from './test-chrome';
 import { UNDO_SESSION_KEY } from './undo-session';
 
 const VAULT = listId('vault');
-const LISTS: ListInfo[] = [
-  { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
-  { id: VAULT, name: 'Vault', private: true, archiveSize: 50 },
+const lists = (archiveSize: number): ListInfo[] => [
+  { id: MAIN_LIST, name: 'Main', archiveSize },
+  { id: VAULT, name: 'Vault', private: true, archiveSize },
 ];
 const YES = { reopen: true, leave: true };
 const LEAVE = [PRIVATE_LIST, VAULT];
@@ -463,6 +464,8 @@ class Run {
       const open = [node, ...tree.descendantsOf(node.id)].some(
         (n) => n.type !== 'group' && isOpen(n),
       );
+      const stays = node.children.length > 0 || node.name || node.locked || node.favoriteAt;
+      expect(Boolean(stays), `${node.id.slice(0, 6)} empty in the archive${why}`).toBe(true);
       expect(open, `${node.id.slice(0, 6)} open and archived${why}`).toBe(false);
       expect(listOf(tree.map, node.id), `private in the archive${why}`).not.toBe(PRIVATE_LIST);
     }
@@ -586,7 +589,7 @@ class Run {
 it.each(only ? [Number(only)] : seeds(FAST, 500))(
   'nothing private gets out, nothing normal is lost (seed %i)',
   async (seed) => {
-    const t = await testBackground({ lists: LISTS });
+    const t = await testBackground({ lists: lists(seed % 3 === 0 ? 2 : 50) });
     fakeChrome(t);
     closesEmptied(t);
     tellsEvents(t);

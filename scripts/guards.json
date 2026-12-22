@@ -4983,17 +4983,25 @@
   },
   {
     "id": "undo-ends-from-archive",
-    "what": "a window whose move to the archive is undone does not go back there when it closes",
+    "what": "a window that stays in the list by itself, and whose move to the archive is undone, does not go back there when it closes",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "    next.delete('fromArchive');\n",
-    "mutation": "",
+    "pattern": "      } else if (archived.has(id) && staysWhenClosed(this.tree.map, node)) {",
+    "mutation": "      } else if (false) {",
+    "tests": ["src/lib/background/undo-archive.test.ts"]
+  },
+  {
+    "id": "undo-keeps-unnamed-whole",
+    "what": "an unnamed window opened in part from the archive, whose move there is undone, still goes there whole when it closes",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      } else if (archived.has(id) && staysWhenClosed(this.tree.map, node)) {",
+    "mutation": "      } else if (archived.has(id)) {",
     "tests": ["src/lib/background/undo-archive.test.ts"]
   },
   {
     "id": "undo-drops-emptied-archived",
     "what": "undo leaves no empty window in the archive when its entries were opened elsewhere since",
     "file": "src/lib/background/browser-actions/undo.ts",
-    "pattern": "    state.sync.dropEmptiedArchived(step.previous);\n",
+    "pattern": "    state.sync.dropEmptiedArchived(new Map([...changed, ...step.previous]));\n",
     "mutation": "",
     "tests": ["src/lib/background/undo-archive.test.ts"]
   }

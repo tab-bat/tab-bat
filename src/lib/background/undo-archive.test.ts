@@ -106,6 +106,37 @@ describe('a window moved to the archive', () => {
     expect(windowOf(t, window)).toMatchObject({ name: 'Work' });
   });
 
+  it('unnamed, opened from there with one tab, and undone: closed, it goes back whole', async () => {
+    const { t, window, tabs, send } = await start();
+    await send(toArchive(window));
+    await send(open(tabs[1]!));
+    await send({ type: 'undo' });
+    expect(inArchive(t, window)).toBe(false);
+    const before = t.state.sync.tree.childrenOf(ROOT_ID).length;
+    await closes(t, windowOf(t, window)!.chromeWindowId!);
+    expect(inArchive(t, window)).toBe(true);
+    expect(windowOf(t, window)!.children).toEqual(tabs);
+    expect(t.state.sync.tree.childrenOf(ROOT_ID)).toHaveLength(before);
+  });
+
+  it.each([
+    ['a favorite mark', { favoriteAt: 1 }],
+    ['“Keep in the list”', { keepInList: true }],
+  ])('with %s, opened from there and undone: it stays in the list', async (_, mark) => {
+    const { t, window, send } = await start();
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<WindowNode>(window, mark);
+    });
+    await t.settle();
+    await send(toArchive(window));
+    await send(open(window));
+    await send({ type: 'undo' });
+    expect(windowOf(t, window)!.fromArchive).toBeUndefined();
+    await closes(t, windowOf(t, window)!.chromeWindowId!);
+    expect(windowOf(t, window)).toMatchObject({ ...mark, chromeWindowId: null });
+    expect(inArchive(t, window)).toBe(false);
+  });
+
   it('opened from there and undone: none from the archive any more, it stays in the list', async () => {
     const { t, window, send } = await start();
     await send({ type: 'rename', nodeId: window, name: 'Work' });
