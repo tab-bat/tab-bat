@@ -29,6 +29,7 @@ Changed:
 
 Fixed:
 
+- The archive no longer deletes a window that is open. This could happen after you took a window out of the archive (by naming it, for example), opened it, and then undid taking it out.
 - Reordering open tabs in their window and merging open windows are undo steps now. Undo and redo move the tabs back open, without loading them again. Before, undo took back the step before instead.
 - When a private window closes, its undo and redo steps go too, also from the history. A tab you moved between a private and a normal window can still be moved back.
 - A tab group keeps its name and color when it moves to another open window, and undo pins a tab again that lost its pin by such a move.

@@ -1,8 +1,8 @@
 /**
  * Undo and the private windows at random, through the real queue, tree and handlers against a
  * fake browser: windows of a normal list, of a private list and private ones, whose entries are
- * moved, merged, closed, deleted, opened, undone and redone in any order, while private windows
- * close in between. After every step:
+ * moved, merged, closed, deleted, opened, put into the archive and taken out, undone and redone in
+ * any order, while private windows close in between. After every step:
  *
  * - what is private is in no other list, not in the database, not in the session's undo steps, and
  *   in no step at all once its window has closed: a private entry unless a move of the user took
@@ -12,6 +12,7 @@
  *   taken over it;
  * - every other entry is in the tree or held by a step that undo can take back, unless the user
  *   deleted it; in the end undo of everything brings all of those back, into a list;
+ * - every open window and tab has its entry, and none of them is in the archive;
  * - the tree is whole: no entry twice, every one where its parent has it, and the database has
  *   just what is not in a private window.
  *
@@ -26,6 +27,8 @@ import { listAt, listOf, type ListInfo } from '../tree/lists';
 import { canMove } from '../tree/rules';
 import { listId } from '../tree/test-tree';
 import {
+  isArchivedWindow,
+  isOpen,
   MAIN_LIST,
   PRIVATE_LIST,
   ROOT_ID,
@@ -194,6 +197,29 @@ class Run {
     await this.t.settle();
   }
 
+  /** Into the archive or out of it, or what keeps a window in the list. */
+  private async archives(windows: TreeNode[]): Promise<void> {
+    const { random } = this;
+    const nodeIds = random
+      .shuffle(windows)
+      .slice(0, 1 + random.int(2))
+      .map(({ id }) => id);
+    const archived = windows.filter(isArchivedWindow).map(({ id }) => id);
+    const nodeId = archived.length > 0 && random.chance(0.7) ? random.pick(archived) : nodeIds[0]!;
+    const message = random.pick<() => FromViewMessage>([
+      () => ({ type: 'move-to-archive', nodeIds }),
+      () => ({ type: 'move-to-archive', nodeIds }),
+      () => ({ type: 'take-from-archive', nodeIds: [nodeId] }),
+      () => ({ type: 'restore', nodeId, confirmed: true }),
+      () => ({ type: 'restore', nodeId, confirmed: true }),
+      () => ({ type: 'set-keep-in-list', nodeIds: [nodeId], on: random.chance(0.7) }),
+      () => ({ type: 'rename', nodeId, name: random.chance(0.6) ? 'Name' : '' }),
+    ])();
+    const ids = 'nodeIds' in message ? message.nodeIds : [nodeId];
+    this.done.push(`${message.type} ${ids.map((id) => `${id.slice(0, 6)} ${this.name(id)}`)}`);
+    await this.view(message);
+  }
+
   private isPrivate(): Map<NodeId, boolean> {
     const { map } = this.tree;
     return new Map(this.nodes().map(({ id }) => [id, listOf(map, id) === PRIVATE_LIST]));
@@ -308,6 +334,8 @@ class Run {
     const privates = openWindows.filter((n) => n.listId === PRIVATE_LIST);
     if (privates.length === 0 || all.length < 12) {
       await this.open(privates.length === 0 ? PRIVATE_LIST : MAIN_LIST);
+    } else if (random.chance(0.2)) {
+      await this.archives(all.filter((n) => n.type === 'window'));
     } else if (what < 36) {
       kind = 'move';
       const target = random.pick(all);
@@ -427,6 +455,25 @@ class Run {
     for (const node of tree.map.values()) {
       for (const child of node.children) {
         expect(tree.get(child)?.parentId, `the parent of ${child}${why}`).toBe(node.id);
+      }
+    }
+    // The browser's open windows and tabs have their entries, none of them in the archive.
+    for (const node of reached) {
+      if (!isArchivedWindow(node)) continue;
+      const open = [node, ...tree.descendantsOf(node.id)].some(
+        (n) => n.type !== 'group' && isOpen(n),
+      );
+      expect(open, `${node.id.slice(0, 6)} open and archived${why}`).toBe(false);
+      expect(listOf(tree.map, node.id), `private in the archive${why}`).not.toBe(PRIVATE_LIST);
+    }
+    for (const [id, { tabs }] of t.browserModel.windows) {
+      const entry = reached.find((n) => n.type === 'window' && n.chromeWindowId === id);
+      expect(entry, `the entry of the open window ${id}${why}`).toBeDefined();
+      for (const tab of tabs) {
+        // Tab-Bat's own blank tab: the fake browser tells nothing of it.
+        if (tab.url === 'chrome://newtab/') continue;
+        const node = t.state.sync.nodeOfTab(tab.id);
+        expect(node && tree.get(node.id), `the entry of ${tab.url}${why}`).toBeDefined();
       }
     }
     const marks = new Map<string, NodeId>();

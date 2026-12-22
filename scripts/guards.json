@@ -4964,5 +4964,37 @@
     "pattern": "      if (linkedHere && browserWindow) continue;\n",
     "mutation": "",
     "tests": ["src/lib/background/undo-moves.test.ts"]
+  },
+  {
+    "id": "undo-open-not-archived",
+    "what": "undo and redo never leave an open window with the archive mark, by which the archive would delete it",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      } else if (back.archivedAt !== undefined && node.chromeWindowId !== null) {",
+    "mutation": "      } else if (false) {",
+    "tests": ["src/lib/background/undo-archive.test.ts"]
+  },
+  {
+    "id": "prune-skips-open",
+    "what": "the archive never deletes a window that is open or holds an open tab, whatever its mark says",
+    "file": "src/lib/tree/archive.ts",
+    "pattern": "        !holdsOpen(get, n.id) &&\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/archive.test.ts"]
+  },
+  {
+    "id": "undo-ends-from-archive",
+    "what": "a window whose move to the archive is undone does not go back there when it closes",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    next.delete('fromArchive');\n",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-archive.test.ts"]
+  },
+  {
+    "id": "undo-drops-emptied-archived",
+    "what": "undo leaves no empty window in the archive when its entries were opened elsewhere since",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "    state.sync.dropEmptiedArchived(step.previous);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-archive.test.ts"]
   }
 ]

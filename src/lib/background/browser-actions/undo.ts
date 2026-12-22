@@ -98,6 +98,7 @@ export function createUndoActions(
       lists: step.listsAfter,
       nodes: step.nodesAfter,
       goesBack: new Set(step.moveBack),
+      closed: new Set(close.filter((id) => !step.reopen?.includes(id))),
     });
     // Taken back in the tree: off the list now, also if the browser part fails below.
     commit.taken(kind, step);
@@ -114,6 +115,8 @@ export function createUndoActions(
     const windows = await bg.read.allWindows();
     dropClosed(windows, new Set([...(step.reopen ?? []), ...refused]));
     state.sync.reconcile(windows, { linkedHere: true });
+    // Back in the archive, but its entries stay in the window they were opened in since.
+    state.sync.dropEmptiedArchived(step.previous);
     // As they were before: a one-by-one window opens with the tabs open then, not as a click
     // opens it.
     // Redo opens what the step had open, not the other saved tabs of a window it opened.

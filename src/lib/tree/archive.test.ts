@@ -117,6 +117,25 @@ describe('archiveSurplus', () => {
     expect(surplus()).toEqual(['here']);
     expect(surplus(new Set(['here']))).toEqual(['ahead']);
   });
+
+  it('never one that is open here or holds an open tab, whatever its mark says', () => {
+    const tree = new TestTree();
+    tree.window('open', { archivedAt: 1, chromeWindowId: 7 });
+    tree.tab('open-1', 'open');
+    tree.window('holds', { archivedAt: 2 });
+    tree.group('group', 'holds');
+    tree.tab('holds-1', 'group', { chromeTabId: 8 });
+    // A group closed with its window can still have its old browser id: that opens nothing.
+    tree.window('closed', { archivedAt: 3 });
+    tree.group('stale', 'closed', { chromeGroupId: 9 });
+    tree.tab('closed-1', 'stale');
+    const surplus = archiveSurplus(
+      tree.nodes.values(),
+      (id) => tree.nodes.get(id),
+      () => 0,
+    );
+    expect(surplus).toEqual(['closed']);
+  });
 });
 
 describe('what keeps a window in the archive', () => {

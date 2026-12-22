@@ -11,6 +11,7 @@ import { opensWithWindow } from './start-tabs';
 import {
   isArchivedWindow,
   isKeptInArchive,
+  isOpen,
   MAIN_LIST,
   ROOT_ID,
   type ListId,
@@ -65,9 +66,23 @@ export function holdsKept(get: Lookup, windowId: NodeId): boolean {
   return false;
 }
 
+/** Whether a window, or a tab in it, is open in this browser (a group is by its tabs). */
+function holdsOpen(get: Lookup, id: NodeId): boolean {
+  const stack = [id];
+  while (stack.length > 0) {
+    const node = get(stack.pop()!);
+    if (!node) continue;
+    if (node.type !== 'group' && isOpen(node)) return true;
+    stack.push(...node.children);
+  }
+  return false;
+}
+
 /**
  * The archived windows beyond the size of their list, which pruning deletes: in each list
- * (or each of `lists`), the oldest beyond its size. Kept windows neither count nor go.
+ * (or each of `lists`), the oldest beyond its size. Kept windows neither count nor go, nor
+ * does one that is open or holds something open: it should not have the mark, and deleted, its
+ * entries would be gone while the browser still shows them.
  * A negative size keeps all. `first`: windows that count as the newest whatever their time
  * says (just moved there by hand, while the clock of another device runs ahead).
  */
@@ -84,6 +99,7 @@ export function archiveSurplus(
         n.type === 'window' &&
         n.archivedAt !== undefined &&
         (lists === undefined || lists.has(n.listId ?? MAIN_LIST)) &&
+        !holdsOpen(get, n.id) &&
         !holdsKept(get, n.id),
     )
     .sort(

@@ -284,6 +284,8 @@ export const DEFAULT_ARCHIVE_SIZE = 20;
  * What undo puts back for a node, from its version before the step, right after it and now:
  * the fields the step changed as they were before it, every other field as it is now. A node
  * the step made or removed, or one gone since, gets its whole earlier version (or none).
+ * Whether a window counts as one from the archive (`fromArchive`) goes with the archive mark:
+ * put there by the step and opened from there since, it is none once the step is taken back.
  */
 export function fieldsUndone(
   before: TreeNode | null,
@@ -296,6 +298,9 @@ export function fieldsUndone(
   const next = new Map(Object.entries(now));
   const fields = new Map(Object.entries(before));
   const then = new Map(Object.entries(after));
+  if (fields.get('archivedAt') === undefined && then.get('archivedAt') !== undefined) {
+    next.delete('fromArchive');
+  }
   for (const key of new Set([...fields.keys(), ...then.keys()])) {
     const value = fields.get(key);
     if (JSON.stringify(value) === JSON.stringify(then.get(key))) continue;
@@ -712,11 +717,14 @@ export class TreeSync {
    * tab dragged out or deleted) goes in the same step (`emptiedArchived`): it would only stand
    * there empty. Undo brings it back with what was in it. One that is kept by itself (moved
    * there with its name, for one) stays, as it does in the list. As for the marks: not for what
-   * came from elsewhere, where a window can be empty for a round until its entries are back,
-   * nor for undo, which puts back what it puts back.
+   * came from elsewhere, where a window can be empty for a round until its entries are back.
+   * `step`: for undo and redo, the entries they put back: a window that comes back into the
+   * archive while its entries stay open elsewhere.
    */
-  dropEmptiedArchived(): void {
-    for (const id of emptiedArchived(this.tree.pendingChanges().previous, this.tree.map)) {
+  dropEmptiedArchived(
+    step: ReadonlyMap<NodeId, TreeNode | null> = this.tree.pendingChanges().previous,
+  ): void {
+    for (const id of emptiedArchived(step, this.tree.map)) {
       this.tree.remove(id);
     }
   }
@@ -749,6 +757,8 @@ export class TreeSync {
       nodes?: ReadonlyMap<NodeId, TreeNode | null>;
       /** Tabs that go back to their earlier window also when they were opened anew since. */
       goesBack?: ReadonlySet<NodeId>;
+      /** What was open and is closed for this undo or redo, without what it opens again. */
+      closed?: ReadonlySet<NodeId>;
     } = {},
   ): void {
     const listsAfter = after.lists ?? new Map<NodeId, ListId>();
@@ -881,7 +891,41 @@ export class TreeSync {
     }
     this.tree.restore(adjusted, lists);
     this.keepLists(wanted, before);
+    this.settleArchived(previous, after.closed);
     this.rebuildIndexes();
+  }
+
+  /**
+   * The archive mark of the windows an undo or redo puts back (`undone`: what it puts back).
+   * - Open by now: never in the archive, which would delete it one day. It is as if it had been
+   *   opened from there: closed, it goes back.
+   * - Closed by this redo (`closed`), and opened from the archive before the undo: there again.
+   */
+  private settleArchived(
+    undone: ReadonlyMap<NodeId, TreeNode | null>,
+    closed: ReadonlySet<NodeId> = new Set(),
+  ): void {
+    for (const [id, back] of undone) {
+      const node = this.tree.get(id);
+      if (back?.type !== 'window' || node?.type !== 'window') continue;
+      const listId = listOf(this.tree.map, id);
+      if (this.privacy.neverStored(listId)) {
+        if (node.archivedAt !== undefined) {
+          this.tree.update<WindowNode>(id, { archivedAt: undefined });
+        }
+      } else if (back.archivedAt !== undefined && node.chromeWindowId !== null) {
+        const fromArchive = node.fromArchive ?? ghostPrint((each) => this.tree.get(each), id);
+        this.tree.update<WindowNode>(id, { archivedAt: undefined, fromArchive });
+      } else if (
+        closed.has(id) &&
+        node.chromeWindowId === null &&
+        back.fromArchive !== undefined &&
+        back.fromArchive !== KEPT_FROM_ARCHIVE &&
+        this.sizeOf(listId) !== 0
+      ) {
+        this.tree.update<WindowNode>(id, this.inArchiveNow());
+      }
+    }
   }
 
   /**
