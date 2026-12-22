@@ -206,7 +206,11 @@ describe('a paste of what was copied out of a private list', () => {
 describe('undo and redo that take entries out of a private list', () => {
   it('ask first; cancelled, nothing is sent; with the yes, sent with leave', async () => {
     const { sent, tell } = await treeView();
-    tell({ type: 'undo-state', undo: [{ label: 'Move', at: 0, leaves: [VAULT] }], redo: [] });
+    tell({
+      type: 'undo-state',
+      undo: [{ id: 'm', label: 'Move', at: 0, leaves: [VAULT] }],
+      redo: [],
+    });
     await tick();
     const undo = document.querySelector<HTMLButtonElement>('button[aria-label^="Undo"]')!;
     await fireEvent.click(undo);
@@ -216,29 +220,41 @@ describe('undo and redo that take entries out of a private list', () => {
     expect(sent.filter((m) => m.type === 'undo')).toEqual([]);
     await fireEvent.click(undo);
     await fireEvent.click(button('Undo'));
-    expect(sent.filter((m) => m.type === 'undo')).toEqual([{ type: 'undo', leave: [VAULT] }]);
+    expect(sent.filter((m) => m.type === 'undo')).toEqual([
+      { type: 'undo', leave: [VAULT], through: 'm' },
+    ]);
   });
 
   it('the yes names the lists asked about, also when another step came meanwhile', async () => {
     const { sent, tell } = await treeView();
-    tell({ type: 'undo-state', undo: [{ label: 'Move', at: 0, leaves: [VAULT] }], redo: [] });
+    tell({
+      type: 'undo-state',
+      undo: [{ id: 'm', label: 'Move', at: 0, leaves: [VAULT] }],
+      redo: [],
+    });
     await tick();
     const undo = document.querySelector<HTMLButtonElement>('button[aria-label^="Undo"]')!;
     await fireEvent.click(undo);
     tell({
       type: 'undo-state',
-      undo: [{ label: 'Move', at: 0, leaves: [PRIVATE_LIST] }],
+      undo: [{ id: 'newer', label: 'Move', at: 0, leaves: [PRIVATE_LIST] }],
       redo: [],
     });
     await tick();
     await fireEvent.click(button('Undo'));
-    expect(sent.filter((m) => m.type === 'undo')).toEqual([{ type: 'undo', leave: [VAULT] }]);
+    expect(sent.filter((m) => m.type === 'undo')).toEqual([
+      { type: 'undo', leave: [VAULT], through: 'm' },
+    ]);
   });
 
   it('with "do not ask again": sent with leave, without the question', async () => {
     await privateLeaveNoAskSetting.setValue(true);
     const { sent, tell } = await treeView();
-    tell({ type: 'undo-state', undo: [{ label: 'Move', at: 0, leaves: [VAULT] }], redo: [] });
+    tell({
+      type: 'undo-state',
+      undo: [{ id: 'm', label: 'Move', at: 0, leaves: [VAULT] }],
+      redo: [],
+    });
     await tick();
     const undo = document.querySelector<HTMLButtonElement>('button[aria-label^="Undo"]')!;
     await vi.waitFor(async () => {
@@ -253,8 +269,8 @@ describe('undo and redo that take entries out of a private list', () => {
     const { sent, tell } = await treeView();
     tell({
       type: 'undo-state',
-      undo: [{ label: 'Move', at: 0 }],
-      redo: [{ label: 'Move', at: 0, leaves: [PRIVATE_LIST] }],
+      undo: [{ id: 'm', label: 'Move', at: 0 }],
+      redo: [{ id: 'm', label: 'Move', at: 0, leaves: [PRIVATE_LIST] }],
     });
     await tick();
     document.body.dispatchEvent(

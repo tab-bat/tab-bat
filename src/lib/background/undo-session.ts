@@ -31,6 +31,7 @@ export const MAX_UNDO_SESSION_BYTES = 2 * 1024 * 1024;
 
 /** One step as stored: its maps as lists of pairs. */
 interface StoredStep {
+  id: string;
   label: string;
   at: number;
   reopen?: string[];
@@ -62,6 +63,7 @@ function namesPrivate(step: UndoStep, isPrivate: (listId: ListId) => boolean): b
 
 function toStored(step: UndoStep): StoredStep {
   return {
+    id: step.id,
     label: step.label,
     at: step.at,
     ...(step.reopen ? { reopen: step.reopen } : {}),
@@ -155,6 +157,7 @@ const isIds = (v: unknown): v is string[] =>
 function isStoredStep(value: unknown): value is StoredStep {
   return (
     isRecord(value) &&
+    isNodeId(value.id) &&
     isText(value.label) &&
     isStamp(value.at) &&
     (value.reopen === undefined || isIds(value.reopen)) &&
@@ -185,6 +188,7 @@ function readStack(
     if (![...stored.lists, ...stored.listsAfter].every(([, listId]) => usable(listId))) break;
     if (!(stored.labelLists ?? []).every(usable)) break;
     steps.unshift({
+      id: stored.id,
       label: stored.label,
       at: stored.at,
       ...(stored.reopen ? { reopen: stored.reopen } : {}),

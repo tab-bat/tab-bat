@@ -1,8 +1,8 @@
 /**
  * The undo and redo steps about the private windows. Nothing of a private window stays once it
  * has closed, so the steps forget it with it: a step of only that window goes, one that also
- * changed something else keeps the rest, without the window's entries and without a name of
- * them in its label. A step that took entries between the private windows and a stored list
+ * changed something else keeps the rest, without the window's entries (also of one that lives
+ * on elsewhere) and without a name of them in its label. A step that took entries between the private windows and a stored list
  * stays: without it, a normal tab moved into a private window by mistake would be lost for
  * good once that window closes. Private lists are stored, so nothing here touches them.
  *
@@ -11,7 +11,14 @@
 import { listOf } from '../tree/lists';
 import { neverStored } from '../tree/private-list';
 import type { TreeChanges } from '../tree/tree';
-import { ROOT_ID, type ListId, type NodeId, type TreeNode, type WindowNode } from '../tree/types';
+import {
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TreeNode,
+  type WindowNode,
+} from '../tree/types';
 import type { UndoStep } from './commit';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
@@ -145,7 +152,6 @@ function nodesWithout(
 export function withoutGoneWindows(
   step: UndoStep,
   gone: (id: NodeId, windowId: number | null) => boolean,
-  now: Nodes,
   noName: string,
 ): UndoStep | undefined {
   const parts = step.privately;
@@ -154,30 +160,27 @@ export function withoutGoneWindows(
     [...parts.windows].flatMap(([id, windowId]) => (gone(id, windowId) ? [id] : [])),
   );
   if (closed.size === 0) return step;
+  // Also an entry that lives on elsewhere: what the step holds of it is from in there, perhaps
+  // a page only ever open privately.
   const out = new Set(closed);
   for (const [id, inside] of parts.entries) {
-    // One that lives on in another window (moved there) is that window's.
-    if (!now.has(id) && inside.some((window) => closed.has(window))) out.add(id);
+    if (inside.some((window) => closed.has(window))) out.add(id);
   }
 
   const across = crossed(step);
   if (across.length > 0) {
     // It stays, with what taking it back needs: the entries that crossed, and the private
     // window they come back into. What else it holds of the closed window goes.
-    for (const id of across) {
-      const seen = new Set<NodeId>();
-      for (let at: NodeId | null | undefined = id; at != null && !seen.has(at);) {
-        seen.add(at);
-        out.delete(at);
-        at = step.previous.get(at)?.parentId;
-      }
-    }
-    if (out.size === 0) return step;
+    for (const id of across) out.delete(id);
+    const back = waysBack(step, across, parts, closed);
+    for (const id of back.keys()) out.delete(id);
     const privately = partsWithout(parts, out, closed);
     const named = step.labelPrivate?.entries.some((id) => out.has(id)) === true;
+    const left = remaining(step, out);
+    for (const [id, entries] of back) hangInWindow(left, step, id, entries);
     return {
       ...step,
-      ...remaining(step, out),
+      ...left,
       ...(named ? labelWithout(step, out, privately, noName) : {}),
       privately,
     };
@@ -195,6 +198,81 @@ export function withoutGoneWindows(
   if (left.previous.size === 0) return undefined;
   const privately = partsWithout(parts, out, closed);
   return { ...step, ...left, ...labelWithout(step, out, privately, noName), privately };
+}
+
+/**
+ * The closed private windows that entries come back into, with those entries: only the window,
+ * not what an entry hung below in it (a private tab or group that did not cross).
+ */
+function waysBack(
+  step: UndoStep,
+  across: readonly NodeId[],
+  parts: PrivateParts,
+  closed: ReadonlySet<NodeId>,
+): Map<NodeId, NodeId[]> {
+  const back = new Map<NodeId, NodeId[]>();
+  // A window that crossed as a whole comes back as it was, with what is in it.
+  const whole = new Set(across);
+  for (const id of across) {
+    const from = parts.entries.get(id)?.[0];
+    if (!neverStored(step.lists.get(id)!) || from === undefined) continue;
+    if (!closed.has(from) || whole.has(from)) continue;
+    back.set(from, [...(back.get(from) ?? []), id]);
+  }
+  return back;
+}
+
+/**
+ * Hangs what comes back into a closed private window directly below it, but for what hangs
+ * below another entry that comes back; of the window itself only its place and size, no name
+ * or note. One the step merged away is itself what comes back, and stays whole.
+ */
+function hangInWindow(
+  left: Pick<ReturnType<typeof remaining>, 'previous' | 'nodesAfter' | 'lists' | 'listsAfter'>,
+  step: UndoStep,
+  windowId: NodeId,
+  entries: readonly NodeId[],
+): void {
+  const before = left.previous.get(windowId);
+  const after = left.nodesAfter.get(windowId);
+  const merged = before != null && step.reopen?.includes(windowId) === true;
+  const together = new Set(entries);
+  const children = [...(before?.children ?? [])];
+  for (const id of entries) {
+    const node = left.previous.get(id);
+    if (!node || (node.parentId !== null && together.has(node.parentId))) continue;
+    if (node.parentId !== windowId) left.previous.set(id, { ...node, parentId: windowId });
+    if (!children.includes(id)) children.push(id);
+  }
+  if (merged) {
+    left.previous.set(windowId, { ...before, children } as TreeNode);
+    return;
+  }
+  const bare = bareWindow(windowId, before, step.at);
+  left.previous.set(windowId, { ...bare, children });
+  left.nodesAfter.set(windowId, {
+    ...bare,
+    children: (after?.children ?? children).filter((id) => !together.has(id)),
+  });
+  left.lists.set(windowId, PRIVATE_LIST);
+  left.listsAfter.set(windowId, PRIVATE_LIST);
+}
+
+/** A private window with nothing of the user's or its pages: its place and size, if known. */
+function bareWindow(id: NodeId, known: TreeNode | null | undefined, at: number): WindowNode {
+  const window = known?.type === 'window' ? known : undefined;
+  return {
+    id,
+    type: 'window',
+    parentId: ROOT_ID,
+    children: [],
+    chromeWindowId: null,
+    createdAt: window?.createdAt ?? at,
+    listId: PRIVATE_LIST,
+    ...(window?.bounds ? { bounds: window.bounds } : {}),
+    ...(window?.maximizedBounds ? { maximizedBounds: window.maximizedBounds } : {}),
+    ...(window?.state ? { state: window.state } : {}),
+  };
 }
 
 /** The parts of a step without the entries that go. */

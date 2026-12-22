@@ -312,6 +312,10 @@ export default defineMessages({
     redone: (label: string) => `${label} (redone)`,
     undoneSteps: (count: number) => `Undone: ${count} steps`,
     redoneSteps: (count: number) => `Redone: ${count} steps`,
+    stepGone: (kind: 'undo' | 'redo'): string =>
+      kind === 'undo'
+        ? 'That step is no longer in the history. Nothing was undone.'
+        : 'That step is no longer in the history. Nothing was redone.',
     stoppedAtPrivate: (kind: 'undo' | 'redo'): string =>
       kind === 'undo'
         ? 'Stopped before a step that would take entries out of a private list. Undo it on its own to be asked first.'
@@ -678,6 +682,10 @@ export default defineMessages({
     redone: (label: string) => `${label} (wiederholt)`,
     undoneSteps: (count: number) => `Rückgängig: ${count} Schritte`,
     redoneSteps: (count: number) => `Wiederholt: ${count} Schritte`,
+    stepGone: (kind: 'undo' | 'redo'): string =>
+      kind === 'undo'
+        ? 'Diesen Schritt gibt es im Verlauf nicht mehr. Es wurde nichts rückgängig gemacht.'
+        : 'Diesen Schritt gibt es im Verlauf nicht mehr. Es wurde nichts wiederholt.',
     stoppedAtPrivate: (kind: 'undo' | 'redo'): string =>
       kind === 'undo'
         ? 'Angehalten vor einem Schritt, der Einträge aus einer privaten Liste nehmen würde. Mach ihn einzeln rückgängig, dann wirst du vorher gefragt.'

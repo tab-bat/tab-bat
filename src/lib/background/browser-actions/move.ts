@@ -577,7 +577,7 @@ export function createMoveActions(
         // Nothing moved: what hangs below the tabs, and a window merged, are as they were.
         state.sync.takeChangeBack(before, { saved: false }),
       );
-      if (!opened) return;
+      if (!opened) return { ...named, onlyInOthers: true };
       if (state.moveIntoSaved === 'open-all') await openAllTabs(result.windowNodeId);
       if (sourceWindowId !== undefined) await timed('move-groups', sourceWindowId, applyGroups);
       // Undo: the window closes again, the tabs go back and open where they were.
@@ -604,7 +604,8 @@ export function createMoveActions(
       // they were. Then the tree follows the browser, also for tabs that did move.
       state.sync.takeChangeBack(before, { saved: false });
       for (const window of await read.allWindows()) state.sync.syncWindow(window);
-      return;
+      // Back to where they were, those the browser did move before it refused.
+      return { ...named, moveBack: openMoved, onlyInOthers: true };
     }
     resplitSoon();
     // Tabs moved into, out of or between groups.
@@ -846,7 +847,9 @@ export function createMoveActions(
    * A move the user asked for (a drop, "Move ›", "Move this tab to"): out of a private list
    * only with `leave`, between private and normal windows only with `reopen` (closed and
    * opened again in the other kind, `moveAcross`); refused otherwise, as the question was not
-   * answered.
+   * answered. A move that is refused, or that the browser refused and that was taken back, is
+   * no step, but costs the others it was asked with none either (`onlyInOthers`): a normal tab
+   * that went into a private window with them would be lost with that window.
    */
   async function moveEntry(
     nodeId: NodeId,
@@ -856,16 +859,17 @@ export function createMoveActions(
   ): Promise<Undoable | void> {
     // Decided before anything moves: a target gone while the
     // question was open, or a place the entry may not go, moves nothing, and is said.
-    if (!state.sync.tree.get(nodeId)) return;
+    const refused: Undoable = { label: t.background.move, onlyInOthers: true };
+    if (!state.sync.tree.get(nodeId)) return refused;
     if (!canMove(state.sync.tree.map, nodeId, targetId, position, { alone })) {
       notify(t.background.moveTargetGone, { outcome: 'failed' });
-      return;
+      return refused;
     }
     const to = listAt(state.sync.tree.map, targetId);
-    if (!leave && leavesPrivate([nodeId], to)) return;
+    if (!leave && leavesPrivate([nodeId], to)) return refused;
     if (crossesPrivate([nodeId], to)) {
       const named = naming([nodeId], t.background.moved, t.background.move);
-      if (!reopen) return;
+      if (!reopen) return refused;
       const across = await moveAcross(nodeId, () => move(nodeId, targetId, position, alone));
       return { ...named, ...acrossUndo([across]) };
     }

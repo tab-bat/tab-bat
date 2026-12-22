@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 import { t as texts } from '../i18n';
 import { createBackup, type BackupData } from '../backup';
+import type { StoredUndo } from './undo-session';
 import type { ToViewMessage } from '../messages';
 import { TreeStore } from '../storage/db';
 import { listOf } from '../tree/lists';
@@ -45,6 +46,7 @@ async function setup({
   afterBackup,
   keptPrivate,
   readSession,
+  keepUndo,
   timers,
   failSessions = 0,
   missing,
@@ -59,6 +61,7 @@ async function setup({
   /** Retries of failed saves wait here instead of on a timer. */
   timers?: { run: () => void; ms: number }[];
   keptPrivate?: () => ReadonlySet<ListId>;
+  keepUndo?: (steps: StoredUndo) => Promise<void>;
   /** Reads the session's private list again (after the read at the start failed). */
   readSession?: () => Promise<readonly TreeNode[] | undefined>;
   failSaves?: number;
@@ -118,6 +121,7 @@ async function setup({
     backupsKept: () => 20,
     backupIntervalMs: () => HOUR,
     saved: () => saved.push(clock.now),
+    ...(keepUndo ? { keepUndo } : {}),
     keepInSession: (nodes) => {
       if (failSessions > 0) {
         failSessions--;
@@ -562,7 +566,7 @@ describe('Commit: undo and redo', () => {
     });
     const state = {
       type: 'undo-state',
-      undo: [{ label: 'opened', at: expect.any(Number) }],
+      undo: [{ id: expect.any(String), label: 'opened', at: expect.any(Number) }],
       redo: [],
     };
     expect(commit.undoState()).toEqual(state);
@@ -914,6 +918,34 @@ describe('Commit: saving fails', () => {
     expect(nodes.get(ROOT_ID)!.children).toHaveLength(2);
     expect(notices()).toHaveLength(2);
     expect(saved).toHaveLength(1);
+  });
+
+  it('a history cleared meanwhile leaves the session too, though its first write failed', async () => {
+    let failing = false;
+    let inSession: StoredUndo | undefined;
+    const { commit, sync, run, failSaves } = await setup({
+      keepUndo: (steps) => {
+        if (failing) return Promise.reject(new Error('QUOTA_BYTES quota exceeded'));
+        inSession = steps;
+        return Promise.resolve();
+      },
+    });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+      return { label: 'step' };
+    });
+    expect(inSession?.undo).toHaveLength(1);
+    failing = true;
+    commit.forgetSteps();
+    await commit.settled();
+    failing = false;
+    expect(inSession?.undo).toHaveLength(1);
+    // The disk is full: the steps go all the same with the next change.
+    failSaves(1);
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    expect(inSession).toMatchObject({ undo: [], redo: [] });
   });
 
   it('a step is still a step when its save fails', async () => {

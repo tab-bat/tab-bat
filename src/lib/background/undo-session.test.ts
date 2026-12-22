@@ -28,6 +28,7 @@ const note = (id: NodeId, text: string): TreeNode => ({
 /** A step that changed a note in a list. */
 function step(label: string, list: ListId = MAIN_LIST, extra: Partial<UndoStep> = {}): UndoStep {
   return {
+    id: `step-${label}`,
     label,
     at: 1_000,
     previous: new Map([[`n-${label}`, note(`n-${label}`, 'before')]]),
@@ -92,7 +93,7 @@ describe('the undo steps in the session’s memory', () => {
       step(label, MAIN_LIST, {
         previous: new Map([[`n-${label}`, note(`n-${label}`, 'x'.repeat(1000))]]),
       });
-    const stored = undoForSession([big('a'), big('b'), big('c')], [big('r')], isVault, 2540);
+    const stored = undoForSession([big('a'), big('b'), big('c')], [big('r')], isVault, 2570);
     expect(stored.undo.map((s) => s.label)).toEqual(['b', 'c']);
     expect(stored.redo).toEqual([]);
   });

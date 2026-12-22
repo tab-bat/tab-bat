@@ -741,20 +741,24 @@ export class TreeClient {
   /**
    * Takes back the latest step, or does the one taken back again; first asks when that takes
    * entries out of a private list, as any move out of it (the background refuses it otherwise).
+   * `through`: from the history, every step up to and including the one with this id.
    */
-  takeBack(kind: 'undo' | 'redo', count = 1): void {
+  takeBack(kind: 'undo' | 'redo', through?: string): void {
     const steps = this.history[kind];
     if (steps.length === 0) return;
-    const take = Math.min(count, steps.length);
+    const at = through === undefined ? 0 : steps.findIndex((step) => step.id === through);
     // One question for the lists all of them leave. The yes counts for the lists it named:
     // the background goes on only while a step leaves no other (another step may be the
     // latest by the time it gets there), and stops at the first that does.
-    const left = leavesUpTo(steps, take);
+    const left = leavesUpTo(steps, at + 1);
+    // Asked first: the answer is about the step latest now, not what is latest by then. Else the
+    // button takes the latest there is: pressed twice, the views know the first one still.
+    const meant = through ?? (left.length > 0 && !this.leaveNoAsk ? steps[0]!.id : undefined);
     this.leaveOrNot(left, kind, (leave) =>
       this.send({
         type: kind,
         ...(leave ? { leave: [...left] } : {}),
-        ...(take > 1 ? { steps: take } : {}),
+        ...(meant !== undefined ? { through: meant } : {}),
       }),
     );
   }

@@ -8,9 +8,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { t as texts } from '../i18n';
 import { windowOf } from '../tree/rules';
-import { MAIN_LIST, type NodeId, type TabNode, type WindowNode } from '../tree/types';
+import { MAIN_LIST, ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
 import { testBackground, type TestBackground } from './test-background';
-import { fakeChrome, openWindow } from './test-chrome';
+import { closesEmptied, fakeChrome, openWindow } from './test-chrome';
 
 const childIds = (t: TestBackground, id: NodeId) =>
   t.state.sync.tree.childrenOf(id).map((n) => n.id);
@@ -269,5 +269,79 @@ describe('merging open windows', () => {
     expect(childIds(t, a.window)).toEqual(a.tabs);
     expect(childIds(t, 's')).toEqual([]);
     expect(t.state.sync.tree.hasOpen(a.window)).toBe(true);
+  });
+});
+
+describe('undone before the browser said that the emptied window closed', () => {
+  /** Every window in the tree, with whether it is open and the tabs open in it. */
+  const windows = (t: TestBackground) =>
+    t.state.sync.tree.childrenOf(ROOT_ID).map((n) => ({
+      id: n.id,
+      open: n.type === 'window' && n.chromeWindowId !== null,
+      tabs: childIds(t, n.id).map((id) => tabIdOf(t, id)),
+    }));
+
+  it('a merge: the window is open again with its entries, no second one', async () => {
+    const t = await testBackground();
+    const a = await openWindow(t, 1);
+    const b = await openWindow(t, 2);
+    await t.fromView({ type: 'rename', nodeId: a.window, name: 'Work' });
+    const before = windows(t);
+    const fake = fakeChrome(t);
+    closesEmptied(t);
+    await Promise.all([
+      t.fromView({ type: 'move', nodeId: a.window, targetId: b.window, position: 'inside' }),
+      t.fromView({ type: 'undo' }),
+    ]);
+    await t.settle();
+    expect(windows(t)).toEqual(before);
+    expect(childIds(t, a.window)).toEqual(a.tabs);
+    expect(t.state.sync.tree.get(a.window)).toMatchObject({ name: 'Work' });
+    expect(fake.removed).toEqual([]);
+
+    // The same with the window undo opened: again and back, all queued at once.
+    await Promise.all((['redo', 'undo'] as const).map((type) => t.fromView({ type })));
+    await t.settle();
+    expect(windows(t)).toEqual(before);
+    expect(childIds(t, a.window)).toEqual(a.tabs);
+  });
+
+  it('the last tab moved out of a window: the same', async () => {
+    const t = await testBackground();
+    const a = await openWindow(t, 1, { tabs: 1 });
+    const b = await openWindow(t, 2);
+    const before = windows(t);
+    const fake = fakeChrome(t);
+    closesEmptied(t);
+    await Promise.all([
+      t.fromView({ type: 'move', nodeId: a.tabs[0]!, targetId: b.window, position: 'inside' }),
+      t.fromView({ type: 'undo' }),
+    ]);
+    await t.settle();
+    expect(windows(t)).toEqual(before);
+    expect(childIds(t, a.window)).toEqual(a.tabs);
+    expect(fake.removed).toEqual([]);
+    // Closed later, it is a window closed as any: the old window's event took nothing of it.
+    await t.fromView({ type: 'redo' });
+    await t.settle();
+    expect(windows(t).map((w) => w.id)).toEqual([b.window]);
+  });
+});
+
+describe('a move to another window the browser refuses', () => {
+  it('leaves a pinned tab pinned: it was unpinned for the move', async () => {
+    const t = await testBackground();
+    const a = await openWindow(t, 1);
+    const b = await openWindow(t, 2);
+    fakeChrome(t);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    t.browserModel.windows.get(1)!.tabs[0]!.pinned = true;
+    t.events.tabUpdated(11, { pinned: true }, t.browserModel.tab(11)!);
+    await t.settle();
+    vi.mocked(browser.tabs.move).mockRejectedValue(new Error('Tabs cannot be edited right now'));
+    await t.fromView({ type: 'move', nodeId: a.tabs[0]!, targetId: b.window, position: 'inside' });
+    expect(t.browserModel.tab(11)!.pinned).toBe(true);
+    expect((t.state.sync.tree.get(a.tabs[0]!) as TabNode).pinned).toBe(true);
+    expect(childIds(t, a.window)).toEqual(a.tabs);
   });
 });

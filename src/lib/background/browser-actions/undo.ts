@@ -100,7 +100,7 @@ export function createUndoActions(
     }
     // Bring order and links in line with the browser again after the restore.
     const windows = await bg.read.allWindows();
-    dropClosedPrivate(windows, new Set([...(step.reopen ?? []), ...refused]));
+    dropClosed(windows, new Set([...(step.reopen ?? []), ...refused]));
     state.sync.reconcile(windows);
     // As they were before: a one-by-one window opens with the tabs open then, not as a click
     // opens it.
@@ -124,9 +124,11 @@ export function createUndoActions(
   /**
    * Private windows the browser has closed by now, the event still to come (what was taken back
    * took their last tab): gone at once, as the event does it. `reconcile` would leave them as
-   * closed windows no event ever takes out. Not one that opens again with an entry of `reopen`.
+   * closed windows no event ever takes out. The same for a normal window left without any entry:
+   * its close is finished as after the move itself, else an empty closed window would stay. Not
+   * one that opens again with an entry of `reopen`.
    */
-  function dropClosedPrivate(windows: readonly BrowserWindow[], reopen: ReadonlySet<NodeId>): void {
+  function dropClosed(windows: readonly BrowserWindow[], reopen: ReadonlySet<NodeId>): void {
     const open = new Set(windows.map((window) => window.id));
     for (const node of state.sync.tree.childrenOf(ROOT_ID)) {
       if (node.type !== 'window' || node.chromeWindowId === null || open.has(node.chromeWindowId)) {
@@ -134,7 +136,9 @@ export function createUndoActions(
       }
       const inside = [node, ...state.sync.tree.descendantsOf(node.id)];
       if (inside.some(({ id }) => reopen.has(id))) continue;
-      state.sync.privateWindowClosed(node.chromeWindowId);
+      if (state.sync.privateWindowClosed(node.chromeWindowId) || inside.length > 1) continue;
+      state.sync.windowRemoved(node.chromeWindowId);
+      state.sync.finishClosingOf(node.id);
     }
   }
 
@@ -148,17 +152,26 @@ export function createUndoActions(
   }
 
   /**
-   * Takes back the latest step of a list (see `takeOne`), or the latest `steps` one after
-   * another (the history): each is saved as a step of its own, so that it can be redone (or
+   * Takes back the latest step of a list (see `takeOne`), or every step from the latest to the
+   * one with the id `through`, one after another (the history). The view names the step it
+   * means, not how many: steps about a private window can go from the middle before its message
+   * is handled. If that step is gone, nothing is taken back, and the notice says so. Each is saved as a step of its own, so that it can be redone (or
    * undone) on its own again, with one notice for all. Each step asks as it would alone: one
    * that would take entries out of a private list not in `leave` stops there, and the notice
    * says so.
    */
   async function takeBack(
     kind: 'undo' | 'redo',
-    { leave = [], steps = 1 }: { leave?: readonly ListId[]; steps?: number } = {},
+    { leave = [], through }: { leave?: readonly ListId[]; through?: string } = {},
   ): Promise<Undoable | void> {
-    if (steps <= 1) {
+    // The steps chosen: one of them can close a private window, and the steps about it go with it.
+    const chosen = through === undefined ? undefined : commit.through(kind, through);
+    if (through !== undefined && !chosen) {
+      broadcast(commit.undoState());
+      notify(t.background.stepGone(kind), { outcome: 'failed' });
+      return;
+    }
+    if (!chosen || chosen.size === 1) {
       const taken = await takeOne(kind, leave);
       if (taken === undefined || taken === 'refused') return;
       say(kind, [taken.label], false);
@@ -166,9 +179,6 @@ export function createUndoActions(
     }
     const labels: string[] = [];
     let refused = false;
-    // The steps chosen, not a number of them: one of them can close a private window, and the
-    // steps about it go with it.
-    const chosen = commit.upTo(kind, steps);
     try {
       for (;;) {
         const next = commit.latest(kind);

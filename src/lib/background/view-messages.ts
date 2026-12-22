@@ -4,7 +4,6 @@
  * can take back. Requests that would open many tabs at once are asked about first.
  */
 import { notice, type Undoable } from './commit';
-import { MOST_STEPS, stepCount } from '../undo-history';
 import {
   isNamedStep,
   labelListsOf,
@@ -752,7 +751,7 @@ export function createViewMessages(
       titles.stopForUndo();
       return takeBack('undo', {
         leave: agreedLists(message.leave),
-        steps: stepCount(message.steps, MOST_STEPS),
+        through: message.through,
       });
     },
     'clear-history': () => {
@@ -763,7 +762,7 @@ export function createViewMessages(
       titles.stopForUndo();
       return takeBack('redo', {
         leave: agreedLists(message.leave),
-        steps: stepCount(message.steps, MOST_STEPS),
+        through: message.through,
       });
     },
     move: async (message) =>
@@ -917,7 +916,7 @@ export function createViewMessages(
     const steps: (Undoable | void)[] = [];
     for (const message of parts) steps.push(await handleViewMessage(message, port));
     // A part that could not be undone keeps the batch from being a step; a delete of an
-    // entry that is gone by now (elsewhere, another view) does not.
+    // entry that is gone by now (elsewhere, another view) and a refused move do not.
     const blocking = steps.some((step, i) => !step && parts[i]?.type !== 'delete');
     if (blocking || steps.every((step) => !step)) return;
     const done = steps.filter((step): step is Undoable => Boolean(step));

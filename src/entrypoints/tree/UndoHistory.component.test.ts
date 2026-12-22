@@ -20,11 +20,11 @@ const MINUTE = 60_000;
 
 const HISTORY: History = {
   undo: [
-    { label: 'Rename', at: NOW - 2 * MINUTE },
-    { label: 'Move', at: NOW - 5 * MINUTE },
-    { label: 'Delete', at: NOW - 120 * MINUTE },
+    { id: 'rename', label: 'Rename', at: NOW - 2 * MINUTE },
+    { id: 'move', label: 'Move', at: NOW - 5 * MINUTE },
+    { id: 'delete', label: 'Delete', at: NOW - 120 * MINUTE },
   ],
-  redo: [{ label: 'Close', at: NOW - MINUTE }],
+  redo: [{ id: 'close', label: 'Close', at: NOW - MINUTE }],
 };
 
 async function show(history: History = HISTORY, onEmptied?: () => void) {
@@ -87,11 +87,11 @@ describe('the undo history', () => {
     const { button, sent } = await show();
     await fireEvent.click(button);
     await fireEvent.click(items()[0]!);
-    expect(sent).toEqual([{ type: 'undo', steps: 3 }]);
+    expect(sent).toEqual([{ type: 'undo', through: 'delete' }]);
     expect(screen.queryByRole('menu')).toBeNull();
     await fireEvent.click(button);
     await fireEvent.click(items()[3]!);
-    expect(sent.at(-1)).toEqual({ type: 'redo' });
+    expect(sent.at(-1)).toEqual({ type: 'redo', through: 'close' });
   });
 
   it('keys: the step Undo takes next has the focus, arrows move, Enter takes, Escape closes', async () => {
@@ -115,8 +115,8 @@ describe('the undo history', () => {
   it('asks once for the private lists of every step taken back; the yes names them', async () => {
     const { button, sent, client } = await show({
       undo: [
-        { label: 'Rename', at: NOW },
-        { label: 'Move', at: NOW, leaves: [VAULT] },
+        { id: 'rename', label: 'Rename', at: NOW },
+        { id: 'move', label: 'Move', at: NOW, leaves: [VAULT] },
       ],
       redo: [],
     });
@@ -124,13 +124,13 @@ describe('the undo history', () => {
     // The next alone (right above "Now") leaves nothing: no question.
     await fireEvent.click(items()[1]!);
     expect(client.confirmAcross).toBeUndefined();
-    expect(sent).toEqual([{ type: 'undo' }]);
+    expect(sent).toEqual([{ type: 'undo', through: 'rename' }]);
     await fireEvent.click(button);
     await fireEvent.click(items()[0]!);
     expect(client.confirmAcross?.verb).toBe('undo');
     expect(sent).toHaveLength(1);
     client.confirmAcross?.run();
-    expect(sent.at(-1)).toEqual({ type: 'undo', leave: [VAULT], steps: 2 });
+    expect(sent.at(-1)).toEqual({ type: 'undo', leave: [VAULT], through: 'move' });
   });
 
   it('stays inside the window: one that would leave it on the left moves right', async () => {
@@ -166,13 +166,13 @@ describe('the undo history', () => {
     // Another view deletes something meanwhile: a new step to undo next.
     receive({
       type: 'undo-state',
-      undo: [{ label: '“Docs” deleted', at: NOW }, ...HISTORY.undo],
+      undo: [{ id: 'docsdeleted', label: '“Docs” deleted', at: NOW }, ...HISTORY.undo],
       redo: [],
     });
     await tick();
     expect(document.activeElement?.textContent).toContain('Move');
     await fireEvent.click(document.activeElement!);
-    expect(sent).toEqual([{ type: 'undo', steps: 3 }]);
+    expect(sent).toEqual([{ type: 'undo', through: 'move' }]);
   });
 
   it('closes when the steps are forgotten meanwhile', async () => {
@@ -203,6 +203,21 @@ describe('the undo history', () => {
     await fireEvent.click(screen.getByRole('menuitem', { name: 'Clear history' }));
     await fireEvent.click(await screen.findByRole('button', { name: 'Clear history' }));
     await vi.waitFor(() => expect(sent).toEqual([{ type: 'clear-history' }]));
+  });
+
+  it('emptied while "Clear history" asks: the focus goes on to where it can be, not to the button', async () => {
+    const onEmptied = vi.fn();
+    const { button, receive } = await show(HISTORY, onEmptied);
+    button.focus();
+    await fireEvent.click(button);
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Clear history' }));
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    await vi.waitFor(() => expect(document.activeElement).toBe(cancel));
+    receive({ type: 'undo-state', undo: [], redo: [] });
+    await tick();
+    expect(onEmptied).not.toHaveBeenCalled();
+    await fireEvent.click(cancel);
+    await vi.waitFor(() => expect(onEmptied).toHaveBeenCalledOnce());
   });
 
   it('emptied with the focus on it, the focus goes elsewhere; without it, nothing moves', async () => {

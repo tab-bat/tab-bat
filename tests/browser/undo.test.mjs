@@ -317,7 +317,9 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
       position: 'after',
     });
     assert.ok(await waitFor(async () => (await w.stripNow()).slice(0, 4).join() === 'a,c,d,b'));
-    await s.send({ type: 'undo', steps: 2 });
+    // Both at once, by the id of the second as the history knows it.
+    const history = (await viewGreeting(s)).findLast((m) => m.type === 'undo-state');
+    await s.send({ type: 'undo', through: history.undo[1].id });
     await asBefore(w);
     assert.deepEqual(await tabIds(w), ids);
   });
@@ -384,6 +386,52 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
         await asBefore(target);
         assert.deepEqual(await tabIds(target), targetIds);
       }
+    },
+  );
+
+  await t.test(
+    'undone at once, before the emptied window is reported closed: one window, the same tabs',
+    async () => {
+      const w = await makeWindow('quick');
+      const target = await makeWindow('quickly');
+      const ids = await tabIds(w);
+      const named = async (name) => (await s.nodes()).filter((n) => n.name === name).length;
+      const windowCount = async () => (await s.nodes()).filter((n) => n.type === 'window').length;
+      const had = await windowCount();
+      const merge = { type: 'move', nodeId: w.id, targetId: target.id, position: 'inside' };
+      for (const first of [merge, { type: 'redo' }]) {
+        // Undo waits in the queue right behind the move.
+        await Promise.all([s.send(first), s.send({ type: 'undo' })]);
+        await asBefore(w);
+        await asBefore(target);
+        assert.deepEqual(await tabIds(w), ids, 'the same tabs, not loaded again');
+        assert.deepEqual([await named('quick'), await windowCount()], [1, had], 'no second one');
+      }
+
+      // The same for the last tab moved out of a window.
+      const url = pages.url('quick-last');
+      const id = await s.run(
+        (u) => chrome.windows.create({ url: u, focused: false }).then((x) => x.id),
+        url,
+      );
+      assert.deepEqual(await settled(s), []);
+      const all = await s.nodes();
+      const last = all.find((n) => n.type === 'window' && n.chromeWindowId === id);
+      const tab = all.find((n) => n.parentId === last.id);
+      await Promise.all([
+        s.send({ type: 'move', nodeId: tab.id, targetId: target.id, position: 'inside' }),
+        s.send({ type: 'undo' }),
+      ]);
+      const back = await waitFor(async () => {
+        const now = await s.nodes();
+        const window = now.find((n) => n.id === last.id);
+        const open = window?.chromeWindowId ? now.find((n) => n.id === tab.id) : undefined;
+        return open?.parentId === last.id && open.chromeTabId === tab.chromeTabId;
+      });
+      assert.ok(back, 'open again in its window, not loaded again');
+      assert.deepEqual(await settled(s), []);
+      assert.equal(await windowCount(), had + 1);
+      await asBefore(target);
     },
   );
 

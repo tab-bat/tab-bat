@@ -614,6 +614,53 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     await s.run((id) => chrome.windows.remove(id), normal.id);
   });
 
+  await t.test(
+    'redo of a move of the last tab into a private window leaves no empty one',
+    async () => {
+      const open = (name, incognito) =>
+        s.run(
+          (url, inPrivate) =>
+            chrome.windows.create({ url, incognito: inPrivate }).then((w) => w.id),
+          pages.url(name),
+          incognito,
+        );
+      const nodeOf = (id) =>
+        waitFor(async () =>
+          (await s.viewNodes()).find((n) => n.type === 'window' && n.chromeWindowId === id),
+        );
+      const from = await nodeOf(await open(`${plain}-last`, false));
+      const into = await nodeOf(await open(`${secret}-into`, true));
+      const tab = (await s.viewNodes()).find((n) => n.parentId === from.id);
+      const tabIn = (windowId) =>
+        waitFor(async () => {
+          const now = (await s.viewNodes()).find((n) => n.id === tab.id);
+          return now?.parentId === windowId && now.chromeTabId !== null;
+        });
+      await s.send({
+        type: 'move',
+        nodeId: tab.id,
+        targetId: into.id,
+        position: 'inside',
+        reopen: true,
+        leave: true,
+      });
+      assert.ok(await tabIn(into.id), 'open in the private window');
+      await s.send({ type: 'undo', leave: ['private'] });
+      assert.ok(await tabIn(from.id), 'back');
+      await s.send({ type: 'redo' });
+      assert.ok(await tabIn(into.id), 'there again');
+      assert.ok(
+        await waitFor(async () => !(await s.viewNodes()).some((n) => n.id === from.id)),
+        'no empty window left',
+      );
+      await s.send({ type: 'undo', leave: ['private'] });
+      assert.ok(await tabIn(from.id), 'and back once more');
+      const { chromeWindowId } = (await s.viewNodes()).find((n) => n.id === into.id);
+      await s.run((id) => chrome.windows.remove(id), chromeWindowId);
+      assert.ok(await waitFor(async () => !(await s.viewNodes()).some((n) => n.id === into.id)));
+    },
+  );
+
   await t.test('no file of the profile holds the private address', async () => {
     const last = await everything();
     assert.deepEqual(placesWith(last, secret), [], 'also after closing');

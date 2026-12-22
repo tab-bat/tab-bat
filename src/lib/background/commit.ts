@@ -69,6 +69,8 @@ export interface Undoable {
 }
 
 export interface UndoStep extends Undoable {
+  /** Its own name: a view says with it which step it means (`through`). */
+  id: string;
   /** When it was made (an undo or redo: when it was taken back), for the history. */
   at: number;
   previous: TreeChanges['previous'];
@@ -235,6 +237,7 @@ function joined(before: UndoStep, later: UndoStep): UndoStep {
   const labelLists = [...new Set([...(before.labelLists ?? []), ...(later.labelLists ?? [])])];
   return {
     ...later,
+    id: before.id,
     at: before.at,
     ...(labelLists.length > 0 ? { labelLists } : {}),
     privately: joinedParts(before.privately, later.privately),
@@ -716,9 +719,23 @@ export class Commit {
     this.undoPrivateSeen = seen;
     try {
       await keep(stored);
+      this.toForget = false;
     } catch (error) {
       this.deps.log('undo-session-error', { message: errorForLog(error) });
       this.undoBehind = true;
+    }
+  }
+
+  /** The steps were forgotten, but the session's memory still holds them (see `forgetSteps`). */
+  private toForget = false;
+
+  /** Empties the steps in the session's memory; failed, it is tried again with the next save. */
+  private async forgetInSession(): Promise<void> {
+    try {
+      await this.deps.keepUndo?.(undoForSession([], [], () => false));
+      this.toForget = false;
+    } catch (error) {
+      this.deps.log('undo-session-error', { message: errorForLog(error) });
     }
   }
 
@@ -871,6 +888,7 @@ export class Commit {
       const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;
       const made: UndoStep = {
         ...rest,
+        id: crypto.randomUUID(),
         at: this.deps.now(),
         previous: changes.previous,
         lists: changes.lists,
@@ -919,7 +937,11 @@ export class Commit {
       deletes: changes.deletes,
       ...(answers !== undefined ? { answers } : {}),
     });
-    if (!ok) return;
+    if (!ok) {
+      // A cleared history is forgotten there whether saving works or not.
+      if (this.toForget) await this.forgetInSession();
+      return;
+    }
     await this.savedOk();
     // After the save: a step goes there only once its changes are in the database.
     await this.keepUndoInSession();
@@ -1063,7 +1085,7 @@ export class Commit {
     step: UndoStep,
     gone = privateWindowGone(this.sync.tree.map),
   ): UndoStep | undefined {
-    return withoutGoneWindows(step, gone, this.sync.tree.map, t.background.changeStep);
+    return withoutGoneWindows(step, gone, t.background.changeStep);
   }
 
   /**
@@ -1100,9 +1122,19 @@ export class Commit {
     return changed;
   }
 
-  /** The latest `count` steps of a stack, as they are now: those a run of undo takes back. */
-  upTo(kind: 'undo' | 'redo', count: number): ReadonlySet<UndoStep> {
-    return new Set((kind === 'undo' ? this.undoSteps : this.redoSteps).slice(-count));
+  /**
+   * The steps from the latest of a stack to the one with this id, as they are now; undefined
+   * when it is not there any more.
+   */
+  through(kind: 'undo' | 'redo', id: string): ReadonlySet<UndoStep> | undefined {
+    const steps = this.stepsOf(kind);
+    const at = steps.findIndex((step) => step.id === id);
+    return at < 0 ? undefined : new Set(steps.slice(at));
+  }
+
+  /** The steps of a stack, the oldest first. */
+  stepsOf(kind: 'undo' | 'redo'): readonly UndoStep[] {
+    return kind === 'undo' ? this.undoSteps : this.redoSteps;
   }
 
   /** The step `undo` (or `redo`) would take back next. */
@@ -1128,6 +1160,7 @@ export class Commit {
     this.redoSteps.length = 0;
     // Forgotten in the session's memory too, at once: a restart must not bring them back.
     this.undoBehind = true;
+    this.toForget = true;
     void this.keepUndoInSession();
     this.tell(this.undoState());
   }

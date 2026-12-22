@@ -129,3 +129,27 @@ export async function openWindow(
   }
   return { window, tabs: t.state.sync.tree.childrenOf(window).map((n) => n.id) };
 }
+
+/** As browsers do: a window its last tab left closes, and its event comes at once. */
+export function closesEmptied(t: TestBackground): void {
+  const sweep = () => {
+    for (const [id, window] of [...t.browserModel.windows]) {
+      if (window.tabs.length > 0) continue;
+      t.browserModel.windows.delete(id);
+      t.events.windowRemoved(id);
+    }
+  };
+  for (const [on, name] of [
+    [browser.tabs, 'move'],
+    [browser.tabs, 'remove'],
+    [browser.windows, 'create'],
+  ] as const) {
+    const mock = vi.mocked((on as unknown as Record<string, () => Promise<unknown>>)[name]!);
+    const real = mock.getMockImplementation()!;
+    mock.mockImplementation(async (...args) => {
+      const answer = await real(...args);
+      sweep();
+      return answer;
+    });
+  }
+}

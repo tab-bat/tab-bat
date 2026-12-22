@@ -3762,6 +3762,11 @@ export class TreeSync {
       fromArchive && node?.type === 'window' && node.archivedAt !== undefined
         ? ghostPrint((id) => this.tree.get(id), nodeId)
         : undefined;
+    // Still linked to a browser window that is gone, its close not reported yet (undo right
+    // after a move emptied it): left there, the next `reconcile` would find that id without
+    // a window and unlink the entry from the new one too.
+    const old = node?.type === 'window' ? node.chromeWindowId : null;
+    if (old !== null && this.windowNodes.get(old) === nodeId) this.windowNodes.delete(old);
     this.tree.update<WindowNode>(nodeId, {
       chromeWindowId: windowId,
       closingSince: undefined,

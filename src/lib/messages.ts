@@ -352,14 +352,15 @@ export type FromViewMessage =
   /** Adds the windows of an automatic backup as saved windows. */
   | { type: 'restore-backup'; id: number }
   /**
-   * Takes back the latest step, or the latest `steps` one after another (the history).
+   * Takes back the latest step, or every step from it to the one with the id `through` (the
+   * history), nothing if that one is gone.
    * `leave`: the private lists the user agreed to take entries out of, as the question named
    * them (the steps' `leaves`, see `privateListsUndoLeaves`); a step that would leave any
    * other is not taken back, nor any after it.
    */
-  | { type: 'undo'; leave?: ListId[]; steps?: number }
-  /** Does the latest step taken back again, or the latest `steps`; `leave` as for `undo`. */
-  | { type: 'redo'; leave?: ListId[]; steps?: number }
+  | { type: 'undo'; leave?: ListId[]; through?: string }
+  /** Does the latest step taken back again; `through` and `leave` as for `undo`. */
+  | { type: 'redo'; leave?: ListId[]; through?: string }
   /** Forgets every step to undo and redo, after the user's yes: it cannot be undone. */
   | { type: 'clear-history' }
   /**

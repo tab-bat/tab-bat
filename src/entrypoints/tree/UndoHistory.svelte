@@ -43,9 +43,9 @@
   }
 
   /** Takes back every step of its side up to and including the one chosen, as one action. */
-  function choose(kind: 'undo' | 'redo', count: number) {
+  function choose(kind: 'undo' | 'redo', through: string) {
     open = false;
-    client.takeBack(kind, count);
+    client.takeBack(kind, through);
   }
 
   /** Forgets every step, after asking: the one thing here that cannot be undone. */
@@ -60,6 +60,9 @@
       danger: true,
     });
     if (yes) client.send({ type: 'clear-history' });
+    // Emptied while the question was open: the button it gives the focus back to is disabled.
+    await tick();
+    if (empty && document.activeElement === document.body) onEmptied?.();
   }
 
   function closeOnOutsideClick(event: MouseEvent) {
@@ -115,13 +118,13 @@
             <!-- The time runs down: the oldest step at the top, an arrow down to "Now". -->
             <div class="older" aria-hidden="true">{t.tree.historyOlder}</div>
             <div class="steps past">
-              {#each undoRows as row (row.key)}
+              {#each undoRows as row (row.step.id)}
                 <button
                   type="button"
                   role="menuitem"
                   data-next={row.count === 1 ? '' : undefined}
                   title={t.tree.historyUndoTo(row.step.label, row.count)}
-                  onclick={() => choose('undo', row.count)}
+                  onclick={() => choose('undo', row.step.id)}
                 >
                   <span class="label">{row.step.label}</span>
                   <span class="ago">{agoText(row.step.at, now, intlLocale())}</span>
@@ -136,14 +139,14 @@
         {#if redoRows.length > 0}
           <div role="group" aria-label={t.tree.historyRedo}>
             <div class="steps undone">
-              {#each redoRows as row (row.key)}
+              {#each redoRows as row (row.step.id)}
                 <button
                   type="button"
                   role="menuitem"
                   class="redo"
                   data-next={row.count === 1 && undoRows.length === 0 ? '' : undefined}
                   title={t.tree.historyRedoTo(row.step.label, row.count)}
-                  onclick={() => choose('redo', row.count)}
+                  onclick={() => choose('redo', row.step.id)}
                 >
                   <span class="label">{row.step.label}</span>
                   <span class="ago">{agoText(row.step.at, now, intlLocale())}</span>

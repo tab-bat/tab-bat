@@ -2535,7 +2535,7 @@
     "id": "move-entry-leave-needs-yes",
     "what": "a move to a target out of a private list or private window needs the yes to leave it",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "    if (!leave && leavesPrivate([nodeId], to)) return;",
+    "pattern": "    if (!leave && leavesPrivate([nodeId], to)) return refused;",
     "mutation": "",
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },
@@ -2543,7 +2543,7 @@
     "id": "move-entry-across-needs-yes",
     "what": "a move to a target between private and normal windows needs the yes to reopen it",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "      if (!reopen) return;\n      const across = await moveAcross(",
+    "pattern": "      if (!reopen) return refused;\n      const across = await moveAcross(",
     "mutation": "      const across = await moveAcross(",
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },
@@ -4659,8 +4659,8 @@
     "id": "private-crossing-step-trimmed",
     "what": "a crossing step that stays keeps nothing else of the closed private window",
     "file": "src/lib/background/private-steps.ts",
-    "pattern": "    if (out.size === 0) return step;",
-    "mutation": "    if (out.size >= 0) return step;",
+    "pattern": "    const left = remaining(step, out);\n    for",
+    "mutation": "    const left = remaining(step, new Set());\n    for",
     "tests": ["src/lib/background/private-steps.test.ts"]
   },
   {
@@ -4684,14 +4684,14 @@
     "what": "a run of undo takes only the steps chosen, also when one of them closes a private window and its steps go",
     "file": "src/lib/background/browser-actions/undo.ts",
     "pattern": "        if (!next || !chosen.has(next)) break;",
-    "mutation": "        if (!next || labels.length >= steps) break;",
+    "mutation": "        if (!next) break;",
     "tests": ["src/lib/background/private-steps.test.ts"]
   },
   {
     "id": "undo-closed-private-window-goes",
     "what": "a private window undo closed goes at once instead of staying in the tree as a closed one",
     "file": "src/lib/background/browser-actions/undo.ts",
-    "pattern": "    dropClosedPrivate(windows, new Set([...(step.reopen ?? []), ...refused]));\n",
+    "pattern": "    dropClosed(windows, new Set([...(step.reopen ?? []), ...refused]));\n",
     "mutation": "",
     "tests": ["src/lib/background/private-steps.test.ts"]
   },
@@ -4707,8 +4707,99 @@
     "id": "private-part-keeps-step",
     "what": "a move of private tabs along with a normal one does not cost the normal one its step: moved into a private window, it would be lost with that window",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "      return { ...named, moveBack: openMoved, onlyInOthers: true };",
+    "pattern": "    if (neverStored(listOf(state.sync.tree.map, landed))) {\n      return { ...named, moveBack: openMoved, onlyInOthers: true };",
+    "mutation": "    if (neverStored(listOf(state.sync.tree.map, landed))) {\n      return;",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "undo-before-window-closed",
+    "what": "undo right behind a move, before the browser reports the emptied window closed, leaves no second window",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "    if (old !== null && this.windowNodes.get(old) === nodeId) this.windowNodes.delete(old);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-moves.test.ts"]
+  },
+  {
+    "id": "private-crossing-step-window-only",
+    "what": "a private tab moved out from below another private tab leaves nothing of that one in undo",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "    if (node.parentId !== windowId) left.previous.set(id, { ...node, parentId: windowId });\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "private-crossing-step-bare-window",
+    "what": "a crossing step keeps no name of the closed private window",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "  const bare = bareWindow(windowId, before, step.at);\n",
+    "mutation": "  const bare = { ...bareWindow(windowId, before, step.at), ...before } as WindowNode;\n",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "private-step-tab-lives-on",
+    "what": "a step from inside a closed private window goes also when its tab has moved elsewhere: it may hold a page only ever open privately",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "    if (inside.some((window) => closed.has(window))) out.add(id);",
+    "mutation": "    if (inside.every((window) => closed.has(window)) && !step.nodesAfter.get(id)) out.add(id);",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "undo-step-meant-gone",
+    "what": "undo of a step that is gone from the history takes back nothing instead of another one",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "    if (through !== undefined && !chosen) {",
+    "mutation": "    if (false) {",
+    "tests": ["src/lib/background/private-steps.test.ts", "src/lib/background/undo-steps.test.ts"]
+  },
+  {
+    "id": "undo-history-names-step",
+    "what": "the history names the step clicked, not only the latest",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "        ...(meant !== undefined ? { through: meant } : {}),\n",
+    "mutation": "",
+    "tests": [
+      "src/entrypoints/tree/UndoHistory.component.test.ts",
+      "src/entrypoints/tree/private-leave.component.test.ts"
+    ]
+  },
+  {
+    "id": "refused-part-keeps-step",
+    "what": "a private tab the browser refuses to move does not cost a normal tab moved with it its step: it would be lost with the private window",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "      // Back to where they were, those the browser did move before it refused.\n      return { ...named, moveBack: openMoved, onlyInOthers: true };",
     "mutation": "      return;",
     "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "gone-part-keeps-step",
+    "what": "an entry gone by the time of the move does not cost the others of the selection their step",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "    if (!state.sync.tree.get(nodeId)) return refused;",
+    "mutation": "    if (!state.sync.tree.get(nodeId)) return;",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "move-refused-pins-again",
+    "what": "a pinned tab the browser refuses to move to another window is pinned again",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "      for (const id of pinned) await ignoreGone(browser.tabs.update(id, { pinned: true }));\n      throw error;",
+    "mutation": "      throw error;",
+    "tests": ["src/lib/background/undo-moves.test.ts"]
+  },
+  {
+    "id": "undo-emptied-window-goes",
+    "what": "a normal window undo or redo left empty and closed does not stay as an empty saved one",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "      state.sync.windowRemoved(node.chromeWindowId);\n      state.sync.finishClosingOf(node.id);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "clear-history-when-saving-fails",
+    "what": "a cleared history leaves the session's memory also while saving fails",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "      if (this.toForget) await this.forgetInSession();\n",
+    "mutation": "",
+    "tests": ["src/lib/background/commit.test.ts"]
   }
 ]

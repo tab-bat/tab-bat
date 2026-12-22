@@ -7,6 +7,8 @@ import type { ListId } from './tree/types';
 
 /** One step of the history, as the background tells the views. */
 export interface HistoryStep {
+  /** Names the step (random): the same while steps come and go before it. */
+  id: string;
   label: string;
   /** When the step was made (an undo: when it was taken back), in milliseconds. */
   at: number;
@@ -29,22 +31,24 @@ export const UNDO_STEPS_KEPT = 30;
  */
 export const PRIVATE_STEPS_KEPT = 30;
 
-/** The most steps a stack can hold. */
-export const MOST_STEPS = UNDO_STEPS_KEPT + PRIVATE_STEPS_KEPT;
-
 export const NO_HISTORY: UndoHistory = { undo: [], redo: [] };
 
 /**
  * The steps of a stack as the views get them: the one taken next first. `leaves` gives what
  * taking a step back would leave (see `privateListsUndoLeaves`).
  */
-export function historyOf<S extends { label: string; at: number }>(
+export function historyOf<S extends { id: string; label: string; at: number }>(
   steps: readonly S[],
   leaves: (step: S) => ListId[],
 ): HistoryStep[] {
   return [...steps].reverse().map((step) => {
     const left = leaves(step);
-    return { label: step.label, at: step.at, ...(left.length > 0 ? { leaves: left } : {}) };
+    return {
+      id: step.id,
+      label: step.label,
+      at: step.at,
+      ...(left.length > 0 ? { leaves: left } : {}),
+    };
   });
 }
 
@@ -56,44 +60,14 @@ export function leavesUpTo(steps: readonly HistoryStep[], count: number): ListId
   return [...new Set(steps.slice(0, count).flatMap((step) => step.leaves ?? []))];
 }
 
-/**
- * How many steps a view asks to take back at once, from its message: a whole number from 1
- * to `max` (the steps kept); anything else is 1, the step the button takes.
- */
-export function stepCount(value: unknown, max: number): number {
-  return Number.isSafeInteger(value) && (value as number) >= 1 && (value as number) <= max
-    ? (value as number)
-    : 1;
-}
-
 /** One row of the history's menu: a step, or the line between undo and redo. */
 export type HistoryRow = StepRow | { kind: 'now' };
 
-/** A step's row: a click on it takes back `count` steps of its side. */
+/** A step's row: a click on it takes back its side's steps up to it, `count` by now. */
 export interface StepRow {
   kind: 'undo' | 'redo';
   step: HistoryStep;
   count: number;
-  /**
-   * The step's own key, the same while steps come and go before it: the row (and the focus
-   * or pointer on it) stays with its step, its `count` follows. Its time and label, with how
-   * many steps of the same time and label are older (one stack, unique within it).
-   */
-  key: string;
-}
-
-/** The keys of a stack's steps (the one taken next first), counted from the oldest. */
-function stepKeys(steps: readonly HistoryStep[]): string[] {
-  const seen = new Map<string, number>();
-  return [...steps]
-    .reverse()
-    .map((step) => {
-      const base = `${step.at}\u0000${step.label}`;
-      const older = seen.get(base) ?? 0;
-      seen.set(base, older + 1);
-      return `${base}\u0000${older}`;
-    })
-    .reverse();
 }
 
 /**
@@ -104,9 +78,7 @@ function stepKeys(steps: readonly HistoryStep[]): string[] {
  * including it.
  */
 export function historyRows(history: UndoHistory): HistoryRow[] {
-  const side = (kind: StepRow['kind'], steps: readonly HistoryStep[]): StepRow[] => {
-    const keys = stepKeys(steps);
-    return steps.map((step, i) => ({ kind, step, count: i + 1, key: keys[i]! }));
-  };
+  const side = (kind: StepRow['kind'], steps: readonly HistoryStep[]): StepRow[] =>
+    steps.map((step, i) => ({ kind, step, count: i + 1 }));
   return [...side('undo', history.undo).reverse(), { kind: 'now' }, ...side('redo', history.redo)];
 }
