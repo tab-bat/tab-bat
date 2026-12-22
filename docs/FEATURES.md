@@ -630,6 +630,8 @@ The experiments for dragging in the tree, tried here while 1.6 was made, are bui
 
 Two experiments for getting titles ("Missing titles" above): "Get titles: several pages at once" and "Get titles: in a private window". Both are off at first and can be combined. The second is off and says why where Tab-Bat is not allowed in private windows.
 
+One experiment for tab by tab: "Tab by tab: the reading mark follows the active tab", off at first; what it does is described with the reading mark under "Tab by tab".
+
 "Virtual tree" proved itself and is now how the tree is always drawn (see "The tree window" and "Side panel"); "Skip drawing windows out of view" had no effect beside it and was dropped. Choices stored for them are ignored.
 
 ### Developer menu (for contributors)

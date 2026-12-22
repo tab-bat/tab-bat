@@ -40,6 +40,16 @@ export default defineMessages({
           help: 'states',
         },
         {
+          title: 'Keep a window in the list',
+          text: 'Right-click an unnamed window and choose “Keep in the list”. It then stays in the list with all its tabs when you close it, like a named one, also on your other devices with this version.',
+          help: 'states',
+        },
+        {
+          title: 'Dragging in the tree is easier',
+          text: 'A label at the pointer says where the entries land, and spots that take nothing are grayed out. A collapsed window or entry opens when you rest on it. Under Settings → Appearance you can also have a preview shown where they land.',
+          help: 'controls',
+        },
+        {
           title: 'Get missing titles',
           text: 'Right-click a window with saved tabs that show only their address and choose “Get missing titles”. Tab-Bat opens each page for a moment in the background and takes its title, so the websites are visited. By default the pages are then in the browser’s history.',
           help: 'controls',
@@ -295,6 +305,16 @@ export default defineMessages({
           title: 'Fenster ins Archiv verschieben und zurück',
           text: 'Zieh ein Fenster, offen oder gespeichert, auf das Archiv oder wähle per Rechtsklick „Ins Archiv verschieben“. Name und Favoritenmarke behält es dort, und ein offenes schließt sich, alle Tabs gespeichert. Mit „In die Liste zurückholen“ oder durch Herausziehen kommt es zurück, ohne dass es sich öffnet.',
           help: 'states',
+        },
+        {
+          title: 'Ein Fenster in der Liste behalten',
+          text: 'Wähle per Rechtsklick auf ein Fenster ohne Namen „In der Liste behalten“. Es bleibt dann mit allen Tabs in der Liste, wenn du es schließt, wie ein benanntes, auch auf deinen anderen Geräten mit dieser Version.',
+          help: 'states',
+        },
+        {
+          title: 'Leichter ziehen im Baum',
+          text: 'Am Zeiger steht, wo die Einträge landen, und Stellen, die nichts aufnehmen, sind ausgegraut. Ein zugeklapptes Fenster oder ein zugeklappter Eintrag öffnet sich, wenn der Zeiger darauf ruht. Unter Einstellungen → Darstellung kannst du dir dort, wo sie landen, auch eine Vorschau zeigen lassen.',
+          help: 'controls',
         },
         {
           title: 'Fehlende Titel holen',
