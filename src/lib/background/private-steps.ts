@@ -84,6 +84,39 @@ export function privatePartsOf(
   return entries.size > 0 ? { windows, entries } : undefined;
 }
 
+/** An entry a step holds though it did not change it, with the list it was in. */
+export interface HeldEntry {
+  node: TreeNode;
+  list: ListId;
+}
+
+/**
+ * What hangs below the entries a step takes out of a stored list into the private windows,
+ * and did not change itself (a saved tab, a note, a group: only what it hangs below moved).
+ * It is stored nowhere from then on and goes with the private window, so the step holds it for
+ * undo. Undefined without any.
+ */
+export function heldBelow(
+  lists: ReadonlyMap<NodeId, ListId>,
+  now: Nodes,
+): ReadonlyMap<NodeId, HeldEntry> | undefined {
+  const held = new Map<NodeId, HeldEntry>();
+  const walk = (parent: NodeId, list: ListId) => {
+    for (const id of now.get(parent)?.children ?? []) {
+      const node = now.get(id);
+      // One the step changed is in it already, with its own list.
+      if (!node || lists.has(id) || held.has(id)) continue;
+      held.set(id, { node, list });
+      walk(id, list);
+    }
+  };
+  for (const [id, list] of lists) {
+    if (id === ROOT_ID || neverStored(list) || !now.has(id)) continue;
+    if (neverStored(listOf(now, id))) walk(id, list);
+  }
+  return held.size > 0 ? held : undefined;
+}
+
 /** The parts of two steps as one; `only`: of the later, only entries the earlier has. */
 export function joinedParts(
   one: PrivateParts | undefined,
@@ -107,7 +140,8 @@ export function joinedParts(
 /**
  * Whether a private window is gone, asked of the tree as it is now. One whose entry went but
  * whose browser window has another (after "Delete everything", which takes the open windows in
- * again as new ones) is still open.
+ * again as new ones) is still open. One whose entry lives on in a stored list (the whole window
+ * moved out) is gone too, once its private browser window is.
  */
 export function privateWindowGone(now: Nodes): (id: NodeId, windowId: number | null) => boolean {
   const open = new Set<number>();
@@ -115,7 +149,8 @@ export function privateWindowGone(now: Nodes): (id: NodeId, windowId: number | n
     const node = now.get(id);
     if (node?.type === 'window' && node.chromeWindowId !== null) open.add(node.chromeWindowId);
   }
-  return (id, windowId) => !now.has(id) && (windowId === null || !open.has(windowId));
+  const isPrivate = (id: NodeId) => now.has(id) && neverStored(listOf(now, id));
+  return (id, windowId) => !isPrivate(id) && (windowId === null || !open.has(windowId));
 }
 
 /** The entries a step took between the private windows and a stored list. */

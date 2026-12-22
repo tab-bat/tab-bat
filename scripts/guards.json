@@ -652,7 +652,7 @@
     "id": "undo-label-names-lists",
     "what": "an undo step's label carries the lists of the entries it names",
     "file": "src/lib/background/browser-actions/tabs.ts",
-    "pattern": "      ...labelListsOf(present.map((id) => listOf(state.sync.tree.map, id))),\n",
+    "pattern": "        ...labelListsOf(named.map(({ list }) => list)),\n",
     "mutation": "",
     "tests": ["src/lib/background/undo-session.test.ts", "src/lib/background/view-messages.test.ts"]
   },
@@ -4766,7 +4766,7 @@
     "id": "refused-part-keeps-step",
     "what": "a private tab the browser refuses to move does not cost a normal tab moved with it its step: it would be lost with the private window",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "      // Back to where they were, those the browser did move before it refused.\n      return { ...named, moveBack: openMoved, onlyInOthers: true };",
+    "pattern": "      // Back to where they were, those the browser did move before it refused.\n      return { ...named, moveBack: openMoved, onlyInOthers: true, refused: true };",
     "mutation": "      return;",
     "tests": ["src/lib/background/private-steps.test.ts"]
   },
@@ -4801,5 +4801,45 @@
     "pattern": "      if (this.toForget) await this.forgetInSession();\n",
     "mutation": "",
     "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "step-holds-below-moved",
+    "what": "a step that takes entries into the private windows holds what hangs below them, so undo brings it back once the private window is closed",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "        held: heldBelow(changes.lists, sync.tree.map),\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "step-holds-only-stored-below",
+    "what": "a step holds nothing below entries that were private before: no private page beyond what it moved",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "    if (id === ROOT_ID || neverStored(list) || !now.has(id)) continue;",
+    "mutation": "    if (id === ROOT_ID || !now.has(id)) continue;",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "moved-out-window-is-gone",
+    "what": "steps about a private window go with it also when its entry lives on in a normal list",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "  return (id, windowId) => !isPrivate(id) &&",
+    "mutation": "  return (id, windowId) => !now.has(id) &&",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "crossing-empties-window",
+    "what": "a normal window emptied by a move into a private one closes without a step of its own, which undo would take back instead of the move",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "    if (!whole) emptiedByClosing(old.sources, closing);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "emptied-window-still-open",
+    "what": "a window marked as emptied by a move whose tab stayed open is a window closed as any later",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "        if (open) return actions.finishClosingLater();\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-steps.test.ts"]
   }
 ]

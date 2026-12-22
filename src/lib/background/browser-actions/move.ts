@@ -250,6 +250,7 @@ export function createMoveActions(
     const closing = tabs.filter(({ id }) => !result.stayed.has(id)).map(({ tabId }) => tabId);
     const whole = windowId !== null && result.stayed.size === 0;
     await keepBrowserOpen({ tabIds: closing, windowIds: whole ? [windowId] : [] });
+    if (!whole) emptiedByClosing(old.sources, closing);
     if (whole) await ignoreGone(browser.windows.remove(windowId));
     else if (closing.length > 0) await ignoreGone(browser.tabs.remove(closing));
     return result;
@@ -297,6 +298,21 @@ export function createMoveActions(
     }
     log('move-across-stayed', { tabCount: staying.length, back });
     return { back, stayed };
+  }
+
+  /**
+   * Before old tabs close in a move between private and normal windows: a normal
+   * window of `windowIds` whose last open tabs they are closes with them, without a step of its
+   * own (see `emptiedBy`). A private window's steps go with it anyway.
+   */
+  function emptiedByClosing(windowIds: readonly number[], tabIds: readonly number[]): void {
+    const closing = new Set(tabIds);
+    for (const node of state.sync.tree.childrenOf(ROOT_ID)) {
+      if (node.type !== 'window' || node.chromeWindowId === null) continue;
+      if (!windowIds.includes(node.chromeWindowId) || neverStored(node.listId)) continue;
+      const open = openTabIdsOf(node.id).flatMap((id) => tabIdOf(id) ?? []);
+      if (open.every((id) => closing.has(id))) emptied(node.chromeWindowId, node.id);
+    }
   }
 
   /**
@@ -577,7 +593,7 @@ export function createMoveActions(
         // Nothing moved: what hangs below the tabs, and a window merged, are as they were.
         state.sync.takeChangeBack(before, { saved: false }),
       );
-      if (!opened) return { ...named, onlyInOthers: true };
+      if (!opened) return { ...named, onlyInOthers: true, refused: true };
       if (state.moveIntoSaved === 'open-all') await openAllTabs(result.windowNodeId);
       if (sourceWindowId !== undefined) await timed('move-groups', sourceWindowId, applyGroups);
       // Undo: the window closes again, the tabs go back and open where they were.
@@ -605,7 +621,7 @@ export function createMoveActions(
       state.sync.takeChangeBack(before, { saved: false });
       for (const window of await read.allWindows()) state.sync.syncWindow(window);
       // Back to where they were, those the browser did move before it refused.
-      return { ...named, moveBack: openMoved, onlyInOthers: true };
+      return { ...named, moveBack: openMoved, onlyInOthers: true, refused: true };
     }
     resplitSoon();
     // Tabs moved into, out of or between groups.
@@ -859,7 +875,7 @@ export function createMoveActions(
   ): Promise<Undoable | void> {
     // Decided before anything moves: a target gone while the
     // question was open, or a place the entry may not go, moves nothing, and is said.
-    const refused: Undoable = { label: t.background.move, onlyInOthers: true };
+    const refused: Undoable = { label: t.background.move, onlyInOthers: true, refused: true };
     if (!state.sync.tree.get(nodeId)) return refused;
     if (!canMove(state.sync.tree.map, nodeId, targetId, position, { alone })) {
       notify(t.background.moveTargetGone, { outcome: 'failed' });
@@ -871,7 +887,11 @@ export function createMoveActions(
       const named = naming([nodeId], t.background.moved, t.background.move);
       if (!reopen) return refused;
       const across = await moveAcross(nodeId, () => move(nodeId, targetId, position, alone));
-      return { ...named, ...acrossUndo([across]) };
+      // Still open where it was, as the browser did not open it in the other kind of window.
+      const stayed =
+        state.sync.tree.get(nodeId) !== undefined &&
+        neverStored(listOf(state.sync.tree.map, nodeId)) !== neverStored(to);
+      return { ...named, ...acrossUndo([across]), ...(stayed ? { refused: true } : {}) };
     }
     allowUserMove([nodeId], to);
     return move(nodeId, targetId, position, alone);

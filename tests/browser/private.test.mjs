@@ -661,6 +661,67 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     },
   );
 
+  await t.test(
+    'undo of a move into a private window that closed brings back what was below the tab',
+    async () => {
+      const windowWith = async (names, incognito) => {
+        const id = await s.run(
+          (url, inPrivate) =>
+            chrome.windows.create({ url, incognito: inPrivate }).then((w) => w.id),
+          names.map((name) => pages.url(name)),
+          incognito,
+        );
+        return waitFor(async () => {
+          const nodes = await s.viewNodes();
+          const win = nodes.find((n) => n.type === 'window' && n.chromeWindowId === id);
+          // By address: the browser says one opened another, and the tree nests those.
+          const tabs = names.map((name) => nodes.find((n) => n.url === pages.url(name)));
+          return win && tabs.every(Boolean) ? { win, tabs } : undefined;
+        });
+      };
+      const from = await windowWith([`${plain}-rest`, `${plain}-top`, `${plain}-under`], false);
+      const into = await windowWith([`${secret}-holds`], true);
+      const [, top, under] = from.tabs;
+      await s.send({ type: 'move', nodeId: under.id, targetId: top.id, position: 'inside' });
+      await s.send({ type: 'save-close', nodeId: under.id });
+      const node = async (id) => (await s.viewNodes()).find((n) => n.id === id);
+      assert.ok(
+        await waitFor(async () => {
+          const now = await node(under.id);
+          return now?.parentId === top.id && now.chromeTabId === null;
+        }),
+        'saved below the tab',
+      );
+      await s.send({
+        type: 'move',
+        nodeId: top.id,
+        targetId: into.win.id,
+        position: 'inside',
+        reopen: true,
+        leave: true,
+      });
+      assert.ok(
+        await waitFor(async () => (await node(top.id))?.parentId === into.win.id),
+        'in the private window',
+      );
+      const { chromeWindowId } = await node(into.win.id);
+      await s.run((id) => chrome.windows.remove(id), chromeWindowId);
+      assert.ok(await waitFor(async () => !(await node(under.id))), 'gone with the window');
+      await s.send({ type: 'undo' });
+      assert.ok(
+        await waitFor(
+          async () =>
+            (await node(top.id))?.parentId === from.win.id &&
+            (await node(under.id))?.parentId === top.id,
+        ),
+        'both back',
+      );
+      assert.equal((await node(under.id)).url, pages.url(`${plain}-under`));
+      const { chromeWindowId: left } = await node(from.win.id);
+      await s.run((id) => chrome.windows.remove(id), left);
+    },
+  );
+
   await t.test('no file of the profile holds the private address', async () => {
     const last = await everything();
     assert.deepEqual(placesWith(last, secret), [], 'also after closing');

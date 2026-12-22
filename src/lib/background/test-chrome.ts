@@ -11,12 +11,39 @@ import type { TestBackground } from './test-background';
 export function fakeChrome(t: TestBackground) {
   let nextTabId = 100;
   let nextWindowId = 50;
+  let nextGroupId = 900;
   const removed: { id: number; savedFirst: boolean }[] = [];
   const moves: number[] = [];
   vi.spyOn(browser.system.display, 'getInfo').mockImplementation((() =>
     Promise.resolve([])) as never);
   vi.spyOn(browser.runtime, 'getPlatformInfo').mockResolvedValue({ os: 'linux' } as never);
-  vi.spyOn(browser.tabGroups, 'query').mockResolvedValue([] as never);
+  vi.spyOn(browser.tabGroups, 'query').mockImplementation(((query: { windowId?: number }) =>
+    Promise.resolve(
+      [...t.browserModel.windows.values()]
+        .filter((window) => query.windowId === undefined || query.windowId === window.id)
+        .flatMap((window) => (window.groups ?? []).map((g) => ({ ...g, windowId: window.id }))),
+    )) as never);
+  vi.spyOn(browser.tabGroups, 'update').mockImplementation(((id: number, props: object) => {
+    for (const window of t.browserModel.windows.values()) {
+      window.groups = window.groups?.map((g) => (g.id === id ? { ...g, ...props } : g));
+    }
+    return Promise.resolve({});
+  }) as never);
+  vi.spyOn(browser.tabs, 'group').mockImplementation(((options: Browser.tabs.GroupOptions) => {
+    const id = options.groupId ?? nextGroupId++;
+    const tabIds = [options.tabIds].flat();
+    for (const window of t.browserModel.windows.values()) {
+      const inside = window.tabs.filter((tab) => tabIds.includes(tab.id));
+      for (const tab of inside) tab.groupId = id;
+      if (inside.length > 0 && !window.groups?.some((g) => g.id === id)) {
+        window.groups = [
+          ...(window.groups ?? []),
+          { id, title: '', color: 'grey', collapsed: false },
+        ];
+      }
+    }
+    return Promise.resolve(id);
+  }) as never);
   vi.spyOn(browser.windows, 'create').mockImplementation(((data?: Browser.windows.CreateData) => {
     const id = nextWindowId++;
     const incognito = Boolean(data?.incognito);
@@ -27,7 +54,7 @@ export function fakeChrome(t: TestBackground) {
       t.browserModel.removeTab(data.tabId);
       tab = t.browserModel.addTab(id, data.tabId, moved.url!);
     } else {
-      tab = t.browserModel.addTab(id, nextTabId++, 'chrome://newtab/');
+      tab = t.browserModel.addTab(id, nextTabId++, [data?.url].flat()[0] ?? 'chrome://newtab/');
     }
     return Promise.resolve({ id, incognito, tabs: [tab] });
   }) as never);

@@ -18,11 +18,13 @@ import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '
 import { isKnown, UNKNOWN, unknownOnError, type Unknown } from '../unknown';
 import { historyOf, PRIVATE_STEPS_KEPT, UNDO_STEPS_KEPT } from '../undo-history';
 import {
+  heldBelow,
   joinedParts,
   privatePartsOf,
   privateWindowGone,
   trimSteps,
   withoutGoneWindows,
+  type HeldEntry,
   type PrivateLabel,
   type PrivateParts,
 } from './private-steps';
@@ -56,6 +58,8 @@ export interface Undoable {
    * has them then, still open, without loading them again (`moveBack`).
    */
   moveBack?: string[];
+  /** A part that did not move (refused, taken back): the label of a step of several leaves it out. */
+  refused?: boolean;
   /**
    * The step goes on over several tasks: one with the same key joins the one before (with its
    * own label, for the whole), so that all of it is taken back at once. Only in memory.
@@ -90,6 +94,11 @@ export interface UndoStep extends Undoable {
   crossing?: CrossingPath;
   /** What it has to do with the private windows: forgotten when they close. */
   privately?: PrivateParts;
+  /**
+   * What it took into the private windows without changing it (`heldBelow`): undo brings back
+   * what of it is gone by then. What is still there is not touched.
+   */
+  held?: ReadonlyMap<NodeId, HeldEntry>;
 }
 
 /**
@@ -241,6 +250,9 @@ function joined(before: UndoStep, later: UndoStep): UndoStep {
     at: before.at,
     ...(labelLists.length > 0 ? { labelLists } : {}),
     privately: joinedParts(before.privately, later.privately),
+    ...(before.held || later.held
+      ? { held: new Map([...(later.held ?? []), ...(before.held ?? [])]) }
+      : {}),
     // As each entry was before all of it, and as it is after all of it.
     previous: new Map([...later.previous, ...before.previous]),
     lists: new Map([...later.lists, ...before.lists]),
@@ -904,6 +916,7 @@ export class Commit {
           ...taken.upserts.map((node) => [node.id, node] as const),
         ]),
         ...(crossing ? { crossing } : {}),
+        held: heldBelow(changes.lists, sync.tree.map),
         privately: privatePartsOf(taken, sync.tree.map, rest.labelPrivate?.entries),
       };
       // Of a private window that closed with this step, nothing is kept, not even for undo.

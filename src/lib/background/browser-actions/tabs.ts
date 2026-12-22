@@ -18,6 +18,9 @@ import { toBrowserTab } from '../browser-read';
 import type { Background } from '../context';
 import { movesWithin } from './move-index';
 
+/** How a step reads, and what its label names (see `Undoable`). */
+export type StepNames = Pick<Undoable, 'label' | 'labelLists' | 'labelPrivate'>;
+
 export type TabActions = ReturnType<typeof createTabActions>;
 
 export function createTabActions(bg: Background) {
@@ -84,17 +87,34 @@ export function createTabActions(bg: Background) {
    * windows, whose names go when their window closes (`labelPrivate`). Entries no longer in
    * the tree are left out.
    */
-  function naming(
+  function naming(ids: readonly NodeId[], text: NamedText, plain: string): StepNames {
+    return namingBut(ids, text, plain)([]);
+  }
+
+  /**
+   * As `naming`, on the tree as it is now, for a step of several parts whose names are read
+   * before it runs: called after it with the entries that did not move, which it leaves out.
+   */
+  function namingBut(
     ids: readonly NodeId[],
     text: NamedText,
     plain: string,
-  ): Pick<Undoable, 'label' | 'labelLists' | 'labelPrivate'> {
-    const present = inTreeOrder([...new Set(ids)].filter((id) => state.sync.tree.get(id)));
-    const ofPrivate = present.filter((id) => neverStored(listOf(state.sync.tree.map, id)));
-    return {
-      label: namedLabel(text, plain, present.map(ownName)),
-      ...labelListsOf(present.map((id) => listOf(state.sync.tree.map, id))),
-      ...(ofPrivate.length > 0 ? { labelPrivate: { entries: ofPrivate, plain } } : {}),
+  ): (refused: readonly NodeId[]) => StepNames {
+    const present = inTreeOrder([...new Set(ids)].filter((id) => state.sync.tree.get(id))).map(
+      (id) => ({ id, name: ownName(id), list: listOf(state.sync.tree.map, id) }),
+    );
+    return (refused) => {
+      const named = present.filter(({ id }) => !refused.includes(id));
+      const ofPrivate = named.filter(({ list }) => neverStored(list)).map(({ id }) => id);
+      return {
+        label: namedLabel(
+          text,
+          plain,
+          named.map(({ name }) => name),
+        ),
+        ...labelListsOf(named.map(({ list }) => list)),
+        ...(ofPrivate.length > 0 ? { labelPrivate: { entries: ofPrivate, plain } } : {}),
+      };
     };
   }
 
@@ -377,6 +397,7 @@ export function createTabActions(bg: Background) {
     unloadTab,
     titleOf,
     naming,
+    namingBut,
     adoptedStep,
     sayAdoptedPrivately,
     lookAgainAt,

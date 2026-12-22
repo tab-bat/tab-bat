@@ -4,15 +4,16 @@
  * real queue, lists and handlers against a fake browser.
  */
 import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { t as texts } from '../i18n';
-import type { ToViewMessage } from '../messages';
+import type { FromViewMessage, ToViewMessage } from '../messages';
 import type { ListInfo } from '../tree/lists';
 import { listOf } from '../tree/lists';
 import { listId } from '../tree/test-tree';
-import { MAIN_LIST, PRIVATE_LIST, type NodeId, type WindowNode } from '../tree/types';
+import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type NodeId, type WindowNode } from '../tree/types';
 import { PRIVATE_STEPS_KEPT, UNDO_STEPS_KEPT } from '../undo-history';
+import { WINDOW_CLOSE_GRACE_MS } from './context';
 import { testBackground, type TestBackground } from './test-background';
 import { closesEmptied, fakeChrome, openWindow } from './test-chrome';
 
@@ -45,19 +46,36 @@ async function closed(t: TestBackground, windowId: number): Promise<void> {
   await t.settle();
 }
 
+/** Past the time after which the background takes a window as closed by the user. */
+const grace = async (t: TestBackground) => {
+  await vi.advanceTimersByTimeAsync(WINDOW_CLOSE_GRACE_MS + 200);
+  await t.settle();
+};
+
 /** Everything the steps, the views and the session's memory hold, as text. */
 const held = (t: TestBackground) =>
   JSON.stringify([
     ...['undo', 'redo'].flatMap((kind) =>
       t.commit
         .stepsOf(kind as 'undo' | 'redo')
-        .map((step) => [step.label, [...step.previous], [...step.nodesAfter]]),
+        .map((step) => [
+          step.label,
+          [...step.previous],
+          [...step.nodesAfter],
+          [...(step.held ?? [])],
+        ]),
     ),
     t.views.filter((m: ToViewMessage) => m.type === 'undo-state').at(-1),
     t.session.at(-1),
   ]);
 
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('a private window closes', () => {
   it('its steps go from undo and redo, also in the open views; the others stay', async () => {
@@ -297,6 +315,37 @@ describe('a private window closes', () => {
     expect(labels(t).undo.at(-1)).toBe(texts.background.renamed('normal'));
   });
 
+  it('a step from inside it goes also when the whole window was moved to a normal list', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1);
+    const p = await openWindow(t, 7, { incognito: true });
+    fakeChrome(t);
+    closesEmptied(t);
+    await t.fromView({ type: 'set-favorite', nodeIds: [p.tabs[0]!], favorite: true });
+    Object.assign(t.browserModel.windows.get(7)!.tabs[0]!, {
+      url: 'https://ok.example/',
+      title: 'Fine',
+    });
+    t.events.tabUpdated(71, { url: 'https://ok.example/' }, t.browserModel.tab(71)!);
+    await t.settle();
+    await t.fromView({
+      type: 'move',
+      nodeId: p.window,
+      targetId: n.window,
+      position: 'after',
+      ...YES,
+    });
+    await t.settle();
+    expect(listOf(t.state.sync.tree.map, p.window)).toBe(MAIN_LIST);
+    expect(t.browserModel.windows.has(7)).toBe(false);
+    expect(held(t)).not.toContain('example.com/71');
+    // The move itself stays, and brings the window back whole.
+    expect(labels(t).undo).toHaveLength(1);
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    expect(listOf(t.state.sync.tree.map, p.window)).toBe(PRIVATE_LIST);
+    expect(t.state.sync.tree.childrenOf(p.window).map(({ id }) => id)).toEqual(p.tabs);
+  });
+
   it('a tab moved on to another private window takes no step of the closed one along', async () => {
     const t = await testBackground({ lists: LISTS });
     const p = await openWindow(t, 7, { incognito: true });
@@ -364,13 +413,46 @@ describe('a private window closes', () => {
         );
         expect(t.state.sync.tree.get(p.tabs[0]!)?.parentId).toBe(p.window);
         expect(t.state.sync.tree.get(n.tabs[0]!)?.parentId).toBe(q.window);
-        expect(labels(t).undo).toHaveLength(1);
+        // The label says what moved, not what was asked for.
+        expect(labels(t).undo).toEqual([
+          texts.background.moved('Title of https://example.com/11', 0),
+        ]);
         await closed(t, 8);
         await t.fromView({ type: 'undo' });
         expect(t.state.sync.tree.get(n.tabs[0]!)?.parentId).toBe(n.window);
         vi.restoreAllMocks();
       }
     }
+  });
+
+  it('the label of a move of several leaves out the one that stayed where it was', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1);
+    const p = await openWindow(t, 7, { incognito: true });
+    fakeChrome(t);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const create = vi.mocked(browser.tabs.create).getMockImplementation() as unknown as (
+      props: object,
+    ) => Promise<unknown>;
+    vi.mocked(browser.tabs.create).mockImplementation(((props: { url?: string }) =>
+      props.url === 'https://example.com/12'
+        ? Promise.reject(new Error('No'))
+        : create(props)) as never);
+    await t.fromView({
+      type: 'batch',
+      label: 'Moved',
+      step: 'moved',
+      messages: n.tabs.map((nodeId) => ({
+        type: 'move',
+        nodeId,
+        targetId: p.window,
+        position: 'inside',
+        ...YES,
+      })),
+    });
+    expect(t.state.sync.tree.get(n.tabs[0]!)?.parentId).toBe(p.window);
+    expect(t.state.sync.tree.get(n.tabs[1]!)?.parentId).toBe(n.window);
+    expect(labels(t).undo).toEqual([texts.background.moved('Title of https://example.com/11', 0)]);
   });
 
   it('redo of a move that takes the last tab of a normal window leaves no empty window', async () => {
@@ -479,5 +561,303 @@ describe('clearing the history', () => {
     expect(nameOf(t, n.window)).toBe('one');
     await t.fromView({ type: 'undo' });
     expect(nameOf(t, n.window)).toBe('one');
+  });
+});
+
+describe('what a step holds though only its parent moved', () => {
+  /** Every entry with its place and what makes it up, but for what the browser decides. */
+  const entries = (t: TestBackground, of: NodeId = ROOT_ID): string[] =>
+    t.state.sync.tree.childrenOf(of).flatMap((n) => {
+      const what = n.type === 'tab' ? n.url : n.type === 'note' ? n.text : n.type;
+      return [`${of}/${n.id} ${what}`, ...entries(t, n.id)];
+    });
+  const savedTab = (id: string) => ({
+    id,
+    type: 'tab' as const,
+    chromeTabId: null,
+    url: `https://saved.example/${id}`,
+    title: id,
+    pinned: false,
+    active: false,
+  });
+
+  /**
+   * Window 1 with an open tab that holds a saved tab with a note below it, a group of a saved
+   * tab, and another open tab; a second normal window and a private one.
+   */
+  async function nested() {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1);
+    const other = await openWindow(t, 2);
+    const p = await openWindow(t, 7, { incognito: true });
+    fakeChrome(t);
+    closesEmptied(t);
+    t.commit.enqueue(() => {
+      const { tree } = t.state.sync;
+      tree.insert(savedTab('below'), n.tabs[0]!);
+      tree.insert({ id: 'note', type: 'note', text: 'a note' }, 'below');
+      tree.insert(
+        { id: 'g', type: 'group', chromeGroupId: null, title: 'G', color: 'red' },
+        n.window,
+      );
+      tree.insert(savedTab('grouped'), 'g');
+    });
+    await t.settle();
+    await rename(t, n.window, 'Work');
+    return { t, n, other, p };
+  }
+
+  for (const whole of [false, true]) {
+    it(`moved into a private window that closed, ${whole ? 'a whole window' : 'tab and group'}: all of it comes back`, async () => {
+      const { t, n, p } = await nested();
+      const before = entries(t, n.window);
+      const ids = whole ? [n.window] : [n.tabs[0]!, 'g'];
+      await t.fromView({
+        type: 'batch',
+        label: 'Moved',
+        step: 'moved',
+        messages: ids.map((nodeId) => ({
+          type: 'move',
+          nodeId,
+          targetId: p.window,
+          position: 'inside',
+          ...YES,
+        })),
+      });
+      expect(listOf(t.state.sync.tree.map, 'note')).toBe(PRIVATE_LIST);
+      await closed(t, 7);
+      expect(t.state.sync.tree.get('note')).toBeUndefined();
+      // Only what was normal: nothing of the private window it went into.
+      expect(held(t)).toContain('saved.example/grouped');
+      expect(held(t)).not.toContain('example.com/7');
+
+      await t.fromView({ type: 'undo' });
+      expect(entries(t, n.window)).toEqual(before);
+      for (const id of ['below', 'note', 'g', 'grouped']) {
+        expect(listOf(t.state.sync.tree.map, id), id).toBe(MAIN_LIST);
+      }
+      await t.settle();
+      const stored = new Set((await t.state.store.loadNodes()).map((node) => node.id));
+      for (const id of ['below', 'note', 'g', 'grouped']) expect(stored, id).toContain(id);
+
+      // Redo takes it away again as the closed window did, and undo brings all of it back.
+      await t.fromView({ type: 'redo' });
+      await t.fromView({ type: 'undo' });
+      expect(entries(t, n.window)).toEqual(before);
+    });
+  }
+
+  it('undone while the private window is open: nothing doubled, and what moved on there stays', async () => {
+    const { t, n, p } = await nested();
+    const q = await openWindow(t, 8, { incognito: true });
+    const before = entries(t, n.window);
+    const move = {
+      type: 'move',
+      nodeId: n.tabs[0]!,
+      targetId: p.window,
+      position: 'inside',
+      ...YES,
+    } as const;
+    await t.fromView(move);
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    expect(entries(t, n.window)).toEqual(before);
+    await t.fromView({ type: 'redo' });
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    expect(entries(t, n.window)).toEqual(before);
+
+    await t.fromView(move);
+    t.commit.enqueue(() => t.state.sync.tree.move('note', q.window));
+    await t.settle();
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    expect(t.state.sync.tree.get('note')?.parentId).toBe(q.window);
+    expect(t.state.sync.tree.get('below')?.parentId).toBe(n.tabs[0]);
+  });
+
+  it('a private tab moved out, undone, its window closed: redo brings what is below it too', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1);
+    const p = await openWindow(t, 7, { incognito: true });
+    fakeChrome(t);
+    closesEmptied(t);
+    const tab = p.tabs[0]!;
+    t.commit.enqueue(() => void t.state.sync.tree.insert(savedTab('below'), tab));
+    await t.settle();
+    await t.fromView({ type: 'move', nodeId: tab, targetId: n.window, position: 'inside', ...YES });
+    expect(listOf(t.state.sync.tree.map, 'below')).toBe(MAIN_LIST);
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    expect(listOf(t.state.sync.tree.map, 'below')).toBe(PRIVATE_LIST);
+    await closed(t, 7);
+    await t.fromView({ type: 'redo' });
+    expect(t.state.sync.tree.get('below')?.parentId).toBe(tab);
+    expect(listOf(t.state.sync.tree.map, 'below')).toBe(MAIN_LIST);
+  });
+
+  // Elsewhere what is below stays in the tree where its parent went, or goes with a step that
+  // records every entry it deletes; so undo of the steps in their order brings all of it back.
+  const actions: Record<string, (n: NodeId, other: NodeId, tab: NodeId) => FromViewMessage[]> = {
+    'deleting a tab': (_n, _other, tab) => [{ type: 'delete', nodeId: tab, withChildren: true }],
+    'deleting a window': (n) => [{ type: 'delete', nodeId: n }],
+    'merging saved windows, then deleting the target': (n, other) => [
+      { type: 'move', nodeId: n, targetId: other, position: 'inside' },
+      { type: 'delete', nodeId: other },
+    ],
+    'moving a saved tab, then deleting the target': (_n, other, tab) => [
+      { type: 'move', nodeId: tab, targetId: other, position: 'inside' },
+      { type: 'delete', nodeId: other },
+    ],
+    'moving to the archive, then clearing it': (n) => [
+      { type: 'move-to-archive', nodeIds: [n] },
+      { type: 'delete', nodeId: n },
+    ],
+    'moving to a private list, then deleting there': (n) => [
+      { type: 'move-to-list', nodeIds: [n], listId: VAULT },
+      { type: 'delete', nodeId: n },
+    ],
+  };
+  for (const [name, messages] of Object.entries(actions)) {
+    it(`${name}: undo brings back what is below too`, async () => {
+      const { t, n, other } = await nested();
+      if (name.includes(' saved ')) {
+        // Undo of a delete opens a window that was open, with the saved tabs in it: open there
+        // they no longer follow the entry they hang below. Saved ones show the steps alone.
+        await rename(t, other.window, 'Other');
+        await closed(t, 1);
+        await closed(t, 2);
+        await grace(t);
+      }
+      const before = entries(t);
+      const steps = labels(t).undo.length;
+      const all = messages(n.window, other.window, n.tabs[0]!);
+      for (const message of all) {
+        await t.fromView(message);
+        await t.settle();
+      }
+      expect(entries(t)).not.toEqual(before);
+      expect(labels(t).undo).toHaveLength(steps + all.length);
+      while (labels(t).undo.length > steps) await t.fromView({ type: 'undo', leave: [VAULT] });
+      await t.settle();
+      expect(entries(t).sort()).toEqual([...before].sort());
+    });
+  }
+});
+
+describe('a move between normal and private that empties a window', () => {
+  for (const [how, tabs, name, note] of [
+    ['its only tab', 1, '', false],
+    ['its only tab, named', 1, 'Work', false],
+    ['its only open tab, beside a note', 1, 'Work', true],
+    ['both tabs at once', 2, '', false],
+  ] as const) {
+    it(`into a private window, ${how}: one step, and one undo brings it back`, async () => {
+      const t = await testBackground({ lists: LISTS });
+      const n = await openWindow(t, 1, { tabs });
+      const p = await openWindow(t, 7, { incognito: true });
+      if (name) await rename(t, n.window, name);
+      if (note) {
+        t.commit.enqueue(
+          () => void t.state.sync.tree.insert({ id: 'note', type: 'note', text: 'a' }, n.window),
+        );
+        await t.settle();
+      }
+      const inside = [...n.tabs, ...(note ? ['note'] : [])];
+      fakeChrome(t);
+      closesEmptied(t);
+      const steps = labels(t).undo.length;
+      await t.fromView({
+        type: 'batch',
+        label: 'Moved',
+        step: 'moved',
+        messages: n.tabs.map((nodeId) => ({
+          type: 'move',
+          nodeId,
+          targetId: p.window,
+          position: 'inside',
+          ...YES,
+        })),
+      });
+      await grace(t);
+      expect(labels(t).undo).toHaveLength(steps + 1);
+      await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+      await grace(t);
+      expect(t.state.sync.tree.childrenOf(n.window).map(({ id }) => id)).toEqual(inside);
+      expect(t.state.sync.tree.hasOpen(n.window)).toBe(true);
+      expect(t.browserModel.windows.size).toBe(2);
+      // Redo empties it again: also no step, so undo still takes back the move.
+      await t.fromView({ type: 'redo' });
+      await grace(t);
+      expect(labels(t)).toMatchObject({ redo: [] });
+      expect(labels(t).undo).toHaveLength(steps + 1);
+      await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+      expect(t.state.sync.tree.childrenOf(n.window).map(({ id }) => id)).toEqual(inside);
+    });
+  }
+
+  it('out of a private window: one step too', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1);
+    const p = await openWindow(t, 7, { incognito: true, tabs: 1 });
+    fakeChrome(t);
+    closesEmptied(t);
+    await t.fromView({
+      type: 'move',
+      nodeId: p.tabs[0]!,
+      targetId: n.window,
+      position: 'inside',
+      ...YES,
+    });
+    await grace(t);
+    expect(labels(t).undo).toHaveLength(1);
+    expect(t.state.sync.tree.get(p.window)).toBeUndefined();
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    await grace(t);
+    expect(labels(t)).toMatchObject({ undo: [] });
+    expect(t.state.sync.tree.get(p.tabs[0]!)?.parentId).toBe(p.window);
+  });
+
+  it('refused: the window stays, and closed later it is a step as any', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1, { tabs: 1 });
+    const p = await openWindow(t, 7, { incognito: true });
+    await rename(t, n.window, 'Work');
+    fakeChrome(t);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.mocked(browser.tabs.create).mockRejectedValue(new Error('No'));
+    await t.fromView({
+      type: 'move',
+      nodeId: n.tabs[0]!,
+      targetId: p.window,
+      position: 'inside',
+      ...YES,
+    });
+    expect(t.state.sync.tree.get(n.tabs[0]!)?.parentId).toBe(n.window);
+    expect(t.state.movedAway.size).toBe(0);
+    const steps = labels(t).undo.length;
+    await closed(t, 1);
+    await grace(t);
+    expect(labels(t).undo).toHaveLength(steps + 1);
+  });
+
+  it('a page that keeps its tab open: the window closed later is a step as any', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1, { tabs: 1 });
+    const p = await openWindow(t, 7, { incognito: true });
+    await rename(t, n.window, 'Work');
+    fakeChrome(t);
+    vi.mocked(browser.tabs.remove).mockResolvedValue(undefined);
+    await t.fromView({
+      type: 'move',
+      nodeId: n.tabs[0]!,
+      targetId: p.window,
+      position: 'inside',
+      ...YES,
+    });
+    // The page asked before closing, and the user stayed: a tab of the window again.
+    t.events.tabUpdated(11, { title: 'Still here' }, t.browserModel.tab(11)!);
+    await t.settle();
+    expect(t.state.sync.tree.hasOpen(n.window)).toBe(true);
+    const steps = labels(t).undo.length;
+    await closed(t, 1);
+    await grace(t);
+    expect(labels(t).undo).toHaveLength(steps + 1);
   });
 });

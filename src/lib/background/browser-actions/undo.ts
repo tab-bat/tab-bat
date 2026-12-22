@@ -82,7 +82,14 @@ export function createUndoActions(
     // `leavesOf` alike); no other.
     if (step.crossing) commit.allowCrossing('undo-of-crossing');
     else if (leaves.length > 0) commit.allowCrossing('confirmed-undo');
-    state.sync.undo(step.previous, step.lists, {
+    // What went into the private windows with the entries it moved, and is gone with them.
+    const lost = [...(step.held ?? [])].filter(([id]) => !state.sync.tree.get(id));
+    const previous = new Map([
+      ...lost.map(([id, { node }]) => [id, node] as const),
+      ...step.previous,
+    ]);
+    const lists = new Map([...lost.map(([id, { list }]) => [id, list] as const), ...step.lists]);
+    state.sync.undo(previous, lists, {
       lists: step.listsAfter,
       nodes: step.nodesAfter,
       goesBack: new Set(step.moveBack),

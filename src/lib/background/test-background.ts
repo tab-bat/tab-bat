@@ -227,7 +227,7 @@ export class FakeWindows {
         discarded: false,
         autoDiscardable: true,
         frozen: false,
-        groupId: -1,
+        groupId: tab.groupId ?? -1,
         selected: false,
       } as Tab;
     }

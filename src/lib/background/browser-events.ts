@@ -485,6 +485,11 @@ export function createBrowserEvents(
       enqueue(() => {
         state.sync.windowRemoved(windowId);
         const merged = state.mergedAway.delete(emptied);
+        // Not empty after all (a tab whose page kept it open): a window closed as any.
+        const open = state.sync.tree
+          .descendantsOf(emptied)
+          .some((n) => n.type === 'tab' && n.chromeTabId !== null);
+        if (open) return actions.finishClosingLater();
         if (merged && state.sync.tree.get(emptied)?.children.length === 0) {
           state.sync.deleteNode(emptied);
         } else state.sync.finishClosingOf(emptied);

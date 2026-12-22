@@ -276,7 +276,7 @@ export function createLinkMenu(
   bg: Pick<Background, 'state' | 'commit' | 'lists' | 'log' | 'notify'>,
   actions: Pick<OpeningActions, 'openAddedTabs'> &
     Pick<MoveActions, 'moveEntry'> &
-    Pick<TabActions, 'naming' | 'settleHeldBack'>,
+    Pick<TabActions, 'naming' | 'namingBut' | 'settleHeldBack'>,
   deps: LinkMenuDeps,
 ) {
   const { state, commit, log, notify } = bg;
@@ -772,7 +772,7 @@ export function createLinkMenu(
     const targetWindow = windowOf(state.sync.tree.map, before.id)?.id;
     const within = moving.every((id) => windowOf(state.sync.tree.map, id)?.id === targetWindow);
     // Named before the moves, by the same rule as a move in the tree.
-    const named = actions.naming(moving, t.background.moved, t.background.move);
+    const names = actions.namingBut(moving, t.background.moved, t.background.move);
     const { tree } = state.sync;
     const openOf = (id: NodeId) =>
       [tree.get(id), ...tree.descendantsOf(id)].flatMap((n) =>
@@ -812,7 +812,7 @@ export function createLinkMenu(
     const reopen = done.flatMap((step) => step.reopen ?? []);
     const moveBack = done.flatMap((step) => step.moveBack ?? []);
     return {
-      ...named,
+      ...names(moving.filter((_, i) => steps[i]?.refused)),
       ...(close.length > 0 ? { close } : {}),
       ...(reopen.length > 0 ? { reopen } : {}),
       ...(moveBack.length > 0 ? { moveBack } : {}),

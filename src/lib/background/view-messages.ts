@@ -42,14 +42,12 @@ import { nextOnCloseKnownSetting } from '../settings';
 import { canOpenWithWindow } from '../tree/start-tabs';
 import { ignoreGone, tellView } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
+import type { StepNames } from './browser-actions/tabs';
 import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
 import type { createPrivateWindowsController } from './private-windows-controller';
 import type { LinkMenu } from './link-menu';
 import { TITLES_ASK, type TitleRun } from './title-run';
-
-/** A batch's label naming its entries, and their lists (`naming`). */
-type BatchNames = Pick<Undoable, 'label' | 'labelLists' | 'labelPrivate'>;
 
 type ViewHandler<M extends FromViewMessage> = (
   message: M,
@@ -101,6 +99,7 @@ export function createViewMessages(
     moveEntry,
     takeBack,
     naming,
+    namingBut,
     activate,
     openTabIdsOf,
     openNextFirst,
@@ -873,7 +872,9 @@ export function createViewMessages(
    * The label of a batch a view asks to name (`step`), on the tree as it is before it runs:
    * the entries it is `about`, else those its parts act on. Without a step the view's label.
    */
-  function named(message: Extract<FromViewMessage, { type: 'batch' }>): BatchNames | undefined {
+  function named(
+    message: Extract<FromViewMessage, { type: 'batch' }>,
+  ): ((refused: readonly NodeId[]) => StepNames) | undefined {
     if (!isNamedStep(message.step)) return undefined;
     // A delete of several with their child tabs says so, as the delete of one does.
     const withChildren =
@@ -887,7 +888,7 @@ export function createViewMessages(
         'nodeId' in part && isNodeId(part.nodeId) ? [part.nodeId] : [],
       );
     const text = withChildren ? t.background.deletedWithChildren : namedStepText(message.step);
-    return naming(ids, text, message.label);
+    return namingBut(ids, text, message.label);
   }
 
   async function handleViewMessage(
@@ -906,7 +907,7 @@ export function createViewMessages(
     label: string,
     messages: FromViewMessage[],
     port: Browser.runtime.Port,
-    names?: BatchNames,
+    names?: (refused: readonly NodeId[]) => StepNames,
   ): Promise<Undoable | void> {
     // Undo and redo are steps of their own (several of them save each one as it goes), never
     // part of another.
@@ -921,8 +922,11 @@ export function createViewMessages(
     if (blocking || steps.every((step) => !step)) return;
     const done = steps.filter((step): step is Undoable => Boolean(step));
     const moveBack = done.flatMap((step) => step.moveBack ?? []);
+    const refused = parts.flatMap((part, i) =>
+      steps[i]?.refused && 'nodeId' in part && isNodeId(part.nodeId) ? [part.nodeId] : [],
+    );
     return {
-      ...(names ?? { label }),
+      ...(names?.(refused) ?? { label }),
       reopen: done.flatMap((step) => step.reopen ?? []),
       close: done.flatMap((step) => step.close ?? []),
       ...(moveBack.length > 0 ? { moveBack } : {}),
