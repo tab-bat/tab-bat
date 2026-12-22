@@ -7,7 +7,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
-import { PRIVATE_LIST } from '../tree/types';
 import { expectNoSink, testBackground as setup } from './test-background';
 
 const SECRET = 'https://secret.example';

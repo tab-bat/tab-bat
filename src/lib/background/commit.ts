@@ -443,7 +443,7 @@ export class Commit {
     this.queue = this.queue
       .then(
         this.watched(async () => {
-          const undoable = await Promise.resolve()
+          const made = await Promise.resolve()
             .then(task)
             .catch((error: unknown) => {
               // What the task changed before it threw is saved all the same, but as no step
@@ -452,9 +452,8 @@ export class Commit {
               this.deps.log('task-error', { message: errorForLog(error) });
               return undefined;
             });
-          await this.flush(undoable?.onlyInOthers ? undefined : (undoable ?? undefined), {
-            answers,
-          });
+          const undoable = made?.onlyInOthers ? undefined : made;
+          await this.flush(undoable ?? undefined, { answers });
         }),
       )
       .catch((error: unknown) => this.failed(error));
