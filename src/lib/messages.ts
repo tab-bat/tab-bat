@@ -360,6 +360,8 @@ export type FromViewMessage =
   | { type: 'undo'; leave?: ListId[]; steps?: number }
   /** Does the latest step taken back again, or the latest `steps`; `leave` as for `undo`. */
   | { type: 'redo'; leave?: ListId[]; steps?: number }
+  /** Forgets every step to undo and redo, after the user's yes: it cannot be undone. */
+  | { type: 'clear-history' }
   /**
    * Runs several messages as one step, for actions on a selection. It can be undone as a
    * whole if every part can be. `backupFirst`: runs only once a pinned backup is stored

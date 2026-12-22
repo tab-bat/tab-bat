@@ -306,6 +306,8 @@ export default defineMessages({
     movingRefused: 'The browser refused to move the tabs (for example pinned tabs).',
     moveTargetGone:
       'Nothing was moved. The target is no longer there, or the entry cannot go there now.',
+    /** A step whose names went with the private window they were in. */
+    changeStep: 'Changed',
     undone: (label: string) => `${label} (undone)`,
     redone: (label: string) => `${label} (redone)`,
     undoneSteps: (count: number) => `Undone: ${count} steps`,
@@ -671,6 +673,7 @@ export default defineMessages({
       'Der Browser hat das Verschieben abgelehnt (zum Beispiel bei angehefteten Tabs).',
     moveTargetGone:
       'Nichts wurde verschoben. Das Ziel gibt es nicht mehr, oder der Eintrag kann jetzt nicht dorthin.',
+    changeStep: 'Geändert',
     undone: (label: string) => `${label} (rückgängig gemacht)`,
     redone: (label: string) => `${label} (wiederholt)`,
     undoneSteps: (count: number) => `Rückgängig: ${count} Schritte`,

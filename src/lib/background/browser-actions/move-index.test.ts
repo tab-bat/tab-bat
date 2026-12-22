@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TabMove } from '../../shared/mirror';
-import { moveIndex, movesWithin } from './move-index';
+import { moveIndex, movesLikeTree, movesWithin } from './move-index';
 
 /** A strip after the moves, each done as the browser does one: out, then in at the index. */
 function apply(strip: readonly number[], moves: readonly TabMove[]): number[] {
@@ -85,5 +85,23 @@ describe('moving tabs within a window, one by one', () => {
 
   it('tabs already in place do not move', () => {
     expect(movesWithin(strip, [12, 13], 2)).toEqual([]);
+  });
+});
+
+describe('tabs back to where the tree has them', () => {
+  const back = (strip: number[], order: number[], moving: number[]) =>
+    apply(strip, movesLikeTree(strip, order, new Set(moving)));
+
+  it('each after the one before it in the tree, the others as the browser has them', () => {
+    expect(back([2, 3, 1, 4], [1, 2, 3, 4], [1])).toEqual([1, 2, 3, 4]);
+    expect(back([3, 4, 1, 2], [1, 2, 3, 4], [1, 2])).toEqual([1, 2, 3, 4]);
+    // 4 and 3 were swapped meanwhile, and 9 is new to the tree: they stay.
+    expect(back([2, 4, 3, 1, 9], [1, 2, 3, 4], [1])).toEqual([1, 2, 4, 3, 9]);
+    expect(movesLikeTree([1, 2, 3], [1, 2, 3], new Set([2]))).toEqual([]);
+  });
+
+  it('one gone from the strip is left out; all of them moving keep the order of the tree', () => {
+    expect(back([2, 3], [1, 2, 3], [1, 3])).toEqual([2, 3]);
+    expect(back([3, 2, 1], [1, 2, 3], [1, 2, 3])).toEqual([1, 2, 3]);
   });
 });

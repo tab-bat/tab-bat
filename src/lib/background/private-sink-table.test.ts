@@ -522,6 +522,10 @@ const messages: Record<FromViewMessage['type'], Row> = {
     await send(w, { type: 'undo' });
     await send(w, { type: 'redo' });
   },
+  'clear-history': async (w) => {
+    await deleteOne(w);
+    await send(w, { type: 'clear-history' });
+  },
   batch: (w) =>
     send(w, {
       type: 'batch',

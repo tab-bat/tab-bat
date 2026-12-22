@@ -9,6 +9,7 @@ import { isNewTabPage } from '../../tree/new-tab';
 import { windowOf } from '../../tree/rules';
 import { HOLD_SETTLE_MS } from '../../tree/sync';
 import { ROOT_ID, type NodeId } from '../../tree/types';
+import { neverStored } from '../../tree/private-list';
 import { labelListsOf, namedLabel, type NamedText } from '../../undo-label';
 import { getTreeWindowId } from '../../tree-window';
 import { fitAfterAction } from '../attach';
@@ -79,18 +80,21 @@ export function createTabActions(bg: Background) {
   /**
    * A step's label naming entries as they are now (`namedLabel`: `plain` without any), the
    * first in the tree first, with the lists of those entries, which keep the step out of the
-   * session's memory when one is kept private (`labelLists`). Entries no longer in the tree
-   * are left out.
+   * session's memory when one is kept private (`labelLists`), and those of the private
+   * windows, whose names go when their window closes (`labelPrivate`). Entries no longer in
+   * the tree are left out.
    */
   function naming(
     ids: readonly NodeId[],
     text: NamedText,
     plain: string,
-  ): Pick<Undoable, 'label' | 'labelLists'> {
+  ): Pick<Undoable, 'label' | 'labelLists' | 'labelPrivate'> {
     const present = inTreeOrder([...new Set(ids)].filter((id) => state.sync.tree.get(id)));
+    const ofPrivate = present.filter((id) => neverStored(listOf(state.sync.tree.map, id)));
     return {
       label: namedLabel(text, plain, present.map(ownName)),
       ...labelListsOf(present.map((id) => listOf(state.sync.tree.map, id))),
+      ...(ofPrivate.length > 0 ? { labelPrivate: { entries: ofPrivate, plain } } : {}),
     };
   }
 

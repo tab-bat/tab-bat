@@ -84,10 +84,14 @@ describe('moving tabs in the tree moves them in the tab strip', () => {
     expect(strip.strips.get(2)).toEqual([5, 1]);
   });
 
-  it('within its window, and between private windows, no step: the browser keeps its order', async () => {
+  it('within its window a step, moved back open; between private windows none', async () => {
     const t = await withTree(sample);
     fakeStrip({ 1: [1, 2, 3, 4], 2: [5] });
-    expect(await t.actions.move('a', 'c', 'after')).toBeUndefined();
+    expect(await t.actions.move('a', 'c', 'after')).toEqual({
+      label: texts.background.moved('a', 0),
+      labelLists: expect.any(Array) as unknown,
+      moveBack: ['a'],
+    });
 
     const u = await withTree((tree) => {
       tree.window('p', { chromeWindowId: 1, listId: PRIVATE_LIST });

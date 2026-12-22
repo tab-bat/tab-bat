@@ -27,8 +27,8 @@ export default defineMessages({
       count === 1 ? `Undo this step\n${label}` : `Undo ${count} steps, up to this one\n${label}`,
     historyRedoTo: (label: string, count: number) =>
       count === 1 ? `Redo this step\n${label}` : `Redo ${count} steps, up to this one\n${label}`,
-    historyKept: (max: number) =>
-      `Tab-Bat keeps the last ${max} steps to undo and to redo, until the browser closes.`,
+    historyKept: (max: number, ofPrivate: number) =>
+      `Tab-Bat keeps the last ${max} steps to undo and to redo, until the browser closes. Up to ${ofPrivate} steps of private windows come on top, until their window closes.`,
     showActiveTitle:
       'Show the active tab in the tree · Shift+click: follow it from now on (on/off)',
     showActive: 'Show active tab',
@@ -227,8 +227,8 @@ export default defineMessages({
       count === 1
         ? `Diesen Schritt wiederholen\n${label}`
         : `${count} Schritte wiederholen, bis zu diesem\n${label}`,
-    historyKept: (max: number) =>
-      `Tab-Bat behält die letzten ${max} Schritte zum Rückgängigmachen und zum Wiederholen, bis der Browser schließt.`,
+    historyKept: (max: number, ofPrivate: number) =>
+      `Tab-Bat behält die letzten ${max} Schritte zum Rückgängigmachen und zum Wiederholen, bis der Browser schließt. Dazu kommen bis zu ${ofPrivate} Schritte privater Fenster, bis ihr Fenster schließt.`,
     showActiveTitle: 'Aktiven Tab im Baum zeigen · Umschalt+Klick: ihm ab jetzt folgen (an/aus)',
     showActive: 'Aktiven Tab zeigen',
     showActiveFollowing: 'Aktiven Tab zeigen; der Baum folgt ihm',

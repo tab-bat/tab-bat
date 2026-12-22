@@ -7,7 +7,6 @@
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
-import { listOf } from '../tree/lists';
 import { PRIVATE_LIST } from '../tree/types';
 import { expectNoSink, testBackground as setup } from './test-background';
 
@@ -137,7 +136,7 @@ describe('private windows reach no sink', () => {
     expect(t.session.at(-1)).toEqual({ privateWindowIds: [2] });
   });
 
-  it('undo after the private window closed keeps its nested tabs out of every stored list', async () => {
+  it('after a private window closed, undo knows nothing of it, nested tabs neither', async () => {
     const t = await setup();
     t.browserModel.open(1, false);
     const normal = t.browserModel.addTab(1, 10, 'https://example.com/normal');
@@ -171,23 +170,11 @@ describe('private windows reach no sink', () => {
     await t.settle();
     expect(JSON.stringify([...t.state.sync.tree.all()])).not.toContain('secret');
 
-    // Undo: the tabs come back, but only into the private windows.
-    // Reopening is not what this is about: the browser declines.
-    // The typings pick the callback form of `getInfo`; the code awaits the promise form.
-    vi.spyOn(browser.system.display, 'getInfo').mockImplementation((() =>
-      Promise.resolve([])) as never);
-    vi.spyOn(browser.windows, 'create').mockImplementation(() => Promise.reject(new Error('no')));
+    // Its step went with it: undo brings nothing of it back, in memory neither.
+    expect(t.commit.undoState()).toMatchObject({ undo: [], redo: [] });
     t.commit.enqueue(() => t.actions.takeBack('undo'));
     await t.settle();
-    const back = [...t.state.sync.tree.all()].filter(
-      (node) => node.type === 'tab' && node.url.startsWith(SECRET),
-    );
-    expect(back.map((node) => node.id)).toContain(childNode.id);
-    for (const node of t.state.sync.tree.all()) {
-      if (node.type === 'tab' && node.url.startsWith(SECRET)) {
-        expect(listOf(t.state.sync.tree.map, node.id)).toBe(PRIVATE_LIST);
-      }
-    }
+    expect(JSON.stringify([...t.state.sync.tree.all()])).not.toContain('secret');
     await t.commit.backup();
     const stored = JSON.stringify(await t.store.loadNodes());
     expect(stored).toContain('example.com/normal');

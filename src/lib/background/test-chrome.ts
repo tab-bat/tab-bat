@@ -1,0 +1,122 @@
+import { expect, vi } from 'vitest';
+import { browser, type Browser } from 'wxt/browser';
+import { ROOT_ID, type ListId, type NodeId } from '../tree/types';
+import type { TestBackground } from './test-background';
+
+/**
+ * The browser's windows and tabs as moving, closing and opening use them: `tabs.move` moves
+ * them in the model too. `removed` notes, for each tab closed, whether its entry was saved
+ * (no browser id any more) at that moment.
+ */
+export function fakeChrome(t: TestBackground) {
+  let nextTabId = 100;
+  let nextWindowId = 50;
+  const removed: { id: number; savedFirst: boolean }[] = [];
+  const moves: number[] = [];
+  vi.spyOn(browser.system.display, 'getInfo').mockImplementation((() =>
+    Promise.resolve([])) as never);
+  vi.spyOn(browser.runtime, 'getPlatformInfo').mockResolvedValue({ os: 'linux' } as never);
+  vi.spyOn(browser.tabGroups, 'query').mockResolvedValue([] as never);
+  vi.spyOn(browser.windows, 'create').mockImplementation(((data?: Browser.windows.CreateData) => {
+    const id = nextWindowId++;
+    const incognito = Boolean(data?.incognito);
+    t.browserModel.open(id, incognito);
+    let tab: Browser.tabs.Tab;
+    if (data?.tabId !== undefined) {
+      const moved = t.browserModel.tab(data.tabId)!;
+      t.browserModel.removeTab(data.tabId);
+      tab = t.browserModel.addTab(id, data.tabId, moved.url!);
+    } else {
+      tab = t.browserModel.addTab(id, nextTabId++, 'chrome://newtab/');
+    }
+    return Promise.resolve({ id, incognito, tabs: [tab] });
+  }) as never);
+  vi.spyOn(browser.windows, 'remove').mockImplementation(((id: number) => {
+    t.browserModel.windows.delete(id);
+    return Promise.resolve();
+  }) as never);
+  vi.spyOn(browser.windows, 'get').mockImplementation(((id: number) => {
+    const window = t.browserModel.windows.get(id);
+    return window
+      ? Promise.resolve({ id, incognito: Boolean(window.incognito) })
+      : Promise.reject(new Error('No window'));
+  }) as never);
+  vi.spyOn(browser.windows, 'update').mockResolvedValue({} as never);
+  vi.spyOn(browser.tabs, 'create').mockImplementation(((props: Browser.tabs.CreateProperties) => {
+    const tab = t.browserModel.addTab(
+      props.windowId!,
+      nextTabId++,
+      props.url ?? 'chrome://newtab/',
+    );
+    if (props.index !== undefined) {
+      const strip = t.browserModel.windows.get(props.windowId!)!.tabs;
+      strip.splice(props.index, 0, strip.pop()!);
+    }
+    return Promise.resolve(tab);
+  }) as never);
+  vi.spyOn(browser.tabs, 'remove').mockImplementation(((ids: number | number[]) => {
+    for (const id of [ids].flat()) {
+      const node = t.state.sync.nodeOfTab(id);
+      removed.push({ id, savedFirst: node === undefined });
+      t.browserModel.removeTab(id);
+    }
+    return Promise.resolve();
+  }) as never);
+  vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+  vi.spyOn(browser.tabs, 'move').mockImplementation(((
+    ids: number | number[],
+    props: { windowId?: number; index: number },
+  ) => {
+    [ids].flat().forEach((id, i) => {
+      const tab = t.browserModel.tab(id)!;
+      const windowId = props.windowId ?? tab.windowId;
+      t.browserModel.removeTab(id);
+      t.browserModel.addTab(windowId, id, tab.url!);
+      // At the index asked (-1: the end), as the browser puts it.
+      const strip = t.browserModel.windows.get(windowId)!.tabs;
+      const moved = strip.pop()!;
+      strip.splice(props.index < 0 ? strip.length : props.index + i, 0, moved);
+    });
+    moves.push(...[ids].flat());
+    return Promise.resolve([]);
+  }) as never);
+  vi.spyOn(browser.tabs, 'query').mockImplementation(((query: { windowId?: number }) =>
+    Promise.resolve(
+      (t.browserModel.windows.get(query.windowId!)?.tabs ?? []).map((tab) =>
+        t.browserModel.tab(tab.id)!,
+      ),
+    )) as never);
+  vi.spyOn(browser.tabs, 'get').mockImplementation(((id: number) => {
+    const tab = t.browserModel.tab(id);
+    return tab ? Promise.resolve(tab) : Promise.reject(new Error('No tab'));
+  }) as never);
+  return { removed, moves };
+}
+
+/** An open window with tabs (ids windowId * 10 + 1 …), as the browser's events bring it. */
+export async function openWindow(
+  t: TestBackground,
+  windowId: number,
+  { incognito = false, list, tabs = 2 }: { incognito?: boolean; list?: ListId; tabs?: number } = {},
+): Promise<{ window: NodeId; tabs: NodeId[] }> {
+  t.browserModel.open(windowId, incognito);
+  t.events.windowCreated({ id: windowId, incognito });
+  for (let n = 1; n <= tabs; n++) {
+    const tabId = windowId * 10 + n;
+    t.events.tabCreated(t.browserModel.addTab(windowId, tabId, `https://example.com/${tabId}`));
+  }
+  await t.settle();
+  const window = t.state.sync.tree
+    .childrenOf(ROOT_ID)
+    .find((n) => n.type === 'window' && n.chromeWindowId === windowId)!.id;
+  if (list !== undefined) {
+    t.commit.enqueue(() => {
+      // Put there as the user's own move would be.
+      t.commit.allowCrossing('user-move');
+      t.state.sync.tree.update(window, { listId: list });
+    });
+    await t.settle();
+    expect(t.state.sync.tree.get(window)?.listId).toBe(list);
+  }
+  return { window, tabs: t.state.sync.tree.childrenOf(window).map((n) => n.id) };
+}

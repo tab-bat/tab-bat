@@ -484,7 +484,10 @@ export function createBrowserEvents(
       state.movedAway.delete(windowId);
       enqueue(() => {
         state.sync.windowRemoved(windowId);
-        state.sync.finishClosingOf(emptied);
+        const merged = state.mergedAway.delete(emptied);
+        if (merged && state.sync.tree.get(emptied)?.children.length === 0) {
+          state.sync.deleteNode(emptied);
+        } else state.sync.finishClosingOf(emptied);
       });
       return;
     }

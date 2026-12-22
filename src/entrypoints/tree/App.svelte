@@ -471,7 +471,7 @@
         <Icon name="redo" />
       </button>
       <!-- Several steps at once: the history of undo and redo. -->
-      <UndoHistory {client} />
+      <UndoHistory {client} onEmptied={focusTree} />
       <button
         type="button"
         class="undo quick-button"

@@ -16,7 +16,16 @@ import type { TreeSync } from '../tree/sync';
 import { Tree, type TreeChanges } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError, type Unknown } from '../unknown';
-import { historyOf, UNDO_STEPS_KEPT } from '../undo-history';
+import { historyOf, PRIVATE_STEPS_KEPT, UNDO_STEPS_KEPT } from '../undo-history';
+import {
+  joinedParts,
+  privatePartsOf,
+  privateWindowGone,
+  trimSteps,
+  withoutGoneWindows,
+  type PrivateLabel,
+  type PrivateParts,
+} from './private-steps';
 import type { Timer } from './time-limit';
 import { undoForSession, undoFromSession, type StoredUndo } from './undo-session';
 
@@ -28,6 +37,11 @@ export interface Undoable {
    * list kept private stays out of the session's memory, also if it changed none of them.
    */
   labelLists?: ListId[];
+  /**
+   * Set when the label names entries of the private windows: once their window has closed, the
+   * label goes on without names (`private-steps.ts`).
+   */
+  labelPrivate?: PrivateLabel;
   /** Nodes to open again after undoing, because the step closed them in the browser. */
   reopen?: string[];
   /** Tabs to close again (they stay saved) before undoing, because the step opened them. */
@@ -67,6 +81,8 @@ export interface UndoStep extends Undoable {
   nodesAfter: ReadonlyMap<NodeId, TreeNode | null>;
   /** The step moved entries between private and normal with leave: taking it back may too. */
   crossing?: CrossingPath;
+  /** What it has to do with the private windows: forgotten when they close. */
+  privately?: PrivateParts;
 }
 
 /**
@@ -216,12 +232,28 @@ function joined(before: UndoStep, later: UndoStep): UndoStep {
     ...later,
     at: before.at,
     ...(labelLists.length > 0 ? { labelLists } : {}),
+    privately: joinedParts(before.privately, later.privately),
     // As each entry was before all of it, and as it is after all of it.
     previous: new Map([...later.previous, ...before.previous]),
     lists: new Map([...later.lists, ...before.lists]),
     listsAfter: new Map([...before.listsAfter, ...later.listsAfter]),
     nodesAfter: new Map([...before.nodesAfter, ...later.nodesAfter]),
   };
+}
+
+/**
+ * Whether a step changed nothing after all: an entry dropped where it was, or put back there by
+ * the browser. It is no step then, and the steps to redo stay.
+ */
+function changedNothing(
+  { reopen = [], close = [] }: Undoable,
+  taken: TreeChanges,
+  now: ReadonlyMap<NodeId, TreeNode>,
+): boolean {
+  if (reopen.length + close.length > 0) return false;
+  return [...taken.previous].every(
+    ([id, before]) => JSON.stringify(before) === JSON.stringify(now.get(id) ?? null),
+  );
 }
 
 export class Commit {
@@ -826,10 +858,12 @@ export class Commit {
       await this.keepUndoInSession();
       return;
     }
-    if (undoable) {
+    // Steps about private windows that are gone now go too, also in every open view.
+    const forgot = this.forgetGoneWindows(taken);
+    if (undoable && !(kind === 'step' && changedNothing(undoable, taken, sync.tree.map))) {
       const { kind = 'step', ...rest } = undoable;
       const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;
-      const step: UndoStep = {
+      const made: UndoStep = {
         ...rest,
         at: this.deps.now(),
         previous: changes.previous,
@@ -846,16 +880,21 @@ export class Commit {
           ...taken.upserts.map((node) => [node.id, node] as const),
         ]),
         ...(crossing ? { crossing } : {}),
+        privately: privatePartsOf(taken, sync.tree.map, rest.labelPrivate?.entries),
       };
-      const before =
-        kind === 'step' && rest.joins !== undefined
-          ? steps.findIndex((one) => one.joins === rest.joins && one.crossing === crossing)
-          : -1;
-      if (before < 0) steps.push(step);
-      else steps[before] = joined(steps[before]!, step);
-      if (steps.length > UNDO_STEPS_KEPT) steps.shift();
-      if (kind === 'step') this.redoSteps.length = 0;
-      this.undoBehind = true;
+      // Of a private window that closed with this step, nothing is kept, not even for undo.
+      const step = this.withoutGone(made);
+      if (step) {
+        const before =
+          kind === 'step' && rest.joins !== undefined
+            ? steps.findIndex((one) => one.joins === rest.joins && one.crossing === crossing)
+            : -1;
+        if (before < 0) steps.push(step);
+        else steps[before] = joined(steps[before]!, step);
+        trimSteps(steps, UNDO_STEPS_KEPT, PRIVATE_STEPS_KEPT);
+        if (kind === 'step') this.redoSteps.length = 0;
+        this.undoBehind = true;
+      }
     }
     // Saved first, then the views are told: nothing between taking the changes and saving
     // them may throw them away.
@@ -867,7 +906,7 @@ export class Commit {
       this.unsaved.keep(changes);
       this.saveFailed(error);
     }
-    if (undoable) this.tell(this.undoState());
+    if (undoable || forgot) this.tell(this.undoState());
     this.tell({
       type: 'patch',
       upserts: changes.upserts,
@@ -1013,6 +1052,53 @@ export class Commit {
     return privateListsUndoLeaves((id) => kept.has(id), step, sync.tree.map);
   }
 
+  /** A step without what it holds of private windows that are gone; undefined: nothing left. */
+  private withoutGone(
+    step: UndoStep,
+    gone = privateWindowGone(this.sync.tree.map),
+  ): UndoStep | undefined {
+    return withoutGoneWindows(step, gone, this.sync.tree.map, t.background.changeStep);
+  }
+
+  /**
+   * Nothing of a private window stays once it has closed (decision 0002): undo and redo forget
+   * it, however it went (closed in the browser or here, deleted, merged). `taken`: what the task
+   * running now changed. Gives whether a step changed or went.
+   */
+  private forgetGoneWindows(taken: TreeChanges): boolean {
+    const stacks = [this.undoSteps, this.redoSteps];
+    if (!stacks.some((steps) => steps.some((step) => step.privately))) return false;
+    const now = this.sync.tree.map;
+    // An entry that goes belongs to the window it went from, wherever a step knew it.
+    const went = privatePartsOf(
+      {
+        previous: new Map(taken.deletes.map((id) => [id, taken.previous.get(id) ?? null])),
+        lists: taken.lists,
+      },
+      now,
+    );
+    const gone = privateWindowGone(now);
+    let changed = false;
+    for (const steps of stacks) {
+      for (const step of [...steps]) {
+        step.privately = joinedParts(step.privately, went, { only: true });
+        const left = this.withoutGone(step, gone);
+        if (left === step) continue;
+        changed = true;
+        // The same step still, for a run of undo on its way through the history.
+        if (left) Object.assign(step, left);
+        else steps.splice(steps.indexOf(step), 1);
+      }
+    }
+    if (changed) this.undoBehind = true;
+    return changed;
+  }
+
+  /** The latest `count` steps of a stack, as they are now: those a run of undo takes back. */
+  upTo(kind: 'undo' | 'redo', count: number): ReadonlySet<UndoStep> {
+    return new Set((kind === 'undo' ? this.undoSteps : this.redoSteps).slice(-count));
+  }
+
   /** The step `undo` (or `redo`) would take back next. */
   latest(kind: 'undo' | 'redo'): UndoStep | undefined {
     return (kind === 'undo' ? this.undoSteps : this.redoSteps).at(-1);
@@ -1027,8 +1113,8 @@ export class Commit {
   }
 
   /**
-   * A list leaves this device (parked, left, deleted): undo and redo forget their steps, so
-   * that none brings its entries back into another list.
+   * Undo and redo forget their steps: a list leaves this device (parked, left, deleted), so
+   * that none brings its entries back into another list, or the user clears the history.
    */
   forgetSteps(): void {
     if (this.undoSteps.length === 0 && this.redoSteps.length === 0) return;

@@ -23,6 +23,15 @@ export interface UndoHistory {
 /** At most this many steps per stack, undo and redo each. */
 export const UNDO_STEPS_KEPT = 30;
 
+/**
+ * Steps only about the private windows count for themselves, with this limit: they do not push
+ * out the normal ones, nor the other way round.
+ */
+export const PRIVATE_STEPS_KEPT = 30;
+
+/** The most steps a stack can hold. */
+export const MOST_STEPS = UNDO_STEPS_KEPT + PRIVATE_STEPS_KEPT;
+
 export const NO_HISTORY: UndoHistory = { undo: [], redo: [] };
 
 /**

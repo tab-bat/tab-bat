@@ -5,12 +5,19 @@ import { listOf } from '../../tree/lists';
 import { openBefore } from '../../tree/open-window';
 import { neverStored } from '../../tree/private-list';
 import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
-import type { Undoable } from '../commit';
+import type { Undoable, UndoStep } from '../commit';
 import type { Background } from '../context';
 import type { ClosingActions } from './closing';
 import type { GroupActions } from './groups';
 import type { MoveActions } from './move';
 import type { OpeningActions } from './opening';
+
+/** Whether a tab was pinned before a step and not after it. */
+function lostPin(step: UndoStep, id: NodeId): boolean {
+  const before = step.previous.get(id);
+  const after = step.nodesAfter.get(id);
+  return before?.type === 'tab' && before.pinned && after?.type === 'tab' && !after.pinned;
+}
 
 export function createUndoActions(
   bg: Background,
@@ -34,8 +41,8 @@ export function createUndoActions(
    * moved entries between private and normal windows (`moveAcross`) names what it reopened
    * to close (saved where it is first) and what was open before to open again: they go back
    * into their list and open in their old kind of window. Open tabs a step moved between open
-   * windows (`moveBack`) go back as they are, open; only those the browser does not let go
-   * are closed (saved) and opened again.
+   * windows or within one (`moveBack`) go back as they are, open; only those the browser does
+   * not let go to another window are closed (saved) and opened again.
    */
   async function takeOne(
     kind: 'undo' | 'redo',
@@ -77,11 +84,14 @@ export function createUndoActions(
     state.sync.undo(step.previous, step.lists, {
       lists: step.listsAfter,
       nodes: step.nodesAfter,
+      goesBack: new Set(step.moveBack),
     });
     // Taken back in the tree: off the list now, also if the browser part fails below.
     commit.taken(kind, step);
     // Moved back open, where the tree has them now, before the tree follows the browser.
-    const refused = step.moveBack ? await moveBack(step.moveBack) : [];
+    const notBefore = new Set([...step.previous].flatMap(([id, n]) => (n === null ? [id] : [])));
+    const pinned = new Set((step.moveBack ?? []).filter((id) => lostPin(step, id)));
+    const refused = step.moveBack ? await moveBack(step.moveBack, { notBefore, pinned }) : [];
     for (const nodeId of refused) await saveAndClose(nodeId);
     // Groups as they were: the browser follows the tree before the tree follows the browser.
     for (const node of state.sync.tree.childrenOf(ROOT_ID)) {
@@ -100,6 +110,7 @@ export function createUndoActions(
       label: step.label,
       // The names stay with the step taken back: so does the rule for the session's memory.
       ...(step.labelLists ? { labelLists: step.labelLists } : {}),
+      ...(step.labelPrivate ? { labelPrivate: step.labelPrivate } : {}),
       reopen: step.close,
       close: step.reopen,
       ...(step.moveBack ? { moveBack: step.moveBack } : {}),
@@ -135,8 +146,13 @@ export function createUndoActions(
     }
     const labels: string[] = [];
     let refused = false;
+    // The steps chosen, not a number of them: one of them can close a private window, and the
+    // steps about it go with it.
+    const chosen = commit.upTo(kind, steps);
     try {
-      while (labels.length < steps) {
+      for (;;) {
+        const next = commit.latest(kind);
+        if (!next || !chosen.has(next)) break;
         const taken = await takeOne(kind, leave);
         if (taken === undefined) break;
         if (taken === 'refused') {

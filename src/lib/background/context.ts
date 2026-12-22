@@ -44,6 +44,11 @@ export interface BackgroundState {
   nextOpening: Map<NodeId, NodeId>;
   /** Windows that close because their tabs went into a saved window, with their nodes. */
   movedAway: Map<number, NodeId>;
+  /**
+   * Those of `movedAway` that were merged into another window: with nothing left in them they go
+   * when they close, whatever marks they still have.
+   */
+  mergedAway: Set<NodeId>;
   /** The browser window in front, as the browser said last. */
   focusedWindowId?: number;
   /** The active tab the views were told of last. */
@@ -79,6 +84,7 @@ export function newState(
     quietTabs: new Set(),
     nextOpening: new Map(),
     movedAway: new Map(),
+    mergedAway: new Set(),
     openOnOthers: new Map(),
     arrangeTabStrip: false,
     newTabBelow: false,

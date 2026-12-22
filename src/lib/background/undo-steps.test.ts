@@ -10,7 +10,7 @@ import type { ToViewMessage } from '../messages';
 import type { ListInfo } from '../tree/lists';
 import { listOf } from '../tree/lists';
 import { listId } from '../tree/test-tree';
-import { UNDO_STEPS_KEPT } from '../undo-history';
+import { MOST_STEPS } from '../undo-history';
 import { MAIN_LIST, ROOT_ID, type ListId, type NodeId, type WindowNode } from '../tree/types';
 import { testBackground } from './test-background';
 
@@ -112,7 +112,7 @@ describe('the history: several steps at once', () => {
     // Each took the one step the button takes.
     expect(nameOf(t, 'w')).toBeUndefined();
     expect(labels(t).redo).toHaveLength(3);
-    await t.fromView({ type: 'redo', steps: UNDO_STEPS_KEPT + 1 });
+    await t.fromView({ type: 'redo', steps: MOST_STEPS + 1 });
     expect(nameOf(t, 'w')).toBe('one');
   });
 

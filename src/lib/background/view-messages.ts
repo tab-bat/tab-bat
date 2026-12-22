@@ -4,7 +4,7 @@
  * can take back. Requests that would open many tabs at once are asked about first.
  */
 import { notice, type Undoable } from './commit';
-import { stepCount, UNDO_STEPS_KEPT } from '../undo-history';
+import { MOST_STEPS, stepCount } from '../undo-history';
 import {
   isNamedStep,
   labelListsOf,
@@ -50,7 +50,7 @@ import type { LinkMenu } from './link-menu';
 import { TITLES_ASK, type TitleRun } from './title-run';
 
 /** A batch's label naming its entries, and their lists (`naming`). */
-type BatchNames = Pick<Undoable, 'label' | 'labelLists'>;
+type BatchNames = Pick<Undoable, 'label' | 'labelLists' | 'labelPrivate'>;
 
 type ViewHandler<M extends FromViewMessage> = (
   message: M,
@@ -281,7 +281,7 @@ export function createViewMessages(
       const just = message.onlyIfJust;
       if (just && !holdsJust(state.sync.tree.map, message.nodeId, just)) {
         // Something came into the window since the clean-up looked: only its tabs go.
-        let named: Pick<Undoable, 'label' | 'labelLists'> | undefined;
+        let named: Pick<Undoable, 'label' | 'labelLists' | 'labelPrivate'> | undefined;
         const reopen: string[] = [];
         for (const nodeId of just) {
           const part = await handlers.delete({ type: 'delete', nodeId }, port);
@@ -289,6 +289,7 @@ export function createViewMessages(
           named ??= {
             label: part.label,
             ...(part.labelLists ? { labelLists: part.labelLists } : {}),
+            ...(part.labelPrivate ? { labelPrivate: part.labelPrivate } : {}),
           };
           reopen.push(...(part.reopen ?? []));
         }
@@ -751,14 +752,18 @@ export function createViewMessages(
       titles.stopForUndo();
       return takeBack('undo', {
         leave: agreedLists(message.leave),
-        steps: stepCount(message.steps, UNDO_STEPS_KEPT),
+        steps: stepCount(message.steps, MOST_STEPS),
       });
+    },
+    'clear-history': () => {
+      log('clear-history');
+      commit.forgetSteps();
     },
     redo: async (message) => {
       titles.stopForUndo();
       return takeBack('redo', {
         leave: agreedLists(message.leave),
-        steps: stepCount(message.steps, UNDO_STEPS_KEPT),
+        steps: stepCount(message.steps, MOST_STEPS),
       });
     },
     move: async (message) =>

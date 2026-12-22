@@ -747,6 +747,8 @@ export class TreeSync {
     after: {
       lists?: ReadonlyMap<NodeId, ListId>;
       nodes?: ReadonlyMap<NodeId, TreeNode | null>;
+      /** Tabs that go back to their earlier window also when they were opened anew since. */
+      goesBack?: ReadonlySet<NodeId>;
     } = {},
   ): void {
     const listsAfter = after.lists ?? new Map<NodeId, ListId>();
@@ -818,7 +820,9 @@ export class TreeSync {
         // In the window it is open in, unless this undo takes that (or its group) away.
         const parent = opened.parentId === null ? undefined : this.tree.get(opened.parentId);
         const parentStays =
-          parent !== undefined && (previous.get(parent.id) !== null || isOpen(parent));
+          after.goesBack?.has(id) !== true &&
+          parent !== undefined &&
+          (previous.get(parent.id) !== null || isOpen(parent));
         adjusted.set(id, withOpenPart(node, opened, parentStays));
       } else if (key !== undefined && !mayKeep(id, key)) {
         // Closed in the meantime: it comes back as a saved node.
@@ -2584,9 +2588,15 @@ export class TreeSync {
   /**
    * What the browser has to do so that its groups match the tree for one open window:
    * every open tab belongs to the group node it is in, or to none. `actual` holds each open
-   * tab's current browser group (-1 for none).
+   * tab's current browser group (-1 for none), `there` the browser's groups of the window: a
+   * group moved here from another window is a new one, as the browser takes the old one apart
+   * when its tabs move between windows.
    */
-  groupPlan(windowNodeId: NodeId, actual: ReadonlyMap<number, number>): GroupPlan {
+  groupPlan(
+    windowNodeId: NodeId,
+    actual: ReadonlyMap<number, number>,
+    there?: ReadonlySet<number>,
+  ): GroupPlan {
     const plan: GroupPlan = { ungroup: [], join: [], create: [] };
     const window = this.tree.get(windowNodeId);
     if (window?.type !== 'window' || window.chromeWindowId === null) return plan;
@@ -2599,7 +2609,10 @@ export class TreeSync {
         groupNodeId === undefined ? undefined : (this.tree.require(groupNodeId) as GroupNode);
       if (!group) {
         if (current !== -1) plan.ungroup.push(tabId);
-      } else if (group.chromeGroupId === null) {
+      } else if (
+        group.chromeGroupId === null ||
+        (there !== undefined && !there.has(group.chromeGroupId))
+      ) {
         let entry = plan.create.find((c) => c.groupNodeId === group.id);
         if (!entry) {
           entry = {

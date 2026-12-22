@@ -174,6 +174,11 @@ export default defineMessages({
     settings: 'Settings',
     archiveEmptyHint:
       'Unnamed windows closed in the browser end up here, as many as the archive keeps. Named and favorite windows stay at the top of the list. “Move to the archive” in the context menu of a window puts any window here, and so does dragging it here.',
+    clearHistory: 'Clear history',
+    clearHistoryConfirm: 'Clear the undo history?',
+    clearHistoryText:
+      'Tab-Bat forgets all steps to undo and to redo. Your windows and tabs stay as they are. This cannot be undone.',
+
     clearArchive: 'Clear archive',
     clearArchiveConfirm: (count: number) =>
       count === 1 ? 'Delete the archived window?' : `Delete all ${count} archived windows?`,
@@ -425,6 +430,11 @@ export default defineMessages({
     settings: 'Einstellungen',
     archiveEmptyHint:
       'Unbenannte Fenster, die im Browser geschlossen werden, landen hier, so viele, wie das Archiv behält. Benannte Fenster und Favoriten bleiben oben in der Liste. „Ins Archiv verschieben“ im Kontextmenü eines Fensters legt jedes Fenster hier ab. Du kannst es auch hierher ziehen.',
+    clearHistory: 'Verlauf leeren',
+    clearHistoryConfirm: 'Verlauf der Schritte leeren?',
+    clearHistoryText:
+      'Tab-Bat vergisst alle Schritte zum Rückgängigmachen und zum Wiederholen. Deine Fenster und Tabs bleiben, wie sie sind. Das lässt sich nicht rückgängig machen.',
+
     clearArchive: 'Archiv leeren',
     clearArchiveConfirm: (count: number) =>
       count === 1

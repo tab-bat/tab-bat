@@ -29,6 +29,34 @@ export function moveIndex({ next, previous, sameWindow, moved }: MoveSpot): numb
 }
 
 /**
+ * The moves that bring the tabs `moving` of a window's strip to where the tree has them
+ * (`order`: the window's open tabs in the tree's order): each right after the open tab before it
+ * there, else before the one after it. The other tabs keep the order the browser has, also where
+ * the tree does not know of it yet.
+ */
+export function movesLikeTree(
+  strip: readonly number[],
+  order: readonly number[],
+  moving: ReadonlySet<number>,
+): TabMove[] {
+  const present = new Set(strip);
+  const wanted = strip.filter((id) => !moving.has(id));
+  for (const [i, id] of order.entries()) {
+    if (!moving.has(id) || !present.has(id)) continue;
+    const previous = order.slice(0, i).findLast((other) => wanted.includes(other));
+    const next = order.slice(i + 1).find((other) => wanted.includes(other));
+    const at =
+      previous !== undefined
+        ? wanted.indexOf(previous) + 1
+        : next !== undefined
+          ? wanted.indexOf(next)
+          : wanted.length;
+    wanted.splice(at, 0, id);
+  }
+  return movesToOrder(strip, wanted);
+}
+
+/**
  * The moves, one tab at a time, that put `tabIds` (in their order) at `index` of a window's
  * strip (-1: at the end). Chrome moves several tabs given at once one after another, each
  * to the index plus its place, which mixes them up when they go to the right; moved one by

@@ -2607,7 +2607,7 @@
     "id": "undo-moves-back-open",
     "what": "undo of a move between open windows moves the tabs back open, keeping their history, instead of closing and reloading them",
     "file": "src/lib/background/browser-actions/undo.ts",
-    "pattern": "    const refused = step.moveBack ? await moveBack(step.moveBack) : [];",
+    "pattern": "    const refused = step.moveBack ? await moveBack(step.moveBack, { notBefore, pinned }) : [];",
     "mutation": "    const refused = step.moveBack ?? [];",
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },
@@ -2615,7 +2615,7 @@
     "id": "move-emptied-window-no-step",
     "what": "a window emptied by moving its tabs to another open window closes without a step of its own, so undo takes back the move",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "    if (!result.sameWindow && !merging) emptiedBy(sourceWindowId);",
+    "pattern": "    if (!result.sameWindow) emptiedBy(sourceWindowId, merging);",
     "mutation": "",
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },
@@ -2623,7 +2623,7 @@
     "id": "move-back-emptied-window-no-step",
     "what": "a window emptied by a redo of a move between open windows closes without a step of its own, so the redo list stays",
     "file": "src/lib/background/browser-actions/move.ts",
-    "pattern": "      if (source && openTabIdsOf(source.id).length === 0) {\n        state.movedAway.set(windowId, source.id);\n      }",
+    "pattern": "      if (source && openTabIdsOf(source.id).length === 0) {\n        emptied(windowId, source.id, notBefore.has(source.id));\n      }",
     "mutation": "",
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },

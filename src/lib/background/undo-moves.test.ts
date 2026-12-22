@@ -1,0 +1,247 @@
+/**
+ * Undo and redo of reordering open tabs and of merging open windows, through the real queue,
+ * lists and handlers against a fake browser: one step each, the tabs moved back as they are,
+ * open, never closed and loaded again; also when something else happened to them meanwhile.
+ */
+import 'fake-indexeddb/auto';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { browser } from 'wxt/browser';
+import { t as texts } from '../i18n';
+import { windowOf } from '../tree/rules';
+import { MAIN_LIST, type NodeId, type TabNode, type WindowNode } from '../tree/types';
+import { testBackground, type TestBackground } from './test-background';
+import { fakeChrome, openWindow } from './test-chrome';
+
+const childIds = (t: TestBackground, id: NodeId) =>
+  t.state.sync.tree.childrenOf(id).map((n) => n.id);
+const strip = (t: TestBackground, windowId: number) =>
+  t.browserModel.windows.get(windowId)?.tabs.map((tab) => tab.id);
+const tabIdOf = (t: TestBackground, id: NodeId) =>
+  (t.state.sync.tree.get(id) as TabNode | undefined)?.chromeTabId;
+const undoLabels = (t: TestBackground) => t.commit.undoState().undo.map((s) => s.label);
+
+/** The browser closes a window its last tab left. */
+async function browserCloses(t: TestBackground, windowId: number): Promise<void> {
+  t.browserModel.windows.delete(windowId);
+  t.events.windowRemoved(windowId);
+  await t.settle();
+}
+
+/** A step to redo, from before: a rename taken back. */
+async function somethingToRedo(t: TestBackground, id: NodeId): Promise<void> {
+  await t.fromView({ type: 'rename', nodeId: id, name: 'x' });
+  await t.fromView({ type: 'undo' });
+  expect(t.commit.undoState().redo).toHaveLength(1);
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('reordering open tabs in their window', () => {
+  it('one step; undo and redo move the open tabs, without loading them again', async () => {
+    const t = await testBackground();
+    const w = await openWindow(t, 1, { tabs: 4 });
+    const [a, b, c, d] = w.tabs as [NodeId, NodeId, NodeId, NodeId];
+    const fake = fakeChrome(t);
+    await t.fromView({ type: 'move', nodeId: a, targetId: c, position: 'after' });
+    expect(childIds(t, w.window)).toEqual([b, c, a, d]);
+    expect(strip(t, 1)).toEqual([12, 13, 11, 14]);
+    expect(undoLabels(t)).toEqual([texts.background.moved('Title of https://example.com/11', 0)]);
+
+    await t.fromView({ type: 'undo' });
+    expect(childIds(t, w.window)).toEqual([a, b, c, d]);
+    expect(strip(t, 1)).toEqual([11, 12, 13, 14]);
+
+    await t.fromView({ type: 'redo' });
+    expect(childIds(t, w.window)).toEqual([b, c, a, d]);
+    expect(strip(t, 1)).toEqual([12, 13, 11, 14]);
+    expect(fake.removed).toEqual([]);
+    expect(browser.tabs.create).not.toHaveBeenCalled();
+  });
+
+  it('several at once and one nested below another: one step, back in order and nested', async () => {
+    const t = await testBackground();
+    const w = await openWindow(t, 1, { tabs: 4 });
+    const [a, b, c, d] = w.tabs as [NodeId, NodeId, NodeId, NodeId];
+    fakeChrome(t);
+    await t.fromView({
+      type: 'batch',
+      label: 'Moved',
+      messages: [
+        { type: 'move', nodeId: a, targetId: d, position: 'after' },
+        { type: 'move', nodeId: b, targetId: a, position: 'inside' },
+      ],
+    });
+    expect(childIds(t, a)).toEqual([b]);
+    expect(strip(t, 1)).toEqual([13, 14, 11, 12]);
+    expect(undoLabels(t)).toHaveLength(1);
+    await t.fromView({ type: 'undo' });
+    expect(childIds(t, w.window)).toEqual([a, b, c, d]);
+    expect(childIds(t, a)).toEqual([]);
+    expect(strip(t, 1)).toEqual([11, 12, 13, 14]);
+  });
+
+  it('dropped where it was: no step, and what can be redone stays', async () => {
+    const t = await testBackground();
+    const w = await openWindow(t, 1, { tabs: 3 });
+    fakeChrome(t);
+    await somethingToRedo(t, w.window);
+    await t.fromView({
+      type: 'move',
+      nodeId: w.tabs[0]!,
+      targetId: w.tabs[1]!,
+      position: 'before',
+    });
+    expect(t.commit.undoState().undo).toHaveLength(0);
+    expect(t.commit.undoState().redo).toHaveLength(1);
+  });
+
+  it('the browser keeps the tab where it was: no step either, the tree follows', async () => {
+    const t = await testBackground();
+    const w = await openWindow(t, 1, { tabs: 3 });
+    fakeChrome(t);
+    await somethingToRedo(t, w.window);
+    // As a pinned tab dropped behind the others: the move is taken, the place is not.
+    vi.mocked(browser.tabs.move).mockResolvedValue([] as never);
+    await t.fromView({
+      type: 'move',
+      nodeId: w.tabs[0]!,
+      targetId: w.tabs[2]!,
+      position: 'after',
+    });
+    expect(childIds(t, w.window)).toEqual(w.tabs);
+    expect(t.commit.undoState().undo).toHaveLength(0);
+    expect(t.commit.undoState().redo).toHaveLength(1);
+  });
+
+  it('a tab closed meanwhile: undo orders the others and opens nothing', async () => {
+    const t = await testBackground();
+    const w = await openWindow(t, 1, { tabs: 4 });
+    const [a, b, c, d] = w.tabs as [NodeId, NodeId, NodeId, NodeId];
+    fakeChrome(t);
+    await t.fromView({ type: 'move', nodeId: a, targetId: c, position: 'after' });
+    t.browserModel.removeTab(12);
+    t.events.tabRemoved(12, { windowId: 1, isWindowClosing: false });
+    await t.settle();
+    // The close is a step of its own; the move is taken back alone through the history.
+    await t.fromView({ type: 'undo' });
+    await t.fromView({ type: 'undo' });
+    expect(childIds(t, w.window)).toEqual([a, b, c, d]);
+    expect(strip(t, 1)!.filter((id) => [11, 13, 14].includes(id))).toEqual([11, 13, 14]);
+    expect(tabIdOf(t, a)).toBe(11);
+  });
+
+  it('the browser refuses the way back: the tabs stay open, and the tree follows', async () => {
+    const t = await testBackground();
+    const w = await openWindow(t, 1, { tabs: 3 });
+    const [a, b, c] = w.tabs as [NodeId, NodeId, NodeId];
+    const fake = fakeChrome(t);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await t.fromView({ type: 'move', nodeId: a, targetId: c, position: 'after' });
+    vi.mocked(browser.tabs.move).mockRejectedValue(new Error('Tabs cannot be edited right now'));
+    await t.fromView({ type: 'undo' });
+    expect(strip(t, 1)).toEqual([12, 13, 11]);
+    expect(childIds(t, w.window)).toEqual([b, c, a]);
+    expect(fake.removed).toEqual([]);
+    expect(t.views).toContainEqual({ type: 'notice', message: texts.background.movingRefused });
+  });
+});
+
+describe('merging open windows', () => {
+  async function merged({ locked = false } = {}) {
+    const t = await testBackground();
+    const a = await openWindow(t, 1);
+    const b = await openWindow(t, 2);
+    await t.fromView({ type: 'rename', nodeId: a.window, name: 'Work' });
+    if (locked) await t.fromView({ type: 'set-locked', nodeIds: [a.window], locked: true });
+    const before = structuredClone(t.state.sync.tree.get(a.window)) as WindowNode;
+    const fake = fakeChrome(t);
+    await t.fromView({ type: 'move', nodeId: a.window, targetId: b.window, position: 'inside' });
+    expect(strip(t, 2)).toEqual([21, 22, 11, 12]);
+    await browserCloses(t, 1);
+    return { t, a, b, before, fake };
+  }
+
+  it('one step; undo brings the window back with its open tabs, its name and marks', async () => {
+    const { t, a, b, before, fake } = await merged({ locked: true });
+    // Nothing of it stays behind as an empty window.
+    expect(t.state.sync.tree.get(a.window)).toBeUndefined();
+    expect(undoLabels(t)[0]).toBe(texts.background.mergeWindows);
+    const steps = undoLabels(t).length;
+
+    await t.fromView({ type: 'undo' });
+    expect(childIds(t, a.window)).toEqual(a.tabs);
+    expect(childIds(t, b.window)).toEqual(b.tabs);
+    expect(t.state.sync.tree.get(a.window)).toMatchObject({
+      name: 'Work',
+      locked: before.locked,
+      listId: MAIN_LIST,
+    });
+    expect((t.state.sync.tree.get(b.window) as WindowNode).name).toBeUndefined();
+    expect(a.tabs.map((id) => tabIdOf(t, id))).toEqual([11, 12]);
+    expect(strip(t, 2)).toEqual([21, 22]);
+    expect(fake.removed).toEqual([]);
+    expect(undoLabels(t)).toHaveLength(steps - 1);
+
+    // Redo merges them again; the window it empties goes, without a step.
+    await t.fromView({ type: 'redo' });
+    // The window undo opened for it.
+    await browserCloses(t, 50);
+    expect(t.state.sync.tree.get(a.window)).toBeUndefined();
+    expect(childIds(t, b.window)).toEqual([...b.tabs, ...a.tabs]);
+    expect(undoLabels(t)).toHaveLength(steps);
+    await t.fromView({ type: 'undo' });
+    expect(childIds(t, a.window)).toEqual(a.tabs);
+    expect(a.tabs.map((id) => tabIdOf(t, id))).toEqual([11, 12]);
+    expect(fake.removed).toEqual([]);
+  });
+
+  it('undone after one of its tabs closed: the other goes back open, none is lost', async () => {
+    const { t, a } = await merged();
+    t.browserModel.removeTab(12);
+    t.events.tabRemoved(12, { windowId: 2, isWindowClosing: false });
+    await t.settle();
+    await t.fromView({ type: 'undo' });
+    await t.fromView({ type: 'undo' });
+    expect(childIds(t, a.window)).toEqual(a.tabs);
+    expect(tabIdOf(t, a.tabs[0]!)).toBe(11);
+    expect(windowOf(t.state.sync.tree.map, a.tabs[1]!)?.id).toBe(a.window);
+  });
+
+  it('refused by the browser: both windows stay as they were, no step', async () => {
+    const t = await testBackground();
+    const a = await openWindow(t, 1);
+    const b = await openWindow(t, 2);
+    await t.fromView({ type: 'rename', nodeId: a.window, name: 'Work' });
+    fakeChrome(t);
+    vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    vi.mocked(browser.tabs.move).mockRejectedValue(new Error('Tabs cannot be edited right now'));
+    await t.fromView({ type: 'move', nodeId: a.window, targetId: b.window, position: 'inside' });
+    expect(t.state.sync.tree.get(a.window)).toMatchObject({ name: 'Work', chromeWindowId: 1 });
+    expect(childIds(t, a.window)).toEqual(a.tabs);
+    expect(childIds(t, b.window)).toEqual(b.tabs);
+    expect((t.state.sync.tree.get(b.window) as WindowNode).name).toBeUndefined();
+    expect(t.commit.undoState().undo).toHaveLength(1);
+  });
+
+  it('into a closed window that keeps them saved: undo opens the merged window again', async () => {
+    const t = await testBackground();
+    const a = await openWindow(t, 1);
+    t.commit.enqueue(() => {
+      t.state.sync.tree.insert(
+        { id: 's', type: 'window', chromeWindowId: null, createdAt: 0, listId: MAIN_LIST },
+        'root',
+      );
+    });
+    await t.settle();
+    fakeChrome(t);
+    t.state.moveIntoSaved = 'close';
+    await t.fromView({ type: 'move', nodeId: a.window, targetId: 's', position: 'inside' });
+    await browserCloses(t, 1);
+    expect(childIds(t, 's')).toEqual(a.tabs);
+    expect(undoLabels(t)).toEqual([texts.background.mergeWindows]);
+    await t.fromView({ type: 'undo' });
+    expect(childIds(t, a.window)).toEqual(a.tabs);
+    expect(childIds(t, 's')).toEqual([]);
+    expect(t.state.sync.tree.hasOpen(a.window)).toBe(true);
+  });
+});

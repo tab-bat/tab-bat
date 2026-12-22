@@ -55,7 +55,14 @@ export function createGroupActions(
     const actual = new Map(
       tabs.flatMap((t) => (t.id === undefined ? [] : [[t.id, t.groupId ?? -1]])),
     );
-    const plan = state.sync.groupPlan(windowNodeId, actual);
+    let plan = state.sync.groupPlan(windowNodeId, actual);
+    if (plan.join.length > 0) {
+      // A group whose tabs all came from another window is not there any more to join.
+      // ignore: without an answer, the groups the tabs say they are in.
+      const groups = await browser.tabGroups.query({ windowId }).catch(() => []);
+      const there = new Set([...groups.map((group) => group.id), ...actual.values()]);
+      plan = state.sync.groupPlan(windowNodeId, actual, there);
+    }
     if (plan.ungroup.length + plan.join.length + plan.create.length === 0) return;
     log('apply-groups', {
       window: windowId,
