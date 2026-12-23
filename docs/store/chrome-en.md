@@ -28,8 +28,8 @@ Tab-Bat shows all your browser windows and their tabs as one tree, in a window o
 WHAT IT DOES
 
 • The tree: windows and tabs, tabs nested below the tab they came from, notes, separators and sections, and the browser's tab groups. The numbers at the top show how many of all windows and tabs are open, such as "4/25".
-• Close and keep: the windows you close are kept. Named and favorite ones stay for good as saved windows, the others go to the archive for a while. A click opens them again, as a whole or tab by tab. A window you work through tab by tab shows "Opens next" at the tab that opens next, also on your other devices, and "Open this tab next" chooses it yourself.
-• Memory and start: unload tabs you do not need now, and open a big saved window without loading its tabs. Windows and sections marked with "Open at start" open when the browser starts.
+• Close and keep: the windows you close are kept. Named and favorite ones stay for good as saved windows, the others go to the archive for a while. With "Keep in the list" a window without a name stays for good too, and with "Move to the archive" you put one away yourself. A click opens them again, as a whole or tab by tab. A window you work through tab by tab shows "Opens next" at the tab that opens next, also on your other devices, and with "Queue ›" you line up the tabs that open first.
+• Memory and start: unload tabs you do not need now, and open a big saved window without loading its tabs. "Get missing titles" gets the titles of saved tabs that show only their address. Windows and sections marked with "Open at start" open when the browser starts.
 • Lists: windows belong to lists, for example "Work" and "Home". Each device chooses which lists it loads. "Sort windows ›" puts a list's or section's windows in order once, by name, tab count or last used. Lists new to a device arrive as not loaded until you choose to load them.
 • Private windows show in the tree while they are open. Tab-Bat never stores them unless you keep one in a list, add a link or page from one after Tab-Bat asks, or let a private list open its windows privately. A private list has a key of its own. (Allow Tab-Bat in Incognito to see them.)
 • Search in the tree, and from the address bar with the keyword "tb". If you switch it on, the search also covers the text of the pages you load. This is off by default, and the text stays on your device. "Filter by state" next to the search shows only open entries, only saved ones or only favorites.
@@ -93,7 +93,7 @@ One block per permission of the Chrome manifest (`permissions`, `optional_permis
 #### `tabs`
 
 ```text
-Reads the open windows and tabs (address, title, icon) to show them in the tree, and opens, moves and closes them when the user asks. The windows the user closes are kept, named ones for good, the others in the archive for a while, so that they can be opened again. This is the core of the extension. When the user chooses "Get missing titles" or "Get title again", the page of each saved tab concerned opens for a moment in the background, its title and icon are taken, and it closes again. Never by itself, and never for private windows or private lists.
+Reads the open windows and tabs (address, title, icon) to show them in the tree, and opens, moves and closes them when the user asks. The windows the user closes are kept, named ones for good, the others in the archive for a while, so that they can be opened again. This is the core of the extension. When the user chooses "Get missing titles" or "Get title again", the page of each saved tab concerned opens for a moment in the background, its title and icon are taken, and it closes again. An experiment (Labs in the settings, off by default) opens these pages in a minimized private window instead. Never by itself, and never for tabs of private windows or private lists.
 ```
 
 #### `tabGroups`
