@@ -450,8 +450,8 @@ export function leftBehind(
 
 /**
  * The tab of a record in a private window Tab-Bat opened, within the same browser session: by
- * its id; stopped while the window was being opened, the only tab of a private window, unknown
- * to the tree, at the record's address. The window is Tab-Bat's, so its tab in front is too.
+ * its id; stopped while it was being opened, the one at the record's address in the record's
+ * window, or, stopped while the window was, the only tab of a private window. The window is Tab-Bat's, so its tab in front is too.
  */
 function inPrivateWindow(
   record: TitleTabRecord,
@@ -466,6 +466,7 @@ function inPrivateWindow(
   return candidates.findLast(
     (tab) =>
       isOpening(record, tab) &&
-      tabs.filter((other) => other.windowId === tab.windowId).length === 1,
+      (tab.windowId === record.windowId ||
+        tabs.filter((other) => other.windowId === tab.windowId).length === 1),
   );
 }

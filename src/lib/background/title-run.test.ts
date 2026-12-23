@@ -30,6 +30,10 @@ function pages(t: Background) {
     opened: [] as number[],
     /** Holds back the answer to `tabs.create`. */
     answer: Promise.resolve() as Promise<void>,
+    /** The same for tabs only, not for the private window. */
+    tabAnswer: Promise.resolve() as Promise<void>,
+    /** What the browser makes of the address of a new tab: writes it anew, or is sent on. */
+    asOpened: (address: string) => address,
     eventBeforeAnswer: true,
     /** The tabs sent on to another page, with the address. */
     sent: [] as [number, string][],
@@ -71,10 +75,10 @@ function pages(t: Background) {
   const create = async (properties: Browser.tabs.CreateProperties) => {
     expect(properties.active).toBe(false);
     const id = next++;
-    const tab = model.addTab(properties.windowId!, id, properties.url!);
+    const tab = model.addTab(properties.windowId!, id, world.asOpened(properties.url!));
     world.opened.push(id);
     if (world.eventBeforeAnswer) t.events.tabCreated(tab);
-    await world.answer;
+    await Promise.all([world.answer, world.tabAnswer]);
     if (!world.eventBeforeAnswer) t.events.tabCreated(tab);
     return tab;
   };
@@ -1164,6 +1168,91 @@ describe('in a private window (Labs)', () => {
     await pass(t, 1000);
     expect(t.browserModel.windows.size).toBe(0);
     expectSaid(t, { total: 2, stopped: true });
+  });
+
+  it.each([
+    ['written anew by the browser', (address: string) => new URL(address).href],
+    ['sent on at once', (address: string) => `${address}/?from=start`],
+  ])('several at once, their addresses %s: the tabs are the run’s own', async (_, asOpened) => {
+    const { t, world } = await setUp([]);
+    Object.assign(t.titleWay, { parallel: true, privateWindow: true });
+    world.asOpened = asOpened;
+    const addresses = { x: 'https://x.example', y: 'https://y.example', z: 'https://z.example' };
+    await savedTabs(t, addresses);
+    for (const address of Object.values(addresses)) {
+      const shown = { url: address, title: 'Real title', status: 'complete' };
+      world.show.set(address, shown).set(asOpened(address), shown);
+    }
+    await t.fromView({ type: 'get-titles', nodeIds: Object.keys(addresses) });
+    await pass(t, 9000);
+    expect(Object.keys(addresses).map((id) => titleOf(t, id))).toEqual(Array(3).fill('Real title'));
+    expectSaid(t, { titles: 3, total: 3 });
+    expect(world.privateWindows.filter((id) => t.browserModel.windows.has(id))).toEqual([]);
+  });
+
+  it('a tab of the user’s while others open there: nothing is stored, and it stays', async () => {
+    const { t, world } = await setUp(['a', 'b', 'c']);
+    Object.assign(t.titleWay, { parallel: true, privateWindow: true });
+    world.show.set(url('a'), { url: url('a'), title: '', status: 'loading' });
+    let answer!: () => void;
+    world.tabAnswer = new Promise((resolve) => (answer = resolve));
+    await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b', 'c'] });
+    await pass(t, 300);
+    // The window is there, and the browser has not said yet which the other tabs are.
+    expect(world.opened).toHaveLength(3);
+    const windowId = world.privateWindows[0]!;
+    t.events.tabCreated(t.browserModel.addTab(windowId, 62, 'https://user.example/'));
+    // The first page is done meanwhile: its title waits for the answer.
+    world.show.delete(url('a'));
+    await pass(t, 3000);
+    expect(titleOf(t, 'a')).toBe(url('a'));
+    answer();
+    await pass(t, 6000);
+    expect(['a', 'b', 'c'].map((id) => titleOf(t, id))).toEqual([url('a'), url('b'), url('c')]);
+    expectSaid(t, { privateInUse: true, total: 3 });
+    expect(t.browserModel.windows.get(windowId)?.tabs.map((tab) => tab.id)).toEqual([62]);
+    expect(world.left()).toEqual([]);
+  });
+
+  it('a tab opened by one that a page opened is a page’s too', async () => {
+    const { t, world } = await setUp(['a']);
+    t.titleWay.privateWindow = true;
+    world.show.set(url('a'), { url: url('a'), title: '', status: 'loading' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 300);
+    const windowId = world.privateWindows[0]!;
+    t.events.tabCreated({ ...t.browserModel.addTab(windowId, 61, url('p')), openerTabId: 100 });
+    await pass(t, 100);
+    // The tab it was opened from is closed by now.
+    t.events.tabCreated({ ...t.browserModel.addTab(windowId, 64, url('pp')), openerTabId: 61 });
+    await pass(t, 100);
+    expect(t.browserModel.tab(64)).toBeUndefined();
+    world.show.delete(url('a'));
+    await pass(t, 6000);
+    expectSaid(t, { titles: 1, title: 'Title a' });
+    expect(t.browserModel.windows.has(windowId)).toBe(false);
+  });
+
+  it('a stop in between, with a tab of the user’s there: only the run’s own closes', async () => {
+    const kept = persisted('titles-private-used', [
+      { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+    ]);
+    const { t, world } = await setUp(['a'], kept);
+    t.titleWay.privateWindow = true;
+    world.show.set(url('a'), { url: url('a'), title: '', status: 'loading' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 300);
+    const windowId = world.privateWindows[0]!;
+    vi.clearAllTimers();
+    t.browserModel.addTab(windowId, 62, 'https://user.example/');
+    const again = await testBackground({ persisted: kept });
+    await pass(again, 3000);
+    expect(again.browserModel.windows.get(windowId)?.tabs.map((tab) => tab.id)).toEqual([62]);
+    // From now on a private window like any other.
+    expect(again.privateWindows.isPrivate(windowId)).toBe(true);
+    const { tree } = again.state.sync;
+    const node = again.state.sync.nodeOfTab(62)!;
+    expect(tree.get(node.parentId!)).toMatchObject({ listId: PRIVATE_LIST });
   });
 
   it('a stop in between: the next start closes the window, and nothing enters the tree', async () => {

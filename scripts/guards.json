@@ -3629,6 +3629,22 @@
     "tests": ["src/lib/background/title-run.test.ts"]
   },
   {
+    "id": "titles-window-used-once-known",
+    "what": "no title is stored and no private window closed while a new tab there may be the user's",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "while (!used.has(windowId) && isOpeningThere()) {",
+    "mutation": "while (!used.has(windowId) && isOpeningThere() && (false as boolean)) {",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-left-window-used",
+    "what": "a private window for titles left behind by a stop stays open when the user has a tab in it",
+    "file": "src/lib/background/title-tabs.ts",
+    "pattern": "if (!inside.some(usersOwn)) void removeWindow(windowId);",
+    "mutation": "if (true as boolean) void removeWindow(windowId);",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
     "id": "titles-private-opened",
     "what": "a title read after the user opened a private window is not stored",
     "file": "src/lib/background/title-run.ts",
@@ -4376,8 +4392,8 @@
     "id": "titles-window-tabs-not-told",
     "what": "a tab that opens in a private window opened for titles never reaches the tree",
     "file": "src/lib/background/title-tabs.ts",
-    "pattern": "      if (windows.has(tab.windowId)) return true;\n      const doubt",
-    "mutation": "      const doubt",
+    "pattern": "      if (windows.has(tab.windowId)) {\n        undecided.set(tab.id, tab);\n        return true;\n      }\n",
+    "mutation": "",
     "tests": ["src/lib/background/title-tabs.test.ts"]
   },
   {
