@@ -17,7 +17,8 @@ import { isWebsiteInput } from './website-texts.ts';
  * - `full`: everything.
  *
  * Besides the scope, `ciWebsite` says whether the website's checks run: when something they
- * read changed, or when the changes are not known.
+ * read changed, when the changes are not known, or when CI has not succeeded for the commit
+ * before; not for the release merge.
  */
 export type CiScope = 'full' | 'docs' | 'website' | 'checked';
 
@@ -97,9 +98,12 @@ export function ciScope(facts: CiFacts): CiScope {
 
 /**
  * Whether the website's checks run: not for the release merge (its files were checked on the
- * release branch), and otherwise when a file they read changed or the changes are not known.
+ * release branch), and otherwise when a file they read changed, the changes are not known, or
+ * CI has not succeeded for the commit before. Without that last one, a failed or cancelled
+ * website check would be left behind by the next push, whose run would look green.
  */
 export function ciWebsite(facts: CiFacts, scope: CiScope): boolean {
   if (scope === 'checked') return false;
+  if (!facts.beforeChecked) return true;
   return facts.changedFiles === undefined || facts.changedFiles.some(isWebsiteInput);
 }

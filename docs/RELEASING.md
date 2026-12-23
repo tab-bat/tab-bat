@@ -26,7 +26,7 @@ Each commit is checked in full once ([0019](decisions/0019-project.md)). The fir
 
 Documentation goes by name, not by what reads a file: a rename counts as its old and its new name (`git diff --no-renames`), so code moved into `docs/` is a change of code. `src/lib/ci-scope.test.ts` fails when the browser tests or the server image start to read a file under `docs/` or a Markdown file; then that file must leave the documentation rule, or the documentation scope must run what reads it.
 
-Besides that, the job "Website" (format, `astro check`, build, glossary check and the image of `website/`) runs whenever something it reads changed: `website/`, a text of the extension it shows (the privacy policy, the news), the glossary and its exceptions, `src/lib/website-texts.ts` or a workflow ([0022](decisions/0022-website.md)); not for the release merge.
+Besides that, the job "Website" (format, `astro check`, build, glossary check and the image of `website/`) runs whenever CI has not succeeded for a push of the commit before (for a pull request, its base), so that a failed or cancelled website check is not left behind by the next push, and whenever something it reads changed: `website/`, a text of the extension it shows (the privacy policy, the news), the glossary and its exceptions, `src/lib/website-texts.ts` or a workflow ([0022](decisions/0022-website.md)); not for the release merge.
 
 Whatever the job cannot find out (a new branch, a force push, a run still going, the GitHub API not answering) means everything runs; if the job itself fails, the other jobs still run everything. A newer push to the same branch or pull request cancels the run still going for the older one; never on `main`, so that the run of a release merge always finishes.
 

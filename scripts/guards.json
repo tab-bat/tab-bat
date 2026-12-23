@@ -1325,6 +1325,14 @@
     "tests": ["src/lib/ci-scope.test.ts"]
   },
   {
+    "id": "ci-website-after-unchecked",
+    "what": "CI runs the website's checks after a commit it did not succeed for, so that a failed or cancelled check is not left behind by the next push",
+    "file": "src/lib/ci-scope.ts",
+    "pattern": "if (!facts.beforeChecked) return true;",
+    "mutation": "",
+    "tests": ["src/lib/ci-scope.test.ts"]
+  },
+  {
     "id": "restart-blank-window-pairs",
     "what": "a window of only a new tab open when the browser ended comes back as itself at the next start, not left behind as a saved one",
     "file": "src/lib/tree/sync.ts",

@@ -27,8 +27,9 @@ jobs:
   # the publish check), `website` when only the website changed (its checks and the publish
   # check), `docs` when only documentation (and the website) changed (no Windows, browser
   # tests or server image), `full` otherwise; and `website`, whether the website's checks
-  # run (something they read changed). Whatever it cannot find out means `full` and the
-  # website's checks; when the job itself fails, the others still run everything.
+  # run (something they read changed, or CI has not succeeded for the commit before; not for
+  # the release merge). Whatever it cannot find out means `full` and the website's checks;
+  # when the job itself fails, the others still run everything.
   scope:
     name: Scope
     runs-on: ubuntu-latest

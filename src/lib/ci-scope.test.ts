@@ -138,6 +138,15 @@ describe('ciWebsite', () => {
     expect(ciWebsite(changed, 'full')).toBe(false);
   });
 
+  it('checks the website after a commit that is not known to be checked', () => {
+    // Its check failed or was cancelled for the commit before, and this push changes nothing
+    // it reads: without it the run would look green.
+    const next = facts({ changedFiles: ['src/lib/tree/tree.ts'], beforeChecked: false });
+    expect(ciWebsite(next, ciScope(next))).toBe(true);
+    const request = facts({ ...next, branch: undefined });
+    expect(ciWebsite(request, ciScope(request))).toBe(true);
+  });
+
   it('checks the website when the changes are not known', () => {
     expect(ciWebsite(facts({ changedFiles: undefined }), 'full')).toBe(true);
   });
@@ -148,6 +157,8 @@ describe('ciWebsite', () => {
       treeOfSecondParent: true,
       secondParentChecked: true,
       changedFiles: ['website/src/content/home.ts'],
+      // Not asked for the release merge, and it does not matter.
+      beforeChecked: false,
     });
     expect(ciWebsite(merge, ciScope(merge))).toBe(false);
   });

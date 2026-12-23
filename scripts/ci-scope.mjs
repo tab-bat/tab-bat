@@ -10,7 +10,7 @@
  */
 import { execFileSync } from 'node:child_process';
 import { appendFileSync } from 'node:fs';
-import { changedFilesCommand, ciScope, ciWebsite, onlyDocs } from '../src/lib/ci-scope.ts';
+import { changedFilesCommand, ciScope, ciWebsite } from '../src/lib/ci-scope.ts';
 
 const env = process.env;
 
@@ -73,7 +73,9 @@ async function scope() {
     git('merge-base', '--is-ancestor', before, 'HEAD') !== undefined;
   const diff = known ? git(...changedFilesCommand(before)) : undefined;
   const changedFiles = diff === undefined ? undefined : diff.split('\n').filter(Boolean);
-  const beforeRun = onlyDocs(changedFiles) ? await checkedRun(before) : undefined;
+  // Asked for every change but the checked release merge, which needs no commit before: the
+  // website's checks run unless it was checked (a pull request's base: by its own push).
+  const beforeRun = known && secondParentRun === undefined ? await checkedRun(before) : undefined;
 
   const facts = {
     branch,
@@ -99,7 +101,11 @@ async function scope() {
   } else {
     console.log('Everything runs.');
   }
-  console.log(website ? 'The website is checked.' : 'Nothing the website reads changed.');
+  console.log(
+    website
+      ? 'The website is checked.'
+      : 'The website is not checked: nothing it reads changed, or the release merge.',
+  );
   return { result, website };
 }
 
