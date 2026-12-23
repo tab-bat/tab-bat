@@ -150,10 +150,30 @@ async function launchOnceMore(profile, launch) {
     console.warn(`# Firefox did not start (${error.message}); trying once more`);
     countRetry(error);
     stopFirefoxOn(profile);
+    await prefsTakenBack(profile);
     rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 500 });
     cpSync(before, profile, { recursive: true });
     return launch();
   }
+}
+
+/**
+ * Waits until puppeteer has taken back the prefs of a Firefox that ended: it removes the
+ * `user.js` it wrote (or puts the one before back) once it hears of the end. Left to run into
+ * the second try, that removed the second one's prefs, the extension's fixed id among them, and
+ * no page of the extension loaded.
+ */
+async function prefsTakenBack(profile) {
+  const userJs = join(profile, 'user.js');
+  const hadOne = existsSync(`${userJs}.puppeteer`);
+  const done = await waitFor(
+    () => Promise.resolve(!existsSync(hadOne ? `${userJs}.puppeteer` : userJs)),
+    {
+      every: 50,
+      soft: true,
+    },
+  );
+  if (!done) console.warn('# The prefs of the Firefox that did not start are still there');
 }
 
 /** Stops the test Firefox processes started with this profile, if any, and waits until they are gone. */
