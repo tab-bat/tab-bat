@@ -86,129 +86,6 @@ async function idOf(title, { window = false } = {}) {
   return window ? tab.parentId : tab.id;
 }
 
-test(
-  'a real drag across many rows: the list scrolls, the window lands far below',
-  {
-    timeout: 120000,
-  },
-  async () => {
-    const dragged = await idOf('Story 1-0', { window: true });
-    const rootOrder = async () => (await s.nodes()).find((node) => node.id === 'root').children;
-    const place = (await rootOrder()).indexOf(dragged);
-    const tabs = (await s.nodes()).filter((node) => node.parentId === dragged).map((n) => n.id);
-    const tree = await openTree();
-    // Each step says what did not happen when it fails, not only "false".
-    const step = async (what, check) => {
-      assert.ok(await waitFor(check), `${what} did not happen`);
-    };
-    let passed = false;
-    try {
-      await tree.bringToFront();
-      // A press before the page has the focus and its rows are laid out is not taken as the
-      // start of a drag on a slow machine (a CI runner).
-      await step('the tree page getting the focus', () => tree.evaluate(() => document.hasFocus()));
-      await frame(tree);
-      await tree.evaluate(() => {
-        window.dragStarts = 0;
-        document.addEventListener('dragstart', () => window.dragStarts++, true);
-      });
-      const start = await tree.$eval(`.row[data-id="${dragged}"] .main`, (element) => {
-        const rect = element.getBoundingClientRect();
-        return { x: rect.left + 60, y: rect.top + rect.height / 2 };
-      });
-      await tree.mouse.move(start.x, start.y);
-      await frame(tree);
-      await tree.mouse.down();
-      // Past the browser's drag threshold at the pace of a hand, not in one jump.
-      for (let i = 1; i <= 10; i++) {
-        await tree.mouse.move(start.x, start.y + 4 * i);
-        await sleep(30);
-      }
-      await step('the browser starting a drag ("dragstart")', () =>
-        tree.evaluate(() => window.dragStarts > 0),
-      );
-      await step('the window and its tabs dimmed as one block', () =>
-        tree.evaluate(
-          (ids) =>
-            ids.every((id) =>
-              document.querySelector(`.row[data-id="${id}"]`)?.matches('.dragging'),
-            ),
-          [dragged, ...tabs],
-        ),
-      );
-      // Held at the bottom edge: the browser scrolls the list, rows are drawn as they come.
-      for (let i = 0; i < 60; i++) {
-        await tree.mouse.move(start.x, 690 + (i % 2));
-        await sleep(50);
-      }
-      // Out of the edge, and the list still: the browser scrolls on a timer while the pointer
-      // is held there, also between two moves. A row measured while it still scrolls is
-      // somewhere else at the drop (on a slow machine, a CI runner), and a window dropped onto
-      // the middle of a window row merges into it.
-      await tree.mouse.move(start.x, 350, { steps: 3 });
-      let last = -1;
-      await step('the list standing still after the pointer left the edge', async () => {
-        await frame(tree);
-        await frame(tree);
-        const now = await tree.evaluate(() => window.scrollY);
-        const still = now === last;
-        last = now;
-        return still;
-      });
-      const scrolled = await tree.evaluate(() => window.scrollY);
-      assert.ok(scrolled > 1500, `the list scrolled while dragging (${scrolled} px)`);
-      // The dragged row stays in the page far above the view: its drag goes on.
-      assert.ok(await tree.$(`.row[data-id="${dragged}"].dragging`), 'the dragged row is kept');
-
-      // Onto the upper edge of a window row in view: the window goes before it.
-      const target = await tree.evaluate(() => {
-        for (const row of document.querySelectorAll('.tree li.window-item > .row')) {
-          const rect = row.getBoundingClientRect();
-          if (rect.top > 250 && rect.bottom < 600) {
-            return { id: row.dataset.id, x: rect.left + 60, y: rect.top + 3 };
-          }
-        }
-        return undefined;
-      });
-      assert.ok(target, 'a window row in view');
-      await tree.mouse.move(target.x, target.y, { steps: 5 });
-      // At the pace of a hand: the browser sends the next "dragover" only after the last.
-      for (let i = 0; i < 10; i++) {
-        await tree.mouse.move(target.x, target.y + (i % 2));
-        await sleep(50);
-      }
-      await tree.mouse.up();
-      await step('the window landing before the row it was dropped on', async () => {
-        const order = await rootOrder();
-        return order.indexOf(dragged) === order.indexOf(target.id) - 1;
-      });
-      await step(
-        'the dimming ending after the drop',
-        async () => (await tree.$$('.row.dragging')).length === 0,
-      );
-      assert.deepEqual(s.errors, []);
-      passed = true;
-    } finally {
-      // Whatever happened: no drag left open that could still drop later (Escape ends it
-      // without a drop), and the window back where it was, so that the tests after this one
-      // find the tree as it was.
-      await tree.keyboard.press('Escape').catch(() => {});
-      await tree.mouse.up().catch(() => {});
-      await tree.close().catch(() => {});
-      const order = await rootOrder();
-      if (order.indexOf(dragged) !== place) {
-        const next = order.filter((id) => id !== dragged)[place];
-        await s.send({ type: 'move', nodeId: dragged, targetId: next, position: 'before' });
-        const back = await waitFor(async () => (await rootOrder()).indexOf(dragged) === place, {
-          soft: true,
-        });
-        // Failed before: its own error is the one to see, not this one.
-        if (passed) assert.ok(back, 'the window back in its place');
-      }
-    }
-  },
-);
-
 // How far apart two windows of 10 tabs each were in the nested tree (0.48.22, 500 × 700).
 const WINDOW_BLOCK = 289.52;
 
@@ -546,5 +423,141 @@ test(
     assert.deepEqual(s.errors, []);
     await panel.close();
     await s.run((id) => chrome.windows.remove(id), windowId);
+  },
+);
+
+// Last: it moves a window, and the tests above read the tree as it was made.
+test(
+  'a real drag across many rows: the list scrolls, the window lands far below',
+  {
+    timeout: 120000,
+  },
+  async () => {
+    const dragged = await idOf('Story 1-0', { window: true });
+    const rootOrder = async () => (await s.nodes()).find((node) => node.id === 'root').children;
+    const tabs = (await s.nodes()).filter((node) => node.parentId === dragged).map((n) => n.id);
+    const tree = await openTree();
+    // Each step says what did not happen when it fails, not only "false".
+    const step = async (what, check) => {
+      assert.ok(await waitFor(check), `${what} did not happen`);
+    };
+    try {
+      await tree.bringToFront();
+      // A press before the page has the focus and its rows are laid out is not taken as the
+      // start of a drag on a slow machine (a CI runner).
+      await step('the tree page getting the focus', () => tree.evaluate(() => document.hasFocus()));
+      await frame(tree);
+      await tree.evaluate(() => {
+        window.dragStarts = 0;
+        document.addEventListener('dragstart', () => window.dragStarts++, true);
+      });
+      const start = await tree.$eval(`.row[data-id="${dragged}"] .main`, (element) => {
+        const rect = element.getBoundingClientRect();
+        return { x: rect.left + 60, y: rect.top + rect.height / 2 };
+      });
+      await tree.mouse.move(start.x, start.y);
+      await frame(tree);
+      await tree.mouse.down();
+      // Past the browser's drag threshold at the pace of a hand, not in one jump.
+      for (let i = 1; i <= 10; i++) {
+        await tree.mouse.move(start.x, start.y + 4 * i);
+        await sleep(30);
+      }
+      await step('the browser starting a drag ("dragstart")', () =>
+        tree.evaluate(() => window.dragStarts > 0),
+      );
+      await step('the window and its tabs dimmed as one block', () =>
+        tree.evaluate(
+          (ids) =>
+            ids.every((id) =>
+              document.querySelector(`.row[data-id="${id}"]`)?.matches('.dragging'),
+            ),
+          [dragged, ...tabs],
+        ),
+      );
+      // Held at the bottom edge: the browser scrolls the list, rows are drawn as they come.
+      for (let i = 0; i < 60; i++) {
+        await tree.mouse.move(start.x, 690 + (i % 2));
+        await sleep(50);
+      }
+      // Out of the edge, and the list still: the browser scrolls on a timer while the pointer
+      // is held there, also between two moves. A row measured while it still scrolls is
+      // somewhere else at the drop (on a slow machine, a CI runner), and a window dropped onto
+      // the middle of a window row merges into it.
+      await tree.mouse.move(start.x, 350, { steps: 3 });
+      let last = -1;
+      await step('the list standing still after the pointer left the edge', async () => {
+        await frame(tree);
+        await frame(tree);
+        const now = await tree.evaluate(() => window.scrollY);
+        const still = now === last;
+        last = now;
+        return still;
+      });
+      const scrolled = await tree.evaluate(() => window.scrollY);
+      assert.ok(scrolled > 1500, `the list scrolled while dragging (${scrolled} px)`);
+      // The dragged row stays in the page far above the view: its drag goes on.
+      assert.ok(await tree.$(`.row[data-id="${dragged}"].dragging`), 'the dragged row is kept');
+
+      // Onto the upper edge of a window row in view: the window goes before it.
+      const target = await tree.evaluate(() => {
+        for (const row of document.querySelectorAll('.tree li.window-item > .row')) {
+          const rect = row.getBoundingClientRect();
+          if (rect.top > 250 && rect.bottom < 600) {
+            return { id: row.dataset.id, x: rect.left + 60, y: rect.top + 3 };
+          }
+        }
+        return undefined;
+      });
+      assert.ok(target, 'a window row in view');
+      // From above, at the pace of a hand: the browser sends the next "dragover" only after the
+      // last, and a place holds a few pixels past its border. Coming from below, over the
+      // middle of the row, "into" it would still hold here, and the drop would merge the two.
+      for (const y of [target.y - 16, target.y - 8]) {
+        await tree.mouse.move(target.x, y);
+        await sleep(50);
+      }
+      for (let i = 0; i < 10; i++) {
+        await tree.mouse.move(target.x, target.y + (i % 2));
+        await sleep(50);
+      }
+      // The gap above the row is one place, marked below the last row of the block before.
+      const marked = () =>
+        tree.evaluate(() =>
+          [...document.querySelectorAll('.row.drop-before, .row.drop-inside, .row.drop-after')].map(
+            (row) => `${row.className.match(/drop-\w+/)[0]} ${row.dataset.id}`,
+          ),
+        );
+      const above = await tree.evaluate((id) => {
+        const rows = [...document.querySelectorAll('.tree .row[data-id]')].map((r) => r.dataset.id);
+        return rows[rows.indexOf(id) - 1];
+      }, target.id);
+      assert.deepEqual(await marked(), [`drop-after ${above}`], 'the gap above the row is marked');
+      await tree.mouse.up();
+      // Where it was marked, nowhere else.
+      const landed = async () => {
+        const order = await rootOrder();
+        return order.includes(dragged) && order.indexOf(dragged) === order.indexOf(target.id) - 1;
+      };
+      if (!(await waitFor(landed, { soft: true }))) {
+        const node = (await s.nodes()).find((n) => n.id === dragged);
+        assert.fail(
+          `the window did not land before ${target.id}: ${
+            node ? `it is in ${node.parentId}` : 'it was merged into another'
+          }, the list is ${(await rootOrder()).join(' ')}`,
+        );
+      }
+      await step(
+        'the dimming ending after the drop',
+        async () => (await tree.$$('.row.dragging')).length === 0,
+      );
+      assert.deepEqual(s.errors, []);
+    } finally {
+      // Whatever happened: no drag left open that could still drop later (Escape ends it
+      // without a drop).
+      await tree.keyboard.press('Escape').catch(() => {});
+      await tree.mouse.up().catch(() => {});
+      await tree.close().catch(() => {});
+    }
   },
 );
