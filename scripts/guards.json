@@ -3621,6 +3621,14 @@
     "tests": ["src/lib/background/title-run.test.ts"]
   },
   {
+    "id": "titles-window-used",
+    "what": "a tab the user opened in the private window for titles ends the run, and the window stays open with it",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "if (!(await tabs.usedByUser(windowId))) return tabs.removeWindow(windowId);",
+    "mutation": "if (!(false as boolean)) return tabs.removeWindow(windowId);",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
     "id": "titles-private-opened",
     "what": "a title read after the user opened a private window is not stored",
     "file": "src/lib/background/title-run.ts",

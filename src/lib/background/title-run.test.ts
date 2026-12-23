@@ -10,7 +10,7 @@ import { browser } from 'wxt/browser';
 import { t as texts } from '../i18n';
 import type { PageTab } from '../tree/page-title';
 import { listId } from '../tree/test-tree';
-import { MAIN_LIST, ROOT_ID, type ListId, type TabNode } from '../tree/types';
+import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId, type TabNode } from '../tree/types';
 import { persisted, testBackground, type Persisted } from './test-background';
 import { TITLES_ASK, TITLES_AT_ONCE } from './title-run';
 import { QUIT_MS, TITLE_TAB_CREATE_MS } from './title-tabs';
@@ -858,16 +858,19 @@ describe('in a private window (Labs)', () => {
     const windowId = world.privateWindows[0]!;
     const popup = { ...t.browserModel.addTab(windowId, 60, url('popup')), openerTabId: 100 };
     t.events.tabCreated(popup);
-    // Another tab there goes with the window.
-    t.events.tabCreated(t.browserModel.addTab(windowId, 61, url('other')));
+    // And one in a private window of its own.
+    t.browserModel.open(8, true);
+    t.events.tabCreated({ ...t.browserModel.addTab(8, 61, url('other')), openerTabId: 100 });
+    await t.titles.windowOpened({ id: 8, incognito: true });
     await pass(t, 300);
     expect(t.browserModel.tab(60)).toBeUndefined();
-    expect(t.state.sync.nodeOfTab(61)).toBeUndefined();
+    expect(t.browserModel.tab(61)).toBeUndefined();
     world.show.delete(url('a'));
     await pass(t, 2500);
     expect(t.browserModel.windows.has(windowId)).toBe(false);
     expect(traces(t, world).nodes).toEqual([]);
     expect(t.logged.some((entry) => entry.kind === 'title-tab-popup')).toBe(false);
+    expectSaid(t, { titles: 1, total: 1, title: 'Title a' });
   });
 
   it('where Tab-Bat may not use private windows, the pages open as without it', async () => {
@@ -1039,7 +1042,48 @@ describe('in a private window (Labs)', () => {
     expect(titleOf(t, 'a')).toBe('Title a');
   });
 
-  it('tabs that open in its window, and their changes, never reach the tree', async () => {
+  it.each([
+    ['its event came', true, url('other'), {}],
+    ['no event', false, url('other'), {}],
+    ['Ctrl+T, opened from the tab in front', true, 'chrome://newtab/', { openerTabId: 100 }],
+  ] as const)(
+    'the user opens a tab in its window (%s): the run ends, and the window stays with it',
+    async (_, event, address, from) => {
+      const { t, world } = await setUp(['a', 'b']);
+      t.titleWay.privateWindow = true;
+      world.show.set(url('a'), { url: url('a'), title: '', status: 'loading' });
+      await t.fromView({ type: 'get-titles', nodeIds: ['a', 'b'] });
+      await pass(t, 300);
+      const windowId = world.privateWindows[0]!;
+      const mine = { ...t.browserModel.addTab(windowId, 62, address), ...from };
+      if (event) t.events.tabCreated(mine);
+      world.show.delete(url('a'));
+      await pass(t, 6000);
+      expect(['a', 'b'].map((id) => titleOf(t, id))).toEqual([url('a'), url('b')]);
+      expectSaid(t, { total: 2, privateInUse: true });
+      // Only the user's tab is left there, in the tree's private windows, nowhere stored.
+      expect(world.left()).toEqual([]);
+      expect(t.browserModel.windows.get(windowId)?.tabs.map(({ id }) => id)).toEqual([62]);
+      const node = t.state.sync.nodeOfTab(62)!;
+      expect(t.state.sync.tree.get(node.parentId!)).toMatchObject({ listId: PRIVATE_LIST });
+      expect((await t.state.store.loadNodes()).map(({ id }) => id)).not.toContain(node.id);
+    },
+  );
+
+  it('a tab opened in its window as the run is stopped stays, too', async () => {
+    const { t, world } = await setUp(['a']);
+    t.titleWay.privateWindow = true;
+    world.show.set(url('a'), { url: url('a'), title: '', status: 'loading' });
+    await t.fromView({ type: 'get-titles', nodeIds: ['a'] });
+    await pass(t, 300);
+    await t.fromView({ type: 'stop-titles' });
+    t.events.tabCreated(t.browserModel.addTab(world.privateWindows[0]!, 62, url('other')));
+    await pass(t, 2000);
+    expect(t.browserModel.tab(62)).toBeDefined();
+    expect(t.state.sync.nodeOfTab(62)).toBeDefined();
+  });
+
+  it('while the run goes on, a tab in its window and its changes never reach the tree', async () => {
     const { t, world } = await setUp(['a']);
     t.titleWay.privateWindow = true;
     world.show.set(url('a'), { url: url('a'), title: '', status: 'loading' });
@@ -1052,9 +1096,6 @@ describe('in a private window (Labs)', () => {
     await t.settle();
     expect(t.state.sync.nodeOfTab(62)).toBeUndefined();
     expect(traces(t, world).nodes).toEqual([]);
-    world.show.delete(url('a'));
-    await pass(t, 2500);
-    expect(t.browserModel.windows.has(windowId)).toBe(false);
   });
 
   it('the user closes its window: the run ends, and no other window opens', async () => {

@@ -20,6 +20,7 @@
 import { browser, type Browser } from 'wxt/browser';
 import { errorKind } from '../diagnostics';
 import { asksForLogin, leftBehind, type TitleTabRecord } from '../tree/page-title';
+import { isBlankPage, isNewTabPage } from '../tree/new-tab';
 import type { TreeSync } from '../tree/sync';
 import { ROOT_ID, type NodeId } from '../tree/types';
 import { openingWindow } from './attach';
@@ -125,6 +126,8 @@ export function createTitleTabs(
   const ours = new Map<number, TitleTabRecord | undefined>();
   /** Those of them a page opened itself: closed whatever comes. */
   const popups = new Set<number>();
+  /** The ids of all of those so far: a read of the browser may still name one just closed. */
+  const byPages = new Set<number>();
   const taken = new Set<number>();
   /** Those that went as their window closed, until their run asks. */
   const wentWithWindow = new Set<number>();
@@ -132,6 +135,10 @@ export function createTitleTabs(
   const records = new Set<TitleTabRecord>();
   /** The private windows opened for titles: theirs as a whole. */
   const windows = new Set<number>();
+  /** Those of them the user opened a tab in. */
+  const used = new Set<number>();
+  /** Tabs being opened in them, until the browser says which ones they are. */
+  const openingThere = new Set<Opening>();
   /** How many loads each tab of ours started, for `pageArrived`. */
   const loads = new Map<number, number>();
   /** When the window's tab in front may have closed or left last, so that the browser chose another. */
@@ -243,8 +250,48 @@ export function createTitleTabs(
     if (record && records.delete(record)) keepLater();
   }
 
+  /**
+   * Whether a tab in a private window opened for titles is the user's: neither opened for a page
+   * nor by one. A new tab page is, whatever it was opened from (Chrome names the tab in front for
+   * Ctrl+T): no page can open it.
+   */
+  function usersOwn(tab: Tab): boolean {
+    if (tab.id === undefined || ours.has(tab.id) || byPages.has(tab.id)) return false;
+    const url = tab.pendingUrl || tab.url || '';
+    if (isNewTabPage(url)) return true;
+    const from = tab.openerTabId;
+    if (from !== undefined && (ours.has(from) || byPages.has(from))) return false;
+    return ![...openingThere].some(
+      (one) => one.windowId === tab.windowId && (url === '' || isBlankPage(url) || url === one.url),
+    );
+  }
+
+  /**
+   * Whether the user has a tab of their own in a window: as its events said, or as the browser
+   * says now. Not known counts as yes.
+   */
+  async function usedByUser(windowId: number): Promise<boolean> {
+    if (used.has(windowId)) return true;
+    const tabs = await gone(browser.tabs.query({ windowId }));
+    if (tabs && !tabs.some(usersOwn)) return false;
+    if (windows.has(windowId)) used.add(windowId);
+    return true;
+  }
+
+  /**
+   * A private window opened for titles that the user has a tab in stays open and is an ordinary
+   * private window from now on; ours in it are closed before (`closeAll`).
+   */
+  function release(windowId: number): void {
+    used.delete(windowId);
+    if (!windows.delete(windowId)) return;
+    asUsual.windowCreated({ id: windowId, incognito: true });
+    asUsual.read(windowId);
+  }
+
   /** The answer is there: the tabs that were only in doubt are handled as usual. */
   function settle(one: Opening): void {
+    openingThere.delete(one);
     if (!opening.delete(one)) return;
     const again = new Set<number>();
     for (const window of one.windows) {
@@ -305,7 +352,8 @@ export function createTitleTabs(
       late: false,
     };
     // In a private window of ours every tab is ours: nothing there is in doubt.
-    if (!inOurWindow) opening.add(one);
+    if (inOurWindow) openingThere.add(one);
+    else opening.add(one);
     const create = (container?: string) =>
       browser.tabs.create({
         windowId,
@@ -583,6 +631,9 @@ export function createTitleTabs(
     open,
     openWindow,
     removeWindow,
+    usersOwn,
+    usedByUser,
+    release,
     navigate,
     close,
     stateOf,
@@ -593,6 +644,9 @@ export function createTitleTabs(
 
     /** Whether a private window opened for titles is open. */
     hasWindow: (windowId: number): boolean => windows.has(windowId),
+
+    /** Whether the user opened a tab in one, as far as the events said. */
+    seenUsed: (windowId: number): boolean => used.has(windowId),
 
     /** Whether a tab of ours is in this window: it closes only once they are gone. */
     inWindow: (windowId: number): boolean =>
@@ -664,10 +718,17 @@ export function createTitleTabs(
     created(tab: Tab, from: number | undefined): boolean {
       if (tab.id === undefined) return false;
       if (ours.has(tab.id)) return true;
+      // The user's, in a private window of ours: the run ends (`seenUsed`), and the tree gets
+      // the tab with the window (`release`).
+      if (windows.has(tab.windowId) && usersOwn(tab)) {
+        used.add(tab.windowId);
+        return true;
+      }
       // Opened by a page the user has not seen: nobody asked for it.
       if (tab.openerTabId !== undefined && ours.has(tab.openerTabId)) {
         ours.set(tab.id, undefined);
         popups.add(tab.id);
+        byPages.add(tab.id);
         // Not even its id in the log for one in a private window.
         if (!tab.incognito && !windows.has(tab.windowId)) log('title-tab-popup', { tab: tab.id });
         void close(tab.id);
@@ -792,6 +853,7 @@ export function createTitleTabs(
         one.windows.splice(at, 1);
         doubted = true;
       }
+      used.delete(windowId);
       return windows.delete(windowId) || doubted;
     },
   };
