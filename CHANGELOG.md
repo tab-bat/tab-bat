@@ -4,7 +4,7 @@ What changed for users in each version. Versions before 1.0.0 were development v
 
 Patch versions that only polished the preceding release are grouped under one heading (for example "0.37.1 to 0.37.15").
 
-## Unreleased
+## 1.6.0 – 2026-12-23
 
 New:
 
