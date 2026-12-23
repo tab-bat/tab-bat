@@ -9,7 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { t } from '@/lib/i18n';
 import { serverSetting, syncSetting, syncStatusSetting } from '@/lib/settings';
-import { exportRaw, generateKey, makeKeyCheck } from '@/lib/sync/format';
+import { parseKeyCheck } from '@/lib/sync/connect';
+import { exportRaw, generateKey, keyMatches, makeKeyCheck } from '@/lib/sync/format';
 import {
   clearSyncKey,
   loadKeyCheck,
@@ -189,6 +190,25 @@ describe('connecting the Tab-Bat server', () => {
     await new Promise((resolve) => setTimeout(resolve, 300));
     watcher.disconnect();
     expect(shown).toBe(false);
+    await serverSetting.setValue({});
+  });
+
+  it('a key typed for a server without a key check is kept with a check of its own', async () => {
+    serverWith(undefined);
+    await serverSetting.setValue({
+      server: { url: 'https://tabbat.example/', token: 'server-test-token', enabled: true },
+    });
+    const { code } = await generateKey();
+    render(SyncSettings, { level: 2 });
+    const section = document.getElementById('server')!;
+    await fireEvent.input(await within(section).findByPlaceholderText('TBK-…'), {
+      target: { value: code },
+    });
+    await fireEvent.click(within(section).getByRole('button', { name: 'Use this key' }));
+    await within(section).findByText(t.options.syncKeySaved);
+    const check = parseKeyCheck(await loadKeyCheck());
+    expect(check?.kind).toBe('code');
+    expect(await keyMatches((await loadSyncKey())!, check!)).toBe(true);
     await serverSetting.setValue({});
   });
 

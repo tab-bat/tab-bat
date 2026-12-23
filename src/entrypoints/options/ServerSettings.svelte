@@ -349,7 +349,8 @@
       if (own && !(parsed && (await keyMatches(key, parsed)))) {
         throw new Error(wrongKey());
       }
-      await saveSyncKey(key, own);
+      // None here either: made now, as for a new key (one typed here is always a code).
+      await saveSyncKey(key, own ?? JSON.stringify(await makeKeyCheck(key, 'code')));
       hasKey = true;
       if (keyState) keyState = { ...keyState, state: 'fits' };
       code = '';

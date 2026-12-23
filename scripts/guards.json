@@ -5100,5 +5100,13 @@
     "pattern": "if (result.made && !result.newCode) said = { text: t.options.placeEmptyPassphrase };",
     "mutation": "if (result.made && !result.newCode) message = { text: t.options.placeEmptyPassphrase };",
     "tests": ["src/entrypoints/options/SyncSettings.component.test.ts"]
+  },
+  {
+    "id": "typed-key-with-a-check",
+    "what": "a key typed for a server without a key check is stored with a check of its own",
+    "file": "src/entrypoints/options/ServerSettings.svelte",
+    "pattern": "await saveSyncKey(key, own ?? JSON.stringify(await makeKeyCheck(key, 'code')));",
+    "mutation": "await saveSyncKey(key, own);",
+    "tests": ["src/entrypoints/options/SyncSettings.component.test.ts"]
   }
 ]
