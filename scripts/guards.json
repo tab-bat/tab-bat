@@ -3549,6 +3549,14 @@
     "tests": ["src/lib/background/private-return.test.ts"]
   },
   {
+    "id": "new-window-of-private-tab",
+    "what": "a tab of a private window goes into a new private window, and the browser is never asked for a normal one with it",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "const extra = { tabId, ...(incognito ? { incognito } : {}) };",
+    "mutation": "const extra = { tabId };",
+    "tests": ["src/lib/background/browser-actions/move.test.ts"]
+  },
+  {
     "id": "titles-tab-not-read",
     "what": "a tab opened to get a title is in no read of the windows, so it never enters the tree",
     "file": "src/lib/background/title-tabs.ts",

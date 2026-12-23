@@ -69,15 +69,13 @@ export function fakeChrome(t: TestBackground) {
     return Promise.resolve();
   }) as never);
   vi.spyOn(browser.windows, 'create').mockImplementation(((data?: Browser.windows.CreateData) => {
-    if (data?.tabId !== undefined && !t.browserModel.tab(data.tabId)) {
-      return Promise.reject(new Error('No tab'));
+    try {
+      t.browserModel.checkNewWindow(data);
+    } catch (error) {
+      return Promise.reject(error as Error);
     }
     const id = nextWindowId++;
-    // A window made for a tab is of the tab's kind.
-    const source = [...t.browserModel.windows.values()].find((window) =>
-      window.tabs.some((tab) => tab.id === data?.tabId),
-    );
-    const incognito = Boolean(data?.incognito ?? source?.incognito);
+    const incognito = Boolean(data?.incognito);
     t.browserModel.open(id, incognito);
     let tab: Browser.tabs.Tab;
     if (data?.tabId !== undefined) {

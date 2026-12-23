@@ -209,6 +209,19 @@ export class FakeWindows {
     }
   }
 
+  /**
+   * Refuses a new window for a tab as Chrome does: by `incognito` alone, whatever window the
+   * tab is in.
+   */
+  checkNewWindow({ tabId, incognito = false }: { tabId?: number; incognito?: boolean } = {}): void {
+    if (tabId === undefined) return;
+    const tab = this.tab(tabId);
+    if (!tab) throw new Error(`No tab with id: ${tabId}.`);
+    if (tab.incognito !== incognito) {
+      throw new Error('Tabs can only be moved between windows in the same profile.');
+    }
+  }
+
   /** A tab as the browser's events carry it. */
   tab(id: number): Tab | undefined {
     for (const window of this.windows.values()) {
