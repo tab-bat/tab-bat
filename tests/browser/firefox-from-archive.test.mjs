@@ -5,7 +5,7 @@
 // Chrome. Skipped without a test Firefox on a developer's machine; on CI that fails.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { descendants, graceOver, pageServer, removeTempDirs, waitFor } from './lib.mjs';
+import { descendants, graceOver, inArchive, pageServer, removeTempDirs, waitFor } from './lib.mjs';
 import {
   firefoxExtensionCopy,
   firefoxProfile,
@@ -39,13 +39,7 @@ async function archivedWindow(prefix) {
       : undefined;
   });
   await s.run((id) => chrome.windows.remove(id), windowId);
-  const archived = await waitFor(
-    async () => {
-      const node = (await s.nodes()).find((n) => n.id === nodeId);
-      return node?.archivedAt ? node : undefined;
-    },
-    { timeout: 10000 },
-  );
+  const archived = await inArchive(s, nodeId);
   return { nodeId, urls, archivedAt: archived.archivedAt };
 }
 
@@ -102,13 +96,7 @@ test(
       );
 
       await s.run((id) => chrome.windows.remove(id), windowId);
-      const back = await waitFor(
-        async () => {
-          const n = (await s.nodes()).find((x) => x.id === nodeId);
-          return n?.archivedAt ? n : undefined;
-        },
-        { timeout: 10000 },
-      );
+      const back = await inArchive(s, nodeId);
       assert.ok(back.archivedAt > archivedAt, 'at the top of the archive');
       assert.equal(back.fromArchive, undefined);
       assert.deepEqual(
