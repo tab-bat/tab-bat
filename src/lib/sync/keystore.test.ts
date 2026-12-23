@@ -47,6 +47,18 @@ describe('the key store', () => {
     expect(await loadKeyCheck()).toBeUndefined();
   });
 
+  it('a key with its check: stored in one step, both or neither', async () => {
+    const begun = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    await saveSyncKey(await aesKey(), 'its check');
+    expect(begun).toHaveBeenCalledTimes(1);
+    begun.mockRestore();
+    expect(await loadKeyCheck()).toBe('its check');
+    // Without one, the check here stays.
+    await saveSyncKey(await aesKey());
+    expect(await loadKeyCheck()).toBe('its check');
+    await clearSyncKey();
+  });
+
   it('a list key per list; clearing one leaves the others and the sync key', async () => {
     const sync = await aesKey();
     const one = await aesKey(true);

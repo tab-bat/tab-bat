@@ -212,6 +212,8 @@
     const plainWanted = settings.encryption === 'none';
     /** Said once connected: "None" met a place encrypted with the key here, which stays. */
     let keyKept = false;
+    /** Said only once the key and the settings are stored: the page may be closed on it. */
+    let said: typeof message;
     const keyHere = plainWanted ? await loadSyncKey() : undefined;
     if (keyHere) {
       // "None" chosen while a key is here. The place is looked at first (only read): the key
@@ -273,13 +275,17 @@
       if (result.placeCheck) joinable = { store, target, checkText: result.placeCheck };
       return false;
     } else {
-      if (result.newCode) {
-        newCode = result.newCode;
-        newCodeText = result.made ? t.options.placeEmptyMade : t.options.syncNewCode;
+      if (result.made && !result.newCode) said = { text: t.options.placeEmptyPassphrase };
+      try {
+        const elsewhere = await keepKey(result.key, result.checkText, result.changed, target);
+        if (elsewhere) said = { text: elsewhere, error: true };
+      } finally {
+        // Also when it could not be kept here: the storage location has its key check already.
+        if (result.newCode) {
+          newCode = result.newCode;
+          newCodeText = result.made ? t.options.placeEmptyMade : t.options.syncNewCode;
+        }
       }
-      if (result.made && !result.newCode) message = { text: t.options.placeEmptyPassphrase };
-      const elsewhere = await keepKey(result.key, result.checkText, result.changed, target);
-      if (elsewhere) message = { text: elsewhere, error: true };
     }
     if (plainAsked === target) plainAsked = undefined;
     // The targets set up before, then this one (before 0.28.1 there was only `target`).
@@ -293,6 +299,7 @@
     // round's result replaces the old message.
     syncNow();
     messagePlace = target;
+    if (said) message = said;
     // Kept: an error, or what was said about the key (made here for an empty place).
     if (!message && keyKept) message = { text: t.options.placeEncryptedKeyKept, setUp: true };
     if (!message) message = { text: t.options.syncConnected, setUp: true };
@@ -311,8 +318,7 @@
     changed: boolean,
     from: SyncTarget | 'server',
   ): Promise<string | undefined> {
-    await saveSyncKey(key);
-    if (checkText) await saveKeyCheck(checkText);
+    await saveSyncKey(key, checkText);
     let said: string | undefined;
     if (changed && checkText) {
       const elsewhere = await rekeyTargets(key, checkText, otherPlaces(from), {
@@ -446,8 +452,7 @@
       try {
         const next = await followStorageJoin(store, current, checkText, async (key) => {
           clearInterval(joinTimer);
-          await saveSyncKey(key);
-          await saveKeyCheck(checkText);
+          await saveSyncKey(key, checkText);
         });
         if (next.state === 'expired') {
           await cancelJoin();
@@ -578,8 +583,7 @@
         const store = await place.store();
         await store?.put(inFolder(place.folder ?? folder(), KEY_CHECK), checkText);
       }
-      await saveSyncKey(generated.key);
-      await saveKeyCheck(checkText);
+      await saveSyncKey(generated.key, checkText);
       hasKey = true;
       storedKind = 'code';
       newCode = generated.code;

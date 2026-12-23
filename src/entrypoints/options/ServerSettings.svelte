@@ -32,7 +32,7 @@
     placeKeyFromEntry,
     setKeyCheckAside,
   } from '@/lib/sync/connect';
-  import { loadKeyCheck, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
+  import { loadKeyCheck, loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
   import { placeKeyState, placeKeyText, type PlaceKeyState } from '@/lib/sync/place-key';
   import { syncState, syncStateLine, syncStateShort } from '@/lib/sync/sync-state';
   import Section from './Section.svelte';
@@ -298,8 +298,7 @@
   async function makeKey(connecting = false) {
     const made = await generateKey();
     const check = JSON.stringify(await makeKeyCheck(made.key, 'code'));
-    await saveSyncKey(made.key);
-    await saveKeyCheck(check);
+    await saveSyncKey(made.key, check);
     hasKey = true;
     newCode = made.code;
     newCodeText = connecting ? t.options.placeEmptyMade : t.options.serverKeyText;
@@ -350,8 +349,7 @@
       if (own && !(parsed && (await keyMatches(key, parsed)))) {
         throw new Error(wrongKey());
       }
-      await saveSyncKey(key);
-      if (own) await saveKeyCheck(own);
+      await saveSyncKey(key, own);
       hasKey = true;
       if (keyState) keyState = { ...keyState, state: 'fits' };
       code = '';

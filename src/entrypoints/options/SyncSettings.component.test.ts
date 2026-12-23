@@ -4,12 +4,19 @@
  */
 import 'fake-indexeddb/auto';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import { tick } from 'svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { t } from '@/lib/i18n';
 import { serverSetting, syncSetting, syncStatusSetting } from '@/lib/settings';
 import { exportRaw, generateKey, makeKeyCheck } from '@/lib/sync/format';
-import { clearSyncKey, loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
+import {
+  clearSyncKey,
+  loadKeyCheck,
+  loadSyncKey,
+  saveKeyCheck,
+  saveSyncKey,
+} from '@/lib/sync/keystore';
 import { requestStorageJoin } from '@/lib/sync/storage-join';
 import { asking } from '@/lib/ui/ask.svelte';
 import { searchedTexts } from '@/test/searched-texts';
@@ -196,6 +203,51 @@ describe('connecting the Tab-Bat server', () => {
       within(section).getByText(/already used by other devices and is encrypted/),
     ).toBeTruthy();
     expect(await within(section).findByRole('button', { name: 'Use this key' })).toBeTruthy();
+  });
+});
+
+describe('connecting an empty WebDAV folder', () => {
+  // Was a bug: it was said before the key check and the settings were stored, so a page closed
+  // right then left the device half set up.
+  it('says so only once the key, its check and the settings are stored', async () => {
+    location.hash = '#sync-key';
+    vi.spyOn(fakeBrowser.permissions, 'request').mockResolvedValue(true as never);
+    vi.stubGlobal('fetch', (_url: string, init?: RequestInit) =>
+      Promise.resolve(
+        init?.method === 'PROPFIND'
+          ? new Response('<d:multistatus xmlns:d="DAV:"></d:multistatus>', { status: 207 })
+          : new Response(null, { status: (init?.method ?? 'GET') === 'GET' ? 404 : 201 }),
+      ),
+    );
+    const saidEarly: boolean[] = [];
+    const store = syncSetting.setValue.bind(syncSetting);
+    vi.spyOn(syncSetting, 'setValue').mockImplementation(async (value) => {
+      await tick();
+      saidEarly.push(screen.queryByText(t.options.placeEmptyPassphrase) !== null);
+      await store(value);
+    });
+    const { unmount } = render(SyncSettings, { level: 2 });
+    await fireEvent.click(await screen.findByText(/^With a passphrase/));
+    for (const input of document.querySelectorAll<HTMLInputElement>(
+      '#sync-key input[autocomplete="new-password"]',
+    )) {
+      await fireEvent.input(input, { target: { value: 'a long passphrase' } });
+    }
+    await fireEvent.input(field('WebDAV address'), { target: { value: 'https://dav.example/' } });
+    const section = document.getElementById('sync-webdav')!;
+    await fireEvent.click(within(section).getByRole('button', { name: 'Save and connect' }));
+    await screen.findByText(t.options.placeEmptyPassphrase, undefined, { timeout: 5000 });
+    expect(saidEarly.length).toBeGreaterThan(0);
+    expect(saidEarly).not.toContain(true);
+    expect(await loadSyncKey()).toBeDefined();
+    expect(await loadKeyCheck()).toContain('"kind":"passphrase"');
+    expect(await syncSetting.getValue()).toMatchObject({
+      encryption: 'passphrase',
+      connected: ['webdav'],
+    });
+    unmount();
+    vi.unstubAllGlobals();
+    await clearSyncKey();
   });
 });
 

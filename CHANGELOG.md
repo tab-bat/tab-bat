@@ -43,6 +43,7 @@ Fixed:
 - "Move to new window" works for a tab of a private window in Chrome: the tab moves into a new private window. Before, the browser refused it. The same goes for open tabs moved into a saved window that opens privately.
 - Keyboard and screen readers: the focus stays in the tree after a context menu entry that moves or deletes, and "Move ›" says where the tab went. In forced colors you can see switches that are on, selected rows and where a dragged tab lands.
 - Smaller fixes: a window with a tab group goes to the archive whole. Opening a pinned tab no longer reorders the others. A tab with a note or a favorite mark stays saved in a window worked tab by tab. "Open at start" set on a window opened from the archive works at the next start. A tab that goes to a blank page while Tab-Bat's background sleeps is saved as blank, no longer as its old page. The small window of "Find a target …" closes as soon as you pick a target. "Move to new window" leaves the tree as it was when the browser does not open the window. "This profile" keeps wide letters inside the colored square.
+- Closing the settings right after connecting an empty storage location no longer leaves it half set up.
 - The Tab-Bat server 1.3.2: built on Node.js 26.15.1, which fixes a critical security flaw where JSON sent to the server could crash it. Update your server to this version.
 
 ## 1.5.0 – 2026-12-14

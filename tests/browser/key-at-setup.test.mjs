@@ -303,6 +303,12 @@ test(
       assert.ok(await rounds([d], 'server', 20000), 'D syncs with the server');
       const { syncStatus } = await d.storage('syncStatus');
       assert.equal(syncStatus?.errors?.server, undefined, JSON.stringify(syncStatus));
+      // The next device asks for the passphrase by it.
+      const check = await fetch(`${server2.url}/v1/files/keycheck.json`, {
+        headers: { Authorization: `Bearer ${server2.token}` },
+      });
+      assert.equal(check.status, 200, 'the server has a key check');
+      assert.equal((await check.json()).kind, 'passphrase');
       await page.close();
     });
 

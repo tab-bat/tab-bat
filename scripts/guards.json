@@ -5084,5 +5084,21 @@
     "pattern": "    state.sync.dropEmptiedArchived(new Map([...changed, ...step.previous]));\n",
     "mutation": "",
     "tests": ["src/lib/background/undo-archive.test.ts"]
+  },
+  {
+    "id": "key-with-its-check",
+    "what": "a key of the storage locations is stored together with its key check",
+    "file": "src/lib/sync/keystore.ts",
+    "pattern": "return checkText ? store.put(checkText, CHECK) : saved;",
+    "mutation": "return saved;",
+    "tests": ["src/lib/sync/keystore.test.ts"]
+  },
+  {
+    "id": "connected-said-once-stored",
+    "what": "a storage location counts as connected on the screen only once its key and settings are stored",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "if (result.made && !result.newCode) said = { text: t.options.placeEmptyPassphrase };",
+    "mutation": "if (result.made && !result.newCode) message = { text: t.options.placeEmptyPassphrase };",
+    "tests": ["src/entrypoints/options/SyncSettings.component.test.ts"]
   }
 ]
