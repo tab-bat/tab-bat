@@ -178,6 +178,11 @@ export interface ListSyncDeps {
    */
   agreed?: { of(id: ListId): number; set(id: ListId, count: number): void };
   /**
+   * Whether the tree holds what a restore of the list brought back (`Commit.holdCopies`), asked
+   * within a step of `inQueueSaved`. Without it: not known, and nothing is taken out for them.
+   */
+  copiesHere?: (id: ListId) => boolean;
+  /**
    * Lists to be taken out of older backups (`src/lib/lists/backup-cleanups.ts`): the request
    * made here goes out with the list's events, sealed like them; one from elsewhere is taken
    * up here. Without it, requests are neither sent nor taken up (as by an older version).
@@ -1318,7 +1323,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           const { value: result, saved } = await deps.inQueueSaved((tree) => {
             if (!stillHere()) return undefined;
             const agreed = deps.agreed?.of(list.id);
-            const done = exchange(current, tree, clock, pulled, loadedNow, agreed);
+            const copies = deps.copiesHere?.(list.id) ?? false;
+            const done = exchange(current, tree, clock, pulled, loadedNow, agreed, copies);
             deps.agreed?.set(list.id, current.agreed!);
             return done;
           });

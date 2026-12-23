@@ -223,7 +223,11 @@ export interface ListsDeps {
  * Where imported entries go (see `importTarget`), and the lists the import made here for
  * them.
  */
-export type ImportTarget = ((sourceList: ListId) => ListId | null) & { made: ListId[] };
+export type ImportTarget = ((sourceList: ListId) => ListId | null) & {
+  made: ListId[];
+  /** Those made under their own id, which may be lists deleted before (`ListInfo.restoredFrom`). */
+  restored: ListId[];
+};
 
 /** The requests of the settings page about lists. */
 export type ListsMessage = Extract<SettingsSyncMessage, { type: `lists-${string}` }>;
@@ -347,6 +351,7 @@ export class ListsController {
     const parked = await store.loadParked();
     const marks = await store.loadMarks();
     this.deps.commit.holdAgreed(marks.agreed);
+    this.deps.commit.loadCopies(marks.copies);
     this.deleted = marks.deleted;
     this.listsKept = marks.lists;
     const stored = withoutReserved(await this.settings.lists());
@@ -943,6 +948,7 @@ export class ListsController {
       this.defaultList = target;
     }
     await this.deps.store().dropDeletedList(listId);
+    this.deps.commit.forgetCopies(listId);
     this.deleted.add(listId);
     this.deleting.delete(listId);
   }
@@ -996,7 +1002,10 @@ export class ListsController {
       const list = plan.into.get(sourceList);
       return list === undefined ? this.activeDefault() : list;
     };
-    return Object.assign(into, { made: plan.create.map(({ id }) => id) });
+    return Object.assign(into, {
+      made: plan.create.map(({ id }) => id),
+      restored: plan.create.flatMap(({ id, from }) => (id === from ? [id] : [])),
+    });
   }
 
   /**

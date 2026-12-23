@@ -1149,6 +1149,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         of: (id) => commit.agreedOf(id),
         set: (id, count) => commit.agree(id, count),
       },
+      copiesHere: (id) => commit.copiesHere(id),
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
       rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
