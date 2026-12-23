@@ -156,7 +156,7 @@ async function launchOnceMore(profile, launch) {
   }
 }
 
-/** Stops the test Firefox processes started with this profile, if any. */
+/** Stops the test Firefox processes started with this profile, if any, and waits until they are gone. */
 function stopFirefoxOn(profile) {
   try {
     if (process.platform === 'win32') {
@@ -164,13 +164,16 @@ function stopFirefoxOn(profile) {
       execFileSync('powershell.exe', [
         '-NoProfile',
         '-Command',
-        `Get-CimInstance Win32_Process -Filter "Name='firefox.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${path}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+        `Get-CimInstance Win32_Process -Filter "Name='firefox.exe'" | Where-Object { $_.CommandLine -and $_.CommandLine.Contains('${path}') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -PassThru -ErrorAction SilentlyContinue } | Wait-Process -Timeout 30 -ErrorAction SilentlyContinue`,
       ]);
     } else {
-      execFileSync('pkill', ['-f', profile]);
+      execFileSync('pkill', ['-KILL', '-f', profile]);
+      // Until pgrep finds none, which it reports as an error.
+      const end = Date.now() + 30000;
+      while (Date.now() < end) execFileSync('pgrep', ['-f', profile]);
     }
   } catch {
-    // ignore: none running (pkill exits with 1 then); the removal below tries anyway.
+    // ignore: none running, or none any more (pkill and pgrep exit with 1 then); the removal below tries anyway.
   }
 }
 
@@ -200,7 +203,7 @@ export async function launchFirefox({ profile, extension, prefs = {}, startPage 
       },
     }),
   );
-  const session = new FirefoxSession(browser);
+  const session = new FirefoxSession(browser, profile);
   try {
     const { id } = await browser.installExtension(extension);
     if (id !== GECKO_ID) throw new Error(`Installed as ${id}, not ${GECKO_ID}`);
@@ -212,8 +215,9 @@ export async function launchFirefox({ profile, extension, prefs = {}, startPage 
 }
 
 class FirefoxSession extends Session {
-  constructor(browser) {
+  constructor(browser, profile) {
     super(browser, undefined, UUID);
+    this.profile = profile;
     this.base = `moz-extension://${UUID}`;
     /** The extension pages opened, whose errors `pageErrors` gathers. */
     this.watched = new Set();
@@ -297,6 +301,19 @@ class FirefoxSession extends Session {
     this.page = undefined;
     const stored = await this.storage('language');
     if (stored.language !== values.language) throw new Error('the language was not stored');
+  }
+
+  /**
+   * On Windows the process puppeteer knows is only Firefox's launcher, which ends after the
+   * browser it started. Ended by force (a close can take long under load: 14 s were measured),
+   * it can be gone before that browser is, and the next start or a copy of the profile finds
+   * its files in use (`EPIPE`, which is how Node names Windows' error 32). So the browser itself
+   * is waited for then.
+   */
+  async close() {
+    await super.close();
+    const launcher = this.browser.process();
+    if (launcher && launcher.exitCode !== 0) stopFirefoxOn(this.profile);
   }
 
   /**

@@ -1,6 +1,32 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
-import { ALONE_MARK, groupFiles, measuresTime, mergeJunit, runsAlone } from './browser-tests';
+import {
+  ALONE_MARK,
+  groupFiles,
+  measuresTime,
+  mergeJunit,
+  runsAlone,
+  withoutNetworkSandbox,
+} from './browser-tests';
+
+describe('withoutNetworkSandbox', () => {
+  it("keeps a test's own features in the one switch Chrome takes", () => {
+    expect(withoutNetworkSandbox(['--a', '--disable-features=X,Y', '--b'], 'win32')).toEqual([
+      '--a',
+      '--b',
+      '--disable-features=NetworkServiceSandbox,X,Y',
+    ]);
+    expect(withoutNetworkSandbox([], 'win32')).toEqual([
+      '--disable-features=NetworkServiceSandbox',
+    ]);
+  });
+
+  it('changes nothing where the test Chrome keeps its sandbox', () => {
+    expect(withoutNetworkSandbox(['--disable-features=X'], 'linux')).toEqual([
+      '--disable-features=X',
+    ]);
+  });
+});
 
 describe('runsAlone and measuresTime', () => {
   it('runs alone only with the mark on a line of its own', () => {

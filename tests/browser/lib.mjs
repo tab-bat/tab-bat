@@ -9,7 +9,7 @@
 //
 // Known findings that are still open run as `todo`: reported, but the run stays green (none
 // at the moment).
-import puppeteer from 'puppeteer-core';
+import puppeteer, { CDPSessionEvent } from 'puppeteer-core';
 import { spawn } from 'node:child_process';
 import {
   cpSync,
@@ -31,6 +31,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
 import { NO_LOOKUPS, QUIET_CHROME } from '../../scripts/quiet-browser.mjs';
+import { withoutNetworkSandbox } from '../../src/lib/browser-tests.ts';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 /** The build under test; `TAB_BAT_BUILD` points to another one (an older version, to compare). */
@@ -662,7 +663,7 @@ export async function launch({
       // GitHub's Ubuntu runners do not allow Chrome's sandbox (user namespaces); only there.
       ...(process.env.CI ? ['--no-sandbox'] : []),
       ...(restore ? ['--restore-last-session'] : []),
-      ...args,
+      ...withoutNetworkSandbox(args, process.platform),
     ],
   });
   let cdp;
@@ -678,8 +679,7 @@ export async function launch({
     }));
   } catch (error) {
     // Without this the browser keeps running (and holds the profile folder, on Windows).
-    await Promise.race([browser.close(), sleep(15000)]).catch(() => undefined);
-    browser.process()?.kill();
+    await closeBrowser(browser);
     throw error;
   }
   const session = new Session(browser, cdp, id);
@@ -768,6 +768,8 @@ export class Session {
     this.base = `chrome-extension://${id}`;
     this.page = undefined;
     this.errors = [];
+    /** How the worker asked last ended, if it did; for the message when no other comes. */
+    this.workerEnded = undefined;
   }
 
   isWorker(targetInfo) {
@@ -797,17 +799,14 @@ export class Session {
    * protocol directly: puppeteer's worker handles go stale after a stop.
    */
   async inWorker(fn, ...args) {
-    // A worker that is just starting may not have its `chrome` yet. Until a time, not 20
-    // tries, which a slow start under load could use up.
+    // A worker that ended or was replaced while asked: the next one is asked. Until a time,
+    // not 20 tries, which a slow start under load could use up.
     const end = Date.now() + 20000;
     for (;;) {
       try {
         return await this.inWorkerOnce(fn, args);
       } catch (error) {
-        if (
-          Date.now() > end ||
-          !/chrome is not defined|context|Target closed|No target/i.test(String(error))
-        )
+        if (Date.now() > end || !/context|Target closed|No target/i.test(String(error)))
           throw error;
         await sleep(250);
       }
@@ -818,6 +817,10 @@ export class Session {
    * Chrome can still let a session attach to a worker that has just ended with an update or a
    * reload of the extension: it never answers there, and never reports the session as closed.
    * The sign is the next worker starting: then the function runs there (see `inWorker`).
+   *
+   * A worker is there for the protocol before its script has run, without `chrome` until then
+   * (nine starts in ten were asked that early): the function runs once Chrome reports the
+   * script as run (`Inspector.workerScriptLoaded`, reported at once by one that has).
    */
   async inWorkerOnce(fn, args) {
     const targetId = await waitFor(() => this.workerTarget(), {
@@ -825,7 +828,13 @@ export class Session {
       every: 100,
       soft: true,
     });
-    if (!targetId) throw new Error('No service worker');
+    if (!targetId) {
+      throw new Error(
+        this.workerEnded
+          ? `No service worker: ${this.workerEnded}, and Chrome started no other`
+          : 'No service worker',
+      );
+    }
     const { listeners } = workerStarts(this.cdp);
     let check;
     const replaced = new Promise((_, reject) => {
@@ -843,15 +852,35 @@ export class Session {
     let sessionId;
     try {
       ({ sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true }));
-      const evaluated = this.cdp
-        .connection()
-        .session(sessionId)
-        .send('Runtime.evaluate', {
-          expression: `(${fn})(...${JSON.stringify(args)})`,
-          awaitPromise: true,
-          returnByValue: true,
+      const worker = this.cdp.connection().session(sessionId);
+      // Its process ended: nothing sent there is answered any more. Or it stopped.
+      const ended = new Promise((_, reject) => {
+        worker.once(CDPSessionEvent.Disconnected, () =>
+          reject(new Error('Target closed: the worker stopped')),
+        );
+        worker.once('Inspector.targetCrashed', () => {
+          this.workerEnded = 'the process of the last one ended';
+          reject(new Error(`Target closed: ${this.workerEnded}`));
         });
-      const { result, exceptionDetails } = await Promise.race([evaluated, replaced]);
+      });
+      let timer;
+      const loaded = new Promise((resolve, reject) => {
+        worker.once('Inspector.workerScriptLoaded', resolve);
+        timer = setTimeout(
+          () => reject(new Error('The service worker did not run its script within 20 s')),
+          20000,
+        );
+      });
+      // ignore: the races below take them; one that comes after the answer needs nothing.
+      for (const promise of [ended, loaded]) promise.catch(() => undefined);
+      await Promise.race([loaded, ended, replaced]).finally(() => clearTimeout(timer));
+      const evaluated = worker.send('Runtime.evaluate', {
+        expression: `(${fn})(...${JSON.stringify(args)})`,
+        awaitPromise: true,
+        returnByValue: true,
+      });
+      const { result, exceptionDetails } = await Promise.race([evaluated, ended, replaced]);
+      this.workerEnded = undefined;
       if (exceptionDetails)
         throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
       return result.value;
@@ -870,12 +899,15 @@ export class Session {
   async fixWorker() {
     // A new profile: the install handler sets `setupPending` on its own time; cleared before
     // that lands, the setup would come back at the top of some test runs and not of others.
-    await waitFor(
+    // The write itself is the sign: Chrome sends the install event only once it has started its
+    // window, which took 12 s under load.
+    await this.inWorker(
       () =>
-        this.inWorker(() =>
-          chrome.storage.local.get('setupPending').then((v) => 'setupPending' in v),
-        ),
-      { timeout: 5000, every: 50 },
+        new Promise((resolve) => {
+          const written = (values) => 'setupPending' in values && resolve(true);
+          chrome.storage.local.onChanged.addListener(written);
+          void chrome.storage.local.get('setupPending').then(written);
+        }),
     );
     await this.inWorker(fixScreen, SCREEN);
     await this.inWorker(() => chrome.storage.local.set({ setupPending: false }));
@@ -1277,13 +1309,26 @@ export class Session {
 
   /** Quits the browser as the user would (the session is saved); killed if it hangs. */
   async close() {
-    const quit = this.browser.close().then(
-      () => true,
-      () => false,
-    );
-    const hang = new Promise((r) => setTimeout(() => r(false), 15000).unref());
-    if (!(await Promise.race([quit, hang]))) this.browser.process()?.kill();
+    await closeBrowser(this.browser);
   }
+}
+
+/**
+ * Closes a browser and waits until its process is gone: a start on the same profile, or a copy
+ * of it, fails while one still runs. One that does not close within 15 s is ended.
+ */
+async function closeBrowser(browser) {
+  const quit = browser.close().then(
+    () => true,
+    () => false,
+  );
+  const hang = new Promise((r) => setTimeout(() => r(false), 15000).unref());
+  if (await Promise.race([quit, hang])) return;
+  const child = browser.process();
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const gone = new Promise((r) => child.once('exit', r));
+  child.kill('SIGKILL');
+  await gone;
 }
 
 /** A window or tab in the tree by a test, as a backup to import (the format of `import`). */
