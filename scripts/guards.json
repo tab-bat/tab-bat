@@ -908,6 +908,14 @@
     "tests": ["src/lib/background/commit.test.ts"]
   },
   {
+    "id": "archive-redo-opened-since",
+    "what": "redo of a move to the archive puts a window opened from there before the undo back into it, not closed into the list",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "(wasGhost.has(id) && !staysWhenClosed(this.tree.map, node))",
+    "mutation": "(false as boolean)",
+    "tests": ["src/lib/background/undo-archive.test.ts"]
+  },
+  {
     "id": "archive-emptied-by-step",
     "what": "only a window in the archive that a step here emptied goes; one empty for a round because of another device stays",
     "file": "src/lib/tree/archive.ts",
