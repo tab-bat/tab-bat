@@ -192,6 +192,25 @@ describe('a private window opened for titles', () => {
     expect(tabs.updated(62, { title: 'Other' }, other)).toBe(true);
   });
 
+  it('a tab that comes while another is being opened there: not for the tree, then the user’s', async () => {
+    const { tabs, add, world, opened } = withWindow();
+    await opened;
+    let answer = () => {};
+    world.create = (p) =>
+      new Promise((resolve) => {
+        answer = () => resolve(add(101, { url: p.url, windowId: 50, incognito: true }));
+      });
+    const opening = tabs.open('saved', { url: PAGE, windowId: 50 });
+    await pass(0);
+    const other = add(62, { url: 'https://example.com/own', windowId: 50, incognito: true });
+    expect(tabs.created(other, undefined)).toBe(true);
+    // It may be the one being opened, under an address the browser changed.
+    expect(tabs.seenUsed(50)).toBe(false);
+    answer();
+    expect(await opening).toBe(101);
+    expect(tabs.seenUsed(50)).toBe(true);
+  });
+
   it('a tab there that does not close: not even its id in the log', async () => {
     const { tabs, opened, world, log } = withWindow();
     await opened;
