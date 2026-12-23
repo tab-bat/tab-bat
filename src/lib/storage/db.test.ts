@@ -328,6 +328,19 @@ describe('what the database says about the lists', () => {
   const none = Tree.empty().takeChanges();
   const open = () => TreeStore.open(`marks-${Math.random()}`);
 
+  it('the copies of a restored list: said, taken back, and gone with the list', async () => {
+    const store = await open();
+    const copies = async () => [...(await store.loadMarks()).copies];
+    await store.save(none, undefined, new Map([[A, true]]));
+    expect(await copies()).toEqual([A]);
+    await store.save(none, undefined, new Map([[A, false]]));
+    expect(await copies()).toEqual([]);
+    await store.saveWithParked(none, undefined, undefined, undefined, new Map([[A, true]]));
+    expect(await copies()).toEqual([A]);
+    await store.dropDeletedList(A);
+    expect(await copies()).toEqual([]);
+  });
+
   it('nothing in a database from before it', async () => {
     const name = `before-marks-${Math.random()}`;
     const old = await openDB(name, 5, {
@@ -347,6 +360,7 @@ describe('what the database says about the lists', () => {
       agreed: new Map(),
       lists: undefined,
       deleted: new Set(),
+      copies: new Set(),
     });
     expect((await store.loadNodes()).map((node) => node.id)).toEqual(['w']);
   });

@@ -768,6 +768,15 @@ export class TreeSync {
           : [],
       ),
     );
+    /**
+     * Opened from the archive before the step. Its close for this redo took the print away, and
+     * as the step left that as it was, `fieldsUndone` does not bring it back.
+     */
+    const wasGhost = new Set(
+      [...previous].flatMap(([id, before]) =>
+        before?.type === 'window' && this.archivesWhenClosed(before) ? [id] : [],
+      ),
+    );
     previous = new Map(
       [...previous].map(([id, before]) => [
         id,
@@ -897,7 +906,7 @@ export class TreeSync {
     }
     this.tree.restore(adjusted, lists);
     this.keepLists(wanted, before);
-    this.settleArchived(previous, archived, after.closed);
+    this.settleArchived(previous, archived, wasGhost, after.closed);
     this.rebuildIndexes();
   }
 
@@ -905,7 +914,8 @@ export class TreeSync {
    * The archive mark of the windows an undo or redo puts back (`undone`: what it puts back).
    * - Open by now: never in the archive, which would delete it one day. It is as if it had been
    *   opened from there: closed, it goes back.
-   * - Closed by this redo (`closed`), and opened from the archive before the undo: there again.
+   * - Closed by this redo (`closed`), and opened from the archive before the undo (`wasGhost`;
+   *   one that stays in the list by itself only if the step says so): there again.
    * - Put there by the step (`archived`) and opened from there since: one that stays
    *   in the list by itself does not count as from the archive any more. Any other goes there when
    *   it closes anyway, and only as from the archive it goes whole, with its saved tabs.
@@ -913,6 +923,7 @@ export class TreeSync {
   private settleArchived(
     undone: ReadonlyMap<NodeId, TreeNode | null>,
     archived: ReadonlySet<NodeId>,
+    wasGhost: ReadonlySet<NodeId>,
     closed: ReadonlySet<NodeId> = new Set(),
   ): void {
     for (const [id, back] of undone) {
@@ -929,8 +940,8 @@ export class TreeSync {
       } else if (
         closed.has(id) &&
         node.chromeWindowId === null &&
-        back.fromArchive !== undefined &&
-        back.fromArchive !== KEPT_FROM_ARCHIVE &&
+        (this.archivesWhenClosed(back) ||
+          (wasGhost.has(id) && !staysWhenClosed(this.tree.map, node))) &&
         this.sizeOf(listId) !== 0
       ) {
         this.tree.update<WindowNode>(id, this.inArchiveNow());
@@ -938,6 +949,11 @@ export class TreeSync {
         this.tree.update<WindowNode>(id, { fromArchive: undefined });
       }
     }
+  }
+
+  /** Whether a window came from the archive, and nothing the user did since keeps it out. */
+  private archivesWhenClosed({ fromArchive }: WindowNode): boolean {
+    return fromArchive !== undefined && fromArchive !== KEPT_FROM_ARCHIVE;
   }
 
   /**

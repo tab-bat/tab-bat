@@ -9,7 +9,7 @@ import type { BackupData } from '../backup';
 import type { Notice, ToViewMessage } from '../messages';
 import { t } from '../i18n';
 import { UnsavedChanges } from '../storage/unsaved';
-import type { Agreed, ParkedList, TreeStore } from '../storage/db';
+import type { Agreed, CopiesHere, ParkedList, TreeStore } from '../storage/db';
 import { listOf, topLevelOf } from '../tree/lists';
 import { crossings, privateListsUndoLeaves, putBack, PrivateFilter } from '../tree/private-list';
 import type { TreeSync } from '../tree/sync';
@@ -79,6 +79,8 @@ export interface UndoStep extends Undoable {
   id: string;
   /** When it was made (an undo or redo: when it was taken back), for the history. */
   at: number;
+  /** The deleted lists the step restored: undo takes their copies away again (`holdCopies`). */
+  restored?: ListId[];
   previous: TreeChanges['previous'];
   /** The list of each node, so that undo puts nothing into another list. */
   lists: TreeChanges['lists'];
@@ -341,6 +343,11 @@ export class Commit {
    */
   private readonly agreed = new Map<ListId, number>();
   private readonly agreedUnsaved = new Set<ListId>();
+  /** Restored lists whose copies the tree holds (`holdCopies`), and what is not saved of that. */
+  private readonly copies = new Set<ListId>();
+  private readonly copiesUnsaved = new Map<ListId, boolean>();
+  /** The restored lists the task running now is about, for its step. */
+  private copiesOfTask = new Set<ListId>();
 
   constructor(private readonly deps: CommitDeps) {
     this.privateFilter = new PrivateFilter();
@@ -379,6 +386,38 @@ export class Commit {
   forgetAgreed(listId: ListId): void {
     this.agreed.delete(listId);
     this.agreedUnsaved.delete(listId);
+  }
+
+  /** The restored lists as the database has them, at the start. */
+  loadCopies(lists: Iterable<ListId>): void {
+    for (const id of lists) this.copies.add(id);
+  }
+
+  /**
+   * Whether the tree holds what a restore of a deleted list brought back: said by the import,
+   * its undo and its redo, and saved with their changes. Only then do the copies stand for the
+   * entries the list had before (`goneWithList`), also once the user deletes them on purpose.
+   */
+  holdCopies(listId: ListId, here: boolean): void {
+    if (here) this.copies.add(listId);
+    else this.copies.delete(listId);
+    this.copiesUnsaved.set(listId, here);
+    this.copiesOfTask.add(listId);
+  }
+
+  /** See `holdCopies`; no for a list never restored here, and when it is not known. */
+  copiesHere(listId: ListId): boolean {
+    return this.copies.has(listId);
+  }
+
+  /** A list deleted here: the database forgets its copies with its entries. */
+  forgetCopies(listId: ListId): void {
+    this.copies.delete(listId);
+    this.copiesUnsaved.delete(listId);
+  }
+
+  private copiesToSave(): CopiesHere | undefined {
+    return this.copiesUnsaved.size > 0 ? new Map(this.copiesUnsaved) : undefined;
   }
 
   private agreedToSave(): Agreed | undefined {
@@ -550,7 +589,11 @@ export class Commit {
             try {
               // What came from elsewhere: the device that made it moved its reading marks.
               await this.flush(undefined, { fromElsewhere: true });
-              saved = !this.saveFailing && this.unsaved.size === 0 && this.agreedUnsaved.size === 0;
+              saved =
+                !this.saveFailing &&
+                this.unsaved.size === 0 &&
+                this.agreedUnsaved.size === 0 &&
+                this.copiesUnsaved.size === 0;
             } finally {
               resolve({ value, saved });
             }
@@ -614,7 +657,7 @@ export class Commit {
   private async saveChanges(changes: TreeChanges): Promise<void> {
     try {
       await this.writeStorable(changes, (storable) =>
-        this.deps.store().save(storable, this.agreedToSave()),
+        this.deps.store().save(storable, this.agreedToSave(), this.copiesToSave()),
       );
     } finally {
       // The private list does not wait for the database: it is never in it.
@@ -705,7 +748,9 @@ export class Commit {
     const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
     try {
       await this.writeStorable(changes, (storable) =>
-        this.deps.store().saveWithParked(storable, park, unpark, this.agreedToSave()),
+        this.deps
+          .store()
+          .saveWithParked(storable, park, unpark, this.agreedToSave(), this.copiesToSave()),
       );
     } catch (error) {
       this.unsaved.keep(changes);
@@ -790,6 +835,7 @@ export class Commit {
   private async savedOk(): Promise<void> {
     this.unsaved.clear();
     this.agreedUnsaved.clear();
+    this.copiesUnsaved.clear();
     this.retryMs = SAVE_RETRY_MS;
     if (this.saveFailing) {
       this.saveFailing = false;
@@ -835,6 +881,7 @@ export class Commit {
         this.saveFailing ||
         this.unsaved.size > 0 ||
         this.agreedUnsaved.size > 0 ||
+        this.copiesUnsaved.size > 0 ||
         this.sessionBehind
       ) {
         this.enqueue(() => undefined);
@@ -869,6 +916,8 @@ export class Commit {
     // Tab by tab: a reading mark this step took away moves on, in the same step. Not for
     // what came from elsewhere, nor for undo and redo, which put the marks back themselves.
     const kind = undoable?.kind ?? 'step';
+    const restored = [...this.copiesOfTask];
+    this.copiesOfTask.clear();
     if (!fromElsewhere && kind === 'step') sync.settleReadingMarks?.();
     // A window in the archive that nothing keeps any more is the newest there, the same way.
     if (!fromElsewhere && kind === 'step') sync.settleArchiveTimes?.();
@@ -887,9 +936,10 @@ export class Commit {
     if (changes.upserts.length === 0 && changes.deletes.length === 0) {
       // Only that the tree agrees with a sync record: a write of its own, nothing to tell.
       const agreed = this.agreedToSave();
-      if (agreed) {
+      const copies = this.copiesToSave();
+      if (agreed || copies) {
         try {
-          await this.deps.store().save(changes, agreed);
+          await this.deps.store().save(changes, agreed, copies);
           await this.savedOk();
         } catch (error) {
           this.saveFailed(error);
@@ -914,6 +964,7 @@ export class Commit {
       );
       const made: UndoStep = {
         ...rest,
+        ...(restored.length > 0 ? { restored } : {}),
         id: crypto.randomUUID(),
         at: this.deps.now(),
         previous: lasting,

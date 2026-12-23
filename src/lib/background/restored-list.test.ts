@@ -502,3 +502,107 @@ describe('what another device added while it was away', () => {
     }
   });
 });
+
+describe('a restore undone', () => {
+  const send = async (device: Crashable, message: unknown) => {
+    await device.as(() => device.bg.fromView(message as never));
+    await device.as(() => device.bg.settle());
+  };
+  const AWAY = ['away', 0, ['mine']];
+  const windows = (device: Crashable) =>
+    shape(device).map((window) => (window[0] === 'away' ? AWAY : window));
+
+  /** A deletes the list; C, which has a window of its own in it, is asked and still has it. */
+  async function asked() {
+    const { all, places, backup } = await devices(['a', 'c']);
+    const [a, c] = all as [Crashable, Crashable];
+    await c.addWindow('away', HOME, ['mine']);
+    const refused = places.map((place) =>
+      vi.spyOn(place.store, 'put').mockRejectedValue(new Error('offline')),
+    );
+    await c.round();
+    for (const spy of refused) spy.mockRestore();
+    await deleteList(a);
+    await syncAll(a);
+    await c.round();
+    expect(shape(c)).toHaveLength(3);
+    return { a, c, backup };
+  }
+  const restoreByView = (device: Crashable, data: BackupData) =>
+    send(device, { type: 'import', data: structuredClone(data), target: 'keep' });
+  const everywhere = async (a: Crashable, c: Crashable) => {
+    await syncAll(a, c);
+    await syncAll(c, a);
+    for (const device of [a, c]) {
+      expect(windows(device)).toHaveLength(3);
+      expect(windows(device)).toEqual(expect.arrayContaining([...BOTH, AWAY]));
+    }
+    expectQuiet(a, c);
+  };
+
+  it('before the round: the other device keeps the windows it had; redone and undone again too', async () => {
+    const { a, c, backup } = await asked();
+    await restoreByView(a, backup);
+    await send(a, { type: 'undo' });
+    expect(shape(a)).toEqual([]);
+    await everywhere(a, c);
+    expect(c.in(HOME)).toContain('first');
+    await send(a, { type: 'redo' });
+    await everywhere(a, c);
+    expect(c.in(HOME)).not.toContain('first');
+    await send(a, { type: 'undo' });
+    await everywhere(a, c);
+    expect(c.in(HOME)).toContain('first');
+  });
+
+  it('after the round: the windows of before are back; redone and undone again too', async () => {
+    const { a, c, backup } = await asked();
+    await restoreByView(a, backup);
+    await everywhere(a, c);
+    expect(c.in(HOME)).not.toContain('first');
+    for (const [type, before] of [
+      ['undo', true],
+      ['redo', false],
+      ['undo', true],
+    ] as const) {
+      await send(a, { type });
+      await everywhere(a, c);
+      expect(c.in(HOME).includes('first')).toBe(before);
+    }
+  });
+
+  it('the copies deleted on purpose: the entries of before stay gone', async () => {
+    for (const round of [false, true]) {
+      const { a, c, backup } = await asked();
+      await restoreByView(a, backup);
+      if (round) await everywhere(a, c);
+      for (const window of a.tree().childrenOf(ROOT_ID)) {
+        if ((window as WindowNode).listId !== HOME || window.id === 'away') continue;
+        await send(a, { type: 'delete', nodeId: window.id });
+      }
+      await syncAll(a, c);
+      await syncAll(c, a);
+      for (const device of [a, c]) expect(windows(device)).toEqual([AWAY]);
+    }
+  });
+
+  it('an import that fails after it made the list takes nothing from the other device', async () => {
+    const { a, c, backup } = await asked();
+    const surplus = vi.spyOn(a.bg.state.sync, 'keepArchiveSurplus').mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    await restoreByView(a, backup);
+    expect(surplus).toHaveBeenCalled();
+    await syncAll(a, c);
+    await syncAll(c, a);
+    expect(c.in(HOME)).toEqual(expect.arrayContaining(['first', 'second', 'away']));
+  });
+
+  it('a restart in between forgets neither the undo nor the copies', async () => {
+    const { a, c, backup } = await asked();
+    await restoreByView(a, backup);
+    await a.crash();
+    await everywhere(a, c);
+    expect(c.in(HOME)).not.toContain('first');
+  });
+});

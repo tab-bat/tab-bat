@@ -678,6 +678,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   });
   // The private window of a run would keep the browser going after the user's last window.
   browser.windows.onRemoved.addListener(() => void titles.windowGone());
+  // A private window of the user's shares its logins with that one: the run ends.
+  browser.windows.onCreated.addListener((window) => void titles.windowOpened(window));
   const viewMessages = createViewMessages(bg, {
     titles,
     actions,
@@ -1149,6 +1151,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         of: (id) => commit.agreedOf(id),
         set: (id, count) => commit.agree(id, count),
       },
+      copiesHere: (id) => commit.copiesHere(id),
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
       rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),

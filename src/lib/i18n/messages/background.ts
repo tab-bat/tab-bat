@@ -27,6 +27,8 @@ interface TitlesDone {
   noWindow: boolean;
   /** The browser did not open the private window for the pages (Labs). */
   privateRefused: boolean;
+  /** The user has a private window of their own open (Labs, in a private window). */
+  privateInUse: boolean;
   /** The title fetched last: a single one is named, so that a wrong one is seen. */
   title: string;
 }
@@ -40,14 +42,18 @@ function titlesDoneEn({
   stopped,
   noWindow,
   privateRefused,
+  privateInUse,
   title,
 }: TitlesDone) {
   const needsWindow = 'This needs an open browser window that is not private.';
   const refused = 'The browser did not open the private window for the pages.';
+  const inUse =
+    'You have a private window of your own open, and the pages would see its logins. Close it, or turn off “Get titles: in a private window” in Labs.';
   if (total === 1) {
     if (titles === 1) return `Title fetched: “${shortName(title)}”`;
     if (noWindow) return `No title fetched. ${needsWindow}`;
     if (privateRefused) return `No title fetched. ${refused}`;
+    if (privateInUse) return `No title fetched. ${inUse}`;
     if (elsewhere === 1) return 'The page went to another address. The tab keeps its title.';
     if (none === 1) return 'The page gave no title. The tab keeps the one it has.';
     if (left === 1) return 'The tab changed in the meantime. It keeps its title.';
@@ -63,6 +69,7 @@ function titlesDoneEn({
     left > 0 ? `${left === 1 ? '1 tab' : `${left} tabs`} changed in the meantime.` : '',
     noWindow ? needsWindow : '',
     privateRefused ? refused : '',
+    privateInUse ? inUse : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -77,14 +84,18 @@ function titlesDoneDe({
   stopped,
   noWindow,
   privateRefused,
+  privateInUse,
   title,
 }: TitlesDone) {
   const needsWindow = 'Dafür muss ein Browserfenster offen sein, das nicht privat ist.';
   const refused = 'Der Browser hat das private Fenster für die Seiten nicht geöffnet.';
+  const inUse =
+    'Du hast ein eigenes privates Fenster offen, und die Seiten würden dessen Anmeldungen sehen. Schließ es, oder schalte „Titel holen: in einem privaten Fenster“ im Labor aus.';
   if (total === 1) {
     if (titles === 1) return `Titel geholt: „${shortName(title)}“`;
     if (noWindow) return `Kein Titel geholt. ${needsWindow}`;
     if (privateRefused) return `Kein Titel geholt. ${refused}`;
+    if (privateInUse) return `Kein Titel geholt. ${inUse}`;
     if (elsewhere === 1) {
       return 'Die Seite hat auf eine andere Adresse geführt. Der Tab behält seinen Titel.';
     }
@@ -104,6 +115,7 @@ function titlesDoneDe({
     left > 0 ? `${left === 1 ? '1 Tab hat' : `${left} Tabs haben`} sich inzwischen geändert.` : '',
     noWindow ? needsWindow : '',
     privateRefused ? refused : '',
+    privateInUse ? inUse : '',
   ]
     .filter(Boolean)
     .join(' ');

@@ -35,6 +35,11 @@ function fakeChrome(t: Background) {
   vi.spyOn(browser.runtime, 'getPlatformInfo').mockResolvedValue({ os: 'linux' } as never);
   vi.spyOn(browser.tabGroups, 'query').mockResolvedValue([] as never);
   vi.spyOn(browser.windows, 'create').mockImplementation(((data?: Browser.windows.CreateData) => {
+    try {
+      t.browserModel.checkNewWindow(data);
+    } catch (error) {
+      return Promise.reject(error as Error);
+    }
     const id = nextWindowId++;
     const incognito = Boolean(data?.incognito);
     created.push({ id, incognito, ...(data?.tabId !== undefined ? { tabId: data.tabId } : {}) });

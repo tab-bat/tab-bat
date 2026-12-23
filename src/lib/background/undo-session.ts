@@ -38,6 +38,7 @@ interface StoredStep {
   close?: string[];
   moveBack?: string[];
   labelLists?: ListId[];
+  restored?: ListId[];
   previous: [NodeId, TreeNode | null][];
   lists: [NodeId, ListId][];
   listsAfter: [NodeId, ListId][];
@@ -53,7 +54,9 @@ export interface StoredUndo {
 
 /** Whether a step touches an entry of a list for which `isPrivate` holds, before or after. */
 function touchesPrivate(step: UndoStep, isPrivate: (listId: ListId) => boolean): boolean {
-  return [...step.lists.values(), ...step.listsAfter.values()].some(isPrivate);
+  return [...step.lists.values(), ...step.listsAfter.values(), ...(step.restored ?? [])].some(
+    isPrivate,
+  );
 }
 
 /** Whether a step's label names an entry of a list for which `isPrivate` holds. */
@@ -70,6 +73,7 @@ function toStored(step: UndoStep): StoredStep {
     ...(step.close ? { close: step.close } : {}),
     ...(step.moveBack ? { moveBack: step.moveBack } : {}),
     ...(step.labelLists ? { labelLists: step.labelLists } : {}),
+    ...(step.restored ? { restored: step.restored } : {}),
     previous: [...step.previous],
     lists: [...step.lists],
     listsAfter: [...step.listsAfter],
@@ -164,6 +168,7 @@ function isStoredStep(value: unknown): value is StoredStep {
     (value.close === undefined || isIds(value.close)) &&
     (value.moveBack === undefined || isIds(value.moveBack)) &&
     (value.labelLists === undefined || isListIds(value.labelLists)) &&
+    (value.restored === undefined || isListIds(value.restored)) &&
     pairs(value.previous, isNodeOrNull) &&
     pairs(value.lists, isList) &&
     pairs(value.listsAfter, isList) &&
@@ -195,6 +200,7 @@ function readStack(
       ...(stored.close ? { close: stored.close } : {}),
       ...(stored.moveBack ? { moveBack: stored.moveBack } : {}),
       ...(stored.labelLists ? { labelLists: stored.labelLists } : {}),
+      ...(stored.restored ? { restored: stored.restored } : {}),
       previous: new Map(stored.previous),
       lists: new Map(stored.lists),
       listsAfter: new Map(stored.listsAfter),

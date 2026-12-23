@@ -109,7 +109,9 @@ export function createMoveActions(
    * A browser window made with an open tab, which moves into it. Without one (refused, not
    * handed back, or not made in time) that is said, `failed` takes back what the caller did for
    * it, and the tree follows the browser again: the tabs are where they were, or already in a
-   * window it made all the same.
+   * window it made all the same. For a tab of a private window the call says so: Chrome goes by
+   * that alone, not by the tab, and refuses a tab of the other kind (Firefox takes both, when
+   * they agree).
    */
   async function windowForTab(
     place: WindowBounds | undefined,
@@ -119,8 +121,11 @@ export function createMoveActions(
     let slow = false;
     // One that comes late has the tab: its events bring it into the tree.
     const late = { gaveUp: () => void (slow = true), answered: () => undefined };
+    const node = state.sync.nodeOfTab(tabId);
+    const incognito = !!node && listsCtl.privately(listOf(state.sync.tree.map, node.id));
+    const extra = { tabId, ...(incognito ? { incognito } : {}) };
     // ignore: refused: said below, and the tree reads the windows again.
-    const created = await createWindowAt(place, { tabId }, { late }).catch(() => undefined);
+    const created = await createWindowAt(place, extra, { late }).catch(() => undefined);
     if (created?.id !== undefined) return created;
     notify(slow ? t.background.newWindowSlow : t.background.movingRefused, { outcome: 'failed' });
     failed();

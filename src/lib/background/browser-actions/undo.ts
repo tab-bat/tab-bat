@@ -100,6 +100,8 @@ export function createUndoActions(
       goesBack: new Set(step.moveBack),
       closed: new Set(close.filter((id) => !step.reopen?.includes(id))),
     });
+    // The copies of a restored list went with it, or are back.
+    for (const listId of step.restored ?? []) commit.holdCopies(listId, kind === 'redo');
     // Taken back in the tree: off the list now, also if the browser part fails below.
     commit.taken(kind, step);
     // Moved back open, where the tree has them now, before the tree follows the browser.

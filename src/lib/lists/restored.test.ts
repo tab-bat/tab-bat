@@ -10,7 +10,10 @@ const put = (node: string, at: number, parent: string = ROOT_ID): RoomEvent => (
   place: { parent, after: null },
 });
 
-function after(events: RoomEvent[], { here = [] as string[], ids = ['w', 't', 'other'] } = {}) {
+function after(
+  events: RoomEvent[],
+  { here = [] as string[], ids = ['w', 't', 'other'], copiesHere = true } = {},
+) {
   const state = emptyState();
   applyEvents(state, events);
   const clock = new Clock('a', () => 1000);
@@ -18,7 +21,7 @@ function after(events: RoomEvent[], { here = [] as string[], ids = ['w', 't', 'o
     state,
     goneWithList(
       state,
-      { before: 100, stamp: 100, ids, until: 0 },
+      { before: 100, stamp: 100, ids, until: 0, copiesHere },
       (id) => here.includes(id),
       clock,
       'a',
@@ -45,7 +48,7 @@ describe('what a restored list held when it was deleted', () => {
     const state = emptyState();
     applyEvents(state, [put('w', 10), put('t', 10, 'w')]);
     const clock = new Clock('a', () => 1000);
-    const restored = { before: 100, stamp: 100, ids: ['w', 't'], until: 0 };
+    const restored = { before: 100, stamp: 100, ids: ['w', 't'], until: 0, copiesHere: true };
     const before = JSON.stringify([...state]);
     const gone = goneWithList(state, restored, () => false, clock, 'a');
     // It only gives the events.
@@ -63,5 +66,46 @@ describe('what a restored list held when it was deleted', () => {
     expect(isAlive(state, 't')).toBe(true);
     // Nothing left to do: no more events.
     expect(goneWithList(state, restored, () => false, clock, 'a')).toEqual([]);
+  });
+
+  it('stays while the copies are not here', () => {
+    expect(after([put('w', 10), put('t', 100, 'w')], { copiesHere: false })).toEqual(['w', 't']);
+  });
+
+  it('undone, redone and undone again: comes back, goes, comes back; a change since wins', () => {
+    const state = emptyState();
+    applyEvents(state, [put('w', 10), put('t', 10, 'w'), put('other', 10)]);
+    const clock = new Clock('a', () => 1000);
+    const ids = ['w', 't', 'other'];
+    const open = new Set<string>();
+    const look = (copiesHere: boolean) => {
+      const restored = { before: 100, stamp: 100, ids, until: 0, copiesHere };
+      const here = (id: string) => open.has(id);
+      const done = goneWithList(state, restored, here, clock, 'a');
+      applyEvents(state, done);
+      expect(goneWithList(state, restored, here, clock, 'a')).toEqual([]);
+      return ids.filter((id) => isAlive(state, id));
+    };
+    applyEvents(
+      state,
+      goneWithList(
+        state,
+        { before: 100, stamp: 100, ids, until: 0, copiesHere: true },
+        () => false,
+        clock,
+        'a',
+      ),
+    );
+    expect(ids.filter((id) => isAlive(state, id))).toEqual([]);
+    expect(look(false)).toEqual(ids);
+    expect(look(true)).toEqual([]);
+    expect(look(false)).toEqual(ids);
+    // Changed since, or open here: it stays, with its window.
+    applyEvents(state, [{ node: 't', hlc: put('t', 150).hlc, fields: { title: 'renamed' } }]);
+    open.add('other');
+    expect(look(true)).toEqual(ids);
+    // Deleted elsewhere since: the undo does not bring it back.
+    applyEvents(state, [{ node: 'other', hlc: put('other', 200).hlc, deleted: true }]);
+    expect(look(false)).toEqual(['w', 't']);
   });
 });

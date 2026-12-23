@@ -4,6 +4,7 @@
 // user's yes). Only the private window closes and opens again, in a normal window; the normal
 // one stays open, the same window. Undo is one step: the normal window goes back and stays
 // open, the other closes and opens again in a private window, and nothing of it is stored.
+// "Move to new window" on a tab of a private window opens a second private window with it.
 // covers: src/lib/background/browser-actions/move.ts, src/lib/background/browser-actions/undo.ts
 // covers: src/lib/tree/private-list.ts, src/entrypoints/tree/ConfirmAcross.svelte
 import { after, before, test } from 'node:test';
@@ -179,6 +180,42 @@ test(
     });
     assert.ok(stored, 'the private window is stored nowhere again');
     assert.ok(!JSON.stringify(stored).includes('merge-private'), 'nor its addresses');
+    assert.deepEqual(s.errors, []);
+  },
+);
+
+test(
+  'a tab of a private window into a new window: a private one, the tab still open',
+  { timeout: 120000 },
+  async () => {
+    const urls = [pages.url('new-private-1'), pages.url('new-private-2')];
+    const from = await s.run(
+      (url) => chrome.windows.create({ url, incognito: true, focused: false }).then((w) => w.id),
+      urls,
+    );
+    const entryOf = async (url) => (await s.viewNodes()).find((n) => n.url === url);
+    assert.ok(await waitFor(async () => (await entryOf(urls[0])) && (await entryOf(urls[1]))));
+    const tab = await entryOf(urls[1]);
+    await s.send({ type: 'new-window', nodeIds: [tab.id] });
+    const made = await waitFor(async () => {
+      const there = await windowWith(urls[1]);
+      return there && there.id !== from ? there : undefined;
+    });
+    assert.ok(made, 'the tab is in another window');
+    assert.equal(made.incognito, true);
+    assert.deepEqual(made.urls, [urls[1]]);
+    assert.deepEqual((await browserWindows()).get(from)?.urls, [urls[0]]);
+    const moved = await waitFor(async () => {
+      const nodes = await s.viewNodes();
+      const now = nodes.find((n) => n.id === tab.id);
+      const window = nodes.find((n) => n.id === now?.parentId);
+      return window?.chromeWindowId === made.id ? { now, window } : undefined;
+    });
+    assert.ok(moved, 'its entry is in the entry of the new window');
+    // The same tab, moved and not loaded again.
+    assert.equal(moved.now.chromeTabId, tab.chromeTabId);
+    assert.equal(moved.window.listId, 'private');
+    assert.ok(!JSON.stringify(await s.nodes()).includes('new-private'), 'stored nowhere');
     assert.deepEqual(s.errors, []);
   },
 );

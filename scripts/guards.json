@@ -121,7 +121,7 @@
     "id": "saved-means-saved",
     "what": "inQueueSaved says saved only when nothing is unsaved",
     "file": "src/lib/background/commit.ts",
-    "pattern": "saved = !this.saveFailing && this.unsaved.size === 0 && this.agreedUnsaved.size === 0;",
+    "pattern": "saved =\n                !this.saveFailing &&\n                this.unsaved.size === 0 &&\n                this.agreedUnsaved.size === 0 &&\n                this.copiesUnsaved.size === 0;",
     "mutation": "saved = true;",
     "tests": ["src/lib/background/commit.test.ts", "src/lib/background/list-sync-saving.test.ts"]
   },
@@ -906,6 +906,14 @@
     "pattern": "    if (!fromElsewhere && kind === 'step') sync.dropEmptiedArchived?.();\n",
     "mutation": "    sync.dropEmptiedArchived?.();\n",
     "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "archive-redo-opened-since",
+    "what": "redo of a move to the archive puts a window opened from there before the undo back into it, not closed into the list",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "(wasGhost.has(id) && !staysWhenClosed(this.tree.map, node))",
+    "mutation": "(false as boolean)",
+    "tests": ["src/lib/background/undo-archive.test.ts"]
   },
   {
     "id": "archive-emptied-by-step",
@@ -3549,6 +3557,14 @@
     "tests": ["src/lib/background/private-return.test.ts"]
   },
   {
+    "id": "new-window-of-private-tab",
+    "what": "a tab of a private window goes into a new private window, and the browser is never asked for a normal one with it",
+    "file": "src/lib/background/browser-actions/move.ts",
+    "pattern": "const extra = { tabId, ...(incognito ? { incognito } : {}) };",
+    "mutation": "const extra = { tabId };",
+    "tests": ["src/lib/background/browser-actions/move.test.ts"]
+  },
+  {
     "id": "titles-tab-not-read",
     "what": "a tab opened to get a title is in no read of the windows, so it never enters the tree",
     "file": "src/lib/background/title-tabs.ts",
@@ -3594,6 +3610,22 @@
     "file": "src/lib/background/title-run.ts",
     "pattern": "targets([id], false).length > 0 &&\n          now.url",
     "mutation": "now.url",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-private-in-use",
+    "what": "with a private window of the user's open, no page for a title loads with their private logins",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "if (own.inPrivate) own.privateInUse = await privateInUse();",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-private-opened",
+    "what": "a title read after the user opened a private window is not stored",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "if (own.inPrivate && (await privateInUse())) return endForPrivate(own);",
+    "mutation": "",
     "tests": ["src/lib/background/title-run.test.ts"]
   },
   {
@@ -4008,8 +4040,8 @@
     "id": "crash-agreement-with-tree",
     "what": "the number of an agreement is saved with the changes it stands for, before the sync record",
     "file": "src/lib/background/commit.ts",
-    "pattern": "this.deps.store().save(storable, this.agreedToSave()),",
-    "mutation": "this.deps.store().save(storable),",
+    "pattern": "this.deps.store().save(storable, this.agreedToSave(), this.copiesToSave()),",
+    "mutation": "this.deps.store().save(storable, undefined, this.copiesToSave()),",
     "tests": ["src/lib/background/commit.test.ts"]
   },
   {
@@ -4216,16 +4248,16 @@
     "id": "restored-list-changed-since",
     "what": "what another device changed after the list was deleted is not taken away by its restore",
     "file": "src/lib/lists/restored.ts",
-    "pattern": "Number(state.get(id)?.changed?.split(':')[0]) <= before;",
-    "mutation": "true;",
+    "pattern": "return turn(changed) !== undefined || Number(changed?.split(':')[0]) <= before;",
+    "mutation": "return true;",
     "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/restored.test.ts"]
   },
   {
     "id": "restored-list-only-copies",
     "what": "a restore removes only entries the file brought back as copies, never what another device added while away",
     "file": "src/lib/lists/restored.ts",
-    "pattern": "    copied.has(id) &&\n",
-    "mutation": "    true &&\n",
+    "pattern": "if (!copied.has(id) || back.has(id) || isHere(id)) return false;",
+    "mutation": "if (back.has(id) || isHere(id)) return false;",
     "tests": ["src/lib/background/restored-list.test.ts"]
   },
   {
@@ -4248,17 +4280,41 @@
     "id": "restored-list-stamp-after-deletion",
     "what": "a change made while away after the deletion of a restored list wins over the restore's cleanup",
     "file": "src/lib/lists/restored.ts",
-    "pattern": "for (const node of inside) events.push({ node, hlc: stamp, deleted: true });",
-    "mutation": "for (const node of inside) events.push({ node, hlc: clock.tick(), deleted: true });",
+    "pattern": "events.push({ node, hlc: next(state.get(node)?.changed), deleted: true });",
+    "mutation": "events.push({ node, hlc: clock.tick(), deleted: true });",
     "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/restored.test.ts"]
   },
   {
     "id": "restored-list-window-back",
     "what": "what holds an entry that came back after a restore's cleanup comes back too, with its name",
     "file": "src/lib/lists/restored.ts",
-    "pattern": "if (state.get(parent)?.deleted !== stamp) break;",
+    "pattern": "if (turn(state.get(parent)?.deleted) === undefined) break;",
     "mutation": "break;",
     "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/restored.test.ts"]
+  },
+  {
+    "id": "restored-list-undone",
+    "what": "a restore undone, or one that never went through, takes none of the list's earlier entries from the other devices",
+    "file": "src/lib/lists/restored.ts",
+    "pattern": "if (!copiesHere) {",
+    "mutation": "if (false as boolean) {",
+    "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/restored.test.ts"]
+  },
+  {
+    "id": "restored-list-undo-asleep",
+    "what": "a restore undone after the background slept still says that its copies are gone",
+    "file": "src/lib/background/undo-session.ts",
+    "pattern": "...(stored.restored ? { restored: stored.restored } : {}),",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-session.test.ts"]
+  },
+  {
+    "id": "restored-list-undo-said",
+    "what": "undoing a restore says that its copies are gone, so that the entries of before stay",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "commit.holdCopies(listId, kind === 'redo');",
+    "mutation": "commit.holdCopies(listId, true);",
+    "tests": ["src/lib/background/restored-list.test.ts"]
   },
   {
     "id": "restored-list-own-clock",

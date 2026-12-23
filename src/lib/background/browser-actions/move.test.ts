@@ -226,6 +226,61 @@ describe('tabs into a new window', () => {
     expect(strip.moves).toEqual([{ ids: [2], index: -1, windowId: 9 }]);
   });
 
+  /** The private window p (3) with p1 (31) and p2 (32), a saved one there, and w beside them. */
+  async function privateTabs() {
+    const t = await withTree((tree) => {
+      sample(tree);
+      tree.window('p', { chromeWindowId: 3, listId: PRIVATE_LIST });
+      tree.tab('p1', 'p', { chromeTabId: 31 });
+      tree.tab('p2', 'p', { chromeTabId: 32 });
+      tree.window('ps', { listId: PRIVATE_LIST });
+      tree.tab('pst', 'ps');
+    });
+    t.browserModel.open(1, false);
+    t.browserModel.addTab(1, 1, 'https://example.com/a');
+    t.browserModel.open(3, true);
+    for (const id of [31, 32]) t.browserModel.addTab(3, id, `https://example.com/${id}`);
+    fakeStrip({ 1: [1, 2, 3, 4], 2: [5], 3: [31, 32], 9: [] });
+    // As Chrome: the window's kind is what the call says, and a tab of the other is refused.
+    const create = makesWindows(9).mockImplementation(((data: Browser.windows.CreateData) => {
+      try {
+        t.browserModel.checkNewWindow(data);
+      } catch (error) {
+        return Promise.reject(error as Error);
+      }
+      return Promise.resolve({ id: 9, incognito: Boolean(data.incognito), tabs: [] });
+    }) as never);
+    return { t, create };
+  }
+
+  it('one of a private window goes into a new private window, one of a normal one into a normal', async () => {
+    const { t, create } = await privateTabs();
+    await t.actions.newWindow(['p1']);
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ tabId: 31, incognito: true }),
+    );
+    const { tree } = t.state.sync;
+    const made = tree.get(tree.get('p1')!.parentId!);
+    expect(made).toMatchObject({ chromeWindowId: 9, listId: PRIVATE_LIST });
+    expect(t.views.filter((view) => view.type === 'notice')).toEqual([]);
+
+    const normal = await privateTabs();
+    await normal.t.actions.newWindow(['a']);
+    expect(normal.create).toHaveBeenLastCalledWith(expect.objectContaining({ tabId: 1 }));
+    expect(normal.create).toHaveBeenLastCalledWith(
+      expect.not.objectContaining({ incognito: true }),
+    );
+  });
+
+  it('into a saved window of the private windows: it opens privately with them', async () => {
+    const { t, create } = await privateTabs();
+    await t.actions.move('p1', 'pst', 'after');
+    expect(create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ tabId: 31, incognito: true }),
+    );
+    expect(t.state.sync.tree.get('ps')).toMatchObject({ chromeWindowId: 9 });
+  });
+
   it('only the first one goes when it is alone; nothing when the window does not open', async () => {
     const t = await withTree(sample);
     const strip = fakeStrip({ 1: [1, 2, 3, 4], 2: [5], 9: [] });

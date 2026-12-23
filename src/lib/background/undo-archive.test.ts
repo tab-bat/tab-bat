@@ -119,6 +119,39 @@ describe('a window moved to the archive', () => {
     expect(t.state.sync.tree.childrenOf(ROOT_ID)).toHaveLength(before);
   });
 
+  it('unnamed, opened from there with one tab, undone and redone: in the archive again, whole', async () => {
+    const { t, window, tabs, send } = await start();
+    // The archive is full: the move takes the oldest out, and so does its redo.
+    await fillArchive(t);
+    await send(toArchive(window));
+    const archive = () =>
+      t.state.sync.tree.childrenOf(ROOT_ID).filter((node) => isArchivedWindow(node)).length;
+    expect(archive()).toBe(2);
+    await send(open(tabs[0]!));
+    for (let round = 0; round < 2; round++) {
+      await send({ type: 'undo' });
+      expect(windowOf(t, window)!.chromeWindowId).not.toBeNull();
+      expect(inArchive(t, window)).toBe(false);
+      await send({ type: 'redo' });
+      expect(windowOf(t, window)!.chromeWindowId).toBeNull();
+      expect(inArchive(t, window)).toBe(true);
+      expect(windowOf(t, window)!.children).toEqual(tabs);
+      expect(archive()).toBe(2);
+    }
+  });
+
+  it('kept in the list by another device between undo and redo: the redo leaves it there', async () => {
+    const { t, window, tabs, send } = await start();
+    await send(toArchive(window));
+    await send(open(tabs[0]!));
+    await send({ type: 'undo' });
+    await t.commit.inQueueSaved((tree) => tree.update<WindowNode>(window, { keepInList: true }));
+    await send({ type: 'redo' });
+    expect(windowOf(t, window)!.chromeWindowId).toBeNull();
+    expect(inArchive(t, window)).toBe(false);
+    expect(windowOf(t, window)!.children).toEqual(tabs);
+  });
+
   it.each([
     ['a favorite mark', { favoriteAt: 1 }],
     ['“Keep in the list”', { keepInList: true }],

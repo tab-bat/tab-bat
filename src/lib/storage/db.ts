@@ -79,7 +79,12 @@ export interface ListMarks {
   lists: ListInfo[] | undefined;
   /** Lists deleted on this device whose deletion may still have to go out. */
   deleted: Set<ListId>;
+  /** Restored lists whose copies the tree holds (`Commit.holdCopies`). */
+  copies: Set<ListId>;
 }
+
+/** Per restored list, whether the tree holds what the restore brought back (`ListMarks.copies`). */
+export type CopiesHere = ReadonlyMap<ListId, boolean>;
 
 /**
  * A write that brings a new agreement is on the disk before it counts as done: the sync record
@@ -92,6 +97,7 @@ const durabilityFor = (agreed: Agreed | undefined): IDBTransactionOptions =>
 const LISTS_MARK = 'lists';
 const AGREED_MARK = 'agreed:';
 const DELETED_MARK = 'deleted:';
+const COPIES_MARK = 'copies:';
 
 interface TabBatDb extends DBSchema {
   nodes: { key: NodeId; value: TreeNode };
@@ -101,7 +107,7 @@ interface TabBatDb extends DBSchema {
   backupInfo: { key: number; value: BackupInfo };
   /** The data before an upgrade of the database, until a backup holds it. */
   beforeUpgrade: { key: number; value: UpgradeCopy };
-  /** `ListMarks`, one record each: `lists`, `agreed:<list>`, `deleted:<list>`. */
+  /** `ListMarks`, one record each: `lists`, `agreed:<list>`, `deleted:<list>`, `copies:<list>`. */
   marks: { key: string; value: unknown };
 }
 
@@ -258,12 +264,13 @@ export class TreeStore {
 
   /**
    * Writes all changes in one transaction, so that a crash never leaves half a change.
-   * `agreed`: the agreements with the sync records these changes bring, in the same write.
+   * `agreed`: the agreements with the sync records these changes bring, in the same write;
+   * `copies` likewise.
    */
-  async save(changes: TreeChanges, agreed?: Agreed): Promise<void> {
-    if (changes.upserts.length === 0 && changes.deletes.length === 0 && !agreed) return;
+  async save(changes: TreeChanges, agreed?: Agreed, copies?: CopiesHere): Promise<void> {
+    if (changes.upserts.length === 0 && changes.deletes.length === 0 && !agreed && !copies) return;
     const tx = (await this.conn()).transaction(
-      agreed ? ['nodes', 'marks'] : ['nodes'],
+      agreed || copies ? ['nodes', 'marks'] : ['nodes'],
       'readwrite',
       durabilityFor(agreed),
     );
@@ -273,6 +280,10 @@ export class TreeStore {
     for (const [id, count] of agreed ?? []) {
       void tx.objectStore('marks').put(count, AGREED_MARK + id);
     }
+    for (const [id, here] of copies ?? []) {
+      if (here) void tx.objectStore('marks').put(true, COPIES_MARK + id);
+      else void tx.objectStore('marks').delete(COPIES_MARK + id);
+    }
     await tx.done;
   }
 
@@ -280,13 +291,20 @@ export class TreeStore {
   async loadMarks(): Promise<ListMarks> {
     const { store } = (await this.conn()).transaction('marks');
     const [keys, values] = await Promise.all([store.getAllKeys(), store.getAll()]);
-    const marks: ListMarks = { agreed: new Map(), lists: undefined, deleted: new Set() };
+    const marks: ListMarks = {
+      agreed: new Map(),
+      lists: undefined,
+      deleted: new Set(),
+      copies: new Set(),
+    };
     keys.forEach((key, i) => {
       if (key === LISTS_MARK) marks.lists = values[i] as ListInfo[];
       else if (key.startsWith(AGREED_MARK)) {
         marks.agreed.set(key.slice(AGREED_MARK.length) as ListId, Number(values[i]));
       } else if (key.startsWith(DELETED_MARK)) {
         marks.deleted.add(key.slice(DELETED_MARK.length) as ListId);
+      } else if (key.startsWith(COPIES_MARK)) {
+        marks.copies.add(key.slice(COPIES_MARK.length) as ListId);
       }
     });
     return marks;
@@ -337,6 +355,7 @@ export class TreeStore {
     park: ParkedList | undefined,
     unpark: ListId | undefined,
     agreed?: Agreed,
+    copies?: CopiesHere,
   ): Promise<void> {
     const tx = (await this.conn()).transaction(
       ['nodes', 'parked', 'marks'],
@@ -351,6 +370,10 @@ export class TreeStore {
     if (unpark !== undefined) void parked.delete(unpark);
     for (const [id, count] of agreed ?? []) {
       void tx.objectStore('marks').put(count, AGREED_MARK + id);
+    }
+    for (const [id, here] of copies ?? []) {
+      if (here) void tx.objectStore('marks').put(true, COPIES_MARK + id);
+      else void tx.objectStore('marks').delete(COPIES_MARK + id);
     }
     await tx.done;
   }
@@ -368,6 +391,8 @@ export class TreeStore {
   async dropDeletedList(id: ListId): Promise<void> {
     const tx = (await this.conn()).transaction(['parked', 'marks'], 'readwrite');
     void tx.objectStore('parked').delete(id);
+    // What a restore brought back goes with the list.
+    void tx.objectStore('marks').delete(COPIES_MARK + id);
     void tx.objectStore('marks').put(true, DELETED_MARK + id);
     await tx.done;
   }

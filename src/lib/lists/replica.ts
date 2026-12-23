@@ -631,6 +631,8 @@ export function exchange(
   loadedNow = false,
   /** The agreement the tree has (`ListRecord.agreed`); not given: the one of the record. */
   treeAgreed: number = record.agreed ?? 0,
+  /** Whether the tree holds what a restore of the list brought back; not given: not known. */
+  copiesHere = false,
 ): Exchanged {
   let applied: Applied | undefined;
   let foreign = 0;
@@ -720,10 +722,22 @@ export function exchange(
   // a change made here, newer than one from elsewhere, is not lost to it. Not for a record
   // that never met the tree (it knows nothing yet): there the tree is not a change made here.
   if (met) events.push(...ownChanges());
-  if (pulled || record.fresh || updated || back) {
+  // A restore undone or redone since the last look: what the list held before comes back or goes.
+  const turned = record.restored !== undefined && record.restored.copiesHere !== copiesHere;
+  if (pulled || record.fresh || updated || back || turned) {
     if (record.restored !== undefined) {
+      // Redone: what came back into the tree for the undo goes from it, but nothing opened since.
+      const redone = turned && record.restored.copiesHere === false;
+      if (turned) {
+        record.restored = { ...record.restored, copiesHere };
+        changedInPlace(record);
+      }
       let view: ReadonlyMap<NodeId, unknown> | undefined;
-      const isHere = (id: NodeId) => (view ??= listView(tree, record.listId)).has(id);
+      const isHere = (id: NodeId) => {
+        if (!redone) return (view ??= listView(tree, record.listId)).has(id);
+        const node = tree.get(id);
+        return node !== undefined && isOpen(node);
+      };
       const done = goneWithList(record.state, record.restored, isHere, clock, record.member);
       if (done.length > 0) {
         applyEvents(record.state, done);

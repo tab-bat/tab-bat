@@ -201,6 +201,8 @@ export function createImportActions(
       // More archived windows than an archive keeps: the rest as saved windows, not left for
       // the next closed window to delete without a backup.
       keptSaved = state.sync.keepArchiveSurplus(added.windowIds);
+      // In: only now do the copies stand for what the list held before its deletion.
+      for (const listId of into.restored) bg.commit.holdCopies(listId, true);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       if (!cleared) {
