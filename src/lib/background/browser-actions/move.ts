@@ -122,7 +122,11 @@ export function createMoveActions(
     // One that comes late has the tab: its events bring it into the tree.
     const late = { gaveUp: () => void (slow = true), answered: () => undefined };
     const node = state.sync.nodeOfTab(tabId);
-    const incognito = !!node && listsCtl.privately(listOf(state.sync.tree.map, node.id));
+    // As the tab is: its list may open privately only since its window opened.
+    // ignore: not readable: as its list opens.
+    const tab = await browser.tabs.get(tabId).catch(() => undefined);
+    const incognito =
+      tab?.incognito ?? (!!node && listsCtl.privately(listOf(state.sync.tree.map, node.id)));
     const extra = { tabId, ...(incognito ? { incognito } : {}) };
     // ignore: refused: said below, and the tree reads the windows again.
     const created = await createWindowAt(place, extra, { late }).catch(() => undefined);

@@ -241,6 +241,8 @@ describe('tabs into a new window', () => {
     t.browserModel.open(3, true);
     for (const id of [31, 32]) t.browserModel.addTab(3, id, `https://example.com/${id}`);
     fakeStrip({ 1: [1, 2, 3, 4], 2: [5], 3: [31, 32], 9: [] });
+    vi.spyOn(browser.tabs, 'get').mockImplementation(((id: number) =>
+      Promise.resolve(t.browserModel.tab(id))) as never);
     // As Chrome: the window's kind is what the call says, and a tab of the other is refused.
     const create = makesWindows(9).mockImplementation(((data: Browser.windows.CreateData) => {
       try {
@@ -270,6 +272,25 @@ describe('tabs into a new window', () => {
     expect(normal.create).toHaveBeenLastCalledWith(
       expect.not.objectContaining({ incognito: true }),
     );
+  });
+
+  it('as the tab is, not as its list opens by now; the list counts when the tab cannot be read', async () => {
+    for (const read of [true, false]) {
+      const { t, create } = await privateTabs();
+      // Its list opens privately only since: the window is still a normal one.
+      vi.spyOn(t.lists, 'privately').mockReturnValue(true);
+      vi.spyOn(browser.tabs, 'get').mockImplementation(((id: number) =>
+        read
+          ? Promise.resolve(t.browserModel.tab(id))
+          : Promise.reject(new Error('no answer'))) as never);
+      await t.actions.newWindow([read ? 'a' : 'p1']);
+      expect(create).toHaveBeenLastCalledWith(
+        expect.objectContaining(read ? { tabId: 1 } : { tabId: 31, incognito: true }),
+      );
+      if (read) {
+        expect(create).toHaveBeenLastCalledWith(expect.not.objectContaining({ incognito: true }));
+      }
+    }
   });
 
   it('into a saved window of the private windows: it opens privately with them', async () => {
