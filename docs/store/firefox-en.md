@@ -137,7 +137,7 @@ New in 1.6:
 • "Get missing titles" in the context menu of a window, a tab group or a selection gets the titles of saved tabs that show only their address. Tab-Bat opens their pages for a moment in the background, so the websites are visited and the pages are in the browser's history.
 • The settings have a search, at the top left.
 • Undo takes back reordering open tabs in their window and merging open windows.
-• Plus fixes, among them: after a system crash, nothing missing is deleted on your other devices any more, and a window reopened with Ctrl+Shift+T is recognized as the saved one more often.
+• Plus fixes, among them: entries missing after a system crash are no longer deleted on your other devices too, and a window reopened with Ctrl+Shift+T is recognized as the saved one more often.
 ```
 
 ## Notes for reviewers

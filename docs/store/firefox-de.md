@@ -86,7 +86,7 @@ Neu in 1.6:
 • „Fehlende Titel holen“ im Kontextmenü eines Fensters, einer Tabgruppe oder einer Auswahl holt die Titel gespeicherter Tabs, die nur ihre Adresse zeigen. Tab-Bat öffnet ihre Seiten kurz im Hintergrund, die Websites werden also besucht, und die Seiten stehen danach in der Chronik des Browsers.
 • Die Einstellungen haben eine Suche, links oben.
 • Rückgängig nimmt auch zurück, wenn du offene Tabs in ihrem Fenster umordnest oder offene Fenster zusammenführst.
-• Dazu Fehlerbehebungen, unter anderem: Nach einem Systemabsturz wird auf deinen anderen Geräten nichts Fehlendes mehr gelöscht, und ein mit Strg+Umschalt+T zurückgeholtes Fenster wird öfter als das gespeicherte erkannt.
+• Dazu Fehlerbehebungen, unter anderem: Fehlen nach einem Systemabsturz Einträge, löscht Tab-Bat sie nicht mehr auch auf deinen anderen Geräten, und ein mit Strg+Umschalt+T zurückgeholtes Fenster wird öfter als das gespeicherte erkannt.
 ```
 
 ## Privacy policy
