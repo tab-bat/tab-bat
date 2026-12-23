@@ -158,22 +158,23 @@ async function launchOnceMore(profile, launch) {
 }
 
 /**
- * Waits until puppeteer has taken back the prefs of a Firefox that ended: it removes the
- * `user.js` it wrote (or puts the one before back) once it hears of the end. Left to run into
- * the second try, that removed the second one's prefs, the extension's fixed id among them, and
- * no page of the extension loaded.
+ * Waits until puppeteer has taken back the prefs of a Firefox that ended: once it hears of the
+ * end, it removes the `user.js` it wrote (or puts the one before back) and puts the `prefs.js`
+ * from before the start back, which it kept as `prefs.js.puppeteer`. It does so in the
+ * background, after the process is reported as ended. A copy of the profile made meanwhile
+ * failed on a file that went away (`ENOENT` from `cpSync`, naming the folder of the copy), and
+ * a start meanwhile lost its own prefs, the extension's fixed id among them, so that no page of
+ * the extension loaded.
  */
 async function prefsTakenBack(profile) {
   const userJs = join(profile, 'user.js');
   const hadOne = existsSync(`${userJs}.puppeteer`);
-  const done = await waitFor(
-    () => Promise.resolve(!existsSync(hadOne ? `${userJs}.puppeteer` : userJs)),
-    {
-      every: 50,
-      soft: true,
-    },
-  );
-  if (!done) console.warn('# The prefs of the Firefox that did not start are still there');
+  const pending = [hadOne ? `${userJs}.puppeteer` : userJs, join(profile, 'prefs.js.puppeteer')];
+  const done = await waitFor(() => Promise.resolve(!pending.some((file) => existsSync(file))), {
+    every: 50,
+    soft: true,
+  });
+  if (!done) console.warn('# The prefs of the Firefox that ended are still there');
 }
 
 /** Stops the test Firefox processes started with this profile, if any, and waits until they are gone. */
@@ -328,21 +329,23 @@ class FirefoxSession extends Session {
    * browser it started. Ended by force (a close can take long under load: 14 s were measured),
    * it can be gone before that browser is, and the next start or a copy of the profile finds
    * its files in use (`EPIPE`, which is how Node names Windows' error 32). So the browser itself
-   * is waited for then.
+   * is waited for then. Afterwards the profile is free for a copy or the next start
+   * (`prefsTakenBack`).
    */
   async close() {
     await super.close();
     const launcher = this.browser.process();
     if (launcher && launcher.exitCode !== 0) stopFirefoxOn(this.profile);
+    await prefsTakenBack(this.profile);
   }
 
   /**
-   * Quits Firefox as its menu does, and waits until it has ended. `close()` ends the session
-   * over WebDriver BiDi, which can close tabs one by one before Firefox quits: Tab-Bat then
-   * sees a tab the user closed (and lets its entry go), not a window closing with the
-   * browser. A test of what a restart keeps quits this way, and so does one that needs
-   * Firefox to restore its windows ("Open previous windows and tabs"): over BiDi it closes
-   * every window first and has nothing to restore.
+   * Quits Firefox as its menu does, and waits until it has ended and its profile is free for the
+   * next start (`prefsTakenBack`). `close()` ends the session over WebDriver BiDi, which can close
+   * tabs one by one before Firefox quits: Tab-Bat then sees a tab the user closed (and lets its
+   * entry go), not a window closing with the browser. A test of what a restart keeps quits this
+   * way, and so does one that needs Firefox to restore its windows ("Open previous windows and
+   * tabs"): over BiDi it closes every window first and has nothing to restore.
    */
   async quit() {
     const firefox = this.browser.process();
@@ -365,6 +368,7 @@ class FirefoxSession extends Session {
     }
     // ignore: the connection is gone with the browser.
     await this.browser.disconnect().catch(() => undefined);
+    await prefsTakenBack(this.profile);
   }
 
   /** Firefox's own windows (`browser.xhtml`), as BiDi browsing contexts. */
