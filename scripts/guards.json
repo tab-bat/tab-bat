@@ -3597,6 +3597,22 @@
     "tests": ["src/lib/background/title-run.test.ts"]
   },
   {
+    "id": "titles-private-in-use",
+    "what": "with a private window of the user's open, no page for a title loads with their private logins",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "if (own.inPrivate) own.privateInUse = await privateInUse();",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
+    "id": "titles-private-opened",
+    "what": "a title read after the user opened a private window is not stored",
+    "file": "src/lib/background/title-run.ts",
+    "pattern": "if (own.inPrivate && (await privateInUse())) return endForPrivate(own);",
+    "mutation": "",
+    "tests": ["src/lib/background/title-run.test.ts"]
+  },
+  {
     "id": "titles-entry-changed",
     "what": "a title fetched for an entry changed meanwhile is not written",
     "file": "src/lib/background/title-run.ts",

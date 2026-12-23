@@ -120,6 +120,8 @@ interface Run {
   noWindow: boolean;
   /** The browser did not open the private window: the run ends. */
   privateRefused: boolean;
+  /** The user has a private window of their own open: the run ends, or does not begin. */
+  privateInUse: boolean;
   /** Several tabs at once, each closed after its page. */
   parallel: boolean;
   /** In a private window of its own; decided as the run starts. */
@@ -197,6 +199,7 @@ export function createTitleRun(
       over: false,
       noWindow: false,
       privateRefused: false,
+      privateInUse: false,
       parallel: way().parallel,
       inPrivate: false,
       counts: { titles: 0, elsewhere: 0, none: 0, left: 0 },
@@ -251,6 +254,39 @@ export function createTitleRun(
     await end();
   }
 
+  /**
+   * Whether the user has a private window of their own open. All private windows share one
+   * session: a page loaded in the run's window then shows what it shows with the user's private
+   * logins, and its title would be stored. Not known counts as yes.
+   */
+  async function privateInUse(): Promise<boolean> {
+    const all = await gone(browser.windows.getAll());
+    if (!all) return true;
+    return all.some(
+      (window) => window.incognito && !(window.id !== undefined && tabs.hasWindow(window.id)),
+    );
+  }
+
+  /** Ends a run in a private window for a private window of the user's; nothing more is stored. */
+  async function endForPrivate(own: Run): Promise<void> {
+    own.privateInUse = true;
+    log('titles-private-in-use');
+    await tabs.closeAll();
+  }
+
+  /**
+   * A window opened: a private one that is not the run's ends a run in a private window at once.
+   * While the run's own window opens, the browser has not said which one it is: looked at then
+   * (`openTab`).
+   */
+  async function windowOpened(window: { id?: number; incognito: boolean }): Promise<void> {
+    const own = run;
+    if (!window.incognito || !own?.inPrivate || own.over || own.privateInUse) return;
+    if (own.windowOpening !== undefined || own.privateWindow === undefined) return;
+    if (window.id !== undefined && tabs.hasWindow(window.id)) return;
+    await endForPrivate(own);
+  }
+
   /** How many pages `start` would open. */
   function count(ids: readonly NodeId[], { missing }: { missing: boolean }): number {
     return targets(ids, missing).length;
@@ -262,10 +298,12 @@ export function createTitleRun(
     await tabs.closeAll();
   }
 
-  const ends = (own: Run) => own.stopped || own.noWindow || own.privateRefused;
+  const ends = (own: Run) => own.stopped || own.noWindow || own.privateRefused || own.privateInUse;
 
   async function work(own: Run): Promise<void> {
     own.inPrivate = way().privateWindow && (await mayUsePrivate());
+    // Not in the user's windows instead: the history and their logins are what they chose to avoid.
+    if (own.inPrivate) own.privateInUse = await privateInUse();
     // One tab goes from page to page, except for several at once in the user's windows.
     const reuse = !own.parallel || own.inPrivate;
     const worker = async () => {
@@ -310,8 +348,15 @@ export function createTitleRun(
     if (last) run = undefined;
     // Its step was taken back, and all its titles with it.
     if (own.forUndo && !commit.holdsStep(own.key)) own.counts.titles -= own.written.length;
-    const { counts, total, stopped, noWindow, privateRefused } = own;
-    log('titles-done', { ...counts, stopped, noWindow, privateRefused, inPrivate: own.inPrivate });
+    const { counts, total, stopped, noWindow, privateRefused, privateInUse } = own;
+    log('titles-done', {
+      ...counts,
+      stopped,
+      noWindow,
+      privateRefused,
+      privateInUse,
+      inPrivate: own.inPrivate,
+    });
     notify(
       t.background.titlesDone({
         ...counts,
@@ -319,12 +364,16 @@ export function createTitleRun(
         stopped,
         noWindow,
         privateRefused,
+        privateInUse,
         title: own.title,
       }),
       {
         // What did not work stays until it is closed.
         transient:
-          !noWindow && !privateRefused && counts.elsewhere + counts.none + counts.left === 0,
+          !noWindow &&
+          !privateRefused &&
+          !privateInUse &&
+          counts.elsewhere + counts.none + counts.left === 0,
       },
     );
     if (last) tell();
@@ -352,7 +401,7 @@ export function createTitleRun(
     const container =
       !own.inPrivate && node.container && (await containersAllowed()) ? node.container : undefined;
     const result = await read(own, id, before, windowId, container, slot);
-    if (result === undefined) return;
+    if (result === undefined || own.privateInUse) return;
     if (result === 'window-closed') {
       // The run's private window: closed by the user, which ends the run instead of opening
       // another one for each page.
@@ -364,8 +413,10 @@ export function createTitleRun(
       own.counts.none++;
     } else if (result === 'taken') own.counts.left++;
     else if (result.kind === 'title') {
+      // Once more before it is stored: the event of the user's window may still be to come.
+      if (own.inPrivate && (await privateInUse())) return endForPrivate(own);
       if (await write(own, id, before, result)) own.counts.titles++;
-      else if (!own.forUndo) own.counts.left++;
+      else if (!own.forUndo && !own.privateInUse) own.counts.left++;
     } else own.counts[result.kind]++;
   }
 
@@ -393,7 +444,7 @@ export function createTitleRun(
       slot.retired = undefined;
     }
     if (tabId === undefined) {
-      if (!own.stopped) own.counts.none++;
+      if (!own.stopped && !own.privateInUse) own.counts.none++;
       return undefined;
     }
     if (slot && !sent) Object.assign(slot, { tabId, container });
@@ -482,7 +533,11 @@ export function createTitleRun(
       return undefined;
     }
     own.privateWindow = made.windowId;
-    // The user may have closed the last of their windows while it opened.
+    // The user may have opened a private window, or closed the last of theirs, while it opened.
+    if (await privateInUse()) {
+      await endForPrivate(own);
+      return undefined;
+    }
     await windowGone();
     return own.stopped ? undefined : made.tabId;
   }
@@ -502,7 +557,7 @@ export function createTitleRun(
     let arrived = sent === undefined;
     for (;;) {
       await sleep(TITLE_LOOK_MS);
-      if (own.stopped) return undefined;
+      if (own.stopped || own.privateInUse) return undefined;
       if (tabs.stateOf(tabId) === 'taken') return 'taken';
       const tab = await gone(browser.tabs.get(tabId));
       // Closed by the user, or by the browser, which made a download of it.
@@ -551,6 +606,8 @@ export function createTitleRun(
         if (!same) return resolve(false);
         // Stopped for an undo that came before this task: it makes no new step.
         if (own.forUndo) return resolve(false);
+        // The user opened a private window meanwhile: see `privateInUse`.
+        if (own.privateInUse) return resolve(false);
         own.title = title;
         const icon = favIconUrl ?? (node as TabNode).favIconUrl;
         if (title === now.title && icon === (node as TabNode).favIconUrl) return resolve(true);
@@ -577,5 +634,15 @@ export function createTitleRun(
     return windowForTitles(windows ?? [], [state.focusedWindowId, last?.id], treeId);
   }
 
-  return { start, stop, stopForUndo, end, progress, count, fillsClosedList, windowGone };
+  return {
+    start,
+    stop,
+    stopForUndo,
+    end,
+    progress,
+    count,
+    fillsClosedList,
+    windowGone,
+    windowOpened,
+  };
 }
