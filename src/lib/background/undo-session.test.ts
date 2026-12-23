@@ -49,6 +49,7 @@ describe('the undo steps in the session’s memory', () => {
     const steps = [
       step('a'),
       step('b', MAIN_LIST, { reopen: ['x'], close: ['y'], moveBack: ['z'] }),
+      step('restore', MAIN_LIST, { restored: [WORK] }),
     ];
     const back = roundTrip(undoForSession(steps, [step('r')], isVault));
     expect(back.undo).toEqual(steps);
@@ -62,6 +63,9 @@ describe('the undo steps in the session’s memory', () => {
     // Also when the entry went into a private list by the step, or left one.
     const into = step('d', MAIN_LIST, { listsAfter: new Map([['n-d', VAULT]]) });
     expect(undoForSession([into], [], isVault).undo).toEqual([]);
+    // Also when it only restored one.
+    const restored = step('f', MAIN_LIST, { restored: [VAULT] });
+    expect(undoForSession([restored], [], isVault).undo).toEqual([]);
     const crossed = step('e', MAIN_LIST, { crossing: 'user-move' });
     expect(undoForSession([crossed], [], isVault).undo).toEqual([]);
   });

@@ -54,7 +54,9 @@ export interface StoredUndo {
 
 /** Whether a step touches an entry of a list for which `isPrivate` holds, before or after. */
 function touchesPrivate(step: UndoStep, isPrivate: (listId: ListId) => boolean): boolean {
-  return [...step.lists.values(), ...step.listsAfter.values()].some(isPrivate);
+  return [...step.lists.values(), ...step.listsAfter.values(), ...(step.restored ?? [])].some(
+    isPrivate,
+  );
 }
 
 /** Whether a step's label names an entry of a list for which `isPrivate` holds. */

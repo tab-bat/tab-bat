@@ -121,7 +121,7 @@
     "id": "saved-means-saved",
     "what": "inQueueSaved says saved only when nothing is unsaved",
     "file": "src/lib/background/commit.ts",
-    "pattern": "saved = !this.saveFailing && this.unsaved.size === 0 && this.agreedUnsaved.size === 0;",
+    "pattern": "saved =\n                !this.saveFailing &&\n                this.unsaved.size === 0 &&\n                this.agreedUnsaved.size === 0 &&\n                this.copiesUnsaved.size === 0;",
     "mutation": "saved = true;",
     "tests": ["src/lib/background/commit.test.ts", "src/lib/background/list-sync-saving.test.ts"]
   },
@@ -4040,8 +4040,8 @@
     "id": "crash-agreement-with-tree",
     "what": "the number of an agreement is saved with the changes it stands for, before the sync record",
     "file": "src/lib/background/commit.ts",
-    "pattern": "this.deps.store().save(storable, this.agreedToSave()),",
-    "mutation": "this.deps.store().save(storable),",
+    "pattern": "this.deps.store().save(storable, this.agreedToSave(), this.copiesToSave()),",
+    "mutation": "this.deps.store().save(storable, undefined, this.copiesToSave()),",
     "tests": ["src/lib/background/commit.test.ts"]
   },
   {
@@ -4299,6 +4299,14 @@
     "pattern": "if (!copiesHere) {",
     "mutation": "if (false as boolean) {",
     "tests": ["src/lib/background/restored-list.test.ts", "src/lib/lists/restored.test.ts"]
+  },
+  {
+    "id": "restored-list-undo-asleep",
+    "what": "a restore undone after the background slept still says that its copies are gone",
+    "file": "src/lib/background/undo-session.ts",
+    "pattern": "...(stored.restored ? { restored: stored.restored } : {}),",
+    "mutation": "",
+    "tests": ["src/lib/background/undo-session.test.ts"]
   },
   {
     "id": "restored-list-undo-said",
