@@ -20,6 +20,7 @@ Open source browser extension (Chrome and Firefox) that manages windows and tabs
 ## Working rules
 
 - Everything in the repository is English. Talk with the user in the language they use.
+- Local files (builds, data, reviews, notes, scratch) go into the folders [local/README.md](local/README.md) names, never directly under `local/`.
 - Planned work and bugs are GitHub issues; commit messages refer to them ("Fixes #12"). No internal ticket numbers in code, comments or commits.
 - Go through the checklist in CONTRIBUTING.md for every change; say in the pull request or the final report what was not checked (for example Firefox, a real browser, screen readers).
 - The seven rules under "Rules that follow" in CONTRIBUTING.md hold for every change; when one cannot be kept, stop and say so instead of working around it.

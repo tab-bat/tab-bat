@@ -13,8 +13,8 @@ web-ext.config.ts
 .chrome-profile/
 .chrome-profile-real/
 .firefox-profile/
-# Local things that never go into the repository: sample and export files, the build for
-# the everyday Chrome. See local/README.md.
+# Local things that never go into the repository: builds for everyday browsers, real data,
+# notes. See local/README.md.
 /local/*
 !/local/README.md
 # Private planning from before the repository went to GitHub, kept locally.

@@ -1,6 +1,6 @@
 // Builds Tab-Bat for an everyday Firefox (Developer Edition or Nightly, where unsigned
-// extensions are allowed) and puts it into a fixed folder (local/firefox in the repository,
-// which git ignores; TAB_BAT_FIREFOX_DIR overrides it). The first time, it also puts a small
+// extensions are allowed) and puts it into a fixed folder (local/out/firefox/dev in the
+// repository, which git ignores; TAB_BAT_FIREFOX_DIR overrides it). The first time, it also puts a small
 // proxy file into the Firefox profile that points at this folder (Firefox must be closed
 // then); afterwards, running this script again is enough: the installed Tab-Bat notices the
 // new build, makes a backup before the update and reloads itself, as the Chrome one does
@@ -24,7 +24,10 @@ import { devEditionProfiles } from '../src/lib/firefox-profiles.ts';
 const GECKO_ID = 'tab-bat@tab-bat';
 const BUILD_FILE = 'local-build.json';
 const source = resolve('.output', 'firefox-mv3-everyday');
-const target = resolve(process.env.TAB_BAT_FIREFOX_DIR ?? join('local', 'firefox-addon'));
+const override = process.env.TAB_BAT_FIREFOX_DIR;
+const target = resolve(override ?? join('local', 'out', 'firefox', 'dev'));
+// Where the build went before; a proxy file that still points there is rewritten below.
+const oldTarget = resolve('local', 'firefox-addon');
 
 /**
  * The profiles of the Developer Edition: every profile of its profile group, when Firefox's
@@ -105,6 +108,23 @@ const missing = profileDirs()
     const proxy = join(extensions, GECKO_ID);
     return !existsSync(proxy) || readFileSync(proxy, 'utf8').trim() !== target;
   });
+// Also on the second run, after the first one asked for Firefox to be closed.
+const pointsAtOld = (extensions) => {
+  const proxy = join(extensions, GECKO_ID);
+  return existsSync(proxy) && readFileSync(proxy, 'utf8').trim() === oldTarget;
+};
+if (
+  !override &&
+  existsSync(join(oldTarget, BUILD_FILE)) &&
+  (firstInstall || missing.some(pointsAtOld))
+) {
+  console.log(`
+The folder has moved, from ${oldTarget}
+to ${target}
+Firefox loads it from there once the proxy file points at it and Firefox has started again;
+do not remove Tab-Bat in Firefox, which would delete its data. After that you can delete the
+old folder.`);
+}
 if (missing.length > 0) {
   // Only the Developer Edition counts; an ordinary Firefox may run alongside.
   const running = (() => {

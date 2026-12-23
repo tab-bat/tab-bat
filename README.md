@@ -75,10 +75,13 @@ It builds Tab-Bat and starts Chrome for Testing with the extension loaded from t
 
 To use the current state of the code in the browser you work with, and to get each new build without reinstalling, use the install commands. Each builds Tab-Bat into a fixed folder in the repository (ignored by git). The installed Tab-Bat watches that folder: after the first setup, running the command again is all it takes; within a few seconds Tab-Bat makes a backup, reloads itself and opens its window again. Built from a branch other than `main`, it shows "-dev" and the commit after the version.
 
-| Command                       | For                                                         | Folder                |
-| ----------------------------- | ----------------------------------------------------------- | --------------------- |
-| `npm run install:chrome`      | Chrome and other Chromium browsers (Edge, Brave, Vivaldi …) | `local/chrome`        |
-| `npm run install:firefox-dev` | Firefox Developer Edition (or Nightly)                      | `local/firefox-addon` |
+| Command                         | For                                                         | Folder                    |
+| ------------------------------- | ----------------------------------------------------------- | ------------------------- |
+| `npm run install:chrome`        | Chrome and other Chromium browsers (Edge, Brave, Vivaldi …) | `local/out/chrome/dev`    |
+| `npm run install:chrome-stable` | The same browsers, for the released state                   | `local/out/chrome/stable` |
+| `npm run install:firefox-dev`   | Firefox Developer Edition (or Nightly)                      | `local/out/firefox/dev`   |
+
+If an earlier version of these commands built into `local/chrome` or `local/firefox-addon`, the command says what to do the first time. In Chrome, load the new folder with "Load unpacked" and do not remove the old entry first: removing it deletes its data.
 
 ### Chrome
 
@@ -90,9 +93,11 @@ Once, in each browser profile that should have it:
 
 1. Open `chrome://extensions`
 2. Turn on developer mode (top right)
-3. Click "Load unpacked" and choose the folder `local/chrome`
+3. Click "Load unpacked" and choose the folder `local/out/chrome/dev`
 
 After that, `npm run install:chrome` is enough. If Tab-Bat does not reload itself, use its reload button in `chrome://extensions`. Another folder: environment variable `TAB_BAT_INSTALL_DIR`.
+
+To run the released state in some browsers and the current work in others, use `npm run install:chrome-stable` for the former, on the branch `main` (the command builds what is checked out, it does not switch branches), and load `local/out/chrome/stable` there. Both folders hold the same extension ID, so one browser profile holds one of them: loading the other one replaces it and keeps the data.
 
 ### Firefox Developer Edition
 
@@ -102,13 +107,13 @@ An ordinary Firefox keeps only signed extensions. The Developer Edition (or Nigh
 npm run install:firefox-dev
 ```
 
-The first time, the command also writes a small file into the extensions folder of every profile of the Developer Edition, pointing at `local/firefox-addon`; with Firefox's profile manager, that is every profile of its group. Firefox must be closed for that: the command says so if it is running. Then start Firefox and allow Tab-Bat if it asks. A profile added later gets it the same way: close Firefox, run the command again. After that, `npm run install:firefox-dev` is enough. Other folders: `TAB_BAT_FIREFOX_DIR` for the build, `TAB_BAT_FIREFOX_PROFILE` for the profiles (several separated by `;` on Windows, `:` elsewhere).
+The first time, the command also writes a small file into the extensions folder of every profile of the Developer Edition, pointing at `local/out/firefox/dev`; with Firefox's profile manager, that is every profile of its group. Firefox must be closed for that: the command says so if it is running. Then start Firefox and allow Tab-Bat if it asks. A profile added later gets it the same way: close Firefox, run the command again. After that, `npm run install:firefox-dev` is enough. Other folders: `TAB_BAT_FIREFOX_DIR` for the build, `TAB_BAT_FIREFOX_PROFILE` for the profiles (several separated by `;` on Windows, `:` elsewhere).
 
 Each profile keeps its own data, in Chrome as in Firefox; with a storage location, each profile counts as a device of its own.
 
 ### The ID of the Chrome build
 
-This build has a fixed ID (`agfddpneefbpngbacdleacpfbhfhdkch`, via the `key` in the manifest). The stored data belongs to that ID, so it survives updates, even if the folder moves. Store builds get their ID from the store.
+This build has a fixed ID (`agfddpneefbpngbacdleacpfbhfhdkch`, via the `key` in the manifest). The stored data belongs to that ID, so it survives updates. It also survives a move of the folder: in `chrome://extensions`, click "Load unpacked" and choose the new folder. Chrome then keeps one entry, now with the new folder, and its data. Do not remove the old entry first: removing an extension deletes its data. Check afterwards that "Allow in Incognito" is set as you had it. Store builds get their ID from the store.
 
 ### Moving from this build to the store version
 
@@ -169,6 +174,7 @@ Under Wayland the window manager decides where new windows appear, and ignores t
 | `npm run dev:chrome`, `dev:firefox`     | Development with hot reload in the test browser            |
 | `npm run start:chrome`                  | Test like a real installation (Chrome for Testing)         |
 | `npm run install:chrome`                | Your own build in Chrome, updated by running it again      |
+| `npm run install:chrome-stable`         | The same into a second folder, for the released state      |
 | `npm run install:firefox-dev`           | Your own build in Firefox Developer Edition, the same way  |
 | `npm run build`                         | Production builds for both browsers into `.output/`        |
 | `npm run build:chrome`, `build:firefox` | Production build for one browser                           |

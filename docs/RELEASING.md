@@ -185,6 +185,12 @@ npm run install:chrome
 npm run install:firefox-dev
 ```
 
+Browsers that run the released state from a folder of their own get it after the merge, on `main`:
+
+```bash
+npm run install:chrome-stable
+```
+
 ## 5. Packages
 
 ```bash
