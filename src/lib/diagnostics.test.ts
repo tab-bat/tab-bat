@@ -3,6 +3,7 @@ import {
   cleanOldEntries,
   describeMessage,
   describeNode,
+  describeStartWindows,
   describeTree,
   DiagnosticLog,
   errorForLog,
@@ -10,6 +11,7 @@ import {
 } from './diagnostics';
 import { SyncError } from './sync/format';
 import { DavError } from './sync/webdav';
+import type { BrowserTab } from './tree/sync';
 import type { TreeNode, ListId } from './tree/types';
 import { listId } from './tree/test-tree';
 
@@ -207,6 +209,74 @@ describe('the diagnostic log itself', () => {
       chromeTabId: 4,
     });
   });
+
+  it('a pinned tab, a window opened at start and one worked through tab by tab say so', () => {
+    const windowNode: TreeNode = {
+      id: 'w',
+      type: 'window',
+      parentId: 'root',
+      children: [],
+      chromeWindowId: 3,
+      createdAt: 0,
+      name: SECRET,
+      openAtStart: true,
+      nextOnClose: 'random',
+    };
+    const tabNode: TreeNode = {
+      id: 't',
+      type: 'tab',
+      parentId: 'w',
+      children: [],
+      chromeTabId: 4,
+      url: URL,
+      title: SECRET,
+      pinned: true,
+      active: false,
+    };
+    expect(describeNode(windowNode)).toMatchObject({ openAtStart: true, nextOnClose: 'random' });
+    expect(describeNode(tabNode)).toEqual({
+      id: 't',
+      type: 'tab',
+      parent: 'w',
+      chromeTabId: 4,
+      pinned: true,
+    });
+    expect(JSON.stringify([describeNode(windowNode), describeNode(tabNode)])).not.toContain(SECRET);
+  });
+});
+
+describe('the browser windows of the start entry', () => {
+  const tab = (id: number, windowId: number, pinned = false): BrowserTab => ({
+    id,
+    windowId,
+    url: URL,
+    title: SECRET,
+    favIconUrl: URL,
+    pinned,
+    active: false,
+  });
+
+  it('give each window its type, its tabs and which of them are pinned, no text', () => {
+    const described = describeStartWindows([
+      { id: 1, tabs: [tab(10, 1, true), tab(11, 1)] },
+      { id: 2, tabs: [tab(20, 2)], popup: true },
+    ]);
+    expect(described).toEqual([
+      { window: 1, type: 'normal', tabs: [10, 11], pinnedTabs: [10] },
+      { window: 2, type: 'popup', tabs: [20] },
+    ]);
+    expect(JSON.stringify(described)).not.toContain(SECRET);
+    expect(JSON.stringify(described)).not.toContain('example');
+  });
+
+  it('leave private windows out whole, pinned tabs and all', () => {
+    const described = describeStartWindows([
+      { id: 1, tabs: [tab(10, 1)] },
+      { id: 7, tabs: [tab(70, 7, true)], incognito: true, popup: true },
+    ]);
+    expect(described).toEqual([{ window: 1, type: 'normal', tabs: [10] }]);
+    expect(JSON.stringify(described)).not.toMatch(/\b7\d?\b/);
+  });
 });
 
 describe('the tree part of the diagnostics file', () => {
@@ -269,6 +339,17 @@ describe('the tree part of the diagnostics file', () => {
     expect(tree[0]!.children).toEqual(['w1', '(private)']);
     expect(JSON.stringify(tree)).not.toContain('sealed');
     expect(JSON.stringify(tree)).not.toContain('s1');
+  });
+
+  it('a pinned tab or a window opened at start in a private list adds nothing', () => {
+    const marked = nodes.map((node) =>
+      node.id === 's1' && node.type === 'tab'
+        ? { ...node, pinned: true }
+        : node.id === 'sealed' && node.type === 'window'
+          ? { ...node, openAtStart: true, nextOnClose: 'order' as const }
+          : node,
+    );
+    expect(describeTree(marked, isSealed)).toEqual(describeTree(nodes, isSealed));
   });
 });
 

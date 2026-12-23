@@ -195,6 +195,7 @@ describe('the developer menu in the background', () => {
       'backupInfo',
       'backups',
       'beforeUpgrade',
+      'marks',
       'nodes',
       'parked',
     ]);

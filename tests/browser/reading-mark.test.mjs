@@ -65,7 +65,7 @@ const MARK = '[role="img"][aria-label="Tab by tab: opens next"]';
 
 test('the mark moves on with each step, stays with "Close and keep" and after a restart', async () => {
   // d opens next anyway: "Open this tab next" on e.
-  await s.send({ type: 'open-next', nodeId: ids.e });
+  await s.send({ type: 'queue', nodeIds: [ids.e], move: 'next' });
   assert.ok(await waitFor(async () => (await marked()).join() === ids.e), 'e carries the mark');
 
   // The tree shows it at e, as the only one.

@@ -46,10 +46,23 @@ describe('markSvg', () => {
     expect(svg).toContain(`font-size="16" fill="${work.color.icon.on}">W</text>`);
   });
 
-  it('draws a wide letter smaller, inside the ring', () => {
-    expect(markSvg(32, { ...markOf(work), letter: '漢' })).toContain('font-size="11"');
-    expect(markSvg(32, { ...markOf(work), letter: '👍🏽' })).toContain('font-size="11"');
-    expect(markSvg(16, { ...markOf(work), letter: 'Ä' })).toContain('font-size="8"');
+  it('draws a letter wider or deeper than a Latin capital smaller, inside the ring', () => {
+    const size = (letter: string) =>
+      /font-size="(\d+)"/.exec(markSvg(32, { ...markOf(work), letter }))?.[1];
+    for (const letter of ['漢', '👍🏽', '⭐', 'Щ', 'Ц', 'ش', 'Ǆ', 'Ç', 'Ş', 'Q', '@', '&']) {
+      expect([letter, size(letter)]).toEqual([letter, '12']);
+    }
+    for (const letter of ['W', 'Ä', 'Ž', '7', 'Ω', 'Ж', 'Я']) {
+      expect([letter, size(letter)]).toEqual([letter, '16']);
+    }
+  });
+
+  it('cuts the letter at the edges of the colored square', () => {
+    const svg = markSvg(32, markOf(work));
+    expect(svg).toContain(
+      '<clipPath id="square"><rect x="2" y="2" width="16" height="16"/></clipPath>',
+    );
+    expect(svg).toContain('<text clip-path="url(#square)"');
   });
 
   it('a letter or color that is markup stays text', () => {
@@ -62,6 +75,9 @@ describe('markSvg', () => {
       '<svg',
       '<rect',
       '<rect',
+      '<clip',
+      '<rect',
+      '</clip',
       '<text',
       '</text',
       '</svg',
@@ -217,8 +233,8 @@ describe('the drawing version', () => {
       .digest('hex')
       .slice(0, 16);
     expect({ version: ICON_DRAWING_VERSION, fingerprint }).toEqual({
-      version: 2,
-      fingerprint: '4a39ddf7f4509db3',
+      version: 3,
+      fingerprint: 'e3f33992db8f7cc6',
     });
   });
 });

@@ -15,6 +15,17 @@
   --text-muted: color-mix(in srgb, var(--text) 80%, var(--bg));
   --window-badge: color-mix(in srgb, var(--accent) 14%, var(--bg));
   --drop: var(--accent);
+  /* How thick the drop mark is: its line, the frame of "into". */
+  --drop-width: 3px;
+  /* The block the dragged entries would land in, lightly tinted (setting "Landing block"). */
+  --drop-block: color-mix(in srgb, var(--accent) 10%, transparent);
+  /* The same, lighter, beside the bar at the block's indent. */
+  --drop-block-light: color-mix(in srgb, var(--accent) 5%, transparent);
+  /* The placeholder where the dragged entries would land, and its text. */
+  --drop-slot: color-mix(in srgb, var(--accent) 14%, transparent);
+  --drop-slot-text: color-mix(in srgb, var(--accent) 70%, var(--text));
+  /* The accent as the color of small text, readable on a row under the pointer or selected. */
+  --accent-text: color-mix(in srgb, var(--accent) 60%, var(--text));
   --focus-ring: var(--accent);
   /* Selected rows and the keyboard focus. */
   --selected-bg: color-mix(in srgb, var(--accent) 18%, transparent);
@@ -259,4 +270,75 @@ body {
   overflow: hidden;
   clip-path: inset(50%);
   white-space: nowrap;
+}
+
+/*
+ * The compact drag image: a chip made for the start of a drag, out of view, which
+ * the browser draws at the pointer (see drag-chip.ts).
+ */
+.drag-chip {
+  position: fixed;
+  top: -1000px;
+  left: 0;
+  display: inline-flex;
+  gap: 6px;
+  align-items: center;
+  max-width: 240px;
+  box-sizing: border-box;
+  padding: 3px 10px 3px 8px;
+  border: 1px solid var(--drop);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.4;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.drag-chip-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--text-muted);
+}
+
+.drag-chip-placeholder {
+  border-radius: 3px;
+  background: var(--border);
+}
+
+.drag-chip-text {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+
+/*
+ * Forced colors (the contrast themes of Windows) drop every background and shadow, so what is
+ * shown by one of them alone looks like all the rest. What is selected, in the tree, in the
+ * other devices' windows and in the quick list, has the system's colors of a selection: the
+ * whole row with all in it, over the colors the parts have by themselves. A field to type in
+ * keeps its own.
+ */
+@media (forced-colors: active) {
+  :is(.row.selected, .entry.highlighted),
+  :is(.row.selected, .entry.highlighted) :not(input, textarea, select) {
+    forced-color-adjust: none;
+    border-color: HighlightText !important;
+    background-color: Highlight !important;
+    color: HighlightText !important;
+  }
+
+  /* The focus on a selected row: a line inside its ground. */
+  .row.selected {
+    outline-color: HighlightText !important;
+  }
+
+  /* The entry of a menu under the pointer. */
+  [role^='menuitem']:hover:not(:disabled, [aria-disabled='true']) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
 }

@@ -25,7 +25,7 @@
     syncSetting,
   } from '@/lib/settings';
   import { exportRaw, fromBase64, importRaw, toBase64 } from '@/lib/sync/format';
-  import { loadSyncKey, saveKeyCheck, saveSyncKey } from '@/lib/sync/keystore';
+  import { loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
   import { insecureUrl } from '@/lib/sync/insecure';
   import {
     accessOriginOf,
@@ -343,8 +343,7 @@
       }
       if (access) {
         if (access.key) {
-          await saveSyncKey(await importRaw(fromBase64(access.key)));
-          if (access.keyCheck) await saveKeyCheck(access.keyCheck);
+          await saveSyncKey(await importRaw(fromBase64(access.key)), access.keyCheck);
         }
         // A local folder has to be chosen again here; everything else comes along. Only a
         // server in the access: WebDAV and the folder here stay as they are.
@@ -408,7 +407,8 @@
   </button>
 </div>
 {#if incoming}
-  <div class="preview">
+  <!-- What the file brings, with addresses: not for the search. -->
+  <div class="preview" data-no-search>
     {#if changes.length === 0}
       <p class="hint">{t.options.transferNoChanges}</p>
     {:else}

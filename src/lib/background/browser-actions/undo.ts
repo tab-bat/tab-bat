@@ -4,13 +4,22 @@ import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { openBefore } from '../../tree/open-window';
 import { neverStored } from '../../tree/private-list';
+import type { BrowserWindow } from '../../tree/sync';
 import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
-import type { Undoable } from '../commit';
+import type { Undoable, UndoStep } from '../commit';
 import type { Background } from '../context';
+import { heldToBring, leaveBehind, openedAcross } from '../private-steps';
 import type { ClosingActions } from './closing';
 import type { GroupActions } from './groups';
 import type { MoveActions } from './move';
 import type { OpeningActions } from './opening';
+
+/** Whether a tab was pinned before a step and not after it. */
+function lostPin(step: UndoStep, id: NodeId): boolean {
+  const before = step.previous.get(id);
+  const after = step.nodesAfter.get(id);
+  return before?.type === 'tab' && before.pinned && after?.type === 'tab' && !after.pinned;
+}
 
 export function createUndoActions(
   bg: Background,
@@ -19,10 +28,11 @@ export function createUndoActions(
     applyGroups,
     restore,
     moveBack,
+    keepBrowserOpen,
   }: Pick<ClosingActions, 'saveAndClose'> &
     Pick<GroupActions, 'applyGroups'> &
     Pick<OpeningActions, 'restore'> &
-    Pick<MoveActions, 'moveBack'>,
+    Pick<MoveActions, 'moveBack' | 'keepBrowserOpen'>,
 ) {
   const { state, commit, log, notify, broadcast } = bg;
 
@@ -33,8 +43,8 @@ export function createUndoActions(
    * moved entries between private and normal windows (`moveAcross`) names what it reopened
    * to close (saved where it is first) and what was open before to open again: they go back
    * into their list and open in their old kind of window. Open tabs a step moved between open
-   * windows (`moveBack`) go back as they are, open; only those the browser does not let go
-   * are closed (saved) and opened again.
+   * windows or within one (`moveBack`) go back as they are, open; only those the browser does
+   * not let go to another window are closed (saved) and opened again.
    */
   async function takeOne(
     kind: 'undo' | 'redo',
@@ -53,7 +63,13 @@ export function createUndoActions(
       return 'refused';
     }
     // Close what the step opened first; otherwise the tabs would be found again as new ones.
-    for (const nodeId of step.close ?? []) await saveAndClose(nodeId);
+    // Between private and normal windows the entries then open in another window: until it is
+    // there, the browser must not be left without one.
+    const across = openedAcross(step, state.sync.tree.map);
+    const close = [...(step.close ?? []), ...across];
+    if (step.crossing) await keepBrowserOpen(openOf(close));
+    const movesOn = step.crossing !== undefined;
+    for (const nodeId of close) await saveAndClose(nodeId, { movesOn });
     // Without the label, which names tabs and windows. The entries of private windows by the
     // list the step remembers: one deleted then is not in the tree to tell when logging.
     const shown = (id: NodeId) =>
@@ -61,7 +77,7 @@ export function createUndoActions(
     log(kind, {
       nodes: [...step.previous.keys()].map(shown),
       reopenNodes: (step.reopen ?? []).map(shown),
-      closeNodes: (step.close ?? []).map(shown),
+      closeNodes: close.map(shown),
       moveBackNodes: (step.moveBack ?? []).map(shown),
     });
     // A step that crossed between private and normal with leave may cross back, and one the
@@ -69,24 +85,46 @@ export function createUndoActions(
     // `leavesOf` alike); no other.
     if (step.crossing) commit.allowCrossing('undo-of-crossing');
     else if (leaves.length > 0) commit.allowCrossing('confirmed-undo');
-    state.sync.undo(step.previous, step.lists, {
+    // What came below them since stays in the list it is in now.
+    leaveBehind(state.sync.tree, step, { id: () => crypto.randomUUID(), now: Date.now() });
+    // What went into the private windows with the entries it moved, and is gone or elsewhere.
+    const lost = heldToBring(step, state.sync.tree.map);
+    const previous = new Map([
+      ...lost.map(([id, { node }]) => [id, node] as const),
+      ...step.previous,
+    ]);
+    const lists = new Map([...lost.map(([id, { list }]) => [id, list] as const), ...step.lists]);
+    state.sync.undo(previous, lists, {
       lists: step.listsAfter,
       nodes: step.nodesAfter,
+      goesBack: new Set(step.moveBack),
+      closed: new Set(close.filter((id) => !step.reopen?.includes(id))),
     });
+    // The copies of a restored list went with it, or are back.
+    for (const listId of step.restored ?? []) commit.holdCopies(listId, kind === 'redo');
     // Taken back in the tree: off the list now, also if the browser part fails below.
     commit.taken(kind, step);
     // Moved back open, where the tree has them now, before the tree follows the browser.
-    const refused = step.moveBack ? await moveBack(step.moveBack) : [];
+    const notBefore = new Set([...step.previous].flatMap(([id, n]) => (n === null ? [id] : [])));
+    const pinned = new Set((step.moveBack ?? []).filter((id) => lostPin(step, id)));
+    const refused = step.moveBack ? await moveBack(step.moveBack, { notBefore, pinned }) : [];
     for (const nodeId of refused) await saveAndClose(nodeId);
     // Groups as they were: the browser follows the tree before the tree follows the browser.
     for (const node of state.sync.tree.childrenOf(ROOT_ID)) {
       if (node.type === 'window' && node.chromeWindowId !== null) await applyGroups(node.id);
     }
     // Bring order and links in line with the browser again after the restore.
-    state.sync.reconcile(await bg.read.allWindows());
+    const windows = await bg.read.allWindows();
+    dropClosed(windows, new Set([...(step.reopen ?? []), ...refused]));
+    state.sync.reconcile(windows, { linkedHere: true });
+    // Back in the archive, but its entries stay in the window they were opened in since; or
+    // made there by a close that this undo finished.
+    const { previous: changed } = state.sync.tree.pendingChanges();
+    state.sync.dropEmptiedArchived(new Map([...changed, ...step.previous]));
     // As they were before: a one-by-one window opens with the tabs open then, not as a click
     // opens it.
-    const asItWas = openBefore(step.previous.values());
+    // Redo opens what the step had open, not the other saved tabs of a window it opened.
+    const asItWas = { ...openBefore(step.previous.values()), exact: kind === 'redo' };
     for (const nodeId of [...(step.reopen ?? []), ...refused]) {
       await restore(nodeId, { asItWas });
     }
@@ -94,7 +132,8 @@ export function createUndoActions(
       label: step.label,
       // The names stay with the step taken back: so does the rule for the session's memory.
       ...(step.labelLists ? { labelLists: step.labelLists } : {}),
-      reopen: step.close,
+      ...(step.labelPrivate ? { labelPrivate: step.labelPrivate } : {}),
+      reopen: across.length > 0 ? close : step.close,
       close: step.reopen,
       ...(step.moveBack ? { moveBack: step.moveBack } : {}),
       kind,
@@ -102,17 +141,56 @@ export function createUndoActions(
   }
 
   /**
-   * Takes back the latest step of a list (see `takeOne`), or the latest `steps` one after
-   * another (the history): each is saved as a step of its own, so that it can be redone (or
+   * Private windows the browser has closed by now, the event still to come (what was taken back
+   * took their last tab): gone at once, as the event does it. `reconcile` would leave them as
+   * closed windows no event ever takes out. The same for a normal window left without any entry:
+   * its close is finished as after the move itself, else an empty closed window would stay. Not
+   * one that opens again with an entry of `reopen`.
+   */
+  function dropClosed(windows: readonly BrowserWindow[], reopen: ReadonlySet<NodeId>): void {
+    const open = new Set(windows.map((window) => window.id));
+    for (const node of state.sync.tree.childrenOf(ROOT_ID)) {
+      if (node.type !== 'window' || node.chromeWindowId === null || open.has(node.chromeWindowId)) {
+        continue;
+      }
+      const inside = [node, ...state.sync.tree.descendantsOf(node.id)];
+      if (inside.some(({ id }) => reopen.has(id))) continue;
+      if (state.sync.privateWindowClosed(node.chromeWindowId) || inside.length > 1) continue;
+      state.sync.windowRemoved(node.chromeWindowId);
+      state.sync.finishClosingOf(node.id);
+    }
+  }
+
+  /** The browser's tabs and windows entries are open as. */
+  function openOf(ids: readonly NodeId[]): { tabIds: number[]; windowIds: number[] } {
+    const nodes = ids.map((id) => state.sync.tree.get(id));
+    return {
+      tabIds: nodes.flatMap((n) => (n?.type === 'tab' ? (n.chromeTabId ?? []) : [])),
+      windowIds: nodes.flatMap((n) => (n?.type === 'window' ? (n.chromeWindowId ?? []) : [])),
+    };
+  }
+
+  /**
+   * Takes back the latest step of a list (see `takeOne`), or every step from the latest to the
+   * one with the id `through`, one after another (the history). The view names the step it
+   * means, not how many: steps about a private window can go from the middle before its message
+   * is handled. If that step is gone, nothing is taken back, and the notice says so. Each is saved as a step of its own, so that it can be redone (or
    * undone) on its own again, with one notice for all. Each step asks as it would alone: one
    * that would take entries out of a private list not in `leave` stops there, and the notice
    * says so.
    */
   async function takeBack(
     kind: 'undo' | 'redo',
-    { leave = [], steps = 1 }: { leave?: readonly ListId[]; steps?: number } = {},
+    { leave = [], through }: { leave?: readonly ListId[]; through?: string } = {},
   ): Promise<Undoable | void> {
-    if (steps <= 1) {
+    // The steps chosen: one of them can close a private window, and the steps about it go with it.
+    const chosen = through === undefined ? undefined : commit.through(kind, through);
+    if (through !== undefined && !chosen) {
+      broadcast(commit.undoState());
+      notify(t.background.stepGone(kind), { outcome: 'failed' });
+      return;
+    }
+    if (!chosen || chosen.size === 1) {
       const taken = await takeOne(kind, leave);
       if (taken === undefined || taken === 'refused') return;
       say(kind, [taken.label], false);
@@ -121,7 +199,9 @@ export function createUndoActions(
     const labels: string[] = [];
     let refused = false;
     try {
-      while (labels.length < steps) {
+      for (;;) {
+        const next = commit.latest(kind);
+        if (!next || !chosen.has(next)) break;
         const taken = await takeOne(kind, leave);
         if (taken === undefined) break;
         if (taken === 'refused') {

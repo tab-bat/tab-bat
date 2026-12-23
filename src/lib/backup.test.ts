@@ -310,6 +310,8 @@ describe('every field comes through export and import', () => {
         note: 'Note on the tab',
         favoriteAt: 10,
         readingMark: true,
+        queueOrder: 1.5,
+        startTab: true,
         container: 'firefox-container-2',
         collapsed: true,
       },
@@ -327,7 +329,14 @@ describe('every field comes through export and import', () => {
       ROOT_ID,
     );
     tree.insert(
-      { id: 'a', type: 'window', chromeWindowId: null, createdAt: 1, archivedAt: 12 },
+      {
+        id: 'a',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 1,
+        archivedAt: 12,
+        keepInList: true,
+      },
       ROOT_ID,
     );
     tree.insert(
@@ -611,6 +620,20 @@ describe('a window that is there already', () => {
     expect((here.get('t') as TabNode).note).toBe('important');
   });
 
+  it('gets back "Open with the window" of its tab, and keeps one the file lacks', () => {
+    const here = window();
+    const file = window();
+    file.update<TabNode>('t', { startTab: true });
+    const result = importBackup(here, createBackup(file.all(), 1), newId);
+    expect(result).toMatchObject({ merged: 1, filled: 1 });
+    expect((here.get('t') as TabNode).startTab).toBe(true);
+    expect(importBackup(here, createBackup(window().all(), 1), newId)).toMatchObject({
+      merged: 1,
+      filled: 0,
+    });
+    expect((here.get('t') as TabNode).startTab).toBe(true);
+  });
+
   it('gets back the favourite and the lock of the window from the file', () => {
     const here = window();
     const file = window();
@@ -622,6 +645,19 @@ describe('a window that is there already', () => {
     here.update<WindowNode>('w', { favoriteAt: 9 });
     importBackup(here, createBackup(file.all(), 1), newId);
     expect(here.get('w')).toMatchObject({ favoriteAt: 9, locked: true });
+  });
+
+  it('gets back that it was taken back from the archive, unless it is in the archive here', () => {
+    const file = window();
+    file.update<WindowNode>('w', { keepInList: true });
+    const into = (archivedAt?: number) => {
+      const here = window();
+      here.update<WindowNode>('w', { archivedAt });
+      expect(importBackup(here, createBackup(file.all(), 1), newId).merged).toBe(1);
+      return (here.get('w') as WindowNode).keepInList;
+    };
+    expect(into()).toBe(true);
+    expect(into(5)).toBeUndefined();
   });
 
   it('a window copied in keeps its favourite and its lock', () => {

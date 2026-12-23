@@ -19,6 +19,7 @@
   } from '@/lib/themes';
   import More from '../More.svelte';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** The color theme, more themes and the color editor. Shown once read. */
   let theme = $state<Theme>(themeSetting.fallback);
@@ -27,15 +28,19 @@
     theme = colors;
     loaded = true;
   });
-  themeSetting.watch((colors) => (theme = colors));
+  follow(themeSetting, (colors) => (theme = colors));
 
   /** Colours the user changed, and whether the system is dark (for "like the system"). */
   let customColors = $state<CustomColors>(customColorsSetting.fallback);
   void customColorsSetting.getValue().then((colors) => (customColors = colors));
-  customColorsSetting.watch((colors) => (customColors = colors));
+  follow(customColorsSetting, (colors) => (customColors = colors));
   const darkScheme = matchMedia('(prefers-color-scheme: dark)');
   let systemDark = $state(darkScheme.matches);
-  darkScheme.addEventListener('change', () => (systemDark = darkScheme.matches));
+  $effect(() => {
+    const onChange = () => (systemDark = darkScheme.matches);
+    darkScheme.addEventListener('change', onChange);
+    return () => darkScheme.removeEventListener('change', onChange);
+  });
 
   /** The preset whose colours one edits: for "like the system" light or dark. */
   const editedPreset = $derived(activePreset(theme, systemDark));
@@ -60,6 +65,7 @@
   {@const colors = colorsOf(preset, customColors)}
   <span
     class="swatch"
+    data-no-search
     style:background={colors.bg}
     style:color={colors.text}
     style:border-color={colors.saved}

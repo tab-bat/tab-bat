@@ -13,6 +13,7 @@ import { t } from '@/lib/i18n';
 import type { ListInfo } from '@/lib/tree/lists';
 import { listId, TestTree } from '@/lib/tree/test-tree';
 import { MAIN_LIST, type ListId } from '@/lib/tree/types';
+import { asking } from '@/lib/ui/ask.svelte';
 import { connectedView } from '@/test/view';
 import ConfirmAcross from './ConfirmAcross.svelte';
 import ContextMenu from './ContextMenu.svelte';
@@ -347,5 +348,58 @@ describe('"Move ›" of a tab: the targets of "Add link to"', () => {
     await fireEvent.click(item(t.linkMenu.find));
     expect(client.contextMenu).toBeUndefined();
     expect(client.movePicking).toEqual(['a']);
+  });
+});
+
+describe('the menu of a tab in the queue of a window worked tab by tab', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.restoreAllMocks();
+  });
+
+  /** Waiting in w: a, b, c; opened by a right-click on the number of b. */
+  async function numberMenu() {
+    const tree = new TestTree();
+    tree.window('w', { nextOnClose: 'order' });
+    for (const [at, id] of ['a', 'b', 'c'].entries()) tree.tab(id, 'w', { queueOrder: at });
+    vi.spyOn(browser.extension, 'isAllowedIncognitoAccess').mockResolvedValue();
+    const view = connectedView(tree.nodes);
+    render(ContextMenu, { client: view.client });
+    view.client.contextMenu = { nodeId: 'b', x: 0, y: 0, choosing: 'queue' };
+    await tick();
+    return view;
+  }
+
+  it('opens with the entries of "Queue ›", the focus on the first; back leads to the menu', async () => {
+    await numberMenu();
+    expect(screen.getByRole('group', { name: text.queueHeading })).toBeTruthy();
+    expect(document.activeElement).toBe(item(text.queueFirst));
+    await fireEvent.click(item(text.back));
+    await tick();
+    expect(document.activeElement).toBe(item(text.queue));
+  });
+
+  it('"Move to place …" asks for the number; anything else changes nothing and says so', async () => {
+    const { client, sent } = await numberMenu();
+    const ask = async (answer: string | undefined) => {
+      client.contextMenu = { nodeId: 'b', x: 0, y: 0, choosing: 'queue' };
+      await tick();
+      await fireEvent.click(item(text.queueToPlace));
+      expect(asking.current).toMatchObject({
+        title: 'Move to place',
+        label: 'Place in the queue (1 to 3)',
+        value: '2',
+      });
+      asking.current?.answer(answer);
+      await tick();
+    };
+    await ask('3');
+    expect(sent).toEqual([{ type: 'queue', nodeIds: ['b'], move: 3 }]);
+    await ask('99');
+    expect(sent.at(-1)).toEqual({ type: 'queue', nodeIds: ['b'], move: 99 });
+    await ask(undefined);
+    await ask('first');
+    expect(sent).toHaveLength(2);
+    expect(client.notice).toBe(t.tree.queuePlaceNoNumber);
   });
 });

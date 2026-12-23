@@ -16,6 +16,8 @@ import { PRIVATE_CLOSE_MODES } from './private-windows';
 import {
   CLICK_MODES,
   DOCK_MODES,
+  DROP_BLOCK_MODES,
+  DROP_PREVIEW_MODES,
   effectivePortableSettings,
   MOTION_CHOICES,
   MOVE_INTO_SAVED_MODES,
@@ -45,6 +47,8 @@ describe('portable settings only with values that fit', () => {
       openLoad: OPEN_LOAD_MODES,
       motion: MOTION_CHOICES,
       windowLabel: WINDOW_LABEL_MODES,
+      dropPreview: DROP_PREVIEW_MODES,
+      dropBlock: DROP_BLOCK_MODES,
       searchMode: SEARCH_MODES,
       dockMode: DOCK_MODES,
       privateClose: PRIVATE_CLOSE_MODES,

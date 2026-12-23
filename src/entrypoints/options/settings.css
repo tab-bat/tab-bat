@@ -197,9 +197,36 @@
   outline-offset: 2px;
 }
 
-.settings input[type='checkbox']:not(.pick):disabled {
+.settings input[type='checkbox']:not(.pick):is(:disabled, [aria-disabled='true']) {
   cursor: default;
   opacity: 0.5;
+}
+
+/* Forced colors drop the backgrounds of the track and the knob, and on looks like off: both in
+   the system's colors, on in those of a selection. */
+@media (forced-colors: active) {
+  .settings input[type='checkbox']:not(.pick) {
+    forced-color-adjust: none;
+    border-color: ButtonText;
+    background: ButtonFace;
+  }
+
+  .settings input[type='checkbox']:not(.pick)::before {
+    background: ButtonText;
+    box-shadow: none;
+  }
+
+  .settings input[type='checkbox']:not(.pick):checked {
+    background: Highlight;
+  }
+
+  .settings input[type='checkbox']:not(.pick):checked::before {
+    background: HighlightText;
+  }
+
+  .settings input[type='checkbox']:not(.pick):focus-visible {
+    outline-color: Highlight;
+  }
 }
 
 /* Picking from a list (which areas, which windows): a plain checkbox in front. */

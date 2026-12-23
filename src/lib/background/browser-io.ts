@@ -8,6 +8,7 @@ import { isNewTabPage } from '../tree/new-tab';
 import { isWebUrl, openableUrl } from '../tree/openable';
 import type { BrowserGroup, BrowserWindow } from '../tree/sync';
 import type { SectionColor } from '../tree/types';
+import type { ToViewMessage } from '../messages';
 import { getTreeWindowId } from '../tree-window';
 import { toBrowserWindow } from './browser-read';
 import type { WindowReader } from './context';
@@ -63,9 +64,35 @@ export async function readWindow(windowId: number): Promise<BrowserWindow | unde
   }
 }
 
+/**
+ * Answers a view. The view may be gone by then (closed, or its page reloaded while the step
+ * waited or ran): posting to it throws, and what is told to nobody must not stop the step, which
+ * would stay half done and without its undo.
+ */
+export function tellView(
+  port: { postMessage(message: ToViewMessage): void },
+  message: ToViewMessage,
+): void {
+  try {
+    port.postMessage(message);
+  } catch {
+    // ignore: the view is gone; it gets everything anew when it connects again.
+  }
+}
+
 /** Closing something that is already gone is not an error (`gone`, without its value). */
 export async function ignoreGone(promise: Promise<unknown>): Promise<void> {
   await gone(promise);
+}
+
+/**
+ * Brings a window the user came from to the front again. One minimized meanwhile stays so, as
+ * the focus would open it; one that is gone is left.
+ */
+export async function bringBack(windowId: number): Promise<void> {
+  const window = await gone(browser.windows.get(windowId));
+  if (!window || window.state === 'minimized') return;
+  await ignoreGone(browser.windows.update(windowId, { focused: true }));
 }
 
 /**
@@ -81,6 +108,19 @@ export async function gone<T>(promise: Promise<T>): Promise<T | undefined> {
     // ignore: the tab or window is gone; there is nothing left to do for it.
     return undefined;
   }
+}
+
+/**
+ * Firefox: whether the user has allowed opening tabs in containers (the permission `cookies`,
+ * which Firefox asks for to pass a container). Chrome has no containers and never holds it.
+ */
+export async function containersAllowed(): Promise<boolean> {
+  return (
+    browser.permissions
+      .contains({ permissions: ['cookies'] })
+      // ignore: unknown counts as not allowed: the tab opens without its container.
+      .catch(() => false)
+  );
 }
 
 /**

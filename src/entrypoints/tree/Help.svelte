@@ -314,6 +314,7 @@
       <li>{@render rich(t.help.selectItem(client.clickMode === 'double'))}</li>
       <li>{@render rich(t.help.rightClickItem)}</li>
       <li>{@render rich(t.help.dragItem)}</li>
+      <li>{@render rich(t.help.dragAidsItem)}</li>
       <li>{@render rich(t.help.moveItem)}</li>
       <li>{@render rich(t.help.addLinkItem)}</li>
       <li>
@@ -344,6 +345,7 @@
       <li>{@render rich(t.help.splitItem)}</li>
       <li>{@render rich(t.help.soundItem)}</li>
       <li>{@render rich(t.help.unloadItem)}</li>
+      <li>{@render rich(t.help.titlesItem)}</li>
       {#if isFirefox}
         <li>{@render rich(t.help.containerItem)}</li>
       {/if}
@@ -410,6 +412,7 @@
       <li>{t.help.searchPageTextText}</li>
       <li>{@render rich(t.help.omniboxItem)}</li>
       <li>{@render rich(t.help.helpSearchItem)}</li>
+      <li>{@render rich(t.help.settingsSearchItem)}</li>
     </ul>
   </section>
 
@@ -435,6 +438,11 @@
   <section data-part="tab-by-tab" hidden={!partShown('tab-by-tab')}>
     <h3 id="help-tab-by-tab">{t.help.tabByTabHeading}</h3>
     <p>{t.help.tabByTabText}</p>
+    <ul>
+      <li>{@render rich(t.help.readingMarkItem)}</li>
+      <li>{@render rich(t.help.queueItem)}</li>
+      <li>{@render rich(t.help.markAndQueueItem)}</li>
+    </ul>
   </section>
 
   <section data-part="groups" hidden={!partShown('groups')}>
@@ -503,6 +511,8 @@
     <section data-part="labs" hidden={!partShown('labs')}>
       <h3 id="help-labs">{t.help.labsHeading}</h3>
       <p>{t.help.labsText}</p>
+      <p>{t.help.labsTitlesText}</p>
+      <p>{t.help.labsMarkText}</p>
     </section>
   {/if}
 

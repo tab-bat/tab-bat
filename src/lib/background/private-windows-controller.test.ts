@@ -274,6 +274,22 @@ describe('which windows are private', () => {
     expect([3, 4].map((id) => t.privateWindows.isPrivate(id))).toEqual([true, true]);
   });
 
+  it('a private window opened for titles is none of the user’s, also when noted before', async () => {
+    const t = await testBackground();
+    await t.settle();
+    vi.spyOn(browser.windows, 'getAll').mockResolvedValue([{ id: 9, incognito: true }] as never);
+    // Asked before the start knew that the window is Tab-Bat's.
+    await t.privateWindows.refreshPrivate();
+    expect(t.privateWindows.isPrivate(9)).toBe(true);
+    const hidden = vi.spyOn(t.titleTabs, 'hasWindow').mockImplementation((id) => id === 9);
+    await t.privateWindows.forgetHidden();
+    expect(t.privateWindows.isPrivate(9)).toBe(false);
+    // Asked again, it is left out at once.
+    await t.privateWindows.refreshPrivate();
+    expect(t.privateWindows.isPrivate(9)).toBe(false);
+    hidden.mockRestore();
+  });
+
   it('only whole numbers from the session count as private windows', async () => {
     const t = await testBackground({
       stored: Promise.resolve({ privateWindowIds: [2, '3', 4.5, null] }),

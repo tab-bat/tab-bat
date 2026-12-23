@@ -249,6 +249,8 @@ describe('what the website scope skips reads nothing of the website', () => {
       // Runs the website's own checks among the release checks on the maintainer's machine;
       // no CI job runs it.
       'scripts/check-release.mjs',
+      // Its test: files of a small repository it makes itself.
+      'src/lib/check-release.test.ts',
     ]);
     // Lines that only name a file of the website, as data of a test: what it may read is
     // checked line by line, not left out as a whole.
@@ -263,6 +265,19 @@ describe('what the website scope skips reads nothing of the website', () => {
           "'website/package-lock.json',",
           "'website/**',",
         ],
+      ],
+      [
+        // Imports of files a build of the website writes: known as not found, not read.
+        'src/lib/mutate-check.test.ts',
+        [
+          "'website/src/content/news.ts ./news.json',",
+          "'website/src/lib/stats.ts ../content/stats/history.json',",
+        ],
+      ],
+      [
+        // Links the website's packages into its copies of the tree; reads nothing of them.
+        'scripts/mutate.mjs',
+        ["const LINKED = ['server/node_modules', 'website/node_modules'];"],
       ],
     ]);
     const files = [

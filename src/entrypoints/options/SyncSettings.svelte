@@ -85,6 +85,7 @@
     type StateOf,
     type SyncState,
   } from '@/lib/sync/sync-state';
+  import { follow } from './follow';
 
   let {
     level = 2,
@@ -111,7 +112,7 @@
   });
   // Changed elsewhere (taking settings over, another page): the fields follow, except one
   // being edited; the key and the folder may have changed with it.
-  syncSetting.watch((value) => {
+  follow(syncSetting, (value) => {
     settings = followStored($state.snapshot(settings), stored, value);
     stored = value;
     loadKeyState();
@@ -128,7 +129,7 @@
     status = value;
     statusRead = true;
   });
-  syncStatusSetting.watch((value) => {
+  follow(syncStatusSetting, (value) => {
     status = value;
     statusRead = true;
     now = Date.now();
@@ -183,7 +184,7 @@
   /** The Tab-Bat server as set up: a place the key follows too, while it is on. */
   let server = $state<ServerConfig['server']>();
   void serverSetting.getValue().then((value) => (server = value.server));
-  serverSetting.watch((value) => (server = value.server));
+  follow(serverSetting, (value) => (server = value.server));
 
   /** The other places set up before, the server too, opened when needed. */
   const otherPlaces = (except?: SyncTarget | 'server'): OtherPlace<SyncTarget | 'server'>[] => {
@@ -211,6 +212,8 @@
     const plainWanted = settings.encryption === 'none';
     /** Said once connected: "None" met a place encrypted with the key here, which stays. */
     let keyKept = false;
+    /** Said only once the key and the settings are stored: the page may be closed on it. */
+    let said: typeof message;
     const keyHere = plainWanted ? await loadSyncKey() : undefined;
     if (keyHere) {
       // "None" chosen while a key is here. The place is looked at first (only read): the key
@@ -272,13 +275,17 @@
       if (result.placeCheck) joinable = { store, target, checkText: result.placeCheck };
       return false;
     } else {
-      if (result.newCode) {
-        newCode = result.newCode;
-        newCodeText = result.made ? t.options.placeEmptyMade : t.options.syncNewCode;
+      if (result.made && !result.newCode) said = { text: t.options.placeEmptyPassphrase };
+      try {
+        const elsewhere = await keepKey(result.key, result.checkText, result.changed, target);
+        if (elsewhere) said = { text: elsewhere, error: true };
+      } finally {
+        // Also when it could not be kept here: the storage location has its key check already.
+        if (result.newCode) {
+          newCode = result.newCode;
+          newCodeText = result.made ? t.options.placeEmptyMade : t.options.syncNewCode;
+        }
       }
-      if (result.made && !result.newCode) message = { text: t.options.placeEmptyPassphrase };
-      const elsewhere = await keepKey(result.key, result.checkText, result.changed, target);
-      if (elsewhere) message = { text: elsewhere, error: true };
     }
     if (plainAsked === target) plainAsked = undefined;
     // The targets set up before, then this one (before 0.28.1 there was only `target`).
@@ -292,6 +299,7 @@
     // round's result replaces the old message.
     syncNow();
     messagePlace = target;
+    if (said) message = said;
     // Kept: an error, or what was said about the key (made here for an empty place).
     if (!message && keyKept) message = { text: t.options.placeEncryptedKeyKept, setUp: true };
     if (!message) message = { text: t.options.syncConnected, setUp: true };
@@ -310,8 +318,7 @@
     changed: boolean,
     from: SyncTarget | 'server',
   ): Promise<string | undefined> {
-    await saveSyncKey(key);
-    if (checkText) await saveKeyCheck(checkText);
+    await saveSyncKey(key, checkText);
     let said: string | undefined;
     if (changed && checkText) {
       const elsewhere = await rekeyTargets(key, checkText, otherPlaces(from), {
@@ -445,8 +452,7 @@
       try {
         const next = await followStorageJoin(store, current, checkText, async (key) => {
           clearInterval(joinTimer);
-          await saveSyncKey(key);
-          await saveKeyCheck(checkText);
+          await saveSyncKey(key, checkText);
         });
         if (next.state === 'expired') {
           await cancelJoin();
@@ -577,8 +583,7 @@
         const store = await place.store();
         await store?.put(inFolder(place.folder ?? folder(), KEY_CHECK), checkText);
       }
-      await saveSyncKey(generated.key);
-      await saveKeyCheck(checkText);
+      await saveSyncKey(generated.key, checkText);
       hasKey = true;
       storedKind = 'code';
       newCode = generated.code;
@@ -866,7 +871,8 @@
   void serverSetting
     .getValue()
     .then((value) => (serverOn = Boolean(value.server) && value.server?.enabled !== false));
-  serverSetting.watch(
+  follow(
+    serverSetting,
     (value) => (serverOn = Boolean(value.server) && value.server?.enabled !== false),
   );
 
@@ -961,7 +967,7 @@
       {:else}
         <div class="code">
           {#if joining.code}
-            <p>{t.options.joinCompare(joining.offer?.name ?? '')}</p>
+            <p data-no-search>{t.options.joinCompare(joining.offer?.name ?? '')}</p>
             <code>{joining.code}</code>
             {#if joining.confirmed}
               <p>{t.options.joinConfirmed}</p>
@@ -1093,7 +1099,7 @@
     {:else}
       <p class="intro">{t.options.syncLocalIntro}</p>
       {#if connected.includes('local') && folderName}
-        <p class="hint">{t.options.syncLocalChosen(folderName, folder())}</p>
+        <p class="hint" data-no-search>{t.options.syncLocalChosen(folderName, folder())}</p>
       {/if}
       <div class="buttons">
         <button class="btn" type="button" disabled={busy} onclick={chooseFolder}>
@@ -1221,7 +1227,7 @@
     {#if active}
       {#if joins.length > 0}
         <h4>{t.options.joinRequests}</h4>
-        <ul class="machines">
+        <ul class="machines" data-no-search>
           {#each joins as join (join.path)}
             <li>
               <div class="machine">

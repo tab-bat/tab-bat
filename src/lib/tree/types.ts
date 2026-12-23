@@ -121,10 +121,20 @@ export interface WindowNode extends BaseNode {
   /** Last known state. A minimized window keeps the state it had before. */
   state?: WindowState;
   /**
-   * Set when an unnamed window was closed in the browser and moved to the archive.
+   * Set when a window is in the archive: an unnamed one closed in the browser, or any window
+   * the user moved there (which keeps its name and marks).
    * Archived windows are kept for a while and shown apart from the others.
    */
   archivedAt?: number;
+  /**
+   * The user took the window back from the archive without opening it, or chose "Keep in the
+   * list" (for any unnamed window, open or saved; `canKeepInList`): it stays in the list when
+   * it is closed, like a named one, on every device (`staysWhenClosed`), and counts as one
+   * elsewhere too (`countsAsNamed`). So shared and backed up, not of this device like
+   * `fromArchive`: closed on another device, it would go to the archive there, which could
+   * delete it. Gone once it is in the archive again: there it keeps nothing.
+   */
+  keepInList?: boolean;
   /**
    * Set when the browser reported the window as closed. Whether that was the user or the
    * browser shutting down is only clear a moment later, see `TreeSync.windowRemoved`.
@@ -183,6 +193,21 @@ export interface TabNode extends BaseNode {
    */
   readingMark?: boolean;
   /**
+   * Tab by tab: the tab waits in the queue of its window (`queue.ts`), at the place this number
+   * gives it among the others there (smallest first, the same one by id). A number and not a
+   * place 1, 2, 3, so that a tab put between two others changes no other tab, also when two
+   * devices do it at once. Shared and backed up; kept but without effect while the tab is open
+   * or the window does not work tab by tab.
+   */
+  queueOrder?: number;
+  /**
+   * The mark "Open with the window": in a window set to one by one only or worked tab by tab,
+   * the tab is one of its start tabs as a pinned one is (`isStartTab` in `start-tabs.ts`), and
+   * stays saved when it is closed. Shared and backed up; kept but without effect in a window
+   * with neither mode.
+   */
+  startTab?: boolean;
+  /**
    * Firefox: the container the tab lives in (`firefox-container-3`, see `container.ts`), so
    * that it opens there again. Of this browser profile: kept in its backups, but not sent to
    * other devices, where the same id may be another container.
@@ -205,6 +230,13 @@ export interface TabNode extends BaseNode {
    * when it comes to the front. Of this device only, like sound.
    */
   discarded?: boolean;
+  /**
+   * Set on an entry whose tab Tab-Bat opened and that has shown no address of its own yet (see
+   * `TreeSync.awaitingAddress`). Saved together with the link to the tab, so that a background
+   * stopped meanwhile knows on waking that a blank tab is still to show the entry's page, and
+   * did not go to a blank one. Of this device only, like being open.
+   */
+  awaitsPage?: boolean;
 }
 
 /**
@@ -285,6 +317,7 @@ export const DEVICE_FIELDS = [
   'muted',
   'openAtStart',
   'discarded',
+  'awaitsPage',
 ] as const;
 
 export type DeviceField = (typeof DEVICE_FIELDS)[number];
@@ -297,21 +330,27 @@ export const OPEN_TAB_STATES = {
   audible: undefined,
   muted: undefined,
   discarded: undefined,
+  awaitsPage: undefined,
 } as const satisfies Partial<TabNode>;
 
 /**
  * Whether a window stays in the tree with all its tabs when it is closed, by itself: named, a
- * favourite, set to open tabs one by one only, or marked to open at start. The archive
- * never deletes such a window. A window in a section marked to open at start stays too; ask
+ * favourite, set to open tabs one by one only, or marked to open at start. What of it the
+ * archive never deletes: `isKeptInArchive`. A window in a section marked to open at start stays too; ask
  * `staysWhenClosed` (`start-windows.ts`), which knows the tree, where that counts.
  */
 export function isKeptWindow(node: WindowNode): boolean {
-  return (
-    Boolean(node.name) ||
-    node.favoriteAt !== undefined ||
-    Boolean(node.locked) ||
-    Boolean(node.openAtStart)
-  );
+  return isKeptInArchive(node) || Boolean(node.openAtStart);
+}
+
+/**
+ * Whether a window is kept by itself in the archive too, which never deletes it: named, a
+ * favourite or set to one by one only. Not by "Open at start" alone: that mark is of this device
+ * (`DEVICE_FIELDS`), so another one would see a window like any other in the archive and delete
+ * it there, and with it here. Only fields every device has may count here.
+ */
+export function isKeptInArchive(node: WindowNode): boolean {
+  return Boolean(node.name) || node.favoriteAt !== undefined || Boolean(node.locked);
 }
 
 /** Whether an entry is a window in the archive. */

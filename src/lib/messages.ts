@@ -13,9 +13,10 @@ import type { LocationKind } from './sync/location-backups';
 import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
-import type { CollapseScope } from './tree/navigation';
+import type { CollapseScope, FoldedAway } from './tree/navigation';
 import type { SortWindowsBy } from './tree/sort-windows';
 import type { NextOpening } from './tree/next-tab';
+import type { QueueMove } from './tree/queue';
 import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
 import type { UndoHistory } from './undo-history';
 import type { NamedStep } from './undo-label';
@@ -28,7 +29,16 @@ export type ToViewMessage =
   /** The side panel closes itself (the shortcut, in a Chrome without `sidePanel.close`). */
   | { type: 'close-panel' }
   | { type: 'snapshot'; nodes: TreeNode[] }
-  | { type: 'patch'; upserts: TreeNode[]; deletes: NodeId[] }
+  /** Changes of the tree; `answers`: the `ask` of the view's message that made them. */
+  | { type: 'patch'; upserts: TreeNode[]; deletes: NodeId[]; answers?: string }
+  /**
+   * The background is through with the view's oldest message: what it changed is saved, or
+   * saving is tried again and said. It may have failed all the same (a task that threw is only
+   * in the log). One for each that `answeredWithDone` names, in their order.
+   */
+  | { type: 'done' }
+  /** In place of `snapshot`: there is no tree (the database did not open), and why. */
+  | { type: 'no-tree'; message: string }
   /** A message for the user; a `transient` one only confirms something and may close itself. */
   | { type: 'notice'; message: string; transient?: boolean }
   | { type: 'backups'; backups: BackupInfo[] }
@@ -44,6 +54,8 @@ export type ToViewMessage =
   | { type: 'presence'; open: Record<NodeId, string[]> }
   /** Windows that went with their last open tab and open again in a moment, with their next tab. */
   | { type: 'next-opening'; windows: NextOpening[] }
+  /** Getting titles of saved tabs goes on: how many of how many; without numbers it is over. */
+  | { type: 'title-progress'; done?: number; total?: number }
   /** A window was opened for a saved one (a side panel may follow it there). */
   | { type: 'window-opened'; windowId: number }
   | {
@@ -75,7 +87,7 @@ export type ToViewMessage =
   /**
    * A link from the browser's menu waiting in Tab-Bat's small window (`token`): to pick a
    * target for, or with `ask` to confirm one first. Without `link`, nothing waits (any more);
-   * `added`: it went in, the window closes. The answer to `link-ask` and `link-add`, to the
+   * `added`: every question is answered and it goes in now, the window closes. The answer to `link-ask` and `link-add`, to the
    * view that sent it (the small window, or a view asking a `link-question`).
    */
   | { type: 'link'; token: string; link?: LinkWaiting; added?: boolean }
@@ -98,6 +110,9 @@ export interface LinkWaiting {
   /** The target to confirm before the link leaves the private page's list. */
   ask?: { targetId: NodeId; label: string };
 }
+
+/** What the views show as a notice; a `transient` one only confirms something. */
+export type Notice = Extract<ToViewMessage, { type: 'notice' }>;
 
 /** Messages from a tree view to the background script. */
 export type FromViewMessage =
@@ -210,13 +225,28 @@ export type FromViewMessage =
   | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }
   /** Windows opened from the archive stay in the list when closed (see `ghost.ts`). */
   | { type: 'keep-from-archive'; nodeIds: NodeId[] }
+  /** "Keep in the list" for unnamed windows, or "Don't keep in the list" (`setKeptInList`). */
+  | { type: 'set-keep-in-list'; nodeIds: NodeId[]; on: boolean }
+  /** Windows, open or saved, go to the archive of their list ("Move to the archive"). */
+  | { type: 'move-to-archive'; nodeIds: NodeId[] }
+  /**
+   * Windows leave the archive without being opened ("Move back to the list"). `folded`: those the
+   * view does not show in the list, for the notice only, as only the view knows its folded lists.
+   */
+  | { type: 'take-from-archive'; nodeIds: NodeId[]; folded?: FoldedAway }
   /** Working through a window tab by tab: the switch, and one saved tab at random. */
   | { type: 'set-next-on-close'; nodeId: NodeId; mode: 'order' | 'random' | null }
   /** Marks windows and sections to open at a browser start, or takes the mark away. */
   | { type: 'set-open-at-start'; nodeIds: NodeId[]; on: boolean }
   | { type: 'open-random-tab'; nodeId: NodeId }
-  /** Tab by tab: "Open this tab next", the reading mark on a saved tab (`reading-mark.ts`). */
-  | { type: 'open-next'; nodeId: NodeId }
+  /** Marks tabs to open with their window, or takes the mark away (`start-tabs.ts`). */
+  | { type: 'set-start-tab'; nodeIds: NodeId[]; on: boolean }
+  /**
+   * Tab by tab: saved tabs into the queue of their window, to another place in it or out of it
+   * (`queue.ts`); a number is the place the first of them gets.
+   */
+  | { type: 'queue'; nodeIds: NodeId[]; move: QueueMove }
+  | { type: 'clear-queue'; nodeId: NodeId }
   /** Two tabs side by side in Chrome's split view, or no longer. */
   | { type: 'split'; nodeIds: [NodeId, NodeId] }
   | { type: 'unsplit'; nodeId: NodeId }
@@ -225,6 +255,13 @@ export type FromViewMessage =
    * of their windows.
    */
   | { type: 'unload'; nodeIds: NodeId[]; others?: boolean }
+  /**
+   * Gets the titles of saved tabs from their pages (`title-run.ts`): of these tabs, or with
+   * `missing` of those in and among these entries that show only their address.
+   */
+  | { type: 'get-titles'; nodeIds: NodeId[]; missing?: boolean; confirmed?: boolean }
+  /** Stops getting titles; those already there stay. */
+  | { type: 'stop-titles' }
   /** Mutes an open tab, or lets it sound again. */
   | { type: 'set-muted'; nodeId: NodeId; muted: boolean }
   /** Pins a tab or lets it go: in the browser if open, else for when it opens. */
@@ -315,14 +352,17 @@ export type FromViewMessage =
   /** Adds the windows of an automatic backup as saved windows. */
   | { type: 'restore-backup'; id: number }
   /**
-   * Takes back the latest step, or the latest `steps` one after another (the history).
+   * Takes back the latest step, or every step from it to the one with the id `through` (the
+   * history), nothing if that one is gone.
    * `leave`: the private lists the user agreed to take entries out of, as the question named
    * them (the steps' `leaves`, see `privateListsUndoLeaves`); a step that would leave any
    * other is not taken back, nor any after it.
    */
-  | { type: 'undo'; leave?: ListId[]; steps?: number }
-  /** Does the latest step taken back again, or the latest `steps`; `leave` as for `undo`. */
-  | { type: 'redo'; leave?: ListId[]; steps?: number }
+  | { type: 'undo'; leave?: ListId[]; through?: string }
+  /** Does the latest step taken back again; `through` and `leave` as for `undo`. */
+  | { type: 'redo'; leave?: ListId[]; through?: string }
+  /** Forgets every step to undo and redo, after the user's yes: it cannot be undone. */
+  | { type: 'clear-history' }
   /**
    * Runs several messages as one step, for actions on a selection. It can be undone as a
    * whole if every part can be. `backupFirst`: runs only once a pinned backup is stored
@@ -393,6 +433,12 @@ export type FromViewMessage =
       /** Out of a private list into another: the user agreed (see privateListsLeft). */
       leave?: boolean;
     };
+
+/**
+ * A view's message as it is sent. With `ask` (made up by the view, for one message), the patch
+ * with what the message changed says so (`answers`): the view tells its own change from others.
+ */
+export type SentByView = FromViewMessage & { ask?: string };
 
 /** What the settings page asks the background about sync. */
 export type SettingsSyncMessage =
@@ -511,7 +557,13 @@ export type SettingsAnswer<T> = { ok: true; value: T } | { ok: false; error: str
  * The requests the background may ask about before opening many tabs; after "open"
  * the view sends the same request again, confirmed. One list for both sides.
  */
-export const CONFIRMABLE = ['restore', 'open-all-tabs', 'open-private', 'batch'] as const;
+export const CONFIRMABLE = [
+  'restore',
+  'open-all-tabs',
+  'open-private',
+  'get-titles',
+  'batch',
+] as const;
 export type ConfirmableMessage = Extract<FromViewMessage, { type: (typeof CONFIRMABLE)[number] }>;
 export function isConfirmable(message: FromViewMessage): message is ConfirmableMessage {
   return (CONFIRMABLE as readonly string[]).includes(message.type);
@@ -519,4 +571,26 @@ export function isConfirmable(message: FromViewMessage): message is ConfirmableM
 /** The request again, after the user agreed. */
 export function confirmed(request: ConfirmableMessage): ConfirmableMessage {
   return { ...request, confirmed: true };
+}
+
+/**
+ * Messages that mean something only over the connection they were sent on: the background
+ * forgets what they are about when it ends. A view sends them at once, also before the tree
+ * came, and never keeps them.
+ */
+const THIS_CONNECTION: ReadonlySet<FromViewMessage['type']> = new Set([
+  'ping',
+  'panel-window',
+  'stop-titles',
+  'link-ask',
+  'link-add',
+  'link-cancel',
+] as const);
+
+/**
+ * Whether the background answers a view's message with `done`, and the view sends it only
+ * once the tree is here (`ViewRequests`): both ask here, as the view counts the answers.
+ */
+export function answeredWithDone(message: FromViewMessage): boolean {
+  return !THIS_CONNECTION.has(message.type);
 }

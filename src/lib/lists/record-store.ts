@@ -20,6 +20,11 @@ import { changesInPlace, type ListRecord } from './replica';
 
 const DB = 'tab-bat-lists';
 const STORE = 'records';
+/**
+ * Per list, the number of the last agreement in its record, written with the record: read at
+ * every browser start, where reading the whole record of a large list takes too long.
+ */
+const AGREED = 'agreed';
 
 /** The database of the records, without the copies in memory. */
 export interface RecordDb {
@@ -27,6 +32,8 @@ export interface RecordDb {
   save(record: ListRecord): Promise<void>;
   forget(listId: ListId): Promise<void>;
   ids(): Promise<ListId[]>;
+  /** The number of the last agreement in the stored record (`ListRecord.agreed`), on its own. */
+  agreed(listId: ListId): Promise<number | undefined>;
 }
 
 /** A change of a record as it is now (`undefined`: none, or forgotten); `undefined` writes nothing. */
@@ -52,6 +59,8 @@ export interface RecordStore {
   forget(listId: ListId): Promise<void>;
   /** The lists with a record in the database. */
   ids(): Promise<ListId[]>;
+  /** The number of the last agreement in the stored record (`ListRecord.agreed`), on its own. */
+  agreed(listId: ListId): Promise<number | undefined>;
 }
 
 /**
@@ -107,12 +116,22 @@ const opened = new Map<string, Promise<IDBPDatabase>>();
 function db(name: string): Promise<IDBPDatabase> {
   let database = opened.get(name);
   if (!database) {
-    database = openDB(name, 1, {
-      upgrade(database) {
-        database.createObjectStore(STORE);
+    const gone = () => opened.delete(name);
+    database = openDB(name, 2, {
+      upgrade(database, oldVersion) {
+        if (oldVersion < 1) database.createObjectStore(STORE);
+        if (oldVersion < 2) database.createObjectStore(AGREED);
       },
+      // Another version wants to change it: this connection gives way, the next use opens anew.
+      blocking(_current, _blocked, event) {
+        gone();
+        (event.target as IDBDatabase).close();
+      },
+      terminated: gone,
     });
     opened.set(name, database);
+    // Not opened this time: the next use tries again, not only the next start.
+    database.catch(gone);
   }
   return database;
 }
@@ -123,12 +142,20 @@ export function recordDb(namespace = ''): RecordDb {
   return {
     load: async (listId) => (await (await db(name)).get(STORE, listId)) as ListRecord | undefined,
     save: async (record) => {
-      await (await db(name)).put(STORE, record, record.listId);
+      const tx = (await db(name)).transaction([STORE, AGREED], 'readwrite');
+      void tx.objectStore(STORE).put(record, record.listId);
+      if (record.agreed === undefined) void tx.objectStore(AGREED).delete(record.listId);
+      else void tx.objectStore(AGREED).put(record.agreed, record.listId);
+      await tx.done;
     },
     forget: async (listId) => {
-      await (await db(name)).delete(STORE, listId);
+      const tx = (await db(name)).transaction([STORE, AGREED], 'readwrite');
+      void tx.objectStore(STORE).delete(listId);
+      void tx.objectStore(AGREED).delete(listId);
+      await tx.done;
     },
     ids: async () => (await (await db(name)).getAllKeys(STORE)) as ListId[],
+    agreed: async (listId) => (await (await db(name)).get(AGREED, listId)) as number | undefined,
   };
 }
 
@@ -203,6 +230,7 @@ export function keptRecords(database: RecordDb): RecordStore {
       return inTurn(() => database.forget(listId));
     },
     ids: () => database.ids(),
+    agreed: (listId) => database.agreed(listId),
   };
 }
 

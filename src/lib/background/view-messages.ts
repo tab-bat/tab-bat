@@ -4,7 +4,6 @@
  * can take back. Requests that would open many tabs at once are asked about first.
  */
 import { notice, type Undoable } from './commit';
-import { stepCount, UNDO_STEPS_KEPT } from '../undo-history';
 import {
   isNamedStep,
   labelListsOf,
@@ -13,11 +12,12 @@ import {
   type NamedText,
 } from '../undo-label';
 import { nextTab } from '../tree/next-tab';
-import { markOnSwitchOn, openNextChanges } from '../tree/reading-mark';
+import { markOnSwitchOn } from '../tree/reading-mark';
+import { clearQueueChanges, queueChanges, queueWindowOf, type QueueMove } from '../tree/queue';
 import { droppedTabsToOpen } from '../tree/dropped-links';
 import { cleanItems } from '../tree/markdown';
 import { browser, type Browser } from 'wxt/browser';
-import { isConfirmable, type FromViewMessage, type ToViewMessage } from '../messages';
+import { isConfirmable, type FromViewMessage } from '../messages';
 import { intlLocale, t } from '../i18n';
 import { type DiagnosticsFile } from '../diagnostics';
 import { isNodeId } from '../guards';
@@ -39,15 +39,15 @@ import {
 import { canOpenAtStart } from '../tree/start-windows';
 import { canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
 import { nextOnCloseKnownSetting } from '../settings';
-import { ignoreGone } from './browser-io';
+import { canOpenWithWindow } from '../tree/start-tabs';
+import { ignoreGone, tellView } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
+import type { StepNames } from './browser-actions/tabs';
 import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
 import type { createPrivateWindowsController } from './private-windows-controller';
 import type { LinkMenu } from './link-menu';
-
-/** A batch's label naming its entries, and their lists (`naming`). */
-type BatchNames = Pick<Undoable, 'label' | 'labelLists'>;
+import { TITLES_ASK, type TitleRun } from './title-run';
 
 type ViewHandler<M extends FromViewMessage> = (
   message: M,
@@ -66,16 +66,22 @@ export interface ViewMessageDeps {
   diagnosticsFile: () => DiagnosticsFile;
   /** "Add link to" in the browser's menu, and its small window. */
   links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo'>;
+  /** Getting titles of saved tabs from their pages. */
+  titles: Pick<TitleRun, 'start' | 'stop' | 'stopForUndo' | 'count' | 'fillsClosedList'>;
 }
 
-/** The private lists a view says the user agreed to leave: only ids, anything else is none. */
+/**
+ * The private lists a view says the user agreed to leave: only ids, anything else is none.
+ * The private windows are one of them here, though no list id from outside (`isListId`).
+ */
 function agreedLists(leave: unknown): ListId[] {
-  return Array.isArray(leave) ? leave.filter(isListId) : [];
+  if (!Array.isArray(leave)) return [];
+  return leave.filter((id: unknown): id is ListId => neverStored(id as ListId) || isListId(id));
 }
 
 export function createViewMessages(
   bg: Background,
-  { actions, privateWindows, diagnosticsFile, links }: ViewMessageDeps,
+  { actions, privateWindows, diagnosticsFile, links, titles }: ViewMessageDeps,
 ) {
   const { state, commit, log, notify, toTreeWindow } = bg;
   const {
@@ -93,10 +99,12 @@ export function createViewMessages(
     moveEntry,
     takeBack,
     naming,
+    namingBut,
     activate,
     openTabIdsOf,
     openNextFirst,
     saveAndClose,
+    settledEntry,
     saveCloseOthers,
     saveCloseQuit,
     saveAndCloseAll,
@@ -127,6 +135,27 @@ export function createViewMessages(
   /** A step on entries named after its menu entry, `label` without any. */
   const entriesStep = (ids: readonly NodeId[], label: string) =>
     naming(ids, withEntries(label), label);
+
+  /** What was done to a queue, in the log: not of a private window, nothing of which reaches it. */
+  function logQueue(ids: readonly NodeId[], move: QueueMove | 'clear'): void {
+    if (ids.some((id) => neverStored(listOf(state.sync.tree.map, id)))) return;
+    log('queue', { node: ids[0], count: ids.length, move });
+  }
+
+  /** The step of a change of the queue, named as its entry in the menu. */
+  function queueLabel(move: QueueMove, count: number): string {
+    const text = t.contextMenu;
+    switch (move) {
+      case 'next':
+        return count === 1 ? text.openNext : text.openTheseNext;
+      case 'end':
+        return text.addToQueue;
+      case 'remove':
+        return text.leaveQueue;
+      default:
+        return t.background.queueStep;
+    }
+  }
 
   /** The texts of the steps on a selection a view asks to name (`batch`). */
   function namedStepText(step: NamedStep): NamedText {
@@ -162,14 +191,58 @@ export function createViewMessages(
    * Whether a request would open more tabs at once than the setting allows without asking.
    * Then the view asks the user and sends it again, confirmed.
    */
-  function askBeforeOpening(message: FromViewMessage, port: Browser.runtime.Port): boolean {
+  async function askBeforeOpening(
+    message: FromViewMessage,
+    port: Browser.runtime.Port,
+  ): Promise<boolean> {
     if (!isConfirmable(message)) return false;
+    if (message.type === 'get-titles') {
+      const count = titles.count(message.nodeIds, { missing: message.missing === true });
+      // Asked only where each page leaves an entry in the browser's recently closed tabs.
+      if (message.confirmed || count < TITLES_ASK) return false;
+      if (!(await titles.fillsClosedList())) return false;
+      log('confirm-titles', { count });
+      tellView(port, { type: 'confirm-open', count, request: message });
+      return true;
+    }
     if (state.openWarning === 0 || message.confirmed) return false;
     const count = tabsOpenedBy(message);
     if (count <= state.openWarning) return false;
     log('confirm-open', { count });
-    port.postMessage({ type: 'confirm-open', count, request: message } satisfies ToViewMessage);
+    tellView(port, { type: 'confirm-open', count, request: message });
     return true;
+  }
+
+  /**
+   * "Move to the archive": the windows are saved in the archive in one go, then the open ones
+   * close, as one step to undo. Said to the view that asked: the rows going is no sign for a
+   * screen reader, and what the archive deleted or had no room for is not to be missed.
+   */
+  async function moveToArchive(
+    nodeIds: readonly NodeId[],
+    port: Browser.runtime.Port,
+  ): Promise<Undoable | void> {
+    // A window may be held back: its entry once it is decided.
+    const ids: NodeId[] = [];
+    for (const id of nodeIds) ids.push(await settledEntry(id));
+    const moved = state.sync.moveToArchive(ids);
+    const { archived, full, others, dropped } = moved;
+    // First the windows: what is said comes last, when nothing can be left half done any more.
+    await Promise.all(moved.windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
+    if (archived.length + full.length > 0) {
+      // Counts only: nothing of the windows.
+      log('move-to-archive', {
+        windowCount: archived.length,
+        open: moved.reopen.length,
+        full: full.length,
+        others,
+        dropped,
+      });
+      const text = t.background.movedToArchive(archived.length, dropped, full.length, others);
+      tellView(port, notice(text, { transient: full.length === 0 }));
+    }
+    if (archived.length === 0) return;
+    return { ...entriesStep(archived, t.contextMenu.moveToArchive), reopen: moved.reopen };
   }
 
   const handlers: ViewHandlers = {
@@ -178,18 +251,20 @@ export function createViewMessages(
     'panel-window': () => undefined,
     activate: async (message) => activate(message.nodeId),
     'save-close': async (message) => {
-      const named = naming([message.nodeId], t.background.closedNamed, t.background.closeStep);
+      // Its window may be held back: the entry to close once it is decided.
+      const nodeId = await settledEntry(message.nodeId);
+      const named = naming([nodeId], t.background.closedNamed, t.background.closeStep);
       // A group in the private windows only closes (see saveAndClose): it is never kept.
       if (
-        state.sync.tree.get(message.nodeId)?.type === 'group' &&
-        !neverStored(listOf(state.sync.tree.map, message.nodeId))
+        state.sync.tree.get(nodeId)?.type === 'group' &&
+        !neverStored(listOf(state.sync.tree.map, nodeId))
       ) {
-        const tabIds = state.sync.saveGroup(message.nodeId);
+        const tabIds = state.sync.saveGroup(nodeId);
         if (tabIds.length > 0) await ignoreGone(browser.tabs.remove(tabIds));
-        return { ...named, reopen: [message.nodeId] };
+        return { ...named, reopen: [nodeId] };
       }
-      await saveAndClose(message.nodeId);
-      return { ...named, reopen: [message.nodeId] };
+      await saveAndClose(nodeId);
+      return { ...named, reopen: [nodeId] };
     },
     'save-close-others': async (message) => saveCloseOthers(message.nodeIds),
     'save-close-all': async () => ({
@@ -204,7 +279,7 @@ export function createViewMessages(
       const just = message.onlyIfJust;
       if (just && !holdsJust(state.sync.tree.map, message.nodeId, just)) {
         // Something came into the window since the clean-up looked: only its tabs go.
-        let named: Pick<Undoable, 'label' | 'labelLists'> | undefined;
+        let named: Pick<Undoable, 'label' | 'labelLists' | 'labelPrivate'> | undefined;
         const reopen: string[] = [];
         for (const nodeId of just) {
           const part = await handlers.delete({ type: 'delete', nodeId }, port);
@@ -212,6 +287,7 @@ export function createViewMessages(
           named ??= {
             label: part.label,
             ...(part.labelLists ? { labelLists: part.labelLists } : {}),
+            ...(part.labelPrivate ? { labelPrivate: part.labelPrivate } : {}),
           };
           reopen.push(...(part.reopen ?? []));
         }
@@ -303,7 +379,7 @@ export function createViewMessages(
       // Said to the view that asked, also when nothing moves: the rows moving are no sign for
       // a screen reader, and an order that is already right would look like an entry that
       // does nothing.
-      const say = (text: string) => port.postMessage(notice(text, { transient: true }));
+      const say = (text: string) => tellView(port, notice(text, { transient: true }));
       if (!next) {
         say(t.background.windowsAlreadySorted);
         return;
@@ -411,7 +487,7 @@ export function createViewMessages(
       };
     },
     'link-ask': (message, port) => {
-      port.postMessage(links.view(message.token));
+      tellView(port, links.view(message.token));
     },
     'link-add': async (message, port) =>
       links.answer(
@@ -529,6 +605,12 @@ export function createViewMessages(
       }
       return;
     },
+    'get-titles': (message) => {
+      titles.start(message.nodeIds, { missing: message.missing === true });
+    },
+    'stop-titles': () => {
+      titles.stop();
+    },
     'set-muted': async (message) => {
       const node = state.sync.tree.get(message.nodeId);
       if (node?.type !== 'tab' || node.chromeTabId === null) return;
@@ -553,6 +635,23 @@ export function createViewMessages(
         message.pinned ? t.contextMenu.pin : t.contextMenu.unpin,
       );
     },
+    'set-start-tab': (message) => {
+      // Decided on the tree as it is now: where the mark counts, and only what changes. The
+      // reading mark of a tab marked so moves on in the same step (`settleReadingMarks`).
+      const ids = message.nodeIds.filter((id) => {
+        const node = state.sync.tree.get(id);
+        if (node?.type !== 'tab' || Boolean(node.startTab) === message.on) return false;
+        return canOpenWithWindow(state.sync.tree.map, id);
+      });
+      if (ids.length === 0) return;
+      for (const id of ids) {
+        state.sync.tree.update<TabNode>(id, { startTab: message.on || undefined });
+      }
+      return entriesStep(
+        ids,
+        message.on ? t.contextMenu.openWithWindow : t.contextMenu.notOpenWithWindow,
+      );
+    },
     'open-random-tab': async (message) => {
       // Chance only: the reading mark does not count here.
       const next = nextTab(state.sync.tree.map, message.nodeId, 'random', { ignoreMark: true });
@@ -560,16 +659,21 @@ export function createViewMessages(
       await restore(next.id);
       return;
     },
-    'open-next': (message) => {
+    queue: (message) => {
       // Decided on the tree as it is now: not offered (any more) changes nothing.
-      const changes = openNextChanges(state.sync.tree.map, message.nodeId);
+      const ids = message.nodeIds.filter((id) => queueWindowOf(state.sync.tree.map, id));
+      const changes = queueChanges(state.sync.tree.map, ids, message.move);
       if (changes.length === 0) return;
       state.sync.setReadingMarks(changes);
-      // Not of a private window: nothing of it reaches the log.
-      if (!neverStored(listOf(state.sync.tree.map, message.nodeId))) {
-        log('reading-mark', { node: message.nodeId });
-      }
-      return entriesStep([message.nodeId], t.contextMenu.openNext);
+      logQueue(ids, message.move);
+      return entriesStep(ids, queueLabel(message.move, ids.length));
+    },
+    'clear-queue': (message) => {
+      const changes = clearQueueChanges(state.sync.tree.map, message.nodeId);
+      if (changes.length === 0) return;
+      state.sync.setReadingMarks(changes);
+      logQueue([message.nodeId], 'clear');
+      return entriesStep([message.nodeId], t.contextMenu.clearQueue);
     },
     'set-locked': async (message) => {
       if (state.sync.setLocked(message.nodeIds, message.locked) === 0) return;
@@ -578,6 +682,27 @@ export function createViewMessages(
     'keep-from-archive': async (message) => {
       if (state.sync.keepFromArchive(message.nodeIds) === 0) return;
       return entriesStep(message.nodeIds, t.background.keepFromArchive);
+    },
+    'set-keep-in-list': (message) => {
+      const changed = state.sync.setKeptInList(message.nodeIds, message.on);
+      if (changed.length === 0) return;
+      return entriesStep(
+        changed,
+        message.on ? t.contextMenu.keepFromArchive : t.contextMenu.notKeepInList,
+      );
+    },
+    'move-to-archive': async (message, port) => moveToArchive(message.nodeIds, port),
+    'take-from-archive': (message, port) => {
+      const taken = state.sync.takeFromArchive(message.nodeIds);
+      if (taken.length === 0) return;
+      // Counts only: nothing of the windows.
+      log('take-from-archive', { windowCount: taken.length });
+      // Said to the view that asked: rows going are no sign for a screen reader.
+      tellView(
+        port,
+        notice(t.background.takenFromArchive(taken.length, message.folded), { transient: true }),
+      );
+      return entriesStep(taken, t.contextMenu.takeFromArchive);
     },
     'set-favorite': async (message) => {
       if (state.sync.setFavorite(message.nodeIds, message.favorite) === 0) return;
@@ -594,7 +719,7 @@ export function createViewMessages(
     },
     'group-tabs': async (message) => groupTabs(message.nodeIds, message.groupId),
     'get-diagnostics': async (message, port) => {
-      port.postMessage({ type: 'diagnostics', data: diagnosticsFile() } satisfies ToViewMessage);
+      tellView(port, { type: 'diagnostics', data: diagnosticsFile() });
       return;
     },
     import: async (message) => {
@@ -621,27 +746,39 @@ export function createViewMessages(
       if (!imported) return;
       return { label: t.background.addBackup };
     },
-    undo: async (message) =>
-      takeBack('undo', {
+    undo: async (message) => {
+      titles.stopForUndo();
+      return takeBack('undo', {
         leave: agreedLists(message.leave),
-        steps: stepCount(message.steps, UNDO_STEPS_KEPT),
-      }),
-    redo: async (message) =>
-      takeBack('redo', {
+        through: message.through,
+      });
+    },
+    'clear-history': () => {
+      log('clear-history');
+      commit.forgetSteps();
+    },
+    redo: async (message) => {
+      titles.stopForUndo();
+      return takeBack('redo', {
         leave: agreedLists(message.leave),
-        steps: stepCount(message.steps, UNDO_STEPS_KEPT),
-      }),
+        through: message.through,
+      });
+    },
     move: async (message) =>
       moveEntry(message.nodeId, message.targetId, message.position, {
         alone: message.alone,
         reopen: message.reopen,
         leave: message.leave,
       }),
-    'move-to-target': async (message) =>
-      links.moveTo(message.nodeIds, message.targetId, {
-        reopen: message.reopen === true,
-        leave: message.leave === true,
-      }),
+    // Said to the view that asked: where the entries went is no sign for a screen reader, and
+    // their rows are gone from where the user was.
+    'move-to-target': async (message, port) =>
+      links.moveTo(
+        message.nodeIds,
+        message.targetId,
+        { reopen: message.reopen === true, leave: message.leave === true },
+        (text) => tellView(port, notice(text, { transient: true })),
+      ),
     'new-window-in-list': async (message) => {
       // A private window goes into the private list by itself.
       if (neverStored(message.listId)) {
@@ -707,11 +844,7 @@ export function createViewMessages(
         message.listId,
       );
       // At the end of that list: last on the top level, then grouped in.
-      const toEnd = (id: NodeId) => {
-        if (state.sync.tree.get(id)?.parentId !== ROOT_ID) return;
-        state.sync.tree.move(id, ROOT_ID);
-        state.sync.tree.update(id, { listId: message.listId });
-      };
+      const toEnd = (id: NodeId) => state.sync.moveToListEnd(id, message.listId);
       const across: AcrossUndo[] = [];
       for (const entry of moves) {
         if (entry.reopen) across.push(await moveAcross(entry.id, () => toEnd(entry.id)));
@@ -739,7 +872,9 @@ export function createViewMessages(
    * The label of a batch a view asks to name (`step`), on the tree as it is before it runs:
    * the entries it is `about`, else those its parts act on. Without a step the view's label.
    */
-  function named(message: Extract<FromViewMessage, { type: 'batch' }>): BatchNames | undefined {
+  function named(
+    message: Extract<FromViewMessage, { type: 'batch' }>,
+  ): ((refused: readonly NodeId[]) => StepNames) | undefined {
     if (!isNamedStep(message.step)) return undefined;
     // A delete of several with their child tabs says so, as the delete of one does.
     const withChildren =
@@ -753,7 +888,7 @@ export function createViewMessages(
         'nodeId' in part && isNodeId(part.nodeId) ? [part.nodeId] : [],
       );
     const text = withChildren ? t.background.deletedWithChildren : namedStepText(message.step);
-    return naming(ids, text, message.label);
+    return namingBut(ids, text, message.label);
   }
 
   async function handleViewMessage(
@@ -772,7 +907,7 @@ export function createViewMessages(
     label: string,
     messages: FromViewMessage[],
     port: Browser.runtime.Port,
-    names?: BatchNames,
+    names?: (refused: readonly NodeId[]) => StepNames,
   ): Promise<Undoable | void> {
     // Undo and redo are steps of their own (several of them save each one as it goes), never
     // part of another.
@@ -782,22 +917,25 @@ export function createViewMessages(
     const steps: (Undoable | void)[] = [];
     for (const message of parts) steps.push(await handleViewMessage(message, port));
     // A part that could not be undone keeps the batch from being a step; a delete of an
-    // entry that is gone by now (elsewhere, another view) does not.
+    // entry that is gone by now (elsewhere, another view) and a refused move do not.
     const blocking = steps.some((step, i) => !step && parts[i]?.type !== 'delete');
     if (blocking || steps.every((step) => !step)) return;
     const done = steps.filter((step): step is Undoable => Boolean(step));
     const moveBack = done.flatMap((step) => step.moveBack ?? []);
+    const refused = parts.flatMap((part, i) =>
+      steps[i]?.refused && 'nodeId' in part && isNodeId(part.nodeId) ? [part.nodeId] : [],
+    );
     return {
-      ...(names ?? { label }),
+      ...(names?.(refused) ?? { label }),
       reopen: done.flatMap((step) => step.reopen ?? []),
       close: done.flatMap((step) => step.close ?? []),
       ...(moveBack.length > 0 ? { moveBack } : {}),
+      ...(done.every((step) => step.onlyInOthers) ? { onlyInOthers: true } : {}),
     };
   }
 
   async function listBackups(port: Browser.runtime.Port): Promise<void> {
-    const message: ToViewMessage = { type: 'backups', backups: await state.store.listBackups() };
-    port.postMessage(message);
+    tellView(port, { type: 'backups', backups: await state.store.listBackups() });
   }
 
   return {

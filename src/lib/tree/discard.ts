@@ -5,7 +5,9 @@
 import { isNewTabPage } from './new-tab';
 import { windowOf } from './rules';
 import { tabsOf } from './labels';
-import type { NodeId, TabNode, TreeNode } from './types';
+import { opensWithWindow } from './start-tabs';
+import type { OpenLoadMode } from '../settings';
+import type { NodeId, TabNode, TreeNode, WindowNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
@@ -68,6 +70,42 @@ export function tabsToUnload(
  */
 export function opensUnloaded(tab: Pick<TabNode, 'url' | 'pinned'>, front: boolean): boolean {
   return !front && !tab.pinned && !isNewTabPage(tab.url) && /^https?:/i.test(tab.url);
+}
+
+/**
+ * Which tabs of a window load when it opens: every tab (`all`), only the one that comes to the
+ * front (`front`), or that one and the tabs marked "Open with the window" where the mark
+ * counts (`front-and-marked`). What cannot open unloaded loads in any case (`opensUnloaded`).
+ */
+export type WindowLoads = 'all' | 'front' | 'front-and-marked';
+
+/**
+ * Which tabs load when a window opens: as the user asked for this opening (`asked`: "Open
+ * without loading" true, "Open and load all tabs" false), which goes before the settings and
+ * takes the marked tabs too; else as the settings say.
+ */
+export function windowLoads(
+  asked: boolean | undefined,
+  { openLoad, loadMarked }: { openLoad: OpenLoadMode; loadMarked: boolean },
+): WindowLoads {
+  if (asked !== undefined) return asked ? 'front' : 'all';
+  if (openLoad !== 'unloaded') return 'all';
+  return loadMarked ? 'front-and-marked' : 'front';
+}
+
+/**
+ * Whether a tab stays unloaded when its window opens, `front`: it is the one that comes to
+ * the front. Anything but the two choices that leave tabs unloaded loads it.
+ */
+export function staysUnloaded(
+  tab: Pick<TabNode, 'url' | 'pinned' | 'startTab'>,
+  window: Pick<WindowNode, 'locked' | 'nextOnClose'> | undefined,
+  loads: WindowLoads,
+  front: boolean,
+): boolean {
+  if (loads !== 'front' && loads !== 'front-and-marked') return false;
+  if (loads === 'front-and-marked' && opensWithWindow(tab, window)) return false;
+  return opensUnloaded(tab, front);
 }
 
 /**

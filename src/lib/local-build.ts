@@ -1,5 +1,4 @@
 import { isRecord } from './guards';
-import { getTreeWindowId, showTreeWindow } from './tree-window';
 
 /**
  * Only for the local build that `npm run install:chrome` puts into a folder for the everyday
@@ -8,11 +7,6 @@ import { getTreeWindowId, showTreeWindow } from './tree-window';
  */
 const BUILD_FILE = '/local-build.json';
 const CHECK_INTERVAL_MS = 3000;
-
-/** Set before reloading, so that the tree window comes back if it was open. */
-const reopenTreeWindow = storage.defineItem<boolean>('local:reopenTreeWindowAfterUpdate', {
-  fallback: false,
-});
 
 /** The build in the folder: when it was built and its version, or undefined if none. */
 async function readBuild(): Promise<{ builtAt: string; version: unknown } | undefined> {
@@ -42,17 +36,9 @@ export function watchLocalBuild(update: (version: unknown) => Promise<void>): vo
     if (current === undefined) {
       current = build.builtAt;
     } else if (build.builtAt !== current) {
-      await reopenTreeWindow.setValue((await getTreeWindowId()) !== null);
       await update(build.version);
     }
   };
   void check();
   setInterval(() => void check(), CHECK_INTERVAL_MS);
-}
-
-/** After an update: opens the tree window again if it was open before. */
-export async function reopenAfterLocalUpdate(): Promise<void> {
-  if (!(await reopenTreeWindow.getValue())) return;
-  await reopenTreeWindow.setValue(false);
-  await showTreeWindow();
 }

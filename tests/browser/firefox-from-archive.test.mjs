@@ -5,7 +5,7 @@
 // Chrome. Skipped without a test Firefox on a developer's machine; on CI that fails.
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { descendants, graceOver, pageServer, removeTempDirs, waitFor } from './lib.mjs';
+import { descendants, graceOver, inArchive, pageServer, removeTempDirs, waitFor } from './lib.mjs';
 import {
   firefoxExtensionCopy,
   firefoxProfile,
@@ -39,13 +39,7 @@ async function archivedWindow(prefix) {
       : undefined;
   });
   await s.run((id) => chrome.windows.remove(id), windowId);
-  const archived = await waitFor(
-    async () => {
-      const node = (await s.nodes()).find((n) => n.id === nodeId);
-      return node?.archivedAt ? node : undefined;
-    },
-    { timeout: 10000 },
-  );
+  const archived = await inArchive(s, nodeId);
   return { nodeId, urls, archivedAt: archived.archivedAt };
 }
 
@@ -102,13 +96,7 @@ test(
       );
 
       await s.run((id) => chrome.windows.remove(id), windowId);
-      const back = await waitFor(
-        async () => {
-          const n = (await s.nodes()).find((x) => x.id === nodeId);
-          return n?.archivedAt ? n : undefined;
-        },
-        { timeout: 10000 },
-      );
+      const back = await inArchive(s, nodeId);
       assert.ok(back.archivedAt > archivedAt, 'at the top of the archive');
       assert.equal(back.fromArchive, undefined);
       assert.deepEqual(
@@ -124,9 +112,7 @@ test(
       const windowId = await openOneTab(nodeId);
       const mark = await tree.waitForSelector(`.row[data-id="${nodeId}"] .ghost-mark`);
       await mark.click();
-      await waitFor(
-        async () => (await s.nodes()).find((n) => n.id === nodeId).fromArchive === 'kept',
-      );
+      await waitFor(async () => (await s.nodes()).find((n) => n.id === nodeId).keepInList === true);
       await tree.waitForSelector(`.row[data-id="${nodeId}"] .ghost-mark`, { hidden: true });
 
       await s.run((id) => chrome.windows.remove(id), windowId);
@@ -153,6 +139,22 @@ test(
         ),
         'nothing of it in the archive',
       );
+      // For good: opened again from the list and closed, it stays there again.
+      await s.send({ type: 'restore', nodeId: tabsIn(nodes, nodeId)[1].id });
+      const again = await waitFor(async () => {
+        const now = await s.nodes();
+        const linked = tabsIn(now, nodeId)[1].chromeTabId !== null;
+        return linked ? now.find((n) => n.id === nodeId).chromeWindowId : undefined;
+      });
+      await s.run((id) => chrome.windows.remove(id), again);
+      await waitFor(
+        async () => (await s.nodes()).find((x) => x.id === nodeId)?.chromeWindowId === null,
+        { timeout: 10000 },
+      );
+      await graceOver(s, nodeId);
+      const later = await s.nodes();
+      assert.equal(later.find((n) => n.id === nodeId).archivedAt, undefined, 'stays again');
+      assert.equal(tabsIn(later, nodeId).length, 3, 'with all its tabs again');
     });
 
     await tree.close();

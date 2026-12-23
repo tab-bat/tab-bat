@@ -3,11 +3,12 @@
   import { t } from '@/lib/i18n';
   import { privateCloseSetting } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** Offer to keep a private window when it closes. */
   let privateClose = $state(privateCloseSetting.fallback);
   void privateCloseSetting.getValue().then((mode) => (privateClose = mode));
-  privateCloseSetting.watch((mode) => (privateClose = mode));
+  follow(privateCloseSetting, (mode) => (privateClose = mode));
 </script>
 
 <label>

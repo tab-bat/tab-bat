@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  openInPlaceOfBlank,
   oneByOneOpens,
   openBefore,
   openingTabs,
@@ -53,6 +54,7 @@ describe('what opening a window does', () => {
   it('one by one, not tab by tab: its pinned tabs', () => {
     expect(opensWith(sample({ locked: true }).nodes, 'w')).toEqual({
       kind: 'tabs',
+      tabs: ['p1', 'p2'],
       pinned: ['p1', 'p2'],
       through: false,
     });
@@ -63,13 +65,14 @@ describe('what opening a window does', () => {
     update(tree, 'p1', { pinned: false });
     update(tree, 'p2', { pinned: false });
     expect(opensWith(tree.nodes, 'w')).toEqual({ kind: 'refused' });
-    expect(oneByOneOpens(tree.nodes, 'w')).toEqual({ opens: 'nothing', pinned: false });
+    expect(oneByOneOpens(tree.nodes, 'w')).toEqual({ opens: 'nothing' });
   });
 
   it('one by one, in order: its pinned tabs and the first saved tab that is not pinned', () => {
     const opening = opensWith(sample({ locked: true, nextOnClose: 'order' }).nodes, 'w');
     expect(opening).toEqual({
       kind: 'tabs',
+      tabs: ['p1', 'p2', 'a'],
       pinned: ['p1', 'p2'],
       next: { id: 'a', source: 'order', wrapped: false },
       through: false,
@@ -92,17 +95,27 @@ describe('what opening a window does', () => {
     const tree = new TestTree();
     tree.window('w', { locked: true, nextOnClose: 'order' });
     tree.tab('p', 'w', { pinned: true });
-    expect(opensWith(tree.nodes, 'w')).toEqual({ kind: 'tabs', pinned: ['p'], through: true });
+    expect(opensWith(tree.nodes, 'w')).toEqual({
+      kind: 'tabs',
+      tabs: ['p'],
+      pinned: ['p'],
+      through: true,
+    });
     expect(openingTabs(opensWith(tree.nodes, 'w'))).toEqual(['p']);
-    expect(oneByOneOpens(tree.nodes, 'w')).toEqual({ opens: 'pinned', pinned: true });
+    expect(oneByOneOpens(tree.nodes, 'w')).toEqual({ opens: 'start', start: 'pinned' });
     update(tree, 'p', { pinned: false });
     // The tab is then the next one; gone, nothing is left at all.
     expect(openingTabs(opensWith(tree.nodes, 'w'))).toEqual(['p']);
     remove(tree, 'p');
-    expect(opensWith(tree.nodes, 'w')).toEqual({ kind: 'tabs', pinned: [], through: true });
+    expect(opensWith(tree.nodes, 'w')).toEqual({
+      kind: 'tabs',
+      tabs: [],
+      pinned: [],
+      through: true,
+    });
     expect(openingTabs(opensWith(tree.nodes, 'w'))).toEqual([]);
     // Said as a click says it: been through all tabs, not "pin tabs".
-    expect(oneByOneOpens(tree.nodes, 'w')).toEqual({ opens: 'through', pinned: false });
+    expect(oneByOneOpens(tree.nodes, 'w')).toEqual({ opens: 'through' });
   });
 
   it('privately: the same tabs, also of a window open here, open pinned ones included', () => {
@@ -118,20 +131,20 @@ describe('what opening a window does', () => {
   it('what a click opens, as entries and tooltips name it', () => {
     expect(oneByOneOpens(sample({ locked: true, nextOnClose: 'order' }).nodes, 'w')).toEqual({
       opens: 'next',
-      pinned: true,
+      start: 'pinned',
     });
     expect(oneByOneOpens(sample({ locked: true, nextOnClose: 'random' }).nodes, 'w')).toEqual({
       opens: 'random',
-      pinned: true,
+      start: 'pinned',
     });
     expect(oneByOneOpens(sample({ locked: true }).nodes, 'w')).toEqual({
-      opens: 'pinned',
-      pinned: true,
+      opens: 'start',
+      start: 'pinned',
     });
     const unpinned = new TestTree();
     unpinned.window('w', { locked: true, nextOnClose: 'random' });
     unpinned.tab('a', 'w');
-    expect(oneByOneOpens(unpinned.nodes, 'w')).toEqual({ opens: 'random', pinned: false });
+    expect(oneByOneOpens(unpinned.nodes, 'w')).toEqual({ opens: 'random' });
     expect(oneByOneOpens(sample().nodes, 'w')).toBeUndefined();
     expect(oneByOneOpens(sample({ locked: true, chromeWindowId: 1 }).nodes, 'w')).toBeUndefined();
     expect(oneByOneOpens(sample().nodes, 'a')).toBeUndefined();
@@ -201,5 +214,120 @@ describe('a one-by-one window put back as it was', () => {
     const { open, front } = openBefore([...tree.nodes.values(), null]);
     expect([...open]).toEqual(['a', 'b']);
     expect([...front]).toEqual(['a']);
+  });
+});
+
+describe('the tab in place of the new tab of a window brought back with its pinned tabs', () => {
+  /** The sample window open with its pinned tabs and a new tab. */
+  function restored(window: Partial<WindowNode>) {
+    const tree = sample({ chromeWindowId: 7, ...window });
+    update(tree, 'p1', { chromeTabId: 70 });
+    update(tree, 'p2', { chromeTabId: 71 });
+    tree.tab('new', 'w', { chromeTabId: 79, url: 'about:newtab' });
+    return tree;
+  }
+
+  /** Only the next tab opens. */
+  const only = (front: string) => ({ front, beside: [], next: true });
+
+  it('tab by tab: its next tab', () => {
+    expect(openInPlaceOfBlank(restored({ nextOnClose: 'order' }).nodes, 'w')).toEqual(only('a'));
+    expect(openInPlaceOfBlank(restored({ nextOnClose: 'order', locked: true }).nodes, 'w')).toEqual(
+      only('a'),
+    );
+    expect(openInPlaceOfBlank(restored({ nextOnClose: 'random' }).nodes, 'w', () => 0)).toEqual(
+      only('a'),
+    );
+  });
+
+  it('the reading mark first, as opening the window does', () => {
+    const tree = restored({ nextOnClose: 'order' });
+    update(tree, 'c', { readingMark: true });
+    expect(openInPlaceOfBlank(tree.nodes, 'w')).toEqual(only('c'));
+  });
+
+  it('nothing for a window not worked tab by tab, one by one only included', () => {
+    expect(openInPlaceOfBlank(restored({}).nodes, 'w')).toBeUndefined();
+    expect(openInPlaceOfBlank(restored({ locked: true }).nodes, 'w')).toBeUndefined();
+  });
+
+  it('nothing once another tab of it is open, nor when it is closed or none is left', () => {
+    const reading = restored({ nextOnClose: 'order' });
+    update(reading, 'b', { chromeTabId: 80 });
+    expect(openInPlaceOfBlank(reading.nodes, 'w')).toBeUndefined();
+    const closed = restored({ nextOnClose: 'order', chromeWindowId: null });
+    expect(openInPlaceOfBlank(closed.nodes, 'w')).toBeUndefined();
+    const through = restored({ nextOnClose: 'order' });
+    for (const id of ['a', 'c', 'b', 'd']) remove(through, id);
+    expect(openInPlaceOfBlank(through.nodes, 'w')).toBeUndefined();
+  });
+
+  it('its marked tabs too, the next tab in front; without tab by tab the first marked one', () => {
+    const tree = restored({ nextOnClose: 'order' });
+    update(tree, 'a', { startTab: true });
+    update(tree, 'd', { startTab: true });
+    expect(openInPlaceOfBlank(tree.nodes, 'w')).toMatchObject({ beside: ['a', 'd'], next: true });
+    Object.assign(tree.nodes.get('w')!, { nextOnClose: undefined, locked: true });
+    expect(openInPlaceOfBlank(tree.nodes, 'w')).toEqual({
+      front: 'a',
+      beside: ['d'],
+      next: false,
+    });
+    // Neither mode: the marks do nothing.
+    Object.assign(tree.nodes.get('w')!, { locked: undefined });
+    expect(openInPlaceOfBlank(tree.nodes, 'w')).toBeUndefined();
+  });
+
+  it('all tabs read: the marked ones open alone', () => {
+    const tree = restored({ nextOnClose: 'order' });
+    for (const id of ['a', 'c', 'b']) remove(tree, id);
+    update(tree, 'd', { startTab: true });
+    expect(openInPlaceOfBlank(tree.nodes, 'w')).toEqual({ front: 'd', beside: [], next: false });
+  });
+
+  it('nothing once a marked tab of it is open: the user works in it', () => {
+    const tree = restored({ nextOnClose: 'order' });
+    update(tree, 'a', { startTab: true, chromeTabId: 80 });
+    expect(openInPlaceOfBlank(tree.nodes, 'w')).toBeUndefined();
+  });
+});
+
+describe('tabs marked "Open with the window"', () => {
+  it('open with the window at their place, the pinned ones left of them, the next tab between', () => {
+    const tree = sample({ locked: true, nextOnClose: 'order' });
+    // A marked one before and one after the next tab, and a pinned one further down.
+    update(tree, 'a', { startTab: true });
+    update(tree, 'd', { startTab: true });
+    update(tree, 'p2', { pinned: false });
+    tree.tab('late', 'w', { pinned: true });
+    const opening = opensWith(tree.nodes, 'w');
+    expect(opening).toEqual({
+      kind: 'tabs',
+      tabs: ['p1', 'late', 'p2', 'a', 'd'],
+      pinned: ['p1', 'late'],
+      next: { id: 'p2', source: 'order', wrapped: false },
+      through: false,
+    });
+    update(tree, 'p2', { startTab: true });
+    expect(openingTabs(opensWith(tree.nodes, 'w'))).toEqual(['p1', 'late', 'p2', 'a', 'b', 'd']);
+    expect(oneByOneOpens(tree.nodes, 'w')).toEqual({ opens: 'next', start: 'both' });
+  });
+
+  it('without tab by tab: a window without pinned tabs opens with them', () => {
+    const tree = new TestTree();
+    tree.window('w', { locked: true });
+    tree.tab('a', 'w');
+    tree.tab('b', 'w', { startTab: true });
+    expect(openingTabs(opensWith(tree.nodes, 'w'))).toEqual(['b']);
+    expect(oneByOneOpens(tree.nodes, 'w')).toEqual({ opens: 'start', start: 'marked' });
+    expect(readOnlyOpening([...tree.nodes.values()], 'w')?.tabs.map((tab) => tab.id)).toEqual([
+      'b',
+    ]);
+  });
+
+  it('in a window with neither mode the mark does nothing', () => {
+    const tree = sample();
+    update(tree, 'a', { startTab: true });
+    expect(opensWith(tree.nodes, 'w')).toEqual({ kind: 'whole' });
   });
 });

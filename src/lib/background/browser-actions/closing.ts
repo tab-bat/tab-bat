@@ -4,15 +4,19 @@
  */
 import { browser } from 'wxt/browser';
 import { t } from '../../i18n';
-import { namedLabel } from '../../undo-label';
 import { listOf } from '../../tree/lists';
+import { isBlankPage } from '../../tree/new-tab';
 import { nextOpenings } from '../../tree/next-tab';
+import { isKeptIn } from '../../tree/archive';
+import { openInPlaceOfBlank } from '../../tree/open-window';
+import { windowOf } from '../../tree/rules';
 import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { neverStored } from '../../tree/private-list';
 import { ROOT_ID, type NodeId } from '../../tree/types';
 import { ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
 import { WINDOW_CLOSE_GRACE_MS, type Background } from '../context';
+import { inTime, realTimer } from '../time-limit';
 import {
   frontAfterClosing,
   nextAfterClosing,
@@ -25,9 +29,27 @@ import type { TabActions } from './tabs';
 
 export type ClosingActions = ReturnType<typeof createClosingActions>;
 
+/** How long "Save all and quit" waits for the diagnostic log to be written, each time. */
+export const QUIT_LOG_FLUSH_MS = 1000;
+
+/** How long after "Save all and quit" a window still open means that it did not quit. */
+export const QUIT_OVER_MS = 10_000;
+
 export function createClosingActions(
   bg: Background,
-  { restore, naming }: Pick<OpeningActions, 'restore'> & Pick<TabActions, 'naming'>,
+  {
+    restore,
+    openAddedTabs,
+    naming,
+    settleHeldBack,
+    settledEntry,
+    adoptedStep,
+    syncWindowById,
+  }: Pick<OpeningActions, 'restore' | 'openAddedTabs'> &
+    Pick<
+      TabActions,
+      'naming' | 'settleHeldBack' | 'settledEntry' | 'adoptedStep' | 'syncWindowById'
+    >,
 ) {
   const { state, commit, log, notify } = bg;
   /** When a window last opened its next tab: tabs closed together open only one. */
@@ -56,8 +78,8 @@ export function createClosingActions(
   }
 
   /**
-   * The flags the log notes of a next tab: how it was chosen (by the reading mark, in order
-   * or at random), and whether it came from the top of the window.
+   * The flags the log notes of a next tab: how it was chosen (by the reading mark, from the
+   * queue, in order or at random), and whether it came from the top of the window.
    */
   function wrappedFlag(plan: NextPlan): { wrapped?: true; source?: NextPlan['source'] } {
     return {
@@ -73,9 +95,10 @@ export function createClosingActions(
 
   /**
    * The next tab for a tab the user closed, worked out while the tab is still in
-   * its place. Nothing when its window does not work through its tabs, keeps another unpinned
-   * tab open, or opened one just now: tabs closed together open only one. A plan means the tab
-   * was the window's last open unpinned one: it stays with pinned tabs (`openNext`), else the
+   * its place. Nothing when its window does not work through its tabs, keeps another tab
+   * open that is no start tab, or opened one just now: tabs closed together open only one. A plan
+   * means the tab was the window's last open one, start tabs (`isStartTab`) aside: the window
+   * stays with those (`openNext`), else the
    * tab takes the window along (`awaitReopen`).
    */
   function nextFor(tabId: NodeId): NextPlan | undefined {
@@ -100,7 +123,7 @@ export function createClosingActions(
     await ignoreGone(browser.tabs.update(tab.chromeTabId, { active: true }));
   }
 
-  /** Opens the next tab in its window, which stays open with its pinned tabs. */
+  /** Opens the next tab in its window, which stays open with its start tabs. */
   async function openNext(plan: NextPlan): Promise<void> {
     const window = state.sync.tree.get(plan.windowId);
     if (window?.type !== 'window' || !window.nextOnClose || window.chromeWindowId === null) return;
@@ -110,6 +133,49 @@ export function createClosingActions(
     log('next-tab', { node: plan.windowId, mode: window.nextOnClose, ...wrappedFlag(plan) });
     await restore(plan.next);
     tellWrapped(plan);
+  }
+
+  /**
+   * Windows the browser brought back with only their pinned tabs, beside a new tab, that took
+   * their saved window over (`pairByPinned`): one whose tabs open one by one opens its tabs
+   * marked "Open with the window" and its next tab (`openInPlaceOfBlank`), as opening it from
+   * Tab-Bat would, and the new tab closes, only if it is still a blank page in that window by
+   * then. Opened as the start's windows open, so the reading mark stays.
+   */
+  async function nextInPlaceOfBlankPages(): Promise<void> {
+    for (const { windowNodeId, blankTabIds } of state.sync.takeTakenByPinned()) {
+      const opens = openInPlaceOfBlank(state.sync.tree.map, windowNodeId);
+      if (opens === undefined) continue;
+      const marked = opens.beside.length + (opens.next ? 0 : 1);
+      log('pinned-next', { node: windowNodeId, ...(marked > 0 ? { marked } : {}) });
+      if (opens.next) nextOpenedAt.set(windowNodeId, Date.now());
+      // The one for the front first, then the others behind it, each at its place.
+      await restore(opens.front, { atStart: true });
+      await openAddedTabs(opens.beside, { withWindow: true });
+      const window = state.sync.tree.get(windowNodeId);
+      // None opened: the blank pages stay, so that the window keeps a tab besides its pinned.
+      if (window?.type !== 'window' || window.chromeWindowId === null) continue;
+      const opened = [opens.front, ...opens.beside].some((id) => {
+        const tab = state.sync.tree.get(id);
+        return tab?.type === 'tab' && tab.chromeTabId !== null;
+      });
+      if (!opened) continue;
+      for (const tabId of blankTabIds) {
+        // ignore: the tab is gone: nothing to close.
+        const tab = await browser.tabs.get(tabId).catch(() => undefined);
+        if (!tab) continue;
+        // Moved to another window, pinned, or showing a page by now: the user's. The window
+        // as it is after the wait.
+        const now = state.sync.tree.get(windowNodeId);
+        if (now?.type !== 'window' || tab.windowId !== now.chromeWindowId) continue;
+        if (tab.pinned) continue;
+        if (!isBlankPage(tab.url || tab.pendingUrl || '')) continue;
+        // Its entry goes first: the close makes no undo step the user did not cause, and
+        // brings no next tab of its own.
+        if (!state.sync.forgetBlankTab(windowNodeId, tabId)) continue;
+        await ignoreGone(browser.tabs.remove(tabId));
+      }
+    }
   }
 
   /** Tells the views which windows open again with their next tab in a moment. */
@@ -129,9 +195,9 @@ export function createClosingActions(
 
   /**
    * The window went with its last open tab: it opens again right away with the next,
-   * and the closed tab goes from the list, as one step to undo. Not when the browser is
-   * ending: it closes every window at once, and then everything stays as it was. Whatever
-   * happens, the views stop showing that it opens again (`awaitReopen`).
+   * and the closed tab goes from the list, or stays saved if it is kept, as one step to undo.
+   * Not when the browser is ending: it closes every window at once, and then everything stays
+   * as it was. Whatever happens, the views stop showing that it opens again (`awaitReopen`).
    */
   async function reopenWithNext(plan: NextPlan, closedId: NodeId): Promise<void> {
     try {
@@ -152,7 +218,16 @@ export function createClosingActions(
     if (plan.next === undefined) return notify(t.background.nextTabDone, { transient: true });
     const closed = state.sync.tree.get(closedId);
     // Kept as saved for a moment, so that closing the window keeps it and undo finds it.
-    if (closed?.type === 'tab' && closed.chromeTabId !== null) state.sync.saveTab(closedId);
+    if (closed?.type === 'tab' && closed.chromeTabId !== null) {
+      state.sync.saveTab(closedId);
+      // One that stays saved is not deleted below: saving it is the step to undo, stored by
+      // itself before the window opens again, as that is none of it.
+      // It is done, so it does not wait in the queue again; its mark goes to the next tab.
+      if (isKeptIn(closed, window)) {
+        if (closed.queueOrder !== undefined) state.sync.doneReading(closedId);
+        await commit.flush(closedStep(closedId));
+      }
+    }
     state.sync.finishClosingOf(window.id);
     log('next-tab', {
       node: window.id,
@@ -164,18 +239,35 @@ export function createClosingActions(
     commit.enqueue(() => {
       const tab = state.sync.tree.get(closedId);
       if (tab?.type !== 'tab' || tab.chromeTabId !== null) return;
+      // Kept (a note, a star, "Open with the window"): it stays saved in its place. Its close
+      // is a step already (above, or where the browser told it alone).
+      if (isKeptIn(tab, windowOf(state.sync.tree.map, closedId))) return;
+      const step = closedStep(closedId);
       state.sync.deleteNode(closedId);
-      return {
-        label: namedLabel(t.background.tabClosed, t.background.tabClosedPlain, [tab.title]),
-        reopen: [closedId],
-      };
+      return step;
     });
   }
 
-  async function saveAndClose(nodeId: string): Promise<void> {
+  /** A tab closed in the browser, as a step, named while it is there: undo opens it again. */
+  function closedStep(id: NodeId): Undoable {
+    return {
+      ...naming([id], t.background.tabClosed, t.background.tabClosedPlain),
+      reopen: [id],
+    };
+  }
+
+  /**
+   * Closes an entry in the browser, saved first. `movesOn`: undo puts it elsewhere right after,
+   * so that an entry of the private windows, which only closes otherwise, must be saved in the
+   * tree as well: its tab is gone then, and it is opened again where it goes.
+   */
+  async function saveAndClose(
+    nodeId: string,
+    { movesOn = false }: { movesOn?: boolean } = {},
+  ): Promise<void> {
     const node = state.sync.tree.get(nodeId);
     // The private list is never saved: its entries only close.
-    if (node && neverStored(listOf(state.sync.tree.map, nodeId))) {
+    if (node && !movesOn && neverStored(listOf(state.sync.tree.map, nodeId))) {
       if (node.type === 'tab' && node.chromeTabId !== null) {
         await ignoreGone(browser.tabs.remove(node.chromeTabId));
       } else if (node.type === 'window' && node.chromeWindowId !== null) {
@@ -204,7 +296,9 @@ export function createClosingActions(
    * each tab closed by `saveAndClose` like "Close and keep", as one step to undo. A kept tab
    * comes to the front first where the tab in front closes.
    */
-  async function saveCloseOthers(keepIds: readonly NodeId[]): Promise<Undoable | void> {
+  async function saveCloseOthers(entryIds: readonly NodeId[]): Promise<Undoable | void> {
+    const keepIds: NodeId[] = [];
+    for (const id of entryIds) keepIds.push(await settledEntry(id));
     const { close, front } = othersClosedKept(state.sync.tree.map, keepIds);
     if (close.length === 0) return;
     for (const id of front) {
@@ -239,6 +333,7 @@ export function createClosingActions(
       // ignore: no window: nothing is saved or closed.
       .catch(() => undefined);
     if (window?.id === undefined || window.incognito) return;
+    await settleHeldBack(window.id);
     const keep = (window.tabs ?? [])
       .filter((tab) => tab.highlighted || tab.active)
       .flatMap((tab) => {
@@ -255,6 +350,7 @@ export function createClosingActions(
       // ignore: no window: nothing is saved or closed.
       .catch(() => undefined);
     if (window?.id === undefined || window.incognito) return;
+    await settleHeldBack(window.id);
     const node =
       what === 'tab'
         ? state.sync.nodeOfTab(window.tabs?.find((tab) => tab.active)?.id ?? -1)
@@ -272,22 +368,72 @@ export function createClosingActions(
    * with no window left, the browser quits. The rest waits for the step to be saved.
    */
   async function saveCloseQuit(): Promise<Undoable> {
-    const reopen = await saveAndCloseAll();
-    log('save-close-quit', { windowCount: reopen.length });
+    log('save-close-quit', {});
+    await flushLogInTime();
+    const reopen = await saveAndCloseAll((ids) => {
+      savedAtQuit = true;
+      setTimeout(() => void forgetIfStillOpen(), QUIT_OVER_MS);
+      // ignore: not kept: the next start asks for two pages of each window.
+      return bg.keepSavedAtQuit(ids).catch(() => undefined);
+    });
+    log('save-close-quit-closed', { windowCount: reopen.length });
     // Next in the queue: after this step's changes are written.
     commit.enqueue(async () => {
       // ignore: windows unknown: none closed, the browser stays open; the windows are saved.
       const left = await browser.windows.getAll().catch(() => []);
+      // The browser quits with the last window, before the log's timer would write it.
+      await flushLogInTime();
       await Promise.all(left.map((w) => ignoreGone(browser.windows.remove(w.id!))));
     });
     return { label: t.background.allWindowsClosed, reopen };
   }
 
+  /** Which windows "Save all and quit" saved is kept for the next start. */
+  let savedAtQuit = false;
+
+  /**
+   * The browser did not quit after all (a page asked to stay, a new window opened): which
+   * windows were saved for it says nothing about the next start any more.
+   */
+  async function didNotQuit(): Promise<void> {
+    if (!savedAtQuit) return;
+    savedAtQuit = false;
+    // ignore: not cleared: the next start of the background takes them out, quit or not.
+    await bg.keepSavedAtQuit([]).catch(() => undefined);
+  }
+
+  /** Some time after "Save all and quit": a window still open means it did not quit. */
+  async function forgetIfStillOpen(): Promise<void> {
+    // ignore: windows unknown: counts as not quit, so two pages are asked of each window.
+    const open = await browser.windows.getAll().catch(() => undefined);
+    if (open?.length !== 0) await didNotQuit();
+  }
+
+  /**
+   * Writes the diagnostic log now, waiting no longer than `QUIT_LOG_FLUSH_MS`: a write that
+   * fails or hangs never holds up the quit.
+   */
+  async function flushLogInTime(): Promise<void> {
+    if (!bg.flushLog) return;
+    await inTime(bg.flushLog(), QUIT_LOG_FLUSH_MS, {
+      timer: bg.timer ?? realTimer,
+      late: () => undefined,
+    })
+      // ignore: the log not written: the quit goes on all the same.
+      .catch(() => undefined);
+  }
+
   /**
    * Closes every open window, saved (the tree window stays open, so the browser keeps
-   * running). Returns the nodes of the windows that were closed.
+   * running). Returns the nodes of the windows that were closed. `saved` gets them before the
+   * browser closes the first.
    */
-  async function saveAndCloseAll(): Promise<string[]> {
+  async function saveAndCloseAll(
+    saved: (nodeIds: readonly string[]) => Promise<void> = () => Promise.resolve(),
+  ): Promise<string[]> {
+    await bg.endTitles();
+    // One that came a moment ago may not be in the tree yet: it would stay open, unsaved.
+    await settleHeldBack();
     const windowIds: number[] = [];
     const nodeIds: string[] = [];
     for (const node of state.sync.tree.childrenOf(ROOT_ID)) {
@@ -299,6 +445,7 @@ export function createClosingActions(
         state.sync.saveWindow(node.id);
       }
     }
+    await saved(nodeIds);
     await Promise.all(windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
     return nodeIds;
   }
@@ -308,16 +455,38 @@ export function createClosingActions(
     setTimeout(
       () =>
         commit.enqueue(() => {
-          const closed = state.sync.finishPendingClosings(WINDOW_CLOSE_GRACE_MS);
-          if (closed.length > 0) log('windows-closed', { nodes: closed });
-          if (closed.length === 0) return;
-          return {
-            ...naming(closed, t.background.closedNamed, t.background.windowClosed),
-            reopen: closed,
-          };
+          return windowsClosed(state.sync.finishPendingClosings(WINDOW_CLOSE_GRACE_MS));
         }),
       WINDOW_CLOSE_GRACE_MS + 100,
     );
+  }
+
+  /** The step for windows whose close was finished: undo opens them again. */
+  function windowsClosed(closed: NodeId[]): Undoable | undefined {
+    if (closed.length === 0) return undefined;
+    log('windows-closed', { nodes: closed });
+    return {
+      ...naming(closed, t.background.closedNamed, t.background.windowClosed),
+      reopen: closed,
+    };
+  }
+
+  /**
+   * The browser brought a window back (`windowId`) before its close was finished: the close is
+   * finished first, as a step of its own, then the window is recognized. In one step, undo
+   * would find the saved window open in a browser window that is gone.
+   */
+  function finishBroughtBack(nodeId: NodeId, windowId: number): void {
+    commit.enqueue(() => {
+      const node = state.sync.tree.get(nodeId);
+      if (node?.type !== 'window' || node.closingSince === undefined) return;
+      state.sync.finishClosingOf(nodeId);
+      return windowsClosed([nodeId]);
+    });
+    commit.enqueue(async () => {
+      await syncWindowById(windowId);
+      return adoptedStep();
+    });
   }
 
   /** Deletes everything as a step undo can take back, and says so. */
@@ -339,12 +508,14 @@ export function createClosingActions(
   }
 
   return {
+    finishBroughtBack,
     openTabIdsOf,
     openNextFirst,
     nextFor,
     frontFor,
     bringToFront,
     openNext,
+    nextInPlaceOfBlankPages,
     awaitReopen,
     reopenWithNext,
     saveAndClose,
@@ -352,6 +523,7 @@ export function createClosingActions(
     saveCloseOthers,
     saveCloseOthersCurrent,
     saveCloseQuit,
+    didNotQuit,
     saveAndCloseAll,
     finishClosingLater,
     clearAllStep,

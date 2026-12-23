@@ -4,12 +4,13 @@
   import { LANGUAGE_NAMES, LOCALES, localeFor, uiLanguage } from '@/lib/i18n/locale';
   import { languageSetting, type LanguageChoice } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   const browserLocale = localeFor(uiLanguage());
   let language = $state<LanguageChoice>(languageSetting.fallback);
   void languageSetting.getValue().then((choice) => (language = choice));
   // Set back elsewhere (a reset of the section): the page follows.
-  languageSetting.watch((choice) => (language = choice));
+  follow(languageSetting, (choice) => (language = choice));
 </script>
 
 <label class="field">

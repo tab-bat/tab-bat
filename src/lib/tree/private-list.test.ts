@@ -519,6 +519,18 @@ describe('privateListsUndoLeaves: what taking back a step takes out of private l
     expect(privateListsUndoLeaves(isKept, step, tree())).toEqual([B, PRIVATE_LIST]);
   });
 
+  it('what the step took into the private windows with it, wherever it hangs there by now', () => {
+    const step = (id: string, list: typeof MAIN_LIST) => ({
+      lists: new Map<string, typeof MAIN_LIST>(),
+      listsAfter: new Map<string, typeof MAIN_LIST>(),
+      held: new Map([[id, { list }]]),
+    });
+    expect(privateListsUndoLeaves(isKept, step('p', A), tree())).toEqual([PRIVATE_LIST]);
+    // In a list by now, or gone.
+    expect(privateListsUndoLeaves(isKept, step('v', A), tree())).toEqual([]);
+    expect(privateListsUndoLeaves(isKept, step('gone', A), tree())).toEqual([]);
+  });
+
   it('nothing back into a private list, for an entry moved since, gone, or new', () => {
     const now = tree();
     expect(

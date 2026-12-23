@@ -17,7 +17,7 @@ import { fileListId } from './lists/import-lists';
 import { ID_FIELDS } from './tree/field-checks';
 import { newWindowIndex } from './tree/sections';
 import type { NewNode, Tree } from './tree/tree';
-import type { ListInfo } from './tree/lists';
+import { settled, type ListInfo } from './tree/lists';
 import { neverStored } from './tree/private-list';
 import { staysWhenClosed } from './tree/start-windows';
 import {
@@ -115,7 +115,8 @@ export function createBackup(
     version: BACKUP_VERSION,
     createdAt: now,
     nodes: inTreeOrder([...nodes]),
-    ...(lists ? { lists } : {}),
+    // Without what only this device needs until its next round.
+    ...(lists ? { lists: lists.map(settled) } : {}),
   };
 }
 
@@ -617,6 +618,11 @@ function mergeDuplicates(
       name: existing.name ?? imported.name,
       favoriteAt: existing.favoriteAt ?? imported.favoriteAt,
       locked: existing.locked || imported.locked || undefined,
+      // Taken back from the archive, as the file has it. In the archive it keeps nothing.
+      keepInList:
+        (existing.archivedAt === undefined &&
+          (existing.keepInList || (imported.archivedAt === undefined && imported.keepInList))) ||
+        undefined,
       bounds: existing.bounds ?? imported.bounds,
       maximizedBounds: existing.maximizedBounds ?? imported.maximizedBounds,
       state: existing.state ?? imported.state,
@@ -634,6 +640,7 @@ function mergeDuplicates(
       if (tab.favoriteAt === undefined && source.favoriteAt !== undefined) {
         patch.favoriteAt = source.favoriteAt;
       }
+      if (!tab.startTab && source.startTab) patch.startTab = true;
       if (Object.keys(patch).length > 0) {
         tree.update<TabNode>(tab.id, patch);
         filled++;

@@ -8,6 +8,7 @@
 // dispatched to the worker's own `contextMenus.onClicked` listeners with the tab as Chrome
 // gives it. Chrome cannot read its menu's entries back: the worker's `contextMenus.create` is
 // wrapped to note them.
+// covers: src/lib/background/link-menu.ts, src/lib/tree/link-targets.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
@@ -58,13 +59,14 @@ const click = (menuItemId, tab) =>
 const noteMenu = () =>
   s.inWorker(() => {
     if (self.menuItems) return;
-    self.menuItems = {};
     const api = chrome.contextMenus;
     const create = api.create.bind(api);
     api.create = (item, callback) => {
       self.menuItems[item.id] = item;
       return create(item, callback);
     };
+    // Last: a worker that just started may not have its menus yet, and this runs again.
+    self.menuItems = {};
   });
 const menuItem = (id) => s.inWorker((entry) => self.menuItems[entry] ?? null, id);
 

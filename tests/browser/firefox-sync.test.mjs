@@ -7,6 +7,8 @@
 // The access to the server and the consent to send "browsing activity" are asked for in one
 // click, as the settings do when connecting, and granted without the prompt
 // (`GRANT_WITHOUT_PROMPT`, see firefox.mjs).
+// covers: src/lib/sync/, src/lib/shared/, src/lib/background/sync-engine.ts
+// covers: src/lib/background/sync-round.ts, src/lib/background/list-sync.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -186,7 +188,7 @@ test('Firefox: two profiles against the Tab-Bat server', { timeout: 240000, skip
     await a.send({ type: 'set-next-on-close', nodeId: win.id, mode: 'order' });
     // The first tab opens next anyway: the mark goes on the last.
     const last = nodes.find((n) => n.type === 'tab' && n.url === urls[2]);
-    await a.send({ type: 'open-next', nodeId: last.id });
+    await a.send({ type: 'queue', nodeIds: [last.id], move: 'next' });
     const got = await waitFor(
       async () => {
         if (!(await rounds([a, b], 'server'))) return undefined;

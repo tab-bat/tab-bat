@@ -14,6 +14,8 @@
   } from '@/lib/settings';
   import { readBackupInfos } from '@/lib/storage/read';
   import { loadSyncFolder } from '@/lib/sync/keystore';
+  import { follow } from './follow';
+  import { whenShown } from './shown.svelte';
 
   /**
    * Where the backups are (replaces the "Protected against" ticks): one line per kind of
@@ -22,6 +24,9 @@
   let lines = $state<BackupLine[]>([]);
   let browserRead = $state(true);
   let now = $state(Date.now());
+
+  /** Only while the section is open. */
+  let read = false;
 
   async function load() {
     const [infos, mode, last, error, keep, sync, rooms, status, folder] = await Promise.all([
@@ -50,7 +55,6 @@
       status,
     });
   }
-  void load();
   for (const item of [
     downloadBackupSetting,
     downloadBackupLastSetting,
@@ -60,11 +64,20 @@
     serverSetting,
     syncStatusSetting,
   ]) {
-    item.watch(() => void load());
+    follow<unknown>(item, () => {
+      if (read) void load();
+    });
   }
-  // The backups in this browser are made in the background: read again now and then.
-  const timer = setInterval(() => void load(), 60_000);
-  $effect(() => () => clearInterval(timer));
+  whenShown(() => {
+    read = true;
+    void load();
+    // The backups in this browser are made in the background: read again now and then.
+    const timer = setInterval(() => void load(), 60_000);
+    return () => {
+      read = false;
+      clearInterval(timer);
+    };
+  });
 
   const placeName = (line: BackupLine) =>
     line.kind === 'browser'
@@ -106,7 +119,7 @@
 
 <div class="overview">
   <h3>{t.options.backupOverview}</h3>
-  <ul>
+  <ul data-no-search>
     {#each lines as line (line.kind)}
       <li class:failed={line.failed}>
         <span class="where">{placeName(line)}</span>

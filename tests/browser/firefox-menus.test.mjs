@@ -10,9 +10,11 @@
 // there (with two entries Firefox would put them under "Tab-Bat ›").
 // The menus are read and clicked in Firefox's own window (see firefox.mjs); the menu of the tab
 // strip is opened there by script, as BiDi has no pointer on Firefox's own interface.
+// covers: src/lib/background/link-menu.ts, src/lib/tree/link-targets.ts, src/lib/tree/sync.ts
+// covers: src/entrypoints/quicklist/LinkWindow.svelte
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pageServer, removeTempDirs, waitFor } from './lib.mjs';
+import { linkAnswer, pageServer, questionOver, removeTempDirs, waitFor } from './lib.mjs';
 import {
   firefoxExtensionCopy,
   firefoxProfile,
@@ -130,9 +132,21 @@ async function blankSpot(page) {
  * Clicks the entry with this label in the open menu on a page, in the submenu of Tab-Bat's
  * entry `root`: the submenu is opened first and the entry activated there, as a click does
  * (Firefox then fires `menus.onClicked` with the tab the menu was opened on). False if the
- * entry is not there.
+ * entry is not there. Tab-Bat builds its menu again a second after a change, also while it is
+ * open (`menus.refresh`): entries replaced on the way to this one are looked for anew, as
+ * the person at the menu does.
  */
 async function clickPageMenu(root, label) {
+  return (
+    await waitFor(async () => {
+      const clicked = await clickPageMenuOnce(root, label);
+      return clicked === 'replaced' ? undefined : { clicked };
+    })
+  ).clicked;
+}
+
+/** One way through the open menu: 'replaced' when its entries were built anew meanwhile. */
+async function clickPageMenuOnce(root, label) {
   for (const context of await s.chromeWindows()) {
     const clicked = await s.inChrome(
       context,
@@ -159,8 +173,10 @@ async function clickPageMenu(root, label) {
             shown.then(() => true),
             new Promise((r) => setTimeout(() => r(false), 5000)),
           ]);
+          if (!entry.isConnected) return 'replaced';
           if (!opened) throw new Error(`"${entry.label}" did not open (state: ${popup.state})`);
         }
+        if (!item.isConnected || item.hidden) return 'replaced';
         item.parentNode.activateItem(item);
         return true;
       },
@@ -387,9 +403,6 @@ test('Firefox: a click on "Move this tab to"', { timeout: 180000, skip }, async 
       const before = await waitFor(async () =>
         (await s.nodes()).find((n) => n.type === 'tab' && n.url === sourceUrl),
       );
-      // The menu is built again a second after a change (the page that went on): not while
-      // it is open below.
-      await new Promise((resolve) => setTimeout(resolve, 1500));
       const page = await linkPage(sourceUrl);
       const spot = await blankSpot(page);
       await menuOnLink(page, (labels) => labels.includes('Move target (1)'), spot);
@@ -477,8 +490,6 @@ test('Firefox: the question in the open Tab-Bat window', { timeout: 180000, skip
   const marked = (labels) => labels.find((l) => /^⚠ View target \(\d+\)$/.test(l));
   /** "Add this page to" › View target on the private page. */
   const addPrivatePage = async () => {
-    // The menu is built again a second after a change: not while it is open below.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
     // Back from the Tab-Bat window, which the question before brought to the front.
     await s.run((id) => chrome.windows.update(id, { focused: true }), privateId);
     const page = await linkPage(privateUrl);
@@ -545,6 +556,10 @@ test('Firefox: the question in the open Tab-Bat window', { timeout: 180000, skip
     assert.ok(await waitFor(async () => (await withUrl(privateUrl)).length === 1), 'added');
     // Read again: the entry keeps its address while its tab starts (no blank one in between).
     assert.equal((await withUrl(privateUrl))[0]?.parentId, target.id, 'in View target');
+    assert.ok(
+      await waitFor(() => s.run((id) => chrome.windows.get(id).then((w) => w.focused), privateId)),
+      'the window of the page is in front again',
+    );
   });
 
   await t.test('a view closed while it asks: no, its yes later adds nothing', async () => {
@@ -562,19 +577,15 @@ test('Firefox: the question in the open Tab-Bat window', { timeout: 180000, skip
     const token = await waitFor(() => tree.evaluate(() => window.__token));
     assert.equal(typeof token, 'string', 'the test view got the question');
     await tree.evaluate(() => window.__asking.disconnect());
-    await new Promise((resolve) => setTimeout(resolve, 500));
+    await questionOver(tree, token);
     // The yes it would have sent, from another view: nothing waits under the token any more.
-    await tree.evaluate(
-      (tokenAsked, targetId) => {
-        const port = chrome.runtime.connect({ name: 'tree-view' });
-        port.postMessage({ type: 'link-add', token: tokenAsked, targetId, leave: true });
-        setTimeout(() => port.disconnect(), 1000);
-      },
+    const answer = await linkAnswer(tree, {
+      type: 'link-add',
       token,
-      target.id,
-    );
-    // Asserts that nothing comes.
-    await new Promise((resolve) => setTimeout(resolve, 1500));
+      targetId: target.id,
+      leave: true,
+    });
+    assert.deepEqual(answer, { type: 'link', token }, 'handled, and nothing added');
     assert.equal((await withUrl(privateUrl)).length, 1, 'nothing more added');
     assert.equal(await smallWindows(), before, 'no small window');
     await s.run((id) => chrome.windows.remove(id), treeWindowId);
@@ -589,6 +600,11 @@ test('Firefox: the question in the open Tab-Bat window', { timeout: 180000, skip
     );
     assert.ok(asked, "Tab-Bat's small window opens");
     await s.run((id) => chrome.windows.remove(id), asked.windowId);
+    // Closed without an answer, maybe before its page had loaded and could say no: the
+    // background, asked after that, has added nothing.
+    const token = new URL(asked.url).searchParams.get('link');
+    const { added } = await linkAnswer(await s.control(), { type: 'link-ask', token });
+    assert.equal(added, undefined, 'not added');
     assert.equal((await withUrl(privateUrl)).length, 1, 'nothing more added');
   });
 

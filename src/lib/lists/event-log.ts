@@ -46,7 +46,11 @@ export interface EventLog {
   clear(listId: ListId): Promise<void>;
   /** A device's snapshot of a list, sealed by the caller. */
   writeSnapshot(listId: ListId, member: DeviceId, data: string): Promise<void>;
-  readSnapshots(listId: ListId): Promise<{ member: DeviceId; data: string }[]>;
+  /**
+   * The devices' snapshots of a list. One that cannot be read is left out; with `all`, the
+   * reading fails instead, for a caller that concludes something from there being none.
+   */
+  readSnapshots(listId: ListId, all?: boolean): Promise<{ member: DeviceId; data: string }[]>;
   /** Removes events up to a number per member, never a member's newest. */
   prune(listId: ListId, upTo: Record<DeviceId, number>): Promise<void>;
 }
@@ -103,17 +107,25 @@ type SnapshotStore = Pick<SyncStore, 'list' | 'get' | 'put' | 'delete' | 'fileLi
 async function readSnapshotFiles(
   store: Pick<SyncStore, 'list' | 'get'>,
   listId: ListId,
+  all = false,
 ): Promise<{ member: DeviceId; data: string }[]> {
   const found: { member: DeviceId; data: string }[] = [];
-  // ignore: not read: no snapshot from here; callers then wait and tidy nothing away.
-  for (const entry of await store.list(snapshotsFolder(listId)).catch(() => [])) {
+  /** Not read: passed on when all are asked for, else as if there were none. */
+  const missing = (error: unknown): undefined => {
+    if (all) throw error;
+  };
+  // Not read: no snapshot from here; callers then wait and tidy nothing away.
+  for (const entry of (await store.list(snapshotsFolder(listId)).catch(missing)) ?? []) {
     // Only devices' snapshots: the name is a device's id, used as a key and in paths.
     const member = entry.name.slice(0, -'.json'.length);
     if (entry.folder || !isDeviceId(member)) continue;
     if (!entry.name.endsWith('.json')) continue;
-    // ignore: not read: as if there were none; callers then wait and tidy nothing away.
-    const data = await store.get(`${snapshotsFolder(listId)}/${entry.name}`).catch(() => undefined);
-    if (data === undefined) continue;
+    // Not read: as if there were none; callers then wait and tidy nothing away.
+    const data = await store.get(`${snapshotsFolder(listId)}/${entry.name}`).catch(missing);
+    if (data === undefined) {
+      missing(new Error('snapshot-gone'));
+      continue;
+    }
     // A list of parts is short; a long text is not looked into twice.
     const parted = data.length <= MAX_PARTS_HEAD ? parseAs(data, isSnapshotParts) : undefined;
     if (!parted) {
@@ -123,9 +135,10 @@ async function readSnapshotFiles(
     const folder = partsFolder(listId, member);
     const read = (_index: number, digest: string) => store.get(`${folder}/${partFile(digest)}`);
     // A part not there (yet) or damaged: as for a snapshot that cannot be read.
-    // ignore: no snapshot from here then, never a part of one; callers wait and tidy nothing.
-    const whole = await joinParts(parted.parts, read).catch(() => undefined);
+    // No snapshot from here then, never a part of one; callers wait and tidy nothing.
+    const whole = await joinParts(parted.parts, read).catch(missing);
     if (whole !== undefined) found.push({ member, data: whole });
+    else missing(new Error('snapshot-part-missing'));
   }
   return found;
 }
@@ -261,8 +274,8 @@ export class FileLog implements EventLog {
     await writeSnapshotFile(this.store, listId, member, data);
   }
 
-  readSnapshots(listId: ListId) {
-    return readSnapshotFiles(this.store, listId);
+  readSnapshots(listId: ListId, all = false) {
+    return readSnapshotFiles(this.store, listId, all);
   }
 
   async prune(listId: ListId, upTo: Record<DeviceId, number>) {
@@ -448,8 +461,8 @@ export class ServerLog implements EventLog {
     return writeSnapshotFile(this.server, listId, member, data);
   }
 
-  readSnapshots(listId: ListId) {
-    return readSnapshotFiles(this.server, listId);
+  readSnapshots(listId: ListId, all = false) {
+    return readSnapshotFiles(this.server, listId, all);
   }
 
   prune(listId: ListId, upTo: Record<DeviceId, number>) {

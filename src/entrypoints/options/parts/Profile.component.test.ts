@@ -3,6 +3,7 @@ import { fireEvent, render, screen } from '@testing-library/svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { t } from '@/lib/i18n';
+import { MAX_PROFILE_NAME_LENGTH } from '@/lib/limits';
 import { profileSetting, syncSetting } from '@/lib/settings';
 import Profile from './Profile.svelte';
 
@@ -47,6 +48,15 @@ describe('Profile', () => {
         color: 'red',
       }),
     );
+  });
+
+  it('the name field takes no more than is kept, and shows the name as it is kept', async () => {
+    await profileSetting.setValue({ show: true, name: 'Work', color: 'red' });
+    render(Profile);
+    await vi.waitFor(() => expect(nameField().value).toBe('Work'));
+    expect(nameField().maxLength).toBe(MAX_PROFILE_NAME_LENGTH);
+    await fireEvent.change(nameField(), { target: { value: 'Work  ' } });
+    expect(nameField().value).toBe('Work');
   });
 
   it('switched off, keeps name and color; on again, keeps the name it had', async () => {

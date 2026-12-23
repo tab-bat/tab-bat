@@ -18,6 +18,7 @@ import { TreeStore } from '../storage/db';
 import { fromBase64, gunzipText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
 import { listOf, topLevelIn, type ListInfo } from '../tree/lists';
+import type { TitleTabRecord } from '../tree/page-title';
 import { TreeSync, type BrowserWindow } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import { MAIN_LIST, type ListId, type NodeId, type TreeNode } from '../tree/types';
@@ -27,6 +28,7 @@ import { treeStartDeps } from './browser-start';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
 import { Commit, treeFromStore } from './commit';
+import { bringBackAfterCrash } from './crash-recovery';
 import type { Timer } from './time-limit';
 import { newState, type Background } from './context';
 import { diagnosticsFile, inPrivateList } from './diagnostics-file';
@@ -37,6 +39,9 @@ import { createPrivateWindowsController } from './private-windows-controller';
 import { matchSession } from './session-start';
 import { UNDO_SESSION_KEY } from './undo-session';
 import type { NetworkPlace } from './test-places';
+import { createUnseenNotices } from './unseen-notices';
+import { createTitleRun } from './title-run';
+import { createTitleTabs } from './title-tabs';
 import { createViewMessages } from './view-messages';
 import { createLinkMenu, type MenuItem } from './link-menu';
 import { deviceId, placeId } from '../tree/test-tree';
@@ -100,6 +105,16 @@ export function countWrites(): void {
 
 /** A storage location in memory whose writes are counted. */
 export class CountedStore extends MemoryStore {
+  /** Does not answer: every read fails. */
+  failing = false;
+  override async list(path: string) {
+    if (this.failing) throw new Error('503');
+    return super.list(path);
+  }
+  override async get(path: string) {
+    if (this.failing) throw new Error('503');
+    return super.get(path);
+  }
   override async put(path: string, text: string) {
     countWrite();
     return super.put(path, text);
@@ -137,6 +152,8 @@ export interface Persisted {
   syncStatus?: unknown;
   session: Record<string, unknown>;
   browserModel: FakeWindows;
+  /** The tabs open to get titles, as the device keeps them (`title-tabs.ts`). */
+  titleTabs: { now: TitleTabRecord[] };
   /** Started before: the next start loads the tree from the database. */
   started: boolean;
 }
@@ -151,6 +168,7 @@ export function persisted(name: string, lists: ListInfo[]): Persisted {
     rekeyed: [],
     session: {},
     browserModel: new FakeWindows(),
+    titleTabs: { now: [] },
     started: false,
   };
 }
@@ -186,6 +204,21 @@ export class FakeWindows {
   removeTab(id: number): void {
     for (const window of this.windows.values()) {
       window.tabs = window.tabs.filter((tab) => tab.id !== id);
+      // A tab group goes with its last tab.
+      window.groups = window.groups?.filter((g) => window.tabs.some((tab) => tab.groupId === g.id));
+    }
+  }
+
+  /**
+   * Refuses a new window for a tab as Chrome does: by `incognito` alone, whatever window the
+   * tab is in.
+   */
+  checkNewWindow({ tabId, incognito = false }: { tabId?: number; incognito?: boolean } = {}): void {
+    if (tabId === undefined) return;
+    const tab = this.tab(tabId);
+    if (!tab) throw new Error(`No tab with id: ${tabId}.`);
+    if (tab.incognito !== incognito) {
+      throw new Error('Tabs can only be moved between windows in the same profile.');
     }
   }
 
@@ -209,7 +242,7 @@ export class FakeWindows {
         discarded: false,
         autoDiscardable: true,
         frozen: false,
-        groupId: -1,
+        groupId: tab.groupId ?? -1,
         selected: false,
       } as Tab;
     }
@@ -228,13 +261,23 @@ export async function testBackground({
   stored = Promise.resolve({}),
   persisted: kept,
   place,
+  places = place ? [place] : [],
   device = { id: deviceId('dev-test'), name: 'Test', browser: 'Chrome', app: '' },
   backupIntervalMs = 0,
   hasBoundsEvent = true,
   unpinsBeforeClose = true,
   timer,
+  flushLog,
   showTreeWindow = () => Promise.resolve(),
+  newSession = false,
+  marksFollowFront = false,
 }: {
+  /** Labs "the reading mark follows the tab in front"; off by default. */
+  marksFollowFront?: boolean;
+  /** With `persisted` started before: the browser started anew, not only the background. */
+  newSession?: boolean;
+  /** Writes the diagnostic log at once; none by default. */
+  flushLog?: () => Promise<void>;
   /** Brings up the tree window; at once by default. */
   showTreeWindow?: () => Promise<unknown>;
   /** The timer for time limits on browser calls; without it, the real one. */
@@ -245,6 +288,8 @@ export async function testBackground({
   stored?: Promise<Record<string, unknown>>;
   persisted?: Persisted;
   place?: ListPlace;
+  /** Several storage locations at once; `place` alone by default. */
+  places?: ListPlace[];
   device?: Device;
   /** Every change makes a backup by default: every change is a chance to leak. */
   backupIntervalMs?: number;
@@ -264,12 +309,13 @@ export async function testBackground({
   const session: Record<string, unknown>[] = [];
   const views: ToViewMessage[] = [];
   const state = newState({ moveIntoSaved: 'open-moved', openWarning: 0 });
-  const values: Omit<Persisted, 'name' | 'session' | 'browserModel' | 'started'> = kept ?? {
-    lists: listsAtStart,
-    status: {},
-    defaultList: MAIN_LIST,
-    rekeyed: [],
-  };
+  const values: Omit<Persisted, 'name' | 'session' | 'browserModel' | 'titleTabs' | 'started'> =
+    kept ?? {
+      lists: listsAtStart,
+      status: {},
+      defaultList: MAIN_LIST,
+      rekeyed: [],
+    };
   /** A setting written: counted first, so that a failed write leaves it as it was. */
   const write = <K extends keyof typeof values>(key: K, value: (typeof values)[K]) => {
     countWrite();
@@ -355,6 +401,7 @@ export async function testBackground({
             forget: (id) => (listSync ?? recordStore(namespace)).forget(id),
             ids: () => recordStore(namespace).ids(),
             load: (id) => (listSync ?? recordStore(namespace)).load(id),
+            agreed: (id) => recordStore(namespace).agreed(id),
           },
         }
       : {}),
@@ -362,16 +409,61 @@ export async function testBackground({
     // As in the tracker; `actions` are made below, from `bg`, and only called later.
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
   });
+  /** The windows "Save all and quit" saved. */
+  const savedAtQuit: NodeId[] = [];
+  /** Whether a view that shows notices is open, and what came up in the Tab-Bat window if not. */
+  const noticeView = { open: true };
+  const broughtUp: string[] = [];
+  const waiting: string[] = [];
+  const unseenNotices = createUnseenNotices({
+    seen: () => noticeView.open,
+    show: (unseen, failed) =>
+      (failed ? broughtUp : waiting).push(...unseen.map((one) => one.message)),
+  });
+  /** The tabs opened to get titles, as kept on the device. */
+  const titleRecords: { now: TitleTabRecord[] } = kept ? kept.titleTabs : { now: [] };
+  const titleTabs = createTitleTabs(
+    { state, log },
+    {
+      records: {
+        get: () => Promise.resolve(titleRecords.now),
+        set: (records) => {
+          countWrite();
+          titleRecords.now = records;
+          return Promise.resolve();
+        },
+      },
+      // Named further down; used only once the background runs.
+      session: {
+        get: (key) => sessionStore.get(key),
+        set: (items) => sessionStore.set(items),
+      },
+      asUsual: {
+        created: (tab, from) => events.tabCreated(tab, from),
+        windowCreated: (window) => events.windowCreated(window),
+        activated: (info) => events.tabActivated(info),
+        read: (windowId) =>
+          commit.enqueue(async () => {
+            await actions.syncWindowById(windowId);
+            return actions.adoptedStep();
+          }),
+      },
+    },
+  );
   const bg: Background = {
     state,
     commit,
     lists: listsCtl,
-    read: {
+    endTitles: () => titles.end(),
+    read: titleTabs.reader({
       window: (id) => Promise.resolve(structuredClone(browserModel.windows.get(id))),
       allWindows: () => Promise.resolve(structuredClone([...browserModel.windows.values()])),
-    },
+    }),
     log,
-    notify: (message) => views.push({ type: 'notice', message }),
+    notify: (message, options) => {
+      views.push({ type: 'notice', message });
+      unseenNotices.said({ type: 'notice', message }, options?.outcome);
+    },
     broadcast: (message) => views.push(message),
     toTreeWindow: (message) => views.push(message),
     showTreeWindow,
@@ -379,22 +471,38 @@ export async function testBackground({
     allRemotes: () => listsCtl.passiveRemotes(),
     windowLinks: () => windowLinks(state.sync.tree),
     ...(timer ? { timer } : {}),
+    ...(flushLog ? { flushLog } : {}),
+    dropPrivateTexts: () => pageReader.dropPrivate(),
+    keepSavedAtQuit: (ids) => {
+      savedAtQuit.splice(0, Infinity, ...ids);
+      return Promise.resolve();
+    },
   };
   const actions = createBrowserActions(bg);
+  const holding = {
+    marksFollowFront: () => marksFollowFront,
+    onHeldBack: (windowId: number) => actions.lookAgainAt(windowId),
+    onReopenedClosing: (nodeId: string, windowId: number) =>
+      actions.finishBroughtBack(nodeId, windowId),
+    onDecided: (windowId: number) => events.windowDecided(windowId),
+    reopened: state.reopened,
+  };
   const fromSession = kept ? Promise.resolve(kept.session) : stored;
   const sessionStore = {
     get: (key: string) =>
       fromSession.then((all) => (Object.hasOwn(all, key) ? { [key]: all[key] } : {})),
     set: keepInSession,
   };
-  const privateWindows = createPrivateWindowsController(bg, actions, sessionStore);
+  const privateWindows = createPrivateWindowsController(bg, actions, sessionStore, (id) =>
+    titleTabs.hasWindow(id),
+  );
   privateWindowsRef.current = privateWindows;
   // The page search as the tracker wires it, switched on; `pageTexts` notes every page
   // whose text would be asked of the browser. Nothing is stored: the browser gives none.
   const pageReader = createPageTexts({
     on: () => true,
     nodes: () => state.sync.tree.all(),
-    tabNode: (tabId) => state.sync.nodeOfTab(tabId),
+    tabNode: (tabId) => state.sync.nodeOfSettledTab(tabId),
     isPrivate: (node) => inPrivateList(state.sync.tree.map, (id) => listsCtl.keptPrivate(id))(node),
     extract: (tabId) => {
       pageTexts.push({ tabId, url: browserModel.tab(tabId)?.url });
@@ -402,6 +510,7 @@ export async function testBackground({
     },
   });
   const events = createBrowserEvents(bg, {
+    titleTabs,
     actions,
     privateWindows,
     readPageText: (tabId, url) => pageReader.read(tabId, url),
@@ -410,6 +519,7 @@ export async function testBackground({
     unpinsBeforeClose,
     noWindow: -1,
     session: sessionStore,
+    marksFollowFront: () => marksFollowFront,
   });
   /** The diagnostic file, as the tracker makes it: private lists left out too. */
   const diagnostics = () =>
@@ -430,6 +540,9 @@ export async function testBackground({
    */
   const linkMenuItems = new Map<string, MenuItem>();
   const linkWindows: string[] = [];
+  /** The small windows the background closed, and what a test looks at as one closes. */
+  const linkWindowsClosed: string[] = [];
+  const whenLinkWindowCloses = { run: (): void => undefined };
   let linkTargetsUsed: unknown = [];
   const links = createLinkMenu(bg, actions, {
     menus: {
@@ -473,18 +586,38 @@ export async function testBackground({
       linkWindows.push(token);
       return Promise.resolve();
     },
+    closeSmallWindow: (_port, token) => {
+      linkWindowsClosed.push(token);
+      whenLinkWindowCloses.run();
+    },
+    showingNotices: (work) => unseenNotices.during(work),
     delayMs: 0,
   });
+  /** How the pages for titles open (Labs), and whether Tab-Bat may use private windows. */
+  const titleWay = { parallel: false, privateWindow: false, privateAllowed: true };
+  const titles = createTitleRun(bg, {
+    actions,
+    tabs: titleTabs,
+    treeWindowId: () => Promise.resolve(null),
+    way: () => titleWay,
+    privateAllowed: () => Promise.resolve(titleWay.privateAllowed),
+  });
   const viewMessages = createViewMessages(bg, {
+    titles,
     actions,
     privateWindows,
     diagnosticsFile: diagnostics,
     links,
   });
   /** What a tree view's port got, as the tracker passes it to the handlers. */
+  let viewGone = false;
   const port = {
     name: 'tree-view',
-    postMessage: (message: ToViewMessage) => views.push(message),
+    postMessage: (message: ToViewMessage) => {
+      // As the browser says it of a port whose page is gone.
+      if (viewGone) throw new Error('Attempting to use a disconnected port object');
+      views.push(message);
+    },
   } as unknown as Browser.runtime.Port;
   const settle = async () => {
     for (let i = 0; i < 10; i++) {
@@ -495,23 +628,28 @@ export async function testBackground({
   };
   // Started as the tracker starts: the store, the lists, the tree.
   state.store = store;
-  await listsCtl.load();
+  const storedNodes = await store.loadNodes();
+  const { lost: listsLost } = await listsCtl.load(storedNodes);
   if (kept?.started) {
     // Woken again: the tree as stored, the private list from the session, the browser's
     // windows matched, a window it was opening finished, the lists as wanted.
     const { tree, privateNodes } = treeFromStore(
-      await store.loadNodes(),
+      storedNodes,
       kept.session.privateList as TreeNode[] | undefined,
     );
-    state.sync = new TreeSync(tree, listsCtl.treeOptions());
+    state.sync = new TreeSync(tree, { ...listsCtl.treeOptions(), ...holding });
     commit.holdPrivate(privateNodes);
     commit.enqueue(async () => {
       commit.lastBackupAt = await store.latestBackupTime();
+      await titleTabs.atStart(() => Promise.resolve(true));
+      void privateWindows.forgetHidden();
       const { windows, linkedBefore } = await matchSession({
         commit,
         sync: state.sync,
-        sessionSeen: { get: () => Promise.resolve(true), set: () => Promise.resolve() },
+        sessionSeen: { get: () => Promise.resolve(!newSession), set: () => Promise.resolve() },
         allWindows: () => bg.read.allWindows(),
+        bringBack: () => bringBackAfterCrash({ commit, lists: listsCtl, sync: state.sync, log }),
+        takeSavedAtQuit: () => Promise.resolve([]),
         log,
         backupFailed: () => undefined,
         matchFailed: () => undefined,
@@ -522,7 +660,7 @@ export async function testBackground({
     });
     await settle();
   } else {
-    state.sync = new TreeSync(Tree.empty(), listsCtl.treeOptions());
+    state.sync = new TreeSync(Tree.empty(), { ...listsCtl.treeOptions(), ...holding });
     // Not due at once when backups are not wanted with every change.
     if (backupIntervalMs > 0) commit.lastBackupAt = Date.now();
   }
@@ -536,6 +674,13 @@ export async function testBackground({
       editLists: (change) => listsCtl.editLists(change),
       statusOf: (id) => listsCtl.statusOf(id),
       setStatus: (id, value) => listsCtl.setStatus(id, value),
+      deletedHere: (id) => listsCtl.deletedHere(id),
+      deletionDone: (id) => listsCtl.deletionDone(id),
+      agreed: {
+        of: (id) => commit.agreedOf(id),
+        set: (id, count) => commit.agree(id, count),
+      },
+      copiesHere: (id) => commit.copiesHere(id),
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
       rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
@@ -555,8 +700,8 @@ export async function testBackground({
     if (message.type !== 'ping') {
       log('view', describeMessage(message as unknown as Record<string, unknown>));
     }
-    commit.enqueue(() =>
-      viewMessages.askBeforeOpening(message, port)
+    commit.enqueue(async () =>
+      (await viewMessages.askBeforeOpening(message, port))
         ? undefined
         : viewMessages.handleViewMessage(message, port),
     );
@@ -565,7 +710,12 @@ export async function testBackground({
   /** A sync round in the place, then what it queued. */
   const round = async () => {
     if (!listSync || !place) throw new Error('no place to sync with');
-    await listSync.round([place], undefined, device, [place.id]);
+    await listSync.round(
+      places,
+      undefined,
+      device,
+      places.map((p) => p.id),
+    );
     await settle();
   };
   return {
@@ -576,25 +726,48 @@ export async function testBackground({
     log,
     pageTexts,
     downloads,
+    savedAtQuit,
     session,
     views,
     state,
     commit,
     lists: listsCtl,
+    get listSync() {
+      return listSync;
+    },
     events,
     actions,
     privateWindows,
     viewMessages,
     fromView,
+    /** The view that asks closes: posting to its port throws from now on. */
+    viewGone: () => {
+      viewGone = true;
+    },
     /** The browser start's steps on the tree, wired as the tracker wires them. */
     startDeps: treeStartDeps(bg, actions),
     /** "Add link to": the handler, the menu's entries and the small windows it opened. */
     links,
     linkMenuItems,
     linkWindows,
+    linkWindowsClosed,
+    whenLinkWindowCloses,
+    noticeView,
+    broughtUp,
+    /** A notice, as the parts of the background say it. */
+    said: bg.notify,
+    /** Notices kept for the next time the Tab-Bat window opens. */
+    noticesWaiting: waiting,
     linkTargetsUsed: () => linkTargetsUsed,
+    /** Getting titles: the run, its tabs, and what the device keeps of them. */
+    titles,
+    titleTabs,
+    titleRecords,
+    titleWay,
     settle,
     round,
+    /** How many lists the start found by their entries only. */
+    listsLost,
     /** The storage location its lists sync with, if any. */
     place,
     /** The diagnostic file as it would be saved now. */
@@ -813,5 +986,6 @@ export async function expectNoSink(
   await t.links.build();
   for (const item of t.linkMenuItems.values()) check(`link menu ${item.id}`, item);
   check('link targets used', t.linkTargetsUsed());
+  check('tabs open to get titles', t.titleRecords.now);
   expect(reached, `the secret reached ${reached.join(', ')}`).toEqual([]);
 }

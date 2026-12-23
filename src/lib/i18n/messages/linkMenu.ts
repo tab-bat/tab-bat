@@ -22,6 +22,7 @@ export default defineMessages({
     savedHere: 'Link saved.',
     notWeb: 'Only links to web pages and files can be added to Tab-Bat.',
     targetGone: 'That target is no longer there. Right-click the link again to pick another.',
+    notAdded: 'It could not be added to Tab-Bat. Try again in a moment.',
     noWindow: 'Tab-Bat could not open its window to choose a target. Try again.',
     windowTitle: 'Add link to',
     pickHeading: 'Where should the link go?',
@@ -34,6 +35,8 @@ export default defineMessages({
     add: 'Add link',
     gone: 'This link is no longer waiting. Right-click it again in the page.',
     close: 'Close',
+    noAnswer:
+      'The background of Tab-Bat does not answer. When this message goes, choose the target again. If it stays, close this window and try again later.',
     optionOn: 'Offer “Add link to” in the browser’s right-click menu',
     optionOnHint:
       'When you right-click a link in a page, “Tab-Bat: Add link to ›” adds it to a window or tab group. A window that is open here gets it as a tab opened in the background. A closed window, or one set to open tabs one by one only, gets it as a saved tab.',
@@ -51,8 +54,11 @@ export default defineMessages({
       root: 'Tab-Bat: Move this tab to',
       windowTitle: 'Move this tab to',
       step: 'Move',
-      moved: (target: string) => `Tab moved to “${target}”.`,
-      movedHere: 'Tab moved.',
+      /** What moved, for `moved` and `movedHere`: tabs and tab groups, with what is below them. */
+      movedWhat: (count: number, group: boolean) =>
+        count === 1 ? (group ? 'Tab group' : 'Tab') : `${count} entries`,
+      moved: (what: string, target: string) => `${what} moved to “${target}”.`,
+      movedHere: (what: string) => `${what} moved.`,
       notInTree: 'Tab-Bat does not know this tab yet. Try again in a moment.',
       targetGone: 'That target is no longer there. Pick another one.',
       pickHeading: 'Where should the tab go?',
@@ -94,6 +100,7 @@ export default defineMessages({
     notWeb: 'Nur Links auf Webseiten und Dateien lassen sich zu Tab-Bat hinzufügen.',
     targetGone:
       'Dieses Ziel gibt es nicht mehr. Klicke den Link noch einmal mit rechts an und wähle ein anderes.',
+    notAdded: 'Das ließ sich nicht zu Tab-Bat hinzufügen. Versuche es gleich noch einmal.',
     noWindow:
       'Tab-Bat konnte das Fenster, in dem du das Ziel wählst, nicht öffnen. Versuche es noch einmal.',
     windowTitle: 'Link hinzufügen zu',
@@ -107,6 +114,8 @@ export default defineMessages({
     add: 'Link hinzufügen',
     gone: 'Dieser Link wartet nicht mehr. Klicke ihn in der Seite noch einmal mit rechts an.',
     close: 'Schließen',
+    noAnswer:
+      'Der Hintergrund von Tab-Bat antwortet nicht. Verschwindet diese Meldung, wähle das Ziel noch einmal. Bleibt sie stehen, schließe dieses Fenster und versuch es später noch einmal.',
     optionOn: '„Link hinzufügen zu“ im Rechtsklick-Menü des Browsers anbieten',
     optionOnHint:
       'Klickst du in einer Seite mit rechts auf einen Link, fügt „Tab-Bat: Link hinzufügen zu ›“ ihn einem Fenster oder einer Tabgruppe hinzu. Ein Fenster, das hier offen ist, bekommt ihn als Tab, der im Hintergrund geöffnet wird. Ein geschlossenes Fenster oder eines, das Tabs nur einzeln öffnet, bekommt ihn als gespeicherten Tab.',
@@ -123,8 +132,10 @@ export default defineMessages({
       root: 'Tab-Bat: Diesen Tab verschieben nach',
       windowTitle: 'Diesen Tab verschieben nach',
       step: 'Verschieben',
-      moved: (target: string) => `Tab nach „${target}“ verschoben.`,
-      movedHere: 'Tab verschoben.',
+      movedWhat: (count: number, group: boolean) =>
+        count === 1 ? (group ? 'Tabgruppe' : 'Tab') : `${count} Einträge`,
+      moved: (what: string, target: string) => `${what} nach „${target}“ verschoben.`,
+      movedHere: (what: string) => `${what} verschoben.`,
       notInTree: 'Tab-Bat kennt diesen Tab noch nicht. Versuche es gleich noch einmal.',
       targetGone: 'Dieses Ziel gibt es nicht mehr. Wähle ein anderes.',
       pickHeading: 'Wohin soll der Tab?',

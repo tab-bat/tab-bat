@@ -6,17 +6,30 @@
  */
 import { errorForLog } from '../diagnostics';
 import type { BackupData } from '../backup';
-import type { ToViewMessage } from '../messages';
+import type { Notice, ToViewMessage } from '../messages';
 import { t } from '../i18n';
 import { UnsavedChanges } from '../storage/unsaved';
-import type { ParkedList, TreeStore } from '../storage/db';
+import type { Agreed, CopiesHere, ParkedList, TreeStore } from '../storage/db';
 import { listOf, topLevelOf } from '../tree/lists';
 import { crossings, privateListsUndoLeaves, putBack, PrivateFilter } from '../tree/private-list';
 import type { TreeSync } from '../tree/sync';
 import { Tree, type TreeChanges } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError, type Unknown } from '../unknown';
-import { historyOf, UNDO_STEPS_KEPT } from '../undo-history';
+import { historyOf, PRIVATE_STEPS_KEPT, UNDO_STEPS_KEPT } from '../undo-history';
+import {
+  alongOut,
+  heldBelow,
+  joinedParts,
+  listsNoted,
+  privatePartsOf,
+  privateWindowGone,
+  trimSteps,
+  withoutGoneWindows,
+  type HeldEntry,
+  type PrivateLabel,
+  type PrivateParts,
+} from './private-steps';
 import type { Timer } from './time-limit';
 import { undoForSession, undoFromSession, type StoredUndo } from './undo-session';
 
@@ -28,6 +41,16 @@ export interface Undoable {
    * list kept private stays out of the session's memory, also if it changed none of them.
    */
   labelLists?: ListId[];
+  /**
+   * Set when the label names entries of the private windows: once their window has closed, the
+   * label goes on without names (`private-steps.ts`).
+   */
+  labelPrivate?: PrivateLabel;
+  /**
+   * No step on its own (moving open tabs within or between private windows): only a part of
+   * one, so that it does not keep the rest of the step from being undone.
+   */
+  onlyInOthers?: true;
   /** Nodes to open again after undoing, because the step closed them in the browser. */
   reopen?: string[];
   /** Tabs to close again (they stay saved) before undoing, because the step opened them. */
@@ -37,6 +60,13 @@ export interface Undoable {
    * has them then, still open, without loading them again (`moveBack`).
    */
   moveBack?: string[];
+  /** A part that did not move (refused, taken back): the label of a step of several leaves it out. */
+  refused?: boolean;
+  /**
+   * The step goes on over several tasks: one with the same key joins the one before (with its
+   * own label, for the whole), so that all of it is taken back at once. Only in memory.
+   */
+  joins?: string;
   /**
    * Which list the step goes to: a normal step onto the undo list (and redo starts over),
    * an undo onto the redo list, a redo back onto the undo list.
@@ -45,8 +75,12 @@ export interface Undoable {
 }
 
 export interface UndoStep extends Undoable {
+  /** Its own name: a view says with it which step it means (`through`). */
+  id: string;
   /** When it was made (an undo or redo: when it was taken back), for the history. */
   at: number;
+  /** The deleted lists the step restored: undo takes their copies away again (`holdCopies`). */
+  restored?: ListId[];
   previous: TreeChanges['previous'];
   /** The list of each node, so that undo puts nothing into another list. */
   lists: TreeChanges['lists'];
@@ -62,6 +96,15 @@ export interface UndoStep extends Undoable {
   nodesAfter: ReadonlyMap<NodeId, TreeNode | null>;
   /** The step moved entries between private and normal with leave: taking it back may too. */
   crossing?: CrossingPath;
+  /** What it has to do with the private windows: forgotten when they close. */
+  privately?: PrivateParts;
+  /**
+   * What it took into the private windows without changing it (`heldBelow`): undo brings back
+   * what of it is gone by then. What is still there is not touched.
+   */
+  held?: ReadonlyMap<NodeId, HeldEntry>;
+  /** What went out of the private windows with what it moved (`alongOut`): goes back with it. */
+  along?: ReadonlySet<NodeId>;
 }
 
 /**
@@ -80,6 +123,8 @@ export type CrossingPath =
   | 'take-open'
   /** A list deleted or unloaded here: its open windows go to another list. */
   | 'list-leaves'
+  /** Entries brought back after a crash into the list their sync record has them in. */
+  | 'crash-recovery'
   /** Undo or redo of a step that crossed with leave itself. */
   | 'undo-of-crossing'
   /**
@@ -115,7 +160,10 @@ export interface CommitDeps {
   store: () => TreeStore;
   /** The tree with its sync; undefined until the start loaded it (or if that failed). */
   sync: () =>
-    | (Pick<TreeSync, 'tree' | 'normalizeLists'> & Partial<Pick<TreeSync, 'settleReadingMarks'>>)
+    | (Pick<TreeSync, 'tree' | 'normalizeLists'> &
+        Partial<
+          Pick<TreeSync, 'settleReadingMarks' | 'settleArchiveTimes' | 'dropEmptiedArchived'>
+        >)
     | undefined;
   broadcast: (message: ToViewMessage) => void;
   now: () => number;
@@ -160,7 +208,7 @@ export interface CommitDeps {
 }
 
 /** A notice for the views; a `transient` one only confirms something. */
-export function notice(message: string, { transient = false } = {}): ToViewMessage {
+export function notice(message: string, { transient = false } = {}): Notice {
   return { type: 'notice', message, ...(transient ? { transient } : {}) };
 }
 
@@ -197,6 +245,44 @@ export function treeFromStore(
 
 export function errorText(error: unknown): string {
   return error instanceof Error ? error.message || error.name : String(error);
+}
+
+/** A step and what it went on with later (`Undoable.joins`), as one. */
+function joined(before: UndoStep, later: UndoStep): UndoStep {
+  const labelLists = [...new Set([...(before.labelLists ?? []), ...(later.labelLists ?? [])])];
+  return {
+    ...later,
+    id: before.id,
+    at: before.at,
+    ...(labelLists.length > 0 ? { labelLists } : {}),
+    privately: joinedParts(before.privately, later.privately),
+    ...(before.held || later.held
+      ? { held: new Map([...(later.held ?? []), ...(before.held ?? [])]) }
+      : {}),
+    ...(before.along || later.along
+      ? { along: new Set([...(before.along ?? []), ...(later.along ?? [])]) }
+      : {}),
+    // As each entry was before all of it, and as it is after all of it.
+    previous: new Map([...later.previous, ...before.previous]),
+    lists: new Map([...later.lists, ...before.lists]),
+    listsAfter: new Map([...before.listsAfter, ...later.listsAfter]),
+    nodesAfter: new Map([...before.nodesAfter, ...later.nodesAfter]),
+  };
+}
+
+/**
+ * Whether a step changed nothing after all: an entry dropped where it was, or put back there by
+ * the browser. It is no step then, and the steps to redo stay.
+ */
+function changedNothing(
+  { reopen = [], close = [] }: Undoable,
+  taken: TreeChanges,
+  now: ReadonlyMap<NodeId, TreeNode>,
+): boolean {
+  if (reopen.length + close.length > 0) return false;
+  return [...taken.previous].every(
+    ([id, before]) => JSON.stringify(before) === JSON.stringify(now.get(id) ?? null),
+  );
 }
 
 export class Commit {
@@ -251,6 +337,17 @@ export class Commit {
    * still counts as private for the entries that were in it then.
    */
   private privateAtSave: ReadonlySet<ListId> | undefined;
+  /**
+   * Per list, the number of the last agreement between the tree and its sync record
+   * (`ListRecord.agreed`), as the tree here has it, and those not in the database yet.
+   */
+  private readonly agreed = new Map<ListId, number>();
+  private readonly agreedUnsaved = new Set<ListId>();
+  /** Restored lists whose copies the tree holds (`holdCopies`), and what is not saved of that. */
+  private readonly copies = new Set<ListId>();
+  private readonly copiesUnsaved = new Map<ListId, boolean>();
+  /** The restored lists the task running now is about, for its step. */
+  private copiesOfTask = new Set<ListId>();
 
   constructor(private readonly deps: CommitDeps) {
     this.privateFilter = new PrivateFilter();
@@ -262,6 +359,70 @@ export class Commit {
    */
   allowCrossing(path: CrossingPath): void {
     this.crossingAllowed = path;
+  }
+
+  /** The agreements as the database has them, at the start. */
+  holdAgreed(agreed: ReadonlyMap<ListId, number>): void {
+    for (const [id, count] of agreed) this.agreed.set(id, count);
+  }
+
+  /** The last agreement with a list's sync record that the tree has; 0: none. */
+  agreedOf(listId: ListId): number {
+    return this.agreed.get(listId) ?? 0;
+  }
+
+  /**
+   * The tree as it is now agrees with a list's sync record: written with the changes of the
+   * task running now, in one transaction, so that the number never says more than the tree
+   * beside it holds.
+   */
+  agree(listId: ListId, count: number): void {
+    if (this.agreed.get(listId) === count) return;
+    this.agreed.set(listId, count);
+    this.agreedUnsaved.add(listId);
+  }
+
+  /** A list deleted here whose sync record is gone agrees with nothing any more. */
+  forgetAgreed(listId: ListId): void {
+    this.agreed.delete(listId);
+    this.agreedUnsaved.delete(listId);
+  }
+
+  /** The restored lists as the database has them, at the start. */
+  loadCopies(lists: Iterable<ListId>): void {
+    for (const id of lists) this.copies.add(id);
+  }
+
+  /**
+   * Whether the tree holds what a restore of a deleted list brought back: said by the import,
+   * its undo and its redo, and saved with their changes. Only then do the copies stand for the
+   * entries the list had before (`goneWithList`), also once the user deletes them on purpose.
+   */
+  holdCopies(listId: ListId, here: boolean): void {
+    if (here) this.copies.add(listId);
+    else this.copies.delete(listId);
+    this.copiesUnsaved.set(listId, here);
+    this.copiesOfTask.add(listId);
+  }
+
+  /** See `holdCopies`; no for a list never restored here, and when it is not known. */
+  copiesHere(listId: ListId): boolean {
+    return this.copies.has(listId);
+  }
+
+  /** A list deleted here: the database forgets its copies with its entries. */
+  forgetCopies(listId: ListId): void {
+    this.copies.delete(listId);
+    this.copiesUnsaved.delete(listId);
+  }
+
+  private copiesToSave(): CopiesHere | undefined {
+    return this.copiesUnsaved.size > 0 ? new Map(this.copiesUnsaved) : undefined;
+  }
+
+  private agreedToSave(): Agreed | undefined {
+    if (this.agreedUnsaved.size === 0) return undefined;
+    return new Map([...this.agreedUnsaved].map((id) => [id, this.agreedOf(id)]));
   }
 
   private keptPrivateNow(): ReadonlySet<ListId> {
@@ -308,7 +469,7 @@ export class Commit {
   }
 
   private get sync(): Pick<TreeSync, 'tree' | 'normalizeLists'> &
-    Partial<Pick<TreeSync, 'settleReadingMarks'>> {
+    Partial<Pick<TreeSync, 'settleReadingMarks' | 'settleArchiveTimes' | 'dropEmptiedArchived'>> {
     const sync = this.deps.sync();
     if (!sync) throw new Error('Tab-Bat: the tree is not loaded');
     return sync;
@@ -339,11 +500,11 @@ export class Commit {
    * Runs tasks strictly one after another, then saves and broadcasts their changes.
    * A task that returns an `Undoable` becomes a step that `undo` can take back.
    */
-  enqueue(task: Task): void {
+  enqueue(task: Task, answers?: string): void {
     this.queue = this.queue
       .then(
         this.watched(async () => {
-          const undoable = await Promise.resolve()
+          const made = await Promise.resolve()
             .then(task)
             .catch((error: unknown) => {
               // What the task changed before it threw is saved all the same, but as no step
@@ -352,7 +513,8 @@ export class Commit {
               this.deps.log('task-error', { message: errorForLog(error) });
               return undefined;
             });
-          await this.flush(undoable ?? undefined);
+          const undoable = made?.onlyInOthers ? undefined : made;
+          await this.flush(undoable ?? undefined, { answers });
         }),
       )
       .catch((error: unknown) => this.failed(error));
@@ -427,7 +589,11 @@ export class Commit {
             try {
               // What came from elsewhere: the device that made it moved its reading marks.
               await this.flush(undefined, { fromElsewhere: true });
-              saved = !this.saveFailing && this.unsaved.size === 0;
+              saved =
+                !this.saveFailing &&
+                this.unsaved.size === 0 &&
+                this.agreedUnsaved.size === 0 &&
+                this.copiesUnsaved.size === 0;
             } finally {
               resolve({ value, saved });
             }
@@ -490,10 +656,33 @@ export class Commit {
 
   private async saveChanges(changes: TreeChanges): Promise<void> {
     try {
-      await this.writeStorable(changes, (storable) => this.deps.store().save(storable));
+      await this.writeStorable(changes, (storable) =>
+        this.deps.store().save(storable, this.agreedToSave(), this.copiesToSave()),
+      );
     } finally {
       // The private list does not wait for the database: it is never in it.
       await this.keepPrivateInSession();
+    }
+  }
+
+  /**
+   * Writes what the running task changed so far, in the middle of it: the entries of a move
+   * between private and normal windows, before their old tabs close. A stop after that finds
+   * them in the database. The changes stay the task's own: its step, the views and its save
+   * come as always. Only with the mark of a confirmed move (`allowCrossing`), as nothing else
+   * may take entries out of a private list. A write that fails is only logged: the task's own
+   * save tries again and says so.
+   */
+  async saveConfirmedMove(): Promise<boolean> {
+    if (this.crossingAllowed !== 'confirmed-move') return false;
+    const sync = this.sync;
+    sync.normalizeLists();
+    try {
+      await this.saveChanges(this.unsaved.withEarlier(sync.tree.changesSoFar(), sync.tree));
+      return true;
+    } catch (error) {
+      this.deps.log('save-error', { message: errorForLog(error) });
+      return false;
     }
   }
 
@@ -559,7 +748,9 @@ export class Commit {
     const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
     try {
       await this.writeStorable(changes, (storable) =>
-        this.deps.store().saveWithParked(storable, park, unpark),
+        this.deps
+          .store()
+          .saveWithParked(storable, park, unpark, this.agreedToSave(), this.copiesToSave()),
       );
     } catch (error) {
       this.unsaved.keep(changes);
@@ -592,9 +783,23 @@ export class Commit {
     this.undoPrivateSeen = seen;
     try {
       await keep(stored);
+      this.toForget = false;
     } catch (error) {
       this.deps.log('undo-session-error', { message: errorForLog(error) });
       this.undoBehind = true;
+    }
+  }
+
+  /** The steps were forgotten, but the session's memory still holds them (see `forgetSteps`). */
+  private toForget = false;
+
+  /** Empties the steps in the session's memory; failed, it is tried again with the next save. */
+  private async forgetInSession(): Promise<void> {
+    try {
+      await this.deps.keepUndo?.(undoForSession([], [], () => false));
+      this.toForget = false;
+    } catch (error) {
+      this.deps.log('undo-session-error', { message: errorForLog(error) });
     }
   }
 
@@ -629,6 +834,8 @@ export class Commit {
   /** A save went through: what waited for it runs, and a failure before is over. */
   private async savedOk(): Promise<void> {
     this.unsaved.clear();
+    this.agreedUnsaved.clear();
+    this.copiesUnsaved.clear();
     this.retryMs = SAVE_RETRY_MS;
     if (this.saveFailing) {
       this.saveFailing = false;
@@ -670,7 +877,13 @@ export class Commit {
     later(() => {
       this.retryWaiting = false;
       // A task that changes nothing: its flush writes what is still unsaved.
-      if (this.saveFailing || this.unsaved.size > 0 || this.sessionBehind) {
+      if (
+        this.saveFailing ||
+        this.unsaved.size > 0 ||
+        this.agreedUnsaved.size > 0 ||
+        this.copiesUnsaved.size > 0 ||
+        this.sessionBehind
+      ) {
         this.enqueue(() => undefined);
       }
     }, ms);
@@ -692,56 +905,103 @@ export class Commit {
 
   /**
    * Saves what the last task changed, as a step if it is one, and makes a backup when due.
-   * `fromElsewhere`: the changes came from another device (`inQueueSaved`).
+   * `fromElsewhere`: the changes came from another device (`inQueueSaved`). `answers`: they
+   * were asked for by this message of a view, which the patch names (`SentByView`).
    */
   async flush(
     undoable?: Undoable,
-    { fromElsewhere = false }: { fromElsewhere?: boolean } = {},
+    { fromElsewhere = false, answers }: { fromElsewhere?: boolean; answers?: string } = {},
   ): Promise<void> {
     const sync = this.sync;
     // Tab by tab: a reading mark this step took away moves on, in the same step. Not for
     // what came from elsewhere, nor for undo and redo, which put the marks back themselves.
     const kind = undoable?.kind ?? 'step';
+    const restored = [...this.copiesOfTask];
+    this.copiesOfTask.clear();
     if (!fromElsewhere && kind === 'step') sync.settleReadingMarks?.();
+    // A window in the archive that nothing keeps any more is the newest there, the same way.
+    if (!fromElsewhere && kind === 'step') sync.settleArchiveTimes?.();
     // Every entry on the top level in its list, the lists together.
     sync.normalizeLists();
     const crossing = this.guardCrossings(
       sync.tree,
       undoable ? (undoable.kind ?? 'step') : 'change',
     );
+    // A window in the archive that this step left empty goes in it, the same way. After a
+    // crossing was put back, which can bring its last tab back into it.
+    if (!fromElsewhere && kind === 'step') sync.dropEmptiedArchived?.();
     // What this task changed; saved together with what an earlier save left unsaved.
     const taken = sync.tree.takeChanges();
     const changes = this.unsaved.withEarlier(taken, sync.tree);
     if (changes.upserts.length === 0 && changes.deletes.length === 0) {
+      // Only that the tree agrees with a sync record: a write of its own, nothing to tell.
+      const agreed = this.agreedToSave();
+      const copies = this.copiesToSave();
+      if (agreed || copies) {
+        try {
+          await this.deps.store().save(changes, agreed, copies);
+          await this.savedOk();
+        } catch (error) {
+          this.saveFailed(error);
+        }
+      }
       // Nothing to save; the private list and the steps may still wait for the session's memory.
       await this.keepPrivateInSession();
       await this.keepUndoInSession();
       return;
     }
-    if (undoable) {
+    // Steps about private windows that are gone now go too, also in every open view.
+    const forgot = this.forgetGoneWindows(taken);
+    if (undoable && !(kind === 'step' && changedNothing(undoable, taken, sync.tree.map))) {
       const { kind = 'step', ...rest } = undoable;
       const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;
-      steps.push({
+      const noted = (of: TreeChanges) =>
+        listsNoted(of, sync.tree.map, (listId) => this.keptPrivateNow().has(listId));
+      const lists = noted(changes);
+      // What came and went within the step (an entry made for a moment) is nothing to take back.
+      const lasting = new Map(
+        [...changes.previous].filter(([id, node]) => node !== null || sync.tree.get(id)),
+      );
+      const made: UndoStep = {
         ...rest,
+        ...(restored.length > 0 ? { restored } : {}),
+        id: crypto.randomUUID(),
         at: this.deps.now(),
-        previous: changes.previous,
-        lists: changes.lists,
+        previous: lasting,
+        lists,
         listsAfter: new Map(
-          [...changes.previous.keys()].flatMap((id) =>
+          [...lasting.keys()].flatMap((id) =>
             sync.tree.get(id) ? [[id, listOf(sync.tree.map, id)] as const] : [],
           ),
         ),
         // Only what this step changed: the entries of an earlier change still unsaved (of
         // another list, a private one perhaps) are not part of it.
         nodesAfter: new Map<NodeId, TreeNode | null>([
-          ...taken.deletes.map((id) => [id, null] as const),
+          ...taken.deletes.flatMap((id) => (lasting.has(id) ? [[id, null] as const] : [])),
           ...taken.upserts.map((node) => [node.id, node] as const),
         ]),
         ...(crossing ? { crossing } : {}),
-      });
-      if (steps.length > UNDO_STEPS_KEPT) steps.shift();
-      if (kind === 'step') this.redoSteps.length = 0;
-      this.undoBehind = true;
+        held: heldBelow(lists, sync.tree.map),
+        along: alongOut(lists, sync.tree.map),
+        privately: privatePartsOf(
+          { ...taken, lists: noted(taken) },
+          sync.tree.map,
+          rest.labelPrivate?.entries,
+        ),
+      };
+      // Of a private window that closed with this step, nothing is kept, not even for undo.
+      const step = this.withoutGone(made);
+      if (step) {
+        const before =
+          kind === 'step' && rest.joins !== undefined
+            ? steps.findIndex((one) => one.joins === rest.joins && one.crossing === crossing)
+            : -1;
+        if (before < 0) steps.push(step);
+        else steps[before] = joined(steps[before]!, step);
+        trimSteps(steps, UNDO_STEPS_KEPT, PRIVATE_STEPS_KEPT);
+        if (kind === 'step') this.redoSteps.length = 0;
+        this.undoBehind = true;
+      }
     }
     // Saved first, then the views are told: nothing between taking the changes and saving
     // them may throw them away.
@@ -753,9 +1013,18 @@ export class Commit {
       this.unsaved.keep(changes);
       this.saveFailed(error);
     }
-    if (undoable) this.tell(this.undoState());
-    this.tell({ type: 'patch', upserts: changes.upserts, deletes: changes.deletes });
-    if (!ok) return;
+    if (undoable || forgot) this.tell(this.undoState());
+    this.tell({
+      type: 'patch',
+      upserts: changes.upserts,
+      deletes: changes.deletes,
+      ...(answers !== undefined ? { answers } : {}),
+    });
+    if (!ok) {
+      // A cleared history is forgotten there whether saving works or not.
+      if (this.toForget) await this.forgetInSession();
+      return;
+    }
     await this.savedOk();
     // After the save: a step goes there only once its changes are in the database.
     await this.keepUndoInSession();
@@ -864,6 +1133,11 @@ export class Commit {
    * What `undo` would take back next and `redo` would do again, with the steps behind them:
    * labels, times and the private lists each would take entries out of.
    */
+  /** Whether the steps to undo hold the one with this key (`Undoable.joins`). */
+  holdsStep(key: string): boolean {
+    return this.undoSteps.some((step) => step.joins === key);
+  }
+
   undoState(): Extract<ToViewMessage, { type: 'undo-state' }> {
     const kept = this.keptPrivateNow();
     this.undoStatePrivateSeen = privateKey(kept);
@@ -889,6 +1163,63 @@ export class Commit {
     return privateListsUndoLeaves((id) => kept.has(id), step, sync.tree.map);
   }
 
+  /** A step without what it holds of private windows that are gone; undefined: nothing left. */
+  private withoutGone(
+    step: UndoStep,
+    gone = privateWindowGone(this.sync.tree.map),
+  ): UndoStep | undefined {
+    return withoutGoneWindows(step, gone, t.background.changeStep);
+  }
+
+  /**
+   * Nothing of a private window stays once it has closed (decision 0002): undo and redo forget
+   * it, however it went (closed in the browser or here, deleted, merged). `taken`: what the task
+   * running now changed. Gives whether a step changed or went.
+   */
+  private forgetGoneWindows(taken: TreeChanges): boolean {
+    const stacks = [this.undoSteps, this.redoSteps];
+    if (!stacks.some((steps) => steps.some((step) => step.privately))) return false;
+    const now = this.sync.tree.map;
+    // An entry that goes belongs to the window it went from, wherever a step knew it.
+    const went = privatePartsOf(
+      {
+        previous: new Map(taken.deletes.map((id) => [id, taken.previous.get(id) ?? null])),
+        lists: taken.lists,
+      },
+      now,
+    );
+    const gone = privateWindowGone(now);
+    let changed = false;
+    for (const steps of stacks) {
+      for (const step of [...steps]) {
+        step.privately = joinedParts(step.privately, went, { only: true });
+        const left = this.withoutGone(step, gone);
+        if (left === step) continue;
+        changed = true;
+        // The same step still, for a run of undo on its way through the history.
+        if (left) Object.assign(step, left);
+        else steps.splice(steps.indexOf(step), 1);
+      }
+    }
+    if (changed) this.undoBehind = true;
+    return changed;
+  }
+
+  /**
+   * The steps from the latest of a stack to the one with this id, as they are now; undefined
+   * when it is not there any more.
+   */
+  through(kind: 'undo' | 'redo', id: string): ReadonlySet<UndoStep> | undefined {
+    const steps = this.stepsOf(kind);
+    const at = steps.findIndex((step) => step.id === id);
+    return at < 0 ? undefined : new Set(steps.slice(at));
+  }
+
+  /** The steps of a stack, the oldest first. */
+  stepsOf(kind: 'undo' | 'redo'): readonly UndoStep[] {
+    return kind === 'undo' ? this.undoSteps : this.redoSteps;
+  }
+
   /** The step `undo` (or `redo`) would take back next. */
   latest(kind: 'undo' | 'redo'): UndoStep | undefined {
     return (kind === 'undo' ? this.undoSteps : this.redoSteps).at(-1);
@@ -903,8 +1234,8 @@ export class Commit {
   }
 
   /**
-   * A list leaves this device (parked, left, deleted): undo and redo forget their steps, so
-   * that none brings its entries back into another list.
+   * Undo and redo forget their steps: a list leaves this device (parked, left, deleted), so
+   * that none brings its entries back into another list, or the user clears the history.
    */
   forgetSteps(): void {
     if (this.undoSteps.length === 0 && this.redoSteps.length === 0) return;
@@ -912,6 +1243,7 @@ export class Commit {
     this.redoSteps.length = 0;
     // Forgotten in the session's memory too, at once: a restart must not bring them back.
     this.undoBehind = true;
+    this.toForget = true;
     void this.keepUndoInSession();
     this.tell(this.undoState());
   }

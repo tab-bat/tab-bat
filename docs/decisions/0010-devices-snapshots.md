@@ -11,7 +11,15 @@ Every browser profile with Tab-Bat is a device. Profiles get copied, extensions 
 ### Device identity and notes
 
 - Each installation has a device id and a name, shown as "Name · Browser". Each device writes an encrypted note into the storage locations it uses (name, browser, version, last seen, open windows, active lists, and the lists it reads: `reads`, active or read only, with their key), at changes and every 5 minutes (`PRESENCE_AGAIN_MS`). After 12 minutes without a note (`PRESENCE_FRESH_MS`) it counts as gone, after 30 days (`IN_USE_MS`) as stale.
-- If another installation wrote this device's note more recently (a copied profile), this device takes a new id. The time of the last own write has its own storage key and is stored before writing.
+- A device keeps its id after a crash of the computer (2026-12-16, #371). The browser's storage then goes back to an earlier state, while the note, the packs and the snapshots sent stay in the storage locations. Going on under the same id writes over no pack, and this device's packs from before the crash are read back ([0009](0009-sync-engine.md)). A number tidied away can be used again with other content, by a copy or after a crash while that place was away. The tree, the lists' records and the settings may also go back each on its own ([0009](0009-sync-engine.md)). A new id would leave the old device behind, and tidying up would wait for it until the user removed it.
+- A note names the browser session that wrote it (`run`, a random id, and `lasted`, for how long it wrote notes, at most 5 minutes counted between two, so that a clock put right is no long session). Another installation uses this id (a copied profile), and this device takes a new one, when a note says what no crash explains:
+  - in a place this session wrote to, a newer note of another session (a crash would have ended this session);
+  - a newer note than this device's last own write as remembered, from a session it does not know that wrote for 10 minutes or longer (`SETTLED_MS`): a crash loses only the last moments;
+  - a second such note from shorter sessions within 30 days (`STRANGER_MS`). The first is only noted and written over: a crash right after the browser started looks the same.
+- The old id stays with the other installation, so nothing of it is removed.
+- Known limits. Not recognized: a copy used only for less than 10 minutes at a time and less than once in 30 days, never while the other runs. Taken for a copy though it is none: two crashes within 30 days, each before the id of the new session reached the disk; a browser profile put back from an older disk image or backup; a clock that was ahead in an earlier session and is right now, when a cloud folder puts the note from then over the new one. Such a device gets a new id and loses nothing by it.
+- Until a copy is recognized (the next note when both run), both write under one id. A pack number taken by the other is never written over, and what the other wrote is read. They share, and take from each other: the snapshot file of each list (the last one written stays), the daily backups in the storage locations (the newest 14 of both together), and the device note (others see the open windows of the one that wrote last).
+- The time of the last own write and the sessions have their own storage keys and are stored before writing. Versions up to 1.5 write no `run`, ignore it, and take a new id at the first newer note: a copy on such a version steps aside by itself.
 - A storage key never gets a new meaning; a new meaning gets a new key.
 - Folders starting with `_` are never devices.
 
@@ -45,6 +53,8 @@ Every browser profile with Tab-Bat is a device. Profiles get copied, extensions 
 
 ## Rejected alternatives
 
+- A new id after every newer note (up to 1.5): a crash of the computer gave a device a new id, a wrong message and a leftover device. With the device removing that leftover by itself, it would have touched the files of a copy still in use.
+- Telling a copy by an id kept in the browser's storage: it is copied with the profile. Only the session storage is not.
 - Reusing an old storage key for "last written": every device took a new id after an update.
 - Deleting only the note to remove a device: other devices cannot tell a removed device from one whose note is missing, and a location that was away brings it back.
 - Removing on a time of the removing device: a device whose clock is behind would stay removed after it came back.

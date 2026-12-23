@@ -15,11 +15,15 @@ import {
   TREE_VIEW_PORT,
   type ConfirmableMessage,
   type FromViewMessage,
+  answeredWithDone,
+  type SentByView,
   type ToViewMessage,
   type LinkWaiting,
 } from '@/lib/messages';
+import { labsOf, type Labs } from '@/lib/labs';
 import {
   clickModeSetting,
+  labsSetting,
   linkMenuRecentSetting,
   linkTargetsUsedSetting,
   windowLabelSetting,
@@ -50,6 +54,7 @@ import {
 } from '@/lib/settings';
 import { tick } from 'svelte';
 import {
+  foldedAway,
   jumpTarget,
   panelStart,
   revealPlan,
@@ -120,10 +125,25 @@ import {
   savedTabCount,
   worksThrough,
 } from '@/lib/tree/tree-actions';
+import { canArchive, intoArchive } from '@/lib/tree/archive';
+import { archiveDrop } from '@/lib/tree/archive-drop';
 import { targetMoves } from '@/lib/tree/link-targets';
-import { showsOpensNext } from '@/lib/tree/reading-mark';
-import { visibleOrder } from '@/lib/tree/selection';
+import { scrolledSince, type ScrollSpot } from '@/lib/ui/menu-keys';
+import { askText } from '@/lib/ui/ask.svelte';
 import {
+  clearQueueChanges,
+  placeOf,
+  placeTyped,
+  queueChanges,
+  queuePlace,
+  queueTakes,
+  shownQueues,
+  type ShownQueue,
+} from '@/lib/tree/queue';
+import { opensWithWindow } from '@/lib/tree/start-tabs';
+import { inArchive, rowAfterLeaving, rowStillShown, visibleOrder } from '@/lib/tree/selection';
+import {
+  isArchivedWindow,
   PRIVATE_LIST,
   ROOT_ID,
   type ListId,
@@ -134,8 +154,13 @@ import {
 import { TreeSearch, nextHit } from './tree-search.svelte';
 import { splitPartners, TreeSelection } from './tree-selection.svelte';
 import { followMarks, oneKey, RowIndex } from './row-marks.svelte';
+import { DragAids } from './drag-aids.svelte';
+import { asked, ViewRequests, whenLate } from './view-requests';
 
 const RECONNECT_DELAY_MS = 500;
+
+/** How long the background may take to send its tree before the view says that it does not. */
+const NO_ANSWER_MS = 10_000;
 
 /** How long a notice that only confirms something stays. */
 const NOTICE_SECONDS = 4;
@@ -263,6 +288,10 @@ export class TreeClient {
   clickMode = $state<ClickMode>(clickModeSetting.fallback);
   /** How unnamed windows are labelled. */
   windowLabel = $state<WindowLabelMode>(windowLabelSetting.fallback);
+  /** Each experiment's value in Labs; every one off until the choices are read. */
+  labs = $state<Labs>(labsOf(undefined));
+  /** Whether the choices in Labs were read: the tree waits for them, so it is drawn once. */
+  labsReady = $state(false);
   /** The lists, how they are loaded here, and which heads are collapsed here. */
   lists = $state<ListInfo[]>(listsSetting.fallback);
   listStatus = $state<Record<string, ListStatus>>({});
@@ -551,9 +580,30 @@ export class TreeClient {
   get moveIds(): NodeId[] {
     return this.picked.moveIds;
   }
+  /**
+   * Whether entries of the tree are being dragged with the mouse (not moved with Ctrl+X,
+   * which marks them as dragged too): only then the helps for dragging apply.
+   */
+  get dragging(): boolean {
+    return this.picked.dragIds.length > 0 && this.picked.moveIds.length === 0;
+  }
+  /** What a drag needs besides the place (its settings, the label, the scrolling), and Labs. */
+  readonly drag = new DragAids();
   /** The open context menu, if any. */
   /** The context menu: for a row, or for a list's head (`listId`). */
-  contextMenu = $state<{ nodeId: NodeId; listId?: ListId; x: number; y: number } | undefined>();
+  contextMenu = $state<
+    | {
+        nodeId: NodeId;
+        listId?: ListId;
+        x: number;
+        y: number;
+        /** Opens with the entries of this "›" (right-click on a place in the queue). */
+        choosing?: 'queue';
+      }
+    | undefined
+  >();
+  /** The queued tab at whose place the dragged tabs would go into the queue (`queueDragWindow`). */
+  queueTarget = $state<NodeId | undefined>();
   /** Whether the quick list is shown over the tree. */
   quickListOpen = $state(false);
   /** A request that would open many tabs at once, waiting for the user's answer. */
@@ -575,6 +625,12 @@ export class TreeClient {
   );
   /** Counts the connections to the background: a new one means a new start there. */
   connection = $state(0);
+  /**
+   * Whether the connection is there now. Without it, what is meant for this connection only
+   * (a pick in the small window) goes nowhere, so the small window says at once that its link
+   * no longer waits.
+   */
+  connected = $state(false);
   /** Whether the question about moves between private and normal windows is switched off. */
   private acrossNoAsk = false;
   /** Whether the question about leaving a private list is switched off. */
@@ -641,7 +697,7 @@ export class TreeClient {
       copy,
       ...(always ? { always } : {}),
       ...(subject !== undefined ? { subject } : {}),
-      run: () => run(answer),
+      run: this.asNow(() => run(answer)),
       ...(cancel ? { cancel } : {}),
     };
   }
@@ -685,20 +741,24 @@ export class TreeClient {
   /**
    * Takes back the latest step, or does the one taken back again; first asks when that takes
    * entries out of a private list, as any move out of it (the background refuses it otherwise).
+   * `through`: from the history, every step up to and including the one with this id.
    */
-  takeBack(kind: 'undo' | 'redo', count = 1): void {
+  takeBack(kind: 'undo' | 'redo', through?: string): void {
     const steps = this.history[kind];
     if (steps.length === 0) return;
-    const take = Math.min(count, steps.length);
+    const at = through === undefined ? 0 : steps.findIndex((step) => step.id === through);
     // One question for the lists all of them leave. The yes counts for the lists it named:
     // the background goes on only while a step leaves no other (another step may be the
     // latest by the time it gets there), and stops at the first that does.
-    const left = leavesUpTo(steps, take);
+    const left = leavesUpTo(steps, at + 1);
+    // Asked first: the answer is about the step latest now, not what is latest by then. Else the
+    // button takes the latest there is: pressed twice, the views know the first one still.
+    const meant = through ?? (left.length > 0 && !this.leaveNoAsk ? steps[0]!.id : undefined);
     this.leaveOrNot(left, kind, (leave) =>
       this.send({
         type: kind,
         ...(leave ? { leave: [...left] } : {}),
-        ...(take > 1 ? { steps: take } : {}),
+        ...(meant !== undefined ? { through: meant } : {}),
       }),
     );
   }
@@ -744,6 +804,7 @@ export class TreeClient {
   /** Loads the settings and follows changes made on the settings page. */
   watchSettings(): void {
     this.watchLists();
+    this.drag.watch();
     void settingsWaiting
       .getValue()
       .then((value) => this.noticeWaiting(value))
@@ -760,6 +821,13 @@ export class TreeClient {
     void windowLabelSetting.getValue().then((mode) => (this.windowLabel = mode));
     clickModeSetting.watch((mode) => (this.clickMode = mode));
     windowLabelSetting.watch((mode) => (this.windowLabel = mode));
+    void labsSetting
+      .getValue()
+      .then((value) => (this.labs = labsOf(value)))
+      // ignore: not readable: every experiment stays off.
+      .catch(() => undefined)
+      .finally(() => (this.labsReady = true));
+    labsSetting.watch((value) => (this.labs = labsOf(value)));
     void partialWindowSetting.getValue().then((mode) => (this.partialWindow = mode));
     partialWindowSetting.watch((mode) => (this.partialWindow = mode));
     void openLoadSetting.getValue().then((mode) => (this.openLoad = mode));
@@ -784,14 +852,60 @@ export class TreeClient {
   private stopped = false;
   /** The wait before connecting again after the background dropped the connection. */
   private reconnecting: ReturnType<typeof setTimeout> | undefined;
+  /** What was asked of the background and has no word yet, also while it is away. */
+  private readonly requests = new ViewRequests();
+  /**
+   * Why the tree does not come: the background has not sent it for `NO_ANSWER_MS`, or said
+   * itself that it has none. Shown until it comes; nothing but text is taken meanwhile.
+   */
+  noAnswer = $state<string | undefined>();
+  /**
+   * What became of requests while the background was away, each once, until closed. Apart from
+   * `notice`, which the background's first words after its return would replace at once.
+   */
+  requestNotices = $state<string[]>([]);
+  private noAnswerTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Waits for the background's tree; the wait goes on over several connections. */
+  private awaitAnswer(): void {
+    this.noAnswerTimer ??= setTimeout(() => (this.noAnswer = t.tree.noAnswer), NO_ANSWER_MS);
+  }
+
+  private stopAwaiting(): void {
+    clearTimeout(this.noAnswerTimer);
+    this.noAnswerTimer = undefined;
+    this.noAnswer = undefined;
+  }
+
+  private sayOfRequests(text: string): void {
+    if (!this.requestNotices.includes(text)) this.requestNotices.push(text);
+  }
+
+  closeRequestNotice(text: string): void {
+    this.requestNotices = this.requestNotices.filter((said) => said !== text);
+  }
+
+  /** Whether something asked still waits for the background: the popup stays open for it. */
+  get holdsRequests(): boolean {
+    return this.requests.holds;
+  }
 
   connect(): void {
     if (this.stopped) return;
     if (this.panelWindowId === undefined) this.findPanelWindow();
-    const port = browser.runtime.connect({ name: TREE_VIEW_PORT });
+    this.awaitAnswer();
+    let port: Browser.runtime.Port;
+    try {
+      port = browser.runtime.connect({ name: TREE_VIEW_PORT });
+    } catch {
+      // ignore: no connection now: tried again, and said when it takes long.
+      this.connectSoon();
+      return;
+    }
     this.port = port;
     this.connection++;
-    this.announcePanel();
+    this.connected = true;
+    // Before anything is sent: a send that throws must not leave the view without them.
     port.onMessage.addListener((message: ToViewMessage) => this.receive(message));
     clearInterval(this.heartbeat);
     const heartbeat = setInterval(() => this.send({ type: 'ping' }), HEARTBEAT_INTERVAL_MS);
@@ -800,14 +914,24 @@ export class TreeClient {
       clearInterval(heartbeat);
       if (this.heartbeat === heartbeat) this.heartbeat = undefined;
       this.port = undefined;
+      this.connected = false;
       // A background that stopped opens nothing more; when it connects again it says anew.
       this.nextOpening = [];
+      this.titles = undefined;
       this.followHeld = false;
       clearTimeout(this.followRelease);
       this.followRelease = undefined;
-      clearTimeout(this.reconnecting);
-      if (!this.stopped) this.reconnecting = setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
+      if (this.stopped) return;
+      if (this.requests.ended()) this.sayOfRequests(t.tree.backgroundStopped);
+      this.awaitAnswer();
+      this.connectSoon();
     });
+    this.announcePanel();
+  }
+
+  private connectSoon(): void {
+    clearTimeout(this.reconnecting);
+    this.reconnecting = setTimeout(() => this.connect(), RECONNECT_DELAY_MS);
   }
 
   /**
@@ -819,10 +943,12 @@ export class TreeClient {
     this.stopped = true;
     const port = this.port;
     this.port = undefined;
+    this.connected = false;
     port?.disconnect();
     this.search.stop();
     clearTimeout(this.reconnecting);
     this.reconnecting = undefined;
+    this.stopAwaiting();
     clearInterval(this.heartbeat);
     this.heartbeat = undefined;
     clearTimeout(this.noticeTimer);
@@ -831,6 +957,8 @@ export class TreeClient {
     this.followRelease = undefined;
     clearTimeout(this.shownTimer);
     this.shownTimer = undefined;
+    clearTimeout(this.queueTimer);
+    this.queueWaits = undefined;
   }
 
   /** Shows a notice; a `transient` one closes by itself after a few seconds. */
@@ -871,9 +999,50 @@ export class TreeClient {
   }
 
   send(message: FromViewMessage): void {
+    const waits = answeredWithDone(message) && !this.requests.open;
+    if (waits && this.noAnswer !== undefined && whenLate(message) === undefined) {
+      if (asked(message)) this.sayOfRequests(t.tree.notDone);
+      return;
+    }
     this.panelFollow(message);
+    if (message.type === 'queue' || message.type === 'clear-queue') this.sayOnceQueued(message);
     // A plain copy: Firefox cannot send the proxies of reactive state (`$state`).
-    this.port?.postMessage($state.snapshot(message));
+    const sent = { ...$state.snapshot(message), ...this.askFor(message) } as SentByView;
+    if (waits) this.requests.wait(sent, Date.now());
+    else this.post(sent);
+  }
+
+  private post(message: SentByView): void {
+    if (!this.port) return;
+    try {
+      this.port.postMessage(message);
+    } catch {
+      // ignore: cannot be sent, now or later: said, and not counted as sent.
+      if (answeredWithDone(message)) this.sayOfRequests(t.tree.notSent);
+      return;
+    }
+    this.requests.went(message);
+  }
+
+  /** The tree came: what waited for it goes, as far as it is not too late for it. */
+  private sendWaiting(): void {
+    const { send, dropped } = this.requests.treeCame(Date.now());
+    if (dropped > 0) this.sayOfRequests(t.tree.notDone);
+    for (const message of send) this.post(message);
+  }
+
+  /** The `ask` of a move or delete from an entry of the menu chosen with the keys. */
+  private askFor(message: FromViewMessage): Pick<SentByView, 'ask'> {
+    if (this.actsOn === undefined || !movesOrDeletes(message)) return {};
+    const ask = crypto.randomUUID();
+    this.awaited = {
+      ask,
+      id: this.actsOn,
+      order: this.order,
+      at: { x: window.scrollX, y: window.scrollY },
+      until: Date.now() + FOLLOWED_MS,
+    };
+    return { ask };
   }
 
   /** Several messages as one step that undo takes back as a whole. */
@@ -891,6 +1060,8 @@ export class TreeClient {
   openElsewhere = $state<Record<NodeId, string[]>>({});
   /** Windows that went with their last open tab and open again in a moment, with their next tab. */
   nextOpening = $state<NextOpening[]>([]);
+  /** Titles of saved tabs being fetched: how many of how many. */
+  titles = $state<{ done: number; total: number } | undefined>();
   /** Following the active tab waits for a window opening again (`followWaits`). */
   private followHeld = false;
   /** Shows the active tab when no report of a new one follows a window opening again. */
@@ -1059,6 +1230,7 @@ export class TreeClient {
   }
 
   private insert(type: 'note' | 'separator', parentId: NodeId, index: number): void {
+    if (this.requests.holdsNew(type)) return;
     const id = crypto.randomUUID();
     this.send({ type: 'insert', node: { id, type }, parentId, index });
     this.renameDraft = '';
@@ -1112,7 +1284,89 @@ export class TreeClient {
     if (id === undefined) return;
     this.focusId = id;
     this.showFocus = show;
-    queueMicrotask(() => focusClear(rowElement(id)?.querySelector<HTMLElement>('.main')));
+    queueMicrotask(() => focusClear(mainOf(rowElement(id))));
+  }
+
+  /** The row an entry of the menu chosen with the keys acts on, while it runs (`byKeys`). */
+  private actsOn: NodeId | undefined;
+
+  /**
+   * The move or delete sent from an entry of the menu chosen with the keys: its `ask`, the row it
+   * was chosen on, the rows and the scroll position as they were, and until when its change
+   * still counts as just asked for. Until the user goes on (`goOn`).
+   */
+  private awaited:
+    | { ask: string; id: NodeId; order: readonly NodeId[]; at: ScrollSpot; until: number }
+    | undefined;
+
+  /**
+   * Runs an entry of the context menu chosen with the keys on the row `id`: what it sends that
+   * moves or deletes is told from other changes, and the keyboard follows it (`keepFocus`).
+   */
+  byKeys(id: NodeId | undefined, run: () => void): void {
+    const before = this.actsOn;
+    this.actsOn = id;
+    try {
+      run();
+    } finally {
+      this.actsOn = before;
+    }
+  }
+
+  /**
+   * Runs `run` later, after a question or a pick, as part of the entry of the menu that led to it.
+   */
+  private asNow<A extends unknown[]>(run: (...args: A) => void): (...args: A) => void {
+    const id = this.actsOn;
+    return id === undefined ? run : (...args) => this.byKeys(id, () => run(...args));
+  }
+
+  /** The user goes on elsewhere: the keyboard does not follow the change any more. */
+  goOn(): void {
+    this.awaited = undefined;
+  }
+
+  /** The move or delete a patch `answers`, if the keyboard still waits for it; once. */
+  private takeAwaited(answers: string | undefined): NodeId[] | undefined {
+    const awaited = this.awaited;
+    if (!awaited || answers !== awaited.ask) return undefined;
+    this.awaited = undefined;
+    const here = { x: window.scrollX, y: window.scrollY };
+    if (Date.now() > awaited.until || scrolledSince(awaited.at, here)) return undefined;
+    return [awaited.id, ...awaited.order];
+  }
+
+  /**
+   * The tree changed while the row `id` had the browser's focus. A row that moves is taken out of
+   * the page and put back, which leaves the focus on the page: it goes back to the row, without
+   * moving the view. `acted`: the change is the move or delete just asked for with the keys in
+   * the menu of a row (the first of these), with the rows as they were. Then the row comes into
+   * view; if it is not shown any more (deleted, or moved out of sight), the keyboard goes on from
+   * the row after it, as after the Delete key. A row that went for any other reason is not
+   * replaced: the next key must not act on a row the user did not choose.
+   */
+  private keepFocus(id: NodeId, acted: readonly NodeId[] | undefined): void {
+    if (document.activeElement !== document.body) return;
+    if (this.focusId !== undefined && this.focusId !== id) return;
+    const [from, ...before] = acted ?? [];
+    const followed = from === id;
+    if (this.order.includes(id)) {
+      if (followed) this.focusRow(id);
+      else this.giveFocusBack(id);
+      return;
+    }
+    if (!followed) return;
+    const next = rowStillShown(before, this.order, id);
+    if (next === undefined) return;
+    this.select(next);
+    this.focusRow(next);
+  }
+
+  /** The browser's focus back on a row: the view stays where it is, and the row's mark as it was. */
+  private giveFocusBack(id: NodeId): void {
+    const show = this.showFocus;
+    mainOf(rowElement(id))?.focus({ preventScroll: true });
+    this.showFocus = show;
   }
 
   /**
@@ -1286,11 +1540,12 @@ export class TreeClient {
       const node = nodes.get(id);
       if (node?.type !== 'window' || node.closingSince === undefined) continue;
       const listId = listOf(nodes, id);
-      // A list without a size of its own uses the last size chosen: never none.
-      const size = this.lists.find((list) => list.id === listId)?.archiveSize;
-      const outcome = closingOutcome(nodes, id, size ?? -1, neverStored(listId));
+      const size = this.archiveSizeOf(listId);
+      // Labs: closing a window worked tab by tab keeps its open tabs, as the background does.
+      const follows = this.labs.markFollowsFront;
+      const outcome = closingOutcome(nodes, id, size, neverStored(listId), follows);
       if (outcome !== undefined) {
-        closing.set(id, { outcome, title: closingTitleOf(outcome, size ?? -1) });
+        closing.set(id, { outcome, title: closingTitleOf(outcome, size) });
       }
     }
     return closing;
@@ -1316,9 +1571,132 @@ export class TreeClient {
     return nextTabShown(this.nodes, tabId, this.nextOpening);
   }
 
-  /** Tab by tab: whether a saved tab shows "Opens next" (`showsOpensNext`). */
-  readingNext(tabId: NodeId, windowId: NodeId | undefined): boolean {
-    return showsOpensNext(this.nodes, tabId, windowId);
+  /** What the windows worked tab by tab show of their queue, worked out once for all rows. */
+  private readonly queues: ReadonlyMap<NodeId, ShownQueue> = $derived(shownQueues(this.nodes));
+
+  /**
+   * Tab by tab: the place a saved tab shows among those that wait to be opened. The one that
+   * opens next has 1, also by the window's order with nothing in the queue.
+   */
+  queuePlace(tabId: NodeId, windowId: NodeId | undefined): number | undefined {
+    const queue = windowId === undefined ? undefined : this.queues.get(windowId);
+    return queue?.next === tabId ? 1 : queue?.places.get(tabId);
+  }
+
+  /**
+   * The entries being dragged, as the queue takes them: each selected one itself, also below
+   * another selected tab, which moves with it in the tree.
+   */
+  readonly queueDragIds: readonly NodeId[] = $derived(
+    this.dragging && this.dragIds[0] !== undefined ? this.selectedFor(this.dragIds[0]) : [],
+  );
+  /** The window whose queue takes them, if all of them may wait in it. */
+  readonly queueDragWindow: NodeId | undefined = $derived(
+    queueTakes(this.nodes, this.queueDragIds),
+  );
+
+  /**
+   * Whether the place of a tab in the queue takes the dragged entries: in their window, also
+   * below a dragged tab, which goes into the queue alone; not the place of one of them.
+   */
+  queueDrop(tabId: NodeId, windowId: NodeId | undefined): boolean {
+    return (
+      this.queueDragWindow !== undefined &&
+      this.queueDragWindow === windowId &&
+      !this.queueDragIds.includes(tabId) &&
+      this.queuePlace(tabId, windowId) !== undefined &&
+      !this.opensAsNext(tabId)
+    );
+  }
+
+  /**
+   * Whether a drop now goes to the marked place in the tree: not while the pointer is over a
+   * place in the queue, or over something that takes nothing.
+   */
+  get dropLands(): boolean {
+    return this.queueTarget === undefined && this.drag.refusal === undefined;
+  }
+
+  /** The place in the queue where the dragged entries land on the mark of this place. */
+  queueLands(place: number): number {
+    return placeOf(this.nodes, this.queueDragIds, place);
+  }
+
+  /**
+   * For screen readers: what the change of the queue just made here did, once the tree holds it
+   * ("": nothing to say).
+   */
+  queueSaid = $state('');
+  /** A change sent from here: the tabs it changes as they were, and what is said once it is there. */
+  private queueWaits: { tabs: readonly TabNode[]; say: () => string } | undefined;
+  private queueTimer: ReturnType<typeof setTimeout> | undefined;
+
+  /** Says a change of the queue when it arrives; nothing for one that changes nothing or fails. */
+  private sayOnceQueued(
+    message: Extract<FromViewMessage, { type: 'queue' | 'clear-queue' }>,
+  ): void {
+    const changes =
+      message.type === 'queue'
+        ? queueChanges(this.nodes, message.nodeIds, message.move)
+        : clearQueueChanges(this.nodes, message.nodeId);
+    const tabs = changes.flatMap(({ id }) => {
+      const tab = this.nodes.get(id);
+      return tab?.type === 'tab' ? [tab] : [];
+    });
+    this.queueSaid = '';
+    clearTimeout(this.queueTimer);
+    this.queueWaits = undefined;
+    if (tabs.length === 0) return;
+    const say = () => {
+      if (message.type === 'clear-queue') return t.treeItem.queueEmpty;
+      const place = queuePlace(this.nodes, message.nodeIds[0]!)?.place;
+      return place === undefined ? t.treeItem.queueNone : t.treeItem.queuePlaceTitle(place);
+    };
+    this.queueWaits = { tabs, say };
+    // Not arrived by then: it failed, and a later change is not this one.
+    this.queueTimer = setTimeout(() => (this.queueWaits = undefined), 5000);
+  }
+
+  /** After each change of the tree: says the change waited for, if it came with this one. */
+  private sayQueued(): void {
+    const waits = this.queueWaits;
+    const arrived = waits?.tabs.some((was) => {
+      const now = this.nodes.get(was.id);
+      return (
+        now?.type === 'tab' &&
+        (now.queueOrder !== was.queueOrder || now.readingMark !== was.readingMark)
+      );
+    });
+    if (!waits || !arrived) return;
+    this.queueWaits = undefined;
+    this.queueSaid = waits.say();
+    clearTimeout(this.queueTimer);
+    // Only this change, not the places moving up later.
+    this.queueTimer = setTimeout(() => (this.queueSaid = ''), 2000);
+  }
+
+  /** "Move to place …": asks for the place in the queue; too large a number is its end. */
+  async askQueuePlace(tabId: NodeId): Promise<void> {
+    const at = queuePlace(this.nodes, tabId);
+    if (!at) return;
+    const typed = await askText({
+      title: t.tree.queuePlaceTitle,
+      label: t.tree.queuePlaceLabel(at.count),
+      value: String(at.place),
+      action: t.tree.queuePlaceAction,
+    });
+    if (typed === undefined) return;
+    const place = placeTyped(typed);
+    if (place === undefined) this.showNotice(t.tree.queuePlaceNoNumber, { transient: true });
+    else this.send({ type: 'queue', nodeIds: [tabId], move: place });
+  }
+
+  /** Whether a tab's row shows that it opens with its window: marked so, where that counts. */
+  opensWithWindow(tabId: NodeId, windowId: NodeId | undefined): boolean {
+    const tab = this.nodes.get(tabId);
+    if (tab?.type !== 'tab' || !tab.startTab || windowId === undefined) return false;
+    const window = this.nodes.get(windowId);
+    return window?.type === 'window' && opensWithWindow(tab, window);
   }
 
   /** Whether a window the browser just closed came from the archive, unchanged since. */
@@ -1332,6 +1710,93 @@ export class TreeClient {
     this.send({ type: 'keep-from-archive', nodeIds: ids });
   }
 
+  /** "Keep in the list" for unnamed windows, or "Don't keep in the list". */
+  setKeptInList(ids: NodeId[], on: boolean): void {
+    this.send({ type: 'set-keep-in-list', nodeIds: ids, on });
+  }
+
+  /** How many windows the archive of a list keeps; without a size of its own never none. */
+  private readonly archiveSizeOf = (listId: ListId): number =>
+    this.lists.find((list) => list.id === listId)?.archiveSize ?? -1;
+
+  /** The windows among the nodes that can go to the archive (`canArchive`). */
+  archivable(ids: readonly NodeId[]): NodeId[] {
+    return ids.filter((id) => canArchive((n) => this.nodes.get(n), id, this.archiveSizeOf));
+  }
+
+  /** The windows among the dragged entries that the archive takes (see `archive-drop.ts`). */
+  readonly archiveDrop: readonly NodeId[] | undefined = $derived(
+    this.dragIds.length === 0
+      ? undefined
+      : archiveDrop(this.nodes, this.dragIds, this.archiveSizeOf),
+  );
+  /** Whether the archive takes any of the dragged entries. */
+  get archiveTakes(): boolean {
+    return (this.archiveDrop?.length ?? 0) > 0;
+  }
+
+  /** The window the focus follows out of the archive, and the row of the list if it is not shown. */
+  private focusFollows: { id: NodeId; else: NodeId | undefined } | undefined;
+
+  /**
+   * "Move back to the list": windows leave the archive without being opened. The keyboard goes
+   * on in the archive, where the user is, from a row that stays; with none left, from its heading.
+   * While searching the archive goes with its last match: then from the window itself, which the
+   * list shows now, or from the nearest row there.
+   */
+  takeFromArchive(ids: readonly NodeId[]): void {
+    const taken = ids.filter((id) => isArchivedWindow(this.nodes.get(id)));
+    if (taken.length === 0) return;
+    const folded = foldedAway(this.nodes, taken, this.hiddenLists, (listId) => {
+      const list = this.shownLists.find((one) => one.id === listId);
+      return list ? this.listLabel(list) : '';
+    });
+    this.send({ type: 'take-from-archive', nodeIds: taken, ...(folded ? { folded } : {}) });
+    const focused = this.focusId === undefined ? undefined : topLevelOf(this.nodes, this.focusId);
+    const from = focused && taken.includes(focused.id) ? focused.id : taken[0]!;
+    const next = rowAfterLeaving(this.nodes, this.order, taken, from, { archive: true });
+    this.clearSelection();
+    if (next !== undefined) return this.focusRow(next, { show: this.showFocus });
+    this.focusId = undefined;
+    if (this.filter !== undefined) {
+      this.focusFollows = { id: from, else: rowAfterLeaving(this.nodes, this.order, taken, from) };
+      return;
+    }
+    queueMicrotask(() =>
+      document.querySelector<HTMLElement>('[data-archive-head] button')?.focus(),
+    );
+  }
+
+  /** After each change of the tree: the window is in the list now, and its row gets the focus. */
+  private followFocus(): void {
+    const follows = this.focusFollows;
+    if (!follows || isArchivedWindow(this.nodes.get(follows.id))) return;
+    this.focusFollows = undefined;
+    // The user went on elsewhere meanwhile.
+    if (this.focusId !== undefined) return;
+    const show = this.showFocus;
+    void tick().then(() => {
+      this.focusRow(this.order.includes(follows.id) ? follows.id : follows.else, { show });
+    });
+  }
+
+  /**
+   * Windows go to the archive. They leave the selection, and the keyboard goes on from a row
+   * that stays: a key pressed next must not act on windows out of sight in the archive. Those
+   * the archive has no room for stay as they are (the background decides and says so).
+   */
+  moveToArchive(ids: readonly NodeId[]): void {
+    const { go } = intoArchive((id) => this.nodes.get(id), ids, this.archiveSizeOf);
+    this.send({ type: 'move-to-archive', nodeIds: [...ids] });
+    if (go.length === 0) return;
+    const focused = this.focusId === undefined ? undefined : topLevelOf(this.nodes, this.focusId);
+    const from = focused && go.includes(focused.id) ? focused.id : go[0]!;
+    const next = rowAfterLeaving(this.nodes, this.order, go, from);
+    this.clearSelection();
+    if (next === undefined) this.focusId = undefined;
+    else this.focusRow(next, { show: this.showFocus });
+  }
+
   /**
    * Locks the windows among the nodes, or unlocks them if all of them are locked
    * already. Returns false if there is no window among them.
@@ -1341,11 +1806,11 @@ export class TreeClient {
     if (!change) return false;
     this.send(change.message);
     // A locked window is often one to work through tab by tab: offered once. Otherwise it is
-    // said that its pinned tabs open with it.
+    // said which of its tabs open with it.
     const single = change.suggestNext;
     const locking = change.message.type === 'set-locked' && change.message.locked;
     if (locking && (single === undefined || this.nextOnCloseKnown)) {
-      this.showNotice(t.tree.lockPinned, { transient: true });
+      this.showNotice(t.tree.lockStartTabs, { transient: true });
     } else if (single !== undefined && !this.nextOnCloseKnown) {
       this.showNotice(t.tree.lockSuggestNext, {
         transient: true,
@@ -1512,8 +1977,10 @@ export class TreeClient {
 
   /** Moves entries to the start or the end of their level (a window: of the list). */
   moveToEdge(ids: NodeId[], edge: 'start' | 'end'): void {
-    const target = edgeTarget(this.nodes, ids, edge);
-    if (target) this.moveMany(ids, target.targetId, target.position);
+    // Windows in the archive have no place there: they stay.
+    const moving = ids.filter((id) => !isArchivedWindow(this.nodes.get(id)));
+    const target = edgeTarget(this.nodes, moving, edge);
+    if (target) this.moveMany(moving, target.targetId, target.position);
   }
 
   /** Whether flattening the hierarchy below a node changes anything. */
@@ -1556,8 +2023,9 @@ export class TreeClient {
     if (ids.length === 0) return;
     this.contextMenu = undefined;
     this.picked.startMoving(ids);
-    // With the lists' heads shown, a head is a place too (for an empty list the only one).
-    this.showNotice(t.tree.moveModeNotice(ids.length, this.showListHeads), {
+    // With the lists' heads shown, a head is a place too (for an empty list the only one), and
+    // so is the archive's heading for windows.
+    this.showNotice(t.tree.moveModeNotice(ids.length, this.showListHeads, this.archiveTakes), {
       action: { label: t.tree.moveModeCancel, run: () => this.cancelMoving() },
     });
   }
@@ -1572,6 +2040,10 @@ export class TreeClient {
    * the focused row, else into it, else after its window).
    */
   finishMoving(where: 'mark' | 'focus' = 'mark'): void {
+    // With the focus in the archive, windows go to its top, whatever the row.
+    if (where === 'focus' && this.archiveTakes && this.focusId !== undefined) {
+      if (inArchive(this.nodes, this.focusId)) return this.finishMovingIntoArchive();
+    }
     const target = this.picked.moveTarget(where);
     const ids = this.moveIds;
     this.cancelMoving();
@@ -1586,6 +2058,17 @@ export class TreeClient {
     const ids = this.moveIds;
     this.cancelMoving();
     if (ids.length > 0) this.moveToList(ids, listId);
+  }
+
+  /**
+   * The moving windows go to the archive (a click in it, Enter or Ctrl+V with the focus there), as
+   * dropping them on it does. Nothing where it takes none of them.
+   */
+  finishMovingIntoArchive(): void {
+    const ids = this.moveIds;
+    const takes = this.archiveTakes;
+    this.cancelMoving();
+    if (takes) this.moveToArchive(ids);
   }
 
   /** Collapses or expands all windows or all sections, as one undo step. */
@@ -1713,16 +2196,23 @@ export class TreeClient {
     this.contextMenu = undefined;
     this.quickListOpen = false;
     this.movePicking = [...ids];
+    this.pickTarget = this.asNow((targetId: NodeId) => this.moveToTarget(ids, targetId));
   }
+
+  /** Moves what "Find a target …" was opened for to the target picked. */
+  private pickTarget: ((targetId: NodeId) => void) | undefined;
 
   /**
    * The target picked in the quick list of "Find a target …": the entries it was opened for go
-   * there (`moveToTarget`), and the quick list closes. Read before it is cleared.
+   * there (`moveToTarget`), and the quick list closes. The focus is on the row again before a
+   * question opens, whose dialog gives it back to what had it.
    */
   pickMoveTarget(targetId: NodeId): void {
-    const ids = this.movePicking;
+    if (this.movePicking === undefined) return;
     this.movePicking = undefined;
-    if (ids) this.moveToTarget(ids, targetId);
+    if (this.focusId !== undefined) this.giveFocusBack(this.focusId);
+    this.pickTarget?.(targetId);
+    this.pickTarget = undefined;
   }
 
   /** Copies nodes next to or into a target as saved entries (Ctrl+drag). */
@@ -1871,13 +2361,23 @@ export class TreeClient {
         const { changed, gone } = snapshotChanges(this.nodes, message.nodes);
         this.take(changed, gone);
         this.loaded = true;
+        this.stopAwaiting();
+        this.sendWaiting();
         this.revealWaitingActive();
         this.showPanelStart();
         break;
       }
+      case 'done':
+        this.requests.done();
+        break;
       case 'patch':
-        this.take(message.upserts, message.deletes);
+        this.take(message.upserts, message.deletes, message.answers);
         this.revealWaitingActive();
+        break;
+      case 'no-tree':
+        // It answered: nothing to wait for. Its own words, until a tree comes after all.
+        this.stopAwaiting();
+        this.noAnswer = message.message;
         break;
       case 'notice':
         this.showNotice(message.message, { transient: message.transient });
@@ -1975,6 +2475,11 @@ export class TreeClient {
         }
         break;
       }
+      case 'title-progress': {
+        const { done, total } = message;
+        this.titles = done !== undefined && total !== undefined ? { done, total } : undefined;
+        break;
+      }
       case 'window-opened':
         if (this.panel && Date.now() < this.panelFollowUntil) {
           openSidePanel(message.windowId, { toggle: false });
@@ -2015,14 +2520,42 @@ export class TreeClient {
    * (no rename is sent for it, and the focus does not go back to it), its context menu and
    * the search's current match.
    */
-  private take(upserts: readonly TreeNode[], deletes: readonly NodeId[]): void {
+  private take(upserts: readonly TreeNode[], deletes: readonly NodeId[], answers?: string): void {
+    const acted = this.takeAwaited(answers);
+    const focused = document.activeElement;
+    const focusedId = focused?.matches('.row > .main')
+      ? focused.closest<HTMLElement>('.row')?.dataset.id
+      : undefined;
+    if (focusedId !== undefined) void tick().then(() => this.keepFocus(focusedId, acted));
     this.#nodes = withChanges(this.#nodes, upserts, deletes);
+    this.sayQueued();
+    this.followFocus();
     if (deletes.length === 0) return;
     for (const id of deletes) this.picked.forget(id);
     const gone = (id: NodeId | undefined) => id !== undefined && deletes.includes(id);
     if (gone(this.renamingId)) this.renamingId = undefined;
     if (gone(this.contextMenu?.nodeId)) this.contextMenu = undefined;
     if (gone(this.currentHit)) this.currentHit = undefined;
+  }
+}
+
+/** How long after it was asked for in the menu the keyboard follows a move or delete. */
+const FOLLOWED_MS = 5000;
+
+/** Whether a message moves or deletes entries (or asks for it among others, as one step). */
+function movesOrDeletes(message: FromViewMessage): boolean {
+  switch (message.type) {
+    case 'delete':
+    case 'move':
+    case 'move-to-target':
+    case 'new-window':
+      return true;
+    case 'move-to-list':
+      return message.copy !== true;
+    case 'batch':
+      return message.messages.some(movesOrDeletes);
+    default:
+      return false;
   }
 }
 
@@ -2069,6 +2602,9 @@ function materialize(id: string): boolean {
 function findRow(id: NodeId): HTMLElement | null {
   return document.querySelector<HTMLElement>(`.row[data-id="${CSS.escape(id)}"]`);
 }
+
+/** The part of a row that takes the focus. */
+const mainOf = (row: HTMLElement | null) => row?.querySelector<HTMLElement>('.main');
 
 /** The row of an entry in the page; the virtual tree puts it there first if needed. */
 function rowElement(id: NodeId): HTMLElement | null {
@@ -2119,6 +2655,7 @@ function viewTop(): number {
  * browser scrolls only what is outside the window, and the notice floats inside it.
  */
 export function keepClearOfNotice(element: Element | null | undefined): void {
+  // The topmost, with one above the other.
   const notice = document.querySelector('.notice');
   if (!element || !notice) return;
   const delta = clearOfBottom(

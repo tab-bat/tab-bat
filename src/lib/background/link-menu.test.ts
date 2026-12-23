@@ -71,6 +71,11 @@ interface Faults {
   viewFails?: boolean;
   /** Each entry the browser is given waits for this first (a build that takes its time). */
   createGate?: Promise<void>;
+  /** Called when the browser is given an entry, before `createGate` holds it. */
+  creating?: () => void;
+  /** The session's memory and the browser's menu, as a background before this one left them. */
+  before?: { session: Map<string, unknown>; items: Map<string, MenuItem> };
+  sessionFails?: boolean;
 }
 
 /** The open view that asks in these tests, as `askInView` gives it. */
@@ -105,28 +110,38 @@ function setup(start: Faults = {}) {
     keptPrivate: (id: string) => id === SECRET || id === 'private',
   } as unknown as ListsController;
   const notices: string[] = [];
+  /** What each notice says of the work it comes from (`NoticeOptions.outcome`). */
+  const outcomes: (string | undefined)[] = [];
   const logged: string[] = [];
   const opened: NodeId[][] = [];
   const actions = {
     moveEntry: vi.fn(async () => undefined),
+    settleHeldBack: () => Promise.resolve(),
     naming: (_ids: readonly NodeId[], _text: unknown, plain: string) => ({ label: plain }),
+    namingBut: (_ids: readonly NodeId[], _text: unknown, plain: string) => () => ({
+      label: plain,
+    }),
     openAddedTabs: vi.fn(async (ids: Iterable<NodeId>) => {
       const list = [...ids];
       opened.push(list);
       return list;
     }),
   };
-  const items = new Map<string, MenuItem>();
+  const items = start.before?.items ?? new Map<string, MenuItem>();
   /** How often the menu was built again in the browser, and its setting read. */
   const counts = { rebuilt: 0, read: 0, asked: 0 };
   /** Answers about windows held back (`slowWindows`), to let go in any order. */
   const answers: (() => void)[] = [];
   const refreshed = vi.fn();
   const windows: string[] = [];
+  /** The small windows closed with an answer, and how many links were in by then. */
+  const closed: { token: string; nodes: number }[] = [];
   /** The menu each small window was opened for, by its token. */
   const windowMenus = new Map<string, string>();
   /** The questions handed to the open Tab-Bat window. */
   const inView: { token: string; menu: string }[] = [];
+  /** The windows brought to the front after a question in the view. */
+  const toFront: number[] = [];
   let used: unknown = [];
   const links = createLinkMenu(
     {
@@ -134,7 +149,10 @@ function setup(start: Faults = {}) {
       commit,
       lists,
       log: (kind) => logged.push(kind),
-      notify: (text) => notices.push(text),
+      notify: (text, options) => {
+        notices.push(text);
+        outcomes.push(options?.outcome);
+      },
     },
     actions,
     {
@@ -142,6 +160,7 @@ function setup(start: Faults = {}) {
         ? undefined
         : {
             create: async (item) => {
+              faults.creating?.();
               if (faults.createGate) await faults.createGate;
               if (faults.createFails) throw new Error('menu refused');
               items.set(item.id, item);
@@ -176,6 +195,9 @@ function setup(start: Faults = {}) {
         windows.push(token);
         windowMenus.set(token, menu);
       },
+      closeSmallWindow: (_port, token) => closed.push({ token, nodes: state.sync.tree.map.size }),
+      showingNotices: (work) => work(),
+      toFront: (windowId) => toFront.push(windowId),
       askInView: async (token, menu) => {
         if (faults.viewFails) throw new Error('view gone');
         if (!faults.view) return undefined;
@@ -196,6 +218,22 @@ function setup(start: Faults = {}) {
         );
       },
       noWindow: NO_WINDOW,
+      ...(start.before
+        ? {
+            session: {
+              get: async (key: string) => {
+                if (faults.sessionFails) throw new Error('session unreadable');
+                return { [key]: start.before!.session.get(key) };
+              },
+              set: async (values: Record<string, unknown>) => {
+                if (faults.sessionFails) throw new Error('session full');
+                for (const [key, value] of Object.entries(values)) {
+                  start.before!.session.set(key, value);
+                }
+              },
+            },
+          }
+        : {}),
       delayMs: start.delayMs ?? 0,
       ...(faults.label
         ? {
@@ -221,10 +259,7 @@ function setup(start: Faults = {}) {
     tree()
       .childrenOf(id)
       .filter((node): node is TabNode => node.type === 'tab' && node.url === LINK);
-  const click = async (
-    menuItemId: string,
-    tab: { id?: number; incognito: boolean } = { id: 10, incognito: false },
-  ) => {
+  const click = async (menuItemId: string, tab: LinkSourceTab = { id: 10, incognito: false }) => {
     links.clicked({ menuItemId, linkUrl: LINK, linkText: 'A story' }, tab);
     await settle();
   };
@@ -248,7 +283,10 @@ function setup(start: Faults = {}) {
     links,
     items,
     windows,
+    closed,
     notices,
+    outcomes,
+    openAddedTabs: actions.openAddedTabs,
     logged,
     opened,
     views,
@@ -260,6 +298,7 @@ function setup(start: Faults = {}) {
     pagesIn,
     windowMenus,
     inView,
+    toFront,
     used: () => used,
     labelAsked,
     faults,
@@ -268,6 +307,59 @@ function setup(start: Faults = {}) {
     answers,
   };
 }
+
+describe('the link menu after the background slept (Chrome keeps it)', () => {
+  const slept = () => ({
+    session: new Map<string, unknown>(),
+    items: new Map<string, MenuItem>(),
+  });
+
+  it('a woken background leaves the menu alone while it is still right', async () => {
+    const before = slept();
+    expect(await setup({ before }).links.build()).toBe(true);
+    const entries = [...before.items.keys()];
+    const woken = setup({ before });
+    expect(await woken.links.build()).toBe(false);
+    expect(woken.counts.rebuilt).toBe(0);
+    expect([...before.items.keys()]).toEqual(entries);
+    // A change is built as ever, and is what the next one compares with.
+    woken.state.sync.rename('o', 'Bureau');
+    expect(await woken.links.build()).toBe(true);
+    expect(await setup({ before }).links.build()).toBe(true);
+  });
+
+  it('keeps no title of the menu, only a digest', async () => {
+    const before = slept();
+    await setup({ before }).links.build();
+    expect([...before.session.values()]).toEqual([expect.stringMatching(/^[0-9a-f]{64}$/)]);
+  });
+
+  it('stopped halfway through a build, the next background builds it anew', async () => {
+    const before = slept();
+    await setup({ before }).links.build();
+    // Halfway: the first entry is being created. Its digest is real work outside the event
+    // loop, so no number of turns of it says the build got that far.
+    let halfway = () => {};
+    const atCreate = new Promise<void>((resolve) => (halfway = resolve));
+    const stopped = setup({ before, createGate: new Promise(() => undefined), creating: halfway });
+    stopped.state.sync.rename('o', 'Bureau');
+    void stopped.links.build();
+    await atCreate;
+    expect(before.items.size).toBe(0);
+    // The tree is as the menu was before that build.
+    expect(await setup({ before }).links.build()).toBe(true);
+    expect(before.items.size).toBeGreaterThan(0);
+  });
+
+  it('a build that fails, or a session that cannot be read or written: built anew', async () => {
+    const before = slept();
+    await setup({ before, createFails: true }).links.build();
+    expect(await setup({ before }).links.build()).toBe(true);
+    const full = setup({ before, sessionFails: true });
+    expect(await full.links.build()).toBe(true);
+    expect(full.items.size).toBeGreaterThan(0);
+  });
+});
 
 describe('the link menu', () => {
   it('is built from the tree, and taken away when it is turned off', async () => {
@@ -409,9 +501,13 @@ describe('a link from a private page', () => {
     await s.links.answer(token, 'l', { leave: false }, s.port);
     expect(s.linksIn('l')).toEqual([]);
     expect(s.views.at(-1)).toMatchObject({ link: { ask: { targetId: 'l' } } });
+    expect(s.closed).toEqual([]);
 
+    const nodes = s.state.sync.tree.map.size;
     await s.links.answer(token, 'l', { leave: true }, s.port);
     expect(s.linksIn('l')).toHaveLength(1);
+    // The small window closes first, then the link goes in.
+    expect(s.closed).toEqual([{ token, nodes }]);
     expect(s.views.at(-1)).toEqual({ type: 'link', token, added: true });
     // Asked once only.
     await s.links.answer(token, 'l', { leave: true }, s.port);
@@ -668,6 +764,44 @@ describe('where a link comes from', () => {
     expect(s.opened).toHaveLength(1);
     expect(s.notices.at(-1)).toBe('Link opened in the background.');
     expect(s.used()).toEqual([]);
+  });
+
+  it('the small window closed meanwhile: the link is added, with its undo step', async () => {
+    const s = setup();
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    const gone = {
+      postMessage: () => {
+        throw new Error('Attempting to use a disconnected port object');
+      },
+    };
+    const step = await s.links.answer(s.windows[0]!, 'l', { leave: true }, gone);
+    expect(s.linksIn('l')).toHaveLength(1);
+    expect(step).toMatchObject({ label: 'Add link' });
+  });
+
+  it('a link in the tree that then cannot be opened is added, saved, with its undo step', async () => {
+    const s = setup();
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    s.openAddedTabs.mockRejectedValueOnce(new Error('broken'));
+    const step = await s.links.answer(s.windows[0]!, 'o', { leave: true }, s.port);
+    expect(s.linksIn('o')).toHaveLength(1);
+    expect(step).toMatchObject({ label: 'Add link' });
+    expect(step).not.toHaveProperty('close');
+    expect(s.notices.at(-1)).toBe('Link saved in “Office”.');
+  });
+
+  it('a link that cannot be added is said, as the small window is closed', async () => {
+    const s = setup();
+    await s.click('tb-link:open:t:o', { id: 77, incognito: true });
+    vi.spyOn(s.state.sync, 'addLink').mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    await expect(s.links.answer(s.windows[0]!, 'o', { leave: true }, s.port)).rejects.toThrow(
+      'broken',
+    );
+    expect(s.linksIn('o')).toEqual([]);
+    expect(s.notices.at(-1)).toBe('It could not be added to Tab-Bat. Try again in a moment.');
+    expect(s.outcomes.at(-1)).toBe('failed');
   });
 
   it('a target gone while the small window asked: asked for another, nothing added', async () => {
@@ -1236,6 +1370,36 @@ describe('the question in an open view of Tab-Bat', () => {
     expect(told.link?.ask).toBeUndefined();
     expect(s.windows).toEqual([token]);
     expect(s.notices).toHaveLength(1);
+  });
+
+  it('after the answer, a yes or a no, the window the menu was used in is in front again', async () => {
+    const s = setup({ view: true });
+    const tab = { id: 77, windowId: 50, incognito: true };
+    await s.click('tb-link:open:t:o', tab);
+    // Not answered yet: the background asks again.
+    await s.links.answer(s.inView[0]!.token, 'o', { leave: false }, s.port);
+    expect(s.toFront).toEqual([]);
+    await s.links.answer(s.inView[0]!.token, 'o', { leave: true }, s.port);
+    expect(s.toFront).toEqual([50]);
+    await s.click('tb-link:open:t:o', tab);
+    s.links.cancel(s.inView[1]!.token);
+    expect(s.toFront).toEqual([50, 50]);
+  });
+
+  it('only after the last question of the view; never for the small window or a view that closed', async () => {
+    const s = setup({ view: true });
+    const tab = { id: 77, windowId: 50, incognito: true };
+    await s.click('tb-link:open:t:o', tab);
+    await s.click('tb-link:fav:t:l', tab);
+    s.links.cancel(s.inView[0]!.token);
+    expect(s.toFront).toEqual([]);
+    s.links.cancel(s.inView[1]!.token);
+    expect(s.toFront).toEqual([50]);
+    await s.click('tb-link:open:t:o', tab);
+    s.links.viewClosed(VIEW);
+    await s.click('tb-link:find', tab);
+    s.links.cancel(s.windows[0]!);
+    expect(s.toFront).toEqual([50]);
   });
 
   it('"Move this tab to" asks there too', async () => {

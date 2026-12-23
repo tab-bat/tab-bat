@@ -70,6 +70,7 @@ async function setup(initial: ListInfo[] = [{ id: MAIN_LIST, name: 'Main', archi
   const bg: Background = {
     state,
     commit,
+    endTitles: () => Promise.resolve(),
     lists: listsCtl,
     read: {
       window: () => Promise.resolve(undefined),
@@ -82,6 +83,8 @@ async function setup(initial: ListInfo[] = [{ id: MAIN_LIST, name: 'Main', archi
     showTreeWindow: () => Promise.resolve(),
     allRemotes: () => [],
     windowLinks: () => [],
+    dropPrivateTexts: () => Promise.resolve(),
+    keepSavedAtQuit: () => Promise.resolve(),
   };
   const actions = createBrowserActions(bg);
   state.store = store;

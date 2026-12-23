@@ -32,6 +32,44 @@ export function canOpenAtStart(nodes: Nodes, id: NodeId): boolean {
 }
 
 /**
+ * Whether a window can be switched to "Keep in the list" and back: an unnamed window on the
+ * top level, open or saved, outside the archive (which has "Move back to the list" and keeps
+ * nothing) and outside the private windows (which end with their session). A named window
+ * stays anyway. A window opened from the archive, named or not, can be kept as well (`isGhost`).
+ */
+export function canKeepInList(nodes: Nodes, id: NodeId): boolean {
+  const node = nodes.get(id);
+  if (node?.type !== 'window' || node.parentId !== ROOT_ID || neverStored(node.listId)) {
+    return false;
+  }
+  return node.archivedAt === undefined && !node.name;
+}
+
+/**
+ * Whether a window counts as a named one where the list shows windows apart (the quick list's
+ * closed windows): named, or kept in the list by the user (`keepInList`) outside the archive,
+ * where the field keeps nothing. Both stay whole when they close (`staysWhenClosed`).
+ */
+export function countsAsNamed(node: WindowNode): boolean {
+  return Boolean(node.name) || isKeptUnnamed(node);
+}
+
+/**
+ * Whether an unnamed window is kept in the list by the user ("Keep in the list", "Move back to
+ * the list"): the row shows a mark for it. A named window stays anyway and shows none.
+ */
+export function isKeptUnnamed(node: WindowNode): boolean {
+  // Not in the private windows, which end with their session: there it keeps nothing, and the
+  // menu offers no switch (`canKeepInList`).
+  return (
+    !node.name &&
+    Boolean(node.keepInList) &&
+    node.archivedAt === undefined &&
+    !neverStored(node.listId)
+  );
+}
+
+/**
  * Whether a window opens at start because the section it stands in is marked so, as
  * `markedAtStart` counts it (which walks the whole top level at once). The section heading
  * stands on the top level of the window's own list, so it can carry the mark whenever the
@@ -44,18 +82,19 @@ export function inMarkedSection(nodes: Nodes, id: NodeId): boolean {
 
 /**
  * Whether a window stays in the tree with all its tabs when it is closed: kept by itself
- * (`isKeptWindow`: named, a favourite, one by one only, marked "Open at start"), or in a
- * section marked "Open at start", so that it opens at the next start as the mark promises.
+ * (`isKeptWindow`: named, a favourite, one by one only, marked "Open at start"), taken back
+ * from the archive or kept out of it by the user (`keepInList`), or in a section marked "Open at start", so that it
+ * opens at the next start as the mark promises.
  */
 export function staysWhenClosed(nodes: Nodes, window: WindowNode): boolean {
-  return isKeptWindow(window) || inMarkedSection(nodes, window.id);
+  return isKeptWindow(window) || Boolean(window.keepInList) || inMarkedSection(nodes, window.id);
 }
 
 /**
  * The windows marked "Open at start", in the order of the tree: each window marked so, and
  * each window of a section marked so (up to the next section heading of its list, as
  * sections go), open or saved. Left out: windows in the archive or of the private windows,
- * and windows without a tab to open: of a window set to one by one only, without a pinned
+ * and windows without a tab to open: of a window set to one by one only, without a start
  * tab or a next tab (`opensWith`), as it opens with those only.
  */
 export function markedAtStart(nodes: Nodes): WindowNode[] {
@@ -107,7 +146,7 @@ export function linkedToEmptyWindow(nodes: Nodes, windows: readonly WindowAtStar
 }
 
 /**
- * Whether opening the window at start opens any tab: one set to one by one only its pinned
+ * Whether opening the window at start opens any tab: one set to one by one only its start
  * tabs and next tab (as if closed, also when the browser brought it back), else any tab.
  */
 function opensAtStart(nodes: Nodes, window: WindowNode): boolean {

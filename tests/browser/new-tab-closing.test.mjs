@@ -2,6 +2,7 @@
 // A window closed in the browser that holds only new tab pages does not go to the archive:
 // nothing of it stays. A named one stays in the list; one with a saved tab keeps that tab,
 // and its open new tab goes without a window of its own in the archive.
+// covers: src/lib/tree/closing.ts, src/lib/tree/new-tab.ts, src/lib/tree/sync.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

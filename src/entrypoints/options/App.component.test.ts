@@ -66,9 +66,8 @@ describe('the settings page', () => {
     window.dispatchEvent(new HashChangeEvent('hashchange'));
     await vi.waitFor(() => expect(pageShown('advanced')).toBe(true));
     expect(pageShown('data')).toBe(false);
-    // Without an experiment, no Labs: neither its section nor a part to reset.
-    expect(document.getElementById('labs')).toBeNull();
-    expect(section('reset-settings').textContent).not.toContain('Labs');
+    // With experiments, Labs has its section (its part to reset: tests/browser/labs.test.mjs).
+    expect(document.getElementById('labs')).not.toBeNull();
     // The navigation says which page is shown.
     const nav = screen.getByRole('navigation');
     expect(within(nav).getByRole('link', { name: 'Advanced' }).getAttribute('aria-current')).toBe(
@@ -113,8 +112,8 @@ describe('the settings page', () => {
         .getAllByRole('link')
         .map((link) => link.getAttribute('href')),
     ).toEqual(['#settings', '#data', '#advanced', '#shortcuts', '#news', '#developer']);
-    // No experiment: said so.
-    expect(section('dev-labs').textContent).toContain(t.devMenu.labsNone);
+    // The experiments, as on "Advanced".
+    expect(section('dev-labs').textContent).toContain(t.options.labsIntro);
     await fireEvent.click(version);
     expect(note()).toBe(t.devMenu.already);
 

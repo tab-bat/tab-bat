@@ -41,10 +41,11 @@
    */
   let openedFrom: string[] = [];
 
-  $effect(() => {
-    void client.contextMenu;
-    choosing = undefined;
-    openedFrom = [];
+  // Before the menu is drawn: one that opens with a list of choices focuses its first entry.
+  $effect.pre(() => {
+    const opensWith = client.contextMenu?.choosing;
+    choosing = opensWith;
+    openedFrom = opensWith === 'queue' ? [t.contextMenu.queue] : [];
   });
 
   /** The selected nodes the menu acts on, if the menu belongs to a selection of several. */
@@ -84,6 +85,8 @@
         return text.sortHeading;
       case 'tabByTab':
         return text.tabByTabHeading;
+      case 'queue':
+        return text.queueHeading;
       case undefined:
         return selection.length > 0 ? text.selectedCount(selection.length) : undefined;
       default:
@@ -128,12 +131,17 @@
   const uid = $props.id();
   const headingId = `${uid}-heading`;
 
-  function choose(item: MenuItem) {
+  /** `byKeys`: with Enter or Space (or a screen reader), not with the mouse. */
+  function choose(item: MenuItem, byKeys = false) {
     // Greyed: reachable by the keys, so that its reason is read, but it does nothing.
     if (item.disabled) return;
+    // The focus goes back to the row (menuKeys); from there the keyboard goes on, also when
+    // the entry moves or deletes the row.
+    const keys = byKeys && !item.stay && target?.listId === undefined;
     if (!item.stay) close();
     const before = choosing;
-    item.run();
+    if (keys) client.byKeys(client.focusId, item.run);
+    else item.run();
     if (item.stay && choosing !== before) {
       void focusAfterSwitch(item.label === t.contextMenu.back, item.label);
     }
@@ -271,7 +279,7 @@
             class:danger={item.danger}
             aria-disabled={item.disabled ? 'true' : undefined}
             aria-describedby={hintId}
-            onclick={() => choose(item)}
+            onclick={(event) => choose(item, event.detail === 0)}
           >
             <span class="label">
               {#if item.color}<span class="swatch" style:background="var(--color-{item.color})"

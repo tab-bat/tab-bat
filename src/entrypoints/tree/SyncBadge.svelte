@@ -159,4 +159,12 @@
     font-weight: 700;
     line-height: 1;
   }
+
+  /* Forced colors drop the background: the dot of a sync that is well would be gone. */
+  @media (forced-colors: active) {
+    .sync-badge:not(.syncing, .error) .dot {
+      forced-color-adjust: none;
+      background: ButtonText;
+    }
+  }
 </style>

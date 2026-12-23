@@ -8,6 +8,7 @@ import type { ToViewMessage } from '../messages';
 import type { PrivateCloseMode } from '../private-windows';
 import type { MoveIntoSavedMode } from '../settings';
 import type { TreeStore } from '../storage/db';
+import { Reopened } from '../tree/reopened';
 import type { BrowserWindow, TreeSync } from '../tree/sync';
 import type { NodeId } from '../tree/types';
 import type { Commit } from './commit';
@@ -43,10 +44,17 @@ export interface BackgroundState {
   nextOpening: Map<NodeId, NodeId>;
   /** Windows that close because their tabs went into a saved window, with their nodes. */
   movedAway: Map<number, NodeId>;
+  /**
+   * Those of `movedAway` that were merged into another window: with nothing left in them they go
+   * when they close, whatever marks they still have.
+   */
+  mergedAway: Set<NodeId>;
   /** The browser window in front, as the browser said last. */
   focusedWindowId?: number;
   /** The active tab the views were told of last. */
   reportedActiveTab?: string;
+  /** What tells a window of one page the browser brings back (see `reopened.ts`). */
+  reopened: Reopened;
   /** Members of a room: windows open on the others, as last read. */
   openOnOthers: Map<NodeId, string[]>;
   /** From the settings. */
@@ -69,12 +77,14 @@ export function newState(
     store: undefined as unknown as TreeStore,
     following: new Set(),
     inFront: new Map(),
+    reopened: new Reopened(),
     openingAtEnd: false,
     mirroring: false,
     openingSaved: 0,
     quietTabs: new Set(),
     nextOpening: new Map(),
     movedAway: new Map(),
+    mergedAway: new Set(),
     openOnOthers: new Map(),
     arrangeTabStrip: false,
     newTabBelow: false,
@@ -92,13 +102,25 @@ export interface WindowReader {
   allWindows(): Promise<BrowserWindow[]>;
 }
 
+export interface NoticeOptions {
+  /** It only confirms something. */
+  transient?: boolean;
+  /**
+   * Said of what the queue's task does right now, which did not work or only in part: after a
+   * move whose small window is closed, it must be seen (see `unseen-notices.ts`).
+   */
+  outcome?: 'failed' | 'partly';
+}
+
 export interface Background {
   state: BackgroundState;
   commit: Commit;
   lists: ListsController;
   read: WindowReader;
+  /** Ends getting titles and closes its tabs (`title-run.ts`), as all windows are about to close. */
+  endTitles(): Promise<void>;
   log(kind: string, data?: Record<string, unknown>): void;
-  notify(message: string, options?: { transient?: boolean }): void;
+  notify(message: string, options?: NoticeOptions): void;
   broadcast(message: ToViewMessage): void;
   /** For the tree window only; waits for it while it opens. */
   toTreeWindow(message: ToViewMessage): void;
@@ -110,6 +132,18 @@ export interface Background {
   windowLinks(): WindowLink[];
   /** The timer for time limits on browser calls (`time-limit.ts`); without it, the real one. */
   timer?: Timer;
+  /**
+   * Writes the diagnostic log at once instead of a moment later, for steps after which the
+   * browser may quit before the log's timer runs.
+   */
+  flushLog?: () => Promise<void>;
+  /** Drops the page texts kept for pages now in a private list (`PageTexts.dropPrivate`). */
+  dropPrivateTexts(): Promise<unknown>;
+  /**
+   * Keeps which windows "Save all and quit" saved, for the next start (`session-start.ts`), in
+   * place of those kept before; none clears them.
+   */
+  keepSavedAtQuit(nodeIds: readonly NodeId[]): Promise<void>;
 }
 
 /**

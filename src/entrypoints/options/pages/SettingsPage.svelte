@@ -22,6 +22,8 @@
   import SettingMark from '../marks/SettingMark.svelte';
   import Colors from '../parts/Colors.svelte';
   import WindowLabel from '../parts/WindowLabel.svelte';
+  import DropPreview from '../parts/DropPreview.svelte';
+  import DropBlock from '../parts/DropBlock.svelte';
   import Motion from '../parts/Motion.svelte';
   import Language from '../parts/Language.svelte';
   import Search from '../parts/Search.svelte';
@@ -77,6 +79,8 @@
   {#snippet markEnd()}<SectionSync groups={['appearance']} />{/snippet}
   <Colors />
   <WindowLabel />
+  <DropPreview />
+  <DropBlock />
   <Motion />
   <Language />
 </Section>

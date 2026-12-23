@@ -5,11 +5,12 @@
   import { PORTABLE_GROUP_IDS, type PortableGroup } from '@/lib/portable-settings';
   import { editValue } from '@/lib/settings';
   import { groupTitle } from '../group-titles';
+  import { follow } from '../follow';
 
   /** Which parts of the settings go along through Tab-Bat's sync (per group). */
   let config = $state<SettingsSyncConfig>(settingsSyncConfig.fallback);
   void settingsSyncConfig.getValue().then((value) => (config = value));
-  settingsSyncConfig.watch((value) => (config = value));
+  follow(settingsSyncConfig, (value) => (config = value));
 
   /**
    * Read and written in one step, as the sync switches at the section headings write the

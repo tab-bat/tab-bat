@@ -51,55 +51,56 @@ test(
 
     for (let start = 1; start <= STARTS; start++) {
       await t.test(`start ${start}`, async () => {
-        s = await launch({ profile, extension, restore: true, asStarted: true });
-        assert.ok(await answers(s), 'the worker answers');
-        // The start finished: the session is matched and the Tab-Bat window is open.
-        await waitFor(
-          () =>
+        try {
+          s = await launch({ profile, extension, restore: true, asStarted: true });
+          assert.ok(await answers(s), 'the worker answers');
+          // The start finished: the session is matched and the Tab-Bat window is open.
+          await waitFor(
+            () =>
+              s.inWorker(() =>
+                chrome.storage.session
+                  .get(['browserSessionSeen', 'treeWindowId'])
+                  .then((v) => v.browserSessionSeen === true && v.treeWindowId !== undefined),
+              ),
+            { timeout: 20000 },
+          );
+          // The icon with the letter is set: its flag is written right before it, by this
+          // worker (the session's storage is empty at a browser start).
+          await waitFor(() =>
             s.inWorker(() =>
-              chrome.storage.session
-                .get(['browserSessionSeen', 'treeWindowId'])
-                .then((v) => v.browserSessionSeen === true && v.treeWindowId !== undefined),
+              chrome.storage.session.get('profileIconMarked').then((v) => v.profileIconMarked),
             ),
-          { timeout: 20000 },
-        );
-        // The icon with the letter is set: its flag is written right before it, by this
-        // worker (the session's storage is empty at a browser start).
-        await waitFor(() =>
-          s.inWorker(() =>
-            chrome.storage.session.get('profileIconMarked').then((v) => v.profileIconMarked),
-          ),
-        );
-        assert.ok(await answers(s), 'the worker still answers');
-        // The Tab-Bat window answers too: it draws its page icon with the letter, and the
-        // toolbar icon when none fits, so it must not freeze either.
-        const tree = `${s.base}/tree.html`;
-        const target = s.extensionPages().find((page) => page.url().startsWith(tree));
-        assert.ok(target, 'the Tab-Bat window is open');
-        const page = await target.page();
-        const shown = await Promise.race([
-          page.evaluate(() => ({
-            title: document.title,
-            icon: document.querySelector('link[rel="icon"]')?.getAttribute('href') ?? '',
-          })),
-          sleep(10000).then(() => undefined),
-        ]);
-        assert.ok(shown, 'the Tab-Bat window answers');
-        assert.match(shown.title, /^Tab-Bat · Work · /);
-        await waitFor(async () =>
-          (
-            await page.evaluate(() =>
-              document.querySelector('link[rel="icon"]')?.getAttribute('href'),
-            )
-          )?.startsWith('data:image/png;base64,'),
-        );
-        assert.ok(
-          !(await s.diagnostics()).some((entry) => entry.kind === 'toolbar-icon-error'),
-          'no failed write of the icon',
-        );
-        assert.deepEqual(s.errors, []);
-        await s.close();
-        s = undefined;
+          );
+          assert.ok(await answers(s), 'the worker still answers');
+          // The Tab-Bat window answers too: it draws its page icon with the letter, and the
+          // toolbar icon when none fits, so it must not freeze either.
+          const tree = `${s.base}/tree.html`;
+          const target = s.extensionPages().find((page) => page.url().startsWith(tree));
+          assert.ok(target, 'the Tab-Bat window is open');
+          const page = await target.page();
+          // Its id is known before its page is loaded: the title is empty, then without the name.
+          const titled = await Promise.race([
+            waitFor(() => page.evaluate(() => /^Tab-Bat · Work · /.test(document.title))),
+            sleep(10000).then(() => undefined),
+          ]);
+          assert.ok(titled, 'the Tab-Bat window answers, with the name in its title');
+          await waitFor(async () =>
+            (
+              await page.evaluate(() =>
+                document.querySelector('link[rel="icon"]')?.getAttribute('href'),
+              )
+            )?.startsWith('data:image/png;base64,'),
+          );
+          assert.ok(
+            !(await s.diagnostics()).some((entry) => entry.kind === 'toolbar-icon-error'),
+            'no failed write of the icon',
+          );
+          assert.deepEqual(s.errors, []);
+        } finally {
+          // Also after a failure: the next start needs the profile.
+          await s?.close();
+          s = undefined;
+        }
       });
     }
   },

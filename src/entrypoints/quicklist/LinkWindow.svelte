@@ -26,21 +26,38 @@
   client.watchLists();
 
   let askedFor = false;
+  /** The connection the link was asked for over: the background holds it only for that one. */
+  let askedOn = $state<number | undefined>();
   $effect(() => {
     if (client.loaded && !askedFor) {
       askedFor = true;
+      askedOn = client.connection;
       client.send({ type: 'link-ask', token });
     }
   });
 
   const waiting = $derived(client.linkWaiting?.token === token ? client.linkWaiting : undefined);
   const link = $derived(waiting?.link);
+  /**
+   * The connection it was asked over ended: the background stopped and forgot the link (what
+   * waits from the link menu is kept in its memory only). Said at once, as a pick now would go
+   * nowhere, without a word.
+   */
+  const lost = $derived(
+    askedOn !== undefined &&
+      !waiting?.added &&
+      (!client.connected || client.connection !== askedOn),
+  );
+  const gone = $derived(lost || (waiting !== undefined && !link && !waiting.added));
   let finished = false;
   let closing: ReturnType<typeof setTimeout> | undefined;
   // Nothing runs after the window's content is gone (as at the end of a test).
   onDestroy(() => clearTimeout(closing));
 
-  /** Done: the link went in, or the user does not want it. */
+  /**
+   * Done: the link goes in, or the user does not want it. With an answer the background closes
+   * this window itself (a timer here can be held back while the window is covered).
+   */
   function close(cancel: boolean): void {
     if (finished) return;
     finished = true;
@@ -73,8 +90,10 @@
 
 <div class="window">
   <!-- Always there, so that screen readers hear it when it is filled. -->
-  <p class="message" role="status">{waiting && !link && !waiting.added ? texts.gone : ''}</p>
-  {#if waiting && !link && !waiting.added}
+  <p class="message" role="status">
+    {gone ? texts.gone : client.noAnswer !== undefined ? t.linkMenu.noAnswer : ''}
+  </p>
+  {#if gone}
     <div class="actions">
       <button type="button" class="btn" onclick={() => close(false)}>{t.linkMenu.close}</button>
     </div>

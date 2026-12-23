@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Tree } from './tree';
-import { ROOT_ID, type TabNode, type WindowNode } from './types';
+import { PRIVATE_LIST, ROOT_ID, type TabNode, type WindowNode } from './types';
 import { listId } from './test-tree';
 
 function windowNode(id: string): Omit<WindowNode, 'parentId' | 'children'> {
@@ -104,6 +104,19 @@ describe('Tree', () => {
     const changes = tree.takeChanges();
     expect(changes.deletes.sort()).toEqual(['child', 't1']);
     expect(changes.upserts.map((n) => n.id)).toEqual(['w1']);
+  });
+
+  it('tells the list of everything removed, also what hung below something removed first', () => {
+    const tree = Tree.empty();
+    tree.insert({ ...windowNode('w'), listId: PRIVATE_LIST }, ROOT_ID);
+    tree.insert(tabNode('a'), 'w');
+    tree.insert(tabNode('b'), 'a');
+    tree.insert(tabNode('c'), 'b');
+    tree.takeChanges();
+    tree.remove('w');
+    for (const lists of [tree.pendingChanges().lists, tree.takeChanges().lists]) {
+      expect(['w', 'a', 'b', 'c'].map((id) => lists.get(id))).toEqual(Array(4).fill(PRIVATE_LIST));
+    }
   });
 
   it('moves a node to another parent', () => {

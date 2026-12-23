@@ -49,6 +49,7 @@ const LABELS: Record<ResettableKey, Label> = {
     name: () => t.options.openLoadLegend,
     value: (mode) => (mode === 'unloaded' ? t.options.openUnloaded : t.options.openLoadAll),
   },
+  openLoadMarked: { name: () => t.options.openLoadMarked, value: yesIf },
   openWarningTabs: { name: () => t.options.openWarningLabel, value: number },
   newTabBelow: {
     name: () => t.options.newTabLegend,
@@ -98,6 +99,14 @@ const LABELS: Record<ResettableKey, Label> = {
     name: () => t.options.windowLabel,
     value: (mode) => named(t.options.windowLabelChoices)(mode),
   },
+  dropPreview: {
+    name: () => t.options.dropPreview,
+    value: (mode) => named(t.options.dropPreviewChoices)(mode),
+  },
+  dropBlock: {
+    name: () => t.options.dropBlock,
+    value: (mode) => named(t.options.dropBlockChoices)(mode),
+  },
   searchMode: { name: () => t.tree.searchMode, value: (mode) => onOff(mode === 'context') },
   searchWords: { name: () => t.options.searchWords, value: yesIf },
   searchPageText: { name: () => t.options.searchPageText, value: yesIf },
@@ -131,8 +140,11 @@ const LABELS: Record<ResettableKey, Label> = {
   downloadBackupKeep: { name: () => t.options.downloadBackupKeep, value: number },
 };
 
+/** A setting, as the page names it. */
+export const settingName = (key: ResettableKey): string => LABELS[key].name();
+
 /** One setting that goes back: "Animations: Off → As the system says". */
 export function changeLine({ key, from, to }: ResetChange): string {
-  const { name, value } = LABELS[key];
-  return t.options.resetSectionLine(name(), value(from), value(to));
+  const { value } = LABELS[key];
+  return t.options.resetSectionLine(settingName(key), value(from), value(to));
 }

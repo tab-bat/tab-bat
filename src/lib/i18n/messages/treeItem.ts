@@ -32,6 +32,16 @@ export default defineMessages({
     /** Tab by tab: the saved tab the reading mark says opens next. */
     opensNext: 'Opens next',
     opensNextTitle: 'Tab by tab: opens next',
+    /** The place of a tab in the queue, shown as a number. */
+    queuePlaceTitle: (place: number) => `Tab by tab: place ${place} in the queue`,
+    /** Said after a change of the queue, for a tab that has no place in it (any more). */
+    queueNone: 'Not in the queue',
+    /** Said after "Clear queue". */
+    queueEmpty: 'The queue is empty',
+    /** While dragging tabs over such a place: where they go. */
+    queueAt: (place: number) => `Queue at place ${place}`,
+    /** The same in a narrow side panel. */
+    queueAtShort: (place: number) => `Place ${place}`,
     lastUsed: (date: string) => `Last used: ${date}`,
     doubleClick: 'Double-click: ',
     expand: 'Expand',
@@ -68,10 +78,14 @@ export default defineMessages({
     nameGroup: 'Name group',
     nameWindow: 'Name window',
     lockedTitle:
-      'One by one: opens with its pinned tabs (and, tab by tab, its next tab), never as a whole',
+      'One by one: opens with its pinned tabs and those marked “Open with the window” (and, tab by tab, its next tab), never as a whole',
     openAtStartTitle: 'Opens when the browser starts',
+    /** The mark of an unnamed window kept in the list; tooltip and screen reader label. */
+    keptTitle: 'Kept in the list: stays with all its tabs when you close it, like a named window',
     openAtStartSectionTitle: 'Its windows open when the browser starts',
     pinnedTitle: 'Pinned in the browser',
+    opensWithWindowTitle: 'Opens with the window',
+    opensWithWindowPinnedTitle: 'Opens with the window, also once it is unpinned',
     unloadedTitle: 'Unloaded: the page loads when you go to the tab',
     containerTitle: 'In a Firefox container',
     soundTitle: 'Plays sound; click to mute',
@@ -132,6 +146,11 @@ export default defineMessages({
     nextTabSoonTitle: 'Tab für Tab: Das Fenster geht gleich wieder auf, mit diesem Tab',
     opensNext: 'Geht als Nächstes auf',
     opensNextTitle: 'Tab für Tab: geht als Nächstes auf',
+    queuePlaceTitle: (place: number) => `Tab für Tab: Platz ${place} der Warteschlange`,
+    queueNone: 'Nicht in der Warteschlange',
+    queueEmpty: 'Die Warteschlange ist leer',
+    queueAt: (place: number) => `Auf Platz ${place} der Warteschlange`,
+    queueAtShort: (place: number) => `Platz ${place}`,
     lastUsed: (date: string) => `Zuletzt benutzt: ${date}`,
     doubleClick: 'Doppelklick: ',
     expand: 'Aufklappen',
@@ -166,10 +185,14 @@ export default defineMessages({
     nameGroup: 'Gruppe benennen',
     nameWindow: 'Fenster benennen',
     lockedTitle:
-      'Einzeln öffnen: öffnet sich mit seinen angehefteten Tabs (und Tab für Tab mit dem nächsten), nie als Ganzes',
+      'Einzeln öffnen: öffnet sich mit seinen angehefteten und den mit „Mit dem Fenster öffnen“ markierten Tabs (und Tab für Tab mit dem nächsten), nie als Ganzes',
     openAtStartTitle: 'Öffnet sich beim Start des Browsers',
+    keptTitle:
+      'In der Liste behalten: bleibt beim Schließen mit allen Tabs in der Liste, wie ein benanntes Fenster',
     openAtStartSectionTitle: 'Seine Fenster öffnen sich beim Start des Browsers',
     pinnedTitle: 'Im Browser angeheftet',
+    opensWithWindowTitle: 'Geht mit dem Fenster auf',
+    opensWithWindowPinnedTitle: 'Geht mit dem Fenster auf, auch wenn du ihn löst',
     unloadedTitle: 'Entladen: Die Seite lädt, wenn du zum Tab gehst',
     containerTitle: 'In einer Tab-Umgebung von Firefox',
     soundTitle: 'Spielt Ton ab; Klick schaltet stumm',

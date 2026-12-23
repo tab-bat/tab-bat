@@ -15,6 +15,8 @@ const tabsApi = browser.tabs as unknown as Record<string, unknown>;
 beforeEach(() => {
   fakeBrowser.reset();
   vi.restoreAllMocks();
+  // The browser has the group of the window `grouped` makes.
+  vi.spyOn(browser.tabGroups, 'query').mockResolvedValue([{ id: 7 }] as never);
 });
 
 afterEach(() => {
@@ -49,6 +51,20 @@ const plan = (part: Partial<ReturnType<TreeSync['groupPlan']>>) => ({
 });
 
 describe("bringing the browser's groups in line with the tree", () => {
+  it('a group the browser took apart on the way to another window is made there anew', async () => {
+    const t = await withTree(grouped);
+    fakeStrip({ 1: [1, 2, 3] });
+    vi.mocked(browser.tabGroups.query).mockResolvedValue([] as never);
+    const group = vi.spyOn(browser.tabs, 'group').mockResolvedValue(8 as never);
+    vi.spyOn(browser.tabGroups, 'update').mockResolvedValue({} as never);
+    await t.actions.applyGroups('w');
+    // Not into group 7, which is gone: that would be refused, and the group lost.
+    expect(group).toHaveBeenCalledExactlyOnceWith({
+      tabIds: [1, 2],
+      createProperties: { windowId: 1 },
+    });
+  });
+
   it('takes tabs out, puts them into groups and makes new groups with their names', async () => {
     const t = await withTree(grouped);
     fakeStrip({ 1: [1, 2, 3] });

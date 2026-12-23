@@ -3,13 +3,14 @@
   import { t } from '@/lib/i18n';
   import { syncSetting } from '@/lib/settings';
   import { defaultMachineName } from '@/lib/sync/machine-label';
+  import { follow } from '../follow';
 
   /** This device's name as the others see it; the label can differ per page. */
   let { label = t.options.syncMachine }: { label?: string } = $props();
 
   let machineName = $state('');
   void syncSetting.getValue().then((value) => (machineName = value.machineName));
-  syncSetting.watch((value) => (machineName = value.machineName));
+  follow(syncSetting, (value) => (machineName = value.machineName));
 
   /** What an empty name stands for: the operating system. */
   let defaultName = $state('');

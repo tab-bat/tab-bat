@@ -4,7 +4,10 @@
 // opened without loading (asked, or by the setting) has only its active tab loaded, and the
 // unloaded ones keep the titles of their entries in the tree, also in Chrome when a tab is
 // unloaded before its page brought its title. The tabs of a larger window wait together for
-// their addresses: their pages are asked for at the same time, not one after the other.
+// their addresses: their pages are asked for at the same time, not one after the other. Tabs
+// marked "Open with the window" load with only the active tab loading, unless asked not to.
+// covers: src/lib/tree/discard.ts, src/lib/background/browser-actions/opening.ts
+// covers: src/entrypoints/options/parts/OpenLoad.svelte
 import { createServer } from 'node:http';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -464,4 +467,43 @@ test('unloaded tabs in Chrome', { timeout: 360000 }, async (t) => {
     assert.deepEqual(await strip(windowId), ['', '*', '']);
     await s.setStorage({ openLoad: 'load' });
   });
+
+  await t.test(
+    'tabs marked "Open with the window" load too; not with the option off, nor when asked not to',
+    async () => {
+      await s.send({
+        type: 'import',
+        data: backupOf([
+          {
+            id: 'mk',
+            name: 'Marked',
+            nextOnClose: 'order',
+            tabs: ['a', 'm', 'b'].map((n) => ({
+              id: `mk-${n}`,
+              url: pages.url(`mk-${n}`),
+              startTab: n === 'm',
+            })),
+          },
+        ]),
+      });
+      const w = await waitFor(async () =>
+        (await s.viewNodes()).find((n) => n.type === 'window' && n.name === 'Marked'),
+      );
+      const opensAs = async (message, want, what) => {
+        await s.send({ type: 'restore', nodeId: w.id, ...message });
+        const windowId = await opened(w, 3);
+        const there = await waitFor(async () => (await strip(windowId)).join() === want, {
+          soft: true,
+        });
+        assert.ok(there, `${what}: ${(await strip(windowId)).join()}`);
+        await closeKept(w);
+      };
+      await s.setStorage({ openLoad: 'unloaded' });
+      await opensAs({}, '*,,~', 'the marked one loads');
+      await opensAs({ unloaded: true }, '*,~,~', 'asked to open without loading');
+      await s.setStorage({ openLoadMarked: false });
+      await opensAs({}, '*,~,~', 'the option off');
+      await s.setStorage({ openLoad: 'load', openLoadMarked: true });
+    },
+  );
 });

@@ -23,6 +23,43 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
+      '1.6': news(
+        {
+          title: 'A queue, tab by tab',
+          text: 'In a window worked tab by tab, “Queue ›” in the context menu of saved tabs lines up what opens next. Numbers show the order. Drag tabs onto a number to put them there.',
+          help: 'tab-by-tab',
+        },
+        {
+          title: 'Open a tab with its window',
+          text: 'In a window that opens its tabs one by one or tab by tab, right-click a tab and choose “Open with the window”. It then opens with the window like a pinned tab, at its own place, and stays saved when you close it.',
+          help: 'tab-by-tab',
+        },
+        {
+          title: 'Move windows to the archive and back',
+          text: 'Drag a window, open or saved, onto the archive, or right-click it and choose “Move to the archive”. It keeps its name and favorite mark there, and an open one closes with all its tabs saved. “Move back to the list” or dragging it out brings it back without opening it.',
+          help: 'states',
+        },
+        {
+          title: 'Keep a window in the list',
+          text: 'Right-click an unnamed window and choose “Keep in the list”. It then stays in the list with all its tabs when you close it, like a named one, also on your other devices with this version.',
+          help: 'states',
+        },
+        {
+          title: 'Dragging in the tree is easier',
+          text: 'A label at the pointer says where the entries land, and spots that take nothing are grayed out. A collapsed window or entry opens when you rest on it. Under Settings → Appearance you can also have a preview shown where they land.',
+          help: 'controls',
+        },
+        {
+          title: 'Get missing titles',
+          text: 'Right-click a window with saved tabs that show only their address and choose “Get missing titles”. Tab-Bat opens each page for a moment in the background and takes its title, so the websites are visited. By default the pages are then in the browser’s history.',
+          help: 'controls',
+        },
+        {
+          title: 'Search in the settings',
+          text: 'The field at the top left of the settings finds a setting on any page by its name, its options or its hint, and opens it there.',
+          help: 'search',
+        },
+      ),
       '1.5': news(
         {
           title: 'Sort windows the other way round',
@@ -73,7 +110,7 @@ export default defineMessages({
         },
         {
           title: 'Add this page to',
-          text: 'Right-click a page and choose “Tab-Bat: Add this page to ›” to add a copy of it to a window or tab group, as “Add link to” does for links.',
+          text: 'Right-click a page and choose “Tab-Bat › Add this page to ›” to add a copy of it to a window or tab group, as “Add link to” does for links.',
           help: 'controls',
         },
         {
@@ -253,6 +290,43 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
+      '1.6': news(
+        {
+          title: 'Eine Warteschlange, Tab für Tab',
+          text: 'In einem Fenster, das du Tab für Tab abarbeitest, legst du mit „Warteschlange ›“ im Kontextmenü gespeicherter Tabs fest, was als Nächstes aufgeht. Zahlen zeigen die Reihenfolge. Zieh Tabs auf eine Zahl, um sie dort einzureihen.',
+          help: 'tab-by-tab',
+        },
+        {
+          title: 'Einen Tab mit dem Fenster öffnen',
+          text: 'Wähle in einem Fenster, dessen Tabs sich nur einzeln oder Tab für Tab öffnen, per Rechtsklick auf einen Tab „Mit dem Fenster öffnen“. Er geht dann wie ein angehefteter Tab mit dem Fenster auf, an seinem eigenen Platz, und bleibt gespeichert, wenn du ihn schließt.',
+          help: 'tab-by-tab',
+        },
+        {
+          title: 'Fenster ins Archiv verschieben und zurück',
+          text: 'Zieh ein Fenster, offen oder gespeichert, auf das Archiv oder wähle per Rechtsklick „Ins Archiv verschieben“. Name und Favoritenmarke behält es dort, und ein offenes schließt sich, alle Tabs gespeichert. Mit „In die Liste zurückholen“ oder durch Herausziehen kommt es zurück, ohne dass es sich öffnet.',
+          help: 'states',
+        },
+        {
+          title: 'Ein Fenster in der Liste behalten',
+          text: 'Wähle per Rechtsklick auf ein Fenster ohne Namen „In der Liste behalten“. Es bleibt dann mit allen Tabs in der Liste, wenn du es schließt, wie ein benanntes, auch auf deinen anderen Geräten mit dieser Version.',
+          help: 'states',
+        },
+        {
+          title: 'Leichter ziehen im Baum',
+          text: 'Am Zeiger steht, wo die Einträge landen, und Stellen, die nichts aufnehmen, sind ausgegraut. Ein zugeklapptes Fenster oder ein zugeklappter Eintrag öffnet sich, wenn der Zeiger darauf ruht. Unter Einstellungen → Darstellung kannst du dir dort, wo sie landen, auch eine Vorschau zeigen lassen.',
+          help: 'controls',
+        },
+        {
+          title: 'Fehlende Titel holen',
+          text: 'Wähle per Rechtsklick auf ein Fenster mit gespeicherten Tabs, die nur ihre Adresse zeigen, „Fehlende Titel holen“. Tab-Bat öffnet jede Seite kurz im Hintergrund und übernimmt ihren Titel, die Websites werden also besucht. Standardmäßig stehen die Seiten danach in der Chronik des Browsers.',
+          help: 'controls',
+        },
+        {
+          title: 'Suche in den Einstellungen',
+          text: 'Das Feld links oben in den Einstellungen findet eine Einstellung auf jeder Seite, nach Name, Optionen oder Hinweis, und öffnet sie dort.',
+          help: 'search',
+        },
+      ),
       '1.5': news(
         {
           title: 'Fenster andersherum sortieren',
@@ -303,7 +377,7 @@ export default defineMessages({
         },
         {
           title: 'Diese Seite hinzufügen zu',
-          text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat: Diese Seite hinzufügen zu ›“. Das fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
+          text: 'Klicke mit rechts in eine Seite und wähle „Tab-Bat › Diese Seite hinzufügen zu ›“. Das fügt eine Kopie davon einem Fenster oder einer Tabgruppe hinzu, wie „Link hinzufügen zu“ es mit Links macht.',
           help: 'controls',
         },
         {

@@ -55,12 +55,15 @@ async function treeWindow(s) {
  * From the Tab-Bat window: two normal windows, `used` with a tab brought to the front after
  * `earlier` was made, then a private window, focused last. Waits until Chrome reports the
  * private window as the last focused one and `used` as the window whose tab in front was used
- * last, so that the private branch of the choice is the one that runs.
+ * last, so that the private branch of the choice is the one that runs. And until the Tab-Bat
+ * window shows them all: their rows push down what is below, and a click aimed before that
+ * landed on another row.
  */
 async function windowsUsed(tree) {
-  const urls = ['used', 'earlier', 'used-later', 'private'].map((name) =>
-    pages.url(`${name}${randomBytes(4).toString('hex')}`),
+  const names = ['used', 'earlier', 'used-later', 'private'].map(
+    (name) => `${name}${randomBytes(4).toString('hex')}`,
   );
+  const urls = names.map((name) => pages.url(name));
   const ids = await tree.evaluate(async ([used, earlier, usedLater, priv]) => {
     const a = await chrome.windows.create({ url: used });
     const b = await chrome.windows.create({ url: earlier });
@@ -88,6 +91,13 @@ async function windowsUsed(tree) {
   assert.ok(seen, 'the private window focused last, the window "used" used last');
   // The window the browser started with is there too: three normal windows to choose from.
   assert.ok(seen.normal >= 3, `normal windows: ${seen.normal}`);
+  // Each page's title is its path.
+  await waitFor(() =>
+    tree.evaluate((wanted) => {
+      const shown = [...document.querySelectorAll('.tree .row .title')].map((e) => e.textContent);
+      return wanted.every((name) => shown.includes(name));
+    }, names),
+  );
   return ids;
 }
 

@@ -143,19 +143,15 @@ describe('the quick list marks one-by-one and tab-by-tab windows', () => {
     const { entry } = marked();
     const q = t.quickList;
     // Reading has no pinned tab: the tooltip does not claim any.
-    const reading = q.opensOneByOne({ opens: 'next', pinned: false }, false);
+    const reading = q.opensOneByOne({ opens: 'next' }, false);
     expect(entry('Reading').title).toContain(reading);
-    expect(reading).not.toBe(q.opensOneByOne({ opens: 'next', pinned: true }, false));
+    expect(reading).not.toBe(q.opensOneByOne({ opens: 'next', start: 'pinned' }, false));
     expect(entry('Start').title).toContain(
-      q.opensOneByOne({ opens: 'pinned', pinned: true }, false),
+      q.opensOneByOne({ opens: 'start', start: 'pinned' }, false),
     );
-    expect(entry('Archive').title).toContain(
-      q.opensOneByOne({ opens: 'nothing', pinned: false }, false),
-    );
+    expect(entry('Archive').title).toContain(q.opensOneByOne({ opens: 'nothing' }, false));
     // Tab by tab with no tab left: as a click says, been through, not "pin tabs".
-    expect(entry('Finished').title).toContain(
-      q.opensOneByOne({ opens: 'through', pinned: false }, false),
-    );
+    expect(entry('Finished').title).toContain(q.opensOneByOne({ opens: 'through' }, false));
     expect(entry('Shuffle').title).toContain(q.restore);
   });
 

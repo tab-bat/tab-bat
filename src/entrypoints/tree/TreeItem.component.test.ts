@@ -10,7 +10,7 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage } from '@/lib/messages';
 import { TestTree } from '@/lib/tree/test-tree';
 import { ghostPrint } from '@/lib/tree/ghost';
-import { PRIVATE_LIST, type TreeNode } from '@/lib/tree/types';
+import { PRIVATE_LIST, type TabNode, type TreeNode } from '@/lib/tree/types';
 import { connectedView } from '@/test/view';
 import type { TreeClient } from './tree-client.svelte';
 import VirtualTree from './VirtualTree.svelte';
@@ -475,6 +475,28 @@ describe('the mark of an unloaded tab', () => {
   });
 });
 
+describe('the mark of a window kept in the list', () => {
+  beforeEach(() => fakeBrowser.reset());
+
+  it('an unnamed kept window has it, open or saved, read out and as a tooltip; no other', () => {
+    const tree = new TestTree();
+    tree.window('open', { chromeWindowId: 1, keepInList: true });
+    tree.window('saved', { keepInList: true });
+    tree.window('named', { name: 'Work', keepInList: true });
+    tree.window('plain');
+    for (const id of ['open', 'saved', 'named', 'plain']) tree.tab(`${id}-1`, id, { title: id });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'open', 'saved', 'named', 'plain');
+    const name = /^Kept in the list: stays with all its tabs when you close it/;
+    const marks = screen.getAllByRole('img', { name });
+    expect(marks.map((mark) => mark.closest('.row')?.getAttribute('data-id'))).toEqual([
+      'open',
+      'saved',
+    ]);
+    expect(marks[0]!.getAttribute('title')).toMatch(name);
+  });
+});
+
 describe('the hover buttons of an open entry', () => {
   beforeEach(() => fakeBrowser.reset());
   afterEach(() => vi.restoreAllMocks());
@@ -761,5 +783,295 @@ describe('the reading mark of a window worked tab by tab', () => {
     const { client } = connectedView(tree.nodes);
     draw(client, 'w', 'v');
     expect(screen.queryAllByRole('img', { name: 'Tab by tab: opens next' })).toHaveLength(0);
+  });
+});
+
+describe('the places in the queue of a window worked tab by tab', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  /** a is being read; c, b wait; d, e are saved, e below d; another window with x. */
+  function queued() {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('a', 'w', { chromeTabId: 10, readingMark: true });
+    tree.tab('b', 'w', { queueOrder: 2 });
+    tree.tab('c', 'w', { queueOrder: 1 });
+    tree.tab('d', 'w');
+    tree.tab('e', 'd');
+    tree.window('v', { nextOnClose: 'order' });
+    tree.tab('x', 'v');
+    tree.tab('y', 'v');
+    const view = connectedView(tree.nodes);
+    draw(view.client, 'w', 'v');
+    return view;
+  }
+  const row = (id: string) => document.querySelector<HTMLElement>(`.row[data-id="${id}"]`)!;
+  const mark = (id: string) => row(id).querySelector<HTMLElement>('[data-queue-place]');
+  const aim = (id: string) => fireEvent.dragOver(mark(id)!, { clientY: 2 });
+
+  it('"Opens next" for the first, numbers for the others, with a name; none on other tabs', () => {
+    queued();
+    expect(mark('c')?.getAttribute('aria-label')).toBe('Tab by tab: opens next');
+    expect(mark('b')?.textContent.trim()).toBe('2');
+    expect(mark('b')?.getAttribute('aria-label')).toBe('Tab by tab: place 2 in the queue');
+    for (const id of ['a', 'd', 'e', 'y']) expect(mark(id)).toBeNull();
+    expect(mark('x')?.getAttribute('aria-label')).toBe('Tab by tab: opens next');
+  });
+
+  it('a tab dropped on a number goes there in the queue, not to another place in the tree', async () => {
+    const { client, sent } = queued();
+    await fireEvent.dragStart(row('d'));
+    expect(mark('b')!.className).toContain('grows');
+    expect(mark('x')!.className).not.toContain('grows');
+    await aim('b');
+    expect(mark('b')!.textContent.trim()).toBe('Queue at place 2');
+    expect(client.dropTarget).toBeUndefined();
+    sent.length = 0;
+    await fireEvent.drop(mark('b')!);
+    expect(sent).toEqual([{ type: 'queue', nodeIds: ['d'], move: 2 }]);
+    expect(client.queueTarget).toBeUndefined();
+    expect(mark('b')!.textContent.trim()).toBe('2');
+  });
+
+  it('each selected tab goes, also one below another selected tab', async () => {
+    const { client, sent } = queued();
+    client.select('d');
+    client.select('e', { toggle: true });
+    await tick();
+    await fireEvent.dragStart(row('d'));
+    await aim('c');
+    sent.length = 0;
+    await fireEvent.drop(mark('c')!);
+    expect(sent).toEqual([{ type: 'queue', nodeIds: ['d', 'e'], move: 1 }]);
+  });
+
+  it('beside the number, over another window or with an open tab it is a move in the tree', async () => {
+    const { client } = queued();
+    await fireEvent.dragStart(row('d'));
+    await aim('b');
+    expect(client.queueTarget).toBe('b');
+    await fireEvent.dragOver(row('b'), { clientY: 2 });
+    expect(client.queueTarget).toBeUndefined();
+    expect(mark('b')!.textContent.trim()).toBe('2');
+    await aim('x');
+    expect(client.queueTarget).toBeUndefined();
+    await aim('b');
+    await fireEvent.dragEnd(row('d'));
+    expect(client.queueTarget).toBeUndefined();
+    await fireEvent.dragStart(row('a'));
+    expect(mark('b')!.className).not.toContain('grows');
+    await aim('b');
+    expect(client.queueTarget).toBeUndefined();
+  });
+
+  /**
+   * p with tabs below it: p1 (p1a third in the queue), p2 (opens next), p3 (second); q beside
+   * it, fourth.
+   */
+  function below() {
+    const tree = new TestTree();
+    tree.window('w', { nextOnClose: 'order' });
+    tree.tab('p', 'w');
+    tree.tab('p1', 'p');
+    tree.tab('p1a', 'p1', { queueOrder: 3 });
+    tree.tab('p2', 'p', { queueOrder: 1 });
+    tree.tab('p3', 'p', { queueOrder: 2 });
+    tree.tab('p4', 'p');
+    tree.tab('q', 'w', { queueOrder: 4 });
+    const view = connectedView(tree.nodes);
+    draw(view.client, 'w');
+    return view;
+  }
+  const grown = () =>
+    [...document.querySelectorAll<HTMLElement>('.row:has(.grows)')].map((one) => one.dataset.id);
+
+  it('the places of tabs below the dragged one take it, beside them nothing lands', async () => {
+    const { client, sent } = below();
+    await fireEvent.dragStart(row('p'));
+    expect(grown()).toEqual(['p1a', 'p2', 'p3', 'q']);
+    // Dimmed with it, but for the number.
+    expect(row('p3').className).toContain('dragging');
+    expect(row('p3').className).toContain('takes-queue');
+    expect(row('p4').className).not.toContain('takes-queue');
+    await aim('p3');
+    expect(mark('p3')!.textContent.trim()).toBe('Queue at place 2');
+    await fireEvent.dragOver(row('p3'), { clientY: 2 });
+    expect([client.queueTarget, client.dropTarget]).toEqual([undefined, undefined]);
+    expect(client.drag.refusal).toBe('here');
+    sent.length = 0;
+    await fireEvent.drop(row('p3'));
+    expect(sent).toEqual([]);
+    await fireEvent.dragStart(row('p'));
+    await aim('p3');
+    await fireEvent.drop(mark('p3')!);
+    expect(sent).toEqual([{ type: 'queue', nodeIds: ['p'], move: 2 }]);
+  });
+
+  it('the places of the dragged tabs themselves take nothing, also below another of them', async () => {
+    const { client } = below();
+    client.select('p');
+    client.select('p3', { toggle: true });
+    await tick();
+    await fireEvent.dragStart(row('p'));
+    expect(grown()).toEqual(['p1a', 'p2', 'q']);
+    await aim('p3');
+    expect(client.queueTarget).toBeUndefined();
+  });
+
+  it('the mark of a gap goes where the pointer comes to a row inside the dragged entry', async () => {
+    const { client } = below();
+    await fireEvent.dragStart(row('p'));
+    client.dropTarget = { id: 'q', position: 'before' };
+    await fireEvent.dragOver(row('p4'), { clientY: 2 });
+    expect(client.dropTarget).toBeUndefined();
+    // The preview at the landing spot keeps its room, empty: nothing moves, nothing is
+    // promised.
+    client.drag.preview = 'preview';
+    client.dropTarget = { id: 'q', position: 'before' };
+    await fireEvent.dragOver(row('q'), { clientY: 2 });
+    const ghost = () => document.querySelector('[data-drop-ghost]')!;
+    expect(ghost().className).not.toContain('empty');
+    // (Not by fireEvent: the test page's drag events do not say where the pointer goes.)
+    row('q').dispatchEvent(
+      new MouseEvent('dragleave', { bubbles: true, relatedTarget: row('p4') }),
+    );
+    await tick();
+    await fireEvent.dragOver(row('p4'), { clientY: 2 });
+    expect(ghost().className).toContain('empty');
+    // Nor does the row it stands at say that it takes it.
+    expect(document.querySelector('.drop-before')).toBeNull();
+    await aim('p3');
+    expect(ghost().className).toContain('empty');
+  });
+
+  it('the landing block shows as its setting says, and not at all when it is off', async () => {
+    const { client } = below();
+    await fireEvent.dragStart(row('q'));
+    client.dropTarget = { id: 'p2', position: 'after' };
+    // Off (the default): longer than the block waits, and still nothing.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    expect(document.querySelector('li.in-block')).toBeNull();
+    client.drag.blockShown = 'bar';
+    await vi.waitFor(() => expect(document.querySelector('li.in-block .block-bar')).not.toBeNull());
+    expect(document.querySelector('.block-tint')).toBeNull();
+    client.drag.blockShown = 'tint';
+    await tick();
+    expect(document.querySelector('.block-bar')).toBeNull();
+    expect(document.querySelector('li.in-block .block-tint')).not.toBeNull();
+  });
+
+  it('a right-click on the number opens the menu with the entries of the queue', async () => {
+    const { client } = queued();
+    await fireEvent.contextMenu(mark('b')!);
+    expect(client.contextMenu).toMatchObject({ nodeId: 'b', choosing: 'queue' });
+    await fireEvent.contextMenu(row('b'));
+    expect(client.contextMenu?.choosing).toBeUndefined();
+  });
+
+  it('says where a tab is after a change, for a moment', async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, receive } = queued();
+      client.send({ type: 'queue', nodeIds: ['b'], move: 'up' });
+      const b = client.nodes.get('b')!;
+      const c = client.nodes.get('c')!;
+      // Nothing before the background has done it, also not for another change meanwhile.
+      await tick();
+      expect(client.queueSaid).toBe('');
+      receive({ type: 'patch', upserts: [{ ...c, title: 'New' } as TreeNode], deletes: [] });
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(client.queueSaid).toBe('');
+      receive({ type: 'patch', upserts: [{ ...b, queueOrder: 0 } as TreeNode], deletes: [] });
+      await tick();
+      expect(client.queueSaid).toBe('Tab by tab: place 1 in the queue');
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(client.queueSaid).toBe('');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says nothing for a change that changes nothing or never comes; "Clear queue" is said', async () => {
+    vi.useFakeTimers();
+    try {
+      const { client, receive } = queued();
+      const b = client.nodes.get('b')! as TabNode;
+      const c = client.nodes.get('c')! as TabNode;
+      const renumbered = [
+        { ...b, queueOrder: 8 },
+        { ...c, queueOrder: 7 },
+      ];
+      client.send({ type: 'queue', nodeIds: ['b'], move: 'end' });
+      receive({ type: 'patch', upserts: renumbered, deletes: [] });
+      await tick();
+      expect(client.queueSaid).toBe('');
+      client.send({ type: 'queue', nodeIds: ['b'], move: 'remove' });
+      await vi.advanceTimersByTimeAsync(6000);
+      receive({ type: 'patch', upserts: [b, c], deletes: [] });
+      await tick();
+      expect(client.queueSaid).toBe('');
+      client.send({ type: 'clear-queue', nodeId: 'w' });
+      await tick();
+      expect(client.queueSaid).toBe('');
+      const cleared = [b, c].map((one) => ({
+        ...one,
+        queueOrder: undefined,
+        readingMark: undefined,
+      }));
+      receive({ type: 'patch', upserts: cleared, deletes: [] });
+      await tick();
+      expect(client.queueSaid).toBe('The queue is empty');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('several dropped on a later number: the label names the place they get', async () => {
+    const { client } = queued();
+    const { receive } = client as unknown as { receive(message: unknown): void };
+    const d = client.nodes.get('d')! as TabNode;
+    receive.call(client, { type: 'patch', upserts: [{ ...d, queueOrder: 99 }], deletes: [] });
+    await tick();
+    client.select('b');
+    client.select('c', { toggle: true });
+    await tick();
+    await fireEvent.dragStart(row('b'));
+    await aim('d');
+    // d alone stays, so they come right behind it.
+    expect(mark('d')!.textContent.trim()).toBe('Queue at place 2');
+  });
+});
+
+describe('a tab marked "Open with the window"', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  it('shows it, with its name for screen readers, only where the mark counts', () => {
+    const tree = new TestTree();
+    tree.window('w', { locked: true });
+    tree.tab('a', 'w', { title: 'Marked', startTab: true });
+    tree.tab('b', 'w', { title: 'Not marked' });
+    tree.window('v');
+    tree.tab('c', 'v', { startTab: true });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w', 'v');
+    const marks = screen.getAllByRole('img', { name: 'Opens with the window' });
+    expect(marks).toHaveLength(1);
+    expect(marks[0]!.closest('li')?.textContent).toContain('Marked');
+    expect(marks[0]!.getAttribute('title')).toBe('Opens with the window');
+  });
+
+  it('pinned too: shows the pin and the mark, which says what it is for there', () => {
+    const tree = new TestTree();
+    tree.window('w', { locked: true });
+    tree.tab('a', 'w', { pinned: true, startTab: true });
+    tree.tab('b', 'w', { pinned: true });
+    const { client } = connectedView(tree.nodes);
+    draw(client, 'w');
+    expect(screen.getAllByRole('img', { name: 'Pinned in the browser' })).toHaveLength(2);
+    const name = 'Opens with the window, also once it is unpinned';
+    expect(screen.getByRole('img', { name }).getAttribute('title')).toBe(name);
+    expect(screen.queryByRole('img', { name: 'Opens with the window' })).toBeNull();
   });
 });

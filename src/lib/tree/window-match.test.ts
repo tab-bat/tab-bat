@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import type { WindowBounds } from '../screen';
 import {
+  pairByPinned,
+  pairByPinnedIntoPrivate,
+  isPrivateForSure,
+  mayBecome,
+  pairIntoPrivate,
   pairWindows,
   tabsOnTheWay,
   unclearWindows,
   type LastOpenRule,
   type MatchOptions,
   type MatchWindow,
+  type PinnedMatchWindow,
 } from './window-match';
 
 const page = (name: string) => (name.includes(':') ? name : `https://example.com/${name}`);
@@ -386,5 +392,214 @@ describe('tabsOnTheWay', () => {
   it('blank pages say nothing either way', () => {
     const blank = { key: 'n', url: 'chrome://newtab/', open: true, openAtClose: false };
     expect(tabsOnTheWay([...tabs('a+*', 'b+*', 'c'), blank])).toEqual([]);
+  });
+});
+
+describe('pairByPinned', () => {
+  /** A tab: `*name` pinned, `name!` open at close (saved windows), else plain. */
+  const t = (spec: string) => ({
+    url: page(spec.replace(/^\*/, '').replace(/!$/, '')),
+    pinned: spec.startsWith('*'),
+    openAtClose: spec.endsWith('!'),
+  });
+  const pw = (key: string, tabs: string[]): PinnedMatchWindow<string> => ({
+    key,
+    tabs: tabs.map(t),
+  });
+  const pairs = (
+    open: PinnedMatchWindow<string>[],
+    saved: PinnedMatchWindow<string>[],
+    options?: Pick<MatchOptions<string, string>, 'mayPair'>,
+  ) =>
+    pairByPinned(open, saved, options)
+      .map((p) => `${p.open}=${p.saved}`)
+      .sort();
+  const NEW_TAB = 'about:newtab';
+
+  it('a window of only the pinned tabs of one saved window, beside a new tab, is that window', () => {
+    const open = pw('o', ['*p', NEW_TAB]);
+    const saved = pw('s', ['*p!', 'a', 'b', 'c']);
+    expect(pairs([open], [saved])).toEqual(['o=s']);
+    // Its one page is not enough by the rule that pairs windows otherwise.
+    expect(
+      pairWindows(
+        [w('o', ['p', NEW_TAB])],
+        [{ ...w('s', ['p', 'a', 'b', 'c']), lastOpen: [page('p')] }],
+        {
+          lastOpenRule: 'two',
+        },
+      ),
+    ).toEqual([]);
+  });
+
+  it('two saved windows with the same pinned tabs: neither', () => {
+    const open = pw('o', ['*p', NEW_TAB]);
+    expect(pairs([open], [pw('s', ['*p!', 'a']), pw('r', ['*p!', 'b'])])).toEqual([]);
+  });
+
+  it('two open windows of the same pinned tabs: neither', () => {
+    const saved = pw('s', ['*p!', 'a']);
+    expect(pairs([pw('o', ['*p', NEW_TAB]), pw('q', ['*p'])], [saved])).toEqual([]);
+  });
+
+  it('not with an unpinned telling tab in the open window', () => {
+    expect(pairs([pw('o', ['*p', 'x'])], [pw('s', ['*p!', 'a'])])).toEqual([]);
+    // Not even with a page of the saved window.
+    expect(pairs([pw('o', ['*p', 'a'])], [pw('s', ['*p!', 'a'])])).toEqual([]);
+    // Nor with the address of one of its pinned tabs, unpinned.
+    expect(pairs([pw('o', ['*p', 'q'])], [pw('s', ['*p!', '*q!', 'a'])])).toEqual([]);
+  });
+
+  it('not when a pinned tab of the saved window was not open when it closed', () => {
+    expect(pairs([pw('o', ['*p', NEW_TAB])], [pw('s', ['*p', 'a!'])])).toEqual([]);
+    expect(pairs([pw('o', ['*p', NEW_TAB])], [pw('s', ['*p!', '*q', 'a'])])).toEqual([]);
+  });
+
+  it('only the same pinned pages: not some of them, not more', () => {
+    const saved = pw('s', ['*p!', '*q!', 'a']);
+    expect(pairs([pw('o', ['*p', NEW_TAB])], [saved])).toEqual([]);
+    expect(pairs([pw('o', ['*p', '*q', '*r'])], [saved])).toEqual([]);
+    expect(pairs([pw('o', ['*q', '*p', NEW_TAB])], [saved])).toEqual(['o=s']);
+  });
+
+  it('not a window of blank pages only, nor a saved window without pinned tabs', () => {
+    expect(pairs([pw('o', [NEW_TAB])], [pw('s', ['a!'])])).toEqual([]);
+    expect(pairs([pw('o', ['*' + NEW_TAB])], [pw('s', ['*' + NEW_TAB + '!', 'a'])])).toEqual([]);
+  });
+
+  it('not where they may not pair (private windows, private lists)', () => {
+    const open = pw('o', ['*p', NEW_TAB]);
+    expect(pairs([open], [pw('s', ['*p!'])], { mayPair: () => false })).toEqual([]);
+    // One that may not pair is no rival either.
+    expect(
+      pairs([open], [pw('s', ['*p!']), pw('r', ['*p!'])], { mayPair: (_, s) => s === 's' }),
+    ).toEqual(['o=s']);
+  });
+});
+
+describe('pairIntoPrivate', () => {
+  const into = (
+    open: (MatchWindow<string> & { unknown?: number })[],
+    saved: MatchWindow<string>[],
+    normal: MatchWindow<string>[] = [],
+    minPages?: number,
+  ) =>
+    pairIntoPrivate(
+      open,
+      saved,
+      normal,
+      minPages === undefined ? {} : { minPages: () => minPages },
+    ).map((p) => `${p.open}=${p.saved}`);
+  const lastOpen = (window: MatchWindow<string>, names: string[]) => ({
+    ...window,
+    lastOpen: names.map(page),
+  });
+
+  it('a window of exactly the pages open at close, or of all pages; never of most of them', () => {
+    const s = lastOpen(w('s', ['a', 'b', 'c', 'd']), ['a', 'b']);
+    expect(into([w('o', ['b', 'a', 'about:blank'])], [s])).toEqual(['o=s']);
+    expect(into([w('o', ['a', 'b', 'c', 'd'])], [s])).toEqual(['o=s']);
+    expect(into([w('o', ['a', 'b', 'c'])], [s])).toEqual([]);
+    expect(into([w('o', ['a'])], [s])).toEqual([]);
+    expect(into([w('o', ['a', 'b', 'x'])], [s])).toEqual([]);
+    expect(into([w('o', ['about:blank'])], [w('s', ['about:blank'])])).toEqual([]);
+  });
+
+  it('a page without an address yet stands for one that is missing, and no more', () => {
+    const open = { key: 'o', urls: [page('a'), page('b'), ''], unknown: 1 };
+    expect(into([open], [w('s', ['a', 'b', 'c'])])).toEqual(['o=s']);
+    expect(into([open], [w('s', ['a', 'b', 'c', 'd'])])).toEqual([]);
+  });
+
+  it('pages without an address yet: two known ones at least, and no other saved window fits', () => {
+    const one = { key: 'o', urls: [page('a'), '', ''], unknown: 2 };
+    const two = { key: 'o', urls: [page('a'), page('b'), ''], unknown: 1 };
+    const s = w('s', ['a', 'b', 'c']);
+    expect(into([one], [s], [], 1)).toEqual([]);
+    expect(into([two], [s], [w('n', ['a', 'b', 'q'])])).toEqual([]);
+    expect(into([two], [s, w('r', ['a', 'b', 'q'])])).toEqual([]);
+    expect(into([two], [s], [w('n', ['a', 'p', 'q'])])).toEqual(['o=s']);
+  });
+
+  it('a normal window that fits as well goes first, for one open window', () => {
+    const s = w('s', ['a', 'b']);
+    const n = w('n', ['a', 'b']);
+    expect(into([w('o', ['a', 'b'])], [s], [n])).toEqual([]);
+    expect(into([w('o', ['a', 'b']), w('q', ['a', 'b'])], [s], [n])).toEqual(['q=s']);
+    expect(into([w('o', ['a', 'b'])], [s], [w('n', ['a', 'b', 'c'])])).toEqual(['o=s']);
+  });
+
+  it('one page: only where no normal window has it, and only where one is enough', () => {
+    const s = w('s', ['a']);
+    expect(into([w('o', ['a'])], [s], [w('n', ['b'])], 1)).toEqual(['o=s']);
+    expect(into([w('o', ['a'])], [s], [w('n', ['a', 'b', 'c'])], 1)).toEqual([]);
+    expect(into([w('o', ['a'])], [s])).toEqual([]);
+    expect(into([w('o', ['a', 'a'])], [w('s', ['a', 'a'])])).toEqual([]);
+  });
+
+  it('two private windows that fit as well: the first given, each once', () => {
+    const saved = [w('s', ['a', 'b']), w('r', ['a', 'b'])];
+    expect(into([w('o', ['a', 'b'])], saved)).toEqual(['o=s']);
+    expect(into([w('o', ['a', 'b']), w('q', ['a', 'b'])], saved)).toEqual(['o=s', 'q=r']);
+  });
+});
+
+describe('mayBecome', () => {
+  const s = w('s', ['a', 'b', 'c']);
+  it('while all it shows is in the saved window, with no more tabs than that has', () => {
+    expect(mayBecome({ urls: [page('a'), 'about:newtab'] }, s)).toBe(true);
+    expect(mayBecome({ urls: ['', page('b')], unknown: 1 }, s)).toBe(true);
+    expect(mayBecome({ urls: [page('a'), page('x')] }, s)).toBe(false);
+    expect(mayBecome({ urls: [page('a'), page('a')] }, s)).toBe(false);
+    expect(mayBecome({ urls: [page('a'), '', '', ''], unknown: 3 }, s)).toBe(false);
+    expect(mayBecome({ urls: ['about:newtab'] }, s)).toBe(false);
+  });
+});
+
+describe('isPrivateForSure', () => {
+  const s = w('s', ['a', 'b']);
+  const sure = (
+    names: string[],
+    own: MatchWindow<string>[],
+    normal: MatchWindow<string>[] = [],
+    unknown = 0,
+  ) => isPrivateForSure({ ...w('o', names), unknown }, own, normal);
+  it('once it is one, and no other saved window has its pages and more', () => {
+    expect(sure(['a', 'b'], [s])).toBe(true);
+    expect(sure(['a'], [s])).toBe(false);
+    expect(sure(['a', 'b'], [s], [w('n', ['a', 'x', 'y'])])).toBe(true);
+    expect(sure(['a', 'b'], [s], [w('n', ['a', 'b', 'c'])])).toBe(false);
+    expect(sure(['a', 'b'], [s, w('r', ['a', 'b', 'c'])])).toBe(false);
+    expect(sure(['a', 'b'], [w('r', ['a', 'b', 'c'])], [], 1)).toBe(false);
+  });
+});
+
+describe('pairByPinnedIntoPrivate', () => {
+  const pin = (name: string, pinned = true, openAtClose = true) => ({
+    url: page(name),
+    pinned,
+    openAtClose,
+  });
+  const open = { key: 'o', tabs: [pin('p'), { url: 'about:newtab', pinned: false }] };
+  const into = (
+    saved: PinnedMatchWindow<string>[],
+    normal: PinnedMatchWindow<string>[] = [],
+    from: PinnedMatchWindow<string>[] = [open],
+  ) => pairByPinnedIntoPrivate(from, saved, normal).map((p) => `${p.open}=${p.saved}`);
+  const s = { key: 's', tabs: [pin('p'), pin('a', false)] };
+
+  it('takes the window of exactly its pinned pages, the first of two that fit', () => {
+    expect(into([s])).toEqual(['o=s']);
+    expect(into([s, { ...s, key: 'r' }])).toEqual(['o=s']);
+    expect(into([s], [], [{ key: 'o', tabs: [pin('p'), pin('x', false)] }])).toEqual([]);
+    expect(into([{ key: 's', tabs: [pin('p', true, false)] }])).toEqual([]);
+  });
+
+  it('not where normal windows fit as well, or have the one page', () => {
+    expect(into([s], [{ key: 'n', tabs: [pin('p', false)] }])).toEqual([]);
+    const two = { key: 'o', tabs: [pin('p'), pin('q')] };
+    const both = { key: 's', tabs: [pin('p'), pin('q')] };
+    expect(into([both], [{ ...both, key: 'n' }], [two])).toEqual([]);
+    expect(into([both], [{ key: 'n', tabs: [pin('p')] }], [two])).toEqual(['o=s']);
   });
 });

@@ -30,6 +30,7 @@ import {
   openWarningSetting,
   pageMenuSetting,
   partialWindowSetting,
+  openLoadMarkedSetting,
   openLoadSetting,
   privateCloseSetting,
   privateLeaveNoAskSetting,
@@ -41,6 +42,8 @@ import {
   syncSetting,
   themeSetting,
   windowLabelSetting,
+  dropPreviewSetting,
+  dropBlockSetting,
 } from './settings';
 
 /** How a default is shown: a switch on or off, a number, or one of the choices. */
@@ -68,6 +71,7 @@ export const SETTING_DEFAULTS = {
   clickMode: choice(clickModeSetting),
   partialWindow: choice(partialWindowSetting),
   openLoad: choice(openLoadSetting),
+  openLoadMarked: toggle(openLoadMarkedSetting),
   openWarning: number(openWarningSetting),
   newTabBelow: choice(newTabBelowSetting),
   arrangeTabStrip: toggle(arrangeTabStripSetting),
@@ -80,6 +84,8 @@ export const SETTING_DEFAULTS = {
   badgeTabs: toggle(badgeTabsSetting),
   moveIntoSaved: choice(moveIntoSavedSetting),
   windowLabel: choice(windowLabelSetting),
+  dropPreview: choice(dropPreviewSetting),
+  dropBlock: choice(dropBlockSetting),
   motion: choice(motionSetting),
   language: choice(languageSetting),
   theme: choice(themeSetting),

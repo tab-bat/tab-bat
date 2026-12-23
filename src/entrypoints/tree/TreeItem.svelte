@@ -21,14 +21,18 @@
     type IconTone,
   } from '@/lib/favicon';
   import { dropTargetFor, linkDropTarget } from '@/lib/tree/drop-target';
+  import { dropPlace, opensOnRest } from '@/lib/tree/drop-place';
   import { droppedLinks, LINK_TYPES } from '@/lib/tree/dropped-links';
   import { isOpen, ROOT_ID, type NodeId } from '@/lib/tree/types';
+  import { isKeptUnnamed } from '@/lib/tree/start-windows';
   import { listOf } from '@/lib/tree/lists';
   import { closesKept } from '@/lib/tree/tree-actions';
   import { splitNeighbour } from '@/lib/tree/split';
   import { intlLocale, t } from '@/lib/i18n';
   import Icon from './Icon.svelte';
+  import KeptMark from './KeptMark.svelte';
   import NextOpeningMark from './NextOpeningMark.svelte';
+  import { chipText, setDragChip } from './drag-chip';
   import ReadingMark from './ReadingMark.svelte';
   import { isFirefox, isMac } from '@/lib/platform';
   import { showsContainerMark } from '@/lib/tree/container';
@@ -62,6 +66,21 @@
       /** Inside an entry being dragged: dimmed with it. */
       dimmed?: boolean;
       measure: Attachment<HTMLElement>;
+      /** The entries shown directly above and below (for the place while dragging). */
+      above?: NodeId;
+      below?: NodeId;
+      /** Nothing dragged may land here: grayed out. */
+      greyed?: boolean;
+      /**
+       * The mark of a drop after the end of a block starts this many levels further left: at
+       * the level the entries land on.
+       */
+      endShift?: number;
+      /**
+       * Inside the block the dragged entries would land in (setting "Landing block"): the
+       * block's level, for the bar at its indent, and whether this is its first or last row.
+       */
+      block?: { level: number; first: boolean; last: boolean };
     };
   } = $props();
 
@@ -207,10 +226,16 @@
   const opensNext = $derived(node?.type === 'window' && client.opensNext(id));
   /** Tab by tab: the tab such a window opens again with (`nextTabShown`). */
   const opensAsNext = $derived(node?.type === 'tab' && client.opensAsNext(id));
-  /** Tab by tab: the saved tab that opens next, by the reading mark (`showsOpensNext`). */
-  const readingNext = $derived(
-    node?.type === 'tab' && !opensAsNext && client.readingNext(id, flat.row.windowId),
+  /**
+   * Tab by tab: the place of a saved tab among those that wait to be opened; 1 for the one that
+   * opens next, also when nothing is in the queue (`TreeClient.queuePlace`).
+   */
+  const queuePlace = $derived(
+    node?.type === 'tab' && !opensAsNext ? client.queuePlace(id, flat.row.windowId) : undefined,
   );
+  /** Whether that mark takes the tabs being dragged: those of the same window that may wait. */
+  const queueGrows = $derived(client.queueDrop(id, flat.row.windowId));
+  const queueAimed = $derived(queueGrows && client.queueTarget === id);
   /** A row inside an open window has the window's tint. */
   const inOpenWindow = $derived.by(() => {
     const windowId = flat.row.windowId;
@@ -380,8 +405,42 @@
       client.send({ type: 'set-collapsed', nodeId: id, collapsed: !node.collapsed });
   }
 
-  // The view's drop target is read only by the row it is at.
-  const dropPosition = $derived(marks.dropTarget ? client.dropTarget?.position : undefined);
+  /** The row, for the spot left of it (the indent) and the check before it opens on rest. */
+  let rowElement = $state<HTMLElement | undefined>();
+
+  /**
+   * Opens this collapsed entry after the pointer rested on it while dragging: only when it
+   * is not dragged itself, and only if the row is still under the
+   * pointer when the wait is over (the list may have scrolled at the edge meanwhile).
+   */
+  function openOnRest(): (() => void) | undefined {
+    if (!node || !folds || !opensOnRest(node, shownOpen) || marks.dragged || flat.dimmed) {
+      return undefined;
+    }
+    return () => {
+      const row = rowElement;
+      if (!row?.isConnected || !client.dragging || marks.dragged || flat.dimmed) return;
+      const { x, y } = client.drag.pointer();
+      const rect = row.getBoundingClientRect();
+      if (x < rect.left || x > rect.right || y < rect.top || y > rect.bottom) return;
+      client.send({ type: 'set-collapsed', nodeId: id, collapsed: false });
+    };
+  }
+
+  /** How far right a row without a chevron starts, in levels (0.95rem, see `.no-toggle`). */
+  const NO_TOGGLE = 0.95 / 1.05;
+
+  /** One level of indent in pixels (1.05rem), measured once. */
+  let indent: number | undefined;
+  function indentPx(): number {
+    indent ??= 1.05 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+    return indent;
+  }
+
+  // The view's drop target is read only by the row it is at; no mark while a drop goes elsewhere.
+  const dropPosition = $derived(
+    marks.dropTarget && client.dropLands ? client.dropTarget?.position : undefined,
+  );
 
   /**
    * "After" an expanded entry with children means after all of them, so the mark goes
@@ -404,6 +463,17 @@
     // Shift held when the drag starts counts, too (see onDragOver).
     client.dragAlone = aloneKey(event);
     if (event.dataTransfer) {
+      // A small chip at the pointer instead of the browser's picture of the row.
+      const ids = client.dragIds;
+      const icon =
+        ids.length === 1
+          ? (rowElement?.querySelector(
+              'img.favicon, .favicon.placeholder, .window-icon svg, .note-icon svg',
+            ) ?? null)
+          : null;
+      setDragChip(event.dataTransfer, chipText(client.nodes, ids, client.windowLabel), icon);
+    }
+    if (event.dataTransfer) {
       // Moving, or copying with Ctrl (⌥ on a Mac).
       event.dataTransfer.effectAllowed = 'copyMove';
       event.dataTransfer.setData(
@@ -422,6 +492,29 @@
   function onDragEnd() {
     client.dragIds = [];
     client.dropTarget = undefined;
+    client.queueTarget = undefined;
+    client.drag.reset();
+  }
+
+  /**
+   * Over the place of a queued tab with tabs that may wait there: they go into the queue, not to
+   * another place in the tree. The preview at the landing spot stays where it is, as a row
+   * that goes would move this one away from under the pointer.
+   */
+  function aimQueue(event: DragEvent): boolean {
+    const over =
+      queueGrows && client.dragging && (event.target as Element).closest('[data-queue-place]');
+    if (!over) {
+      if (client.queueTarget === id) client.queueTarget = undefined;
+      return false;
+    }
+    if (client.queueTarget !== id) client.queueTarget = id;
+    if (!client.drag.previewing) client.dropTarget = undefined;
+    client.drag.hover(id);
+    client.drag.refuse(undefined);
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+    return true;
   }
 
   /**
@@ -437,10 +530,17 @@
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'copy';
       return;
     }
+    if (aimQueue(event)) return;
     // With Shift, a section heading moves without its windows; with Ctrl, a copy.
     const copying = copyKey(event);
     const alone = !copying && (client.dragAlone || aloneKey(event));
-    if (!aim(event, alone)) return;
+    if (client.dragging) {
+      // A collapsed entry opens after the pointer rests on it.
+      client.drag.hover(id, openOnRest());
+    }
+    const aimed = aim(event, alone);
+    if (client.dragging) client.drag.refuse(aimed ? undefined : 'here');
+    if (!aimed) return;
     event.preventDefault();
     if (event.dataTransfer) {
       event.dataTransfer.dropEffect = copying ? 'copy' : 'move';
@@ -451,13 +551,42 @@
    * Sets the drop mark for the pointer over this row; for dragging and for moving without
    * dragging. Returns whether the entries may land there.
    */
-  function aim(event: MouseEvent, alone: boolean): boolean {
+  function aim(
+    event: MouseEvent,
+    alone: boolean,
+    rect = (event.currentTarget as HTMLElement).getBoundingClientRect(),
+  ): boolean {
     const draggedId = client.dragIds[0];
     if (!node) return false;
-    if (draggedId === undefined || client.dragIds.includes(id)) return false;
-    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const ratio = (event.clientY - rect.top) / rect.height;
-    const target = dropTargetFor(client.nodes, client.dragIds, id, ratio, { alone });
+    if (draggedId === undefined) return false;
+    // Inside a dragged entry nothing lands: the mark of the gap above it goes, too. The preview
+    // at the landing spot stays, as rows moving up would take this one away from under the
+    // pointer.
+    if (client.dragIds.includes(id) || flat.dimmed) {
+      if (client.dragging && !client.drag.previewing) {
+        client.dropTarget = undefined;
+      }
+      return false;
+    }
+    const ratio = Math.min(1, Math.max(0, (event.clientY - rect.top) / rect.height));
+    // The helps for finding a place apply to a drag, not to moving with Ctrl+X.
+    const target = !client.dragging
+      ? dropTargetFor(client.nodes, client.dragIds, id, ratio, { alone })
+      : dropPlace(
+          client.nodes,
+          client.dragIds,
+          {
+            rowId: id,
+            ratio,
+            height: rect.height,
+            // From where the row's chevron would be: a row without one starts at its icon.
+            dx: (event.clientX - rect.left) / indentPx() + (collapsible ? 0 : NO_TOGGLE),
+            indent: indentPx(),
+            above: flat.above,
+            below: flat.below,
+          },
+          { alone, previous: client.dropTarget },
+        );
     if (!target) {
       // A whole section's mark may sit on another row: it goes in any case.
       const dragged = client.nodes.get(draggedId);
@@ -510,20 +639,83 @@
     if (client.dropTarget) client.finishMoving('mark');
   }
 
+  /**
+   * Whether the item itself (with the indent left of the row) takes a drag, as the row at
+   * the same height: while dragging (not while moving with Ctrl+X). At the end of a block the
+   * pointer moves left over the indent to go a level or more up.
+   */
+  const itemTakesDrag = () => client.dragging;
+
   function onDragLeave(event: DragEvent) {
-    const related = event.relatedTarget as Node | null;
-    if (related && (event.currentTarget as HTMLElement).contains(related)) return;
-    if (client.dropTarget?.id === id) client.dropTarget = undefined;
+    const related = event.relatedTarget as Element | null;
+    const unit = itemTakesDrag()
+      ? (event.currentTarget as HTMLElement).closest('li')
+      : (event.currentTarget as HTMLElement);
+    if (related && unit?.contains(related)) return;
+    if (client.queueTarget === id) client.queueTarget = undefined;
+    // Onto the preview where the entries land: it holds the place, so that the rows making
+    // room for it do not move the place away from under the pointer.
+    if (related?.closest('[data-drop-ghost]')) {
+      client.drag.leave(id);
+      return;
+    }
+    // While dragging, the mark and the label go when the pointer leaves the rows for a spot
+    // that takes nothing; between two rows the next row sets its own (keeping the hold of
+    // `dropPlace`).
+    const next = related?.closest(itemTakesDrag() ? 'li.flat' : '.row');
+    const away = client.dragging && !next;
+    // Onto a row inside a dragged entry, the preview keeps its room (see `aim`).
+    const keeps =
+      client.drag.previewing && related?.closest('li.flat')?.querySelector('.row.dragging') != null;
+    if ((client.dropTarget?.id === id && !keeps) || away) client.dropTarget = undefined;
+    if (away) client.drag.refuse(undefined);
+    client.drag.leave(id);
+  }
+
+  /** Whether a drag event comes from the row (it has handlers of its own) or its item. */
+  const fromRow = (event: DragEvent) => (event.target as Element | null)?.closest('.row') != null;
+
+  /**
+   * The pointer over the indent left of the row (or the gap above it), while dragging: as
+   * over the row at its nearest edge, the horizontal place from the row's left edge
+   * (negative over the indent, which only the level at the end of a block asks for).
+   */
+  function onItemDragOver(event: DragEvent) {
+    if (fromRow(event) || !itemTakesDrag() || !rowElement) return;
+    client.drag.hover(id, openOnRest());
+    const copying = copyKey(event);
+    const alone = !copying && (client.dragAlone || aloneKey(event));
+    const aimed = aim(event, alone, rowElement.getBoundingClientRect());
+    client.drag.refuse(aimed ? undefined : 'here');
+    if (!aimed) return;
+    event.preventDefault();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = copying ? 'copy' : 'move';
+  }
+
+  function onItemDragLeave(event: DragEvent) {
+    if (fromRow(event) || !itemTakesDrag()) return;
+    onDragLeave(event);
+  }
+
+  function onItemDrop(event: DragEvent) {
+    if (fromRow(event) || !itemTakesDrag()) return;
+    onDrop(event);
   }
 
   function onDrop(event: DragEvent) {
     event.preventDefault();
     const nodeIds = client.dragIds;
+    const place = queueAimed ? queuePlace : undefined;
+    const queued = [...client.queueDragIds];
     // The drop mark may sit on another row than the pointer (a whole section).
     const target = client.dropTarget;
     const copying = copyKey(event);
     const alone = client.dragAlone || aloneKey(event);
     onDragEnd();
+    if (place !== undefined) {
+      client.send({ type: 'queue', nodeIds: queued, move: place });
+      return;
+    }
     if (nodeIds.length === 0 && target && event.dataTransfer) {
       // Links from outside become tabs at the mark, open ones in an open window; one step
       // for Undo.
@@ -557,7 +749,14 @@
     if (event.shiftKey) return;
     event.preventDefault();
     if (!selected) client.select(id);
-    client.contextMenu = { nodeId: id, x: event.clientX, y: event.clientY };
+    // On the place of a queued tab, the menu opens with what "Queue ›" offers.
+    const queue = (event.target as Element).closest('[data-queue-place]') !== null;
+    client.contextMenu = {
+      nodeId: id,
+      x: event.clientX,
+      y: event.clientY,
+      ...(queue ? { choosing: 'queue' as const } : {}),
+    };
   }
 
   function focusAndSelect(input: HTMLInputElement | HTMLTextAreaElement) {
@@ -600,8 +799,13 @@
     class:in-open-window={inOpenWindow}
     class:window-end={flat.row.windowEnd}
     class:ghost={ghost || closingAs !== undefined}
+    class:in-block={flat.block !== undefined}
     style:--indent="{(level - 1) * 1.05}rem"
+    style:--end-shift={flat.endShift ? `${flat.endShift * 1.05}rem` : undefined}
     {@attach flat.measure}
+    ondragover={onItemDragOver}
+    ondragleave={onItemDragLeave}
+    ondrop={onItemDrop}
   >
     {#if level > 1}
       <!-- The tree lines of the levels above, and the row's own with its connector. -->
@@ -627,9 +831,11 @@
       class:current-hit={currentSearchHit}
       class:focused={marks.focused}
       class:dragging={marks.dragged || flat.dimmed}
+      class:takes-queue={queueGrows}
       class:drop-before={dropPosition === 'before'}
       class:drop-after={(dropPosition === 'after' && !dropAfterBlock) || flat.dropAfter}
       class:drop-inside={dropPosition === 'inside'}
+      class:greyed={flat.greyed}
       style:--section-color={(node.type === 'separator' || node.type === 'group') && node.color
         ? `var(--color-${node.color})`
         : undefined}
@@ -651,6 +857,7 @@
       oncontextmenu={openContextMenu}
       data-id={id}
       role="none"
+      bind:this={rowElement}
     >
       {#if collapsible}
         <button
@@ -811,6 +1018,9 @@
                 <span class="ghost-word">{t.treeItem.closing[closingAs]}</span>
               </span>
             {/if}
+            {#if isKeptUnnamed(node)}
+              <KeptMark />
+            {/if}
             {#if node.locked}
               <span
                 class="locked"
@@ -821,7 +1031,7 @@
                 <Icon name="one-by-one" />
               </span>
             {/if}
-            {#if node.openAtStart}
+            {#if node.openAtStart && node.archivedAt === undefined}
               {@const title = t.treeItem.openAtStartTitle}
               <span class="locked" role="img" aria-label={title} {title}>
                 <Icon name="start" />
@@ -910,9 +1120,20 @@
             {#if opensAsNext}
               <!-- Tab by tab: the tab its window opens again with in a moment. -->
               <NextOpeningMark text={t.treeItem.nextTabSoon} title={t.treeItem.nextTabSoonTitle} />
-            {:else if readingNext}
-              <!-- Tab by tab: the saved tab that opens next. -->
-              <ReadingMark text={t.treeItem.opensNext} title={t.treeItem.opensNextTitle} />
+            {:else if queuePlace !== undefined}
+              <!-- Tab by tab: the saved tab that opens next, and the places in the queue. -->
+              <ReadingMark
+                place={queuePlace}
+                text={queuePlace === 1 ? t.treeItem.opensNext : String(queuePlace)}
+                title={queuePlace === 1
+                  ? t.treeItem.opensNextTitle
+                  : t.treeItem.queuePlaceTitle(queuePlace)}
+                grows={queueGrows}
+                aimed={queueAimed ? t.treeItem.queueAt(client.queueLands(queuePlace)) : undefined}
+                aimedShort={queueAimed
+                  ? t.treeItem.queueAtShort(client.queueLands(queuePlace))
+                  : undefined}
+              />
             {/if}
             {#if open && node.discarded}
               <!-- Unloaded: in the browser's tab strip, its page loads when it comes to the front. -->
@@ -944,6 +1165,15 @@
                 title={t.treeItem.pinnedTitle}
               >
                 <Icon name="pin" />
+              </span>
+            {/if}
+            {#if client.opensWithWindow(id, flat.row.windowId)}
+              <!-- Beside the pin, the tooltip says what the mark is for there. -->
+              {@const title = node.pinned
+                ? t.treeItem.opensWithWindowPinnedTitle
+                : t.treeItem.opensWithWindowTitle}
+              <span class="locked" role="img" aria-label={title} {title}>
+                <Icon name="with-window" />
               </span>
             {/if}
             {#if open && (node.audible || node.muted)}
@@ -1049,6 +1279,19 @@
             <Icon name="rename" />
           </button>
         {/if}
+        {#if node.type === 'window' && node.archivedAt !== undefined}
+          <!-- Where an open window has "Close and keep": an archived one is closed. -->
+          <button
+            tabindex="-1"
+            type="button"
+            class="action"
+            title={t.contextMenu.takeFromArchive}
+            aria-label={t.contextMenu.takeFromArchive}
+            onclick={() => client.takeFromArchive([id])}
+          >
+            <Icon name="from-archive" />
+          </button>
+        {/if}
         {#if keeps}
           <button
             tabindex="-1"
@@ -1074,6 +1317,26 @@
         </button>
       </span>
     </div>
+    {#if flat.block}
+      <!-- The block the entries would land in (setting "Landing block"): behind the rows. -->
+      {@const shown = client.drag.blockShown}
+      {#if shown === 'tint' || shown === 'barTint'}
+        <span class="block-tint" class:light={shown === 'barTint'}></span>
+      {/if}
+      {#if shown === 'bar' || shown === 'barTint'}
+        <span
+          class="block-bar"
+          class:first={flat.block.first}
+          class:last={flat.block.last}
+          style:left="calc({(flat.block.level - 1) * 1.05}rem + 0.5rem - 5px)"
+        ></span>
+      {/if}
+    {/if}
+    {#if dropPosition === 'before' || (dropPosition === 'after' && !dropAfterBlock) || flat.dropAfter}
+      <!-- The mark as a line of its own: beside the row, not in it, so that it is not dimmed
+           with a dragged row. -->
+      <span class="drop-line" class:top={dropPosition === 'before'}></span>
+    {/if}
   </li>
 {/if}
 
@@ -1162,21 +1425,147 @@
   }
 
   /* What is dragged or moved: the row and everything below it (see `flat.dimmed`). */
-  .row.dragging {
+  .row.dragging:not(.takes-queue) {
     opacity: 0.5;
   }
 
-  .row.drop-before {
-    box-shadow: inset 0 2px 0 var(--drop);
+  /* All but the place in the queue that takes the drop. As a filter, so that what has an
+     opacity of its own (the icon, the star that shows on hover) keeps it beside this one. */
+  .row.dragging.takes-queue > :not(.main),
+  .row.dragging.takes-queue > .main > :not([data-queue-place]) {
+    filter: opacity(0.5);
   }
 
-  .row.drop-after {
-    box-shadow: inset 0 -2px 0 var(--drop);
-  }
-
+  /* The drop mark into a row (`--drop-width`, app.css). */
   .row.drop-inside {
-    outline: 2px solid var(--drop);
-    outline-offset: -2px;
+    outline: var(--drop-width) solid var(--drop);
+    outline-offset: calc(-1 * var(--drop-width));
+  }
+
+  /*
+   * The mark of before and after is a line of its own with a dot at its start, centred on
+   * the border between the rows (one place for "after A" and "before B"). It starts at the
+   * level the entries land on: the dot sits at the start of the icons of that level, on the
+   * end of their tree line's connector, so that it reads as "beside these", not "inside this
+   * one".
+   */
+  .drop-line {
+    position: absolute;
+    right: 0.5rem;
+    bottom: calc(var(--pad-bottom) - var(--drop-width) / 2);
+    /* The item's indent, then the icon after the chevron's room (see `.toggle`). */
+    left: calc(0.5rem + var(--indent) + 0.95rem - 2px + var(--end-shift, 0rem));
+    z-index: 2;
+    display: block;
+    height: var(--drop-width);
+    border-radius: 2px;
+    background: var(--drop);
+    pointer-events: none;
+  }
+
+  .drop-line.top {
+    top: calc(var(--pad-top) - var(--drop-width) / 2);
+    bottom: auto;
+  }
+
+  .drop-line::before {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: -4px;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--drop);
+    transform: translateY(-50%);
+  }
+
+  /* With the preview at the landing spot, the preview shows the place: no line. */
+  :global(main.drop-preview) .drop-line {
+    display: none;
+  }
+
+  /*
+   * The block the entries would land in (setting "Landing block"), shown softly: lightly tinted behind
+   * the text, which keeps its contrast (`--drop-block`, see contrast.test.ts), and/or a bar
+   * at the block's indent along its rows. Below the gap above a window's row.
+   */
+  li.flat.in-block {
+    isolation: isolate;
+  }
+
+  .block-tint,
+  .block-bar {
+    position: absolute;
+    pointer-events: none;
+    animation: block-in var(--motion) ease-out;
+  }
+
+  .block-tint {
+    inset: var(--pad-top) 0 0;
+    z-index: -1;
+    background: var(--drop-block);
+  }
+
+  .block-tint.light {
+    background: var(--drop-block-light);
+  }
+
+  .block-bar {
+    top: 0;
+    bottom: 0;
+    z-index: 2;
+    width: 3px;
+    background: var(--drop);
+  }
+
+  .block-bar.first {
+    top: calc(var(--pad-top) + 3px);
+    border-start-start-radius: 2px;
+    border-start-end-radius: 2px;
+  }
+
+  .block-bar.last {
+    bottom: 3px;
+    border-end-start-radius: 2px;
+    border-end-end-radius: 2px;
+  }
+
+  @keyframes block-in {
+    from {
+      opacity: 0;
+    }
+  }
+
+  /* Forced colors drop backgrounds and shadows: the same places, drawn in the system's colors.
+     Selected rows are in app.css, with those of the other lists. */
+  @media (forced-colors: active) {
+    .row.hit:not(.current-hit, .focused) {
+      outline: 1px dashed Highlight;
+      outline-offset: -1px;
+    }
+
+    .row.menu-target {
+      outline: 2px dashed Highlight;
+      outline-offset: -2px;
+    }
+
+    .drop-line,
+    .drop-line::before,
+    .block-bar {
+      forced-color-adjust: none;
+      background: CanvasText;
+    }
+
+    .block-tint {
+      border-inline-start: 3px solid CanvasText;
+    }
+  }
+
+  /* Nothing dragged may land here. */
+  .row.greyed {
+    opacity: 0.38;
+    filter: grayscale(1);
   }
 
   /*
@@ -1186,22 +1575,24 @@
    * a row's measured height is all the room it takes.
    */
   li.flat {
+    --pad-top: 0rem;
+    --pad-bottom: 0rem;
     margin: 0 -0.5rem;
-    padding: 0 0.5rem 0 calc(0.5rem + var(--indent));
+    padding: var(--pad-top) 0.5rem var(--pad-bottom) calc(0.5rem + var(--indent));
   }
 
   li.flat.window-item,
   li.flat.top-item {
-    padding-top: 0.4rem;
+    --pad-top: 0.4rem;
   }
 
   li.flat.section-item {
-    padding-top: 0.8rem;
+    --pad-top: 0.8rem;
   }
 
   /* The gap below a window's block. */
   li.flat.window-end {
-    padding-bottom: 0.1rem;
+    --pad-bottom: 0.1rem;
   }
 
   li.flat.open-window {
@@ -1275,7 +1666,7 @@
 
   .ghost-mark:not(.closing-mark):hover {
     border-color: var(--accent);
-    color: var(--accent);
+    color: var(--accent-text);
   }
 
   li.flat.in-open-window .toggle {

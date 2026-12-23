@@ -8,8 +8,14 @@ import { errorForLog, errorKind } from '../../diagnostics';
 import { t } from '../../i18n';
 import { notOpenedReason, ownOrigin, placeholderUrl } from '../../placeholder';
 import { isFirefox } from '../../platform';
-import { openLoadSetting } from '../../settings';
-import { hasAddress, opensUnloaded } from '../../tree/discard';
+import { openLoadMarkedSetting, openLoadSetting } from '../../settings';
+import {
+  hasAddress,
+  opensUnloaded,
+  staysUnloaded,
+  windowLoads,
+  type WindowLoads,
+} from '../../tree/discard';
 import { placeForOpening, workAreas, type WindowBounds } from '../../screen';
 import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
@@ -18,7 +24,7 @@ import { windowOf } from '../../tree/rules';
 import type { BrowserTab, RestorePlan } from '../../tree/sync';
 import type { GroupNode, ListId, NodeId, TabNode, WindowNode } from '../../tree/types';
 import { fitAfterAction, openingWindow, placeForNewWindow } from '../attach';
-import { gone, ignoreGone, tabOpening } from '../browser-io';
+import { containersAllowed, gone, ignoreGone, tabOpening } from '../browser-io';
 import { toBrowserTab } from '../browser-read';
 import type { Undoable } from '../commit';
 import type { Background } from '../context';
@@ -44,12 +50,20 @@ interface OpeningWindow {
   windowId?: number;
   emptyTabId?: number | null;
   firstTabId?: number;
-  /** Whether its tabs open without loading (see `fillWindow`). */
-  unloaded?: boolean;
+  /**
+   * Which of its tabs load (see `fillWindow`), decided when it began to open: asked for by the
+   * user or by the settings, which may change before it goes on. Missing: all of them.
+   */
+  loads?: WindowLoads;
   /** The tab to bring to the front, if not the one that was in front when it closed. */
   front?: NodeId;
   /** A tab opened on its own, read tab by tab: it takes the reading mark (`restore`). */
   reading?: boolean;
+  /**
+   * When Tab-Bat gave up waiting for the browser window (`WINDOW_CREATE_MS`). It may still
+   * come, also after the background stopped: kept until it came or a start has looked for it.
+   */
+  givenUpAt?: number;
 }
 
 /**
@@ -62,6 +76,13 @@ interface LateWindow {
 }
 
 const OPENING_SESSION_KEY = 'openingWindow';
+/** The windows given up on that may still come, each an `OpeningWindow` with `givenUpAt`. */
+const GIVEN_UP_SESSION_KEY = 'openingsGivenUp';
+/**
+ * How long after Tab-Bat gave up on a window a start still looks for it. Later, a window with
+ * a page of it is more likely one the user opened.
+ */
+const LATE_WINDOW_MS = 120_000;
 /** How long Chrome may take to know a new tab's address before it is unloaded; then it loads. */
 const ADDRESS_WAIT_MS = 5000;
 
@@ -88,20 +109,28 @@ export function createOpeningActions(
   const timer = bg.timer ?? realTimer;
   const privately = (id: ListId) => listsCtl.privately(id);
   /**
-   * Whether a window's tabs open without loading: as the request says, else as the settings
-   * say. Read before the tree, which may change while it waits.
+   * Which tabs of a window load as it opens: as the request says, else as the settings say
+   * (see `windowLoads`). Read before the tree, which may change while it waits.
    */
-  async function windowsUnloaded(unloaded: boolean | undefined): Promise<boolean> {
-    if (unloaded !== undefined) return unloaded;
-    // ignore: unknown: the tabs load, as they did before the setting.
-    const mode = await openLoadSetting.getValue().catch(() => openLoadSetting.fallback);
-    return mode === 'unloaded';
+  async function loadsOf(unloaded: boolean | undefined): Promise<WindowLoads> {
+    const [openLoad, loadMarked] = await Promise.all([
+      // ignore: unknown: the tabs load, as they did before the setting.
+      openLoadSetting.getValue().catch(() => openLoadSetting.fallback),
+      // ignore: unknown: the marked tabs load, the default.
+      openLoadMarkedSetting.getValue().catch(() => openLoadMarkedSetting.fallback),
+    ]);
+    return windowLoads(unloaded, { openLoad, loadMarked });
+  }
+
+  /** Whether a tab stays unloaded as its window opens, in the window it is in now. */
+  function unloadedIn(tab: TabNode, loads: WindowLoads, front = false): boolean {
+    return staysUnloaded(tab, windowOf(state.sync.tree.map, tab.id), loads, front);
   }
 
   /**
-   * A window set to one by one only that has nothing to open with it (no pinned tabs, not tab
+   * A window set to one by one only that has nothing to open with it (no start tabs, not tab
    * by tab), or whose saved tabs are asked to open all at once: it shows in the tree instead,
-   * with a note that its tabs open one by one and that pinned tabs open with the window.
+   * with a note that its tabs open one by one and how to let a tab open with the window.
    */
   async function refuseLocked(nodeId: string): Promise<void> {
     log('locked', { node: nodeId });
@@ -114,8 +143,15 @@ export function createOpeningActions(
   /**
    * Opens saved tabs that were just added to a window open in the browser, each at its place
    * in the tab strip and in its group, in the background. Returns the ids that opened.
+   * `withWindow`: they open as part of their window opening, so the settings say whether they
+   * load; else all load.
    */
-  async function openAddedTabs(ids: Iterable<NodeId>): Promise<NodeId[]> {
+  async function openAddedTabs(
+    ids: Iterable<NodeId>,
+    { withWindow = false }: { withWindow?: boolean } = {},
+  ): Promise<NodeId[]> {
+    const loads = withWindow ? await loadsOf(undefined) : 'all';
+    const later = unloadLater();
     const openWindow = (id: NodeId) => windowOf(state.sync.tree.map, id)?.chromeWindowId ?? null;
     const opened: NodeId[] = [];
     const staySaved: string[] = [];
@@ -124,15 +160,72 @@ export function createOpeningActions(
       if (node?.type !== 'tab' || node.chromeTabId !== null || openWindow(id) === null) continue;
       const plan = state.sync.restorePlan(id);
       if (plan?.kind !== 'tab') continue;
-      if (!(await openTab(plan.tab, plan.chromeWindowId, await tabIndexFor(plan), staySaved))) {
-        continue;
-      }
+      const index = await tabIndexFor(plan);
+      const how = { unloaded: unloadedIn(plan.tab, loads), later };
+      if (!(await openTab(plan.tab, plan.chromeWindowId, index, staySaved, how))) continue;
       opened.push(id);
       // Into its group.
       if (plan.groupNodeId !== undefined) await applyGroups(plan.windowNodeId);
     }
-    tellStaySaved(staySaved);
+    await later.finish();
+    tellStaySaved(staySaved, opened.length > 0);
     return opened;
+  }
+
+  /**
+   * Opens tabs moved together into one window (from private into normal windows, or back), as
+   * saved tabs of it: a closed window opens with just these, in an open one each opens at its
+   * place. One comes to the front (`front`, else the first), and the window once. Which load is
+   * decided as when a window opens, if they were one (`asWindow`) or its window opens with them;
+   * moved into an open window, they all load, as before. Put back, not read: the reading mark
+   * stays where it is.
+   */
+  async function openMovedTabs(
+    ids: readonly NodeId[],
+    { front, asWindow = false }: { front?: NodeId; asWindow?: boolean } = {},
+  ): Promise<void> {
+    const asSet = await loadsOf(undefined);
+    const window = ids.map((id) => windowOf(state.sync.tree.map, id)).find(Boolean);
+    if (!window) return;
+    const tabs = state.sync.tree
+      .descendantsOf(window.id)
+      .filter(
+        (n): n is TabNode => n.type === 'tab' && n.chromeTabId === null && ids.includes(n.id),
+      );
+    const [first] = tabs;
+    if (!first) return;
+    const inFront = tabs.find((tab) => tab.id === front) ?? first;
+    log('open-moved', { node: window.id, tabCount: tabs.length });
+    if (window.chromeWindowId === null) {
+      const plan = { kind: 'window' as const, windowNodeId: window.id, tabs };
+      return openWindowWith(plan, asSet, inFront.id);
+    }
+    const windowId = window.chromeWindowId;
+    const loads = asWindow ? asSet : 'all';
+    const later = unloadLater();
+    const staySaved: string[] = [];
+    const refused: string[] = [];
+    let shown: BrowserTab | undefined;
+    for (const tab of tabs) {
+      const plan = state.sync.restorePlan(tab.id);
+      if (plan?.kind !== 'tab') continue;
+      const before = staySaved.length;
+      const how = { unloaded: unloadedIn(plan.tab, loads, tab === inFront), later };
+      const opened = await openTab(plan.tab, windowId, await tabIndexFor(plan), staySaved, how);
+      if (!opened) {
+        if (staySaved.length === before) refused.push(tab.title);
+        continue;
+      }
+      if (tab === inFront || !shown) shown = opened.tab;
+    }
+    await later.finish();
+    const outcome = shown ? 'partly' : 'failed';
+    for (const title of refused) notify(t.background.tabNotOpened(title), { outcome });
+    tellStaySaved(staySaved, shown !== undefined);
+    if (!shown) return;
+    await applyGroups(window.id);
+    await ignoreGone(browser.tabs.update(shown.id, { active: true }));
+    await ignoreGone(browser.windows.update(windowId, { focused: true }));
   }
 
   /**
@@ -143,7 +236,7 @@ export function createOpeningActions(
     nodeId: string,
     { unloaded }: { unloaded?: boolean } = {},
   ): Promise<Undoable | void> {
-    const unload = await windowsUnloaded(unloaded);
+    const loads = await loadsOf(unloaded);
     if (state.sync.blockedByLock(nodeId)) return refuseLocked(nodeId);
     const node = state.sync.tree.get(nodeId);
     if (node?.type !== 'window' || node.chromeWindowId === null) return;
@@ -157,15 +250,15 @@ export function createOpeningActions(
       if (plan?.kind !== 'tab') continue;
       const index = await tabIndexFor(plan);
       // None of them comes to the front: each may stay unloaded.
-      const how = { unloaded: unload && opensUnloaded(plan.tab, false), later };
+      const how = { unloaded: unloadedIn(plan.tab, loads), later };
       if (await openTab(plan.tab, plan.chromeWindowId, index, staySaved, how)) {
         opened.push(tab.id);
       }
     }
     await later.finish();
-    tellStaySaved(staySaved);
+    tellStaySaved(staySaved, opened.length > 0);
     await applyGroups(nodeId);
-    await browser.windows.update(node.chromeWindowId, { focused: true });
+    await ignoreGone(browser.windows.update(node.chromeWindowId, { focused: true }));
     if (opened.length === 0) return;
     return {
       ...naming(
@@ -199,16 +292,56 @@ export function createOpeningActions(
     return items?.[OPENING_SESSION_KEY] as OpeningWindow | undefined;
   }
 
+  /** The windows given up on that may still come, as kept in the session. */
+  async function keptGivenUp(): Promise<OpeningWindow[]> {
+    // ignore: unknown counts as none: the tree keeps both windows, nothing is lost.
+    const items = await browser.storage.session?.get(GIVEN_UP_SESSION_KEY).catch(() => undefined);
+    const kept: unknown = items?.[GIVEN_UP_SESSION_KEY];
+    return Array.isArray(kept) ? (kept as OpeningWindow[]) : [];
+  }
+
+  /** Whether a start still looks for a window given up on (`LATE_WINDOW_MS`). */
+  const mayStillCome = ({ givenUpAt = 0 }: OpeningWindow) =>
+    Math.abs(Date.now() - givenUpAt) <= LATE_WINDOW_MS;
+
+  /**
+   * Tab-Bat gave up on the window being opened: kept beside the others that may still come, so
+   * that the next window opened does not take its record. False if that failed.
+   */
+  async function rememberGivenUp(opening: OpeningWindow): Promise<boolean> {
+    const others = (await keptGivenUp()).filter(
+      (other) => other.windowNodeId !== opening.windowNodeId && mayStillCome(other),
+    );
+    try {
+      await browser.storage.session?.set({
+        [GIVEN_UP_SESSION_KEY]: [...others, { ...opening, givenUpAt: Date.now() }],
+      });
+      await browser.storage.session?.remove(OPENING_SESSION_KEY);
+      return true;
+    } catch (error) {
+      log('opening-record-error', { message: errorKind(error) });
+      return false;
+    }
+  }
+
   /**
    * Forgets the window being opened once the tree's links to it are saved: in a task of its
    * own, which runs after the current one's changes are written, and only once they are in
    * the database (a failed save waits for the next one that works). Forgotten before, a stop
    * would leave the opened window to come back as a new one, with every tab twice. Not if
-   * another opening took its place meanwhile.
+   * another opening took its place meanwhile. Its record as one given up on goes too.
    */
   function forgetOpeningLater(windowNodeId: NodeId): void {
     commit.enqueue(() =>
       commit.whenSaved(async () => {
+        const givenUp = await keptGivenUp();
+        const others = givenUp.filter((other) => other.windowNodeId !== windowNodeId);
+        if (others.length < givenUp.length) {
+          // ignore: kept: the next start finds the saved window open, or looks once more.
+          await browser.storage.session
+            ?.set({ [GIVEN_UP_SESSION_KEY]: others })
+            .catch(() => undefined);
+        }
         if ((await keptOpening())?.windowNodeId !== windowNodeId) return;
         // ignore: kept: the next start finds the window it names already linked.
         await browser.storage.session?.remove(OPENING_SESSION_KEY).catch(() => undefined);
@@ -220,17 +353,27 @@ export function createOpeningActions(
    * On waking: a saved window the background was opening when it stopped is linked to
    * the browser window it opened in (see `TreeSync.resumeOpening`), and its remaining tabs
    * open. `newWindowIds`: browser windows the tree did not know before waking. Runs in the
-   * start's task, after `reconcile`.
+   * start's task, after `reconcile`. Those given up on are looked for too, once.
    */
   async function resumeOpening(newWindowIds: readonly number[]): Promise<void> {
-    const kept = await keptOpening();
-    if (!kept) return;
+    const opening = await keptOpening();
+    if (opening) await resumeOne(opening, newWindowIds);
+    for (const kept of await keptGivenUp()) {
+      if (mayStillCome(kept)) await resumeOne(kept, newWindowIds);
+      else forgetOpeningLater(kept.windowNodeId);
+    }
+  }
+
+  /** Takes over the browser window of one saved window, if it is there (see `resumeOpening`). */
+  async function resumeOne(kept: OpeningWindow, newWindowIds: readonly number[]): Promise<void> {
     try {
       const resumed = state.sync.resumeOpening(kept.windowNodeId, {
         windowId: kept.windowId,
         emptyTabId: kept.emptyTabId,
         firstTabId: kept.firstTabId,
         newWindowIds,
+        // The user may have opened a window of their own meanwhile: an empty one is theirs.
+        pageNeeded: kept.givenUpAt !== undefined,
       });
       log('resume-opening', {
         node: kept.windowNodeId,
@@ -243,7 +386,7 @@ export function createOpeningActions(
         .filter((n): n is TabNode => n?.type === 'tab' && n.chromeTabId === null);
       await fillWindow(kept.windowNodeId, resumed.windowId, tabs, resumed.emptyTabId, {
         atPlace: true,
-        unloaded: kept.unloaded === true,
+        loads: kept.loads,
         front: kept.front,
         reading: kept.reading === true,
       });
@@ -265,7 +408,8 @@ export function createOpeningActions(
     withFirstTab: boolean,
   ): void {
     const windowId = window?.id;
-    if (windowId === undefined) return;
+    // None made after all: nothing to wait for any more.
+    if (windowId === undefined) return forgetOpeningLater(opening.windowNodeId);
     const firstTabId = window?.tabs?.[0]?.id;
     commit.enqueue(async () => {
       await syncWindowById(windowId);
@@ -276,7 +420,7 @@ export function createOpeningActions(
         ...(withFirstTab && firstTabId !== undefined ? { firstTabId } : {}),
       };
       if (!(await rememberOpening(record))) return;
-      await resumeOpening([]);
+      await resumeOne(record, []);
     });
   }
 
@@ -298,7 +442,8 @@ export function createOpeningActions(
    * Opens a saved entry. `asItWas`: Tab-Bat puts back a window it closed (undo, a move between
    * private and normal windows), and these tabs were open before: a one-by-one window opens
    * with them again, not as a click opens it. `atStart`: the browser start opens it, and
-   * nobody asked for a next tab: that none is left is not said. `together`: one of several
+   * nobody asked for a next tab: that none is left is not said, and a tab it opens leaves the
+   * reading mark where it is, as the start's windows do. `together`: one of several
    * entries opened at once.
    */
   async function restore(
@@ -315,7 +460,8 @@ export function createOpeningActions(
     // the start's windows), several entries opened at once (the tabs open last, tabs moved
     // between private and normal windows), or Tab-Bat putting back what was open before
     // (undo, a confirmed move) leaves the mark where it is.
-    const reading = !asItWas && !together && state.sync.tree.get(nodeId)?.type === 'tab';
+    const reading =
+      !asItWas && !together && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';
     return restoreEntry(nodeId, { unloaded, asItWas, atStart, reading });
   }
 
@@ -329,12 +475,12 @@ export function createOpeningActions(
     }: { unloaded?: boolean; asItWas?: OpenBefore; atStart: boolean; reading: boolean },
   ): Promise<void> {
     // Windows follow the setting; a tab alone comes to the front, so it loads unless asked not to.
-    const unloadWindow = await windowsUnloaded(unloaded);
+    const loads = await loadsOf(unloaded);
     const node = state.sync.tree.get(nodeId);
-    if (node?.type === 'window' && node.locked && node.chromeWindowId === null) {
+    if (node?.type === 'window' && node.chromeWindowId === null) {
       const again = asItWas && opensAsItWas(state.sync.tree.map, node.id, asItWas);
-      if (again) return openAsItWas(node.id, again, unloadWindow);
-      return openOneByOne(node.id, unloadWindow, { atStart });
+      if (again) return openAsItWas(node.id, again, loads);
+      if (node.locked) return openOneByOne(node.id, loads, { atStart });
     }
     const windowId = windowOf(state.sync.tree.map, nodeId)?.chromeWindowId ?? null;
     if (node?.type === 'group' && windowId !== null) {
@@ -365,18 +511,18 @@ export function createOpeningActions(
       await later.finish();
       if (!opened) {
         if (staySaved.length > 0) return tellStaySaved(staySaved);
-        return notify(t.background.tabNotOpened(plan.tab.title));
+        return notify(t.background.tabNotOpened(plan.tab.title), { outcome: 'failed' });
       }
       // Into its group: the browser opens it outside, and the tree would follow that.
       if (plan.groupNodeId !== undefined) await applyGroups(plan.windowNodeId);
       // Unloaded, it stays where it is, behind the active tab.
       if (unload) return;
-      await browser.tabs.update(opened.tab.id, { active: true });
-      await browser.windows.update(plan.chromeWindowId, { focused: true });
+      await ignoreGone(browser.tabs.update(opened.tab.id, { active: true }));
+      await ignoreGone(browser.windows.update(plan.chromeWindowId, { focused: true }));
       return;
     }
 
-    return openWindowWith(plan, unloadWindow, undefined, reading);
+    return openWindowWith(plan, loads, undefined, reading);
   }
 
   /**
@@ -385,42 +531,49 @@ export function createOpeningActions(
    */
   async function openWindowWith(
     plan: Extract<RestorePlan, { kind: 'window' }>,
-    unloaded: boolean,
+    loads: WindowLoads,
     front?: NodeId,
     reading = false,
   ): Promise<void> {
     const opening: OpeningWindow = {
       windowNodeId: plan.windowNodeId,
       tabs: plan.tabs.map((tab) => tab.id),
-      ...(unloaded ? { unloaded: true } : {}),
+      ...(loads !== 'all' ? { loads } : {}),
       ...(front !== undefined ? { front } : {}),
       ...(reading ? { reading: true } : {}),
     };
     // Not opened at all when it cannot be remembered: the window stays saved.
-    if (!(await rememberOpening(opening))) return notify(t.background.windowNotRemembered);
+    if (!(await rememberOpening(opening)))
+      return notify(t.background.windowNotRemembered, { outcome: 'failed' });
+    let gaveUp = false;
     try {
-      await openSavedWindow(plan, opening);
+      gaveUp = await openSavedWindow(plan, opening);
     } finally {
-      forgetOpeningLater(opening.windowNodeId);
+      // Given up, the window may still come: if the background stops before the answer, the
+      // next start finds it by this, instead of as a new window beside the saved one.
+      const waits = gaveUp && (await rememberGivenUp(opening));
+      if (!waits) forgetOpeningLater(opening.windowNodeId);
     }
   }
 
   /**
-   * Opens a saved window set to one by one only, as `opensWith` says: with its pinned tabs
+   * Opens a saved window set to one by one only, as `opensWith` says: with its start tabs
    * and, if it works tab by tab, its next tab, which comes to the front. Without either it is
    * refused; with no next tab left, that is said, unless the browser start opens it.
    */
   async function openOneByOne(
     windowId: NodeId,
-    unloaded: boolean,
+    loads: WindowLoads,
     { atStart }: { atStart: boolean },
   ): Promise<void> {
     const opening = opensWith(state.sync.tree.map, windowId);
     if (opening?.kind === 'refused') return refuseLocked(windowId);
     if (opening?.kind !== 'tabs') return;
+    const marked = opening.tabs.length - opening.pinned.length - (opening.next ? 1 : 0);
     log('one-by-one-open', {
       node: windowId,
       pinned: opening.pinned.length,
+      ...(marked > 0 ? { marked } : {}),
       ...(opening.next ? { source: opening.next.source } : {}),
       ...(opening.through ? { through: true } : {}),
     });
@@ -429,31 +582,30 @@ export function createOpeningActions(
       .map((id) => state.sync.tree.get(id))
       .filter((n): n is TabNode => n?.type === 'tab' && n.chromeTabId === null);
     if (tabs.length === 0) return;
-    await openWindowWith(
-      { kind: 'window', windowNodeId: windowId, tabs },
-      unloaded,
-      opening.next?.id,
-    );
+    await openWindowWith({ kind: 'window', windowNodeId: windowId, tabs }, loads, opening.next?.id);
   }
 
-  /** A one-by-one window put back with the tabs that were open before (`opensAsItWas`). */
+  /** A window put back with the tabs that were open before (`opensAsItWas`). */
   async function openAsItWas(
     windowId: NodeId,
     again: { tabs: NodeId[]; front?: NodeId },
-    unloaded: boolean,
+    loads: WindowLoads,
   ): Promise<void> {
     const tabs = again.tabs
       .map((id) => state.sync.tree.get(id))
       .filter((n): n is TabNode => n?.type === 'tab' && n.chromeTabId === null);
-    log('one-by-one-again', { node: windowId, tabCount: tabs.length });
-    await openWindowWith({ kind: 'window', windowNodeId: windowId, tabs }, unloaded, again.front);
+    log('window-again', { node: windowId, tabCount: tabs.length });
+    await openWindowWith({ kind: 'window', windowNodeId: windowId, tabs }, loads, again.front);
   }
 
-  /** Opens a saved window with the planned tabs (see `restore`). */
+  /**
+   * Opens a saved window with the planned tabs (see `restore`). Gives whether it gave up
+   * waiting for the browser's window, which may still come.
+   */
   async function openSavedWindow(
     plan: Extract<RestorePlan, { kind: 'window' }>,
     opening: OpeningWindow,
-  ): Promise<void> {
+  ): Promise<boolean> {
     const windowNode = state.sync.tree.require(plan.windowNodeId) as WindowNode;
     // Open on another member of the room too: it will be mirrored.
     const elsewhere = state.openOnOthers.get(plan.windowNodeId);
@@ -466,14 +618,17 @@ export function createOpeningActions(
     // The browser did not answer in time: the window counts as not opened, its entries stay
     // saved; if it answers after all, the window it made is taken over (`openedLate`).
     let gaveUp = false;
-    const notOpened = () =>
+    const notOpened = () => {
       notify(
         gaveUp
           ? t.background.windowSlow
           : incognito
             ? t.background.privateNotAllowed
             : t.background.windowNotOpened,
+        { outcome: 'failed' },
       );
+      return gaveUp;
+    };
     const waited = (withFirstTab: boolean): LateWindow => ({
       gaveUp: () => (gaveUp = true),
       answered: (window) => openedLate(opening, window, withFirstTab),
@@ -521,7 +676,9 @@ export function createOpeningActions(
         windowNode.state === 'fullscreen' &&
         // ignore: unknown system: maximized instead of full screen.
         (await browser.runtime.getPlatformInfo().catch(() => undefined))?.os === 'mac';
-      await browser.windows.update(created.id, { state: fullscreen ? 'fullscreen' : 'maximized' });
+      await ignoreGone(
+        browser.windows.update(created.id, { state: fullscreen ? 'fullscreen' : 'maximized' }),
+      );
     }
     // Screen coordinates only, so that wrong positions can be traced (no titles).
     // ignore: the window is gone: logged without its place.
@@ -548,12 +705,13 @@ export function createOpeningActions(
       plan.tabs,
       withFirst ? undefined : created.tabs?.[0]?.id,
       {
-        unloaded: opening.unloaded === true,
+        loads: opening.loads,
         front: opening.front,
         first,
         reading: opening.reading === true,
       },
     );
+    return false;
   }
 
   /**
@@ -634,8 +792,8 @@ export function createOpeningActions(
 
   /**
    * Opens saved tabs in a window that is being opened, then takes away the browser's empty
-   * tab, if it came with one (once there are others), and brings the groups back. `unloaded`:
-   * the tabs but the active one open without loading where they can (see `opensUnloaded`).
+   * tab, if it came with one (once there are others), and brings the groups back. `loads`:
+   * which of the tabs load (see `windowLoads`); the others open unloaded where they can.
    * `first`: the tab the window was created with (see `createWithFirstTab`), linked already;
    * the tabs before it open to its left, the others after it.
    */
@@ -646,13 +804,13 @@ export function createOpeningActions(
     emptyTabId: number | undefined,
     {
       atPlace = false,
-      unloaded = false,
+      loads = 'all',
       front: frontId,
       first,
       reading = false,
     }: {
       atPlace?: boolean;
-      unloaded?: boolean;
+      loads?: WindowLoads;
       front?: NodeId;
       first?: { node: TabNode; tab: BrowserTab };
       reading?: boolean;
@@ -677,7 +835,7 @@ export function createOpeningActions(
       const index =
         plan?.kind === 'tab' ? await tabIndexFor(plan) : at < firstAt ? before : undefined;
       const how = {
-        unloaded: unloaded && opensUnloaded(tabNode, tabNode === front),
+        unloaded: unloadedIn(tabNode, loads, tabNode === front),
         later,
         reading,
       };
@@ -691,7 +849,7 @@ export function createOpeningActions(
     await later.finish();
 
     if (opened.length > 0) {
-      await browser.tabs.update((frontOpened ?? opened[0]!).id, { active: true });
+      await ignoreGone(browser.tabs.update((frontOpened ?? opened[0]!).id, { active: true }));
     }
     // Only with other tabs: the last tab would take the window along.
     if (
@@ -703,9 +861,9 @@ export function createOpeningActions(
     }
     await applyGroups(windowNodeId);
     if (placeholders.length > 0) {
-      notify(t.background.openedAsPlaceholders(placeholders));
+      notify(t.background.openedAsPlaceholders(placeholders), { outcome: 'partly' });
     }
-    tellStaySaved(staySaved);
+    tellStaySaved(staySaved, opened.length > 0);
   }
 
   /**
@@ -718,20 +876,20 @@ export function createOpeningActions(
     { unloaded }: { unloaded: boolean },
   ): Promise<void> {
     const staySaved: string[] = [];
+    let anyOpened = false;
     const later = unloadLater();
     for (const tab of state.sync.tree.descendantsOf(group.id)) {
       if (tab.type !== 'tab' || tab.chromeTabId !== null) continue;
       const plan = state.sync.restorePlan(tab.id);
       if (plan?.kind !== 'tab') continue;
-      await openTab(plan.tab, plan.chromeWindowId, await tabIndexFor(plan), staySaved, {
-        unloaded: unloaded && opensUnloaded(plan.tab, false),
-        later,
-      });
+      const how = { unloaded: unloaded && opensUnloaded(plan.tab, false), later };
+      const index = await tabIndexFor(plan);
+      if (await openTab(plan.tab, plan.chromeWindowId, index, staySaved, how)) anyOpened = true;
     }
     await later.finish();
-    tellStaySaved(staySaved);
+    tellStaySaved(staySaved, anyOpened);
     await applyGroups(group.parentId!);
-    await browser.windows.update(chromeWindowId, { focused: true });
+    await ignoreGone(browser.windows.update(chromeWindowId, { focused: true }));
   }
 
   /** The screens as the browser sees them, for the log. */
@@ -771,7 +929,7 @@ export function createOpeningActions(
     extra: WindowExtra = {},
     { late, ...options }: { elsewhere?: boolean; late?: LateWindow } = {},
   ) {
-    return openingWindow(() =>
+    const created = await openingWindow(() =>
       createWindowWith<Browser.windows.Window>(
         bounds,
         extra,
@@ -792,7 +950,7 @@ export function createOpeningActions(
             log('window-create-timeout', { ms: WINDOW_CREATE_MS });
             // The caller that waits for it says so; else it is said here, as it may still come.
             if (late) late.gaveUp();
-            else notify(t.background.newWindowSlow);
+            else notify(t.background.newWindowSlow, { outcome: 'failed' });
             return undefined;
           },
           maximize: (windowId) => browser.windows.update(windowId, { state: 'maximized' }),
@@ -802,6 +960,9 @@ export function createOpeningActions(
         options,
       ),
     );
+    // Not one that comes back: in the tree at once, whatever it shows.
+    if (created?.id !== undefined) state.sync.openedByUs(created.id);
+    return created;
   }
 
   /**
@@ -829,16 +990,6 @@ export function createOpeningActions(
     // backup opens without it there).
     if (privateWindow || !tabNode.container) return undefined;
     return (await containersAllowed()) ? tabNode.container : undefined;
-  }
-
-  /** Whether the user has allowed opening tabs in containers (see `containerToOpen`). */
-  async function containersAllowed(): Promise<boolean> {
-    return (
-      browser.permissions
-        .contains({ permissions: ['cookies'] })
-        // ignore: unknown counts as not allowed: the tab opens without its container.
-        .catch(() => false)
-    );
   }
 
   /**
@@ -1029,15 +1180,42 @@ export function createOpeningActions(
     return { tab, placeholder };
   }
 
-  /** Tells which tabs stayed saved because they cannot open in a private window. */
-  function tellStaySaved(titles: readonly string[]): void {
-    if (titles.length > 0) notify(t.background.notOpenedPrivately([...titles]));
+  /** What `tellStaySaved` got while a caller says it itself (`collectStaySaved`). */
+  let collected: string[] | undefined;
+
+  /**
+   * Tells which tabs stayed saved because they cannot open in a private window; `anyOpened`:
+   * others of the same work did open.
+   */
+  function tellStaySaved(titles: readonly string[], anyOpened = false): void {
+    if (titles.length === 0) return;
+    if (collected) return void collected.push(...titles);
+    const outcome = anyOpened ? 'partly' : 'failed';
+    notify(t.background.notOpenedPrivately([...titles]), { outcome });
+  }
+
+  /**
+   * Runs work in the queue that opens tabs; which of them could not open in a private window
+   * is not said but given back: the caller knows whether they are saved now or still open
+   * elsewhere.
+   */
+  async function collectStaySaved<T>(
+    work: () => Promise<T>,
+  ): Promise<{ value: T; staySaved: string[] }> {
+    const staySaved: string[] = [];
+    collected = staySaved;
+    try {
+      return { value: await work(), staySaved };
+    } finally {
+      collected = undefined;
+    }
   }
 
   return {
     refuseLocked,
     openAddedTabs,
     openAllTabs,
+    openMovedTabs,
     resumeOpening,
     restore,
     restoreGroup,
@@ -1047,5 +1225,6 @@ export function createOpeningActions(
     createWindowAt,
     openTab,
     tellStaySaved,
+    collectStaySaved,
   };
 }

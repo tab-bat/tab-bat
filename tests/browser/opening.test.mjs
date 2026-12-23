@@ -5,6 +5,8 @@
 // it. The background still answers the next message, and the window and its tabs stay saved,
 // nothing twice. Firefox is skipped without a test Firefox in
 // `.browsers/` on a developer's machine; on CI that fails.
+// covers: src/lib/background/browser-actions/opening.ts, src/lib/background/time-limit.ts
+// covers: src/lib/background/commit.ts, src/lib/tree/sync.ts
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

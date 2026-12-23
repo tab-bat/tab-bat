@@ -1,7 +1,8 @@
 /**
  * The Node version is written in several places; a new major has to go into all of them at
  * once (see .github/dependabot.yml): the server's and the website's image, the workflows, the
- * Volta pin and the lowest version in `engines`, of the extension, the server and the website;
+ * Volta pin (exactly the same version in all three) and the lowest version in `engines`, of
+ * the extension, the server and the website;
  * and the documents that name it.
  */
 import { readdirSync, readFileSync } from 'node:fs';
@@ -30,6 +31,16 @@ describe('the Node version', () => {
     expect(ci.length).toBeGreaterThan(0);
     expect([...majors]).toEqual([major(image ?? '')]);
     expect(Number.isFinite(major(image ?? ''))).toBe(true);
+  });
+
+  it('has exactly the same version in the three Volta pins', () => {
+    const pins = ['package.json', 'server/package.json', 'website/package.json'].map((path) => ({
+      path,
+      node: (JSON.parse(read(path)) as { volta?: { node?: string } }).volta?.node,
+    }));
+    const text = pins.map((pin) => `${pin.path}: ${pin.node ?? 'none'}`).join(', ');
+    expect(new Set(pins.map((pin) => pin.node)).size, text).toBe(1);
+    expect(pins[0]?.node, text).toMatch(/^\d+\.\d+\.\d+$/);
   });
 
   it('is the lowest version the packages allow, as `>=` of that major', () => {

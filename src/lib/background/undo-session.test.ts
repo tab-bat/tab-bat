@@ -28,6 +28,7 @@ const note = (id: NodeId, text: string): TreeNode => ({
 /** A step that changed a note in a list. */
 function step(label: string, list: ListId = MAIN_LIST, extra: Partial<UndoStep> = {}): UndoStep {
   return {
+    id: `step-${label}`,
     label,
     at: 1_000,
     previous: new Map([[`n-${label}`, note(`n-${label}`, 'before')]]),
@@ -48,6 +49,7 @@ describe('the undo steps in the session’s memory', () => {
     const steps = [
       step('a'),
       step('b', MAIN_LIST, { reopen: ['x'], close: ['y'], moveBack: ['z'] }),
+      step('restore', MAIN_LIST, { restored: [WORK] }),
     ];
     const back = roundTrip(undoForSession(steps, [step('r')], isVault));
     expect(back.undo).toEqual(steps);
@@ -61,6 +63,9 @@ describe('the undo steps in the session’s memory', () => {
     // Also when the entry went into a private list by the step, or left one.
     const into = step('d', MAIN_LIST, { listsAfter: new Map([['n-d', VAULT]]) });
     expect(undoForSession([into], [], isVault).undo).toEqual([]);
+    // Also when it only restored one.
+    const restored = step('f', MAIN_LIST, { restored: [VAULT] });
+    expect(undoForSession([restored], [], isVault).undo).toEqual([]);
     const crossed = step('e', MAIN_LIST, { crossing: 'user-move' });
     expect(undoForSession([crossed], [], isVault).undo).toEqual([]);
   });
@@ -92,7 +97,7 @@ describe('the undo steps in the session’s memory', () => {
       step(label, MAIN_LIST, {
         previous: new Map([[`n-${label}`, note(`n-${label}`, 'x'.repeat(1000))]]),
       });
-    const stored = undoForSession([big('a'), big('b'), big('c')], [big('r')], isVault, 2540);
+    const stored = undoForSession([big('a'), big('b'), big('c')], [big('r')], isVault, 2570);
     expect(stored.undo.map((s) => s.label)).toEqual(['b', 'c']);
     expect(stored.redo).toEqual([]);
   });

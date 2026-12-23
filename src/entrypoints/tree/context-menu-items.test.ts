@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { t } from '@/lib/i18n';
+import { canArchive } from '@/lib/tree/archive';
 import { ghostPrint, isGhost } from '@/lib/tree/ghost';
 import { tabsOf } from '@/lib/tree/labels';
 import { listOf, type ListInfo } from '@/lib/tree/lists';
@@ -42,6 +43,14 @@ function stubClient(
     groupOf: () => undefined,
     tabsIn: (ids) => ids.flatMap((id) => tabsOf(nodes, id)),
     closesOthers: (ids) => othersClosedKept(nodes, ids).close.length > 0,
+    archivable: (ids) =>
+      ids.filter((id) =>
+        canArchive(
+          (n) => nodes.get(n),
+          id,
+          () => 20,
+        ),
+      ),
   };
   return new Proxy(queries, {
     get: (target, key: string) => (key in target ? target[key as never] : () => undefined),
@@ -105,6 +114,81 @@ describe('the mark "Open at start" in the menu', () => {
   });
 });
 
+describe('getting titles in the menu', () => {
+  const PRIVATE = listId('private');
+  const lists: ListInfo[] = [
+    { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+    { id: PRIVATE, name: 'Private', archiveSize: 50, private: true },
+  ];
+  /** Two windows, one of them in a private list; "bare" shows only its address. */
+  function tree() {
+    const made = new TestTree();
+    made.window('w', { listId: MAIN_LIST });
+    made.tab('bare', 'w', { title: 'https://example.com/bare' });
+    made.tab('named', 'w');
+    made.tab('open', 'w', { title: 'https://example.com/open', chromeTabId: 1 });
+    made.window('full', { listId: MAIN_LIST });
+    made.tab('other', 'full');
+    made.group('g', 'full');
+    made.tab('grouped', 'g', { title: '' });
+    made.window('p', { listId: PRIVATE });
+    made.tab('hidden', 'p', { title: 'https://example.com/hidden' });
+    return made.nodes;
+  }
+
+  it('a saved tab: always; an open one and one of a private list: never', () => {
+    const client = stubClient(tree(), [], lists);
+    expect(labels(client, 'bare')).toContain(text.getTitle);
+    expect(labels(client, 'named')).toContain(text.getTitle);
+    expect(labels(client, 'open')).not.toContain(text.getTitle);
+    expect(labels(client, 'hidden')).not.toContain(text.getTitle);
+  });
+
+  it('a window, a group and a selection: only where a title is missing', () => {
+    const nodes = tree();
+    const client = stubClient(nodes, [], lists);
+    for (const id of ['w', 'full', 'g'])
+      expect(labels(client, id)).toContain(text.getMissingTitles);
+    expect(labels(client, 'p')).not.toContain(text.getMissingTitles);
+    const picked = (ids: NodeId[]) => labels(stubClient(nodes, ids, lists), ids[0]!);
+    expect(picked(['named', 'bare'])).toContain(text.getMissingTitles);
+    expect(picked(['named', 'other'])).not.toContain(text.getMissingTitles);
+  });
+
+  it('a selection with saved tabs: their titles again, whatever titles they have', () => {
+    const nodes = tree();
+    const sent: unknown[] = [];
+    const picked = (ids: NodeId[]) => {
+      const client = stubClient(nodes, ids, lists);
+      (client as { send: (m: unknown) => void }).send = (message) => sent.push(message);
+      return menuFor(client, { nodeId: ids[0]! }, options()).flat();
+    };
+    const again = (ids: NodeId[]) => picked(ids).find((item) => item.label === text.getTitles);
+    // Only the saved tabs among them, not those in a window chosen with them.
+    again(['named', 'other', 'full'])!.run();
+    expect(sent).toEqual([{ type: 'get-titles', nodeIds: ['named', 'other'] }]);
+    expect(again(['open', 'hidden'])).toBeUndefined();
+    expect(again(['w', 'full'])).toBeUndefined();
+  });
+
+  it('asks the background for these entries', () => {
+    const sent: unknown[] = [];
+    const client = stubClient(tree(), [], lists);
+    (client as { send: (m: unknown) => void }).send = (message) => sent.push(message);
+    const run = (nodeId: NodeId, label: string) =>
+      menuFor(client, { nodeId }, options())
+        .flat()
+        .find((item) => item.label === label)!
+        .run();
+    run('named', text.getTitle);
+    run('w', text.getMissingTitles);
+    expect(sent).toEqual([
+      { type: 'get-titles', nodeIds: ['named'] },
+      { type: 'get-titles', nodeIds: ['w'], missing: true },
+    ]);
+  });
+});
+
 describe('menuFor', () => {
   it('a locked window offers no "open all tabs", only bringing it to the front', () => {
     const tree = new TestTree();
@@ -144,21 +228,22 @@ describe('menuFor', () => {
     expect(entry({}, false).label).toBeUndefined();
   });
 
-  it('a window opened from the archive offers “Keep in the list”; a normal one does not', () => {
+  it('a window opened from the archive offers “Keep in the list”, also when named', () => {
     const tree = new TestTree();
-    tree.window('w', { chromeWindowId: 1 });
+    tree.window('w', { chromeWindowId: 1, name: 'Trip' });
     tree.tab('a', 'w', { chromeTabId: 1 });
     tree.tab('b', 'w');
-    const kept: NodeId[][] = [];
+    const kept: unknown[] = [];
     const client = stubClient(tree.nodes);
     const withGhost = new Proxy(client, {
       get: (target, key: string) =>
         key === 'isGhost'
           ? (id: NodeId) => isGhost((n) => tree.nodes.get(n), id)
-          : key === 'keepFromArchive'
-            ? (ids: NodeId[]) => kept.push(ids)
+          : key === 'setKeptInList'
+            ? (ids: NodeId[], on: boolean) => kept.push([ids, on])
             : target[key as never],
     }) as MenuClient;
+    // Named: it stays anyway.
     expect(labels(withGhost, 'w')).not.toContain(text.keepFromArchive);
 
     tree.nodes.set('w', {
@@ -170,40 +255,121 @@ describe('menuFor', () => {
       .find((item) => item.label === text.keepFromArchive);
     expect(keep).toBeDefined();
     keep!.run();
-    expect(kept).toEqual([['w']]);
+    expect(kept).toEqual([[['w'], true]]);
   });
 
-  it('a selection with windows opened from the archive keeps those, not the others', () => {
+  describe('the switch “Keep in the list”', () => {
     const tree = new TestTree();
-    for (const id of ['g', 'h', 'n']) {
-      tree.window(id, { chromeWindowId: id.charCodeAt(0) });
-      tree.tab(`${id}1`, id, { chromeTabId: id.charCodeAt(0) });
-      tree.tab(`${id}2`, id);
+    tree.window('open', { chromeWindowId: 1 });
+    tree.window('saved');
+    tree.window('kept', { keepInList: true });
+    tree.window('named', { name: 'Trip' });
+    tree.window('namedKept', { name: 'Trip', keepInList: true });
+    tree.window('there', { archivedAt: 1 });
+    tree.window('private', { chromeWindowId: 2, listId: PRIVATE_LIST });
+    for (const id of ['open', 'saved', 'kept', 'named', 'namedKept', 'there', 'private']) {
+      tree.tab(`${id}-1`, id);
     }
-    const kept: NodeId[][] = [];
-    const ghostIn = (selected: NodeId[]) =>
+    const sent: unknown[] = [];
+    const client = (selected: NodeId[] = []) =>
       new Proxy(stubClient(tree.nodes, selected), {
         get: (target, key: string) =>
-          key === 'isGhost'
-            ? (id: NodeId) => isGhost((n) => tree.nodes.get(n), id)
-            : key === 'keepFromArchive'
-              ? (ids: NodeId[]) => kept.push(ids)
-              : target[key as never],
+          key === 'setKeptInList'
+            ? (ids: NodeId[], on: boolean) => sent.push([ids, on])
+            : target[key as never],
       }) as MenuClient;
-    expect(labels(ghostIn(['g', 'n']), 'g')).not.toContain(text.keepFromArchive);
+    const run = (selected: NodeId[], nodeId: NodeId, label: string) =>
+      menuFor(client(selected), { nodeId }, options())
+        .flat()
+        .find((item) => item.label === label)!
+        .run();
 
-    for (const id of ['g', 'h']) {
-      tree.nodes.set(id, {
-        ...tree.nodes.get(id)!,
-        fromArchive: ghostPrint((n) => tree.nodes.get(n), id),
-      } as TreeNode);
+    it('is offered for unnamed windows, open or saved, right after Rename', () => {
+      for (const id of ['open', 'saved']) {
+        const all = labels(client(), id);
+        expect(all).toContain(text.keepFromArchive);
+        expect(all.indexOf(text.keepFromArchive)).toBe(all.indexOf(text.rename) + 1);
+        expect(all).not.toContain(text.notKeepInList);
+      }
+      expect(labels(client(), 'kept')).toContain(text.notKeepInList);
+      expect(labels(client(), 'kept')).not.toContain(text.keepFromArchive);
+    });
+
+    it('is not offered for named windows, the archive or the private windows', () => {
+      for (const id of ['named', 'namedKept', 'there', 'private']) {
+        expect(labels(client(), id)).not.toContain(text.keepFromArchive);
+        expect(labels(client(), id)).not.toContain(text.notKeepInList);
+      }
+    });
+
+    it('acts on the unnamed windows of a selection, off only when all are kept', () => {
+      sent.length = 0;
+      run(['open', 'kept', 'named', 'there'], 'named', text.keepFromArchive);
+      expect(labels(client(['kept', 'named']), 'kept')).toContain(text.notKeepInList);
+      run(['kept', 'named'], 'kept', text.notKeepInList);
+      expect(sent).toEqual([
+        [['open', 'kept'], true],
+        [['kept'], false],
+      ]);
+    });
+  });
+
+  it('“Move to the archive” stands before Delete, for the windows that are not there yet', () => {
+    const tree = new TestTree();
+    tree.window('open', { chromeWindowId: 1, name: 'Trip' });
+    tree.window('saved');
+    tree.window('there', { archivedAt: 1 });
+    tree.window('private', { chromeWindowId: 2, listId: PRIVATE_LIST });
+    for (const id of ['open', 'saved', 'there', 'private']) tree.tab(`${id}-1`, id);
+    const moved: NodeId[][] = [];
+    const client = (selected: NodeId[] = []) =>
+      new Proxy(stubClient(tree.nodes, selected), {
+        get: (target, key: string) =>
+          key === 'moveToArchive' ? (ids: NodeId[]) => moved.push(ids) : target[key as never],
+      }) as MenuClient;
+    for (const id of ['open', 'saved']) {
+      const close = menuFor(client(), { nodeId: id }, options()).at(-1)!;
+      expect(close.at(-2)?.label).toBe(text.moveToArchive);
+      expect(close.at(-1)?.danger).toBe(true);
     }
-    const keep = menuFor(ghostIn(['g', 'n', 'h']), { nodeId: 'n' }, options())
+    for (const id of ['there', 'private', 'saved-1']) {
+      expect(labels(client(), id)).not.toContain(text.moveToArchive);
+    }
+    // A mixed selection: only the windows that can go.
+    const all: NodeId[] = ['open', 'saved', 'there', 'private'];
+    menuFor(client(all), { nodeId: 'there' }, options())
       .flat()
-      .find((item) => item.label === text.keepFromArchive);
-    expect(keep).toBeDefined();
-    keep!.run();
-    expect(kept).toEqual([['g', 'h']]);
+      .find((item) => item.label === text.moveToArchive)!
+      .run();
+    expect(moved).toEqual([['open', 'saved']]);
+    expect(labels(client(['there', 'private']), 'there')).not.toContain(text.moveToArchive);
+  });
+
+  it('“Move back to the list” for the windows in the archive, also among several; no edge to go to', () => {
+    const tree = new TestTree();
+    tree.window('saved');
+    tree.window('there', { archivedAt: 1 });
+    tree.window('too', { archivedAt: 2 });
+    for (const id of ['saved', 'there', 'too']) tree.tab(`${id}-1`, id);
+    const taken: NodeId[][] = [];
+    const client = (selected: NodeId[] = []) =>
+      new Proxy(stubClient(tree.nodes, selected), {
+        get: (target, key: string) =>
+          key === 'takeFromArchive' ? (ids: NodeId[]) => taken.push(ids) : target[key as never],
+      }) as MenuClient;
+    const run = (menu: MenuClient, id: NodeId) =>
+      menuFor(menu, { nodeId: id }, options())
+        .flat()
+        .find((item) => item.label === text.takeFromArchive)!
+        .run();
+    run(client(), 'there');
+    run(client(['saved', 'there', 'too']), 'saved');
+    expect(taken).toEqual([['there'], ['there', 'too']]);
+    for (const id of ['saved', 'there-1']) {
+      expect(labels(client(), id)).not.toContain(text.takeFromArchive);
+    }
+    expect(labels(client(), 'saved', 'move')).toContain(text.moveToEnd);
+    expect(labels(client(), 'there', 'move')).not.toContain(text.moveToEnd);
   });
 
   it('a partly open window offers opening all its tabs', () => {
@@ -889,32 +1055,187 @@ describe('"Move ›" of tabs and tab groups offers the targets of "Add link to"'
   });
 });
 
-describe('"Open this tab next"', () => {
-  it('on a saved tab of a window worked tab by tab, not on the one next anyway; it sends the mark', () => {
+describe('"Queue ›" of a window worked tab by tab', () => {
+  /** a is being read, b to e are saved, p is pinned; b opens next by the order. */
+  function sample(fields: Record<string, number> = {}) {
     const tree = new TestTree();
     tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
     tree.tab('a', 'w', { chromeTabId: 1, readingMark: true });
-    tree.tab('b', 'w');
-    tree.tab('c', 'w');
+    for (const id of ['b', 'c', 'd', 'e']) tree.tab(id, 'w', { queueOrder: fields[id] });
     tree.tab('p', 'w', { pinned: true });
+    tree.window('off');
+    tree.tab('x', 'off');
+    tree.tab('y', 'off');
+    return tree;
+  }
+  function client(tree: TestTree, selected: NodeId[] = []) {
+    const sent: unknown[] = [];
+    const stub = stubClient(tree.nodes, selected);
+    (stub as { send: (m: unknown) => void }).send = (m) => sent.push(m);
+    return { stub, sent };
+  }
+  const queueOf = (tree: TestTree, id: NodeId, selected: NodeId[] = []) =>
+    labels(client(tree, selected).stub, id, 'queue');
+
+  it('on the saved tabs that can wait, not on open or start tabs or while it is off', () => {
+    const { stub } = client(sample());
+    for (const id of ['b', 'c']) expect(labels(stub, id)).toContain(text.queue);
+    for (const id of ['a', 'p', 'x', 'w']) expect(labels(stub, id)).not.toContain(text.queue);
+    const archived = sample({ c: 1 });
+    archived.nodes.set('w', { ...archived.nodes.get('w')!, archivedAt: 1 } as TreeNode);
+    expect(labels(client(archived).stub, 'c')).not.toContain(text.queue);
+    expect(labels(client(archived).stub, 'w')).not.toContain(text.clearQueue);
+  });
+
+  it('not in the queue: next (not for the one next anyway) or at its end', () => {
+    expect(queueOf(sample(), 'c')).toEqual([text.openNext, text.addToQueue, text.back]);
+    expect(queueOf(sample(), 'b')).toEqual([text.addToQueue, text.back]);
+  });
+
+  it('in the queue: only the moves that change something, and out of it', () => {
+    const tree = sample({ c: 1, d: 2, e: 3 });
+    expect(queueOf(tree, 'c')).toEqual([
+      text.queueDown,
+      text.queueToPlace,
+      text.queueLast,
+      text.leaveQueue,
+      text.back,
+    ]);
+    expect(queueOf(tree, 'd')).toEqual([
+      text.queueFirst,
+      text.queueUp,
+      text.queueDown,
+      text.queueToPlace,
+      text.queueLast,
+      text.leaveQueue,
+      text.back,
+    ]);
+    expect(queueOf(tree, 'e')).toEqual([
+      text.queueFirst,
+      text.queueUp,
+      text.queueToPlace,
+      text.leaveQueue,
+      text.back,
+    ]);
+    expect(queueOf(sample({ c: 1 }), 'c')).toEqual([text.leaveQueue, text.back]);
+  });
+
+  it('each entry sends its move', () => {
+    const { stub, sent } = client(sample({ c: 1, d: 2, e: 3 }));
+    const asked: NodeId[] = [];
+    stub.askQueuePlace = (id) => Promise.resolve(void asked.push(id));
+    for (const item of menuFor(stub, { nodeId: 'd' }, options('queue')).flat().slice(0, -1)) {
+      item.run();
+    }
+    expect(sent).toEqual(
+      ['next', 'up', 'down', 'end', 'remove'].map((move) => ({
+        type: 'queue',
+        nodeIds: ['d'],
+        move,
+      })),
+    );
+    expect(asked).toEqual(['d']);
+  });
+
+  it('several selected tabs go together; those that cannot wait are left out', () => {
+    const tree = sample({ c: 1 });
+    const selected = ['a', 'b', 'd', 'x'];
+    expect(labels(client(tree, selected).stub, 'b')).toContain(text.queue);
+    expect(queueOf(tree, 'b', selected)).toEqual([text.openTheseNext, text.addToQueue, text.back]);
+    expect(queueOf(tree, 'b', ['b', 'c'])).toEqual([
+      text.openTheseNext,
+      text.addToQueue,
+      text.leaveQueue,
+      text.back,
+    ]);
+    const { stub, sent } = client(tree, selected);
+    menuFor(stub, { nodeId: 'b' }, options('queue'))[0]![0]!.run();
+    expect(sent).toEqual([{ type: 'queue', nodeIds: ['b', 'd'], move: 'next' }]);
+    expect(labels(client(tree, ['x', 'y']).stub, 'x')).not.toContain(text.queue);
+  });
+
+  it('"Clear queue" on the window, only while tabs wait in it', () => {
+    expect(labels(client(sample()).stub, 'w')).not.toContain(text.clearQueue);
+    const { stub, sent } = client(sample({ c: 1 }));
+    menuFor(stub, { nodeId: 'w' }, options())
+      .flat()
+      .find((item) => item.label === text.clearQueue)
+      ?.run();
+    expect(sent).toEqual([{ type: 'clear-queue', nodeId: 'w' }]);
+  });
+});
+
+describe('"Open with the window"', () => {
+  function windows() {
+    const tree = new TestTree();
+    tree.window('w', { locked: true });
+    tree.tab('a', 'w');
+    tree.tab('b', 'w', { chromeTabId: 1, startTab: true });
+    tree.tab('p', 'w', { pinned: true });
+    tree.tab('pm', 'w', { pinned: true, startTab: true });
+    tree.window('plain');
+    tree.tab('x', 'plain', { startTab: true });
+    tree.window('old', { nextOnClose: 'order', archivedAt: 1 });
+    tree.tab('y', 'old');
     const sent: unknown[] = [];
     const client = stubClient(tree.nodes);
     (client as { send: (m: unknown) => void }).send = (m) => sent.push(m);
-    expect(labels(client, 'c')).toContain(text.openNext);
-    // b opens next anyway; a is open; p is pinned.
-    for (const id of ['b', 'a', 'p']) expect(labels(client, id)).not.toContain(text.openNext);
-    menuFor(client, { nodeId: 'c' }, options())
+    return { tree, client, sent };
+  }
+  const run = (client: MenuClient, nodeId: string, label: string) =>
+    menuFor(client, { nodeId }, options())
       .flat()
-      .find((item) => item.label === text.openNext)
+      .find((item) => item.label === label)
       ?.run();
-    expect(sent).toEqual([{ type: 'open-next', nodeId: 'c' }]);
+
+  it('on tabs of a window whose tabs open one by one, to set and to take off', () => {
+    const { client, sent } = windows();
+    run(client, 'a', text.openWithWindow);
+    run(client, 'b', text.notOpenWithWindow);
+    expect(sent).toEqual([
+      { type: 'set-start-tab', nodeIds: ['a'], on: true },
+      { type: 'set-start-tab', nodeIds: ['b'], on: false },
+    ]);
   });
 
-  it('not in a window that does not work tab by tab', () => {
-    const tree = new TestTree();
-    tree.window('w');
-    tree.tab('a', 'w');
-    tree.tab('b', 'w');
-    expect(labels(stubClient(tree.nodes), 'b')).not.toContain(text.openNext);
+  it('on a pinned tab too, for when it is unpinned', () => {
+    const { client, sent } = windows();
+    run(client, 'p', text.openWithWindow);
+    run(client, 'pm', text.notOpenWithWindow);
+    expect(sent).toEqual([
+      { type: 'set-start-tab', nodeIds: ['p'], on: true },
+      { type: 'set-start-tab', nodeIds: ['pm'], on: false },
+    ]);
+  });
+
+  it('not in a window with neither mode, nor in the archive', () => {
+    const { client } = windows();
+    for (const id of ['x', 'y']) {
+      expect(labels(client, id)).not.toContain(text.openWithWindow);
+      expect(labels(client, id)).not.toContain(text.notOpenWithWindow);
+    }
+  });
+
+  it('for several selected: sets it on all it can, or takes it off when all carry it', () => {
+    const { tree, sent } = windows();
+    const several = (...ids: string[]) => {
+      const client = stubClient(tree.nodes, ids);
+      (client as { send: (m: unknown) => void }).send = (m) => sent.push(m);
+      return client;
+    };
+    run(several('a', 'b', 'p', 'x'), 'a', text.openWithWindow);
+    run(several('b', 'pm'), 'b', text.notOpenWithWindow);
+    expect(sent).toEqual([
+      { type: 'set-start-tab', nodeIds: ['a', 'b', 'p'], on: true },
+      { type: 'set-start-tab', nodeIds: ['b', 'pm'], on: false },
+    ]);
+  });
+
+  it('the window says which tabs it opens with', () => {
+    const { tree, client } = windows();
+    tree.tab('m', 'w', { startTab: true });
+    expect(labels(client, 'w')).toContain(text.openStartTabs);
+    for (const id of ['p', 'pm']) Object.assign(tree.nodes.get(id)!, { pinned: false });
+    expect(labels(client, 'w')).toContain(text.openStartTabs);
   });
 });

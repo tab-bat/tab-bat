@@ -6,6 +6,8 @@ import {
   inOrder,
   outermost,
   rangeBetween,
+  rowAfterLeaving,
+  rowStillShown,
   tabStopRow,
   visibleOrder,
 } from './selection';
@@ -179,5 +181,42 @@ describe('tabStopRow', () => {
 
   it('is undefined for an empty view', () => {
     expect(tabStopRow([], undefined, new Set())).toBeUndefined();
+  });
+});
+
+describe('rowAfterLeaving', () => {
+  const next = (leaving: NodeId[], from: NodeId, archiveOpen = true) => {
+    const nodes = sample();
+    return rowAfterLeaving(nodes, visibleOrder(nodes, { archiveOpen }), leaving, from);
+  };
+
+  it('is the first row below that stays, past what is in the window that leaves', () => {
+    expect(next(['w1'], 'w1')).toBe('w2');
+  });
+
+  it('is the last row above when none below stays; never one in the archive', () => {
+    expect(next(['w2'], 'w2')).toBe('b');
+  });
+
+  it('is none when all windows of the list leave', () => {
+    expect(next(['w1', 'w2'], 'w2')).toBeUndefined();
+    expect(next(['w1', 'w2'], 'w1', false)).toBeUndefined();
+  });
+
+  it('starts at the top when the window is not shown itself', () => {
+    expect(next(['hidden'], 'hidden')).toBe('w1');
+  });
+});
+
+describe('rowStillShown', () => {
+  it('is the nearest row after it that still shows, else the nearest before it', () => {
+    expect(rowStillShown(['w', 'a', 'b', 'c'], ['w', 'c'], 'a')).toBe('c');
+    expect(rowStillShown(['w', 'a', 'b', 'c'], ['w', 'a'], 'b')).toBe('a');
+  });
+
+  it('is never the row itself, and none when nothing is left', () => {
+    expect(rowStillShown(['w', 'a'], ['w', 'a'], 'a')).toBe('w');
+    expect(rowStillShown(['a'], [], 'a')).toBeUndefined();
+    expect(rowStillShown(['w', 'a'], ['w', 'a'], 'gone')).toBe('w');
   });
 });

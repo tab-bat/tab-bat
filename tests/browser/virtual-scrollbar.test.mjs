@@ -3,6 +3,8 @@
 // Rows of such a list are taller or lower than their estimate until they are drawn, and
 // Chrome lets the thumb fall behind the pointer whenever the page's height changes during
 // the drag. The list keeps its height from the press on the scrollbar to the release.
+// covers: src/entrypoints/tree/VirtualTree.svelte, src/entrypoints/tree/virtual-view.svelte.ts
+// covers: src/lib/tree/virtual-rows.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { extensionCopy, launch, removeTempDirs, sleep, tempDir, waitFor } from './lib.mjs';

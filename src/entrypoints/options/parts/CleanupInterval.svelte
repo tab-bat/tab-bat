@@ -3,11 +3,12 @@
   import { t } from '@/lib/i18n';
   import { CLEANUP_INTERVALS, cleanupIntervalSetting } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** How often the clean-up suggests old tabs. */
   let cleanupInterval = $state(cleanupIntervalSetting.fallback);
   void cleanupIntervalSetting.getValue().then((days) => (cleanupInterval = days));
-  cleanupIntervalSetting.watch((days) => (cleanupInterval = days));
+  follow(cleanupIntervalSetting, (days) => (cleanupInterval = days));
 </script>
 
 <label class="field">

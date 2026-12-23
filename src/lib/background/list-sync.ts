@@ -4,6 +4,7 @@
  * lists into the tree and back out, read-only lists into a picture to show, lists not
  * loaded here not at all.
  */
+import { RESTORED_FOR_MS } from '../lists/restored';
 import { errorForLog, errorKind } from '../diagnostics';
 import { readOnlyNodes } from './remotes';
 import type { RemoteTree } from './sync-engine';
@@ -37,6 +38,8 @@ import {
   listsRekeyWaitingSetting,
   lockedListsAtSetting,
   lockedListsSetting,
+  noteRunItem,
+  noteWritersSetting,
   removedDevicesSetting,
 } from '../settings';
 import {
@@ -79,9 +82,13 @@ import {
 } from '../lists/replica';
 import type { ListStatus } from '../settings';
 import {
+  judgeOwnNotes,
+  noteWritten,
   openForNote,
   presenceDue,
   readersOf,
+  withRun,
+  type NoteRun,
   type Presence,
   type RoomMember,
 } from '../shared/presence';
@@ -157,6 +164,24 @@ export interface ListSyncDeps {
   onDeletionAsks?: (asks: DeletionAsk[]) => void;
   /** A list was deleted here because it was deleted elsewhere. */
   onDeletedElsewhere?: (name: string, by: string | undefined) => void;
+  /**
+   * Whether a list with a record here that is missing from the lists was deleted here; any
+   * other one was lost (a crash took the settings back) and arrives again. Without it, every
+   * one was deleted.
+   */
+  deletedHere?: (id: ListId) => boolean;
+  /** A list's deletion is out, or never goes out: the mark that it was deleted here goes. */
+  deletionDone?: (id: ListId) => Promise<void>;
+  /**
+   * The number of the last agreement the tree has with a list's record (`ListRecord.agreed`),
+   * and a new one, saved with the tree: called within a step of `inQueueSaved` only.
+   */
+  agreed?: { of(id: ListId): number; set(id: ListId, count: number): void };
+  /**
+   * Whether the tree holds what a restore of the list brought back (`Commit.holdCopies`), asked
+   * within a step of `inQueueSaved`. Without it: not known, and nothing is taken out for them.
+   */
+  copiesHere?: (id: ListId) => boolean;
   /**
    * Lists to be taken out of older backups (`src/lib/lists/backup-cleanups.ts`): the request
    * made here goes out with the list's events, sealed like them; one from elsewhere is taken
@@ -324,8 +349,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
    * come back with the list (joined again, or arrived again in the same lifetime of the
    * background), and its `known` would send every entry as deleted here.
    */
-  function forget(id: ListId): Promise<void> {
-    return records.forget(id);
+  async function forget(id: ListId): Promise<void> {
+    await records.forget(id);
+    await deps.deletionDone?.(id);
   }
 
   /** A read-only list as shown, from what its record holds (as last read here). */
@@ -831,7 +857,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
 
     // Which lists there are.
     const { metas, invisible, unsure, seenIn, proven, unread, held } = await readMetas(places, key);
-    const synced = new Set(await records.ids());
+    const recorded = await records.ids();
+    // Missing here without having been deleted here: not one this device had and gave up.
+    const synced = new Set(
+      recorded.filter(
+        (id) => deps.lists().some((l) => l.id === id) || (deps.deletedHere?.(id) ?? true),
+      ),
+    );
     lastDescribed = new Set([
       ...seenIn.keys(),
       ...deps.lists().flatMap((l) => (unread(l.id).size > 0 ? [l.id] : [])),
@@ -903,6 +935,29 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       deps.log('list-public-unproven', { count: merged.keptPrivate.length });
     }
     deps.onDeletionAsks?.(merged.asked);
+    // Restored or imported after its deletion: noted before anything says that it is back, so
+    // that a stop in between does not bring the entries of before beside the restored ones.
+    for (const { listId, deletedAt, ids } of merged.back) {
+      const list = local.find((l) => l.id === listId)!;
+      try {
+        const restored = await record(listId, member, places);
+        restored.restored = {
+          before: deletedAt,
+          stamp: Math.min(deletedAt, now),
+          ids,
+          until: now + RESTORED_FOR_MS,
+        };
+        await store(restored);
+        deps.log('list-restored', { list: listId });
+      } catch (error) {
+        // Not noted (a place not read, say): the list waits as it is, for the next round.
+        records.drop(listId);
+        unsure.add(listId);
+        merged.write = merged.write.filter((meta) => meta.id !== listId);
+        merged.lists = merged.lists.map((l) => (l.id === listId ? list : l));
+        deps.log('list-error', { list: listId, message: errorKind(error) });
+      }
+    }
     // Held with the time that locked each, before the list of them the settings show. A list
     // deleted here while locked stays locked while its record is here: its deletion waits until
     // the list opens here (made public again), and is never written over the private description.
@@ -1244,6 +1299,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         const loadedNow = active && !current.active;
         if (loadedNow) current.fresh = true;
         current.active = active;
+        // Looked at long enough: the copies stay as they are now.
+        if (current.restored && current.restored.until < Date.now()) delete current.restored;
         const clock = clockFor(current);
         const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
         const heldBefore = current.ahead?.length ?? 0;
@@ -1263,9 +1320,14 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           asRead(list.id);
         if (active) {
           passive.delete(list.id);
-          const { value: result, saved } = await deps.inQueueSaved((tree) =>
-            stillHere() ? exchange(current, tree, clock, pulled, loadedNow) : undefined,
-          );
+          const { value: result, saved } = await deps.inQueueSaved((tree) => {
+            if (!stillHere()) return undefined;
+            const agreed = deps.agreed?.of(list.id);
+            const copies = deps.copiesHere?.(list.id) ?? false;
+            const done = exchange(current, tree, clock, pulled, loadedNow, agreed, copies);
+            deps.agreed?.set(list.id, current.agreed!);
+            return done;
+          });
           if (!result) {
             deps.log('list-round-skipped', { list: list.id });
             if (!deps.lists().some((l) => l.id === list.id)) await forget(list.id);
@@ -1466,6 +1528,55 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     return join;
   }
 
+  /** This browser session as its notes name it, made once. */
+  async function noteRun(): Promise<NoteRun> {
+    const known = await noteRunItem.getValue();
+    if (known) return known;
+    const run: NoteRun = { id: crypto.randomUUID(), lasted: 0, wrote: {} };
+    await noteRunItem.setValue(run);
+    return run;
+  }
+
+  /**
+   * Whether another installation writes notes with this device's id (a copied browser
+   * profile): this one then takes a new id. A single note it does not know is only noted and
+   * written over: it may be its own, from right before a crash of the computer.
+   */
+  async function sharedId(
+    places: ListPlace[],
+    key: CryptoKey | undefined,
+    id: DeviceId,
+    run: NoteRun,
+    now: number,
+  ): Promise<boolean> {
+    const lastOwn = await lastWriteSetting.getValue();
+    if (lastOwn === null) return false;
+    const notes: { place: PlaceId; note: Presence }[] = [];
+    for (const place of places) {
+      // ignore: not read there: no other installation is concluded from it.
+      const text = await place.store.get(devicePath(id)).catch(() => undefined);
+      if (!text) continue;
+      const note = await openText(key, text, { context: `presence|${id}` })
+        .then((plain) => parseAs(plain, isPresence))
+        // ignore: not opened: no other installation is concluded from it.
+        .catch(() => undefined);
+      if (note) notes.push({ place: place.id, note });
+    }
+    const writers = await noteWritersSetting.getValue();
+    const judged = judgeOwnNotes(notes, lastOwn, run, writers, now);
+    if (judged.verdict === 'own') return false;
+    if (judged.verdict === 'shared') {
+      await noteWritersSetting.setValue({ runs: writers.runs });
+      return true;
+    }
+    await noteWritersSetting.setValue({ ...writers, stranger: judged.stranger });
+    // Written over in this round, not only when due: another installation that still writes
+    // notices it, or writes again and is noticed here.
+    written = undefined;
+    deps.log('device-note-unknown', {});
+    return false;
+  }
+
   /**
    * This device's note in the places: name, browser, when it was last there, its open
    * windows and active lists; written when that changes, else every few minutes. The others'
@@ -1494,28 +1605,18 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       );
     });
     const now = Date.now();
-    // Its own note, newer than this device last wrote it: another installation with the same
-    // id writes there (a copied browser profile). This one takes a new id.
-    const lastOwn = await lastWriteSetting.getValue();
-    if (lastOwn !== null) {
-      for (const place of places) {
-        // ignore: not read there: no other installation is concluded from it.
-        const text = await place.store.get(devicePath(self.id)).catch(() => undefined);
-        if (!text) continue;
-        const note = await openText(key, text, { context: `presence|${self.id}` })
-          .then((plain) => parseAs(plain, isPresence))
-          // ignore: not opened: no other installation is concluded from it.
-          .catch(() => undefined);
-        if (note && note.seenAt > lastOwn) {
-          await lastWriteSetting.setValue(null);
-          deps.onSharedId();
-          return;
-        }
-      }
+    const run = await noteRun();
+    if (await sharedId(places, key, self.id, run, now)) {
+      await lastWriteSetting.setValue(null);
+      // The places this session wrote to hold the other one's note from now on.
+      await noteRunItem.setValue(null);
+      deps.onSharedId();
+      return;
     }
     const active = lists.filter((l) => deps.statusOf(l.id) === 'active').map((l) => l.id);
     const reads = [...reading];
     if (presenceDue(written, { open, name: self.name, lists: active, reads }, now)) {
+      const session = noteWritten(run, now);
       const note: Presence = {
         name: self.name,
         browser: self.browser,
@@ -1524,22 +1625,31 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         open,
         lists: active,
         reads,
+        run: run.id,
+        lasted: session.lasted,
       };
       const text = await sealText(key, JSON.stringify(note), `presence|${self.id}`);
       // Noted before it is written: stopped in between (an update, a place that
-      // fails), the note there is never newer than what this device knows it wrote.
+      // fails), the note there is never newer than what this device knows it wrote. Only a
+      // crash of the computer can take that memory back (`judgeOwnNotes`).
+      const writers = await noteWritersSetting.getValue();
+      const withThis = withRun(writers, run.id);
+      if (withThis !== writers) await noteWritersSetting.setValue(withThis);
       await lastWriteSetting.setValue(now);
+      const wrote = { ...run.wrote };
       let stored = false;
       for (const place of places) {
         // A place that refuses it is noted; the round goes on.
         try {
           await place.store.makeFolders('devices');
           await place.store.put(devicePath(self.id), text);
+          wrote[place.id] = now;
           stored = true;
         } catch (error) {
           placeError(place.id, error);
         }
       }
+      await noteRunItem.setValue({ ...session, wrote });
       // Refused everywhere: not counted as written, so the next round tries again instead of
       // waiting for the interval.
       if (stored) written = { open, seenAt: now, name: self.name, lists: active, reads };
@@ -1721,7 +1831,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       Promise.all(
         deps.lists().map(async (list) => {
           const record = await records.load(list.id);
-          const last = record ? lastChange(record.state) : undefined;
+          const last = record
+            ? lastChange(record.state, undefined, [record.member, ...devices.map((d) => d.member)])
+            : undefined;
           return {
             listId: list.id,
             ...(last ? { changedAt: last.at, changedBy: last.member } : {}),

@@ -7,11 +7,12 @@
   import { boundKeys, readBoundKeys } from './command-keys.svelte';
   import ShortcutsLink from './ShortcutsLink.svelte';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** The quick list at the toolbar icon, or Tab-Bat itself. */
   let quickListPopup = $state(quickListPopupSetting.fallback);
   void quickListPopupSetting.getValue().then((popup) => (quickListPopup = popup));
-  quickListPopupSetting.watch((popup) => (quickListPopup = popup));
+  follow(quickListPopupSetting, (popup) => (quickListPopup = popup));
 
   // The keys as bound here: the user may have changed them, or none is set.
   readBoundKeys();

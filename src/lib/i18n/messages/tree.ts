@@ -27,8 +27,8 @@ export default defineMessages({
       count === 1 ? `Undo this step\n${label}` : `Undo ${count} steps, up to this one\n${label}`,
     historyRedoTo: (label: string, count: number) =>
       count === 1 ? `Redo this step\n${label}` : `Redo ${count} steps, up to this one\n${label}`,
-    historyKept: (max: number) =>
-      `Tab-Bat keeps the last ${max} steps to undo and to redo, until the browser closes.`,
+    historyKept: (max: number, ofPrivate: number) =>
+      `Tab-Bat keeps the last ${max} steps to undo and to redo, until the browser closes. Up to ${ofPrivate} steps of private windows come on top, until their window closes.`,
     showActiveTitle:
       'Show the active tab in the tree · Shift+click: follow it from now on (on/off)',
     showActive: 'Show active tab',
@@ -44,6 +44,11 @@ export default defineMessages({
     searchLabel: 'Search tabs and windows',
     matches: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
     closeNotice: 'Close notice',
+    gettingTitles: (done: number, total: number) =>
+      total === 1 ? 'Getting the title …' : `Getting titles: ${done} of ${total}`,
+    stopTitles: 'Stop',
+    titlesRunning: (total: number) =>
+      total === 1 ? 'Getting the title' : `Getting the titles of ${total} tabs`,
     settingsWaiting: (count: number) =>
       count === 1
         ? 'A setting from another device is waiting for you. Tab-Bat did not take it over by itself.'
@@ -65,6 +70,13 @@ export default defineMessages({
     containersNotOn:
       'Firefox did not allow it. You can switch it on in Settings → Clicking and opening → “Open saved tabs in their Firefox container”.',
     connecting: 'Connecting …',
+    noAnswer:
+      'The background of Tab-Bat does not answer. Text you enter here is kept while this view stays open. Nothing else can be changed, opened or closed until it answers. If this message stays, restarting the browser may help, but text still waiting is lost.',
+    backgroundStopped:
+      'The background of Tab-Bat stopped while it was working. Check whether your last change is in the tree.',
+    notDone:
+      'The background of Tab-Bat did not answer in time. Except for text you entered, what you did meanwhile was not done.',
+    notSent: 'Tab-Bat could not pass on what you did last, so it was not done. Try again.',
     nothingFound: 'Nothing found.',
     noWindowsBefore: 'No windows. Press ',
     noWindowsAfter: ' to add a note.',
@@ -80,9 +92,10 @@ export default defineMessages({
     mainList: 'My list',
     privateList: 'Private windows',
     lockSuggestNext:
-      'Opens one by one only. Pinned tabs open with the window. Work through it tab by tab: after its last open tab, open the next one?',
+      'Opens one by one only. Pinned tabs and tabs marked “Open with the window” open with it. Work through it tab by tab: after its last open tab, open the next one?',
     lockSuggestNextButton: 'Yes, tab by tab',
-    lockPinned: 'Opens one by one only. Pinned tabs open with the window.',
+    lockStartTabs:
+      'Opens one by one only. Pinned tabs and tabs marked “Open with the window” open with it.',
     privateWindowsHint: 'Private windows: kept in memory only, never saved',
     privateListHint: 'Private list: only devices with its key see it',
     privateListOpensHint:
@@ -121,8 +134,9 @@ export default defineMessages({
     remoteDamaged: 'cannot be read',
     noJumpBack: 'No jump to go back from yet.',
     noLastOpen: 'Which tabs were open last is not known for this window.',
-    moveModeNotice: (count: number, heads: boolean) =>
-      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put ${count === 1 ? 'it' : 'them'}, or choose a row${heads ? ' or a list’s head' : ''} and press Enter. Esc cancels.`,
+    /** `heads`: the lists' heads are shown; `archive`: the archive takes some of the entries. */
+    moveModeNotice: (count: number, heads: boolean, archive: boolean) =>
+      `Moving ${count === 1 ? '1 entry' : `${count} entries`}: click where to put ${count === 1 ? 'it' : 'them'}, or choose a row${heads ? (archive ? ', a list’s head' : ' or a list’s head') : ''}${archive ? ' or the archive’s heading' : ''} and press Enter. Esc cancels.`,
     moveModeCancel: 'Cancel',
     noActiveTab: 'No active tab known.',
     noOpenWindows: 'No open windows.',
@@ -156,7 +170,32 @@ export default defineMessages({
     codeCopied: (count: number) =>
       `Copied with structure (${count === 1 ? '1 entry' : `${count} entries`}). When you paste them into Tab-Bat, they come back with their windows, child tabs and notes. Whoever has the copied text sees the addresses.`,
     codeDamaged: 'This copied text cannot be read: it is incomplete or from a newer Tab-Bat.',
+    /** Tab by tab: "Move to place …" of a tab in the queue. */
+    queuePlaceTitle: 'Move to place',
+    queuePlaceLabel: (count: number) => `Place in the queue (1 to ${count})`,
+    queuePlaceAction: 'Move',
+    queuePlaceNoNumber: 'That is not a place: enter a whole number.',
     dropNoLinks: 'Only web addresses (http, https) and files can be dropped here.',
+    // The label at the pointer while dragging.
+    dropWhere: {
+      into: (name: string) => `Into ›${name}‹`,
+      before: (name: string) => `Before ›${name}‹`,
+      after: (name: string) => `After ›${name}‹`,
+      last: (name: string) => `Below ›${name}‹, last`,
+    },
+    dropIntoList: (name: string) => `To the end of ›${name}‹`,
+    /** Only windows go to the archive: how many of the dragged entries. */
+    dropIntoArchive: (windows: number, dragged: number) =>
+      windows === dragged
+        ? 'To the top of the archive'
+        : `${windows} of ${dragged} to the top of the archive`,
+    /** Several dragged entries of mixed kinds, on the compact drag image. */
+    dragEntries: (count: number) => (count === 1 ? '1 entry' : `${count} entries`),
+    dropRefused: {
+      here: 'Not here',
+      archive: 'Not into the archive',
+      readOnly: 'Not into a read-only list',
+    },
     diagnosticsSaved:
       'Diagnostic log saved. It contains no page titles or addresses, only identifiers.',
   },
@@ -188,8 +227,8 @@ export default defineMessages({
       count === 1
         ? `Diesen Schritt wiederholen\n${label}`
         : `${count} Schritte wiederholen, bis zu diesem\n${label}`,
-    historyKept: (max: number) =>
-      `Tab-Bat behält die letzten ${max} Schritte zum Rückgängigmachen und zum Wiederholen, bis der Browser schließt.`,
+    historyKept: (max: number, ofPrivate: number) =>
+      `Tab-Bat behält die letzten ${max} Schritte zum Rückgängigmachen und zum Wiederholen, bis der Browser schließt. Dazu kommen bis zu ${ofPrivate} Schritte privater Fenster, bis ihr Fenster schließt.`,
     showActiveTitle: 'Aktiven Tab im Baum zeigen · Umschalt+Klick: ihm ab jetzt folgen (an/aus)',
     showActive: 'Aktiven Tab zeigen',
     showActiveFollowing: 'Aktiven Tab zeigen; der Baum folgt ihm',
@@ -204,6 +243,11 @@ export default defineMessages({
     searchLabel: 'Tabs und Fenster durchsuchen',
     matches: (count: number) => `${count} Treffer`,
     closeNotice: 'Hinweis schließen',
+    gettingTitles: (done: number, total: number) =>
+      total === 1 ? 'Der Titel wird geholt …' : `Titel werden geholt: ${done} von ${total}`,
+    stopTitles: 'Abbrechen',
+    titlesRunning: (total: number) =>
+      total === 1 ? 'Der Titel wird geholt' : `Die Titel von ${total} Tabs werden geholt`,
     settingsWaiting: (count: number) =>
       count === 1
         ? 'Eine Einstellung von einem anderen Gerät wartet auf dich. Tab-Bat hat sie nicht von selbst übernommen.'
@@ -225,6 +269,14 @@ export default defineMessages({
     containersNotOn:
       'Firefox hat es nicht erlaubt. Einschalten kannst du es unter Einstellungen → Klicken und Öffnen → „Gespeicherte Tabs in ihrer Tab-Umgebung öffnen“.',
     connecting: 'Verbinde …',
+    noAnswer:
+      'Der Hintergrund von Tab-Bat antwortet nicht. Text, den du hier eingibst, bleibt erhalten, solange diese Ansicht offen ist. Sonst lässt sich nichts ändern, öffnen oder schließen, bis er antwortet. Bleibt die Meldung stehen, hilft vielleicht ein Neustart des Browsers. Wartender Text geht dabei verloren.',
+    backgroundStopped:
+      'Der Hintergrund von Tab-Bat wurde mitten in der Arbeit beendet. Sieh nach, ob deine letzte Änderung im Baum steht.',
+    notDone:
+      'Der Hintergrund von Tab-Bat hat nicht rechtzeitig geantwortet. Was du inzwischen gemacht hast, wurde nicht ausgeführt, außer Text, den du eingegeben hast.',
+    notSent:
+      'Tab-Bat konnte deine letzte Aktion nicht weitergeben, sie wurde nicht ausgeführt. Versuch es noch einmal.',
     nothingFound: 'Nichts gefunden.',
     noWindowsBefore: 'Keine Fenster. Mit ',
     noWindowsAfter: ' fügst du eine Notiz ein.',
@@ -244,9 +296,10 @@ export default defineMessages({
     mainList: 'Meine Liste',
     privateList: 'Private Fenster',
     lockSuggestNext:
-      'Öffnet sich nur einzeln. Angeheftete Tabs gehen mit dem Fenster auf. Tab für Tab durcharbeiten: nach dem letzten offenen Tab den nächsten öffnen?',
+      'Öffnet sich nur einzeln. Angeheftete Tabs und Tabs mit „Mit dem Fenster öffnen“ gehen mit ihm auf. Tab für Tab durcharbeiten: nach dem letzten offenen Tab den nächsten öffnen?',
     lockSuggestNextButton: 'Ja, Tab für Tab',
-    lockPinned: 'Öffnet sich nur einzeln. Angeheftete Tabs gehen mit dem Fenster auf.',
+    lockStartTabs:
+      'Öffnet sich nur einzeln. Angeheftete Tabs und Tabs mit „Mit dem Fenster öffnen“ gehen mit ihm auf.',
     privateWindowsHint: 'Private Fenster: nur im Arbeitsspeicher, werden nie gespeichert',
     privateListHint: 'Private Liste: nur Geräte mit ihrem Schlüssel sehen sie',
     privateListOpensHint:
@@ -285,8 +338,8 @@ export default defineMessages({
     remoteDamaged: 'nicht lesbar',
     noJumpBack: 'Noch kein Sprung zum Zurückgehen.',
     noLastOpen: 'Für dieses Fenster ist nicht bekannt, welche Tabs zuletzt offen waren.',
-    moveModeNotice: (count: number, heads: boolean) =>
-      `${count === 1 ? '1 Eintrag' : `${count} Einträge`} verschieben: dorthin klicken, wo ${count === 1 ? 'er' : 'sie'} hin ${count === 1 ? 'soll' : 'sollen'}, oder eine Zeile${heads ? ' oder den Kopf einer Liste' : ''} wählen und Enter drücken. Esc bricht ab.`,
+    moveModeNotice: (count: number, heads: boolean, archive: boolean) =>
+      `${count === 1 ? '1 Eintrag' : `${count} Einträge`} verschieben: dorthin klicken, wo ${count === 1 ? 'er' : 'sie'} hin ${count === 1 ? 'soll' : 'sollen'}, oder eine Zeile${heads ? (archive ? ', den Kopf einer Liste' : ' oder den Kopf einer Liste') : ''}${archive ? ' oder die Überschrift des Archivs' : ''} wählen und Enter drücken. Esc bricht ab.`,
     moveModeCancel: 'Abbrechen',
     noActiveTab: 'Kein aktiver Tab bekannt.',
     noOpenWindows: 'Keine offenen Fenster.',
@@ -317,7 +370,26 @@ export default defineMessages({
     entriesCopied: (count: number) => (count === 1 ? 'Kopiert.' : `${count} Einträge kopiert.`),
     codeCopied: (count: number) =>
       `Mit Struktur kopiert (${count === 1 ? '1 Eintrag' : `${count} Einträge`}). Fügst du sie in Tab-Bat ein, kommen sie mit Fenstern, Unter-Tabs und Notizen zurück. Wer den kopierten Text hat, sieht die Adressen.`,
+    queuePlaceTitle: 'Auf Platz verschieben',
+    queuePlaceLabel: (count: number) => `Platz in der Warteschlange (1 bis ${count})`,
+    queuePlaceAction: 'Verschieben',
+    queuePlaceNoNumber: 'Das ist kein Platz: Gib eine ganze Zahl ein.',
     dropNoLinks: 'Hier lassen sich nur Webadressen (http, https) und Dateien ablegen.',
+    dropWhere: {
+      into: (name: string) => `In ›${name}‹`,
+      before: (name: string) => `Vor ›${name}‹`,
+      after: (name: string) => `Nach ›${name}‹`,
+      last: (name: string) => `Unter ›${name}‹, als Letztes`,
+    },
+    dropIntoList: (name: string) => `Ans Ende von ›${name}‹`,
+    dropIntoArchive: (windows: number, dragged: number) =>
+      windows === dragged ? 'Oben ins Archiv' : `${windows} von ${dragged} oben ins Archiv`,
+    dragEntries: (count: number) => (count === 1 ? '1 Eintrag' : `${count} Einträge`),
+    dropRefused: {
+      here: 'Nicht hier',
+      archive: 'Nicht ins Archiv',
+      readOnly: 'Nicht in eine lesende Liste',
+    },
     codeDamaged:
       'Dieser kopierte Text lässt sich nicht lesen: Er ist unvollständig oder von einem neueren Tab-Bat.',
     diagnosticsSaved:

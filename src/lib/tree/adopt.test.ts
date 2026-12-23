@@ -97,6 +97,24 @@ describe('saved windows taking over open ones', () => {
     expect(notes.sort()).toEqual(['another note', 'saved note', 'typed here']);
   });
 
+  it('keeps "Open with the window" of the open tab and of the saved one', () => {
+    const sync = newSync();
+    sync.reconcile([win(5, ['a', 'b', 'c'])]);
+    sync.tree.update<TabNode>(sync.nodeOfTab(500)!.id, { startTab: true });
+    const backup = exported();
+    for (const node of backup.nodes)
+      if (node.type === 'tab' && node.title === 'b') node.startTab = true;
+
+    const added = importBackup(sync.tree, backup, () => `i${++counter}`);
+    sync.adoptOpenWindows(added.windowIds, added.wasOpen);
+
+    expect([500, 501, 502].map((id) => sync.nodeOfTab(id)?.startTab)).toEqual([
+      true,
+      true,
+      undefined,
+    ]);
+  });
+
   it('undoes the takeover: the open window gets its node back', () => {
     const sync = newSync();
     sync.reconcile([win(5, ['a', 'b', 'c'])]);

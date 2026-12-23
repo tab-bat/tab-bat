@@ -13,6 +13,7 @@ import {
   settled,
   sleep,
   tempDir,
+  viewGreeting,
   waitFor,
 } from './lib.mjs';
 
@@ -274,6 +275,166 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
     );
   });
 
+  /** The browser's ids of the window's tabs, by name, and what a page of it remembers. */
+  const tabIds = async (w) =>
+    new Map(
+      descendants(await s.nodes(), w.id)
+        .filter((n) => n.type === 'tab')
+        .map((n) => [n.url.slice(`${pages.base}/${w.prefix}-`.length), n.chromeTabId]),
+    );
+
+  await t.test('reorder open tabs, undo, redo: the same tabs, moved, not loaded', async () => {
+    const w = await makeWindow('order');
+    const ids = await tabIds(w);
+    await s.send({
+      type: 'move',
+      nodeId: w.tab('d').id,
+      targetId: w.tab('a').id,
+      position: 'before',
+    });
+    const moved = ['d', 'a', 'b', 'g1 [Group/green]', 'g2 [Group/green]', 'c'].join();
+    assert.ok(await waitFor(async () => (await w.stripNow()).join() === moved));
+    await s.send({ type: 'undo' });
+    await asBefore(w);
+    assert.deepEqual(await tabIds(w), ids, 'the same tabs of the browser');
+    await s.send({ type: 'redo' });
+    assert.ok(await waitFor(async () => (await w.stripNow()).join() === moved), 'again');
+    await s.send({ type: 'undo' });
+    await asBefore(w);
+
+    // The group as a whole behind the others, then a nested tab out of its place.
+    await s.send({
+      type: 'move',
+      nodeId: w.group().id,
+      targetId: w.tab('d').id,
+      position: 'after',
+    });
+    assert.ok(await waitFor(async () => (await w.stripNow()).at(-1) === 'g2 [Group/green]'));
+    await s.send({
+      type: 'move',
+      nodeId: w.tab('b').id,
+      targetId: w.tab('d').id,
+      position: 'after',
+    });
+    assert.ok(await waitFor(async () => (await w.stripNow()).slice(0, 4).join() === 'a,c,d,b'));
+    // Both at once, by the id of the second as the history knows it.
+    const history = (await viewGreeting(s)).findLast((m) => m.type === 'undo-state');
+    await s.send({ type: 'undo', through: history.undo[1].id });
+    await asBefore(w);
+    assert.deepEqual(await tabIds(w), ids);
+  });
+
+  await t.test('a pinned tab stays left: dropped behind the others, no step', async () => {
+    const w = await makeWindow('pin');
+    const ids = await tabIds(w);
+    await s.run((id) => chrome.tabs.update(id, { pinned: true }), ids.get('c'));
+    assert.deepEqual(await settled(s), []);
+    const before = { tree: await w.treeNow(), strip: await w.stripNow() };
+    const steps = async () =>
+      (await viewGreeting(s)).findLast((m) => m.type === 'undo-state').undo.length;
+    const had = await steps();
+    await s.send({
+      type: 'move',
+      nodeId: w.tab('c').id,
+      targetId: w.tab('d').id,
+      position: 'after',
+    });
+    assert.deepEqual(await settled(s), []);
+    assert.deepEqual(await w.stripNow(), before.strip);
+    assert.equal(await steps(), had, `no step; the tree: ${(await w.treeNow()).join()}`);
+  });
+
+  await t.test(
+    'merge an open window into another, undo: back open, pin and group too',
+    async () => {
+      const w = await makeWindow('merge');
+      const target = await makeWindow('into');
+      const ids = await tabIds(w);
+      const targetIds = await tabIds(target);
+      await s.run((id) => chrome.tabs.update(id, { pinned: true }), ids.get('a'));
+      assert.deepEqual(await settled(s), []);
+      w.tree = await w.treeNow();
+      w.strip = await w.stripNow();
+      const pinned = () => s.run((id) => chrome.tabs.get(id).then((x) => x.pinned), ids.get('a'));
+      assert.equal(await pinned(), true);
+
+      for (const again of [false, true]) {
+        await s.send(
+          again
+            ? { type: 'redo' }
+            : { type: 'move', nodeId: w.id, targetId: target.id, position: 'inside' },
+        );
+        assert.ok(
+          await waitFor(async () => !(await s.nodes()).some((n) => n.id === w.id)),
+          'nothing of the merged window is left',
+        );
+        const now = await s.nodes();
+        const inside = new Set(descendants(now, target.id).map((n) => n.id));
+        assert.deepEqual(
+          [...w.entries].filter(([id]) => !inside.has(id)).map(([, type]) => type),
+          [],
+          `every entry came along: ${(await target.treeNow()).join()} | ${(await target.stripNow()).join()}`,
+        );
+        assert.deepEqual(await settled(s), []);
+
+        await s.send({ type: 'undo' });
+        assert.ok(await waitFor(() => w.open()), 'its window is open again');
+        await asBefore(w);
+        assert.equal((await s.nodes()).find((n) => n.id === w.id).name, 'merge');
+        assert.deepEqual(await tabIds(w), ids, 'the same tabs, not loaded again');
+        assert.equal(await pinned(), true, 'pinned as before');
+        await asBefore(target);
+        assert.deepEqual(await tabIds(target), targetIds);
+      }
+    },
+  );
+
+  await t.test(
+    'undone at once, before the emptied window is reported closed: one window, the same tabs',
+    async () => {
+      const w = await makeWindow('quick');
+      const target = await makeWindow('quickly');
+      const ids = await tabIds(w);
+      const named = async (name) => (await s.nodes()).filter((n) => n.name === name).length;
+      const windowCount = async () => (await s.nodes()).filter((n) => n.type === 'window').length;
+      const had = await windowCount();
+      const merge = { type: 'move', nodeId: w.id, targetId: target.id, position: 'inside' };
+      for (const first of [merge, { type: 'redo' }]) {
+        // Undo waits in the queue right behind the move.
+        await Promise.all([s.send(first), s.send({ type: 'undo' })]);
+        await asBefore(w);
+        await asBefore(target);
+        assert.deepEqual(await tabIds(w), ids, 'the same tabs, not loaded again');
+        assert.deepEqual([await named('quick'), await windowCount()], [1, had], 'no second one');
+      }
+
+      // The same for the last tab moved out of a window.
+      const url = pages.url('quick-last');
+      const id = await s.run(
+        (u) => chrome.windows.create({ url: u, focused: false }).then((x) => x.id),
+        url,
+      );
+      assert.deepEqual(await settled(s), []);
+      const all = await s.nodes();
+      const last = all.find((n) => n.type === 'window' && n.chromeWindowId === id);
+      const tab = all.find((n) => n.parentId === last.id);
+      await Promise.all([
+        s.send({ type: 'move', nodeId: tab.id, targetId: target.id, position: 'inside' }),
+        s.send({ type: 'undo' }),
+      ]);
+      const back = await waitFor(async () => {
+        const now = await s.nodes();
+        const window = now.find((n) => n.id === last.id);
+        const open = window?.chromeWindowId ? now.find((n) => n.id === tab.id) : undefined;
+        return open?.parentId === last.id && open.chromeTabId === tab.chromeTabId;
+      });
+      assert.ok(back, 'open again in its window, not loaded again');
+      assert.deepEqual(await settled(s), []);
+      assert.equal(await windowCount(), had + 1);
+      await asBefore(target);
+    },
+  );
+
   await t.test('three steps undone at once through the history, redone one by one', async () => {
     // The tree view first: a tab it opens or closes later would be a step of its own.
     // In a window of its own, so that the tree has no tab of it (as Tab-Bat's own window).
@@ -299,7 +460,10 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
     );
     assert.equal(
       await tree.evaluate(() => document.activeElement?.querySelector('.label')?.textContent),
-      await tree.$eval('[role="menuitem"]:not(.redo):last-of-type .label', (e) => e.textContent),
+      await tree.$eval(
+        '.steps [role="menuitem"]:not(.redo):last-of-type .label',
+        (e) => e.textContent,
+      ),
     );
     await tree.keyboard.press('ArrowUp');
     await tree.keyboard.press('ArrowUp');
@@ -316,6 +480,45 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
     await waitFor(async () => !(await w.stripNow()).includes('c'));
     assert.deepEqual(await settled(s), []);
     assert.deepEqual(await w.treeNow(), ['a', '  b', '[Group/green]', '  g1', '  g2', 'd']);
+  });
+
+  await t.test('"Clear history" by the keys: asks on Cancel, then nothing is left', async () => {
+    const [target] = s.extensionPages().filter((x) => x.url().startsWith(`${s.base}/tree.html`));
+    const tree = await target.page();
+    await tree.bringToFront();
+    const openHistory = async () => {
+      await tree.waitForSelector('.history-button:not([disabled])');
+      await tree.focus('.history-button');
+      await tree.keyboard.press('Enter');
+      await waitFor(() =>
+        tree.evaluate(() => document.activeElement?.getAttribute('role') === 'menuitem'),
+      );
+      await tree.keyboard.press('End');
+      await tree.keyboard.press('Enter');
+      await tree.waitForSelector('dialog[aria-labelledby="ask-title"][open]');
+      // "Cancel" has the focus: Enter alone clears nothing.
+      await waitFor(() =>
+        tree.evaluate(() => document.activeElement?.matches('dialog .actions .btn:first-child')),
+      );
+    };
+    await openHistory();
+    await tree.keyboard.press('Enter');
+    await tree.waitForFunction(() => !document.querySelector('dialog[open]'));
+    assert.ok(await tree.$('.history-button:not([disabled])'), 'the history is still there');
+    assert.ok(
+      await tree.evaluate(() => document.activeElement?.matches('.history-button')),
+      'the focus is back on its button',
+    );
+    await openHistory();
+    await tree.keyboard.press('Tab');
+    await tree.keyboard.press('Enter');
+    await tree.waitForSelector('.history-button[disabled]');
+    assert.ok(
+      await waitFor(() => tree.evaluate(() => document.activeElement?.closest('.tree') !== null)),
+      'the focus goes on in the tree',
+    );
+    const state = (await viewGreeting(s)).findLast((m) => m.type === 'undo-state');
+    assert.deepEqual([state?.undo ?? [], state?.redo ?? []], [[], []]);
   });
 
   await t.test(
@@ -335,8 +538,7 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
         await tree.waitForSelector('.tree .row');
         const prefix = `names-${language}`;
         const w = await makeWindow(prefix);
-        // A copy of a tab (a move within an open window is the browser's, no step), and a
-        // window renamed to a name far wider than the view.
+        // A copy of a tab, and a window renamed to a name far wider than the view.
         await s.send({
           type: 'copy',
           nodeId: w.tab('c').id,
@@ -350,7 +552,7 @@ test('save and close, restore, delete, undo', { timeout: 180000 }, async (t) => 
         await tree.waitForSelector('.history-button:not([disabled])');
         await tree.click('.history-button');
         await tree.waitForSelector('[role="menu"] [role="menuitem"]');
-        const rows = await tree.$$eval('[role="menuitem"]:not(.redo)', (items) =>
+        const rows = await tree.$$eval('.steps [role="menuitem"]:not(.redo)', (items) =>
           items.map((item) => {
             const label = item.querySelector('.label');
             const box = item.getBoundingClientRect();

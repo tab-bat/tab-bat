@@ -1,6 +1,7 @@
 <script lang="ts">
   import DefaultHint from '../marks/DefaultHint.svelte';
   import { t } from '@/lib/i18n';
+  import { MAX_PROFILE_NAME_LENGTH } from '@/lib/limits';
   import {
     cleanProfileName,
     PROFILE_COLORS,
@@ -11,6 +12,7 @@
   } from '@/lib/profile';
   import { editValue, profileSetting, syncSetting } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /**
    * This profile's name and color, and whether they are shown (`profile.ts`). The values stay
@@ -22,7 +24,7 @@
     // ignore: not readable: the defaults show until the next change of the setting.
     () => undefined,
   );
-  profileSetting.watch((stored) => (profile = profileOf(stored)));
+  follow(profileSetting, (stored) => (profile = profileOf(stored)));
 
   /** The sync's name of this device: suggested as the name when it is switched on. */
   let deviceName = $state('');
@@ -31,7 +33,7 @@
     // ignore: not readable: no name is suggested.
     () => undefined,
   );
-  syncSetting.watch((sync) => (deviceName = cleanProfileName(sync.machineName)));
+  follow(syncSetting, (sync) => (deviceName = cleanProfileName(sync.machineName)));
 
   const change = (edit: (now: ProfileSetting) => ProfileSetting) =>
     save(editValue(profileSetting, (stored) => edit(profileOf(stored))));
@@ -42,8 +44,11 @@
     void change((now) => ({ ...now, show, name: show && !now.name ? suggested : now.name }));
   }
 
-  function rename(name: string) {
-    const cleaned = cleanProfileName(name);
+  function rename(field: HTMLInputElement) {
+    const cleaned = cleanProfileName(field.value);
+    // The name as it is stored, also when only spaces at its ends went: `profile` is the same
+    // then, and would not write the field again.
+    field.value = cleaned;
     profile = { ...profile, name: cleaned };
     void change((now) => ({ ...now, name: cleaned }));
   }
@@ -69,8 +74,9 @@
   <input
     type="text"
     placeholder={deviceName}
+    maxlength={MAX_PROFILE_NAME_LENGTH}
     value={profile.name}
-    onchange={(event) => rename(event.currentTarget.value)}
+    onchange={(event) => rename(event.currentTarget)}
   />
   <span class="hint">{t.options.profileNameHint}</span>
 </label>
@@ -92,6 +98,7 @@
       </label>
     {/each}
   </div>
+  <span class="hint">{t.options.profileColorHint}</span>
 </fieldset>
 
 <style>

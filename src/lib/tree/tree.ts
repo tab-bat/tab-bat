@@ -227,17 +227,50 @@ export class Tree {
    * without taking the changes (see `TreeChanges`).
    */
   pendingChanges(): Pick<TreeChanges, 'previous' | 'lists'> {
-    return { previous: new Map(this.previous), lists: new Map(this.previousLists) };
+    return { previous: new Map(this.previous), lists: this.listsBefore() };
+  }
+
+  /** Everything that changed since the last `takeChanges`, without taking it. */
+  changesSoFar(): TreeChanges {
+    return {
+      upserts: [...this.upserted].map((id) => this.require(id)),
+      deletes: [...this.deleted],
+      previous: new Map(this.previous),
+      lists: this.listsBefore(),
+    };
+  }
+
+  /**
+   * The lists the changed nodes were in, told by the tree as it was before the whole change:
+   * when a node changes, what it hangs in may have gone already, or be in another list. What
+   * was noted then counts only where the tree before cannot tell.
+   */
+  private listsBefore(): Map<NodeId, ListId> {
+    const lists = new Map(this.previousLists);
+    const before = (id: NodeId) =>
+      this.previous.has(id) ? this.previous.get(id) : this.nodes.get(id);
+    for (const [id, node] of this.previous) {
+      if (node === null) continue;
+      const list = listIn(before, id);
+      if (list !== undefined) lists.set(id, list);
+    }
+    return lists;
+  }
+
+  /** What was changed and put back since the last `takeChanges` counts as not changed. */
+  forgetUnchanged(): void {
+    for (const [id, before] of [...this.previous]) {
+      if (JSON.stringify(this.nodes.get(id) ?? null) !== JSON.stringify(before)) continue;
+      this.previous.delete(id);
+      this.previousLists.delete(id);
+      this.upserted.delete(id);
+      this.deleted.delete(id);
+    }
   }
 
   /** Returns and resets everything that changed since the last call. */
   takeChanges(): TreeChanges {
-    const changes: TreeChanges = {
-      upserts: [...this.upserted].map((id) => this.require(id)),
-      deletes: [...this.deleted],
-      previous: new Map(this.previous),
-      lists: new Map(this.previousLists),
-    };
+    const changes = this.changesSoFar();
     this.upserted.clear();
     this.deleted.clear();
     this.previous.clear();
@@ -452,14 +485,7 @@ export class Tree {
    * damaged tree (a cycle or a missing parent gives undefined).
    */
   private listOfNode(id: NodeId): ListId | undefined {
-    const seen = new Set<NodeId>();
-    let node = this.nodes.get(id);
-    while (node && node.parentId !== ROOT_ID) {
-      if (node.parentId === null || seen.has(node.id)) return undefined;
-      seen.add(node.id);
-      node = this.nodes.get(node.parentId);
-    }
-    return node?.listId;
+    return listIn((one) => this.nodes.get(one), id);
   }
 }
 
@@ -471,4 +497,16 @@ function insertAt(ids: NodeId[], id: NodeId, index?: number): NodeId[] {
 
 function sameIds(a: NodeId[], b: NodeId[]): boolean {
   return a.length === b.length && a.every((id, i) => id === b[i]);
+}
+
+/** See `Tree.listOfNode`, in a tree given as a question. */
+function listIn(get: (id: NodeId) => TreeNode | null | undefined, id: NodeId): ListId | undefined {
+  const seen = new Set<NodeId>();
+  let node = get(id);
+  while (node && node.parentId !== ROOT_ID) {
+    if (node.parentId === null || seen.has(node.id)) return undefined;
+    seen.add(node.id);
+    node = get(node.parentId);
+  }
+  return node?.listId;
 }

@@ -61,8 +61,12 @@ export function keyStore(namespace = '') {
     return (await run('readonly', (store) => store.get(KEY))) as CryptoKey | undefined;
   }
 
-  async function saveSyncKey(key: CryptoKey): Promise<void> {
-    await run('readwrite', (store) => store.put(key, KEY));
+  /** With its key check in one step: a page closed in between leaves both or neither. */
+  async function saveSyncKey(key: CryptoKey, checkText?: string): Promise<void> {
+    await run('readwrite', (store) => {
+      const saved = store.put(key, KEY);
+      return checkText ? store.put(checkText, CHECK) : saved;
+    });
   }
 
   async function clearSyncKey(): Promise<void> {

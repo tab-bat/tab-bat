@@ -4,15 +4,18 @@ import {
   DiagnosticLog,
   cleanOldEntries,
   describeMessage,
+  describeStartWindows,
   errorForLog,
   type DiagnosticEntry,
   type DiagnosticsFile,
 } from '../diagnostics';
 import { t } from '../i18n';
 import {
+  answeredWithDone,
   TREE_VIEW_PORT,
   type DevMenuMessage,
   type FromViewMessage,
+  type SentByView,
   type SettingsSyncMessage,
   type ToViewMessage,
 } from '../messages';
@@ -40,6 +43,7 @@ import {
   downloadBackupLastSetting,
   downloadBackupSetting,
   followActiveTabSetting,
+  labsSetting,
   languageSetting,
   linkMenuRecentSetting,
   linkMenuSetting,
@@ -63,28 +67,33 @@ import {
   syncSetting,
   syncTargets,
 } from '../settings';
+import { labsOf } from '../labs';
 import { PanelWindows, SIDE_PANEL_QUERY, toggleSidePanel } from '../side-panel';
 import { TreeStore } from '../storage/db';
 import { settleLists, topLevelIn } from '../tree/lists';
+import type { TitleTabRecord } from '../tree/page-title';
 import { DEFAULT_ARCHIVE_SIZE, TreeSync } from '../tree/sync';
-import { MAIN_LIST, type TreeNode } from '../tree/types';
+import { MAIN_LIST, type NodeId, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError } from '../unknown';
 import {
   COMMANDS,
   getTreeWindowId,
   isTreePageUrl,
+  markTreeWindowForUpdate,
   QUICK_LIST_COMMAND,
   QUICK_LIST_PAGE,
   showTreeWindow,
+  smallWindowTab,
   watchTreeWindowId,
 } from '../tree-window';
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
-import { browserWindows, gone } from './browser-io';
+import { bringBack, browserWindows, gone, ignoreGone, tellView } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
+import { bringBackAfterCrash } from './crash-recovery';
 import { realTimer } from './time-limit';
-import { newState, WINDOW_CLOSE_GRACE_MS, type Background } from './context';
+import { newState, WINDOW_CLOSE_GRACE_MS, type Background, type NoticeOptions } from './context';
 import { diagnosticsFile as diagnosticsFileOf, inPrivateList } from './diagnostics-file';
 import { privateScrubbedLog, windowLinks as windowLinksOf } from './log-context';
 import { toggleQuickList } from './quick-list';
@@ -113,7 +122,7 @@ import { partsByDigest } from '../sync/split';
 import { clearSyncFolder, clearSyncKey, loadSyncFolder, loadSyncKey } from '../sync/keystore';
 import { forgetPlaces, forgetRequestOf } from './forget-places';
 import { frontsAtStart } from './front-tabs';
-import { createPrivateWindowsController } from './private-windows-controller';
+import { browserSession, createPrivateWindowsController } from './private-windows-controller';
 import { saveMark } from './save-mark';
 import { createToolbarBadge, followBadgeSettings } from './toolbar-badge';
 import { openTabCount } from '../toolbar-badge';
@@ -139,8 +148,11 @@ import {
   beforeUpdate,
   upgradeCopiesOf,
 } from './update-backup';
+import { createUnseenNotices } from './unseen-notices';
+import { createTitleRun, type TitleWay } from './title-run';
+import { createTitleTabs } from './title-tabs';
 import { createViewMessages } from './view-messages';
-import { goingOnNow } from './view-greeting';
+import { goingOnNow, noTreeMessage } from './view-greeting';
 import { createDevMenu } from './dev-menu';
 import { isDevMenuMessage } from '../dev-menu';
 import { isDeviceId, newDeviceId, type DeviceId } from '../guards';
@@ -154,6 +166,19 @@ const browserSessionSeen = storage.defineItem<boolean>('session:browserSessionSe
 const saveFailedItem = storage.defineItem<number | null>('local:saveFailedAt', {
   fallback: null,
 });
+
+/**
+ * The ids of the windows "Save all and quit" saved, until the next start: those the browser
+ * may bring back itself (`TreeSync.reconcile`). Only ids, of this device.
+ */
+const savedAtQuitItem = storage.defineItem<NodeId[]>('local:savedAtQuit', { fallback: [] });
+
+/**
+ * The tabs open right now to get a title, with their addresses: found again by the next start
+ * after a stop of the background or the browser (`title-tabs.ts`). Never one of a list kept
+ * private, as no title of those is fetched.
+ */
+const titleTabsItem = storage.defineItem<TitleTabRecord[]>('local:titleTabs', { fallback: [] });
 
 /** The diagnostic log, kept across restarts of the service worker and the browser. */
 const diagnosticsItem = storage.defineItem<DiagnosticEntry[]>('local:diagnostics', {
@@ -237,6 +262,13 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       }, DIAGNOSTICS_SAVE_DELAY_MS);
     },
   );
+
+  /** Writes the diagnostic log at once, without waiting for its timer. */
+  async function flushLog(): Promise<void> {
+    clearTimeout(diagnosticsTimer);
+    await diagnosticsLoaded;
+    await diagnosticsItem.setValue(diagnostics.all());
+  }
 
   /** Which browser window each open window node is linked to, for the log. */
   const windowLinks = () => windowLinksOf(state.sync.tree);
@@ -382,9 +414,24 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
   }
 
-  function notify(message: string, options?: { transient?: boolean }): void {
-    broadcast(notice(message, options));
+  function notify(message: string, options?: NoticeOptions): void {
+    const said = notice(message, options);
+    broadcast(said);
+    unseenNotices.said(said, options?.outcome);
   }
+
+  /** What a move says after its small window closed, with no view open that shows notices. */
+  const unseenNotices = createUnseenNotices({
+    seen: () => [...views].some((port) => isTreePageUrl(port.sender?.url)),
+    show: (notices, failed) => {
+      for (const unseen of notices) toTreeWindow(unseen);
+      if (!failed) return;
+      showTreeWindow().catch((error: unknown) => {
+        // The notices wait for the next time the window opens.
+        log('tree-window-error', { message: errorForLog(error) });
+      });
+    },
+  });
 
   /**
    * Messages only the tree window acts on (not the quick list in the popup). If the tree
@@ -403,7 +450,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   function toTreeWindow(message: ToViewMessage): void {
     const ports = [...views].filter(isTreeView);
     if (ports.length === 0) forTreeWindow.push(message);
-    for (const port of ports) port.postMessage(message);
+    for (const port of ports) tellView(port, message);
   }
 
   /** The devices using the places, once the sync runs. */
@@ -442,6 +489,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       forget: (id) => (listJoins ?? recordStore()).forget(id),
       ids: () => recordStore().ids(),
       load: (id) => (listJoins ?? recordStore()).load(id),
+      agreed: (id) => recordStore().agreed(id),
     },
     syncNow: () => void state.syncEngine?.now(),
     cleanups: backupCleanups,
@@ -462,11 +510,33 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   // --- The parts --------------------------------------------------------------------------
 
+  // The tabs opened for a moment to get a title: no read of the windows shows them.
+  const titleTabs = createTitleTabs(
+    { state, log },
+    {
+      records: {
+        get: () => titleTabsItem.getValue(),
+        set: (records) => titleTabsItem.setValue(records),
+      },
+      session: browserSession,
+      asUsual: {
+        created: (tab, from) => events.tabCreated(tab, from),
+        windowCreated: (window) => events.windowCreated(window),
+        activated: (info) => events.tabActivated(info),
+        read: (windowId) =>
+          enqueue(async () => {
+            await actions.syncWindowById(windowId);
+            return actions.adoptedStep();
+          }),
+      },
+    },
+  );
   const bg: Background = {
     state,
     commit,
     lists: listsCtl,
-    read: browserWindows,
+    read: titleTabs.reader(browserWindows),
+    endTitles: () => titles.end(),
     log,
     notify,
     broadcast,
@@ -474,9 +544,14 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     showTreeWindow,
     allRemotes,
     windowLinks,
+    flushLog,
+    dropPrivateTexts: () => pageTexts.dropPrivate(),
+    keepSavedAtQuit: (nodeIds) => savedAtQuitItem.setValue([...nodeIds]),
   };
   const actions = createBrowserActions(bg);
-  const privateWindows = createPrivateWindowsController(bg, actions);
+  const privateWindows = createPrivateWindowsController(bg, actions, undefined, (id) =>
+    titleTabs.hasWindow(id),
+  );
   privateWindowsRef.current = privateWindows;
   // --- "Tab-Bat: Add link to ›" on links, "Add this page to ›" and "Move this tab to ›" ------
 
@@ -489,6 +564,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         lastError: () => browser.runtime.lastError,
       }),
     ampersands: isFirefox,
+    // Chrome keeps the menu while the background sleeps; Firefox's is built at each start.
+    ...(isFirefox || !browserSession ? {} : { session: browserSession }),
     on: () => linkMenuSetting.getValue(),
     pageOn: () => pageMenuSetting.getValue(),
     moveOn: () => moveMenuSetting.getValue(),
@@ -521,6 +598,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       if (made.done) ownWindow(made.value);
       else notify(t.background.newWindowSlow);
     },
+    closeSmallWindow: (port, token) => {
+      const tabId = smallWindowTab((port as Browser.runtime.Port).sender, token);
+      if (tabId !== undefined) void ignoreGone(browser.tabs.remove(tabId));
+    },
+    showingNotices: (work) => unseenNotices.during(work),
+    toFront: (windowId) => void bringBack(windowId),
     // The question in the open Tab-Bat window instead (`questionView`).
     askInView: async (token, menu) => {
       const treeWindowId = await getTreeWindowId();
@@ -570,7 +653,35 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     (setting as { watch(callback: () => void): unknown }).watch(() => linkMenu.changed());
   }
 
+  // The experiments chosen in Labs on this device: how the pages for titles open, and whether
+  // the reading mark follows the tab in front. Read before the tree is in use (`treeAtStart`).
+  let labs = labsOf(undefined);
+  let labsKnown = false;
+  const applyLabs = (value: unknown) => {
+    labs = labsOf(value);
+    labsKnown = true;
+  };
+  // ignore: not readable: the defaults (one tab in the user's windows; the mark as without Labs).
+  const labsRead = labsSetting.getValue().then(applyLabs, () => {
+    labsKnown = true;
+  });
+  labsSetting.watch(applyLabs);
+  const titleWay = (): TitleWay => ({
+    parallel: labs.titlesParallel,
+    privateWindow: labs.titlesPrivate,
+  });
+  const titles = createTitleRun(bg, {
+    actions,
+    tabs: titleTabs,
+    treeWindowId: getTreeWindowId,
+    way: titleWay,
+  });
+  // The private window of a run would keep the browser going after the user's last window.
+  browser.windows.onRemoved.addListener(() => void titles.windowGone());
+  // A private window of the user's shares its logins with that one: the run ends.
+  browser.windows.onCreated.addListener((window) => void titles.windowOpened(window));
   const viewMessages = createViewMessages(bg, {
+    titles,
     actions,
     privateWindows,
     diagnosticsFile,
@@ -579,12 +690,15 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   // The search from the address bar.
   startOmnibox(bg, actions);
   const events = createBrowserEvents(bg, {
+    titleTabs,
     actions,
     privateWindows,
     readPageText,
     treeWindowId: getTreeWindowId,
     hasBoundsEvent: Boolean(browser.windows.onBoundsChanged),
     noWindow: browser.windows.WINDOW_ID_NONE,
+    // Not known yet (the background woke): asked all the same, the tree decides then.
+    marksFollowFront: () => !labsKnown || labs.markFollowsFront,
   });
 
   // --- The quick list and the shortcuts ---------------------------------------------------
@@ -762,7 +876,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   const pageTexts = createPageTexts({
     on: () => pageTextOn,
     nodes: () => (state.sync as TreeSync | undefined)?.tree.all(),
-    tabNode: (tabId) => (state.sync as TreeSync | undefined)?.nodeOfTab(tabId),
+    tabNode: (tabId) => (state.sync as TreeSync | undefined)?.nodeOfSettledTab(tabId),
     isPrivate: (node) => inPrivateList(state.sync.tree.map, (id) => listsCtl.keptPrivate(id))(node),
     extract: extractText,
   });
@@ -828,11 +942,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     backup: backupBeforeUpdate(commit),
     reload: () => browser.runtime.reload(),
     log,
-    flushLog: async () => {
-      clearTimeout(diagnosticsTimer);
-      await diagnosticsLoaded;
-      await diagnosticsItem.setValue(diagnostics.all());
-    },
+    flushLog,
+    markTreeWindow: markTreeWindowForUpdate,
   });
   browser.runtime.onUpdateAvailable.addListener((details) => void update(details.version));
 
@@ -850,35 +961,22 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       throw error;
     }
     state.store = store;
-    if (await saveMarker.atStart()) {
-      lostBefore = true;
-      startNotices.push(t.background.saveLostBefore);
+    let sync: TreeSync;
+    try {
+      sync = await treeAtStart(store);
+    } catch (error) {
+      // The database opened, but no tree came of it (a read that failed): said, as the views
+      // have nothing else to show. A tree already in use (a step after it failed): the views
+      // work, as below.
+      log('start-error', { message: errorForLog(error) });
+      const inUse = (state.sync as TreeSync | undefined) !== undefined;
+      startNotices.push(
+        inUse
+          ? t.background.startFailed(errorText(error))
+          : t.background.treeFailed(errorText(error)),
+      );
+      throw error;
     }
-    // The browser keeps the list even when space runs short (with unlimitedStorage).
-    // ignore: not granted: the browser may clear storage only under pressure, as without it.
-    void navigator.storage?.persist?.().catch(() => false);
-    await listsCtl.load();
-    // The private list from the session's memory, after the background slept. Not readable:
-    // the private list starts from the open private windows, and the session keeps what it
-    // has until it can be read.
-    const kept = await unknownOnError(readPrivateSession());
-    const {
-      tree: loaded,
-      privateNodes,
-      healed,
-    } = treeFromStore(await store.loadNodes(), isKnown(kept) ? kept : undefined);
-    if (healed > 0) {
-      log('tree-healed', { nodeCount: healed });
-      startNotices.push(t.background.treeHealed(healed));
-    }
-    const sync = new TreeSync(loaded, {
-      archiveSize: DEFAULT_ARCHIVE_SIZE,
-      ...listsCtl.treeOptions(),
-    });
-    state.sync = sync;
-    commit.holdPrivate(isKnown(kept) ? privateNodes : UNKNOWN);
-    // The open tabs, counted once the tree is there (and again with each change).
-    toolbarBadge.treeChanged();
     try {
       await startWith(store, sync);
     } catch (error) {
@@ -892,6 +990,49 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   // that only starts following, so the start never waits for the icon.
   enqueue(() => followToolbarIcon(toolbarIcon, log));
 
+  /** The tree from the database and the session's memory, in use from here on. */
+  async function treeAtStart(store: TreeStore): Promise<TreeSync> {
+    // Labs first: the tree asks it from its first step on.
+    await labsRead;
+    if (await saveMarker.atStart()) {
+      lostBefore = true;
+      startNotices.push(t.background.saveLostBefore);
+    }
+    // The browser keeps the list even when space runs short (with unlimitedStorage).
+    // ignore: not granted: the browser may clear storage only under pressure, as without it.
+    void navigator.storage?.persist?.().catch(() => false);
+    const storedNodes = await store.loadNodes();
+    const { lost } = await listsCtl.load(storedNodes);
+    if (lost > 0) startNotices.push(t.background.listsLost(lost));
+    // The private list from the session's memory, after the background slept. Not readable:
+    // the private list starts from the open private windows, and the session keeps what it
+    // has until it can be read.
+    const kept = await unknownOnError(readPrivateSession());
+    const {
+      tree: loaded,
+      privateNodes,
+      healed,
+    } = treeFromStore(storedNodes, isKnown(kept) ? kept : undefined);
+    if (healed > 0) {
+      log('tree-healed', { nodeCount: healed });
+      startNotices.push(t.background.treeHealed(healed));
+    }
+    const sync = new TreeSync(loaded, {
+      archiveSize: DEFAULT_ARCHIVE_SIZE,
+      ...listsCtl.treeOptions(),
+      onHeldBack: (windowId) => actions.lookAgainAt(windowId),
+      onReopenedClosing: (nodeId, windowId) => actions.finishBroughtBack(nodeId, windowId),
+      onDecided: (windowId) => events.windowDecided(windowId),
+      reopened: state.reopened,
+      marksFollowFront: () => labs.markFollowsFront,
+    });
+    state.sync = sync;
+    commit.holdPrivate(isKnown(kept) ? privateNodes : UNKNOWN);
+    // The open tabs, counted once the tree is there (and again with each change).
+    toolbarBadge.treeChanged();
+    return sync;
+  }
+
   /** The start once the tree is in use: matched with the browser, then the lists and the sync. */
   async function startWith(store: TreeStore, sync: TreeSync): Promise<void> {
     // Older lists without list ids: everything is in the first list.
@@ -899,6 +1040,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // A backup time not readable counts as none: one backup too many rather than one missing.
     // ignore: a backup is made with the next change.
     commit.lastBackupAt = await store.latestBackupTime().catch(() => undefined);
+    // Tabs left open by a stop while getting titles: closed, and not read below.
+    if (await titleTabs.atStart(() => browserSessionSeen.getValue())) {
+      startNotices.push(t.background.titlesInterrupted);
+    }
+    // Their private windows were noted as the user's before that was known.
+    void privateWindows.forgetHidden();
     const { newSession, windows, linkedBefore, matched } = await matchSession({
       commit,
       sync,
@@ -907,7 +1054,18 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         get: () => browserSessionSeen.getValue(),
         set: (seen) => browserSessionSeen.setValue(seen),
       },
-      allWindows: () => browserWindows.allWindows(),
+      allWindows: () => bg.read.allWindows(),
+      bringBack: async () => {
+        const back = await bringBackAfterCrash({ commit, lists: listsCtl, sync, log });
+        if (back.size > 0) startNotices.push(t.background.crashBroughtBack(back.size));
+        return back;
+      },
+      takeSavedAtQuit: async () => {
+        const ids = await savedAtQuitItem.getValue();
+        // Not cleared: they count as none, or they would count at every later start.
+        if (ids.length > 0) await savedAtQuitItem.removeValue();
+        return ids;
+      },
       log,
       backupFailed: (error) => {
         startNotices.push(t.background.backupFailed(errorText(error)));
@@ -927,11 +1085,13 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       setTimeout(
         () =>
           enqueue(async () => {
-            sync.dropStaleLinks(await browserWindows.allWindows());
+            sync.dropStaleLinks(await bg.read.allWindows());
           }),
         WINDOW_CLOSE_GRACE_MS * 2,
       );
     }
+    // To the first view that opens: none is open at a start.
+    actions.sayAdoptedPrivately((message) => startNotices.push(message));
     // Not matched: not known whether a session starts, so nothing is tidied up.
     void access.started(matched && newSession);
     // The browser's windows at its start, right after this task: marked ones open, the empty
@@ -939,6 +1099,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // last session back before Tab-Bat could read its windows (browser-start.ts). Not matched:
     // what the browser restored is unknown.
     if (matched && newSession) {
+      // A window the start took over by its pinned tabs alone: worked tab by tab, its next
+      // tab in place of the browser's new tab, in a step after this one.
+      enqueue(() => actions.nextInPlaceOfBlankPages());
       setTimeout(() => {
         atBrowserStart(browserStartDeps()).catch((error: unknown) =>
           log('browser-start-error', { message: errorForLog(error) }),
@@ -954,9 +1117,9 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     }
     log('start', {
       newSession,
-      windows: windows
-        .filter((w) => !w.incognito)
-        .map((w) => ({ window: w.id, tabs: w.tabs.map((t) => t.id) })),
+      // Tab-Bat's own window is not among `windows`; its number tells it apart from the others.
+      treeWindow: await getTreeWindowId(),
+      windows: describeStartWindows(windows),
       links: windowLinks(),
     });
     // The data kept before an upgrade of the database: into the backups, now that the lists
@@ -982,6 +1145,13 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       editLists: (change) => listsCtl.editLists(change),
       statusOf: (id) => listsCtl.statusOf(id),
       setStatus: (id, value) => listsCtl.setStatus(id, value),
+      deletedHere: (id) => listsCtl.deletedHere(id),
+      deletionDone: (id) => listsCtl.deletionDone(id),
+      agreed: {
+        of: (id) => commit.agreedOf(id),
+        set: (id, count) => commit.agree(id, count),
+      },
+      copiesHere: (id) => commit.copiesHere(id),
       deleteHere: (id) => commit.inQueueAsync(() => listsCtl.deleteList(id, { replaceLast: true })),
       rekeyed: () => listsCtl.rekeyedForRound(),
       rekeyDone: (id) => listsCtl.rekeyDone(id),
@@ -1079,10 +1249,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   // --- The browser's events ---------------------------------------------------------------
 
-  browser.tabs.onCreated.addListener(events.tabCreated);
+  browser.tabs.onCreated.addListener((tab) => events.tabCreated(tab));
   browser.tabs.onUpdated.addListener(events.tabUpdated);
   browser.tabs.onRemoved.addListener(events.tabRemoved);
   browser.tabs.onMoved.addListener(events.tabMoved);
+  browser.tabs.onDetached.addListener(titleTabs.detached);
   browser.tabs.onAttached.addListener(events.tabAttached);
   browser.tabs.onActivated.addListener(events.tabActivated);
   browser.windows.onFocusChanged.addListener(events.focusChanged);
@@ -1239,7 +1410,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       // Its questions from the browser's menu count as no, after what it sent before.
       enqueue(() => linkMenu.viewClosed(port));
     });
-    port.onMessage.addListener((message: FromViewMessage) => {
+    port.onMessage.addListener(({ ask, ...sent }: SentByView) => {
+      const message = sent as FromViewMessage;
       if (message.type === 'panel-window') {
         panelWindows.announce(port, message.windowId, port.sender?.tab !== undefined);
         return;
@@ -1247,18 +1419,20 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       // Receiving the message is all a ping is for.
       if (message.type === 'ping') return;
       log('view', describeMessage(message as unknown as Record<string, unknown>));
-      enqueue(() =>
-        viewMessages.askBeforeOpening(message, port)
-          ? undefined
-          : viewMessages.handleViewMessage(message, port),
+      enqueue(
+        async () =>
+          (await viewMessages.askBeforeOpening(message, port))
+            ? undefined
+            : viewMessages.handleViewMessage(message, port),
+        ask,
       );
+      // A turn of its own, after the save.
+      if (answeredWithDone(message)) enqueue(() => tellView(port, { type: 'done' }));
     });
     enqueue(async () => {
-      // Not started (the database did not open): only what went wrong.
+      // Not started (the database did not open, or no tree came of it): only what went wrong.
       if (!(state.sync as TreeSync | undefined)) {
-        for (const message of startNotices) {
-          port.postMessage({ type: 'notice', message } satisfies ToViewMessage);
-        }
+        port.postMessage(noTreeMessage(startNotices));
         return;
       }
       const snapshot: ToViewMessage = { type: 'snapshot', nodes: [...state.sync.tree.all()] };
@@ -1277,7 +1451,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       // A view that opens wants the others' trees fresh.
       state.syncEngine?.refresh();
       const { openOnOthers, nextOpening } = state;
-      for (const message of goingOnNow({ remotes: allRemotes(), openOnOthers, nextOpening })) {
+      for (const message of goingOnNow({
+        remotes: allRemotes(),
+        openOnOthers,
+        nextOpening,
+        titles: titles.progress(),
+      })) {
         port.postMessage(message);
       }
       port.postMessage(commit.undoState());

@@ -2,6 +2,7 @@
  * Duplicate tabs: the same address in several places of the tree. Which addresses
  * count as the same, which entry of a group to keep, and what goes.
  */
+import { isKeptIn } from './archive';
 import { windowLabel } from './labels';
 import { neverStored } from './private-list';
 import { staysWhenClosed } from './start-windows';
@@ -53,7 +54,10 @@ export interface DuplicateTab {
    * unnamed window goes to the archive when it closes, and the archive empties itself.
    */
   stays: boolean;
-  /** A note or a favourite mark: something the user put there on purpose. */
+  /**
+   * A note, a favourite mark or "Open with the window" where that counts (`isKeptIn`):
+   * something the user put there on purpose.
+   */
   marked: boolean;
   lastUsed?: number;
 }
@@ -68,8 +72,8 @@ export interface DuplicateGroup {
 
 /**
  * The entry to keep: one that stays when its window closes before one that does not (keep
- * when in doubt), then open before saved, marked (note, favourite) before not, then the one
- * used last, then the first in the tree.
+ * when in doubt), then open before saved, marked (`isKeptIn`: note, favourite, "Open with the
+ * window") before not, then the one used last, then the first in the tree.
  */
 export function suggestKeep(tabs: readonly DuplicateTab[]): NodeId {
   const rank = (tab: DuplicateTab) => [
@@ -124,7 +128,7 @@ export function findDuplicates(nodes: Nodes, options: DuplicateOptions): Duplica
         windowLabel: label,
         open,
         stays,
-        marked: Boolean(tab.note) || tab.favoriteAt !== undefined,
+        marked: isKeptIn(tab, window),
         lastUsed: lastUsedOf(tab),
       };
       const group = byKey.get(key);
@@ -141,8 +145,9 @@ export function findDuplicates(nodes: Nodes, options: DuplicateOptions): Duplica
 export const KEEP_NONE = '';
 
 /**
- * What goes when the chosen groups are cleaned up: every entry but the one kept (all with `KEEP_NONE`). Marked
- * entries (a note, a favourite) stay, so that nothing the user put there is lost unseen.
+ * What goes when the chosen groups are cleaned up: every entry but the one kept (all with
+ * `KEEP_NONE`). Marked entries (a note, a favourite, "Open with the window") stay, so that
+ * nothing the user put there is lost unseen.
  */
 export function duplicatesToRemove(
   groups: readonly DuplicateGroup[],

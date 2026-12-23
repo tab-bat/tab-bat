@@ -31,12 +31,14 @@ export const MAX_UNDO_SESSION_BYTES = 2 * 1024 * 1024;
 
 /** One step as stored: its maps as lists of pairs. */
 interface StoredStep {
+  id: string;
   label: string;
   at: number;
   reopen?: string[];
   close?: string[];
   moveBack?: string[];
   labelLists?: ListId[];
+  restored?: ListId[];
   previous: [NodeId, TreeNode | null][];
   lists: [NodeId, ListId][];
   listsAfter: [NodeId, ListId][];
@@ -52,7 +54,9 @@ export interface StoredUndo {
 
 /** Whether a step touches an entry of a list for which `isPrivate` holds, before or after. */
 function touchesPrivate(step: UndoStep, isPrivate: (listId: ListId) => boolean): boolean {
-  return [...step.lists.values(), ...step.listsAfter.values()].some(isPrivate);
+  return [...step.lists.values(), ...step.listsAfter.values(), ...(step.restored ?? [])].some(
+    isPrivate,
+  );
 }
 
 /** Whether a step's label names an entry of a list for which `isPrivate` holds. */
@@ -62,12 +66,14 @@ function namesPrivate(step: UndoStep, isPrivate: (listId: ListId) => boolean): b
 
 function toStored(step: UndoStep): StoredStep {
   return {
+    id: step.id,
     label: step.label,
     at: step.at,
     ...(step.reopen ? { reopen: step.reopen } : {}),
     ...(step.close ? { close: step.close } : {}),
     ...(step.moveBack ? { moveBack: step.moveBack } : {}),
     ...(step.labelLists ? { labelLists: step.labelLists } : {}),
+    ...(step.restored ? { restored: step.restored } : {}),
     previous: [...step.previous],
     lists: [...step.lists],
     listsAfter: [...step.listsAfter],
@@ -155,12 +161,14 @@ const isIds = (v: unknown): v is string[] =>
 function isStoredStep(value: unknown): value is StoredStep {
   return (
     isRecord(value) &&
+    isNodeId(value.id) &&
     isText(value.label) &&
     isStamp(value.at) &&
     (value.reopen === undefined || isIds(value.reopen)) &&
     (value.close === undefined || isIds(value.close)) &&
     (value.moveBack === undefined || isIds(value.moveBack)) &&
     (value.labelLists === undefined || isListIds(value.labelLists)) &&
+    (value.restored === undefined || isListIds(value.restored)) &&
     pairs(value.previous, isNodeOrNull) &&
     pairs(value.lists, isList) &&
     pairs(value.listsAfter, isList) &&
@@ -185,12 +193,14 @@ function readStack(
     if (![...stored.lists, ...stored.listsAfter].every(([, listId]) => usable(listId))) break;
     if (!(stored.labelLists ?? []).every(usable)) break;
     steps.unshift({
+      id: stored.id,
       label: stored.label,
       at: stored.at,
       ...(stored.reopen ? { reopen: stored.reopen } : {}),
       ...(stored.close ? { close: stored.close } : {}),
       ...(stored.moveBack ? { moveBack: stored.moveBack } : {}),
       ...(stored.labelLists ? { labelLists: stored.labelLists } : {}),
+      ...(stored.restored ? { restored: stored.restored } : {}),
       previous: new Map(stored.previous),
       lists: new Map(stored.lists),
       listsAfter: new Map(stored.listsAfter),

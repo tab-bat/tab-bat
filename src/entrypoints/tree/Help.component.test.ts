@@ -26,13 +26,22 @@ describe('the help', () => {
 
   const client = { clickMode: 'double' } as TreeClient;
 
-  it('shows no Labs, neither in the contents nor as a part, while there is no experiment', () => {
-    expect(LAB_IDS).toEqual([]);
+  it('shows Labs with its experiments, in the contents and as a part', () => {
+    expect(LAB_IDS.length).toBeGreaterThan(0);
     const { container } = render(Help, { client });
-    expect(container.querySelector('#help-labs')).toBeNull();
+    expect(container.querySelector('#help-labs')).not.toBeNull();
     const links = [...container.querySelectorAll('nav a')].map((a) => a.textContent?.trim());
     expect(links).toContain(t.help.bugsHeading);
-    expect(links).not.toContain(t.help.labsHeading);
+    expect(links).toContain(t.help.labsHeading);
+    // Dragging is no experiment any more: its helps are described with dragging.
+    const lead = t.help.dragAidsItem[0];
+    const term = typeof lead === 'object' && 'b' in lead ? lead.b : '';
+    expect(term).not.toBe('');
+    const aids = [...container.querySelectorAll('li')].find((li) =>
+      li.textContent?.startsWith(term),
+    );
+    expect(aids?.closest('#help-labs')).toBeNull();
+    expect(aids?.querySelector('b')?.textContent).toBe(term);
   });
 
   it('names the side panel and docking in Chrome, the sidebar without docking in Firefox', () => {

@@ -3,12 +3,13 @@
   import { t } from '@/lib/i18n';
   import { MAX_OPEN_WARNING, openWarningSetting, parseOpenWarning } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** Ask before opening this many tabs at once. */
 
   let openWarning = $state(openWarningSetting.fallback);
   void openWarningSetting.getValue().then((count) => (openWarning = count));
-  openWarningSetting.watch((count) => (openWarning = count));
+  follow(openWarningSetting, (count) => (openWarning = count));
 
   async function changeOpenWarning(event: Event) {
     const input = event.currentTarget as HTMLInputElement;

@@ -20,12 +20,14 @@ import {
 } from '@/lib/tree/link-targets';
 import { listOf, listTargets, wholeList } from '@/lib/tree/lists';
 import { canSortWindows, SORT_WINDOWS_BYS, type SortScope } from '@/lib/tree/sort-windows';
-import { neverStored } from '@/lib/tree/private-list';
+import { titleTargets } from '@/lib/tree/page-title';
+import { keptPrivate, neverStored } from '@/lib/tree/private-list';
 import { oneByOneOpens } from '@/lib/tree/open-window';
-import { canOpenAtStart } from '@/lib/tree/start-windows';
+import { canKeepInList, canOpenAtStart } from '@/lib/tree/start-windows';
 import { closesKept } from '@/lib/tree/tree-actions';
 import { windowOf } from '@/lib/tree/rules';
-import { canOpenNext } from '@/lib/tree/reading-mark';
+import { canOpenNext, hasQueue, queuePlace, queueWindowOf, type QueueMove } from '@/lib/tree/queue';
+import { canOpenWithWindow } from '@/lib/tree/start-tabs';
 import { tabsToUnload } from '@/lib/tree/discard';
 import {
   canBeFavorite,
@@ -87,6 +89,7 @@ export type Choosing =
   | 'copyAll'
   | 'sort'
   | 'tabByTab'
+  | 'queue'
   | undefined;
 
 /** What the menu needs from the tree view. */
@@ -103,6 +106,9 @@ export type MenuClient = Omit<
     | 'saveAndClose'
     | 'closesOthers'
     | 'closeOthers'
+    | 'archivable'
+    | 'moveToArchive'
+    | 'takeFromArchive'
     | 'delete'
     | 'isOpen'
     | 'selectedFor'
@@ -112,6 +118,7 @@ export type MenuClient = Omit<
     | 'lastOpenTabs'
     | 'canFlatten'
     | 'worksThrough'
+    | 'askQueuePlace'
     | 'groupOf'
     | 'tabsIn'
     | 'startMoving'
@@ -121,7 +128,7 @@ export type MenuClient = Omit<
     | 'toggleFavorite'
     | 'toggleLocked'
     | 'isGhost'
-    | 'keepFromArchive'
+    | 'setKeptInList'
     | 'copyTree'
     | 'copyAsCode'
     | 'copyAddress'
@@ -176,6 +183,143 @@ function openAtStartItems(client: MenuClient, ids: NodeId[]): Item[] {
       run: () => client.send({ type: 'set-open-at-start', nodeIds: markable, on }),
     },
   ];
+}
+
+/**
+ * "Open with the window" for tabs of windows whose tabs open one by one (`canOpenWithWindow`),
+ * or, when all of them are marked, "Don't open with the window".
+ */
+function openWithWindowItems(client: MenuClient, ids: readonly NodeId[]): Item[] {
+  const markable = ids.filter((id) => canOpenWithWindow(client.nodes, id));
+  if (markable.length === 0) return [];
+  const on = markable.some((id) => {
+    const node = client.nodes.get(id);
+    return node?.type === 'tab' && !node.startTab;
+  });
+  return [
+    {
+      label: on ? t.contextMenu.openWithWindow : t.contextMenu.notOpenWithWindow,
+      run: () => client.send({ type: 'set-start-tab', nodeIds: markable, on }),
+    },
+  ];
+}
+
+/**
+ * "Get missing titles" for these entries, where a saved tab in or among them shows only its
+ * address; not in a list kept private.
+ */
+function missingTitleItems(client: MenuClient, ids: readonly NodeId[]): Item[] {
+  if (titleTargets(client.nodes, ids, titlesOf(client, true)).length === 0) return [];
+  return [
+    {
+      label: t.contextMenu.getMissingTitles,
+      run: () => client.send({ type: 'get-titles', nodeIds: [...ids], missing: true }),
+    },
+  ];
+}
+
+/**
+ * "Get titles again" for the saved tabs among several selected entries, whatever titles they
+ * have; not in a list kept private.
+ */
+function againTitleItems(client: MenuClient, ids: readonly NodeId[]): Item[] {
+  const tabs = ids.filter((id) => client.nodes.get(id)?.type === 'tab');
+  if (titleTargets(client.nodes, tabs, titlesOf(client, false)).length === 0) return [];
+  return [
+    {
+      label: t.contextMenu.getTitles,
+      run: () => client.send({ type: 'get-titles', nodeIds: tabs }),
+    },
+  ];
+}
+
+const titlesOf = (client: MenuClient, missing: boolean) => ({
+  missing,
+  keptPrivate: (listId: ListId) => keptPrivate(client.activeLists, listId),
+});
+
+/** The way into "Queue ›", for tabs that can wait in the queue of their window. */
+function queueEntry(client: MenuClient, ids: readonly NodeId[], o: MenuOptions): Item[] {
+  if (!ids.some((id) => queueWindowOf(client.nodes, id))) return [];
+  return [{ label: t.contextMenu.queue, stay: true, run: () => o.choose('queue') }];
+}
+
+/**
+ * "Queue ›": a tab not in the queue opens next or joins it at the end, one in it moves to another
+ * place or leaves. Several selected tabs go together, in their order in the window.
+ */
+function queueItems(client: MenuClient, ids: readonly NodeId[]): Item[][] {
+  const text = t.contextMenu;
+  const { nodes } = client;
+  const tabs = ids.filter((id) => queueWindowOf(nodes, id));
+  const item = (label: string, move: QueueMove): Item => ({
+    label,
+    run: () => client.send({ type: 'queue', nodeIds: tabs, move }),
+  });
+  if (tabs.length === 0) return [];
+  if (tabs.length > 1) {
+    return [
+      [item(text.openTheseNext, 'next'), item(text.addToQueue, 'end')],
+      tabs.some((id) => queuePlace(nodes, id)) ? [item(text.leaveQueue, 'remove')] : [],
+    ];
+  }
+  const id = tabs[0]!;
+  const at = queuePlace(nodes, id);
+  if (!at) {
+    return [
+      [
+        ...(canOpenNext(nodes, id) ? [item(text.openNext, 'next')] : []),
+        item(text.addToQueue, 'end'),
+      ],
+    ];
+  }
+  const first = at.place === 1;
+  const last = at.place === at.count;
+  return [
+    [
+      ...(first ? [] : [item(text.queueFirst, 'next'), item(text.queueUp, 'up')]),
+      ...(last ? [] : [item(text.queueDown, 'down')]),
+      ...(at.count > 1
+        ? [{ label: text.queueToPlace, run: () => void client.askQueuePlace(id) }]
+        : []),
+      ...(last ? [] : [item(text.queueLast, 'end')]),
+    ],
+    [item(text.leaveQueue, 'remove')],
+  ];
+}
+
+/** "Move back to the list" for the windows of the archive among these entries. */
+function fromArchiveItems(client: MenuClient, ids: NodeId[]): Item[] {
+  const windows = ids.filter((id) => isArchivedWindow(client.nodes.get(id)));
+  if (windows.length === 0) return [];
+  return [{ label: t.contextMenu.takeFromArchive, run: () => client.takeFromArchive(windows) }];
+}
+
+/**
+ * "Keep in the list" for the unnamed windows among the entries (`canKeepInList`) and those
+ * opened from the archive, or "Don't keep in the list" when all of them are kept already. A
+ * named window stays anyway: nothing for it, unless it came from the archive.
+ */
+function keepItems(client: MenuClient, ids: readonly NodeId[]): Item[] {
+  const windows = ids.filter((id) => canKeepInList(client.nodes, id) || client.isGhost(id));
+  if (windows.length === 0) return [];
+  const on = windows.some((id) => {
+    const node = client.nodes.get(id);
+    return node?.type !== 'window' || !node.keepInList || client.isGhost(id);
+  });
+  return [
+    {
+      label: on ? t.contextMenu.keepFromArchive : t.contextMenu.notKeepInList,
+      run: () => client.setKeptInList(windows, on),
+    },
+  ];
+}
+
+/** "Move to the archive" for the windows among these entries that can go there. */
+function archiveItems(client: MenuClient, ids: NodeId[]): Item[] {
+  const windows = client.archivable(ids);
+  if (windows.length === 0) return [];
+  return [{ label: t.contextMenu.moveToArchive, run: () => client.moveToArchive(windows) }];
 }
 
 /** The keys shown next to the entries. */
@@ -240,8 +384,11 @@ const moveEntry = (o: MenuOptions): Item => ({
 /** Moving with a click instead of dragging, or to the start or end of the level. */
 function moveItems(client: MenuClient, ids: NodeId[], k: Keys): Item[] {
   const text = t.contextMenu;
+  const byClick = { label: text.moveByClick, key: k.move, run: () => client.startMoving(ids) };
+  // The archive is sorted by time: no start or end to go to.
+  if (ids.every((id) => isArchivedWindow(client.nodes.get(id)))) return [byClick];
   return [
-    { label: text.moveByClick, key: k.move, run: () => client.startMoving(ids) },
+    byClick,
     { label: text.moveToStart, key: k.toStart, run: () => client.moveToEdge(ids, 'start') },
     { label: text.moveToEnd, key: k.toEnd, run: () => client.moveToEdge(ids, 'end') },
   ];
@@ -438,6 +585,7 @@ function selectionGroups(
         o,
       ),
     );
+  show.push(...queueEntry(client, ids, o));
   show.push(...unloadItems(client, ids, text.unloadTabs));
   arrange.push(moveEntry(o));
   if (tabs.length > 0) {
@@ -477,14 +625,8 @@ function selectionGroups(
       run: () => client.toggleFavorite(ids),
     });
   }
-  // Opened from the archive: keeps those among them in the list, as for one window.
-  const ghosts = each.filter((n) => n.type === 'window' && client.isGhost(n.id));
-  if (ghosts.length > 0) {
-    properties.unshift({
-      label: text.keepFromArchive,
-      run: () => client.keepFromArchive(ghosts.map((w) => w.id)),
-    });
-  }
+  properties.unshift(...keepItems(client, ids));
+  properties.unshift(...fromArchiveItems(client, ids));
   if (windows.length > 0) {
     const allLocked = windows.every((w) => w.locked);
     properties.push({
@@ -492,7 +634,12 @@ function selectionGroups(
       run: () => client.toggleLocked(outerIds),
     });
   }
-  properties.push(...openAtStartItems(client, outerIds));
+  properties.push(
+    ...openAtStartItems(client, outerIds),
+    ...openWithWindowItems(client, ids),
+    ...againTitleItems(client, ids),
+    ...missingTitleItems(client, ids),
+  );
   if (client.tabsIn(outerIds).length > 0) {
     copy.push(
       { label: text.copy, key: k.copy, run: () => void client.copyTree(outerIds) },
@@ -515,6 +662,7 @@ function selectionGroups(
       run: () => client.closeOthers(ids),
     });
   }
+  close.push(...archiveItems(client, ids));
   close.push({
     label: allPrivate ? text.close : text.delete,
     key: anyOpen ? undefined : k.del,
@@ -559,6 +707,9 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
   if (inWindow !== undefined) {
     const from = o.choosing?.startsWith('moveIn:moveOpen:') ? 'moveOpen' : 'move';
     return [moveInItems(client, acted, inWindow), [{ ...back, run: () => o.choose(from) }]];
+  }
+  if (o.choosing === 'queue') {
+    return [...queueItems(client, selection.length > 0 ? selection : [node.id]), [back]];
   }
   if (o.choosing === 'copyTo') return [toListItems(client, acted, true), [back]];
   if (selection.length > 0 && o.choosing !== 'merge') {
@@ -684,7 +835,12 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
       show.push({ label: text.show, key: k.enter, run: () => client.open(nodeId) });
     }
     if (open) show.push(...unloadItems(client, [nodeId], text.unloadTabs));
-    properties.push(rename(text.rename), color, favoriteItem(node.favoriteAt !== undefined));
+    properties.push(
+      rename(text.rename),
+      color,
+      favoriteItem(node.favoriteAt !== undefined),
+      ...missingTitleItems(client, [nodeId]),
+    );
   } else if (node.type === 'separator') {
     if (isSection) {
       const windows = client
@@ -730,7 +886,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     properties.push(...openAtStartItems(client, [nodeId]));
   } else if (node.type === 'window') {
     if (node.locked) {
-      // A locked window never opens as a whole: closed, it opens with its pinned tabs and,
+      // A locked window never opens as a whole: closed, it opens with its start tabs and,
       // tab by tab, its next tab, which the entry names (`oneByOneOpens`).
       const opens = open ? undefined : oneByOneOpens(client.nodes, nodeId);
       if (open) {
@@ -739,14 +895,16 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
           key: k.enter,
           run: () => send({ type: 'activate', nodeId }),
         });
-      } else if (opens && (opens.opens === 'next' || opens.opens === 'random' || opens.pinned)) {
+      } else if (opens && (opens.opens === 'next' || opens.opens === 'random' || opens.start)) {
         show.push({
           label:
             opens.opens === 'next'
               ? text.openWithNext
               : opens.opens === 'random'
                 ? text.openWithRandom
-                : text.openPinned,
+                : opens.start === 'pinned'
+                  ? text.openPinned
+                  : text.openStartTabs,
           key: k.enter,
           run: () => send({ type: 'restore', nodeId }),
         });
@@ -792,8 +950,11 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         run: () => o.choose('merge'),
       });
     }
+    // Opened from the archive, closing would send it back: keeping it comes first then.
+    const ghost = client.isGhost(nodeId);
     properties.push(
       rename(text.rename, k.rename),
+      ...(ghost ? [] : keepItems(client, [nodeId])),
       {
         label: node.favoriteAt !== undefined ? text.unmarkFavorite : text.markFavorite,
         key: k.favorite,
@@ -804,20 +965,22 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         run: () => client.toggleLocked([nodeId]),
       },
       ...openAtStartItems(client, [nodeId]),
+      ...missingTitleItems(client, [nodeId]),
     );
-    // Opened from the archive: closing would send it back; this keeps it in the list.
-    if (client.isGhost(nodeId)) {
-      properties.unshift({
-        label: text.keepFromArchive,
-        run: () => client.keepFromArchive([nodeId]),
-      });
-    }
+    if (ghost) properties.unshift(...keepItems(client, [nodeId]));
+    properties.unshift(...fromArchiveItems(client, [nodeId]));
     // Tab by tab: rarely used, so behind one entry.
     properties.push({
       label: text.tabByTab,
       stay: true,
       run: () => o.choose('tabByTab'),
     });
+    if (hasQueue(client.nodes, nodeId)) {
+      properties.push({
+        label: text.clearQueue,
+        run: () => send({ type: 'clear-queue', nodeId }),
+      });
+    }
   } else if (node.type === 'tab') {
     show.push(
       open
@@ -825,10 +988,8 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         : { label: text.open, key: k.enter, run: () => send({ type: 'restore', nodeId }) },
       privateItem(client, [nodeId], o),
     );
-    // Tab by tab: the reading mark on this saved tab, so that it opens next.
-    if (canOpenNext(client.nodes, nodeId)) {
-      show.push({ label: text.openNext, run: () => send({ type: 'open-next', nodeId }) });
-    }
+    // Tab by tab: whether this saved tab opens next, or waits in the queue.
+    show.push(...queueEntry(client, [nodeId], o));
     // Into its open window, behind the active tab.
     if (!open && windowOf(client.nodes, nodeId)?.chromeWindowId != null) {
       show.push({
@@ -877,7 +1038,14 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
     properties.push(
       rename(node.note ? text.editTabNote : text.addTabNote, k.rename),
       favoriteItem(node.favoriteAt !== undefined),
+      ...openWithWindowItems(client, [nodeId]),
     );
+    if (titleTargets(client.nodes, [nodeId], titlesOf(client, false)).length > 0) {
+      properties.push({
+        label: text.getTitle,
+        run: () => send({ type: 'get-titles', nodeIds: [nodeId] }),
+      });
+    }
     copy.push({
       label: text.copyAddress,
       run: () => void client.copyAddress(nodeId),
@@ -917,6 +1085,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
       run: () => client.closeOthers([nodeId]),
     });
   }
+  close.push(...archiveItems(client, [nodeId]));
   close.push({
     label:
       node.type === 'group'

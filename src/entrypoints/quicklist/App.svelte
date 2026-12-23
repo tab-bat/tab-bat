@@ -52,10 +52,21 @@
     client.send({ type: 'rename', nodeId: current.id, name });
   }
 
+  /**
+   * Closes the popup a moment later, once what was asked has gone to the background: the popup
+   * opens without it, and closing takes along what still waits. Stays when it says something.
+   */
+  function closeSoon(): void {
+    setTimeout(() => {
+      if (client.holdsRequests) closeSoon();
+      else if (client.noAnswer === undefined && client.requestNotices.length === 0) window.close();
+    }, 300);
+  }
+
   /** Does something and closes the popup a moment later. */
   function andClose(run: () => void): void {
     run();
-    setTimeout(() => window.close(), 300);
+    closeSoon();
   }
 </script>
 
@@ -123,11 +134,17 @@
       popup
       onClose={() => {
         // A question about opening many tabs keeps the popup open until it is answered.
-        if (!client.confirmOpen) window.close();
+        if (client.confirmOpen) return;
+        if (client.holdsRequests) closeSoon();
+        else window.close();
       }}
       onReveal={(id) => client.send({ type: 'show-in-tree', nodeId: id })}
     />
   {/if}
+  <!-- Always there, so that screen readers hear it when it is filled. -->
+  <p class="no-answer" role="status">
+    {[client.noAnswer, ...client.requestNotices].filter(Boolean).join(' ')}
+  </p>
   <!-- Showing first, then closing, as in the menus: closing at the bottom. -->
   <div class="actions">
     <ShowIn
@@ -182,7 +199,7 @@
   {/if}
 </div>
 
-<ConfirmOpen {client} onDone={() => setTimeout(() => window.close(), 300)} />
+<ConfirmOpen {client} onDone={closeSoon} />
 <ConfirmAcross {client} />
 
 <style>
@@ -200,6 +217,15 @@
   .popup > :global(.quick) {
     flex: 1;
     min-height: 0;
+  }
+
+  .no-answer {
+    margin: 0;
+    padding: 0.5rem 0.75rem;
+  }
+
+  .no-answer:empty {
+    padding: 0;
   }
 
   .current {

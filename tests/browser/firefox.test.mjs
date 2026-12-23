@@ -7,7 +7,8 @@
 // clears it, following the active tab leaves the filter on, a saved window opens with the tab
 // in front (no tab created and closed; a refused one the old way) and, closed at once, keeps its
 // pages, the reading mark of a window worked tab by tab moves on, stays with "Close and keep"
-// and after the restart, a tab closed beside a pinned tab
+// and after the restart, with Labs it follows the tab in front and stays there when the window
+// closes (`mark-front.mjs`), a tab closed beside a pinned tab
 // of a one-by-one window does not come back when the next opens, a tab opened by hand in a
 // window reopened with the tabs open at close takes no saved entry, a private window leaves no
 // trace, the head shows open/all windows and tabs and follows a window opening, and after a
@@ -18,19 +19,23 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import {
+  activeTold,
   backupOf,
   chooseByKeys,
   descendants,
+  focusRow,
   graceOver,
   headNumbers,
   headSentence,
   headSeen,
+  noteActive,
   pageServer,
   pastTogether,
   readable,
   removeTempDirs,
   sleep,
   slowProxy,
+  syntheticDrag,
   tabEventDone,
   waitFor,
 } from './lib.mjs';
@@ -41,6 +46,7 @@ import {
   launchFirefox,
   requireFirefox,
 } from './firefox.mjs';
+import { markFollowsFront } from './mark-front.mjs';
 
 let pages;
 let s;
@@ -133,7 +139,9 @@ test(
       const nodeId = await waitFor(async () => {
         const nodes = await s.nodes();
         const window = nodes.find((n) => n.type === 'window' && n.chromeWindowId === first);
-        return window && nodes.some((n) => n.parentId === window.id) ? window.id : undefined;
+        // Its page is there: a window still on about:blank goes when it closes.
+        const loaded = window && nodes.some((n) => n.parentId === window.id && n.url === url);
+        return loaded ? window.id : undefined;
       });
       const archived = async () => {
         const node = (await s.nodes()).find((n) => n.id === nodeId);
@@ -330,8 +338,98 @@ test(
         const e = await waitFor(() => byUrl('e'));
         const windowId = e.parentId;
         // d opens next anyway: the mark on e.
-        await s.send({ type: 'open-next', nodeId: e.id });
+        await s.send({ type: 'queue', nodeIds: [e.id], move: 'next' });
         assert.ok(await waitFor(async () => (await byUrl('e'))?.readingMark === true));
+        // The queue: d joins it, g dropped on its number comes before it; then it is cleared.
+        const places = () =>
+          tree.evaluate(() =>
+            [...document.querySelectorAll('[data-queue-place]')].map((mark) => [
+              mark.closest('.row').dataset.id,
+              mark.textContent.trim(),
+            ]),
+          );
+        const [d, g] = [await byUrl('d'), await byUrl('g')];
+        await s.setStorage({ language: 'en' });
+        const tree = await s.extensionPage('tree.html');
+        try {
+          await s.send({ type: 'queue', nodeIds: [d.id], move: 'end' });
+          const of = async (id) => (await places()).find(([row]) => row === id)?.[1];
+          assert.ok(await waitFor(async () => (await of(d.id)) === '2'), 'd waits behind e');
+          await tree.evaluate((id) => {
+            document.querySelector(`.row[data-id="${id}"]`).scrollIntoView({ block: 'center' });
+          }, d.id);
+          await syntheticDrag(tree);
+          await tree.evaluate(
+            async (from, to) => {
+              window.__drag.start(from);
+              await new Promise((r) => setTimeout(r, 50));
+              const mark = document.querySelector(`.row[data-id="${to}"] [data-queue-place]`);
+              const rect = mark.getBoundingClientRect();
+              window.__drag.dropPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+            },
+            g.id,
+            d.id,
+          );
+          assert.ok(await waitFor(async () => (await of(d.id)) === '3'), 'd moved to place 3');
+          assert.equal(await of(g.id), '2', 'g is where it was dropped');
+          assert.ok((await of(e.id)).includes('Opens next'), 'e stays first');
+
+          // d below g: g dropped on the number of d changes only the queue; beside the number
+          // nothing happens.
+          await s.send({ type: 'move', nodeId: d.id, targetId: g.id, position: 'inside' });
+          assert.ok(await waitFor(async () => (await byUrl('d')).parentId === g.id));
+          const f = await byUrl('f');
+          await s.send({ type: 'move', nodeId: f.id, targetId: g.id, position: 'inside' });
+          assert.ok(await waitFor(async () => (await byUrl('f')).parentId === g.id));
+          const below = (await byUrl('g')).children;
+          const shows = (id) =>
+            tree.evaluate((row) => Boolean(document.querySelector(`.row[data-id="${row}"]`)), id);
+          {
+            // f, without a place, stays in the list, dimmed with g.
+            const start = async () => {
+              await tree.evaluate((id) => window.__drag.start(id), g.id);
+              await sleep(100);
+              return shows(f.id);
+            };
+            assert.ok(await start(), 'the rows while dragging');
+            const dropIn = (selector) =>
+              tree.evaluate(
+                (id, inside) => {
+                  const row = document.querySelector(`.row[data-id="${id}"]`);
+                  const rect = row.querySelector(inside).getBoundingClientRect();
+                  window.__drag.dropPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+                },
+                d.id,
+                selector,
+              );
+            await dropIn('.title');
+            await sleep(300); // nothing is sent
+            assert.equal(await of(g.id), '2', 'beside the number nothing happens');
+            assert.ok(await start());
+            await dropIn('[data-queue-place]');
+            // Both wait already: g gets place 3, d moves up.
+            assert.ok(
+              await waitFor(async () => (await of(d.id)) === '2' && (await of(g.id)) === '3'),
+              'g is at the place d had',
+            );
+            assert.deepEqual((await byUrl('g')).children, below, 'the tree stays');
+            // Not by undo, whose notice would cover the rows at the bottom.
+            await s.send({ type: 'queue', nodeIds: [g.id], move: 2 });
+            assert.ok(await waitFor(async () => (await of(g.id)) === '2'), 'as before');
+          }
+          await s.send({ type: 'move', nodeId: d.id, targetId: e.id, position: 'before' });
+          await s.send({ type: 'move', nodeId: f.id, targetId: g.id, position: 'before' });
+          assert.ok(await waitFor(async () => (await byUrl('g')).children.length === 0));
+          await s.send({ type: 'clear-queue', nodeId: windowId });
+          assert.ok(
+            await waitFor(async () => (await of(d.id))?.includes('Opens next')),
+            'cleared: d opens next by the order',
+          );
+          await s.send({ type: 'queue', nodeIds: [e.id], move: 'next' });
+          assert.ok(await waitFor(async () => (await byUrl('e'))?.readingMark === true));
+        } finally {
+          await tree.close();
+        }
         await s.send({ type: 'restore', nodeId: windowId });
         const tabId = await waitFor(async () => (await byUrl('e'))?.chromeTabId, {
           timeout: 15000,
@@ -360,6 +458,11 @@ test(
         );
         markKept = f.id;
       },
+    );
+
+    await t.test(
+      'Labs: the reading mark follows the tab in front and stays there when the window closes',
+      () => markFollowsFront(s, (name) => pages.url(name), plain),
     );
 
     await t.test(
@@ -401,6 +504,67 @@ test(
           [false, true],
         ]);
         assert.equal((await byUrl(`startb${plain}`)).chromeTabId, null, 'the other stays saved');
+      },
+    );
+
+    await t.test(
+      'one by one: a tab marked "Open with the window" opens with it at its place and stays saved',
+      async () => {
+        const page = (id) => pages.url(`with${id}${plain}`);
+        await s.send({
+          type: 'import',
+          target: 'keep',
+          data: backupOf([
+            {
+              id: 'with',
+              name: `With ${plain}`,
+              locked: true,
+              nextOnClose: 'order',
+              tabs: ['a', 'm', 'b', 'c'].map((id) => ({ id: `w${id}`, url: page(id) })),
+            },
+          ]),
+        });
+        const entry = async (id) =>
+          (await s.nodes()).find((n) => n.type === 'tab' && n.url === page(id));
+        const m = await waitFor(() => entry('m'));
+        const windowId = m.parentId;
+        await s.send({ type: 'set-start-tab', nodeIds: [m.id], on: true });
+        assert.ok(await waitFor(async () => (await entry('m'))?.startTab === true), 'marked');
+        /** The window's tabs in Firefox from left to right, the one in front with a star. */
+        const strip = async () => {
+          const node = (await s.nodes()).find((n) => n.id === windowId);
+          if (node?.chromeWindowId == null) return '';
+          const tabs = await s
+            .run(
+              async (id) =>
+                (await browser.tabs.query({ windowId: id })).map((tab) => [tab.url, tab.active]),
+              node.chromeWindowId,
+            )
+            .catch(() => []);
+          const name = (url) => ['a', 'm', 'b', 'c'].find((id) => page(id) === url) ?? '?';
+          return tabs.map(([url, active]) => `${name(url)}${active ? '*' : ''}`).join(' ');
+        };
+        const shows = (wanted) =>
+          waitFor(async () => (await strip()) === wanted, { timeout: 20000, soft: true });
+        const close = async (id) =>
+          s.run((tabId) => browser.tabs.remove(tabId), (await entry(id)).chromeTabId);
+
+        await s.send({ type: 'restore', nodeId: windowId });
+        assert.ok(await shows('a* m'), `a in front, m at its place: ${await strip()}`);
+        await close('a');
+        assert.ok(await shows('m b*'), `b opens beside m: ${await strip()}`);
+        assert.ok(await waitFor(async () => (await entry('a')) === undefined), 'a is done');
+        await close('m');
+        assert.ok(await shows('b*'), `m closed alone: ${await strip()}`);
+        const kept = await waitFor(async () => {
+          const tab = await entry('m');
+          return tab?.chromeTabId === null ? tab : undefined;
+        });
+        assert.equal(kept?.startTab, true, 'm stays saved with its mark');
+        assert.equal((await entry('b')).readingMark, true, 'b is being read');
+        // Gone again: the tests below find their rows in the part of the tree drawn.
+        await s.send({ type: 'delete', nodeId: windowId });
+        await waitFor(async () => (await entry('b')) === undefined);
       },
     );
 
@@ -794,6 +958,210 @@ test(
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
 
+    await t.test('dragging: the gap, the label, scrolling at the edge', async () => {
+      await manyImported();
+      await s.setStorage({ language: 'en' });
+      const tree = await s.extensionPage('tree.html');
+      try {
+        assert.ok(
+          await waitFor(async () => (await tree.$$('.tree .row[data-id]')).length > 10),
+          'rows are drawn',
+        );
+        await syntheticDrag(tree);
+        // Three tabs one after the other in a window drawn near the top.
+        // Three tabs in view: the list may still be drawing its rows for its height.
+        const [a, b, c] = await waitFor(() =>
+          tree.evaluate(() => {
+            const rows = [...document.querySelectorAll('.tree .row[data-id]')];
+            const title = (row) => row.textContent.trim();
+            for (let i = 0; i + 3 < rows.length; i++) {
+              if (/^Firefox \d+-0/.test(title(rows[i]))) {
+                return [1, 2, 3].map((k) => rows[i + k].dataset.id);
+              }
+            }
+            return undefined;
+          }),
+        );
+        const titleOf = async (id) => (await s.nodes()).find((node) => node.id === id).title;
+        const after = `After ›${await titleOf(b)}‹`;
+        // The top of the third is the gap below the second: one mark, and the label says so.
+        await tree.evaluate((id) => window.__drag.start(id), a);
+        await tree.evaluate((id) => window.__drag.over(id, 0.1), c);
+        const label = () =>
+          tree.evaluate(() => document.querySelector('[data-drop-label]')?.textContent.trim());
+        assert.ok(
+          await waitFor(async () => (await label()) === after),
+          'the label names the place',
+        );
+        const announced = await tree.evaluate(() =>
+          document.querySelector('[data-drop-announce]')?.textContent.trim(),
+        );
+        assert.equal(announced, after, 'screen readers hear the same');
+        assert.ok(await tree.$(`.row[data-id="${b}"].drop-after`), 'the mark below the second');
+        assert.equal(await tree.$(`.row[data-id="${c}"].drop-before`), null, 'one mark only');
+        await tree.evaluate((id) => window.__drag.drop(id, 0.1), c);
+        const order = async () => {
+          const nodes = await s.nodes();
+          const parentId = nodes.find((node) => node.id === a).parentId;
+          return nodes.find((node) => node.id === parentId).children;
+        };
+        assert.ok(
+          await waitFor(async () => {
+            const now = await order();
+            return now.indexOf(a) === now.indexOf(b) + 1 && now.indexOf(c) === now.indexOf(a) + 1;
+          }),
+          'the tab landed in the gap',
+        );
+        await s.send({ type: 'move', nodeId: a, targetId: b, position: 'before' });
+        assert.ok(
+          await waitFor(async () => {
+            const now = await order();
+            return now.indexOf(a) === now.indexOf(b) - 1;
+          }),
+          'and back',
+        );
+
+        // Held at the bottom edge, the list scrolls (the page's own events: Firefox does not
+        // scroll for them by itself).
+        await tree.evaluate(() => window.scrollTo(0, 0));
+        await tree.evaluate((id) => window.__drag.start(id), a);
+        const height = await tree.evaluate(() => window.innerHeight);
+        for (let i = 0; i < 10; i++) {
+          await tree.evaluate((y) => window.__drag.overPoint(100, y), height - 6);
+          await sleep(100);
+        }
+        const scrolled = await tree.evaluate(() => window.scrollY);
+        await tree.evaluate(() => window.__drag.end());
+        assert.ok(scrolled > 200, `the list scrolled (${scrolled} px)`);
+      } finally {
+        await tree.close();
+      }
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+    });
+
+    await t.test('dragging: the placeholder, the landing block, the chip', async () => {
+      await manyImported();
+      await s.setStorage({ language: 'en' });
+      await s.setStorage({ dropPreview: 'placeholder', dropBlock: 'barTint' });
+      const tree = await s.extensionPage('tree.html');
+      try {
+        assert.ok(
+          await waitFor(async () => (await tree.$$('.tree .row[data-id]')).length > 10),
+          'rows are drawn',
+        );
+        await syntheticDrag(tree);
+        await tree.evaluate(() => {
+          window.chips = [];
+          const own = DataTransfer.prototype.setDragImage;
+          DataTransfer.prototype.setDragImage = function (element, x, y) {
+            const icon = element.querySelector('.drag-chip-icon');
+            window.chips.push({
+              inPage: element.isConnected,
+              text: element.textContent.trim(),
+              // Only pixels already drawn count: the browser takes the picture at once.
+              iconDrawn:
+                icon instanceof HTMLCanvasElement &&
+                icon
+                  .getContext('2d')
+                  .getImageData(0, 0, icon.width, icon.height)
+                  .data.some((value, i) => i % 4 === 3 && value > 0),
+            });
+            return own.call(this, element, x, y);
+          };
+        });
+        // Three tabs in view: the list may still be drawing its rows for its height.
+        const [a, b, c] = await waitFor(() =>
+          tree.evaluate(() => {
+            const rows = [...document.querySelectorAll('.tree .row[data-id]')];
+            const title = (row) => row.textContent.trim();
+            for (let i = 0; i + 3 < rows.length; i++) {
+              if (/^Firefox \d+-0/.test(title(rows[i]))) {
+                return [1, 2, 3].map((k) => rows[i + k].dataset.id);
+              }
+            }
+            return undefined;
+          }),
+        );
+        const nodes = await s.nodes();
+        const titleOf = (id) => nodes.find((node) => node.id === id).title;
+        const windowId = nodes.find((node) => node.id === a).parentId;
+        // The chip: in the page while the browser takes its picture, gone right after; with
+        // the row's icon on the first drag already. The tabs here have no icon of their own
+        // (Firefox has no favicon store), so the row gets a loaded one for this.
+        await tree.$eval(`.row[data-id="${a}"] .favicon`, async (square) => {
+          const icon = document.createElement('img');
+          icon.className = 'favicon';
+          icon.src =
+            'data:image/svg+xml,' +
+            encodeURIComponent(
+              '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"><rect width="16" height="16" fill="red"/></svg>',
+            );
+          await icon.decode();
+          square.before(icon);
+        });
+        await tree.evaluate((id) => window.__drag.start(id), a);
+        const chips = await tree.evaluate(() => window.chips);
+        assert.deepEqual(chips, [{ inPage: true, text: titleOf(a), iconDrawn: true }]);
+        assert.ok(
+          await waitFor(async () => (await tree.$('[data-drag-chip]')) === null),
+          'the chip is taken out again',
+        );
+        // The top of the third: a placeholder before it, no icon.
+        await tree.evaluate((id) => window.__drag.over(id, 0.1), c);
+        assert.ok(
+          await waitFor(async () => Boolean(await tree.$('[data-drop-ghost] .ghost-row.slot'))),
+          'a slot where the tab lands',
+        );
+        assert.equal(await tree.$('[data-drop-ghost] img, [data-drop-ghost] svg'), null);
+        // After a moment, the window it lands in shows its bar and light tint.
+        assert.ok(
+          await waitFor(async () =>
+            tree.evaluate(
+              (id) =>
+                Boolean(
+                  document
+                    .querySelector(`.row[data-id="${id}"]`)
+                    ?.closest('li.in-block')
+                    ?.querySelector('.block-bar'),
+                ) && document.querySelector('li.in-block .block-tint.light') !== null,
+              windowId,
+            ),
+          ),
+          'the landing block',
+        );
+        await tree.evaluate((id) => window.__drag.drop(id, 0.1), c);
+        const order = async () => {
+          const now = await s.nodes();
+          return now.find((node) => node.id === windowId).children;
+        };
+        assert.ok(
+          await waitFor(async () => {
+            const now = await order();
+            return now.indexOf(a) === now.indexOf(b) + 1 && now.indexOf(c) === now.indexOf(a) + 1;
+          }),
+          'the tab landed in the placeholder',
+        );
+        assert.ok(
+          await waitFor(
+            async () => (await tree.$$('li.flat.in-block, [data-drop-ghost]')).length === 0,
+          ),
+          'nothing of the drag is left',
+        );
+        await s.send({ type: 'move', nodeId: a, targetId: b, position: 'before' });
+        assert.ok(
+          await waitFor(async () => {
+            const now = await order();
+            return now.indexOf(a) === now.indexOf(b) - 1;
+          }),
+          'and back',
+        );
+      } finally {
+        await tree.close();
+        await s.setStorage({ dropPreview: 'off', dropBlock: 'off' });
+      }
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+    });
+
     await t.test('a section sorted once by name from its heading, and undone', async () => {
       await manyImported();
       // The interface in English: the test reads the menu's labels.
@@ -835,13 +1203,9 @@ test(
       );
       const original = await top();
       const tree = await s.extensionPage('tree.html');
-      const heading = await tree.waitForSelector(`.tree .row[data-id="${section}"]`, {
-        timeout: 30000,
-      });
-      await heading.evaluate((row) => row.scrollIntoView({ block: 'center' }));
       // The heading focused, then the keys only: Shift+F10 (WebDriver BiDi has no menu
       // key), ↓ and Enter.
-      await heading.click();
+      await focusRow(tree, section);
       await tree.keyboard.down('Shift');
       await tree.keyboard.press('F10');
       await tree.keyboard.up('Shift');
@@ -863,7 +1227,7 @@ test(
         original.slice(0, original.indexOf(section)),
       );
       // The other way round, its own entry, by the keys too.
-      await heading.click();
+      await focusRow(tree, section);
       await tree.keyboard.down('Shift');
       await tree.keyboard.press('F10');
       await tree.keyboard.up('Shift');
@@ -957,13 +1321,13 @@ test(
         tree.$eval('.state-filter > button', (button) => button.getAttribute('aria-label'));
       assert.ok(await waitFor(async () => (await label()) === 'Filter by state: Only saved'));
       const saved = (await s.nodes()).find((n) => n.title === 'Firefox 1-0');
+      await noteActive(tree);
       await s.send({ type: 'restore', nodeId: saved.id });
       assert.ok(
         await waitFor(async () => (await s.nodes()).find((n) => n.id === saved.id)?.chromeTabId),
         'the saved tab opened',
       );
-      // Time for the browser to report it as the active tab and for the view to follow it.
-      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await activeTold(tree, saved.id);
       assert.equal(await label(), 'Filter by state: Only saved', 'following leaves the filter on');
       assert.equal(await tree.$(`.row[data-id="${saved.id}"]`), null, 'the opened tab is hidden');
       await tree.focus('.search input');
@@ -990,12 +1354,8 @@ test(
         ),
       );
       const tree = await s.extensionPage('tree.html');
-      const row = await tree.waitForSelector(`.tree .row[data-id="${tab.id}"] .main`, {
-        timeout: 30000,
-      });
-      await row.evaluate((r) => r.scrollIntoView({ block: 'center' }));
       // The row focused, then the keys only: Shift+F10, ↓ and Enter, as a person would.
-      await row.evaluate((r) => r.focus());
+      await focusRow(tree, tab.id);
       await tree.keyboard.down('Shift');
       await tree.keyboard.press('F10');
       await tree.keyboard.up('Shift');
@@ -1026,10 +1386,27 @@ test(
         ),
         'and in the browser',
       );
+      // The keyboard goes on from the moved row, and the move is said.
+      const after = () =>
+        tree.evaluate(() => ({
+          row: document.activeElement.closest('.row')?.dataset.id,
+          said: document.querySelector('.floating [role="status"] span')?.textContent,
+        }));
+      await waitFor(async () => (await after()).row === tab.id, { soft: true });
+      assert.deepEqual(await after(), {
+        row: tab.id,
+        said: 'Tab moved to “Picked target”.',
+      });
       await tree.close();
       for (const id of [targetWindowId, pickedWindowId]) {
         await s.run((windowId) => chrome.windows.remove(windowId).catch(() => undefined), id);
       }
+      // Closed in the tree too, a moment later: the next step counts the open windows.
+      await waitFor(async () =>
+        (await s.viewNodes()).every(
+          (n) => n.chromeWindowId !== targetWindowId && n.chromeWindowId !== pickedWindowId,
+        ),
+      );
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
 
@@ -1072,6 +1449,93 @@ test(
         assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
       },
     );
+
+    await t.test('reordering and merging open windows, undone: the same tabs, moved', async () => {
+      // A window an earlier step closed becomes a step of its own only after the grace period:
+      // in between a move and its undo, that one would be taken back.
+      await waitFor(async () => {
+        const open = await s.run(() =>
+          chrome.windows.getAll().then((all) => all.map((window) => window.id)),
+        );
+        return (await s.nodes()).every(
+          (n) =>
+            n.type !== 'window' || n.chromeWindowId === null || open.includes(n.chromeWindowId),
+        );
+      });
+      const make = async (prefix) => {
+        const windowId = await s.run(
+          (urls) => chrome.windows.create({ url: urls, focused: false }).then((w) => w.id),
+          ['a', 'b', 'c'].map((n) => pages.url(`${prefix}-${n}`)),
+        );
+        const node = await waitFor(async () => {
+          const now = await s.nodes();
+          const found = now.find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+          return found && descendants(now, found.id).length === 3 ? found : undefined;
+        });
+        const nodes = descendants(await s.nodes(), node.id);
+        assert.ok(nodes.every((n) => n.chromeTabId !== null));
+        return { id: node.id, nodes, tabs: nodes.map((n) => n.chromeTabId) };
+      };
+      /** The open tabs of a window's entry: in the browser, and in the tree. */
+      const now = async (id) => {
+        const nodes = await s.nodes();
+        const windowId = nodes.find((n) => n.id === id)?.chromeWindowId;
+        const strip =
+          windowId == null
+            ? []
+            : await s.run(
+                (w) =>
+                  chrome.tabs.query({ windowId: w }).then(
+                    (tabs) => tabs.map((tab) => `${tab.id}${tab.pinned ? ' pinned' : ''}`),
+                    () => [],
+                  ),
+                windowId,
+              );
+        return { strip, tree: descendants(nodes, id).map((n) => n.id) };
+      };
+      const shows = async (id, strip, tree) => {
+        const wanted = JSON.stringify({ strip: strip.map(String), tree });
+        await waitFor(async () => JSON.stringify(await now(id)) === wanted, { soft: true });
+        assert.equal(JSON.stringify(await now(id)), wanted);
+      };
+      const one = await make('ff-order');
+      const [a, b, c] = one.tabs;
+      const [na, nb, nc] = one.nodes.map((n) => n.id);
+      await s.send({ type: 'move', nodeId: na, targetId: nc, position: 'after' });
+      await shows(one.id, [b, c, a], [nb, nc, na]);
+      await s.send({ type: 'undo' });
+      await shows(one.id, [a, b, c], [na, nb, nc]);
+      await s.send({ type: 'redo' });
+      await shows(one.id, [b, c, a], [nb, nc, na]);
+      await s.send({ type: 'undo' });
+      await shows(one.id, [a, b, c], [na, nb, nc]);
+
+      const two = await make('ff-into');
+      await s.send({ type: 'rename', nodeId: one.id, name: 'ff merged' });
+      await s.run((id) => chrome.tabs.update(id, { pinned: true }), a);
+      await shows(one.id, [`${a} pinned`, b, c], [na, nb, nc]);
+      for (const message of [
+        { type: 'move', nodeId: one.id, targetId: two.id, position: 'inside' },
+        { type: 'redo' },
+      ]) {
+        await s.send(message);
+        assert.ok(
+          await waitFor(async () => !(await s.nodes()).some((n) => n.id === one.id)),
+          'nothing of the merged window is left',
+        );
+        assert.equal((await now(two.id)).tree.length, 6);
+        await s.send({ type: 'undo' });
+        await shows(one.id, [`${a} pinned`, b, c], [na, nb, nc]);
+        await shows(
+          two.id,
+          two.tabs,
+          two.nodes.map((n) => n.id),
+        );
+        assert.equal((await s.nodes()).find((n) => n.id === one.id).name, 'ff merged');
+      }
+      for (const id of [one.id, two.id]) await s.send({ type: 'delete', nodeId: id });
+      await waitFor(async () => (await s.nodes()).every((n) => n.id !== one.id && n.id !== two.id));
+    });
 
     await t.test('a private window is shown, but stored nowhere', async () => {
       const privateId = await s.run(

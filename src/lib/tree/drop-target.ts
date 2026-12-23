@@ -5,6 +5,7 @@
  * place it may go counts instead. A whole section shows where it lands, which may be
  * another row.
  */
+import { closedToWindows } from './archive-drop';
 import { canMove, canPlaceNew, type DropPosition } from './rules';
 import { sectionLanding } from './sections';
 import { ROOT_ID, type NodeId, type TreeNode } from './types';
@@ -12,6 +13,19 @@ import { ROOT_ID, type NodeId, type TreeNode } from './types';
 export interface DropTarget {
   id: NodeId;
   position: DropPosition;
+}
+
+/**
+ * The places in order of preference for the pointer's place over a row: where "into" is
+ * allowed, a quarter for before, half for into and a quarter for after.
+ */
+function preferredPlaces(ratio: number, inside: boolean): DropPosition[] {
+  if (!inside) return ratio < 0.5 ? ['before', 'after'] : ['after', 'before'];
+  return ratio < 0.25
+    ? ['before', 'inside', 'after']
+    : ratio > 0.75
+      ? ['after', 'inside', 'before']
+      : ['inside', ratio < 0.5 ? 'before' : 'after'];
 }
 
 /**
@@ -31,6 +45,7 @@ export function dropTargetFor(
   const draggedId = dragged[0];
   if (!nodes.has(rowId)) return undefined;
   if (draggedId === undefined || dragged.includes(rowId)) return undefined;
+  if (closedToWindows(nodes, dragged, rowId)) return undefined;
   const allowed = (p: DropPosition) => canMove(nodes, draggedId, rowId, p, { alone });
   const first = nodes.get(draggedId);
   if (first?.type === 'separator' && first.parentId === ROOT_ID && !alone) {
@@ -39,16 +54,7 @@ export function dropTargetFor(
       ? sectionLanding(nodes, first.id, rowId, ratio < 0.5 ? 'before' : 'after')
       : undefined;
   }
-  const preferred: DropPosition[] = allowed('inside')
-    ? ratio < 0.25
-      ? ['before', 'inside', 'after']
-      : ratio > 0.75
-        ? ['after', 'inside', 'before']
-        : ['inside', ratio < 0.5 ? 'before' : 'after']
-    : ratio < 0.5
-      ? ['before', 'after']
-      : ['after', 'before'];
-  const position = preferred.find(allowed);
+  const position = preferredPlaces(ratio, allowed('inside')).find(allowed);
   return position ? { id: rowId, position } : undefined;
 }
 
@@ -62,12 +68,6 @@ export function linkDropTarget(
   ratio: number,
 ): DropTarget | undefined {
   if (!nodes.has(rowId)) return undefined;
-  const preferred: DropPosition[] =
-    ratio < 0.25
-      ? ['before', 'inside', 'after']
-      : ratio > 0.75
-        ? ['after', 'inside', 'before']
-        : ['inside', ratio < 0.5 ? 'before' : 'after'];
-  const position = preferred.find((p) => canPlaceNew(nodes, 'tab', rowId, p));
+  const position = preferredPlaces(ratio, true).find((p) => canPlaceNew(nodes, 'tab', rowId, p));
   return position ? { id: rowId, position } : undefined;
 }

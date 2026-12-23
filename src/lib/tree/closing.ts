@@ -3,9 +3,10 @@
  * tree shows it during the grace period (`closingSince`), before `TreeSync.finishClosing`
  * decides. The same rules as there, pure, over a node lookup.
  */
-import { isFavoriteGroup, isKeptEntry } from './archive';
+import { isFavoriteGroup, isKeptIn } from './archive';
 import { ghostClosing } from './ghost';
 import { isBlankPage } from './new-tab';
+import { isStartTab } from './start-tabs';
 import { staysWhenClosed } from './start-windows';
 import {
   isKeptWindow,
@@ -42,13 +43,16 @@ export function closingTitleOf(outcome: ClosingOutcome, archiveSize: number): Cl
 
 /**
  * What closing does to a window now: `archiveSize` is how many windows its list's archive
- * keeps (0 for none), `neverStored` whether its list is kept in memory only.
+ * keeps (0 for none), `neverStored` whether its list is kept in memory only. `followsFront`:
+ * Labs "the reading mark follows the tab in front", under which closing a window worked tab by
+ * tab is a pause that keeps all its open tabs (`staysToRead`).
  */
 export function closingOutcome(
   nodes: ReadonlyMap<NodeId, TreeNode>,
   windowId: NodeId,
   archiveSize: number,
   neverStored: boolean,
+  followsFront = false,
 ): ClosingOutcome | undefined {
   const get = (id: NodeId) => nodes.get(id);
   const window = get(windowId);
@@ -70,32 +74,48 @@ export function closingOutcome(
   if (window.children.length === 0 && !isKeptWindow(window)) return 'remove';
   if (staysWhenClosed(nodes, window) || descendants.some(isFavoriteGroup)) return 'keep';
   // A window of open tabs only goes to the archive whole, unless one of them is the tab being
-  // read tab by tab: that one stays saved with its mark, as below.
-  if (!descendants.some((n) => !isOpen(n) || isKeptEntry(n) || readHere(window, n))) {
+  // read tab by tab or waits in its queue: that one stays saved as such, as below.
+  const stays = (n: TreeNode) => staysToRead(window, n, followsFront);
+  if (!descendants.some((n) => !isOpen(n) || isKeptIn(n, window) || stays(n))) {
     if (archiveSize === 0 || window.children.length === 0) return 'remove';
     return onlyNewTabs(window, descendants) ? 'remove' : 'archive';
   }
-  const going = goingTabs(descendants, window);
+  const going = goingTabs(descendants, window, followsFront);
   if (going.length === 0) return 'keep';
   return archiveSize === 0 || blankOnly(going) ? 'trim' : 'split';
 }
 
 /**
  * The tabs that leave a closed window that keeps its saved entries: its open tabs that are not
- * kept themselves. Their children that are kept stay in the window. In a window worked
+ * kept themselves (`isKeptIn`: a tab marked "Open with the window" stays). Their children that are kept stay in the window. In a window worked
  * through tab by tab the tab being read (its reading mark) stays too, with its mark: the
- * window ended while it was open, so it opens next time.
+ * window ended while it was open, so it opens next time. So does a tab with a place in the
+ * queue that was open beside it, or with the whole window: its queue stays.
  */
-export function goingTabs(descendants: readonly TreeNode[], window?: WindowNode): TabNode[] {
+export function goingTabs(
+  descendants: readonly TreeNode[],
+  window?: WindowNode,
+  followsFront = false,
+): TabNode[] {
   return descendants.filter(
     (n): n is TabNode =>
-      n.type === 'tab' && n.chromeTabId !== null && !isKeptEntry(n) && !readHere(window, n),
+      n.type === 'tab' &&
+      n.chromeTabId !== null &&
+      !isKeptIn(n, window) &&
+      !staysToRead(window, n, followsFront),
   );
 }
 
-/** Whether a tab is the one being read in a window worked through tab by tab (its mark). */
-function readHere(window: WindowNode | undefined, n: TreeNode): boolean {
-  return Boolean(window?.nextOnClose) && n.type === 'tab' && n.readingMark === true && !n.pinned;
+/**
+ * Whether a tab is still to be read in a window worked through tab by tab: the one being read
+ * (its mark), or one with a place in the queue. With Labs "the reading mark follows the tab in
+ * front" (`followsFront`) closing such a window is a pause: every open tab stays, but empty new
+ * tab pages, which hold nothing to read.
+ */
+function staysToRead(window: WindowNode | undefined, n: TreeNode, followsFront = false): boolean {
+  if (!window?.nextOnClose || n.type !== 'tab' || isStartTab(n, window)) return false;
+  if (followsFront && n.chromeTabId !== null && !isBlankPage(n.url)) return true;
+  return n.readingMark === true || n.queueOrder !== undefined;
 }
 
 /**
@@ -115,5 +135,5 @@ export function blankOnly(tabs: readonly TabNode[]): boolean {
 export function onlyNewTabs(window: WindowNode, descendants: readonly TreeNode[]): boolean {
   if (isKeptWindow(window) || window.nextOnClose !== undefined) return false;
   if (descendants.length === 0) return false;
-  return descendants.every((n) => n.type === 'tab' && !isKeptEntry(n) && isBlankPage(n.url));
+  return descendants.every((n) => n.type === 'tab' && !isKeptIn(n, window) && isBlankPage(n.url));
 }

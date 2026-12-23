@@ -415,19 +415,40 @@ const messages: Record<FromViewMessage['type'], Row> = {
   },
   'set-locked': (w) => send(w, { type: 'set-locked', nodeIds: [w.window], locked: true }),
   'keep-from-archive': (w) => send(w, { type: 'keep-from-archive', nodeIds: [w.window] }),
+  // The private windows cannot carry it: nothing changes.
+  'set-keep-in-list': (w) => send(w, { type: 'set-keep-in-list', nodeIds: [w.window], on: true }),
+  'move-to-archive': (w) => send(w, { type: 'move-to-archive', nodeIds: [w.window] }),
+  'take-from-archive': (w) => send(w, { type: 'take-from-archive', nodeIds: [w.window] }),
   'set-next-on-close': (w) =>
     send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'order' }),
   // The private windows cannot carry the mark: nothing changes.
   'set-open-at-start': (w) => send(w, { type: 'set-open-at-start', nodeIds: [w.window], on: true }),
+  'set-start-tab': async (w) => {
+    // The mark counts where tabs open one by one: there it is set, in memory only.
+    await send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'order' });
+    await send(w, { type: 'set-start-tab', nodeIds: [w.saved, w.one], on: true });
+  },
   'open-random-tab': (w) => send(w, { type: 'open-random-tab', nodeId: w.window }),
-  'open-next': async (w) => {
-    // Tab by tab at random (so that the saved tab is not next anyway), then the reading mark
-    // on the saved tab: it stays in memory only.
+  queue: async (w) => {
+    // Tab by tab at random (so that the saved tab is not next anyway), then the saved tab into
+    // the queue, with a place and out of it: in memory only.
     await send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'random' });
-    await send(w, { type: 'open-next', nodeId: w.saved });
+    await send(w, { type: 'queue', nodeIds: [w.saved], move: 'next' });
+    await send(w, { type: 'queue', nodeIds: [w.saved], move: 2 });
+  },
+  'clear-queue': async (w) => {
+    await send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'order' });
+    await send(w, { type: 'queue', nodeIds: [w.saved], move: 'end' });
+    await send(w, { type: 'clear-queue', nodeId: w.window });
   },
   split: (w) => send(w, { type: 'split', nodeIds: [w.one, w.two] }),
   unsplit: (w) => send(w, { type: 'unsplit', nodeId: w.one }),
+  // Refused for tabs of a private window; nothing is running to stop.
+  'get-titles': async (w) => {
+    await send(w, { type: 'get-titles', nodeIds: [w.saved] });
+    await send(w, { type: 'get-titles', nodeIds: [w.window], missing: true });
+  },
+  'stop-titles': (w) => send(w, { type: 'stop-titles' }),
   'set-muted': (w) => send(w, { type: 'set-muted', nodeId: w.one, muted: true }),
   unload: async (w) => {
     await send(w, { type: 'unload', nodeIds: [w.one] });
@@ -500,6 +521,10 @@ const messages: Record<FromViewMessage['type'], Row> = {
     await deleteOne(w);
     await send(w, { type: 'undo' });
     await send(w, { type: 'redo' });
+  },
+  'clear-history': async (w) => {
+    await deleteOne(w);
+    await send(w, { type: 'clear-history' });
   },
   batch: (w) =>
     send(w, {
@@ -579,6 +604,11 @@ const events: Record<keyof BrowserEvents, Row> = {
     await openWindow(w.t, OTHER_PRIVATE_WINDOW, true, [
       [TAB_NEW, `https://${w.secret}.example/another`],
     ]);
+  },
+  // Never for a private window (they are not held back): if it were, nothing leaves either.
+  windowDecided: async (w) => {
+    w.t.events.tabActivated({ tabId: TAB_TWO, windowId: PRIVATE_WINDOW });
+    w.t.events.windowDecided(PRIVATE_WINDOW);
   },
   windowRemoved: async (w) => {
     // The setting that asks: the question goes to the tree window, nowhere else.
@@ -1008,6 +1038,7 @@ const paths: Record<string, Path> = {
       reload: () => undefined,
       log: k.t.log,
       flushLog: () => Promise.resolve(),
+      markTreeWindow: () => Promise.resolve(),
     });
     await update('9.9.9');
     expect((await k.t.store.listBackups()).map((b) => b.beforeUpdate)).toContain('9.9.9');

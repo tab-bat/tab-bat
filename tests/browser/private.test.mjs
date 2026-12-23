@@ -20,6 +20,7 @@ import {
   removeTempDirs,
   sleep,
   tempDir,
+  viewGreeting,
   waitFor,
 } from './lib.mjs';
 
@@ -118,9 +119,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     (url) => chrome.windows.create({ url, focused: false }).then((w) => w.id),
     pages.url(`${plain}-1`),
   );
-  const normalPage = await waitFor(async () =>
-    (await s.browser.pages()).find((p) => p.url().includes(`${plain}-1`)),
-  );
+  const normalPage = await s.pageWhere((url) => url.includes(`${plain}-1`));
   await normalPage.goto(pages.url(`${plain}-2`));
   await s.run(
     (w, url) => chrome.tabs.create({ windowId: w, url, active: false }),
@@ -133,9 +132,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     (url) => chrome.windows.create({ url, incognito: true, focused: false }).then((w) => w.id),
     pages.url(`${secret}-1`),
   );
-  const privPage = await waitFor(async () =>
-    (await s.browser.pages()).find((p) => p.url().includes(`${secret}-1`)),
-  );
+  const privPage = await s.pageWhere((url) => url.includes(`${secret}-1`));
   await privPage.goto(pages.url(`${secret}-2`));
   const second = await s.run(
     (w, url) => chrome.tabs.create({ windowId: w, url, active: false }).then((tab) => tab.id),
@@ -576,6 +573,202 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
         opened.listKeys[list.id],
         'with the key it was opened with',
       );
+    },
+  );
+
+  await t.test('a private window closes: its undo and redo steps go, the others stay', async () => {
+    const steps = async () => {
+      const state = (await viewGreeting(s)).findLast((m) => m.type === 'undo-state');
+      return [...(state?.undo ?? []), ...(state?.redo ?? [])].map((step) => step.label);
+    };
+    const opened = async (name, incognito) => {
+      const id = await s.run(
+        (url, inPrivate) => chrome.windows.create({ url, incognito: inPrivate }).then((w) => w.id),
+        pages.url(name),
+        incognito,
+      );
+      const node = await waitFor(async () =>
+        (await s.viewNodes()).find((n) => n.type === 'window' && n.chromeWindowId === id),
+      );
+      return { id, node };
+    };
+    const normal = await opened(`${plain}-steps`, false);
+    const hidden = await opened(`${secret}-steps`, true);
+    await s.send({ type: 'rename', nodeId: normal.node.id, name: `${plain} named` });
+    await s.send({ type: 'rename', nodeId: hidden.node.id, name: `${secret} one` });
+    await s.send({ type: 'rename', nodeId: hidden.node.id, name: `${secret} two` });
+    await s.send({ type: 'undo' });
+    assert.equal((await steps()).filter((label) => label.includes(secret)).length, 2);
+
+    await s.run((id) => chrome.windows.remove(id), hidden.id);
+    assert.ok(
+      await waitFor(async () => !(await s.viewNodes()).some((n) => n.id === hidden.node.id)),
+      'gone from the tree',
+    );
+    const left = await steps();
+    assert.deepEqual(
+      left.filter((label) => label.includes(secret)),
+      [],
+    );
+    assert.ok(left[0].includes(`${plain} named`), `the normal step is next: ${left[0]}`);
+    await s.run((id) => chrome.windows.remove(id), normal.id);
+  });
+
+  await t.test(
+    'redo of a move of the last tab into a private window leaves no empty one',
+    async () => {
+      const open = (name, incognito) =>
+        s.run(
+          (url, inPrivate) =>
+            chrome.windows.create({ url, incognito: inPrivate }).then((w) => w.id),
+          pages.url(name),
+          incognito,
+        );
+      const nodeOf = (id) =>
+        waitFor(async () =>
+          (await s.viewNodes()).find((n) => n.type === 'window' && n.chromeWindowId === id),
+        );
+      const from = await nodeOf(await open(`${plain}-last`, false));
+      const into = await nodeOf(await open(`${secret}-into`, true));
+      const tab = (await s.viewNodes()).find((n) => n.parentId === from.id);
+      const tabIn = (windowId) =>
+        waitFor(async () => {
+          const now = (await s.viewNodes()).find((n) => n.id === tab.id);
+          return now?.parentId === windowId && now.chromeTabId !== null;
+        });
+      await s.send({
+        type: 'move',
+        nodeId: tab.id,
+        targetId: into.id,
+        position: 'inside',
+        reopen: true,
+        leave: true,
+      });
+      assert.ok(await tabIn(into.id), 'open in the private window');
+      await s.send({ type: 'undo', leave: ['private'] });
+      assert.ok(await tabIn(from.id), 'back');
+      await s.send({ type: 'redo' });
+      assert.ok(await tabIn(into.id), 'there again');
+      assert.ok(
+        await waitFor(async () => !(await s.viewNodes()).some((n) => n.id === from.id)),
+        'no empty window left',
+      );
+      await s.send({ type: 'undo', leave: ['private'] });
+      assert.ok(await tabIn(from.id), 'and back once more');
+      const { chromeWindowId } = (await s.viewNodes()).find((n) => n.id === into.id);
+      await s.run((id) => chrome.windows.remove(id), chromeWindowId);
+      assert.ok(await waitFor(async () => !(await s.viewNodes()).some((n) => n.id === into.id)));
+    },
+  );
+
+  await t.test(
+    'undo of a move into a private window that closed brings back what was below the tab',
+    async () => {
+      const windowWith = async (names, incognito) => {
+        const id = await s.run(
+          (url, inPrivate) =>
+            chrome.windows.create({ url, incognito: inPrivate }).then((w) => w.id),
+          names.map((name) => pages.url(name)),
+          incognito,
+        );
+        return waitFor(async () => {
+          const nodes = await s.viewNodes();
+          const win = nodes.find((n) => n.type === 'window' && n.chromeWindowId === id);
+          // By address: the browser says one opened another, and the tree nests those.
+          const tabs = names.map((name) => nodes.find((n) => n.url === pages.url(name)));
+          return win && tabs.every(Boolean) ? { win, tabs } : undefined;
+        });
+      };
+      const from = await windowWith([`${plain}-rest`, `${plain}-top`, `${plain}-under`], false);
+      const into = await windowWith([`${secret}-holds`], true);
+      const [, top, under] = from.tabs;
+      await s.send({ type: 'move', nodeId: under.id, targetId: top.id, position: 'inside' });
+      await s.send({ type: 'save-close', nodeId: under.id });
+      const node = async (id) => (await s.viewNodes()).find((n) => n.id === id);
+      assert.ok(
+        await waitFor(async () => {
+          const now = await node(under.id);
+          return now?.parentId === top.id && now.chromeTabId === null;
+        }),
+        'saved below the tab',
+      );
+      await s.send({
+        type: 'move',
+        nodeId: top.id,
+        targetId: into.win.id,
+        position: 'inside',
+        reopen: true,
+        leave: true,
+      });
+      assert.ok(
+        await waitFor(async () => (await node(top.id))?.parentId === into.win.id),
+        'in the private window',
+      );
+      const { chromeWindowId } = await node(into.win.id);
+      await s.run((id) => chrome.windows.remove(id), chromeWindowId);
+      assert.ok(await waitFor(async () => !(await node(under.id))), 'gone with the window');
+      await s.send({ type: 'undo' });
+      assert.ok(
+        await waitFor(
+          async () =>
+            (await node(top.id))?.parentId === from.win.id &&
+            (await node(under.id))?.parentId === top.id,
+        ),
+        'both back',
+      );
+      assert.equal((await node(under.id)).url, pages.url(`${plain}-under`));
+      const { chromeWindowId: left } = await node(from.win.id);
+      await s.run((id) => chrome.windows.remove(id), left);
+    },
+  );
+
+  await t.test(
+    'undo after a private window with nested tabs was deleted stores none of them',
+    async () => {
+      const page = `${secret}-nested`;
+      const id = await s.run(
+        (url) => chrome.windows.create({ url, incognito: true }).then((w) => w.id),
+        [1, 2, 3].map((n) => pages.url(`${page}-${n}`)),
+      );
+      const tabs = await waitFor(async () => {
+        const nodes = await s.viewNodes();
+        const found = [1, 2, 3].map((n) =>
+          nodes.find((one) => one.url === pages.url(`${page}-${n}`)),
+        );
+        return found.every(Boolean) ? found : undefined;
+      });
+      const node = async (nodeId) => (await s.viewNodes()).find((n) => n.id === nodeId);
+      const win = (await s.viewNodes()).find((n) => n.type === 'window' && n.chromeWindowId === id);
+      await s.send({ type: 'move', nodeId: tabs[1].id, targetId: tabs[0].id, position: 'inside' });
+      await s.send({ type: 'move', nodeId: tabs[2].id, targetId: tabs[1].id, position: 'inside' });
+      assert.ok(
+        await waitFor(
+          async () =>
+            (await node(tabs[2].id))?.parentId === tabs[1].id &&
+            (await node(tabs[1].id))?.parentId === tabs[0].id,
+        ),
+        'nested two levels deep',
+      );
+      // Undo then has a step of its own to take back, whatever the tests before left.
+      const normal = await s.run(
+        (url) => chrome.windows.create({ url }).then((w) => w.id),
+        pages.url(`${plain}-beside`),
+      );
+      const beside = await waitFor(async () =>
+        (await s.viewNodes()).find((n) => n.type === 'window' && n.chromeWindowId === normal),
+      );
+      await s.send({ type: 'rename', nodeId: beside.id, name: `${plain} beside` });
+      await s.send({ type: 'delete', nodeId: win.id });
+      assert.ok(await waitFor(async () => !(await node(win.id))), 'deleted');
+      await s.send({ type: 'undo', leave: ['private'] });
+      assert.ok(await waitFor(async () => (await node(beside.id))?.name !== `${plain} beside`));
+      assert.deepEqual(
+        (await s.viewNodes()).filter((n) => n.url?.includes(page)),
+        [],
+        'not in the tree',
+      );
+      assert.deepEqual(placesWith(await everything(), page), [], 'nor stored anywhere');
+      await s.run((windowId) => chrome.windows.remove(windowId), normal);
     },
   );
 

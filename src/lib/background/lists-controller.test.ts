@@ -925,7 +925,7 @@ describe('lists controller: the copy taken along when leaving', () => {
       ['w', window],
       ['w-tab', tab],
     ]);
-    applyEvents(read.state, diffEvents(nodes, new Map(), new Clock('dev-b')));
+    applyEvents(read.state, diffEvents(nodes, new Map(), new Clock('dev-b'), read.state));
     await t.records.edit(SECRET, () => read);
     expect(await t.ctl.leaveCopy(SECRET)).toBe('entries');
     const plain = await t.ctl.exportLeaving(SECRET, { mode: 'plain' });
@@ -949,7 +949,7 @@ describe('lists controller: the copy taken along when leaving', () => {
       ['saved', tree.require('saved')],
       ['saved-tab', tree.require('saved-tab')],
     ]);
-    applyEvents(record.state, diffEvents(view, record.known, new Clock('dev-a')));
+    applyEvents(record.state, diffEvents(view, record.known, new Clock('dev-a'), record.state));
     // Read since: a tab another device added.
     const other = new Clock('dev-b');
     applyEvents(record.state, [
@@ -1078,7 +1078,7 @@ describe('lists controller: a deletion that stops half way', () => {
     const t = await setup(lists);
     t.values.reportLists = false;
     await t.step(async () => addWindow(t.sync().tree, 'work-saved', listId('work'), null));
-    vi.spyOn(t.store, 'editParked').mockRejectedValueOnce(new Error('blocked'));
+    vi.spyOn(t.store, 'dropDeletedList').mockRejectedValueOnce(new Error('blocked'));
     await expect(t.step(() => t.ctl.deleteList(listId('work')))).rejects.toThrow('blocked');
     // Written back as stored before, the list in it: it stays out.
     t.values.lists = [...t.values.lists, lists[1]!];
@@ -1092,10 +1092,10 @@ describe('lists controller: a deletion that stops half way', () => {
   it('a start that cannot finish it keeps the list gone here and tries again', async () => {
     const t = await setup(lists);
     await t.step(async () => addWindow(t.sync().tree, 'work-saved', listId('work'), null));
-    vi.spyOn(t.store, 'editParked').mockRejectedValueOnce(new Error('blocked'));
+    vi.spyOn(t.store, 'dropDeletedList').mockRejectedValueOnce(new Error('blocked'));
     await expect(t.step(() => t.ctl.deleteList(listId('work')))).rejects.toThrow('blocked');
     t.values.lists = [...t.values.lists, lists[1]!];
-    vi.spyOn(t.store, 'editParked').mockRejectedValueOnce(new Error('blocked'));
+    vi.spyOn(t.store, 'dropDeletedList').mockRejectedValueOnce(new Error('blocked'));
     const first = await restart(t);
     expect(first.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
     expect(first.logged).toContain('list-delete-unfinished');
@@ -1129,10 +1129,7 @@ describe('lists controller: a deletion that stops half way', () => {
 
   it('a marked list that is the only one left stays, with its entries', async () => {
     const t = await setup([{ id: listId('work'), name: 'Work', archiveSize: 50 }]);
-    await t.store.editParked(
-      { listId: listId('work'), top: ['w'], nodes: [], deleting: true },
-      undefined,
-    );
+    await t.store.putParked({ listId: listId('work'), top: ['w'], nodes: [], deleting: true });
     const { ctl } = await restart(t);
     expect(ctl.lists.map((l) => l.id)).toEqual(['work']);
     expect(ctl.parked.get(listId('work'))).toEqual({ listId: 'work', top: ['w'], nodes: [] });

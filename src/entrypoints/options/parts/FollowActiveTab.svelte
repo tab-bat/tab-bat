@@ -4,11 +4,12 @@
   import { t } from '@/lib/i18n';
   import { followActiveTabSetting } from '@/lib/settings';
   import { marksOf } from '../marks/marks';
+  import { follow } from '../follow';
 
   /** Another device's active tab is followed here too (with every storage location). */
   let followActive = $state(false);
   void followActiveTabSetting.getValue().then((on) => (followActive = on));
-  followActiveTabSetting.watch((on) => (followActive = on));
+  follow(followActiveTabSetting, (on) => (followActive = on));
   /** Only with a storage location: without one there is no other device to follow. */
   const marks = marksOf();
   const shown = $derived(marks === undefined || marks.sync.storage);

@@ -2,6 +2,7 @@
 // and hides when the head of the next list reaches it, also after one long scroll step that
 // skips the rows in between (seen in 1.0.0: the head of the window above stayed over the
 // next list's name).
+// covers: src/entrypoints/tree/StickyWindow.svelte, src/entrypoints/tree/VirtualTree.svelte
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { backupOf, extensionCopy, launch, removeTempDirs, tempDir, waitFor } from './lib.mjs';

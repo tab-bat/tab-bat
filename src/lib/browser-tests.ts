@@ -52,3 +52,21 @@ export function mergeJunit(parts: readonly string[]): string {
   );
   return `<?xml version="1.0" encoding="utf-8"?>\n<testsuites>${inner.join('')}</testsuites>\n`;
 }
+
+/**
+ * A test's switches with Chrome's sandbox for its network process off, on Windows only. The test
+ * Chrome lies in a folder that this sandbox may not read (an installed Chrome has the rights
+ * from its setup): the network process failed at every start and was started again without the
+ * sandbox, and in about one start in twenty under load processes of extensions that were just
+ * starting ended; without the failing sandbox none did. Chrome takes only the last `--disable-features`, so a test's own
+ * features go into the same switch.
+ */
+export function withoutNetworkSandbox(args: string[], platform: string): string[] {
+  if (platform !== 'win32') return args;
+  const name = '--disable-features=';
+  const own = args.filter((arg) => arg.startsWith(name)).map((arg) => arg.slice(name.length));
+  return [
+    ...args.filter((arg) => !arg.startsWith(name)),
+    `${name}${['NetworkServiceSandbox', ...own].join(',')}`,
+  ];
+}

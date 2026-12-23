@@ -7,8 +7,8 @@
 //   2. coverage    the unit tests with the coverage floors (the only unit test run), then the
 //                  coverage of the changed files; on a release or hotfix branch a baseline
 //                  whose numbers rose fails too (--strict-baseline)
-//   3. mutation    the mutation spot check, every guard (it changes files in place, so
-//                  nothing else runs meanwhile)
+//   3. mutation    the mutation spot check, every guard (in copies of the tree, as many at
+//                  once as TAB_BAT_MUTATE_WORKERS says, 2 by default: scripts/mutate.mjs)
 //   4. browser     the browser tests, several files at once (scripts/test-browser.mjs)
 //
 // Each check writes its output to .stats/checks/<name>.log; at the end one table with the
@@ -27,8 +27,24 @@
 //   npm run check:release -- --skip mutation,browser   leave out phases
 //   npm run check:changed -- --since <ref>          the targeted checks for the changes since <ref>
 //   npm run check:changed -- --since <ref> --allow-empty   also when nothing changed
+//   … --plan                                        only say what would run, run nothing
+//
+// What a check itself left open (a line "NOT CHECKED: …" in its output) is said again under
+// the table, so that "passed" never stands for more than what ran.
+//
+// It runs at below-normal priority, and so does every check it starts (they inherit it), so
+// that the computer stays usable meanwhile.
 import { execFileSync, spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readdirSync, readFileSync } from 'node:fs';
+import {
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { constants, setPriority } from 'node:os';
 import { join } from 'node:path';
 import {
   browserTestPlan,
@@ -37,10 +53,18 @@ import {
   needsWebsite,
   unitTestPlan,
 } from '../src/lib/changed-checks.ts';
-import { inScope } from '../src/lib/coverage-check.ts';
+import { inScope, parseBaseline } from '../src/lib/coverage-check.ts';
+
+try {
+  setPriority(constants.priority.PRIORITY_BELOW_NORMAL);
+} catch {
+  // ignore: the priority is a courtesy to the computer, not needed for the checks.
+}
 
 const LOGS = '.stats/checks';
 const PHASES = ['checks', 'coverage', 'mutation', 'browser'];
+/** The coverage of a run of only some tests; `coverage/` is always a full run's (stats.mjs reads it). */
+const PARTIAL_COVERAGE = '.stats/coverage-changed';
 
 function argument(name) {
   const at = process.argv.indexOf(name);
@@ -70,8 +94,33 @@ for (const phase of skip) {
 const branch = execFileSync('git', ['rev-parse', '--abbrev-ref', 'HEAD'], {
   encoding: 'utf8',
 }).trim();
-const strict = /^(release|hotfix)\//.test(branch) ? ' --strict-baseline' : '';
-const website = existsSync('website/node_modules');
+// The targeted checks are strict on any branch: the numbers of an issue branch go into a release
+// branch, where CI fails for a baseline left behind.
+const strict = targeted || /^(release|hotfix)\//.test(branch) ? ' --strict-baseline' : '';
+const git = (...args) =>
+  execFileSync('git', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
+/** Where this branch left the base, and the files changed since, also those not committed yet. */
+const from = git('merge-base', base, 'HEAD').trim();
+const changed = [
+  ...new Set([
+    ...git('diff', '--name-only', '--no-renames', from).split('\n'),
+    ...git('ls-files', '--others', '--exclude-standard').split('\n'),
+  ]),
+]
+  .map((path) => path.trim())
+  .filter(Boolean)
+  .sort();
+/** The website's checks: run when its packages are there, a failure when they are needed and not. */
+const website = existsSync('website/node_modules')
+  ? [{ name: 'website', command: 'npm run verify && npm run glossary:check', cwd: 'website' }]
+  : needsWebsite(changed)
+    ? [
+        {
+          name: 'website',
+          missing: 'something the website reads changed: run `npm ci` in website/',
+        },
+      ]
+    : [];
 /** Below Windows' cap on a command line: a longer list of tests runs all of them instead. */
 const MAX_COMMAND = 30_000;
 
@@ -79,7 +128,7 @@ const MAX_COMMAND = 30_000;
  * The checks of each phase: a name (also of its log) and a command, in a folder; or `steps`,
  * run one after another until one fails: a command line for the shell, or the arguments of a
  * program started without one (no shell to quote for; Windows still caps a command line at
- * 32,767 characters, see `MAX_COMMAND`).
+ * 32,767 characters, see `MAX_COMMAND`). Or `missing`: what it needs to run, a failure.
  */
 const full = {
   checks: [
@@ -91,15 +140,7 @@ const full = {
     { name: 'pitfalls', command: 'npm run check:pitfalls' },
     { name: 'server-check', command: 'npm run check', cwd: 'server' },
     { name: 'server-test', command: 'npm test', cwd: 'server' },
-    ...(website
-      ? [
-          {
-            name: 'website',
-            command: 'npm run verify && npm run glossary:check',
-            cwd: 'website',
-          },
-        ]
-      : []),
+    ...website,
   ],
   coverage: [
     {
@@ -111,24 +152,16 @@ const full = {
   browser: [{ name: 'browser', command: 'npm run test:browser' }],
 };
 
-/** Checks left out by the targeted plan, with why. */
+/** Checks left out, with why. */
 const left = [];
+if (website.length === 0 && !targeted)
+  left.push(['website', 'nothing it reads changed, and no packages (`npm ci` in website/)']);
+/** What the checks that ran did not look at, said under the table. */
+const open = [];
 const plan = targeted ? targetedPlan() : full;
 
 /** The plan of the targeted checks: what the changes since `base` need. */
 function targetedPlan() {
-  const git = (...args) =>
-    execFileSync('git', args, { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024 });
-  const from = git('merge-base', base, 'HEAD').trim();
-  const changed = [
-    ...new Set([
-      ...git('diff', '--name-only', '--no-renames', from).split('\n'),
-      ...git('ls-files', '--others', '--exclude-standard').split('\n'),
-    ]),
-  ]
-    .map((path) => path.trim())
-    .filter(Boolean)
-    .sort();
   console.log(`${changed.length} file(s) changed since ${base} (${from.slice(0, 8)}).`);
   if (changed.length === 0 && !process.argv.includes('--allow-empty')) {
     // Nothing to select from: a wrong ref (the branch itself, one already merged in) would
@@ -138,6 +171,11 @@ function targetedPlan() {
     );
     process.exit(1);
   }
+  const ahead = Number(git('rev-list', '--count', `HEAD..${base}`));
+  if (ahead > 0)
+    open.push(
+      `together with ${ahead} commit(s) on ${base} that this branch does not have (merge it in first)`,
+    );
   // The texts the changes removed or rewrote: tests that check them by their words.
   const texts = removedTexts(
     git(
@@ -159,7 +197,7 @@ function targetedPlan() {
   if (needsServer(changed)) checks.push(...full.checks.filter((c) => c.name.startsWith('server-')));
   else left.push(['server', 'nothing it reads changed']);
   if (!needsWebsite(changed)) left.push(['website', 'nothing it reads changed']);
-  else if (website) checks.push(...full.checks.filter((c) => c.name === 'website'));
+  else checks.push(...website);
 
   const testFiles = git('ls-files', '--', 'src/**/*.test.ts', 'eslint-rules/**/*.test.js')
     .split('\n')
@@ -173,11 +211,19 @@ function targetedPlan() {
   } else if (unit.related.length + unit.tests.length === 0) {
     left.push(['coverage', 'no code or tests changed']);
   } else {
-    // The coverage of the changed files only: the others' numbers would come from the tests
-    // that happened to run (TAB_BAT_SOME_TESTS also leaves out the floors per folder).
-    const measured = changed.filter(
-      (path) => inScope(path) && !path.startsWith('server/') && existsSync(path),
-    );
+    // The coverage of the changed files: every test that imports them runs. With them the files
+    // of the baseline, whose numbers a test can raise without a change to the file: these come
+    // from the tests that happened to run, so they show a rise, never that there was none
+    // (check-coverage.mjs says which are open). The floors per folder are left out
+    // (vitest.config.ts).
+    const measured = [
+      ...new Set([
+        ...changed,
+        ...(unit.related.length > 0 && existsSync('coverage-baseline.json')
+          ? Object.keys(parseBaseline(JSON.parse(readFileSync('coverage-baseline.json', 'utf8'))))
+          : []),
+      ]),
+    ].filter((path) => inScope(path) && !path.startsWith('server/') && existsSync(path));
     const length = [
       ...measured.map((path) => `--coverage.include=${path}`),
       ...unit.related,
@@ -193,7 +239,8 @@ function targetedPlan() {
       coverage = [
         {
           name: 'coverage',
-          env: { TAB_BAT_SOME_TESTS: '1' },
+          // Vitest writes a report only when it measures: none of an earlier run may stand there.
+          fresh: PARTIAL_COVERAGE,
           steps: [
             [
               process.execPath,
@@ -202,12 +249,16 @@ function targetedPlan() {
               '--run',
               '--passWithNoTests',
               ...(measured.length > 0
-                ? ['--coverage', ...measured.map((path) => `--coverage.include=${path}`)]
+                ? [
+                    '--coverage',
+                    `--coverage.reportsDirectory=${PARTIAL_COVERAGE}`,
+                    ...measured.map((path) => `--coverage.include=${path}`),
+                  ]
                 : []),
               ...unit.related,
               ...unit.tests,
             ],
-            `node scripts/check-coverage.mjs --base ${base} --only-changed${strict}`,
+            `node scripts/check-coverage.mjs --base ${base} --only-changed${strict} --report ${PARTIAL_COVERAGE}/coverage-final.json`,
           ],
         },
       ];
@@ -230,6 +281,10 @@ function targetedPlan() {
   } else {
     console.log(`Browser tests: ${browser.files.size} of ${browserFiles.length} files`);
     for (const [file, why] of browser.files) console.log(`  ${file}: ${why}`);
+    if (browser.files.size < browserFiles.length)
+      open.push(
+        `${browserFiles.length - browser.files.size} of ${browserFiles.length} browser test files`,
+      );
     browserChecks = [
       {
         name: 'browser',
@@ -246,15 +301,27 @@ function targetedPlan() {
   };
 }
 
+if (process.argv.includes('--plan')) {
+  for (const phase of PHASES) {
+    for (const { name, command, steps = [command], missing } of skip.has(phase) ? [] : plan[phase])
+      for (const step of missing ? [`FAILS: ${missing}`] : steps)
+        console.log(`${phase}/${name}: ${Array.isArray(step) ? step.join(' ') : step}`);
+  }
+  for (const [name, why] of left) console.log(`${name}: left out, ${why}`);
+  for (const what of open) console.log(`NOT CHECKED: ${what}`);
+  console.log('\nNOTHING RUN: only the plan (--plan).');
+  process.exit(0);
+}
+
 mkdirSync(LOGS, { recursive: true });
 
 /** Runs one step of a check with its output into `out`: its exit code. */
-function step(command, cwd, env, out) {
+function step(command, cwd, out) {
   return new Promise((done) => {
     // A fixed command line of this script, never text from outside: the shell finds npm
     // and npx (`.cmd` files on Windows) and runs `&&`. A list of arguments (files and refs
     // from git) starts its program without a shell.
-    const options = { cwd, env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] };
+    const options = { cwd, stdio: ['ignore', 'pipe', 'pipe'] };
     const child =
       typeof command === 'string'
         ? spawn(command, { ...options, shell: true })
@@ -274,16 +341,24 @@ function step(command, cwd, env, out) {
 }
 
 /** Runs one check with its output into its log: whether it passed, and how long it took. */
-async function run({ name, command, steps = [command], cwd = '.', env = {} }) {
+async function run({ name, command, steps = [command], cwd = '.', fresh, missing }) {
   const log = join(LOGS, `${name}.log`);
   const started = Date.now();
+  if (missing) {
+    writeFileSync(log, `${missing}\n`);
+    console.log(`FAILED  ${name}: ${missing}`);
+    return { name, passed: false, seconds: 0, log };
+  }
+  if (fresh) rmSync(fresh, { recursive: true, force: true });
   const out = createWriteStream(log);
   let code = 0;
   for (const command of steps) {
-    code = await step(command, cwd, env, out);
+    code = await step(command, cwd, out);
     if (code !== 0) break;
   }
-  out.end();
+  await new Promise((done) => out.end(done));
+  for (const [, what] of readFileSync(log, 'utf8').matchAll(/^NOT CHECKED: (.+)$/gm))
+    open.push(what);
   const seconds = Math.round((Date.now() - started) / 1000);
   console.log(`${code === 0 ? 'passed' : 'FAILED'}  ${name} (${seconds} s)`);
   return { name, passed: code === 0, seconds, log };
@@ -307,9 +382,8 @@ for (const r of results) {
   );
 }
 for (const [name, why] of left) console.log(`${name}: left out, ${why}`);
-if (!website && !left.some(([name]) => name === 'website'))
-  console.log('website   skipped: run `npm ci` in website/ to check it as well');
 for (const phase of skip) console.log(`${phase}: left out (--skip)`);
+for (const what of open) console.log(`NOT CHECKED: ${what}`);
 if (targeted)
   console.log(
     'The targeted checks; before a review with Fable and a release: npm run check:release.',

@@ -185,6 +185,9 @@ describe('data from outside is checked', () => {
     expect(isPresence({ ...note, seenAt: '1' })).toBe(false);
     const meta = { id: 'l', name: 'Holiday', updatedAt: 1 };
     expect(isListMeta(meta)).toBe(true);
+    // An archive without a limit.
+    expect(isListMeta({ ...meta, archiveSize: -1 })).toBe(true);
+    expect(isListMeta({ ...meta, archiveSize: -2 })).toBe(false);
     expect(isListMeta({ ...meta, private: 'yes' })).toBe(false);
     expect(isListMeta({ ...meta, id: 5 })).toBe(false);
     // An id that is not a list id: the private windows, or a path.

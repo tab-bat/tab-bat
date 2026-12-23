@@ -4,6 +4,7 @@
 // only" opened privately or from a read-only list (its pinned tabs pinned, its next tab in
 // front). "New tab below" in a private window after the background woke is tested in Chrome
 // only: the harness cannot stop Firefox's background on demand.
+// covers: src/lib/background/, src/lib/tree/sync.ts, src/lib/tree/next-tab.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { pageServer, removeTempDirs, waitFor } from './lib.mjs';

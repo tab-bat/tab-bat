@@ -31,6 +31,7 @@
       | 'next'
       | 'reading-mark'
       | 'start'
+      | 'with-window'
       | 'split'
       | 'pin'
       | 'unloaded'
@@ -40,6 +41,7 @@
       | 'private'
       | 'elsewhere'
       | 'keep'
+      | 'from-archive'
       | 'ghost'
       | 'sort'
       | 'to-active'
@@ -120,6 +122,9 @@
   {:else if name === 'keep'}
     <!-- An arrow down into a tray: keep as a saved window. -->
     <path d="M8 2.5v7M5 6.5l3 3 3-3M2.5 10.5v3h11v-3" />
+  {:else if name === 'from-archive'}
+    <!-- The other way round, an arrow up out of the tray: back from the archive. -->
+    <path d="M8 9.5v-7M5 5.5l3-3 3 3M2.5 10.5v3h11v-3" />
   {:else if name === 'ghost'}
     <!-- A small ghost: a window brought from the archive that goes back when it closes. -->
     <path d="M3.5 13.5V7a4.5 4.5 0 019 0v6.5l-1.5-1.25-1.5 1.25-1.5-1.25-1.5 1.25-1.5-1.25z" />
@@ -138,6 +143,10 @@
   {:else if name === 'start'}
     <!-- A power button: opens when the browser starts. -->
     <path d="M8 1.5v6M4.8 3.8a5.5 5.5 0 106.4 0" />
+  {:else if name === 'with-window'}
+    <!-- A window with one of its tabs marked: the tab opens with the window. -->
+    <rect x="1.5" y="2.5" width="13" height="11" rx="1" />
+    <path d="M5.5 5.5h5v5h-5z" class="filled" />
   {:else if name === 'next'}
     <!-- A tab, then an arrow to the next one: working through a window tab by tab. -->
     <rect x="1.5" y="4.5" width="6" height="7" rx="1" />

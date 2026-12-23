@@ -9,7 +9,7 @@
 //
 // Known findings that are still open run as `todo`: reported, but the run stays green (none
 // at the moment).
-import puppeteer from 'puppeteer-core';
+import puppeteer, { CDPSessionEvent } from 'puppeteer-core';
 import { spawn } from 'node:child_process';
 import {
   cpSync,
@@ -30,6 +30,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes } from 'node:crypto';
 import { gunzipSync } from 'node:zlib';
+import { NO_LOOKUPS, QUIET_CHROME } from '../../scripts/quiet-browser.mjs';
+import { withoutNetworkSandbox } from '../../src/lib/browser-tests.ts';
 
 export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 /** The build under test; `TAB_BAT_BUILD` points to another one (an older version, to compare). */
@@ -458,6 +460,40 @@ export async function graceOver(session, nodeId, timeout = 15000) {
 }
 
 /**
+ * Waits until a closed window is in the archive, and returns its entry. The error says where
+ * it stands instead: its entry with what is in it, the windows in the archive, and the last
+ * entries of the log (structure and the browser's ids only).
+ */
+export async function inArchive(session, nodeId, timeout = 10000) {
+  const archived = await waitFor(
+    async () => {
+      const node = (await session.nodes()).find((n) => n.id === nodeId);
+      return node?.archivedAt ? node : undefined;
+    },
+    { timeout, soft: true },
+  );
+  if (archived) return archived;
+  const nodes = await session.nodes();
+  const short = ({ id, type, listId, children, ...n }) => ({
+    id,
+    type,
+    ...(type === 'window' ? { listId, children: children.length } : {}),
+    chromeId: n.chromeWindowId ?? n.chromeGroupId ?? n.chromeTabId ?? null,
+    closingSince: n.closingSince,
+    archivedAt: n.archivedAt,
+    fromArchive: n.fromArchive && true,
+  });
+  const window = nodes.find((n) => n.id === nodeId);
+  const lines = [
+    `window ${nodeId} not in the archive within ${timeout} ms (now ${Date.now()})`,
+    window ? JSON.stringify([window, ...descendants(nodes, nodeId)].map(short)) : 'it is gone',
+    `in the archive: ${JSON.stringify(nodes.filter((n) => n.archivedAt).map(short))}`,
+    ...(await session.diagnostics()).slice(-25).map((entry) => JSON.stringify(entry).slice(0, 400)),
+  ];
+  throw new Error(lines.join('\n'));
+}
+
+/**
  * Waits until the background has handled the tab `tabId` was created, and everything its
  * event queued (the read of its window among it): the event is in the log, and a request
  * sent after that is answered after it (the views' requests and the browser's events go
@@ -473,19 +509,92 @@ export async function tabEventDone(session, tabId) {
   await session.diagnostics();
 }
 
-/**
- * The moment after a next tab opened in which tabs closed count as closed together and open
- * only one (`NEXT_TOGETHER_MS`), read from the source so that the tests follow when it changes.
- */
-const NEXT_TOGETHER_MS = (() => {
-  const source = readFileSync(
-    join(ROOT, 'src/lib/background/browser-actions/next-plan.ts'),
-    'utf8',
+/** A number the product waits for, read from its source, so that the tests follow when it changes. */
+function numberIn(file, name) {
+  const found = new RegExp(`export const ${name} = ([\\d_]+);`).exec(
+    readFileSync(join(ROOT, file), 'utf8'),
   );
-  const found = /export const NEXT_TOGETHER_MS = (\d+);/.exec(source);
-  if (!found) throw new Error('NEXT_TOGETHER_MS not found in next-plan.ts');
-  return Number(found[1]);
-})();
+  if (!found) throw new Error(`${name} not found in ${file}`);
+  return Number(found[1].replaceAll('_', ''));
+}
+
+/** The moment after a next tab opened in which tabs closed count as closed together and open only one. */
+const NEXT_TOGETHER_MS = numberIn(
+  'src/lib/background/browser-actions/next-plan.ts',
+  'NEXT_TOGETHER_MS',
+);
+/** The grace after which a window closed in the browser becomes a step ("Window closed"). */
+const WINDOW_CLOSE_GRACE_MS = numberIn('src/lib/background/context.ts', 'WINDOW_CLOSE_GRACE_MS');
+/** How long an unpin is held back, in case the tab closes. */
+const UNPIN_WAIT_MS = numberIn('src/lib/background/unpin.ts', 'UNPIN_WAIT_MS');
+
+/**
+ * Past the grace of a window closed just now, with room, for asserting that its close did not
+ * become a step of its own. Where the close does get finished, `graceOver` waits for that.
+ */
+export const pastGrace = () => sleep(WINDOW_CLOSE_GRACE_MS + 1000);
+
+/** Past the wait for an unpin, with room, for asserting what a close left pinned. */
+export const pastUnpin = () => sleep(UNPIN_WAIT_MS + 900);
+
+/**
+ * Sends the background a message about a question from the browser's menu (`link-ask`,
+ * `link-add`) from a connection of its own in an extension page, and returns what it answers
+ * there: `link` while something waits under the token, `added` once it went in, neither when
+ * nothing waits any more. The answer is the sign that the message was handled.
+ */
+export async function linkAnswer(page, message) {
+  return page.evaluate(
+    (m) =>
+      new Promise((resolve, reject) => {
+        const port = chrome.runtime.connect({ name: 'tree-view' });
+        const timer = setTimeout(() => {
+          port.disconnect();
+          reject(new Error(`no answer to ${m.type}`));
+        }, 10000);
+        port.onMessage.addListener((answer) => {
+          if (answer.type !== 'link' || answer.token !== m.token) return;
+          clearTimeout(timer);
+          port.disconnect();
+          resolve(answer);
+        });
+        port.postMessage(m);
+      }),
+    message,
+  );
+}
+
+/** Waits until nothing waits for an answer under this token any more (see `linkAnswer`). */
+export async function questionOver(page, token) {
+  await waitFor(async () => !(await linkAnswer(page, { type: 'link-ask', token })).link);
+}
+
+/**
+ * Notes in a page with the tree which entry the background says is the active tab, from now
+ * on; `activeTold` waits for one. The connection is made after the view's own, so the view has
+ * been told before it.
+ */
+export async function noteActive(page) {
+  await page.evaluate(() => {
+    window.__activeTold = undefined;
+    const port = chrome.runtime.connect({ name: 'tree-view' });
+    port.onMessage.addListener((m) => {
+      if (m.type === 'active-tab') window.__activeTold = m.nodeId;
+    });
+  });
+}
+
+/**
+ * Waits until the view in this page was told that `nodeId` is the active tab, and has drawn
+ * what follows from it (`noteActive` before): the sign before asserting what following the
+ * active tab leaves as it is.
+ */
+export async function activeTold(page, nodeId) {
+  await waitFor(() => page.evaluate((id) => window.__activeTold === id, nodeId));
+  await page.evaluate(
+    () => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn, 50))),
+  );
+}
 
 /**
  * Waits until the moment after the last next tab opened (`next-tab` in the log) is over in
@@ -549,16 +658,19 @@ export async function launch({
       '--disable-search-engine-choice-screen',
       '--enable-unsafe-extension-debugging',
       '--lang=de',
+      ...QUIET_CHROME,
+      NO_LOOKUPS,
       // GitHub's Ubuntu runners do not allow Chrome's sandbox (user namespaces); only there.
       ...(process.env.CI ? ['--no-sandbox'] : []),
       ...(restore ? ['--restore-last-session'] : []),
-      ...args,
+      ...withoutNetworkSandbox(args, process.platform),
     ],
   });
   let cdp;
   let id;
   try {
     cdp = await browser.target().createCDPSession();
+    workerStarts(cdp);
     // Loaded once, the extension stays in the profile; loading it again from the same path
     // keeps its id and data.
     ({ id } = await cdp.send('Extensions.loadUnpacked', {
@@ -567,8 +679,7 @@ export async function launch({
     }));
   } catch (error) {
     // Without this the browser keeps running (and holds the profile folder, on Windows).
-    await Promise.race([browser.close(), sleep(15000)]).catch(() => undefined);
-    browser.process()?.kill();
+    await closeBrowser(browser);
     throw error;
   }
   const session = new Session(browser, cdp, id);
@@ -627,6 +738,28 @@ async function connectControl(page) {
   }, 'tree-view');
 }
 
+/** Per browser connection: the service workers started so far, and who is told of the next. */
+const startsOf = new WeakMap();
+/**
+ * Keeps the starts of service workers from the first call on: `launch` calls it before it
+ * loads the extension, which ends the worker an earlier run of the profile brought along.
+ */
+function workerStarts(cdp) {
+  const connection = cdp.connection();
+  let starts = startsOf.get(connection);
+  if (!starts) {
+    starts = { started: [], listeners: new Set() };
+    startsOf.set(connection, starts);
+    const { started, listeners } = starts;
+    connection.on('Target.targetCreated', ({ targetInfo }) => {
+      if (targetInfo.type !== 'service_worker') return;
+      started.push(targetInfo);
+      for (const tell of [...listeners]) tell();
+    });
+  }
+  return starts;
+}
+
 export class Session {
   constructor(browser, cdp, id) {
     this.browser = browser;
@@ -635,13 +768,25 @@ export class Session {
     this.base = `chrome-extension://${id}`;
     this.page = undefined;
     this.errors = [];
+    /** How the worker asked last ended, if it did; for the message when no other comes. */
+    this.workerEnded = undefined;
   }
 
-  /** The target id of the service worker, if it runs. */
+  isWorker(targetInfo) {
+    return targetInfo.type === 'service_worker' && targetInfo.url.startsWith(this.base);
+  }
+
+  /** The target id of the service worker, if it runs; the newest, if an old one is still listed. */
   async workerTarget() {
     const { targetInfos } = await this.cdp.send('Target.getTargets');
-    return targetInfos.find((t) => t.type === 'service_worker' && t.url.startsWith(this.base))
-      ?.targetId;
+    const ids = targetInfos.filter((t) => this.isWorker(t)).map((t) => t.targetId);
+    const newest = this.newestWorker();
+    return ids.includes(newest) ? newest : ids[0];
+  }
+
+  /** The target id of the worker started last, as Chrome reported it; undefined if none was. */
+  newestWorker() {
+    return workerStarts(this.cdp).started.findLast((t) => this.isWorker(t))?.targetId;
   }
 
   /** Whether the service worker runs right now. */
@@ -654,41 +799,96 @@ export class Session {
    * protocol directly: puppeteer's worker handles go stale after a stop.
    */
   async inWorker(fn, ...args) {
-    // A worker that is just starting may not have its `chrome` yet.
-    for (let attempt = 0; ; attempt++) {
+    // A worker that ended or was replaced while asked: the next one is asked. Until a time,
+    // not 20 tries, which a slow start under load could use up.
+    const end = Date.now() + 20000;
+    for (;;) {
       try {
         return await this.inWorkerOnce(fn, args);
       } catch (error) {
-        if (
-          attempt >= 20 ||
-          !/chrome is not defined|context|Target closed|No target/i.test(String(error))
-        )
+        if (Date.now() > end || !/context|Target closed|No target/i.test(String(error)))
           throw error;
         await sleep(250);
       }
     }
   }
 
+  /**
+   * Chrome can still let a session attach to a worker that has just ended with an update or a
+   * reload of the extension: it never answers there, and never reports the session as closed.
+   * The sign is the next worker starting: then the function runs there (see `inWorker`).
+   *
+   * A worker is there for the protocol before its script has run, without `chrome` until then
+   * (nine starts in ten were asked that early): the function runs once Chrome reports the
+   * script as run (`Inspector.workerScriptLoaded`, reported at once by one that has).
+   */
   async inWorkerOnce(fn, args) {
     const targetId = await waitFor(() => this.workerTarget(), {
       timeout: 15000,
       every: 100,
       soft: true,
     });
-    if (!targetId) throw new Error('No service worker');
-    const { sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true });
-    const session = this.cdp.connection().session(sessionId);
+    if (!targetId) {
+      throw new Error(
+        this.workerEnded
+          ? `No service worker: ${this.workerEnded}, and Chrome started no other`
+          : 'No service worker',
+      );
+    }
+    const { listeners } = workerStarts(this.cdp);
+    let check;
+    const replaced = new Promise((_, reject) => {
+      check = () => {
+        const newest = this.newestWorker();
+        if (newest !== undefined && newest !== targetId)
+          reject(new Error('Target closed: another worker started'));
+      };
+    });
+    // ignore: the race below takes it; a worker replaced after its answer needs nothing.
+    replaced.catch(() => undefined);
+    listeners.add(check);
+    // One that started since the target was read.
+    check();
+    let sessionId;
     try {
-      const { result, exceptionDetails } = await session.send('Runtime.evaluate', {
+      ({ sessionId } = await this.cdp.send('Target.attachToTarget', { targetId, flatten: true }));
+      const worker = this.cdp.connection().session(sessionId);
+      // Its process ended: nothing sent there is answered any more. Or it stopped.
+      const ended = new Promise((_, reject) => {
+        worker.once(CDPSessionEvent.Disconnected, () =>
+          reject(new Error('Target closed: the worker stopped')),
+        );
+        worker.once('Inspector.targetCrashed', () => {
+          this.workerEnded = 'the process of the last one ended';
+          reject(new Error(`Target closed: ${this.workerEnded}`));
+        });
+      });
+      let timer;
+      const loaded = new Promise((resolve, reject) => {
+        worker.once('Inspector.workerScriptLoaded', resolve);
+        timer = setTimeout(
+          () => reject(new Error('The service worker did not run its script within 20 s')),
+          20000,
+        );
+      });
+      // ignore: the races below take them; one that comes after the answer needs nothing.
+      for (const promise of [ended, loaded]) promise.catch(() => undefined);
+      await Promise.race([loaded, ended, replaced]).finally(() => clearTimeout(timer));
+      const evaluated = worker.send('Runtime.evaluate', {
         expression: `(${fn})(...${JSON.stringify(args)})`,
         awaitPromise: true,
         returnByValue: true,
       });
+      const { result, exceptionDetails } = await Promise.race([evaluated, ended, replaced]);
+      this.workerEnded = undefined;
       if (exceptionDetails)
         throw new Error(exceptionDetails.exception?.description ?? exceptionDetails.text);
       return result.value;
     } finally {
-      await this.cdp.send('Target.detachFromTarget', { sessionId }).catch(() => undefined);
+      listeners.delete(check);
+      // ignore: a worker that ended took the session along.
+      if (sessionId)
+        await this.cdp.send('Target.detachFromTarget', { sessionId }).catch(() => undefined);
     }
   }
 
@@ -699,12 +899,15 @@ export class Session {
   async fixWorker() {
     // A new profile: the install handler sets `setupPending` on its own time; cleared before
     // that lands, the setup would come back at the top of some test runs and not of others.
-    await waitFor(
+    // The write itself is the sign: Chrome sends the install event only once it has started its
+    // window, which took 12 s under load.
+    await this.inWorker(
       () =>
-        this.inWorker(() =>
-          chrome.storage.local.get('setupPending').then((v) => 'setupPending' in v),
-        ),
-      { timeout: 5000, every: 50 },
+        new Promise((resolve) => {
+          const written = (values) => 'setupPending' in values && resolve(true);
+          chrome.storage.local.onChanged.addListener(written);
+          void chrome.storage.local.get('setupPending').then(written);
+        }),
     );
     await this.inWorker(fixScreen, SCREEN);
     await this.inWorker(() => chrome.storage.local.set({ setupPending: false }));
@@ -868,6 +1071,17 @@ export class Session {
     if (!closed) throw new Error('The tree window did not close');
   }
 
+  /**
+   * The tab whose address `match` accepts, once it is there. Attaches to that one only:
+   * `browser.pages()` attaches to every page, which took 30 s under load.
+   */
+  async pageWhere(match, { timeout = 10000 } = {}) {
+    const target = await this.browser.waitForTarget((t) => t.type() === 'page' && match(t.url()), {
+      timeout,
+    });
+    return target.page();
+  }
+
   /** The extension pages Chrome shows (tree window, side panel, options). */
   extensionPages() {
     return this.browser
@@ -949,10 +1163,23 @@ export class Session {
     return page.evaluate(() => window.__messages.splice(0));
   }
 
-  /** Asks the background as the settings page does; throws its error. */
+  /**
+   * Asks the background as the settings page does; throws its error. No answer at all means
+   * the background has not finished its start (it drops such a request, and the settings page
+   * says "try again"): asked again until it answers. Taken for done, the request was lost, and
+   * a later one failed with "This list no longer exists" (Firefox, under load).
+   */
   async ask(message) {
     const page = await this.control();
-    const answer = await page.evaluate((m) => chrome.runtime.sendMessage(m), message);
+    const end = Date.now() + 30000;
+    let answer;
+    for (;;) {
+      answer = await page.evaluate((m) => chrome.runtime.sendMessage(m), message);
+      // The one request that never gets an answer.
+      if (answer !== undefined || message?.type === 'sync-now') break;
+      if (Date.now() > end) throw new Error(`No answer from the background to ${message?.type}`);
+      await sleep(100);
+    }
     if (answer && answer.ok === false) throw new Error(answer.error);
     return answer?.value;
   }
@@ -1082,13 +1309,26 @@ export class Session {
 
   /** Quits the browser as the user would (the session is saved); killed if it hangs. */
   async close() {
-    const quit = this.browser.close().then(
-      () => true,
-      () => false,
-    );
-    const hang = new Promise((r) => setTimeout(() => r(false), 15000).unref());
-    if (!(await Promise.race([quit, hang]))) this.browser.process()?.kill();
+    await closeBrowser(this.browser);
   }
+}
+
+/**
+ * Closes a browser and waits until its process is gone: a start on the same profile, or a copy
+ * of it, fails while one still runs. One that does not close within 15 s is ended.
+ */
+async function closeBrowser(browser) {
+  const quit = browser.close().then(
+    () => true,
+    () => false,
+  );
+  const hang = new Promise((r) => setTimeout(() => r(false), 15000).unref());
+  if (await Promise.race([quit, hang])) return;
+  const child = browser.process();
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const gone = new Promise((r) => child.once('exit', r));
+  child.kill('SIGKILL');
+  await gone;
 }
 
 /** A window or tab in the tree by a test, as a backup to import (the format of `import`). */
@@ -1120,6 +1360,7 @@ export function backupOf(windows) {
         pinned: Boolean(t.pinned),
         active: Boolean(t.active),
         ...(t.container ? { container: t.container } : {}),
+        ...(t.startTab ? { startTab: true } : {}),
       });
     }
   }
@@ -1348,6 +1589,35 @@ export function readable(text) {
 }
 
 /**
+ * Scrolls a row of the tree into view and puts the focus on it, for keys to follow; found,
+ * scrolled to and focused in one step in the page. The tree's first frames draw rows further
+ * down, take them out and draw them again as new elements: an element handle from
+ * `waitForSelector` can be of a row already gone, and focusing that does nothing. Once focused,
+ * the tree must keep the row and its focus while it goes on drawing: a focus lost fails here.
+ */
+export async function focusRow(page, id) {
+  await page.waitForFunction(
+    (selector) => {
+      const row = document.querySelector(selector);
+      if (!row) return false;
+      row.scrollIntoView({ block: 'center' });
+      row.focus();
+      return true;
+    },
+    { timeout: 30000 },
+    `.tree .row[data-id="${id}"] .main`,
+  );
+  const focused = await page.evaluate(async () => {
+    for (let i = 0; i < 3; i++) {
+      await new Promise((done) => requestAnimationFrame(() => setTimeout(done)));
+    }
+    const active = document.activeElement;
+    return active?.closest('.row')?.dataset.id ?? `no row: ${active?.tagName}`;
+  });
+  if (focused !== id) throw new Error(`the focus did not stay on row ${id}, it is on ${focused}`);
+}
+
+/**
  * In the open context menu, with the keys only: ↓ to `entry` (one that opens a list of
  * choices, such as "Sort windows ›"), Enter; the focus must then be on the list's first entry
  * (`first`); ↓ to `choice`, Enter. With `escapeFirst`, Esc in the list first, which must put
@@ -1415,5 +1685,96 @@ export function filesContaining(dir, text) {
       return false;
     }
     return needles.some((n) => data.includes(n));
+  });
+}
+
+/**
+ * Drags rows of the tree with drag events made in the page (`window.__drag` there): the same
+ * handlers run as for a mouse, in Chrome and in Firefox, and the browser itself does nothing
+ * on its own (no scrolling at the edge of its own). Places are given as a share of the row's
+ * height and pixels from its left edge.
+ */
+export async function syntheticDrag(page) {
+  await page.evaluate(() => {
+    let data;
+    let source;
+    const rowOf = (id) => {
+      const row = document.querySelector(`.row[data-id="${id}"]`);
+      if (!row) throw new Error(`no row ${id}`);
+      return row;
+    };
+    const fire = (element, type, x, y, relatedTarget = null) =>
+      element.dispatchEvent(
+        new DragEvent(type, {
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+          clientX: x,
+          clientY: y,
+          relatedTarget,
+          dataTransfer: data,
+        }),
+      );
+    const elementAt = (x, y) => {
+      const element = document.elementFromPoint(x, y);
+      if (!element) throw new Error(`nothing at ${x}, ${y}`);
+      return element;
+    };
+    const at = (row, ratio, dx) => {
+      const rect = row.getBoundingClientRect();
+      return [rect.left + dx, rect.top + rect.height * ratio];
+    };
+    window.__drag = {
+      start(id) {
+        data = new DataTransfer();
+        source = rowOf(id);
+        fire(source, 'dragstart', ...at(source, 0.5, 60));
+      },
+      over(id, ratio, dx = 60) {
+        const row = rowOf(id);
+        fire(row, 'dragover', ...at(row, ratio, dx));
+      },
+      /** Over whatever is at a point of the view. */
+      overPoint(x, y) {
+        const element = elementAt(x, y);
+        fire(element, 'dragover', x, y);
+        return element.tagName;
+      },
+      /** The pointer leaves a row for whatever is at a point (as the browser says it). */
+      leaveTo(id, x, y) {
+        fire(rowOf(id), 'dragleave', x, y, elementAt(x, y));
+      },
+      /** A drop on whatever is at a point of the view. */
+      dropPoint(x, y) {
+        const element = elementAt(x, y);
+        fire(element, 'dragover', x, y);
+        fire(element, 'drop', x, y);
+        if (source?.isConnected) fire(source, 'dragend', 0, 0);
+      },
+      overElement(selector) {
+        const element = document.querySelector(selector);
+        const rect = element.getBoundingClientRect();
+        fire(element, 'dragover', rect.left + 20, rect.top + rect.height / 2);
+      },
+      /** A drop on an element, also one that something else covers. */
+      dropElement(selector) {
+        const element = document.querySelector(selector);
+        const rect = element.getBoundingClientRect();
+        for (const type of ['dragover', 'drop']) {
+          fire(element, type, rect.left + 20, rect.top + rect.height / 2);
+        }
+        if (source?.isConnected) fire(source, 'dragend', 0, 0);
+      },
+      drop(id, ratio, dx = 60) {
+        const row = rowOf(id);
+        // As the browser does: the place is taken at the drop's own point first.
+        fire(row, 'dragover', ...at(row, ratio, dx));
+        fire(row, 'drop', ...at(row, ratio, dx));
+        if (source?.isConnected) fire(source, 'dragend', 0, 0);
+      },
+      end() {
+        fire(source?.isConnected ? source : document.body, 'dragend', 0, 0);
+      },
+    };
   });
 }

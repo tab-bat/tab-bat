@@ -2,6 +2,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it, vi } from 'vitest';
 import { t as texts } from '../i18n';
 import { createBackup, type BackupData } from '../backup';
+import type { StoredUndo } from './undo-session';
 import type { ToViewMessage } from '../messages';
 import { TreeStore } from '../storage/db';
 import { listOf } from '../tree/lists';
@@ -45,6 +46,7 @@ async function setup({
   afterBackup,
   keptPrivate,
   readSession,
+  keepUndo,
   timers,
   failSessions = 0,
   missing,
@@ -59,6 +61,7 @@ async function setup({
   /** Retries of failed saves wait here instead of on a timer. */
   timers?: { run: () => void; ms: number }[];
   keptPrivate?: () => ReadonlySet<ListId>;
+  keepUndo?: (steps: StoredUndo) => Promise<void>;
   /** Reads the session's private list again (after the read at the start failed). */
   readSession?: () => Promise<readonly TreeNode[] | undefined>;
   failSaves?: number;
@@ -72,12 +75,12 @@ async function setup({
   let backupsToFail = failBackups;
   let broadcastsToFail = failBroadcasts;
   const store = {
-    save: (changes: Parameters<TreeStore['save']>[0]) => {
+    save: (...args: Parameters<TreeStore['save']>) => {
       if (savesToFail > 0) {
         savesToFail--;
         return Promise.reject(new DOMException('full', 'QuotaExceededError'));
       }
-      return real.save(changes);
+      return real.save(...args);
     },
     addBackup: (...args: Parameters<TreeStore['addBackup']>) => {
       if (backupsToFail > 0) {
@@ -118,6 +121,7 @@ async function setup({
     backupsKept: () => 20,
     backupIntervalMs: () => HOUR,
     saved: () => saved.push(clock.now),
+    ...(keepUndo ? { keepUndo } : {}),
     keepInSession: (nodes) => {
       if (failSessions > 0) {
         failSessions--;
@@ -200,6 +204,20 @@ describe('Commit: every change in the database', () => {
     expect(logged.some((entry) => entry.kind === 'task-error')).toBe(true);
   });
 
+  it('names the message of a view that asked for a change in its patch, and in no other', async () => {
+    const { commit, sync, messages } = await setup();
+    const add = (id: string) => () =>
+      void sync.insertNode({ id, type: 'note', text: id }, ROOT_ID, 0);
+    commit.enqueue(add('n1'), 'the ask');
+    commit.enqueue(add('n2'));
+    await commit.settled();
+    const patches = messages.flatMap((m) => (m.type === 'patch' ? [m] : []));
+    expect(patches.map((m) => [m.upserts.some((n) => n.id === 'n1'), m.answers])).toEqual([
+      [true, 'the ask'],
+      [false, undefined],
+    ]);
+  });
+
   it('tells the sync after saving', async () => {
     const { sync, run, saved } = await setup();
     await run(() => {
@@ -264,6 +282,58 @@ describe('Commit: the reading mark moves on in the step that took it away', () =
         return { label: 'step', kind };
       });
       expect(again.marked()).toEqual([]);
+    }
+  });
+});
+
+describe('Commit: a window in the archive that a step here empties goes in it', () => {
+  /** A window in the archive with one saved tab. */
+  async function archived() {
+    const t = await setup();
+    await t.run(() => {
+      t.sync.tree.insert(
+        { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, archivedAt: 1 },
+        ROOT_ID,
+      );
+      t.sync.tree.insert(
+        {
+          id: 't',
+          type: 'tab',
+          chromeTabId: null,
+          url: 'https://t',
+          title: 't',
+          pinned: false,
+          active: false,
+        },
+        'w',
+      );
+    });
+    return t;
+  }
+
+  it('a step of this device: the window goes with its last tab', async () => {
+    const { sync, run, stored } = await archived();
+    await run(() => {
+      sync.tree.remove('t');
+      return { label: 'deleted' };
+    });
+    expect(sync.tree.get('w')).toBeUndefined();
+    expect((await stored()).has('w')).toBe(false);
+  });
+
+  // Emptied by another device, it can be one round ahead of its entries coming back: removed
+  // here, the deletion would go out newer than everything.
+  it('a change from another device, an undo and a redo: it stays', async () => {
+    const { commit, sync } = await archived();
+    await commit.inQueueSaved(() => sync.tree.remove('t'));
+    expect(sync.tree.get('w')).toBeDefined();
+    for (const kind of ['undo', 'redo'] as const) {
+      const again = await archived();
+      await again.run(() => {
+        again.sync.tree.remove('t');
+        return { label: 'step', kind };
+      });
+      expect(again.sync.tree.get('w')).toBeDefined();
     }
   });
 });
@@ -496,7 +566,7 @@ describe('Commit: undo and redo', () => {
     });
     const state = {
       type: 'undo-state',
-      undo: [{ label: 'opened', at: expect.any(Number) }],
+      undo: [{ id: expect.any(String), label: 'opened', at: expect.any(Number) }],
       redo: [],
     };
     expect(commit.undoState()).toEqual(state);
@@ -549,6 +619,41 @@ describe('Commit: undo and redo', () => {
       count++;
     }
     expect(count).toBe(UNDO_STEPS_KEPT);
+  });
+
+  it('a step that goes on over several tasks, one entry changed in each: undo gives the first state', async () => {
+    const { commit, sync, run } = await setup();
+    const id = 'st';
+    await run(() => {
+      sync.tree.insert(
+        { id: 'sw', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('main') },
+        ROOT_ID,
+      );
+      sync.tree.insert(savedTab(id), 'sw');
+    });
+    const titleOf = () => (sync.tree.get(id) as TabNode).title;
+    const before = titleOf();
+    for (const title of ['first', 'second']) {
+      await run(() => {
+        sync.tree.update<TabNode>(id, { title });
+        return { label: 'titles', joins: 'titles' };
+      });
+    }
+    expect(commit.undoState().undo).toHaveLength(1);
+    const step = commit.latest('undo')!;
+    await run(() => {
+      sync.undo(step.previous);
+      commit.taken('undo', step);
+      return { label: 'titles', kind: 'undo' };
+    });
+    expect(titleOf()).toBe(before);
+    const back = commit.latest('redo')!;
+    await run(() => {
+      sync.undo(back.previous);
+      commit.taken('redo', back);
+      return { label: 'titles', kind: 'redo' };
+    });
+    expect(titleOf()).toBe('second');
   });
 
   it('forgets all steps when a list leaves', async () => {
@@ -638,6 +743,50 @@ describe('Commit: entries cross between private and normal only with leave', () 
     });
     expect(sync.tree.get('v')?.listId).toBe('main');
     expect(refusals(logged)).toHaveLength(1);
+  });
+
+  it('a save in the middle of a confirmed move: stored at once, still one step; without the mark nothing', async () => {
+    const { commit, sync, run, stored } = await twoLists();
+    const during: (string | undefined)[] = [];
+    const listStored = async () => (await stored()).get('v')?.listId;
+    const before = await listStored();
+    await run(async () => {
+      sync.tree.update('v', { listId: listId('main') });
+      expect(await commit.saveConfirmedMove()).toBe(false);
+      during.push(await listStored());
+      commit.allowCrossing('confirmed-move');
+      expect(await commit.saveConfirmedMove()).toBe(true);
+      during.push(await listStored());
+      return { label: 'move' };
+    });
+    expect(during).toEqual([before, 'main']);
+    const step = commit.latest('undo');
+    expect(step?.crossing).toBe('confirmed-move');
+    expect(step?.previous.get('v')).toMatchObject({ listId: 'vault' });
+    expect(await listStored()).toBe('main');
+  });
+
+  it('a save in the middle of a confirmed move after a failed save: what that one had is written too', async () => {
+    const { commit, sync, run, stored, failSaves } = await twoLists();
+    failSaves(1);
+    await run(() => {
+      sync.tree.insert(
+        { id: 'n', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('main') },
+        ROOT_ID,
+      );
+    });
+    expect((await stored()).has('n')).toBe(false);
+    let during = new Map<string, TreeNode>();
+    await run(async () => {
+      commit.allowCrossing('confirmed-move');
+      sync.tree.move('vt', 'n');
+      expect(await commit.saveConfirmedMove()).toBe(true);
+      // What a start would find if the background stopped here.
+      during = await stored();
+    });
+    expect(during.get('vt')?.parentId).toBe('n');
+    expect(during.get('n')?.children).toEqual(['vt']);
+    expect(during.get(ROOT_ID)?.children).toContain('n');
   });
 
   it('into the private windows (kept nowhere) is a crossing as well', async () => {
@@ -771,6 +920,34 @@ describe('Commit: saving fails', () => {
     expect(saved).toHaveLength(1);
   });
 
+  it('a history cleared meanwhile leaves the session too, though its first write failed', async () => {
+    let failing = false;
+    let inSession: StoredUndo | undefined;
+    const { commit, sync, run, failSaves } = await setup({
+      keepUndo: (steps) => {
+        if (failing) return Promise.reject(new Error('QUOTA_BYTES quota exceeded'));
+        inSession = steps;
+        return Promise.resolve();
+      },
+    });
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+      return { label: 'step' };
+    });
+    expect(inSession?.undo).toHaveLength(1);
+    failing = true;
+    commit.forgetSteps();
+    await commit.settled();
+    failing = false;
+    expect(inSession?.undo).toHaveLength(1);
+    // The disk is full: the steps go all the same with the next change.
+    failSaves(1);
+    await run(() => {
+      sync.syncWindow(window(1, [10, 11]));
+    });
+    expect(inSession).toMatchObject({ undo: [], redo: [] });
+  });
+
   it('a step is still a step when its save fails', async () => {
     const { commit, sync, run } = await setup({ failSaves: 1 });
     await run(() => {
@@ -866,6 +1043,31 @@ describe('Commit: saving fails', () => {
       sync.syncWindow(window(1, [10]));
     });
     expect(await backups()).toHaveLength(0);
+  });
+});
+
+describe('Commit: the agreements with the sync records', () => {
+  const home = listId('home');
+
+  it('are saved with the step that brought them, also when nothing else changed', async () => {
+    const { commit, sync, store } = await setup();
+    const agreed = async () => (await store.loadMarks()).agreed.get(home);
+    const step = await commit.inQueueSaved(() => {
+      sync.syncWindow(window(1, [10]));
+      commit.agree(home, 3);
+    });
+    expect([step.saved, await agreed()]).toEqual([true, 3]);
+    expect((await commit.inQueueSaved(() => commit.agree(home, 4))).saved).toBe(true);
+    expect([commit.agreedOf(home), await agreed()]).toEqual([4, 4]);
+  });
+
+  it('a step whose agreement is not in the database is not saved; a later write has it', async () => {
+    const { commit, store, failSaves } = await setup();
+    failSaves(1);
+    expect((await commit.inQueueSaved(() => commit.agree(home, 1))).saved).toBe(false);
+    expect((await store.loadMarks()).agreed.size).toBe(0);
+    await commit.inQueueSaved(() => undefined);
+    expect((await store.loadMarks()).agreed).toEqual(new Map([[home, 1]]));
   });
 });
 

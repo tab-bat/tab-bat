@@ -24,7 +24,14 @@
 import { t } from '../i18n';
 import { listOf, type ListInfo } from './lists';
 import type { Tree, TreeChanges } from './tree';
-import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from './types';
+import {
+  isArchivedWindow,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type NodeId,
+  type TreeNode,
+} from './types';
 
 /**
  * Whether a list is never stored: the private windows. Undefined (an entry without a list,
@@ -141,11 +148,17 @@ export function moveCrossing(
  * The private lists that taking back a step (undo, or redo of an undo) leaves (see
  * `privateListsLeft`): an entry goes back from the list it had after the step (`listsAfter`)
  * into the one it had before (`lists`), if it is still in the list the step left it in (`now`);
- * one that changed its list since stays where it is (decision 0004), so it leaves nothing.
+ * one that changed its list since stays where it is (decision 0004), so it leaves nothing. What
+ * the step took into the private windows with it (`held`) leaves them too, wherever it hangs there
+ * by now: its tab closes.
  */
 export function privateListsUndoLeaves(
   isKeptPrivate: (listId: ListId) => boolean,
-  step: { lists: ReadonlyMap<NodeId, ListId>; listsAfter: ReadonlyMap<NodeId, ListId> },
+  step: {
+    lists: ReadonlyMap<NodeId, ListId>;
+    listsAfter: ReadonlyMap<NodeId, ListId>;
+    held?: ReadonlyMap<NodeId, { list: ListId }>;
+  },
   now: ReadonlyMap<NodeId, TreeNode>,
 ): ListId[] {
   const left = new Set<ListId>();
@@ -153,6 +166,10 @@ export function privateListsUndoLeaves(
     const before = step.lists.get(id);
     if (before === undefined || !now.has(id) || listOf(now, id) !== after) continue;
     for (const listId of privateListsLeftBy(isKeptPrivate, [after], before)) left.add(listId);
+  }
+  for (const [id, { list }] of step.held ?? []) {
+    if (!now.has(id) || !neverStored(listOf(now, id))) continue;
+    for (const listId of privateListsLeftBy(isKeptPrivate, [PRIVATE_LIST], list)) left.add(listId);
   }
   return [...left];
 }
@@ -168,7 +185,8 @@ export interface MoveIntoList {
  * What a move of the entries `ids` to the end of the list `to` does with each, in their
  * order: an entry whose windows change between private and normal windows (`opensPrivately`)
  * has to close and open again; any other just moves and stays open as it is. Entries already
- * in `to`, gone, or not on the top level are left out: they are not touched.
+ * in `to`, gone, or not on the top level are left out: they are not touched. Not so a window in
+ * the archive of `to`: it comes back into the list.
  */
 export function movesIntoList(
   nodes: ReadonlyMap<NodeId, TreeNode>,
@@ -183,7 +201,7 @@ export function movesIntoList(
     if (seen.has(id) || nodes.get(id)?.parentId !== ROOT_ID) continue;
     seen.add(id);
     const from = listOf(nodes, id);
-    if (from === to) continue;
+    if (from === to && !isArchivedWindow(nodes.get(id))) continue;
     moves.push({ id, reopen: opensPrivately(from) !== toPrivate });
   }
   return moves;

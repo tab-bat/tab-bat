@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { t } from '../i18n';
 import type { RemoteTree } from './sync-engine';
-import { goingOnNow } from './view-greeting';
+import { goingOnNow, noTreeMessage } from './view-greeting';
 
 const nothing = { remotes: [], openOnOthers: new Map(), nextOpening: new Map() };
 
@@ -16,6 +17,11 @@ describe('what a view that connects is told beside the tree', () => {
     ]);
   });
 
+  it('titles being fetched', () => {
+    const messages = goingOnNow({ ...nothing, titles: { done: 1, total: 3 } });
+    expect(messages).toEqual([{ type: 'title-progress', done: 1, total: 3 }]);
+  });
+
   it('the other trees and what is open on other devices', () => {
     const remote = { machine: { id: 'm' } } as unknown as RemoteTree;
     const messages = goingOnNow({
@@ -27,5 +33,19 @@ describe('what a view that connects is told beside the tree', () => {
       { type: 'remotes', remotes: [remote] },
       { type: 'presence', open: { s: ['Laptop'] } },
     ]);
+  });
+});
+
+describe('what a view is told when the start gave no tree', () => {
+  it('one message: the text that stopped the start, not those that speak of the tree', () => {
+    const failed = t.background.treeFailed('read failed');
+    expect(noTreeMessage([t.background.saveLostBefore, failed])).toEqual({
+      type: 'no-tree',
+      message: failed,
+    });
+  });
+
+  it('a text of its own when the start left none', () => {
+    expect(noTreeMessage([])).toEqual({ type: 'no-tree', message: t.background.noTree });
   });
 });

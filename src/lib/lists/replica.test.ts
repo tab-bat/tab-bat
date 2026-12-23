@@ -10,6 +10,7 @@ import {
 } from './event-log';
 import { listView, mergeList } from './list-tree';
 import {
+  changedHere,
   clockFor,
   EventsLeftOut,
   exchange,
@@ -29,6 +30,10 @@ import {
   type Seal,
 } from './replica';
 import { applyEvents, Clock, type RoomEvent } from '../shared/crdt';
+import { closingOutcome } from '../tree/closing';
+import { tabsInOrder, waitingTabs } from '../tree/next-tab';
+import { queueChanges, type QueueMove } from '../tree/queue';
+import { TreeSync } from '../tree/sync';
 import { Tree } from '../tree/tree';
 import {
   closeInBrowser,
@@ -119,6 +124,208 @@ function shape(nodes: ReadonlyMap<NodeId, TreeNode>, id: NodeId = ROOT_ID): unkn
     return node.children.length > 0 ? [label, shape(nodes, child)] : label;
   });
 }
+
+describe('a field an older version did not know', () => {
+  /** Takes the field off what a device last agreed, as an older version stored it. */
+  const asOlder = (record: ListRecord) => {
+    for (const [id, { fields, place }] of record.known) {
+      const { startTab, ...rest } = fields;
+      void startTab;
+      record.known.set(id, { fields: rest, place });
+    }
+  };
+
+  /** Two devices with window w and tabs t1, t2; b on an older version, a marked t1 since. */
+  async function olderDevice() {
+    const places = [{ id: placeId('folder'), log: new FileLog(new MemoryStore()) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    a.tree.insert(tab('t1'), 'w');
+    a.tree.insert(tab('t2'), 'w');
+    await a.round();
+    await b.round();
+    a.tree.update<TabNode>('t1', { startTab: true });
+    await a.round();
+    await b.round();
+    // What b has of it: in the state of the list, not in its tree nor in what it agreed.
+    b.tree.update<TabNode>('t1', { startTab: undefined });
+    asOlder(b.record);
+    return { a, b };
+  }
+
+  it('is taken in when that device is updated, not sent as cleared, also without news', async () => {
+    const { a, b } = await olderDevice();
+    b.tree.update<TabNode>('t1', { title: 'renamed on b' });
+    expect(changedHere(b.record, b.tree)).toBe(true);
+    await b.round();
+    expect(b.tree.get('t1')).toMatchObject({ startTab: true, title: 'renamed on b' });
+    await a.round();
+    expect(a.tree.get('t1')).toMatchObject({ startTab: true, title: 'renamed on b' });
+  });
+
+  it('does not make every entry look changed here: a tab deleted elsewhere goes', async () => {
+    const { a, b } = await olderDevice();
+    expect(changedHere(b.record, b.tree)).toBe(false);
+    a.tree.remove('t2');
+    await a.round();
+    await b.round();
+    expect(b.tree.get('t2')).toBeUndefined();
+    await a.round();
+    expect(a.tree.get('t2')).toBeUndefined();
+  });
+
+  it('both change the tab at once, one the mark and the other its note: both stay', async () => {
+    const { a, b } = await olderDevice();
+    await b.round();
+    a.tree.update<TabNode>('t2', { startTab: true });
+    b.tree.update<TabNode>('t2', { note: 'from b' });
+    for (const device of [a, b, a]) await device.round();
+    for (const device of [a, b]) {
+      expect(device.tree.get('t2')).toMatchObject({ startTab: true, note: 'from b' });
+    }
+  });
+});
+
+describe('a window taken back from the archive on one device', () => {
+  /** Two devices with window w (tabs t1, t2) in the archive, taken back on the first one. */
+  async function archived(takenBack = true) {
+    const places = [{ id: placeId('folder'), log: new FileLog(new MemoryStore()) }];
+    const [a, b] = [new Device('a', places), new Device('b', places)];
+    const w = { id: 'w', type: 'window' as const, chromeWindowId: null, createdAt: 0 };
+    a.tree.insert({ ...w, listId: listId('s'), archivedAt: 5 }, ROOT_ID);
+    for (const id of ['t1', 't2']) a.tree.insert(tab(id), 'w');
+    await a.round();
+    await b.round();
+    if (takenBack) new TreeSync(a.tree).takeFromArchive(['w']);
+    return { a, b };
+  }
+  const theWindow = (device: Device) => device.tree.require('w') as WindowNode;
+
+  it('stays in the list of the other one too when it is closed there', async () => {
+    const { a, b } = await archived();
+    await a.round();
+    await b.round();
+    expect(theWindow(b)).toMatchObject({ archivedAt: undefined, keepInList: true });
+    expect(closingOutcome(b.tree.map, 'w', 20, false)).toBe('keep');
+  });
+
+  it('so does one opened from the archive with “Keep in the list”, also where it is open too', async () => {
+    const { a, b } = await archived(false);
+    const [onA, onB] = [new TreeSync(a.tree), new TreeSync(b.tree)];
+    onA.linkWindow('w', 5, { fromArchive: true });
+    onB.linkWindow('w', 7, { fromArchive: true });
+    expect(onB.isGhost('w')).toBe(true);
+    onA.keepFromArchive(['w']);
+    for (const device of [a, b, a, b]) await device.round();
+    expect(theWindow(b)).toMatchObject({ archivedAt: undefined, keepInList: true });
+    expect(onB.isGhost('w')).toBe(false);
+    expect(closingOutcome(b.tree.map, 'w', 20, false)).toBe('keep');
+  });
+});
+
+describe('the queue of a window worked tab by tab, changed on several devices', () => {
+  const waits = (device: Device) =>
+    waitingTabs(tabsInOrder(device.tree.map, 'w'), device.tree.require('w') as WindowNode).map(
+      (t) => t.id,
+    );
+  const queue = (device: Device, ids: NodeId[], move: QueueMove) => {
+    for (const { id, ...fields } of queueChanges(device.tree.map, ids, move)) {
+      device.tree.update<TabNode>(id, fields);
+    }
+  };
+
+  /** Two devices with the window w, tab by tab, and a to f saved in it. */
+  async function two() {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('folder'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    const b = new Device('b', places);
+    a.tree.insert(
+      {
+        id: 'w',
+        type: 'window',
+        chromeWindowId: null,
+        createdAt: 0,
+        listId: listId('s'),
+        nextOnClose: 'order',
+      },
+      ROOT_ID,
+    );
+    for (const id of ['a', 'b', 'c', 'd', 'e', 'f']) a.tree.insert(tab(id), 'w');
+    await a.round();
+    await b.round();
+    const meet = async () => {
+      for (const device of [a, b, a, b]) await device.round();
+    };
+    return { a, b, meet, folder };
+  }
+
+  it('both add and move at once: both have the same queue with every tab of it, and rest', async () => {
+    const { a, b, meet, folder } = await two();
+    queue(a, ['a', 'b'], 'end');
+    await meet();
+    expect(waits(b)).toEqual(['a', 'b']);
+    queue(a, ['c', 'd'], 'end');
+    queue(b, ['e'], 'next');
+    queue(b, ['f'], 'end');
+    await meet();
+    expect(waits(a)).toEqual(waits(b));
+    expect(waits(a).sort()).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+    expect(waits(a)[0]).toBe('e');
+    // Nothing goes back and forth: no more packs.
+    const files = folder.files.size;
+    await meet();
+    expect(folder.files.size).toBe(files);
+    // One takes a tab out while the other counts all anew.
+    queue(a, ['a'], 'remove');
+    for (const id of ['c', 'd', 'f', 'b']) queue(b, [id], 2);
+    await meet();
+    expect(waits(a)).toEqual(waits(b));
+    expect(waits(a)).not.toContain('a');
+    expect(waits(a)).toHaveLength(5);
+  });
+
+  it('one deletes a queued tab while the other moves it: it comes back as any changed entry, once', async () => {
+    const { a, b, meet } = await two();
+    queue(a, ['a', 'b', 'c'], 'end');
+    await meet();
+    a.tree.remove('b');
+    queue(b, ['b'], 'end');
+    await meet();
+    expect(waits(a)).toEqual(waits(b));
+    expect(waits(a)).toEqual(['a', 'c', 'b']);
+  });
+
+  it('a device on a version without the queue: what it writes of the tab leaves its place', async () => {
+    const { a, b, meet } = await two();
+    queue(a, ['c', 'a', 'e'], 'end');
+    await meet();
+    // What it has of the places: in the state of the list, not in its tree or what it agreed.
+    const older = () => {
+      for (const node of b.tree.all()) {
+        if (node.type === 'tab') b.tree.update<TabNode>(node.id, { queueOrder: undefined });
+      }
+      for (const [id, { fields, place }] of b.record.known) {
+        const { queueOrder, ...rest } = fields;
+        void queueOrder;
+        b.record.known.set(id, { fields: rest, place });
+      }
+    };
+    older();
+    b.tree.update<TabNode>('a', { title: 'renamed on b' });
+    // Its single mark, on another tab.
+    b.tree.update<TabNode>('a', { readingMark: undefined });
+    b.tree.update<TabNode>('d', { readingMark: true });
+    await meet();
+    expect(a.tree.get('a')).toMatchObject({ title: 'renamed on b' });
+    expect(waits(a)).toEqual(['d', 'a', 'c', 'e']);
+    expect(waits(b)).toEqual(waits(a));
+  });
+});
 
 describe('a key change made here', () => {
   // It empties every storage location of the list and sends it anew from the record.
@@ -313,6 +520,243 @@ describe('a pack number taken there by another pack', () => {
       expect(shape(listView(second.tree, listId('s')))).toEqual(['w1', 'w2']);
     });
   }
+});
+
+describe('a record gone back to before a pack only one place got (a crash)', () => {
+  it('the number missing in the other place is passed over; its readers do not wait', async () => {
+    const one = { id: placeId('one'), log: new FileLog(new MemoryStore()) };
+    const two = { id: placeId('two'), log: new FileLog(new MemoryStore()) };
+    const a = new Device('a', [one, two]);
+    const reader = new Device('b', [two]);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    await a.round();
+    await reader.round();
+    const before = structuredClone(a.record);
+    const nodes = structuredClone([...a.tree.all()]);
+    // A round with the first place only, then the crash: the pack is in no record.
+    a.tree.insert(tab('t'), 'w');
+    const clock = clockFor(a.record);
+    await push(a.record, [one], plain, exchange(a.record, a.tree, clock, false).events, [
+      one.id,
+      two.id,
+    ]);
+    const lost = a.record.seq;
+    expect(lost).toBe(before.seq + 1);
+    a.record = before;
+    a.tree = Tree.fromNodes(nodes);
+    for (let i = 0; i < 3; i++) await a.round();
+    expect(shape(listView(a.tree, listId('s')))).toEqual([['w', ['t:t']]]);
+    // Read everywhere: nothing held back any more, also not in its snapshots.
+    expect(a.record.ownBefore).toBeUndefined();
+    expect(a.record.cursors[two.id]?.[deviceId('a')]).toBeGreaterThanOrEqual(lost);
+    await reader.round();
+    expect(shape(listView(reader.tree, listId('s')))).toEqual([['w', ['t:t']]]);
+    expect(reader.record.waitingSince).toBeUndefined();
+  });
+
+  /** A round with some of the places only; `snap`: with a snapshot, tidying up after it. */
+  async function partly(
+    device: Device,
+    reach: Place[],
+    all: Place[],
+    snap = false,
+    now = Date.now(),
+  ) {
+    const { record } = device;
+    const clock = clockFor(record);
+    const failed = () => undefined;
+    const pulled = await pull(record, reach, plain, clock, failed, failed, device.gone, now);
+    const { events } = exchange(record, device.tree, clock, pulled);
+    const ids = all.map((place) => place.id);
+    await push(record, reach, plain, events, ids, failed);
+    if (!snap && !snapshotDue(record, 0)) return;
+    if (snap) record.packsSince = 99;
+    const written = await writeSnapshots(record, reach, plain, record.seq);
+    if (snap) await pruneCovered(listId('s'), written, [deviceId('a'), deviceId('b')]);
+  }
+  const twoPlaces = () => {
+    const q = new MemoryStore();
+    const one = { id: placeId('one'), log: new FileLog(new MemoryStore()) };
+    const two = { id: placeId('two'), log: new FileLog(q) };
+    const a = new Device('a', [one, two]);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    const disk = () => structuredClone({ record: a.record, nodes: [...a.tree.all()] });
+    const crash = (to: ReturnType<typeof disk>) => {
+      a.record = to.record;
+      a.tree = Tree.fromNodes(to.nodes);
+    };
+    return { q, one, two, both: [one, two], a, disk, crash };
+  };
+  const titles = (device: Device) => device.tree.childrenOf('w').map((node) => node.id);
+
+  it('a number tidied away there held something else: taken from the snapshot, not passed over', async () => {
+    const { q, one, two, both, a, disk, crash } = twoPlaces();
+    const b = new Device('b', both);
+    await a.round();
+    await b.round();
+    await a.round();
+    const before = disk();
+    // Only the second place: two packs, then everyone's snapshot, and the first pack goes.
+    a.tree.insert(tab('gone'), 'w');
+    await partly(a, [two], both);
+    const number = a.record.seq;
+    a.tree.insert(tab('next'), 'w');
+    await partly(a, [two], both, true);
+    await partly(b, both, both, true);
+    const pack = (seq: number) => `lists/s/events/a/${String(seq).padStart(10, '0')}.json`;
+    expect(q.files.has(pack(number))).toBe(false);
+    expect(q.files.has(pack(number + 1))).toBe(true);
+    crash(before);
+    // Only the first place: the same number with something else.
+    a.tree.insert(tab('other'), 'w');
+    await partly(a, [one], both);
+    expect(a.record.seq).toBe(number);
+    // Its snapshots not readable for some rounds: nothing is concluded from that.
+    const list = q.list.bind(q);
+    q.list = (path) =>
+      path.endsWith('/snapshots') ? Promise.reject(new Error('503')) : list(path);
+    for (let i = 0; i < 3; i++) await partly(a, both, both);
+    q.list = list;
+    for (let i = 0; i < 3; i++) {
+      await a.round();
+      await b.round();
+    }
+    const late = new Device('c', both);
+    await late.round();
+    for (const device of [a, b, late]) {
+      expect(titles(device).sort()).toEqual(['gone', 'next', 'other']);
+    }
+  });
+
+  it('a covering snapshot cut off: waited for, up to the bound of any wait, then passed over', async () => {
+    const { q, one, two, both, a, disk, crash } = twoPlaces();
+    const b = new Device('b', both);
+    await a.round();
+    await b.round();
+    await a.round();
+    const before = disk();
+    a.tree.insert(tab('gone'), 'w');
+    await partly(a, [two], both);
+    const number = a.record.seq;
+    a.tree.insert(tab('next'), 'w');
+    await partly(a, [two], both, true);
+    await partly(b, both, both, true);
+    crash(before);
+    a.tree.insert(tab('other'), 'w');
+    await partly(a, [one], both);
+    for (const [path, text] of q.files) {
+      if (path.includes('/snapshots/')) q.files.set(path, text.slice(0, text.length / 2));
+    }
+    const whole = q.put.bind(q);
+    // Its own would be written anew; here every one in this place stays cut off.
+    q.put = (path, text) =>
+      path.includes('/snapshots/') ? Promise.reject(new Error('507')) : whole(path, text);
+    const start = 1_000_000;
+    const read = () => a.record.cursors[two.id]?.[deviceId('a')] ?? 0;
+    const round = async (now: number) => {
+      const clock = clockFor(a.record);
+      const none = () => undefined;
+      const pulled = await pull(a.record, both, plain, clock, none, none, new Set(), now);
+      await push(a.record, both, plain, exchange(a.record, a.tree, clock, pulled).events);
+    };
+    for (let i = 0; i < 3; i++) await round(start + i);
+    expect(read()).toBeLessThan(number);
+    await round(start + WAIT_AT_MOST_MS - 1);
+    expect(read()).toBeLessThan(number);
+    await round(start + WAIT_AT_MOST_MS);
+    await round(start + WAIT_AT_MOST_MS + 1);
+    expect(read()).toBeGreaterThan(number);
+    expect(a.record.ownBefore).toBeUndefined();
+    expect(titles(a)).toContain('next');
+  });
+
+  it('a place that can be read but not written: one whole state waits for it, not one per round', async () => {
+    const { one, two, both, a, disk, crash } = twoPlaces();
+    await a.round();
+    await a.round();
+    const before = disk();
+    for (const name of ['x1', 'x2', 'x3']) {
+      a.tree.insert(tab(name), 'w');
+      await partly(a, [two], both);
+    }
+    crash(before);
+    const append = one.log.append.bind(one.log);
+    one.log.append = () => Promise.reject(new Error('507'));
+    a.tree.insert(tab('y'), 'w');
+    for (let i = 0; i < 3; i++) await partly(a, both, both);
+    const seq = a.record.seq;
+    for (let i = 0; i < 5; i++) await partly(a, both, both);
+    expect(a.record.seq).toBe(seq);
+    one.log.append = append;
+    for (let i = 0; i < 2; i++) await partly(a, both, both);
+    const reader = new Device('b', [one]);
+    await reader.round();
+    expect(titles(reader).sort()).toEqual(['x1', 'x2', 'x3', 'y']);
+  });
+
+  it('a place emptied meanwhile still gets everything', async () => {
+    for (const writable of [true, false]) {
+      const { one, two, both, a, disk, crash } = twoPlaces();
+      await a.round();
+      await a.round();
+      const before = disk();
+      a.tree.insert(tab('x'), 'w');
+      await partly(a, [two], both);
+      crash(before);
+      const append = one.log.append.bind(one.log);
+      if (!writable) one.log.append = () => Promise.reject(new Error('507'));
+      a.tree.insert(tab('y'), 'w');
+      for (let i = 0; i < 3; i++) await partly(a, both, both);
+      await one.log.clear(listId('s'));
+      one.log.append = append;
+      for (let i = 0; i < 3; i++) await partly(a, both, both);
+      const reader = new Device('b', [one]);
+      await reader.round();
+      expect(titles(reader).sort(), String(writable)).toEqual(['x', 'y']);
+    }
+  });
+
+  it('what only one place got before the crash reaches a reader of the other', async () => {
+    const { one, two, both, a, disk, crash } = twoPlaces();
+    const reader = new Device('b', [two]);
+    await a.round();
+    await reader.round();
+    const before = disk();
+    a.tree.insert(tab('first'), 'w');
+    await partly(a, [one], both);
+    crash(before);
+    // The other place gets another pack under that number, and the reader takes it.
+    a.tree.insert(tab('second'), 'w');
+    await partly(a, [two], both);
+    await reader.round();
+    expect(titles(reader)).toEqual(['second']);
+    for (let i = 0; i < 3; i++) await a.round();
+    await reader.round();
+    expect(titles(reader).sort()).toEqual(['first', 'second']);
+    // Once: nothing more goes out after that.
+    const seq = a.record.seq;
+    await a.round();
+    expect(a.record.seq).toBe(seq);
+  });
+
+  it('a number missing in every place still waits', async () => {
+    const folder = new MemoryStore();
+    const places = [{ id: placeId('one'), log: new FileLog(folder) }];
+    const a = new Device('a', places);
+    const pack = (seq: number) =>
+      folder.files.set(`lists/s/events/a/${String(seq).padStart(10, '0')}.json`, '[]');
+    pack(1);
+    pack(3);
+    await a.round();
+    expect(a.record.cursors[placeId('one')]?.[deviceId('a')]).toBe(1);
+    expect(a.record.ownBefore).toBe(3);
+  });
 });
 
 describe('packs small enough for every place', () => {

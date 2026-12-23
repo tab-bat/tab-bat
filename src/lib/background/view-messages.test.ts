@@ -2,6 +2,7 @@
  * The views' requests through the real handlers, queue and database (see
  * `test-background.ts`): batches, importing with "replace", undo, the diagnostic file.
  */
+import { openingTabs, opensWith } from '../tree/open-window';
 import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
@@ -86,6 +87,84 @@ describe('the mark "Open at start"', () => {
   });
 });
 
+describe('"Open with the window"', () => {
+  it('only where the mark counts; the reading mark moves on in the same step; undo and redo', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a', 'b', 'c']);
+    await savedWindow(t, 'w2', ['x']);
+    const tab = (id: string) => t.state.sync.tree.get(id) as TabNode;
+    const mark = async (nodeIds: string[], on: boolean) =>
+      t.fromView({ type: 'set-start-tab', nodeIds, on });
+    await mark(['a'], true);
+    expect(tab('a').startTab).toBeUndefined();
+    await t.fromView({ type: 'set-next-on-close', nodeId: 'w1', mode: 'order' });
+    await t.fromView({ type: 'queue', nodeIds: ['b'], move: 'next' });
+    const before = t.commit.latest('undo');
+    await mark(['w1', 'x', 'gone'], true);
+    expect(t.commit.latest('undo')).toBe(before);
+
+    await mark(['a', 'b', 'x'], true);
+    const state = () =>
+      ['a', 'b', 'c', 'x'].map((id) => [tab(id).startTab === true, tab(id).readingMark === true]);
+    const marked = [
+      [true, false],
+      [true, false],
+      [false, true],
+      [false, false],
+    ];
+    expect(state()).toEqual(marked);
+    expect(t.commit.latest('undo')?.label).toBe(
+      texts.background.withEntries(texts.contextMenu.openWithWindow, 'a', 1),
+    );
+    await t.fromView({ type: 'undo' });
+    expect(state()).toEqual([
+      [false, false],
+      [false, true],
+      [false, false],
+      [false, false],
+    ]);
+    await t.fromView({ type: 'redo' });
+    expect(state()).toEqual(marked);
+    await mark(['b'], false);
+    expect(tab('b').startTab).toBeUndefined();
+    expect(t.commit.latest('undo')?.label).toBe(
+      texts.background.withEntries(texts.contextMenu.notOpenWithWindow, 'b', 0),
+    );
+  });
+
+  it('on a pinned tab it changes nothing but the mark, and counts once it is unpinned', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a', 'b']);
+    await t.fromView({ type: 'set-locked', nodeIds: ['w1'], locked: true });
+    await t.fromView({ type: 'set-pinned', nodeId: 'b', pinned: true });
+    const opening = () => {
+      const plan = opensWith(t.state.sync.tree.map, 'w1');
+      return plan?.kind === 'tabs' ? [plan.tabs, plan.pinned] : plan?.kind;
+    };
+    expect(opening()).toEqual([['b'], ['b']]);
+    await t.fromView({ type: 'set-start-tab', nodeIds: ['b'], on: true });
+    expect(t.state.sync.tree.get('b')).toMatchObject({ pinned: true, startTab: true });
+    expect(opening()).toEqual([['b'], ['b']]);
+    await t.fromView({ type: 'set-pinned', nodeId: 'b', pinned: false });
+    expect(opening()).toEqual([['b'], []]);
+  });
+
+  it('stays with a tab moved into a window with neither mode, without effect there', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a', 'b']);
+    await savedWindow(t, 'w2', ['x']);
+    await t.fromView({ type: 'set-locked', nodeIds: ['w1'], locked: true });
+    await t.fromView({ type: 'set-start-tab', nodeIds: ['a'], on: true });
+    await t.fromView({ type: 'move', nodeId: 'a', targetId: 'w2', position: 'inside' });
+    const a = () => t.state.sync.tree.get('a') as TabNode;
+    expect(a()).toMatchObject({ parentId: 'w2', startTab: true });
+    expect(opensWith(t.state.sync.tree.map, 'w2')).toEqual({ kind: 'whole' });
+    await t.fromView({ type: 'undo' });
+    expect(a()).toMatchObject({ parentId: 'w1', startTab: true });
+    expect(openingTabs(opensWith(t.state.sync.tree.map, 'w1'))).toEqual(['a']);
+  });
+});
+
 describe('marks on saved entries: a step only when something changed', () => {
   it('pin, lock, keep from the archive and favorite: on and off, each its label; none on nothing', async () => {
     const t = await testBackground();
@@ -108,6 +187,35 @@ describe('marks on saved entries: a step only when something changed', () => {
     await t.fromView({ type: 'set-favorite', nodeIds: ['a'], favorite: true });
     await t.fromView({ type: 'set-favorite', nodeIds: ['a'], favorite: false });
     expect(label()).toBe(texts.background.withEntries(texts.background.unmarkFavorite, 'a', 0));
+  });
+});
+
+describe('the switch "Keep in the list"', () => {
+  it('on and off of a selection, each one step undo takes back; none on nothing', async () => {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    await savedWindow(t, 'w2', ['b']);
+    // Unnamed: a named window stays anyway.
+    t.commit.enqueue(() => {
+      for (const id of ['w1', 'w2']) t.state.sync.tree.update<WindowNode>(id, { name: undefined });
+    });
+    const label = () => t.commit.latest('undo')?.label;
+    const kept = () =>
+      ['w1', 'w2'].map((id) => (t.state.sync.tree.get(id) as WindowNode).keepInList);
+    await t.fromView({ type: 'set-keep-in-list', nodeIds: ['w1', 'w2'], on: true });
+    expect(kept()).toEqual([true, true]);
+    // Unnamed windows have no name for the step.
+    expect(label()).toBe(texts.contextMenu.keepFromArchive);
+    await t.fromView({ type: 'set-keep-in-list', nodeIds: ['w1'], on: false });
+    expect(kept()).toEqual([undefined, true]);
+    expect(label()).toBe(texts.contextMenu.notKeepInList);
+    // Nothing left to change: no new step.
+    await t.fromView({ type: 'set-keep-in-list', nodeIds: ['w1'], on: false });
+    expect(label()).toBe(texts.contextMenu.notKeepInList);
+    await t.fromView({ type: 'undo' });
+    expect(kept()).toEqual([true, true]);
+    await t.fromView({ type: 'undo' });
+    expect(kept()).toEqual([undefined, undefined]);
   });
 });
 

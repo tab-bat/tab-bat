@@ -7,11 +7,12 @@
     type MoveIntoSavedMode,
   } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** What happens to open tabs moved into a closed window. */
   let moveIntoSaved = $state<MoveIntoSavedMode>(moveIntoSavedSetting.fallback);
   void moveIntoSavedSetting.getValue().then((mode) => (moveIntoSaved = mode));
-  moveIntoSavedSetting.watch((mode) => (moveIntoSaved = mode));
+  follow(moveIntoSavedSetting, (mode) => (moveIntoSaved = mode));
 
   const choice = (mode: MoveIntoSavedMode) =>
     mode === 'open-moved'

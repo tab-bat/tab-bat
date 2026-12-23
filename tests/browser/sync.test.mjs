@@ -7,6 +7,8 @@
 // gets back an old sync record after sending, as if it had died before saving it.
 //
 // Not with a local folder: Chrome's folder picker cannot be answered headless.
+// covers: src/lib/sync/, src/lib/shared/, src/lib/background/sync-engine.ts
+// covers: src/lib/background/sync-round.ts, src/lib/background/list-sync.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
@@ -584,7 +586,7 @@ test('two profiles against the Tab-Bat server', { timeout: 240000 }, async (t) =
     await a.send({ type: 'set-next-on-close', nodeId: win.id, mode: 'order' });
     // urls[2] comes first and opens next anyway: the mark goes on urls[0].
     const second = nodes.find((n) => n.type === 'tab' && n.url === urls[0]);
-    await a.send({ type: 'open-next', nodeId: second.id });
+    await a.send({ type: 'queue', nodeIds: [second.id], move: 'next' });
     assert.ok(
       await waitFor(async () => marks(await a.nodes()).join() === urls[0]),
       'the mark on A',

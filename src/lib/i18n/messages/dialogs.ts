@@ -40,6 +40,10 @@ export default defineMessages({
     confirmOpenText:
       'That many tabs can keep the browser busy for a while. The limit for this question is in the settings.',
     confirmOpenButton: 'Open',
+    confirmTitlesTitle: (count: number) => `Get the titles of ${count} tabs?`,
+    confirmTitlesText:
+      'Tab-Bat opens each of these pages for a moment and closes it again, so the websites are visited. The pages are in the browser’s history afterwards, and they push your own tabs out of its list of recently closed tabs, which holds 25.',
+    confirmTitlesButton: 'Get titles',
     cleanupMenu: 'Clean up …',
     cleanupTitle: 'Clean up',
     cleanupOldTab: 'Old tabs',
@@ -51,14 +55,15 @@ export default defineMessages({
     duplicatesTimes: (count: number) => `${count}×`,
     duplicatesOpen: 'open',
     duplicatesSaved: 'saved',
-    duplicatesMarked: 'note or favorite: stays',
+    duplicatesMarked: 'note, favorite or opens with the window: stays',
     duplicatesKeep: (copy: number, copies: number, where: string, state: string) =>
       `Keep copy ${copy} of ${copies}, in ${where}, ${state}`,
-    duplicatesKeepNone: 'Keep none: delete all except those with a note or favorite mark',
+    duplicatesKeepNone:
+      'Keep none: delete all except those with a note or favorite mark and those that open with their window',
     duplicatesUndo: (count: number) =>
       count === 1 ? '1 duplicate tab deleted' : `${count} duplicate tabs deleted`,
     duplicatesHint:
-      'Before deleting, Tab-Bat saves a backup, and Undo brings everything back. Open duplicates are closed. Entries with a note or a favorite mark always stay.',
+      'Before deleting, Tab-Bat saves a backup, and Undo brings everything back. Open duplicates are closed. Entries with a note or a favorite mark and tabs that open with their window always stay.',
     cleanupAgeBefore: 'Saved tabs not used for',
     cleanupAgeAfter: '',
     cleanupAge: (days: number): string =>
@@ -168,11 +173,23 @@ export default defineMessages({
       count === 1 ? 'keeps the last closed window' : `keeps the last ${count} closed windows`,
     settings: 'Settings',
     archiveEmptyHint:
-      'Unnamed windows closed in the browser end up here, as many as the archive keeps. Named and favorite windows stay at the top of the list.',
+      'Unnamed windows closed in the browser end up here, as many as the archive keeps. Named and favorite windows stay at the top of the list. “Move to the archive” in the context menu of a window puts any window here, and so does dragging it here.',
+    clearHistory: 'Clear history',
+    clearHistoryConfirm: 'Clear the undo history?',
+    clearHistoryText:
+      'Tab-Bat forgets all steps to undo and to redo. Your windows and tabs stay as they are. This cannot be undone.',
+
     clearArchive: 'Clear archive',
     clearArchiveConfirm: (count: number) =>
       count === 1 ? 'Delete the archived window?' : `Delete all ${count} archived windows?`,
-    clearArchiveUndo: 'Undo (Ctrl+Z) brings them back.',
+    /** `kept`: how many of the `count` windows the archive would never delete by itself. */
+    clearArchiveUndo: (kept: number, count: number) =>
+      (kept === 0
+        ? ''
+        : kept === 1
+          ? `${count === 1 ? 'It' : 'One of them'} has a name, a mark or a note. `
+          : `${kept} of them have a name, a mark or a note. `) +
+      `Undo (Ctrl+Z) brings ${count === 1 ? 'it' : 'them'} back.`,
     archivePerList: 'keeps as many closed windows as set at each list',
 
     importTitle: 'Import',
@@ -276,6 +293,10 @@ export default defineMessages({
     confirmOpenText:
       'So viele Tabs können den Browser eine Weile auslasten. Ab wie vielen Tabs Tab-Bat fragt, steht in den Einstellungen.',
     confirmOpenButton: 'Öffnen',
+    confirmTitlesTitle: (count: number) => `Die Titel von ${count} Tabs holen?`,
+    confirmTitlesText:
+      'Tab-Bat öffnet jede dieser Seiten kurz und schließt sie wieder, die Websites werden also besucht. Danach stehen die Seiten in der Chronik des Browsers, und sie verdrängen deine eigenen Tabs aus seiner Liste der zuletzt geschlossenen Tabs, in die 25 passen.',
+    confirmTitlesButton: 'Titel holen',
     cleanupMenu: 'Aufräumen …',
     cleanupTitle: 'Aufräumen',
     cleanupOldTab: 'Alte Tabs',
@@ -287,14 +308,15 @@ export default defineMessages({
     duplicatesTimes: (count: number) => `${count}×`,
     duplicatesOpen: 'offen',
     duplicatesSaved: 'gespeichert',
-    duplicatesMarked: 'Notiz oder Favorit: bleibt',
+    duplicatesMarked: 'Notiz, Favorit oder geht mit dem Fenster auf: bleibt',
     duplicatesKeep: (copy: number, copies: number, where: string, state: string) =>
       `Kopie ${copy} von ${copies} behalten, in ${where}, ${state}`,
-    duplicatesKeepNone: 'Keinen behalten: alle löschen außer denen mit Notiz oder Favoritenmarke',
+    duplicatesKeepNone:
+      'Keinen behalten: alle löschen außer denen mit Notiz oder Favoritenmarke und denen, die mit ihrem Fenster aufgehen',
     duplicatesUndo: (count: number) =>
       count === 1 ? '1 doppelten Tab gelöscht' : `${count} doppelte Tabs gelöscht`,
     duplicatesHint:
-      'Vor dem Löschen legt Tab-Bat ein Backup an, und Rückgängig holt alles zurück. Offene Doppel werden geschlossen. Einträge mit Notiz oder Favoritenmarke bleiben immer.',
+      'Vor dem Löschen legt Tab-Bat ein Backup an, und Rückgängig holt alles zurück. Offene Doppel werden geschlossen. Einträge mit Notiz oder Favoritenmarke und Tabs, die mit ihrem Fenster aufgehen, bleiben immer.',
     cleanupAgeBefore: 'Gespeicherte Tabs, seit',
     cleanupAgeAfter: 'nicht benutzt',
     cleanupAge: (days: number): string =>
@@ -407,13 +429,24 @@ export default defineMessages({
         : `behält die letzten ${count} geschlossenen Fenster`,
     settings: 'Einstellungen',
     archiveEmptyHint:
-      'Unbenannte Fenster, die im Browser geschlossen werden, landen hier, so viele, wie das Archiv behält. Benannte Fenster und Favoriten bleiben oben in der Liste.',
+      'Unbenannte Fenster, die im Browser geschlossen werden, landen hier, so viele, wie das Archiv behält. Benannte Fenster und Favoriten bleiben oben in der Liste. „Ins Archiv verschieben“ im Kontextmenü eines Fensters legt jedes Fenster hier ab. Du kannst es auch hierher ziehen.',
+    clearHistory: 'Verlauf leeren',
+    clearHistoryConfirm: 'Verlauf der Schritte leeren?',
+    clearHistoryText:
+      'Tab-Bat vergisst alle Schritte zum Rückgängigmachen und zum Wiederholen. Deine Fenster und Tabs bleiben, wie sie sind. Das lässt sich nicht rückgängig machen.',
+
     clearArchive: 'Archiv leeren',
     clearArchiveConfirm: (count: number) =>
       count === 1
         ? 'Das archivierte Fenster löschen?'
         : `Alle ${count} archivierten Fenster löschen?`,
-    clearArchiveUndo: 'Rückgängig (Strg+Z) holt sie zurück.',
+    clearArchiveUndo: (kept: number, count: number) =>
+      (kept === 0
+        ? ''
+        : kept === 1
+          ? `${count === 1 ? 'Es' : 'Eines davon'} hat einen Namen, eine Markierung oder eine Notiz. `
+          : `${kept} davon haben einen Namen, eine Markierung oder eine Notiz. `) +
+      `Rückgängig (Strg+Z) holt ${count === 1 ? 'es' : 'sie'} zurück.`,
     archivePerList: 'behält so viele geschlossene Fenster, wie bei jeder Liste eingestellt',
 
     importTitle: 'Importieren',

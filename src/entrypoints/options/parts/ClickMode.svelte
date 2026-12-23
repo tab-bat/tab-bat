@@ -3,6 +3,7 @@
   import { t } from '@/lib/i18n';
   import { clickModeSetting, type ClickMode } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** Double or single click to open. Shown once read, so no wrong choice flashes up. */
   let clickMode = $state<ClickMode>(clickModeSetting.fallback);
@@ -11,7 +12,7 @@
     clickMode = mode;
     loaded = true;
   });
-  clickModeSetting.watch((mode) => (clickMode = mode));
+  follow(clickModeSetting, (mode) => (clickMode = mode));
 </script>
 
 {#if loaded}

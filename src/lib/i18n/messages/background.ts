@@ -1,3 +1,4 @@
+import { shortName } from '../../undo-label';
 import { defineMessages } from '../define';
 
 /** What the import reads, for the messages about a file it cannot read. */
@@ -15,6 +16,111 @@ const namedEn = (action: string, name: string, more: number) =>
 const namedDe = (action: string, name: string, more: number) =>
   `${action}: „${name}“${more > 0 ? ` und ${more} weitere` : ''}`;
 
+/** What became of the tabs whose titles were to be fetched (`title-run.ts`). */
+interface TitlesDone {
+  titles: number;
+  elsewhere: number;
+  none: number;
+  left: number;
+  total: number;
+  stopped: boolean;
+  noWindow: boolean;
+  /** The browser did not open the private window for the pages (Labs). */
+  privateRefused: boolean;
+  /** The user has a private window of their own open (Labs, in a private window). */
+  privateInUse: boolean;
+  /** The title fetched last: a single one is named, so that a wrong one is seen. */
+  title: string;
+}
+
+function titlesDoneEn({
+  titles,
+  elsewhere,
+  none,
+  left,
+  total,
+  stopped,
+  noWindow,
+  privateRefused,
+  privateInUse,
+  title,
+}: TitlesDone) {
+  const needsWindow = 'This needs an open browser window that is not private.';
+  const refused = 'The browser did not open the private window for the pages.';
+  const inUse =
+    'You have a private window of your own open, and the pages would see its logins. Close it, or turn off “Get titles: in a private window” in Labs.';
+  if (total === 1) {
+    if (titles === 1) return `Title fetched: “${shortName(title)}”`;
+    if (noWindow) return `No title fetched. ${needsWindow}`;
+    if (privateRefused) return `No title fetched. ${refused}`;
+    if (privateInUse) return `No title fetched. ${inUse}`;
+    if (elsewhere === 1) return 'The page went to another address. The tab keeps its title.';
+    if (none === 1) return 'The page gave no title. The tab keeps the one it has.';
+    if (left === 1) return 'The tab changed in the meantime. It keeps its title.';
+    return 'Stopped. No title fetched.';
+  }
+  return [
+    stopped ? 'Stopped.' : '',
+    `${titles} of ${total} titles fetched.`,
+    elsewhere > 0
+      ? `${elsewhere === 1 ? '1 page' : `${elsewhere} pages`} went to another address.`
+      : '',
+    none > 0 ? `${none === 1 ? '1 page' : `${none} pages`} gave no title.` : '',
+    left > 0 ? `${left === 1 ? '1 tab' : `${left} tabs`} changed in the meantime.` : '',
+    noWindow ? needsWindow : '',
+    privateRefused ? refused : '',
+    privateInUse ? inUse : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
+function titlesDoneDe({
+  titles,
+  elsewhere,
+  none,
+  left,
+  total,
+  stopped,
+  noWindow,
+  privateRefused,
+  privateInUse,
+  title,
+}: TitlesDone) {
+  const needsWindow = 'Dafür muss ein Browserfenster offen sein, das nicht privat ist.';
+  const refused = 'Der Browser hat das private Fenster für die Seiten nicht geöffnet.';
+  const inUse =
+    'Du hast ein eigenes privates Fenster offen, und die Seiten würden dessen Anmeldungen sehen. Schließ es, oder schalte „Titel holen: in einem privaten Fenster“ im Labor aus.';
+  if (total === 1) {
+    if (titles === 1) return `Titel geholt: „${shortName(title)}“`;
+    if (noWindow) return `Kein Titel geholt. ${needsWindow}`;
+    if (privateRefused) return `Kein Titel geholt. ${refused}`;
+    if (privateInUse) return `Kein Titel geholt. ${inUse}`;
+    if (elsewhere === 1) {
+      return 'Die Seite hat auf eine andere Adresse geführt. Der Tab behält seinen Titel.';
+    }
+    if (none === 1) return 'Die Seite hat keinen Titel geliefert. Der Tab behält den, den er hat.';
+    if (left === 1) return 'Der Tab hat sich inzwischen geändert. Er behält seinen Titel.';
+    return 'Abgebrochen. Kein Titel geholt.';
+  }
+  return [
+    stopped ? 'Abgebrochen.' : '',
+    `${titles} von ${total} Titeln geholt.`,
+    elsewhere > 0
+      ? `${elsewhere === 1 ? '1 Seite hat' : `${elsewhere} Seiten haben`} auf eine andere Adresse geführt.`
+      : '',
+    none > 0
+      ? `${none === 1 ? '1 Seite hat' : `${none} Seiten haben`} keinen Titel geliefert.`
+      : '',
+    left > 0 ? `${left === 1 ? '1 Tab hat' : `${left} Tabs haben`} sich inzwischen geändert.` : '',
+    noWindow ? needsWindow : '',
+    privateRefused ? refused : '',
+    privateInUse ? inUse : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+}
+
 /** Notices, undo steps and default names from the background and the tree logic. */
 export default defineMessages({
   en: {
@@ -25,7 +131,7 @@ export default defineMessages({
     group: 'Group',
     tabsWithoutWindow: 'Tabs without a window',
 
-    // Undo steps
+    // Undo steps. One that can name its entries says the same without a name: what was done.
     tabClosed: (name: string) => namedEn('Tab closed', name, 0),
     tabClosedPlain: 'Tab closed',
     syncSharedId:
@@ -40,45 +146,92 @@ export default defineMessages({
     remoteCopyPrivate:
       'Entries of a private list are not copied into another list. To work with them, set the list to Active in the settings under Lists.',
     windowClosed: 'Window closed',
-    closeStep: 'Close',
+    closeStep: 'Closed',
     othersClosed: (count: number) =>
       count === 1 ? '1 other tab closed' : `${count} other tabs closed`,
     allWindowsClosed: 'All windows closed',
     sidePanelUnavailable:
       'This browser has no side panel for extensions. Tab-Bat shows all windows here in its own window instead.',
-    deleteStep: 'Delete',
-    editNote: 'Edit note',
-    rename: 'Rename',
+    deleteStep: 'Deleted',
+    editNote: 'Note edited',
+    rename: 'Renamed',
     privateAdopted: 'Keep private windows',
     privateAdoptedInto: (list: string) => `Kept as saved windows in the list “${list}”.`,
     privateUpdated: (name: string) => namedEn('Updated from the private window', name, 0),
-    privateUpdatedPlain: 'Update from the private window',
+    privateUpdatedPlain: 'Updated from the private window',
     privateNotAllowed:
       'Tab-Bat may not open private windows. Allow it on the extension’s page (Chrome: “Allow in Incognito”, Firefox: “Run in Private Windows”).',
     privateNothing: 'There is no web page among them to open privately.',
     lock: 'Open tabs one by one only',
     unlock: 'Open as a whole again',
     keepFromArchive: 'Keep in the list',
+    /**
+     * "Move to the archive": how many windows went there, how many of the oldest the archive
+     * deleted for them, how many stayed because no more fit into it, and how many other
+     * entries dragged there with them stayed because only windows go there.
+     */
+    movedToArchive: (moved: number, dropped: number, full: number, others = 0) =>
+      [
+        moved === 1 ? 'Window moved to the archive.' : `${moved} windows moved to the archive.`,
+        ...(dropped === 0
+          ? []
+          : [
+              dropped === 1
+                ? 'It was full, so its oldest window was deleted.'
+                : `It was full, so its ${dropped} oldest windows were deleted.`,
+            ]),
+        ...(full === 0
+          ? []
+          : [
+              full === 1
+                ? '1 window stayed in the list because no more windows fit into the archive.'
+                : `${full} windows stayed in the list because no more windows fit into the archive.`,
+            ]),
+        ...(others === 0
+          ? []
+          : [
+              others === 1
+                ? '1 other entry stayed where it was.'
+                : `${others} other entries stayed where they were.`,
+            ]),
+      ].join(' '),
+    /**
+     * `folded`: how many of them are out of sight, in a collapsed section or list, and its name
+     * if it is one and has one.
+     */
+    takenFromArchive: (count: number, folded?: { count: number; name?: string }) =>
+      [
+        count === 1 ? 'Window moved back to the list.' : `${count} windows moved back to the list.`,
+        ...(folded
+          ? [
+              `${count === 1 ? 'It is' : folded.count === count ? 'They are' : folded.count === 1 ? '1 of them is' : `${folded.count} of them are`} ${
+                folded.name
+                  ? `under “${folded.name}” (collapsed).`
+                  : 'in a collapsed section or list.'
+              }`,
+            ]
+          : []),
+      ].join(' '),
     lockedWindow: (title: string) =>
-      `“${title}” opens one by one only, not as a whole. Pin tabs to open them with the window, or open its tabs one by one or select several.`,
+      `“${title}” opens one by one only, not as a whole. To let a tab open with the window, right-click it and choose “Open with the window”, or pin it. You can also open its tabs one by one or select several.`,
     markFavorite: 'Mark as favorite',
     unmarkFavorite: 'Remove favorite',
-    insertNote: 'Insert note',
-    insertSeparator: 'Insert separator',
+    insertNote: 'Note inserted',
+    insertSeparator: 'Separator inserted',
     changeColor: 'Change color',
     collapseAll: 'Collapse all',
     keepTabs: 'Keep tabs',
     expandAll: 'Expand all',
     linkOpenWindows: 'Link open windows',
-    paste: 'Paste',
-    copied: 'Copy',
+    paste: 'Pasted',
+    copied: 'Copied',
     importReplacing: 'Import (replaces everything)',
     importStep: 'Import',
     addBackup: 'Add backup',
-    moveToNewWindow: 'Move to new window',
-    groupTogether: 'Group tabs',
-    mergeWindows: 'Merge windows',
-    move: 'Move',
+    moveToNewWindow: 'Moved to a new window',
+    groupTogether: 'Tabs grouped',
+    mergeWindows: 'Windows merged',
+    move: 'Moved',
     // Undo steps that name their entries: the first one's name, and how many more
     moved: (name: string, more: number) => namedEn('Moved', name, more),
     copiedNamed: (name: string, more: number) => namedEn('Copied', name, more),
@@ -96,6 +249,8 @@ export default defineMessages({
     flattened: (name: string) => namedEn('Hierarchy flattened', name, 0),
     movedToNewWindow: (name: string, more: number) => namedEn('Moved to a new window', name, more),
     grouped: (name: string, more: number) => namedEn('Grouped', name, more),
+    getTitles: 'Titles fetched',
+    titlesFetched: (name: string, more: number) => namedEn('Title fetched', name, more),
     /** A step named after its menu entry, with the entries it changed. */
     withEntries: (label: string, name: string, more: number) => namedEn(label, name, more),
     sortedBy: {
@@ -121,6 +276,9 @@ export default defineMessages({
       ]
         .filter(Boolean)
         .join(' '),
+    titlesDone: (done: TitlesDone) => titlesDoneEn(done),
+    titlesInterrupted:
+      'Tab-Bat stopped while it was getting titles. Those already fetched stay. Start it again for the others.',
     windowsRecognized: (names: string) => `Window recognized: ${names}`,
     everythingDeleted: 'Everything deleted',
 
@@ -128,12 +286,12 @@ export default defineMessages({
     windowsSorted: {
       name: 'Windows sorted by name (A to Z).',
       tabs: 'Windows sorted by tab count (most first).',
-      used: 'Windows sorted by last use (latest first).',
+      used: 'Windows sorted by last used (latest first).',
     },
     windowsSortedReversed: {
       name: 'Windows sorted by name (Z to A).',
       tabs: 'Windows sorted by tab count (fewest first).',
-      used: 'Windows sorted by last use (oldest first).',
+      used: 'Windows sorted by last used (oldest first).',
     },
     windowsAlreadySorted: 'The windows are already in this order.',
     windowsLinked: (linked: number, unclear: number) => {
@@ -160,10 +318,16 @@ export default defineMessages({
     movingRefused: 'The browser refused to move the tabs (for example pinned tabs).',
     moveTargetGone:
       'Nothing was moved. The target is no longer there, or the entry cannot go there now.',
+    /** A step whose names went with the private window they were in. */
+    changeStep: 'Changed',
     undone: (label: string) => `${label} (undone)`,
     redone: (label: string) => `${label} (redone)`,
     undoneSteps: (count: number) => `Undone: ${count} steps`,
     redoneSteps: (count: number) => `Redone: ${count} steps`,
+    stepGone: (kind: 'undo' | 'redo'): string =>
+      kind === 'undo'
+        ? 'That step is no longer in the history. Nothing was undone.'
+        : 'That step is no longer in the history. Nothing was redone.',
     stoppedAtPrivate: (kind: 'undo' | 'redo'): string =>
       kind === 'undo'
         ? 'Stopped before a step that would take entries out of a private list. Undo it on its own to be asked first.'
@@ -181,6 +345,8 @@ export default defineMessages({
       'The window was not opened because the browser has no room left to remember private windows until it is closed. It stays saved. Try again in a moment, or close private windows to make room.',
     openedAsPlaceholders: (titles: string[]) =>
       `Opened as placeholders because the browser refused to open them: ${titles.map((t) => `“${t}”`).join(', ')}`,
+    notMovedPrivately: (titles: string[]) =>
+      `Only web pages open in a private window. Not moved, still open: ${titles.map((t) => `“${t}”`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
       `Only web pages open in a private window. Not opened, still saved: ${titles.map((t) => `“${t}”`).join(', ')}`,
     syncedTabsNotOpened: (count: number) =>
@@ -206,6 +372,8 @@ export default defineMessages({
     listKeyNotLoaded:
       'Its key can change only while the list is loaded on this device. Set it to “Active” or “Read only”, wait for the next sync, and try again.',
     nextOnCloseStep: 'Tab by tab',
+    /** Undo: a tab moved to another place in the queue. */
+    queueStep: 'Move in the queue',
     nextTabNone: 'No saved tab left in this window.',
     splitRefused:
       'Chrome could not show these tabs side by side (both pinned or both not, in the same group?).',
@@ -230,6 +398,7 @@ export default defineMessages({
     list: 'list',
     lastList: 'The last list cannot be deleted.',
     importedList: 'Imported list',
+    lostList: 'Recovered list',
     foundAgain: 'Found again',
     downloadBackupFailed: (why: string) =>
       `The backup into the download folder did not complete (${why}). Nothing was deleted there. Tab-Bat tries again with the next backup.`,
@@ -268,6 +437,9 @@ export default defineMessages({
       '“Also search the text of pages” is on, but the browser does not allow Tab-Bat to read pages right now, so no new page text is kept. Allow it again under Settings → Search. What was already read stays.',
     startFailed: (reason: string) =>
       `Tab-Bat did not start completely (${reason}). Restart the browser. If it happens again, save the diagnostic log (menu ⋯) and send it along.`,
+    noTree: 'Tab-Bat did not start, so there is no tree to show. Restart the browser.',
+    treeFailed: (reason: string) =>
+      `Tab-Bat could not read its tree (${reason}), so there is nothing to show. Nothing was changed. Restart the browser.`,
     backupFailed: (reason: string) =>
       `The automatic backup failed (${reason}). Tab-Bat tries again in 10 minutes.`,
     backupFailedNothingDeleted: (reason: string) =>
@@ -280,6 +452,14 @@ export default defineMessages({
       `${count === 1 ? '1 private list is' : `${count} private lists are`} not in the backups, because ${count === 1 ? 'its key is' : 'their keys are'} not on this device. Enter ${count === 1 ? 'its key' : 'their keys'} under Settings → Lists → “Join a private list”, or leave ${count === 1 ? 'the list' : 'the lists'} there. Until then, nothing is deleted that needs a backup first.`,
     backupNothing: 'Nothing to back up: the tree is empty.',
     passphraseTooShort: (min: number) => `The passphrase needs at least ${min} characters.`,
+    crashBroughtBack: (count: number) =>
+      count === 1
+        ? 'Tab-Bat was not closed properly last time and lost its latest changes. It brought one entry back from its sync data. An entry you deleted shortly before may be back too.'
+        : `Tab-Bat was not closed properly last time and lost its latest changes. It brought ${count} entries back from its sync data. Entries you deleted shortly before may be back too.`,
+    listsLost: (count: number) =>
+      count === 1
+        ? 'Tab-Bat found entries of a list whose name and settings are gone. They are in the private list “Recovered list”, which is neither synced nor in your backups. If a storage location still has the list, its name comes back with the next sync. Otherwise you can rename the list, make it public or delete it in Settings → Lists.'
+        : `Tab-Bat found entries of ${count} lists whose names and settings are gone. They are in private lists named “Recovered list”, which are neither synced nor in your backups. If a storage location still has a list, its name comes back with the next sync. Otherwise you can rename the lists, make them public or delete them in Settings → Lists.`,
     treeHealed: (count: number) =>
       `The tree was damaged: ${count === 1 ? '1 entry could not be reached and is' : `${count} entries could not be reached and are`} back now (some in the window “Found again”).`,
     allDeleted:
@@ -336,46 +516,86 @@ export default defineMessages({
     remoteCopyPrivate:
       'Einträge einer privaten Liste werden nicht in eine andere Liste übernommen. Um mit ihnen zu arbeiten, stell die Liste in den Einstellungen unter Listen auf Aktiv.',
     windowClosed: 'Fenster geschlossen',
-    closeStep: 'Schließen',
+    closeStep: 'Geschlossen',
     othersClosed: (count: number) =>
       count === 1 ? '1 anderer Tab geschlossen' : `${count} andere Tabs geschlossen`,
     allWindowsClosed: 'Alle Fenster geschlossen',
     sidePanelUnavailable:
       'Dieser Browser hat keine Seitenleiste für Erweiterungen. Tab-Bat zeigt alle Fenster stattdessen hier in seinem eigenen Fenster.',
-    deleteStep: 'Löschen',
-    editNote: 'Notiz bearbeiten',
-    rename: 'Umbenennen',
+    deleteStep: 'Gelöscht',
+    editNote: 'Notiz bearbeitet',
+    rename: 'Umbenannt',
     privateAdopted: 'Private Fenster übernehmen',
     privateAdoptedInto: (list: string) =>
       `Als gespeicherte Fenster in die Liste „${list}“ übernommen.`,
     privateUpdated: (name: string) => namedDe('Aus dem privaten Fenster aktualisiert', name, 0),
-    privateUpdatedPlain: 'Aus dem privaten Fenster aktualisieren',
+    privateUpdatedPlain: 'Aus dem privaten Fenster aktualisiert',
     privateNotAllowed:
       'Tab-Bat darf keine privaten Fenster öffnen. Erlaube es auf der Seite der Erweiterung (Chrome: „Im Inkognitomodus zulassen“, Firefox: „In privaten Fenstern ausführen“).',
     privateNothing: 'Darunter ist keine Webseite, die sich privat öffnen ließe.',
     lock: 'Nur einzeln öffnen',
     unlock: 'Wieder als Ganzes öffnen',
     keepFromArchive: 'In der Liste behalten',
+    movedToArchive: (moved: number, dropped: number, full: number, others = 0) =>
+      [
+        moved === 1 ? 'Fenster ins Archiv verschoben.' : `${moved} Fenster ins Archiv verschoben.`,
+        ...(dropped === 0
+          ? []
+          : [
+              dropped === 1
+                ? 'Es war voll, deshalb wurde sein ältestes Fenster gelöscht.'
+                : `Es war voll, deshalb wurden seine ${dropped} ältesten Fenster gelöscht.`,
+            ]),
+        ...(full === 0
+          ? []
+          : [
+              full === 1
+                ? '1 Fenster blieb in der Liste, weil nicht mehr Fenster ins Archiv passen.'
+                : `${full} Fenster blieben in der Liste, weil nicht mehr Fenster ins Archiv passen.`,
+            ]),
+        ...(others === 0
+          ? []
+          : [
+              others === 1
+                ? '1 anderer Eintrag blieb, wo er war.'
+                : `${others} andere Einträge blieben, wo sie waren.`,
+            ]),
+      ].join(' '),
+    takenFromArchive: (count: number, folded?: { count: number; name?: string }) =>
+      [
+        count === 1
+          ? 'Fenster in die Liste zurückgeholt.'
+          : `${count} Fenster in die Liste zurückgeholt.`,
+        ...(folded
+          ? [
+              `${count === 1 ? 'Es steht' : folded.count === count ? 'Sie stehen' : folded.count === 1 ? '1 davon steht' : `${folded.count} davon stehen`} ${
+                folded.name
+                  ? `unter „${folded.name}“ (zugeklappt).`
+                  : 'in einem zugeklappten Abschnitt oder einer zugeklappten Liste.'
+              }`,
+            ]
+          : []),
+      ].join(' '),
     lockedWindow: (title: string) =>
-      `„${title}“ öffnet sich nur einzeln, nicht als Ganzes. Hefte Tabs an, damit sie mit dem Fenster aufgehen, oder öffne die Tabs einzeln oder wähle mehrere aus.`,
+      `„${title}“ öffnet sich nur einzeln, nicht als Ganzes. Soll ein Tab mit dem Fenster aufgehen, wähle in seinem Kontextmenü „Mit dem Fenster öffnen“ oder hefte ihn an. Du kannst die Tabs auch einzeln öffnen oder mehrere auswählen.`,
     markFavorite: 'Als Favorit markieren',
     unmarkFavorite: 'Favorit entfernen',
-    insertNote: 'Notiz einfügen',
-    insertSeparator: 'Trenner einfügen',
+    insertNote: 'Notiz eingefügt',
+    insertSeparator: 'Trenner eingefügt',
     changeColor: 'Farbe ändern',
     collapseAll: 'Alle zuklappen',
     keepTabs: 'Tabs behalten',
     expandAll: 'Alle aufklappen',
     linkOpenWindows: 'Offene Fenster verknüpfen',
-    paste: 'Einfügen',
-    copied: 'Kopieren',
+    paste: 'Eingefügt',
+    copied: 'Kopiert',
     importReplacing: 'Import (ersetzt alles)',
     importStep: 'Import',
     addBackup: 'Backup hinzufügen',
-    moveToNewWindow: 'In neues Fenster verschieben',
-    groupTogether: 'Als Gruppe zusammenfassen',
-    mergeWindows: 'Fenster zusammenführen',
-    move: 'Verschieben',
+    moveToNewWindow: 'In ein neues Fenster verschoben',
+    groupTogether: 'Als Gruppe zusammengefasst',
+    mergeWindows: 'Fenster zusammengeführt',
+    move: 'Verschoben',
     moved: (name: string, more: number) => namedDe('Verschoben', name, more),
     copiedNamed: (name: string, more: number) => namedDe('Kopiert', name, more),
     renamed: (name: string) => namedDe('Umbenannt', name, 0),
@@ -394,6 +614,8 @@ export default defineMessages({
     movedToNewWindow: (name: string, more: number) =>
       namedDe('In neues Fenster verschoben', name, more),
     grouped: (name: string, more: number) => namedDe('Als Gruppe zusammengefasst', name, more),
+    getTitles: 'Titel geholt',
+    titlesFetched: (name: string, more: number) => namedDe('Titel geholt', name, more),
     withEntries: (label: string, name: string, more: number) => namedDe(label, name, more),
     sortedBy: {
       name: 'Fenster nach Name sortiert (A bis Z)',
@@ -418,6 +640,9 @@ export default defineMessages({
       ]
         .filter(Boolean)
         .join(' '),
+    titlesDone: (done: TitlesDone) => titlesDoneDe(done),
+    titlesInterrupted:
+      'Tab-Bat wurde beendet, während es Titel geholt hat. Die schon geholten bleiben. Für die übrigen starte es noch einmal.',
     windowsRecognized: (names: string) => `Fenster erkannt: ${names}`,
     everythingDeleted: 'Alles gelöscht',
 
@@ -464,10 +689,15 @@ export default defineMessages({
       'Der Browser hat das Verschieben abgelehnt (zum Beispiel bei angehefteten Tabs).',
     moveTargetGone:
       'Nichts wurde verschoben. Das Ziel gibt es nicht mehr, oder der Eintrag kann jetzt nicht dorthin.',
+    changeStep: 'Geändert',
     undone: (label: string) => `${label} (rückgängig gemacht)`,
     redone: (label: string) => `${label} (wiederholt)`,
     undoneSteps: (count: number) => `Rückgängig: ${count} Schritte`,
     redoneSteps: (count: number) => `Wiederholt: ${count} Schritte`,
+    stepGone: (kind: 'undo' | 'redo'): string =>
+      kind === 'undo'
+        ? 'Diesen Schritt gibt es im Verlauf nicht mehr. Es wurde nichts rückgängig gemacht.'
+        : 'Diesen Schritt gibt es im Verlauf nicht mehr. Es wurde nichts wiederholt.',
     stoppedAtPrivate: (kind: 'undo' | 'redo'): string =>
       kind === 'undo'
         ? 'Angehalten vor einem Schritt, der Einträge aus einer privaten Liste nehmen würde. Mach ihn einzeln rückgängig, dann wirst du vorher gefragt.'
@@ -486,6 +716,8 @@ export default defineMessages({
       'Das Fenster wurde nicht geöffnet, weil der Browser keinen Platz mehr hat, um sich private Fenster zu merken, bis er geschlossen wird. Es bleibt gespeichert. Versuch es gleich noch einmal oder schließ private Fenster, damit Platz wird.',
     openedAsPlaceholders: (titles: string[]) =>
       `Als Platzhalter geöffnet, weil der Browser sie nicht öffnen wollte: ${titles.map((t) => `„${t}“`).join(', ')}`,
+    notMovedPrivately: (titles: string[]) =>
+      `In einem privaten Fenster öffnen sich nur Webseiten. Nicht verschoben, weiter offen: ${titles.map((t) => `„${t}“`).join(', ')}`,
     notOpenedPrivately: (titles: string[]) =>
       `In einem privaten Fenster öffnen sich nur Webseiten. Nicht geöffnet, weiter gespeichert: ${titles.map((t) => `„${t}“`).join(', ')}`,
     syncedTabsNotOpened: (count: number) =>
@@ -511,6 +743,7 @@ export default defineMessages({
     listKeyNotLoaded:
       'Der Schlüssel der Liste lässt sich nur ändern, solange sie auf diesem Gerät geladen ist. Stell sie auf „Aktiv“ oder „Nur lesen“, warte den nächsten Abgleich ab und versuch es noch einmal.',
     nextOnCloseStep: 'Tab für Tab',
+    queueStep: 'In der Warteschlange verschieben',
     nextTabNone: 'Kein gespeicherter Tab mehr in diesem Fenster.',
     splitRefused:
       'Chrome konnte die Tabs nicht nebeneinander zeigen (beide angeheftet oder beide nicht, in derselben Gruppe?).',
@@ -536,6 +769,7 @@ export default defineMessages({
     list: 'Liste',
     lastList: 'Die letzte Liste lässt sich nicht löschen.',
     importedList: 'Importierte Liste',
+    lostList: 'Gerettete Liste',
     foundAgain: 'Wiedergefunden',
     downloadBackupFailed: (why: string) =>
       `Das Backup in den Download-Ordner ist nicht fertig geworden (${why}). Dort wurde nichts gelöscht. Tab-Bat versucht es mit dem nächsten Backup wieder.`,
@@ -575,6 +809,10 @@ export default defineMessages({
       '„Auch im Text der Seiten suchen“ ist an, aber der Browser erlaubt Tab-Bat gerade nicht, Seiten zu lesen. Deshalb kommt kein neuer Seitentext dazu. Erlaube es wieder unter Einstellungen → Suche. Was schon gelesen ist, bleibt.',
     startFailed: (reason: string) =>
       `Tab-Bat ist nicht vollständig gestartet (${reason}). Starte den Browser neu. Tritt es wieder auf, speichere das Diagnose-Protokoll (Menü ⋯) und schick es mit.`,
+    noTree:
+      'Tab-Bat ist nicht gestartet, deshalb gibt es keinen Baum zu zeigen. Starte den Browser neu.',
+    treeFailed: (reason: string) =>
+      `Tab-Bat konnte seinen Baum nicht lesen (${reason}), deshalb gibt es nichts zu zeigen. Es wurde nichts geändert. Starte den Browser neu.`,
     backupFailed: (reason: string) =>
       `Das automatische Backup ist fehlgeschlagen (${reason}). Tab-Bat versucht es in 10 Minuten wieder.`,
     backupFailedNothingDeleted: (reason: string) =>
@@ -587,6 +825,14 @@ export default defineMessages({
       `${count === 1 ? '1 private Liste fehlt' : `${count} private Listen fehlen`} in den Backups, weil ${count === 1 ? 'ihr Schlüssel nicht auf diesem Gerät ist' : 'ihre Schlüssel nicht auf diesem Gerät sind'}. Gib ${count === 1 ? 'den Schlüssel' : 'die Schlüssel'} unter Einstellungen → Listen → „Einer privaten Liste beitreten“ ein oder verlass ${count === 1 ? 'die Liste' : 'die Listen'} dort. Bis dahin wird nichts gelöscht, was vorher ein Backup braucht.`,
     backupNothing: 'Nichts zu sichern: Der Baum ist leer.',
     passphraseTooShort: (min: number) => `Die Passphrase braucht mindestens ${min} Zeichen.`,
+    crashBroughtBack: (count: number) =>
+      count === 1
+        ? 'Tab-Bat wurde beim letzten Mal nicht richtig beendet und hat die letzten Änderungen verloren. Einen Eintrag hat es aus den Daten des Abgleichs zurückgeholt. Ein Eintrag, den du kurz davor gelöscht hast, kann auch wieder da sein.'
+        : `Tab-Bat wurde beim letzten Mal nicht richtig beendet und hat die letzten Änderungen verloren. ${count} Einträge hat es aus den Daten des Abgleichs zurückgeholt. Einträge, die du kurz davor gelöscht hast, können auch wieder da sein.`,
+    listsLost: (count: number) =>
+      count === 1
+        ? 'Tab-Bat hat Einträge einer Liste gefunden, deren Name und Einstellungen fehlen. Sie stehen in der privaten Liste „Gerettete Liste“, die weder abgeglichen noch in Backups gesichert wird. Hat ein Speicherort die Liste noch, kommt ihr Name mit dem nächsten Abgleich zurück. Sonst kannst du die Liste unter Einstellungen → Listen umbenennen, öffentlich machen oder löschen.'
+        : `Tab-Bat hat Einträge von ${count} Listen gefunden, deren Namen und Einstellungen fehlen. Sie stehen in privaten Listen mit dem Namen „Gerettete Liste“, die weder abgeglichen noch in Backups gesichert werden. Hat ein Speicherort eine Liste noch, kommt ihr Name mit dem nächsten Abgleich zurück. Sonst kannst du die Listen unter Einstellungen → Listen umbenennen, öffentlich machen oder löschen.`,
     treeHealed: (count: number) =>
       `Der Baum war beschädigt: ${count === 1 ? '1 Eintrag war nicht erreichbar und ist' : `${count} Einträge waren nicht erreichbar und sind`} wieder da (manches im Fenster „Wiedergefunden“).`,
     allDeleted:

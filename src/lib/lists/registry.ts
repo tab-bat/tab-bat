@@ -4,9 +4,9 @@
  *
  * Pure: the caller reads and writes the descriptions.
  */
-import { stampAfter, type ListInfo } from '../tree/lists';
+import { settled, stampAfter, type ListInfo } from '../tree/lists';
 import { notFarAhead } from '../limits';
-import { isListId, type ListId } from '../tree/types';
+import { isListId, type ListId, type NodeId } from '../tree/types';
 import type { ListStatus } from '../settings';
 
 /**
@@ -202,6 +202,11 @@ export interface Merged {
    * the private description goes out again.
    */
   keptPrivate: ListId[];
+  /**
+   * Lists imported here after their deletion, with its time and the ids their entries had in
+   * the file (`ListInfo.restoredFrom`): their description goes out again.
+   */
+  back: { listId: ListId; deletedAt: number; ids: NodeId[] }[];
 }
 
 /** Private lists in the places this device cannot open. */
@@ -268,9 +273,16 @@ function extras(meta: { archiveSize?: number; private?: boolean; openPrivately?:
   };
 }
 
+const askOf = (listId: ListId, deletedAt: number, { deletedBy }: ListMeta): DeletionAsk => ({
+  listId,
+  deletedAt,
+  ...(deletedBy ? { deletedBy } : {}),
+});
+
 /**
  * Brings the lists here and the descriptions in the place together. `synced` are the lists
- * this device had in the place before: one of those missing here was deleted here.
+ * this device had in the place before and did not lose: one of those missing here was deleted
+ * here (the caller leaves out a list that is missing without having been deleted).
  */
 export function mergeLists(
   local: readonly ListInfo[],
@@ -286,6 +298,7 @@ export function mergeLists(
   const arrived: ListId[] = [];
   const asked: DeletionAsk[] = [];
   const keptPrivate: ListId[] = [];
+  const back: Merged['back'] = [];
   const localIds = new Set(local.map((list) => list.id));
   for (const list of local) {
     // Unsure, or an id that is no list id (it never goes out): kept as it is.
@@ -296,29 +309,45 @@ export function mergeLists(
     const there = remote.get(list.id);
     const lockedAt = unopened.invisible?.get(list.id);
     const here = list.updatedAt ?? 0;
+    // Its description was lost here: the one there is what it is again, also a public one (no
+    // key for it is here, so it was no private list of this device). Deleted there, the user
+    // is asked; without one there it waits, and nothing of it goes out.
+    if (list.lost && lockedAt === undefined) {
+      if (there && there.deletedAt === undefined) {
+        lists.push({ id: list.id, name: there.name, updatedAt: there.updatedAt, ...extras(there) });
+        continue;
+      }
+      lists.push(list);
+      if (there?.deletedAt !== undefined) asked.push(askOf(list.id, there.deletedAt, there));
+      continue;
+    }
     // Private here, public there: only someone holding the list's key can make it public
     // (or delete it as a public list). Without that proof, whatever the times say, the
     // list stays private and its private description goes out again; its content never
     // goes out with only the storage key.
     if (list.private && there && !there.private && !unopened.proven?.has(list.id)) {
       write.push({ id: list.id, name: list.name, updatedAt: here || now, ...extras(list) });
-      lists.push(here ? list : { ...list, updatedAt: now });
+      lists.push(here ? settled(list) : { ...settled(list), updatedAt: now });
       keptPrivate.push(list.id);
       continue;
     }
     if (there?.deletedAt !== undefined) {
-      if ((list.updatedAt ?? 0) > there.deletedAt) {
+      const { restoredFrom } = list;
+      if (restoredFrom !== undefined) {
+        // Imported here after the deletion: the user wants it back, whatever the clocks say.
+        const before = Math.max(there.deletedAt, there.updatedAt, list.updatedAt ?? 0);
+        const kept = { ...settled(list), updatedAt: keptAfter(now, before) };
+        write.push({ id: list.id, name: list.name, updatedAt: kept.updatedAt, ...extras(list) });
+        lists.push(kept);
+        back.push({ listId: list.id, deletedAt: there.deletedAt, ids: restoredFrom });
+      } else if ((list.updatedAt ?? 0) > there.deletedAt) {
         // Kept here after the deletion: the list comes back, for everyone.
         write.push({ id: list.id, name: list.name, updatedAt: list.updatedAt!, ...extras(list) });
         lists.push(list);
       } else if (unopened.inUse?.(list.id)) {
         // In doubt, keep: still used here, so the user decides.
         lists.push(list);
-        asked.push({
-          listId: list.id,
-          deletedAt: there.deletedAt,
-          ...(there.deletedBy ? { deletedBy: there.deletedBy } : {}),
-        });
+        asked.push(askOf(list.id, there.deletedAt, there));
       } else deleteHere.push(list.id);
       continue;
     }
@@ -328,13 +357,19 @@ export function mergeLists(
     // however new it is here.
     const newKeyHere = list.private && unopened.rekeyedHere?.has(list.id);
     if (lockedAt !== undefined && !newKeyHere) {
-      lists.push(list);
+      // Decided on all the same: an imported list gets the time of now, as a list made here,
+      // so that a deletion read once it opens here does not count as newer.
+      lists.push(
+        list.restoredFrom !== undefined && !here
+          ? { ...settled(list), updatedAt: now }
+          : settled(list),
+      );
       locked.push(list.id);
       continue;
     }
     if (!there || here > there.updatedAt) {
       write.push({ id: list.id, name: list.name, updatedAt: here || now, ...extras(list) });
-      lists.push(here ? list : { ...list, updatedAt: now });
+      lists.push(here ? settled(list) : { ...settled(list), updatedAt: now });
     } else if (
       there.updatedAt > here ||
       there.name !== list.name ||
@@ -344,7 +379,7 @@ export function mergeLists(
     ) {
       lists.push({ id: list.id, name: there.name, updatedAt: there.updatedAt, ...extras(there) });
     } else {
-      lists.push(list);
+      lists.push(settled(list));
     }
   }
   for (const [id, there] of remote) {
@@ -354,8 +389,9 @@ export function mergeLists(
       // It was here and is gone: deleted here.
       write.push({
         ...there,
-        deletedAt: now,
-        updatedAt: now,
+        // Newer than the description it deletes, also one stamped by a clock ahead of this one.
+        deletedAt: stampAfter(now, there.updatedAt),
+        updatedAt: stampAfter(now, there.updatedAt),
         ...(unopened.device ? { deletedBy: unopened.device } : {}),
       });
       continue;
@@ -363,7 +399,7 @@ export function mergeLists(
     lists.push({ id, name: there.name, updatedAt: there.updatedAt, ...extras(there) });
     arrived.push(id);
   }
-  return { lists, write, deleteHere, locked, arrived, asked, keptPrivate };
+  return { lists, write, deleteHere, locked, arrived, asked, keptPrivate, back };
 }
 
 /**

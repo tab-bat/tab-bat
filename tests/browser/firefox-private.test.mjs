@@ -149,6 +149,28 @@ test('Firefox: private windows in the tree', { timeout: 180000, skip }, async (t
     assert.ok(!left.some((tab) => tab.url === pages.url(moved)), 'and closed in the private one');
   });
 
+  /** The history's rows in the tree page, opened and closed again. */
+  const historySteps = () =>
+    tree.evaluate(async () => {
+      const button = document.querySelector('.history-button');
+      if (button.disabled) return [];
+      button.click();
+      await new Promise((resolve) => setTimeout(resolve, 200));
+      const labels = [...document.querySelectorAll('.history .steps .label')];
+      const texts = labels.map((label) => label.textContent);
+      button.click();
+      return texts;
+    });
+  const privateName = `named${randomBytes(6).toString('hex')}`;
+
+  await t.test('a step on the private window is in the history while it is open', async () => {
+    const window = (await s.viewNodes()).find((n) => n.chromeWindowId === privateWindow);
+    await s.send({ type: 'rename', nodeId: window.id, name: privateName });
+    assert.ok(
+      await waitFor(async () => (await historySteps()).some((x) => x.includes(privateName))),
+    );
+  });
+
   await t.test('afterwards: the tab left private is nowhere, the moved one stored', async () => {
     await s.run((id) => chrome.windows.remove(id), privateWindow);
     assert.ok(
@@ -156,6 +178,19 @@ test('Firefox: private windows in the tree', { timeout: 180000, skip }, async (t
         async () => !(await s.viewNodes()).some((n) => n.chromeWindowId === privateWindow),
       ),
       'the private window left the tree',
+    );
+    // The tree page was a tab of the private window.
+    tree = await s.extensionPage('tree.html');
+    await tree.waitForSelector('.tree .row');
+    // Its steps went with it; the confirmed move is still there to undo.
+    const steps = await waitFor(async () => {
+      const now = await historySteps();
+      return now.some((label) => label.includes(privateName)) ? undefined : now;
+    });
+    assert.ok(steps, 'no step names the private window any more');
+    assert.ok(
+      steps.some((label) => label.includes(moved)),
+      steps.join(' | '),
     );
     await s.send({ type: 'backup-now' });
     const places = await waitFor(async () => {

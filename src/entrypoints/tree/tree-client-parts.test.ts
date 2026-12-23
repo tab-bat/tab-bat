@@ -8,6 +8,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
 import {
+  labsSetting,
   searchPageTextSetting,
   searchWordsSetting,
   settingsWaiting,
@@ -101,6 +102,18 @@ describe('the selection on the client', () => {
     expect(client.tabStopId).toBe('b');
   });
 
+  it('a drag with the mouse counts as dragging, a move with Ctrl+X does not', () => {
+    const { client } = connectedView();
+    expect(client.dragging).toBe(false);
+    client.dragIds = ['a'];
+    expect(client.dragging).toBe(true);
+    client.dragIds = [];
+    client.startMoving(['c']);
+    expect(client.dragIds).toEqual(['c']);
+    expect(client.dragging).toBe(false);
+    client.cancelMoving();
+  });
+
   it('a deleted node leaves the selection', () => {
     const { client, receive } = connectedView();
     client.select('d');
@@ -172,6 +185,23 @@ describe('the search on the client', () => {
     expect(client.filter?.hits.size).toBe(0);
   });
 
+  it('reads Labs and follows changes; not readable, every experiment stays off', async () => {
+    vi.useRealTimers();
+    const { client } = connectedView();
+    await labsSetting.setValue({ markFollowsFront: true });
+    expect(client.labsReady).toBe(false);
+    client.watchSettings();
+    await vi.waitFor(() => expect(client.labsReady).toBe(true));
+    expect(client.labs.markFollowsFront).toBe(true);
+    await labsSetting.setValue({});
+    await vi.waitFor(() => expect(client.labs.markFollowsFront).toBe(false));
+    vi.spyOn(labsSetting, 'getValue').mockRejectedValueOnce(new Error('gone'));
+    const other = connectedView().client;
+    other.watchSettings();
+    await vi.waitFor(() => expect(other.labsReady).toBe(true));
+    expect(other.labs.markFollowsFront).toBe(false);
+  });
+
   it('searching in words and page texts follows the settings', async () => {
     vi.useRealTimers();
     const { client } = connectedView();
@@ -207,6 +237,16 @@ describe('closing a notice', () => {
     client.showNotice('Just so', { transient: true });
     client.closeNotice();
     expect(no).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('titles being fetched', () => {
+  it('shows how far it is, until the background says it is over', () => {
+    const { client, receive } = connectedView();
+    receive({ type: 'title-progress', done: 0, total: 3 });
+    expect(client.titles).toEqual({ done: 0, total: 3 });
+    receive({ type: 'title-progress' });
+    expect(client.titles).toBeUndefined();
   });
 });
 

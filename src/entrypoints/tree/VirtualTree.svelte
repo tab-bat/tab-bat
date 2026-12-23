@@ -1,15 +1,20 @@
 <script lang="ts">
   import { flushSync } from 'svelte';
   import type { ListId, NodeId } from '@/lib/tree/types';
+  import { inArchive } from '@/lib/tree/selection';
   import {
     blockEnd,
     draggedRows,
     flatRows,
+    ghostPlace,
     treeRowHeights,
+    withGhost,
     type EntryRow,
-    type FlatRow,
     type RowGroup,
+    type ViewRow,
   } from '@/lib/tree/virtual-rows';
+  import { takesDrop, targetBlock } from '@/lib/tree/drop-place';
+  import DropGhost from './DropGhost.svelte';
   import ListHead from './ListHead.svelte';
   import TreeItem from './TreeItem.svelte';
   import { addVirtualRows, type TreeClient } from './tree-client.svelte';
@@ -40,16 +45,30 @@
     badgeOf?: (id: NodeId) => string | undefined;
   } = $props();
 
-  const rows = $derived(flatRows(client.nodes, groups, shown, (node) => client.expandedNow(node)));
-  const indexOf = $derived.by(() => {
-    // A plain lookup, made anew with the rows: no reactivity needed inside.
+  /** A plain lookup from a row's key to its place, made anew with the rows. */
+  function lookup(list: readonly ViewRow[]): Map<string, number> {
     // eslint-disable-next-line svelte/prefer-svelte-reactivity
     const map = new Map<string, number>();
-    rows.forEach((row, index) => map.set(row.key, index));
+    list.forEach((row, index) => map.set(row.key, index));
     return map;
-  });
+  }
 
-  const view = new VirtualView<FlatRow>({
+  /** The rows of the tree as they are, without the preview of the dragged entries. */
+  const treeRows = $derived(
+    flatRows(client.nodes, groups, shown, (node) => client.expandedNow(node)),
+  );
+  /**
+   * While dragging with a preview at the landing spot (Settings → Appearance): a faint copy
+   * of the dragged entries, or a placeholder, where they would land, a row of the view only.
+   */
+  const ghost = $derived.by(() => {
+    if (!client.drag.previewing || !client.dragging) return undefined;
+    return ghostPlace(treeRows, lookup(treeRows), client.dropTarget);
+  });
+  const rows = $derived(withGhost(treeRows, ghost));
+  const indexOf = $derived(lookup(rows));
+
+  const view = new VirtualView<ViewRow>({
     rows: () => rows,
     list: () => list,
     heights: treeRowHeights(),
@@ -81,7 +100,9 @@
     ),
   );
 
-  /** A drop after an expanded entry: the mark goes below the last row of its block. */
+  /**
+   * A drop after an expanded entry: the mark goes below the last row of its block.
+   */
   const dropEndIndex = $derived.by(() => {
     const target = client.dropTarget;
     if (target?.position !== 'after') return undefined;
@@ -90,6 +111,73 @@
     const end = blockEnd(rows, index);
     return end > index ? end : undefined;
   });
+
+  /**
+   * The entry shown at a place in the list (not a list's head), if any; past the preview of
+   * the dragged entries in the direction given.
+   */
+  const entryAt = (index: number, step: -1 | 1): NodeId | undefined => {
+    let at = index;
+    while (rows[at]?.kind === 'ghost') at += step;
+    const row = rows[at];
+    return row && row.kind !== 'list-head' && row.kind !== 'ghost' ? row.id : undefined;
+  };
+
+  /** Whether a row is grayed out while dragging: nothing dragged may land there. */
+  function greyedAt(index: number, id: NodeId): boolean {
+    if (!client.dragging || dragged.has(index)) return false;
+    // The archive as a whole takes the dragged windows (see Archive.svelte).
+    if (client.archiveTakes && inArchive(client.nodes, id)) return false;
+    return !takesDrop(client.nodes, client.dragIds, id, { alone: client.dragAlone });
+  }
+  /**
+   * A drop after an expanded entry, marked below the last row of its block: how many levels
+   * further left than that row the mark starts, at the level the entries land on.
+   */
+  const endMark = $derived.by(() => {
+    if (dropEndIndex === undefined || !client.dragging) return undefined;
+    const end = rows[dropEndIndex];
+    const own = indexOf.get(client.dropTarget?.id ?? '');
+    const row = own === undefined ? undefined : rows[own];
+    if (!end || end.kind === 'list-head' || !row || row.kind === 'list-head') return undefined;
+    return { at: dropEndIndex, shift: row.level - end.level };
+  });
+
+  /**
+   * The block the entries would land in (Settings → Appearance): the drag follows the target
+   * and shows its block only after the pointer stayed on a new one for a moment.
+   */
+  const blockNow = $derived(
+    client.drag.blockShown !== 'off' && client.dragging && client.dropLands
+      ? targetBlock(client.nodes, client.dropTarget)
+      : undefined,
+  );
+  $effect(() => client.drag.aimBlock(blockNow));
+  /** Its rows: from the block's own row to the last row inside it. */
+  const block = $derived.by(() => {
+    if (client.drag.blockShown === 'off' || !client.dragging) return undefined;
+    const id = client.drag.block;
+    const index = id === undefined ? undefined : indexOf.get(id);
+    const row = index === undefined ? undefined : rows[index];
+    if (index === undefined || !row || row.kind === 'list-head') return undefined;
+    return { from: index, to: blockEnd(rows, index), level: row.level };
+  });
+  /**
+   * The tree lines passing the preview of the dragged entries on the left, as for a row of its
+   * level there: those of the row above, with that row's own line where it is the parent.
+   */
+  function ghostGuides(index: number, level: number): { guides: boolean[]; end: boolean } {
+    const up = rows[index - 1];
+    const down = rows[index + 1];
+    const end = !down || down.kind === 'list-head' || down.level < level;
+    if (!up || up.kind === 'list-head' || up.kind === 'ghost') return { guides: [], end };
+    const guides = up.level === level - 1 ? [...up.guides, !up.last] : up.guides;
+    return { guides: guides.slice(0, Math.max(0, level - 2)), end };
+  }
+  const blockAt = (index: number) =>
+    block !== undefined && index >= block.from && index <= block.to
+      ? { level: block.level, first: index === block.from, last: index === block.to }
+      : undefined;
 
   /** The windows under each list's head, for its count. */
   const countOf = (listId: ListId) => groups.find((group) => group.listId === listId)?.ids.length;
@@ -117,7 +205,17 @@
     <li class="gap" role="none" style:height="{item.height}px"></li>
   {:else}
     {@const row = rows[item.index]!}
-    {#if row.kind === 'list-head'}
+    {#if row.kind === 'ghost'}
+      <DropGhost
+        {client}
+        level={row.level}
+        windowId={row.windowId}
+        lines={ghostGuides(item.index, row.level)}
+        above={entryAt(item.index - 1, -1)}
+        below={entryAt(item.index + 1, 1)}
+        measure={view.measure(row)}
+      />
+    {:else if row.kind === 'list-head'}
       <ListHead
         {client}
         list={client.shownLists.find((one) => one.id === row.listId) ?? {
@@ -141,6 +239,11 @@
           dropAfter: dropEndIndex === item.index,
           dimmed: dragged.has(item.index),
           measure: view.measure(entry),
+          above: entryAt(item.index - 1, -1),
+          below: entryAt(item.index + 1, 1),
+          greyed: greyedAt(item.index, entry.id),
+          endShift: endMark?.at === item.index ? endMark.shift : undefined,
+          block: blockAt(item.index),
         }}
       />
     {/if}

@@ -3,6 +3,7 @@
 // the Tab-Bat window, with no normal window to take them: Firefox opens no tab without a
 // window then, and with a private window open it would put the tab there. They open in a new
 // normal window instead.
+// covers: src/lib/normal-window.ts, src/lib/background/browser-actions/import.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';

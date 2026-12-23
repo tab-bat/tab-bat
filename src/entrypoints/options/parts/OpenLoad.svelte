@@ -1,18 +1,28 @@
 <script lang="ts">
   import DefaultChoice from '../marks/DefaultChoice.svelte';
+  import DefaultHint from '../marks/DefaultHint.svelte';
   import { t } from '@/lib/i18n';
   import { isFirefox } from '@/lib/platform';
-  import { openLoadSetting, type OpenLoadMode } from '@/lib/settings';
+  import { openLoadMarkedSetting, openLoadSetting, type OpenLoadMode } from '@/lib/settings';
   import { save } from './save.svelte';
+  import { follow } from '../follow';
 
   /** A saved window opens with every tab loaded, or only its active one. */
   let openLoad = $state<OpenLoadMode>(openLoadSetting.fallback);
+  /** Then also the tabs marked "Open with the window"; without effect while all tabs load. */
+  let marked = $state(openLoadMarkedSetting.fallback);
   let loaded = $state(false);
-  void openLoadSetting.getValue().then((mode) => {
-    openLoad = mode;
-    loaded = true;
-  });
-  openLoadSetting.watch((mode) => (openLoad = mode));
+  void Promise.all([openLoadSetting.getValue(), openLoadMarkedSetting.getValue()]).then(
+    ([mode, on]) => {
+      openLoad = mode;
+      marked = on;
+      loaded = true;
+    },
+  );
+  follow(openLoadSetting, (mode) => (openLoad = mode));
+  follow(openLoadMarkedSetting, (on) => (marked = on));
+  const fixed = $derived(openLoad !== 'unloaded');
+  const uid = $props.id();
 </script>
 
 {#if loaded}
@@ -41,6 +51,29 @@
       {#if !isFirefox}
         <span class="hint">{t.options.openUnloadedChrome}</span>
       {/if}
+    </label>
+    <!-- While it cannot be changed it is aria-disabled, not disabled: the keys reach it and a
+         screen reader reads the reason (also shown below it) as its description. -->
+    <label>
+      <input
+        type="checkbox"
+        checked={marked}
+        aria-disabled={fixed ? 'true' : undefined}
+        aria-describedby={fixed ? `${uid}-reason` : undefined}
+        onclick={(event) => {
+          if (fixed) event.preventDefault();
+        }}
+        onchange={(event) =>
+          save(openLoadMarkedSetting.setValue((marked = event.currentTarget.checked)))}
+      />
+      {t.options.openLoadMarked}
+      <span class="hint">{t.options.openLoadMarkedHint}</span>
+      {#if fixed}
+        <span class="hint" id="{uid}-reason" aria-hidden="true">
+          {t.options.openLoadMarkedFixed}
+        </span>
+      {/if}
+      <DefaultHint setting="openLoadMarked" />
     </label>
   </fieldset>
 {/if}

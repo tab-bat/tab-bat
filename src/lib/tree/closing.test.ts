@@ -42,9 +42,13 @@ const tabsOf = (sync: TreeSync, id: NodeId) =>
  */
 function predictAndClose(
   prepare: (sync: TreeSync, windowId: NodeId) => void,
-  { archiveSize = 5, urls }: { archiveSize?: number; urls?: string[] } = {},
+  {
+    archiveSize = 5,
+    urls,
+    follows = false,
+  }: { archiveSize?: number; urls?: string[]; follows?: boolean } = {},
 ): { predicted: ClosingOutcome | undefined; actual: ClosingOutcome } {
-  const { sync, clock } = setup({ archiveSize });
+  const { sync, clock } = setup({ archiveSize, marksFollowFront: () => follows });
   sync.syncWindow(
     urls === undefined
       ? win(1, [10, 11, 12])
@@ -56,7 +60,7 @@ function predictAndClose(
   for (const id of [10, 11, 12]) sync.tabRemoved(id, { isWindowClosing: true });
   sync.windowRemoved(1);
   expect((sync.tree.require(windowId) as WindowNode).closingSince).toBeDefined();
-  const predicted = closingOutcome(sync.tree.map, windowId, archiveSize, false);
+  const predicted = closingOutcome(sync.tree.map, windowId, archiveSize, false, follows);
   clock.now = 5000;
   sync.finishPendingClosings();
 
@@ -331,6 +335,21 @@ describe('a window of new tab pages only', () => {
     expect(actual).toBe('split');
   });
 
+  it('tab by tab: an open tab with a place in the queue stays saved too, so the queue stays', () => {
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('e', 'w', { chromeTabId: 10, readingMark: true });
+    tree.tab('b', 'w', { chromeTabId: 11, queueOrder: 1 });
+    tree.tab('c', 'w', { chromeTabId: 12 });
+    const window = tree.nodes.get('w') as WindowNode;
+    const all = ['e', 'b', 'c'].map((id) => tree.nodes.get(id)!);
+    expect(goingTabs(all, window).map((n) => n.id)).toEqual(['c']);
+    // Pinned, or while tab by tab is off, the place counts for nothing.
+    const pinned = { ...(tree.nodes.get('b') as TabNode), pinned: true };
+    expect(goingTabs([pinned], window)).toHaveLength(1);
+    expect(goingTabs(all, { ...window, nextOnClose: undefined })).toHaveLength(3);
+  });
+
   it('tab by tab: a window whose only open tab is the one being read stays as it is', () => {
     const tree = new TestTree();
     tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
@@ -342,6 +361,103 @@ describe('a window of new tab pages only', () => {
     (tree.nodes.get('w') as WindowNode).nextOnClose = 'order';
     (tree.nodes.get('e') as TabNode).pinned = true;
     expect(closingOutcome(tree.nodes, 'w', 5, false)).toBe('archive');
+  });
+
+  it('Labs, the mark follows the front: closing an unnamed window worked tab by tab keeps all its open tabs', () => {
+    // The example: E marked, A, F, G open beside it, B, C, D waiting; a new tab page open too.
+    const tree = new TestTree();
+    tree.window('w', { chromeWindowId: 1, nextOnClose: 'order' });
+    tree.tab('a', 'w', { chromeTabId: 10 });
+    tree.tab('e', 'w', { chromeTabId: 12, readingMark: true });
+    tree.tab('f', 'w', { chromeTabId: 13 });
+    tree.tab('g', 'w', { chromeTabId: 14 });
+    for (const [id, queueOrder] of [
+      ['b', 1],
+      ['c', 2],
+      ['d', 3],
+    ] as const) {
+      tree.tab(id, 'w', { queueOrder });
+    }
+    const window = tree.nodes.get('w') as WindowNode;
+    const all = ['a', 'e', 'f', 'g', 'b', 'c', 'd'].map((id) => tree.nodes.get(id)!);
+    expect(goingTabs(all, window, true)).toEqual([]);
+    for (const size of [5, 0])
+      expect(closingOutcome(tree.nodes, 'w', size, false, true)).toBe('keep');
+    // Off: A, F, G go, to the archive or, without one, away.
+    expect(goingTabs(all, window).map((n) => n.id)).toEqual(['a', 'f', 'g']);
+    expect(closingOutcome(tree.nodes, 'w', 5, false)).toBe('split');
+    expect(closingOutcome(tree.nodes, 'w', 0, false)).toBe('trim');
+    // An empty new tab page holds nothing to read: it goes; a start tab stays as before.
+    tree.tab('n', 'w', { chromeTabId: 15, url: 'chrome://newtab/' });
+    const blank = tree.nodes.get('n')!;
+    expect(goingTabs([...all, blank], window, true).map((n) => n.id)).toEqual(['n']);
+    expect(closingOutcome(tree.nodes, 'w', 5, false, true)).toBe('trim');
+    // Not tab by tab: as without Labs.
+    window.nextOnClose = undefined;
+    expect(goingTabs(all, window, true).map((n) => n.id)).toEqual(['a', 'e', 'f', 'g']);
+  });
+
+  it('Labs: closing drops only the empty new tab page, the other open tabs stay saved', () => {
+    for (const archiveSize of [5, 0]) {
+      const { sync, clock } = setup({ archiveSize, marksFollowFront: () => true });
+      sync.syncWindow({
+        id: 1,
+        tabs: [tab(10, 1), tab(11, 1), tab(12, 1, 'chrome://newtab/')],
+      });
+      const windowId = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+      sync.tree.update<WindowNode>(windowId, { nextOnClose: 'order' });
+      for (const id of [10, 11, 12]) sync.tabRemoved(id, { isWindowClosing: true });
+      sync.windowRemoved(1);
+      expect(closingOutcome(sync.tree.map, windowId, archiveSize, false, true)).toBe('trim');
+      clock.now = 5000;
+      sync.finishPendingClosings();
+      expect(tabsOf(sync, windowId).map((n) => [n.url, n.chromeTabId])).toEqual([
+        ['https://example.com/10', null],
+        ['https://example.com/11', null],
+      ]);
+      expect(sync.tree.childrenOf(ROOT_ID)).toHaveLength(1);
+    }
+  });
+
+  it('Labs: the closing a window shows beforehand is what it then does', () => {
+    const { predicted, actual } = predictAndClose(
+      (sync, windowId) => sync.tree.update<WindowNode>(windowId, { nextOnClose: 'order' }),
+      { follows: true },
+    );
+    expect(predicted).toBe('keep');
+    expect(actual).toBe('keep');
+  });
+
+  it('a tab marked "Open with the window" stays saved when its window goes to the archive', () => {
+    const mark = (mode: Partial<WindowNode>) =>
+      predictAndClose((sync, windowId) => {
+        sync.tree.update<WindowNode>(windowId, mode);
+        sync.tree.update<TabNode>(tabsOf(sync, windowId)[1]!.id, { startTab: true });
+      });
+    expect(mark({ nextOnClose: 'order' })).toEqual({ predicted: 'split', actual: 'split' });
+    // One by one the window stays whole anyway; in any other the mark does nothing.
+    expect(mark({ locked: true })).toEqual({ predicted: 'keep', actual: 'keep' });
+    expect(mark({})).toEqual({ predicted: 'archive', actual: 'archive' });
+  });
+
+  it('a tab marked so closed alone stays saved in its place where the mark counts, else it goes', () => {
+    for (const [mode, kept] of [
+      [{ nextOnClose: 'order' }, true],
+      [{ locked: true }, true],
+      [{}, false],
+    ] as const) {
+      const { sync } = setup();
+      sync.syncWindow(win(1, [10, 11, 12]));
+      const windowId = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+      const before = tabsOf(sync, windowId).map((n) => n.id);
+      sync.tree.update<WindowNode>(windowId, mode);
+      sync.tree.update<TabNode>(before[1]!, { startTab: true });
+      sync.tabRemoved(11);
+      expect(tabsOf(sync, windowId).map((n) => n.id)).toEqual(
+        kept ? before : [before[0], before[2]],
+      );
+      if (kept) expect(sync.tree.get(before[1]!)).toMatchObject({ chromeTabId: null });
+    }
   });
 
   it('a window opened from the archive goes back to it whole', () => {

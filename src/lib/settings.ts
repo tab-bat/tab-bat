@@ -9,6 +9,7 @@ import { UNLIMITED_ARCHIVE } from './tree/sync';
 import type { ListInfo } from './tree/lists';
 import type { IncomingJoin, OutgoingJoin } from './background/list-join';
 import type { DeviceId } from './guards';
+import type { NoteRun, NoteWriters } from './shared/presence';
 import { MAIN_LIST, PRIVATE_LIST, type ListId } from './tree/types';
 import type { LabChoices } from './labs';
 import type { CleanupJobs } from './lists/backup-cleanups';
@@ -246,6 +247,44 @@ export const windowLabelSetting = storage.defineItem<WindowLabelMode>('local:win
 });
 
 /**
+ * What the tree shows where dragged entries would land, besides the mark: nothing more
+ * (`off`), a faint copy of them as a row of its own (`preview`), or an empty placeholder in
+ * the accent color (`placeholder`); the rows below make room for both.
+ */
+export const DROP_PREVIEW_MODES = ['off', 'preview', 'placeholder'] as const;
+export type DropPreviewMode = (typeof DROP_PREVIEW_MODES)[number];
+
+export const dropPreviewSetting = storage.defineItem<DropPreviewMode>('local:dropPreview', {
+  fallback: 'off',
+});
+
+/** A stored preview choice as one this version has, else the default (a newer version's). */
+export function dropPreviewOf(value: unknown): DropPreviewMode {
+  return (DROP_PREVIEW_MODES as readonly unknown[]).includes(value)
+    ? (value as DropPreviewMode)
+    : dropPreviewSetting.fallback;
+}
+
+/**
+ * How the tree shows the block (window or entry) dragged entries would land in, once the
+ * pointer stayed on it for a moment: not at all, tinted, with a bar at its indent along its
+ * rows, or with the bar and a lighter tint.
+ */
+export const DROP_BLOCK_MODES = ['off', 'tint', 'bar', 'barTint'] as const;
+export type DropBlockMode = (typeof DROP_BLOCK_MODES)[number];
+
+export const dropBlockSetting = storage.defineItem<DropBlockMode>('local:dropBlock', {
+  fallback: 'off',
+});
+
+/** A stored block choice as one this version has, else the default (a newer version's). */
+export function dropBlockOf(value: unknown): DropBlockMode {
+  return (DROP_BLOCK_MODES as readonly unknown[]).includes(value)
+    ? (value as DropBlockMode)
+    : dropBlockSetting.fallback;
+}
+
+/**
  * A whole number between 0 and `MAX_ARCHIVE_SIZE`, `UNLIMITED_ARCHIVE` for any negative
  * number, or undefined for anything that is not a number.
  */
@@ -278,6 +317,14 @@ export type OpenLoadMode = (typeof OPEN_LOAD_MODES)[number];
 
 export const openLoadSetting = storage.defineItem<OpenLoadMode>('local:openLoad', {
   fallback: 'load',
+});
+
+/**
+ * With only the active tab loading (`unloaded` above): whether the tabs marked "Open with the
+ * window" load too, where the mark counts (see `windowLoads`). Without effect otherwise.
+ */
+export const openLoadMarkedSetting = storage.defineItem<boolean>('local:openLoadMarked', {
+  fallback: true,
 });
 
 /**
@@ -521,8 +568,25 @@ export const removedDevicesSetting = storage.defineItem<Record<DeviceId, number>
   { fallback: {} },
 );
 
-/** When this installation last wrote its note into `devices/` (to notice a shared id). */
+/**
+ * When this installation last wrote its note into `devices/` (to notice a shared id). After a
+ * crash of the computer it may be older than that note.
+ */
 export const lastWriteSetting = storage.defineItem<number | null>('local:presenceLastWrite', {
+  fallback: null,
+});
+
+/** The browser sessions this installation wrote its notes in, and a note it does not know. */
+export const noteWritersSetting = storage.defineItem<NoteWriters>('local:presenceWriters', {
+  fallback: { runs: [] },
+});
+
+/**
+ * This browser session in this installation's notes: a random id, and where it wrote them. In
+ * the session storage: it outlasts a restart of the background and is never in a copied
+ * profile.
+ */
+export const noteRunItem = storage.defineItem<NoteRun | null>('session:presenceRun', {
   fallback: null,
 });
 
@@ -549,12 +613,15 @@ const PORTABLE_ITEMS = {
   openWarningTabs: openWarningSetting,
   partialWindow: partialWindowSetting,
   openLoad: openLoadSetting,
+  openLoadMarked: openLoadMarkedSetting,
   quickSort: quickSortSetting,
   theme: themeSetting,
   themeColors: customColorsSetting,
   language: languageSetting,
   motion: motionSetting,
   windowLabel: windowLabelSetting,
+  dropPreview: dropPreviewSetting,
+  dropBlock: dropBlockSetting,
   autostart: autostartSetting,
   closeStartWindow: closeStartWindowSetting,
   badgeSync: badgeSyncSetting,

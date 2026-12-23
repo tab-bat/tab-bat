@@ -1,13 +1,28 @@
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
   import { intlLocale, t } from '@/lib/i18n';
   import { agoText } from '@/lib/relative-time';
+  import { confirmAction } from '@/lib/ui/ask.svelte';
   import { keepInView } from '@/lib/ui/keep-in-view';
   import { menuKeys } from '@/lib/ui/menu-keys';
-  import { historyRows, UNDO_STEPS_KEPT, type HistoryRow, type StepRow } from '@/lib/undo-history';
+  import {
+    historyRows,
+    PRIVATE_STEPS_KEPT,
+    UNDO_STEPS_KEPT,
+    type HistoryRow,
+    type StepRow,
+  } from '@/lib/undo-history';
   import Icon from './Icon.svelte';
   import type { TreeClient } from './tree-client.svelte';
 
-  let { client }: { client: TreeClient } = $props();
+  interface Props {
+    client: TreeClient;
+    /** Takes the focus when the history has emptied: its button cannot be used then. */
+    onEmptied?: () => void;
+  }
+  let { client, onEmptied }: Props = $props();
+
+  let root = $state<HTMLElement>();
 
   /** Whether the history is open, and the time its "how long ago" counts from. */
   let open = $state(false);
@@ -28,9 +43,26 @@
   }
 
   /** Takes back every step of its side up to and including the one chosen, as one action. */
-  function choose(kind: 'undo' | 'redo', count: number) {
+  function choose(kind: 'undo' | 'redo', through: string) {
     open = false;
-    client.takeBack(kind, count);
+    client.takeBack(kind, through);
+  }
+
+  /** Forgets every step, after asking: the one thing here that cannot be undone. */
+  async function clear() {
+    open = false;
+    // The focus is back on the button first: the question gives it back to what has it now.
+    await tick();
+    const yes = await confirmAction({
+      title: t.dialogs.clearHistoryConfirm,
+      text: t.dialogs.clearHistoryText,
+      action: t.dialogs.clearHistory,
+      danger: true,
+    });
+    if (yes) client.send({ type: 'clear-history' });
+    // Emptied while the question was open: the button it gives the focus back to is disabled.
+    await tick();
+    if (empty && document.activeElement === document.body) onEmptied?.();
   }
 
   function closeOnOutsideClick(event: MouseEvent) {
@@ -45,15 +77,21 @@
     queueMicrotask(() => menu.querySelector<HTMLElement>('[data-next]')?.focus());
   }
 
-  // Nothing left to show (the steps were forgotten meanwhile): closed.
-  $effect(() => {
-    if (empty) open = false;
+  // Nothing left to show (cleared, or the steps were forgotten meanwhile): closed. Before the
+  // button is disabled, as the page would have the focus after that.
+  $effect.pre(() => {
+    if (!empty) return;
+    untrack(() => {
+      const focused = root?.contains(document.activeElement) === true;
+      open = false;
+      if (focused) onEmptied?.();
+    });
   });
 </script>
 
 <svelte:window onclick={closeOnOutsideClick} />
 
-<div class="history">
+<div class="history" bind:this={root}>
   <button
     type="button"
     class="history-button"
@@ -80,13 +118,13 @@
             <!-- The time runs down: the oldest step at the top, an arrow down to "Now". -->
             <div class="older" aria-hidden="true">{t.tree.historyOlder}</div>
             <div class="steps past">
-              {#each undoRows as row (row.key)}
+              {#each undoRows as row (row.step.id)}
                 <button
                   type="button"
                   role="menuitem"
                   data-next={row.count === 1 ? '' : undefined}
                   title={t.tree.historyUndoTo(row.step.label, row.count)}
-                  onclick={() => choose('undo', row.count)}
+                  onclick={() => choose('undo', row.step.id)}
                 >
                   <span class="label">{row.step.label}</span>
                   <span class="ago">{agoText(row.step.at, now, intlLocale())}</span>
@@ -101,14 +139,14 @@
         {#if redoRows.length > 0}
           <div role="group" aria-label={t.tree.historyRedo}>
             <div class="steps undone">
-              {#each redoRows as row (row.key)}
+              {#each redoRows as row (row.step.id)}
                 <button
                   type="button"
                   role="menuitem"
                   class="redo"
                   data-next={row.count === 1 && undoRows.length === 0 ? '' : undefined}
                   title={t.tree.historyRedoTo(row.step.label, row.count)}
-                  onclick={() => choose('redo', row.count)}
+                  onclick={() => choose('redo', row.step.id)}
                 >
                   <span class="label">{row.step.label}</span>
                   <span class="ago">{agoText(row.step.at, now, intlLocale())}</span>
@@ -117,8 +155,14 @@
             </div>
           </div>
         {/if}
+        <div class="line" role="separator"></div>
+        <button type="button" role="menuitem" class="clear" onclick={() => void clear()}>
+          {t.dialogs.clearHistory}
+        </button>
       </div>
-      <p id="undo-history-kept" class="kept">{t.tree.historyKept(UNDO_STEPS_KEPT)}</p>
+      <p id="undo-history-kept" class="kept">
+        {t.tree.historyKept(UNDO_STEPS_KEPT, PRIVATE_STEPS_KEPT)}
+      </p>
     </div>
   {/if}
 </div>
@@ -317,7 +361,7 @@
     align-items: center;
     gap: 0.5rem;
     margin: 0.2rem 0.6rem 0.2rem calc(var(--line) - 4px);
-    color: var(--accent);
+    color: var(--accent-text);
     font-size: 0.8em;
     font-weight: 600;
   }
@@ -335,6 +379,27 @@
     flex: 1;
     border-top: 2px solid var(--accent);
     content: '';
+  }
+
+  /* The filled dots, as the arrow's head above. */
+  @media (forced-colors: active) {
+    .past [data-next]::before,
+    .now::before {
+      forced-color-adjust: none;
+      border-color: CanvasText;
+      background: CanvasText;
+    }
+  }
+
+  /* Below the steps, apart from the timeline. */
+  .line {
+    margin: 0.35rem 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .clear {
+    width: 100%;
+    color: var(--danger);
   }
 
   /* A note below the steps, apart from them; it wraps within the width the steps take. */

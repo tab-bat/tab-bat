@@ -86,13 +86,198 @@ export function sharedByTests(path: string): boolean {
 }
 
 /**
- * Files every guard depends on: those many tests depend on (`sharedByTests`), and the
- * mutation spot check itself, which applies each mutation and judges its outcome. A change
- * to one can weaken any guard. The list is not one of them: a change to it is read entry by
- * entry (`guardsTouchedBy`).
+ * The configuration every unit test is built with: Vitest's, the packages, and TypeScript's
+ * and WXT's (Vitest builds with them; WXT's plugin reads `wxt.config.ts`). A change to one
+ * runs all unit tests (`runsAllUnitTests` in `changed-checks.ts`) and tries every guard.
+ */
+export const TEST_CONFIGURATION = [
+  'vitest.config.ts',
+  'package.json',
+  'package-lock.json',
+  'tsconfig.json',
+  'wxt.config.ts',
+];
+
+/**
+ * Files every guard depends on: the configuration of the tests (`TEST_CONFIGURATION`) and the
+ * mutation spot check itself, which applies each mutation and judges its outcome. A change to
+ * one can weaken any guard. A shared test helper is not one of them: it weakens the guards
+ * whose tests import it (`testsReaching`). The list is not one either: a change to it is read
+ * entry by entry (`guardsTouchedBy`).
  */
 export function sharedByGuards(path: string): boolean {
-  return sharedByTests(path) || ['scripts/mutate.mjs', 'src/lib/mutate-check.ts'].includes(path);
+  return (
+    TEST_CONFIGURATION.includes(path) ||
+    ['scripts/mutate.mjs', 'src/lib/mutate-check.ts'].includes(path)
+  );
+}
+
+/**
+ * The setup files of `vitest.config.ts` (`test.setupFiles`, without WXT's virtual one): every
+ * test runs them first, as if it imported them. `mutate-check.test.ts` compares the two.
+ */
+export const SETUP_FILES = ['src/test/machine.ts', 'src/test/setup.ts'];
+
+/** A file of the repository and its text. */
+export interface SourceFile {
+  path: string;
+  source: string;
+}
+
+/**
+ * Files whose dependencies `dependencies` reads: code, styles and data. `scripts/mutate.mjs`
+ * reads these of the repository.
+ */
+export function isSourceFile(path: string): boolean {
+  return /\.(ts|js|mjs|cjs|svelte|json|css|html)$/.test(path);
+}
+
+/**
+ * The modules a file names: static imports and re-exports at the start of a line (not those
+ * in a test's texts), `import()` with a fixed text, and the modules Vitest's `vi.mock` family
+ * loads. Packages too; `resolveImport` leaves them out.
+ */
+export function importsOf(source: string): string[] {
+  const found = new Set<string>();
+  for (const match of source.matchAll(
+    /^[ \t]*(?:<script[^>]*>[ \t]*)?(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\s+from\s*)?['"]([^'"\n]+)['"]|\bimport\s*\(\s*['"]([^'"\n]+)['"]\s*\)|\bvi\.(?:mock|doMock|unmock|doUnmock|importActual|importMock)\(\s*['"]([^'"\n]+)['"]/gm,
+  )) {
+    found.add((match[1] ?? match[2] ?? match[3]) as string);
+  }
+  return [...found];
+}
+
+/** The endings tried for a module named without one (or with `.js` for a `.ts` file). */
+const ENDINGS = [
+  '',
+  '.ts',
+  '.js',
+  '.mjs',
+  '.svelte',
+  '.svelte.ts',
+  '.json',
+  '/index.ts',
+  '/index.js',
+];
+
+/**
+ * The file of the repository a module name in `from` means, or `null` for a package (or
+ * Node's own modules). `undefined`: a name of the repository (relative, or WXT's `@/`, `~/`,
+ * `@@/`, `~~/`) for which no file `exists`. Paths relative to the repository, with `/`.
+ */
+export function resolveImport(
+  from: string,
+  name: string,
+  exists: (path: string) => boolean,
+): string | null | undefined {
+  const bare = name.replace(/[?#].*$/, '');
+  let start: string;
+  if (bare.startsWith('./') || bare.startsWith('../')) {
+    start = `${from.slice(0, from.lastIndexOf('/') + 1)}${bare}`;
+  } else if (/^[@~]\//.test(bare) || bare === '@' || bare === '~') {
+    start = `src/${bare.slice(2)}`;
+  } else if (/^(@@|~~)\//.test(bare)) {
+    start = bare.slice(3);
+  } else {
+    return null;
+  }
+  const parts: string[] = [];
+  for (const part of start.split('/')) {
+    if (part === '..') parts.pop();
+    else if (part !== '.' && part !== '') parts.push(part);
+  }
+  const path = parts.join('/');
+  const candidates = [
+    ...ENDINGS.map((ending) => `${path}${ending}`),
+    ...(path.endsWith('.js') ? [path.replace(/\.js$/, '.ts')] : []),
+  ];
+  return candidates.find(exists);
+}
+
+/** The names of a file's imports that `resolveImport` finds no file for. */
+export interface Unresolved {
+  from: string;
+  name: string;
+}
+
+/**
+ * Which files each file depends on: those it imports (`importsOf`, `resolveImport`), and for
+ * a test or a shared test helper (`sharedByTests`) also the helpers (`isTestHelper`) whose
+ * name with its ending it holds, as a test does that reads a helper's data instead of
+ * importing it. `unresolved`: names of the repository
+ * that lead to no file (`mutate-check.test.ts` holds the repository to none).
+ */
+export function dependencies(files: readonly SourceFile[]): {
+  uses: Map<string, Set<string>>;
+  unresolved: Unresolved[];
+} {
+  const paths = new Set(files.map((file) => file.path));
+  const exists = (path: string) => paths.has(path);
+  const helpers = files.filter((file) => isTestHelper(file.path)).map((file) => file.path);
+  const uses = new Map<string, Set<string>>();
+  const unresolved: Unresolved[] = [];
+  for (const { path, source } of files) {
+    const used = new Set<string>();
+    for (const name of path.endsWith('.json') ? [] : importsOf(source)) {
+      const target = resolveImport(path, name, exists);
+      if (target === undefined) unresolved.push({ from: path, name });
+      else if (target !== null && target !== path) used.add(target);
+    }
+    // Only tests and helpers read a helper's data; the code under test names them in its
+    // comments at most.
+    const reads = isTest(path) || sharedByTests(path);
+    for (const helper of reads ? helpers : []) {
+      if (helper !== path && source.includes(helper.slice(helper.lastIndexOf('/') + 1)))
+        used.add(helper);
+    }
+    uses.set(path, used);
+  }
+  return { uses, unresolved };
+}
+
+/** A test file of Vitest (`vitest.config.ts`: `src/**\/*.test.ts`, `eslint-rules/**\/*.test.js`). */
+const isTest = (path: string) => /\.test\.(ts|js)$/.test(path);
+
+/**
+ * A shared test helper (`sharedByTests`) that is not a test itself and not shared by every
+ * guard (`sharedByGuards`): a change to it weakens the guards whose tests import it.
+ */
+export function isTestHelper(path: string): boolean {
+  return sharedByTests(path) && !isTest(path) && !sharedByGuards(path);
+}
+
+/**
+ * Which tests a change to the shared test helpers `helpers` can weaken: a predicate for a
+ * test file or a folder of tests (a guard's `tests`) that holds when the test, or a test in
+ * the folder, depends on one of them, also through other files (`dependencies`). A guarded
+ * file that depends on one counts the same way. `undefined` means every test: when a setup
+ * file (`SETUP_FILES`, run before every test) depends on one, and when no file depends on a
+ * helper at all (it may be read in a way `dependencies` does not see).
+ */
+export function testsReaching(
+  helpers: readonly string[],
+  files: readonly SourceFile[],
+): ((target: string) => boolean) | undefined {
+  const { uses } = dependencies(files);
+  const usedBy = new Map<string, string[]>();
+  for (const [path, used] of uses) {
+    for (const target of used) usedBy.set(target, [...(usedBy.get(target) ?? []), path]);
+  }
+  if (helpers.some((helper) => (usedBy.get(helper) ?? []).length === 0)) return undefined;
+  const reached = new Set<string>();
+  const queue = [...helpers];
+  while (queue.length > 0) {
+    const path = queue.pop() as string;
+    if (reached.has(path)) continue;
+    reached.add(path);
+    queue.push(...(usedBy.get(path) ?? []));
+  }
+  if (SETUP_FILES.some((setup) => reached.has(setup))) return undefined;
+  return (target: string) => {
+    const t = target.replaceAll('\\', '/').replace(/\/$/, '');
+    if (reached.has(t)) return true;
+    return [...reached].some((path) => path.startsWith(`${t}/`) && isTest(path));
+  };
 }
 
 const GUARDS_FILE = 'scripts/guards.json';
@@ -103,18 +288,29 @@ const GUARDS_FILE = 'scripts/guards.json';
  * backslash), and all of them when a file they share changed (`sharedByGuards`). When the
  * list itself changed, the entries that are new or differ from `before` (the list at the
  * start of the change, by id); without `before` (no list then, or one that cannot be read)
- * all of them. Other files the guarded file or its tests import are not followed. For
- * day-to-day work (`--changed-since`); a release tries every guard.
+ * all of them. When a shared test helper changed (`isTestHelper`), the guards whose tests
+ * depend on it (`testsReaching`, from `files`: the files of the repository with their text);
+ * without `files`, or when `testsReaching` cannot tell, all of them. Other files the guarded
+ * file or its tests import are not followed. For day-to-day work (`--changed-since`); a
+ * release tries every guard.
  */
 export function guardsTouchedBy(
   guards: readonly Guard[],
   changed: Iterable<string>,
   before?: readonly Guard[],
+  files?: readonly SourceFile[],
 ): Guard[] {
   const slash = (path: string) => path.replaceAll('\\', '/');
   const paths = [...new Set([...changed].map(slash))];
   const listChanged = paths.includes(GUARDS_FILE);
   if (paths.some(sharedByGuards) || (listChanged && before === undefined)) return [...guards];
+  const helpers = paths.filter(isTestHelper);
+  let reaches: (target: string) => boolean = () => false;
+  if (helpers.length > 0) {
+    const reaching = files === undefined ? undefined : testsReaching(helpers, files);
+    if (reaching === undefined) return [...guards];
+    reaches = reaching;
+  }
   // Both lists come from `parseGuards`, which writes the fields in one order.
   const old = new Map((before ?? []).map((g) => [g.id, JSON.stringify(g)]));
   const isNewOrChanged = (guard: Guard) =>
@@ -124,7 +320,12 @@ export function guardsTouchedBy(
     return paths.some((path) => path === t || path.startsWith(`${t}/`));
   };
   return guards.filter(
-    (guard) => isNewOrChanged(guard) || touches(guard.file) || guard.tests.some(touches),
+    (guard) =>
+      isNewOrChanged(guard) ||
+      touches(guard.file) ||
+      guard.tests.some(touches) ||
+      reaches(guard.file) ||
+      guard.tests.some(reaches),
   );
 }
 
@@ -222,11 +423,18 @@ export function passedFiles(text: string): Set<string> {
 /** The message of a test that Vitest stopped for taking too long. */
 const TIMED_OUT = /^(Error: )?(Test|Hook) timed out in \d+ ?ms/;
 
+/** The message of a step over its time budget (`expectInBudget`, `src/lib/test/large.ts`). */
+const OVER_BUDGET = /: took \d+ ms, budget \d+ ms\b/;
+
+/** The longest part of a failure's message `outcomeOf` names: its first line, shortened. */
+const SHOWN = 160;
+
 /**
  * Whether a run of the tests caught the mutation. A passing run did not; a run in which a
- * test failed with something else than its timeout did. Everything else says nothing about
- * the guard and is `broken`: a run without a report (crashed, stopped), a test file that
- * could not be run, or only timeouts (a busy machine fails a test that way too).
+ * test failed a check did, and the first such failure is named. Everything else says nothing
+ * about the guard and is `broken`: a run without a report (crashed, stopped), a test file
+ * that could not be run, or only timeouts and time budgets (a busy machine fails a test that
+ * way too).
  */
 export function outcomeOf(
   exitCode: number | null,
@@ -234,7 +442,22 @@ export function outcomeOf(
 ): { outcome: Outcome; detail?: string } {
   if (exitCode === 0) return { outcome: 'survived' };
   if (!report) return { outcome: 'broken', detail: 'the test run ended without a report' };
-  if (report.failures.some((message) => !TIMED_OUT.test(message))) return { outcome: 'caught' };
+  const evidence = report.failures.find(
+    (message) => !TIMED_OUT.test(message) && !OVER_BUDGET.test(message),
+  );
+  if (evidence !== undefined) {
+    const line = evidence.split('\n')[0]?.trim() ?? '';
+    return {
+      outcome: 'caught',
+      detail: line.length > SHOWN ? `${line.slice(0, SHOWN - 1)}…` : line,
+    };
+  }
+  if (report.failures.some((message) => OVER_BUDGET.test(message))) {
+    return {
+      outcome: 'broken',
+      detail: 'tests only timed out or went over a time budget, none failed a check',
+    };
+  }
   if (report.failures.length > 0) {
     return { outcome: 'broken', detail: 'tests only timed out, none failed a check' };
   }

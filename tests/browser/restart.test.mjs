@@ -3,6 +3,8 @@
 // last session: the same entries are linked again, nothing twice, named windows keep their
 // name. Then without the session (nothing comes back): nothing is lost. And the service
 // worker stopped while it sleeps or in the middle of an action.
+// covers: src/lib/background/browser-start.ts, src/lib/background/session-start.ts
+// covers: src/lib/tree/window-match.ts, src/lib/tree/sync.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

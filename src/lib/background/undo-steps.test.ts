@@ -10,7 +10,6 @@ import type { ToViewMessage } from '../messages';
 import type { ListInfo } from '../tree/lists';
 import { listOf } from '../tree/lists';
 import { listId } from '../tree/test-tree';
-import { UNDO_STEPS_KEPT } from '../undo-history';
 import { MAIN_LIST, ROOT_ID, type ListId, type NodeId, type WindowNode } from '../tree/types';
 import { testBackground } from './test-background';
 
@@ -49,6 +48,9 @@ const nameOf = (t: Background, id: NodeId) =>
   (t.state.sync.tree.get(id) as WindowNode | undefined)?.name;
 const notices = (t: Background) =>
   t.views.flatMap((m: ToViewMessage) => (m.type === 'notice' ? [m] : []));
+/** The id of a step as the views know it: 0 for the one taken next. */
+const stepId = (t: Background, kind: 'undo' | 'redo', at: number) =>
+  t.commit.undoState()[kind][at]!.id;
 const labels = (t: Background) => {
   const state = t.commit.undoState();
   return { undo: state.undo.map((s) => s.label), redo: state.redo.map((s) => s.label) };
@@ -72,14 +74,14 @@ describe('the history: several steps at once', () => {
     expect(state.undo).toHaveLength(3);
     expect(state.undo.every((step) => step.at === 1_000_000)).toBe(true);
     expect(state.redo).toEqual([]);
-    // Labels and times only: nothing of the entries themselves.
-    expect(Object.keys(state.undo[0]!).sort()).toEqual(['at', 'label']);
+    // Labels, times and ids of the steps only: nothing of the entries themselves.
+    expect(Object.keys(state.undo[0]!).sort()).toEqual(['at', 'id', 'label']);
   });
 
   it('undo of two steps: each on the redo list, one notice', async () => {
     const t = await renamedThrice();
     t.views.length = 0;
-    await t.fromView({ type: 'undo', steps: 2 });
+    await t.fromView({ type: 'undo', through: stepId(t, 'undo', 1) });
     expect(nameOf(t, 'w')).toBe('one');
     expect(labels(t).undo).toHaveLength(1);
     expect(labels(t).redo).toHaveLength(2);
@@ -93,27 +95,31 @@ describe('the history: several steps at once', () => {
     expect(labels(t).redo).toEqual([]);
   });
 
-  it('redo of several at once, and more asked for than there are: as many as there are', async () => {
+  it('undo of all of them, and redo of several at once', async () => {
     const t = await renamedThrice();
-    await t.fromView({ type: 'undo', steps: 5 });
+    await t.fromView({ type: 'undo', through: stepId(t, 'undo', 2) });
     expect(nameOf(t, 'w')).toBeUndefined();
     expect(labels(t).undo).toEqual([]);
     t.views.length = 0;
-    await t.fromView({ type: 'redo', steps: 2 });
+    await t.fromView({ type: 'redo', through: stepId(t, 'redo', 1) });
     expect(nameOf(t, 'w')).toBe('two');
     expect(notices(t).map((n) => n.message)).toEqual([texts.background.redoneSteps(2)]);
   });
 
-  it('a count from a view that is no whole number in range takes one step', async () => {
+  it('the step meant is gone, or was never there: nothing is taken back, and that is said', async () => {
     const t = await renamedThrice();
-    for (const steps of [0, -3, 1.5]) {
-      await t.fromView({ type: 'undo', steps });
+    const gone = stepId(t, 'undo', 2);
+    await t.fromView({ type: 'undo', through: gone });
+    t.views.length = 0;
+    for (const through of [gone, 'made-up', 3 as unknown as string]) {
+      await t.fromView({ type: 'undo', through });
+      await t.fromView({ type: 'redo', through });
     }
-    // Each took the one step the button takes.
     expect(nameOf(t, 'w')).toBeUndefined();
     expect(labels(t).redo).toHaveLength(3);
-    await t.fromView({ type: 'redo', steps: UNDO_STEPS_KEPT + 1 });
-    expect(nameOf(t, 'w')).toBe('one');
+    expect(new Set(notices(t).map((n) => n.message))).toEqual(
+      new Set([texts.background.stepGone('undo'), texts.background.stepGone('redo')]),
+    );
   });
 
   it('stops before a step that would leave a private list not agreed to, and says so', async () => {
@@ -124,7 +130,7 @@ describe('the history: several steps at once', () => {
     expect(t.commit.undoState().undo.map((s) => s.leaves)).toEqual([undefined, [VAULT]]);
     t.views.length = 0;
 
-    await t.fromView({ type: 'undo', steps: 2 });
+    await t.fromView({ type: 'undo', through: stepId(t, 'undo', 1) });
     // The rename went back; the move stays, asked on its own.
     expect(nameOf(t, 'w')).toBeUndefined();
     expect(listOf(t.state.sync.tree.map, 'w')).toBe(VAULT);
@@ -134,7 +140,7 @@ describe('the history: several steps at once', () => {
     ]);
 
     // With the yes for the list, it goes.
-    await t.fromView({ type: 'undo', steps: 1, leave: [VAULT] });
+    await t.fromView({ type: 'undo', through: stepId(t, 'undo', 0), leave: [VAULT] });
     expect(listOf(t.state.sync.tree.map, 'w')).toBe(MAIN_LIST);
   });
 
@@ -143,7 +149,7 @@ describe('the history: several steps at once', () => {
     await savedWindow(t, 'w', MAIN_LIST);
     await t.fromView({ type: 'move-to-list', nodeIds: ['w'], listId: VAULT });
     await t.fromView({ type: 'rename', nodeId: 'w', name: 'renamed' });
-    await t.fromView({ type: 'undo', steps: 2, leave: [VAULT] });
+    await t.fromView({ type: 'undo', through: stepId(t, 'undo', 1), leave: [VAULT] });
     expect(nameOf(t, 'w')).toBeUndefined();
     expect(listOf(t.state.sync.tree.map, 'w')).toBe(MAIN_LIST);
     expect(labels(t).redo).toHaveLength(2);
@@ -154,7 +160,7 @@ describe('the history: several steps at once', () => {
     await t.fromView({
       type: 'batch',
       label: 'Batch',
-      messages: [{ type: 'undo', steps: 2 }],
+      messages: [{ type: 'undo', through: stepId(t, 'undo', 1) }],
     });
     expect(nameOf(t, 'w')).toBe('three');
     expect(labels(t).undo).toHaveLength(3);

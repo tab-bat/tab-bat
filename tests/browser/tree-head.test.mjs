@@ -5,6 +5,7 @@
 // and closing, count a private window the tree shows (nothing of it is stored by this), and
 // keep the open numbers marked by weight in forced colors, at 320 px. A window that goes to
 // the archive leaves the numbers.
+// covers: src/entrypoints/tree/TreeOverview.svelte, src/lib/tree/overview.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

@@ -1,5 +1,5 @@
-// The browser tests (`npm run test:browser`): builds Chrome (also the "everyday" build that
-// tests/browser/move-to-store.test.mjs needs, when it runs) and Firefox, then runs tests/browser/*.test.mjs
+// The browser tests (`npm run test:browser`): builds Chrome and Firefox (also the "everyday"
+// builds that the files in EVERYDAY need, when they run), then runs tests/browser/*.test.mjs
 // headless, several files at once. Each file starts its own test browsers with their own
 // profiles in fresh temp folders, its page servers on free ports, and copies the builds
 // before it uses them; no file builds while others run (TAB_BAT_NO_BUILD). The files that
@@ -54,13 +54,18 @@ function step(command, commandArgs, env = process.env) {
   return status ?? 1;
 }
 
-// The "everyday" build only for the file that uses it.
-const everyday = files.includes('tests/browser/move-to-store.test.mjs');
+// The "everyday" builds only for the files that use them.
+const EVERYDAY = {
+  chrome: ['tests/browser/move-to-store.test.mjs', 'tests/browser/update-window.test.mjs'],
+  firefox: ['tests/browser/firefox-update-window.test.mjs'],
+};
+const everyday = (browser) => EVERYDAY[browser].some((file) => files.includes(file));
 if (!args.includes('--no-build')) {
   for (const build of [
     ['wxt', 'build', '-b', 'chrome'],
     ['wxt', 'build', '-b', 'firefox'],
-    ...(everyday ? [['wxt', 'build', '-b', 'chrome', '--mode', 'everyday']] : []),
+    ...(everyday('chrome') ? [['wxt', 'build', '-b', 'chrome', '--mode', 'everyday']] : []),
+    ...(everyday('firefox') ? [['wxt', 'build', '-b', 'firefox', '--mode', 'everyday']] : []),
   ]) {
     if (step(npx, build) !== 0) process.exit(1);
   }

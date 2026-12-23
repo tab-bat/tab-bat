@@ -5,6 +5,10 @@
 // its own tab, nothing twice. When Chrome refuses the first tab's address, the window opens
 // as before: empty, the tabs, the empty tab closed (Firefox: `firefox.test.mjs`, with the
 // placeholder page).
+// covers: src/lib/background/browser-actions/opening.ts
+// covers: src/lib/background/browser-actions/first-tab.ts
+// covers: src/lib/background/browser-actions/window-create.ts, src/lib/tree/open-window.ts
+// covers: src/lib/tree/sync.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {

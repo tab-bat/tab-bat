@@ -1,6 +1,6 @@
 import type { ChangeWarning } from '../../portable-settings';
 import { defineMessages } from '../define';
-import type { LabId } from '../../labs';
+import type { LabId, LabOptionTexts } from '../../labs';
 
 const plural = (count: number, one: string, many: string) =>
   count === 1 ? `1 ${one}` : `${count} ${many}`;
@@ -120,6 +120,11 @@ export default defineMessages({
       'The other tabs show their titles but load only when you go to them. Big windows open fast and take little memory. “Open and load all tabs” is then in the context menu.',
     openUnloadedChrome:
       'In Chrome the tabs still start to load for a moment. Chrome cannot open a tab unloaded, so Tab-Bat unloads each one as soon as it has its address. This saves memory, but not the first loading.',
+    openLoadMarked: 'Also load tabs marked “Open with the window”',
+    openLoadMarkedHint:
+      'The mark works in windows whose tabs open one by one or tab by tab. Pinned tabs always load.',
+    openLoadMarkedFixed:
+      'You can change this once “Load only the active tab” is chosen. Until then, all tabs load.',
     moveIntoSavedLegend: 'Open tabs moved into a closed window',
     moveIntoSavedOpenMoved: 'Open the window with these tabs',
     moveIntoSavedOpenMovedHint: 'They stay open, and the other tabs of the window stay closed.',
@@ -176,6 +181,28 @@ export default defineMessages({
       'active-tab': 'The active tab',
     } as Record<'domains' | 'favicons' | 'active-tab', string>,
     windowLabelHint: 'Named windows always show their name.',
+    dropPreview: 'The spot where dragged entries land',
+    dropPreviewChoices: {
+      off: 'Only the mark',
+      preview: 'With a preview of the entries',
+      placeholder: 'With a placeholder',
+    } as Record<'off' | 'preview' | 'placeholder', string>,
+    dropPreviewHints: {
+      off: 'A line marks the spot, a frame the entry they go into.',
+      preview:
+        'A faint copy of the first entry stands where they would land, and the rows below make room.',
+      placeholder:
+        'An empty row in the accent color stands where they would land, and the rows below make room.',
+    } as Record<'off' | 'preview' | 'placeholder', string>,
+    dropBlock: 'The window or entry dragged entries land in',
+    dropBlockChoices: {
+      off: 'Not shown',
+      tint: 'Tinted',
+      bar: 'With a bar at its indent',
+      barTint: 'With a bar and a light tint',
+    } as Record<'off' | 'tint' | 'bar' | 'barTint', string>,
+    dropBlockHint:
+      'It shows once the pointer stays on it for a moment, so that nothing flickers while you drag on.',
     motion: 'Animations',
     motionChoices: {
       system: 'As the system says',
@@ -447,10 +474,13 @@ export default defineMessages({
     profileHeading: 'This profile',
     profileShow: 'Show a name and color for this profile',
     profileShowHint:
-      'For more than one browser profile with Tab-Bat, so that you can tell their Tab-Bat windows apart. The name goes into the title of the Tab-Bat window. A strip in the color with the name sits at the top of the Tab-Bat window and the side panel (Firefox: sidebar), and the first letter in the color marks the toolbar icon and the icon of the Tab-Bat page. Name and color are not synced. Switched off, they are kept.',
+      'For more than one browser profile with Tab-Bat, so that you can tell their Tab-Bat windows apart. If you switch this on without a name, Tab-Bat fills in the name of this device, if it has one. The name goes into the title of the Tab-Bat window. A strip in the color with the name sits at the top of the Tab-Bat window and the side panel (Firefox: sidebar), and the first letter in the color marks the toolbar icon and the icon of the Tab-Bat page. Name and color are not synced. Switched off, they are kept.',
     profileName: 'Name',
-    profileNameHint: 'Without a name, nothing of it is shown.',
+    profileNameHint:
+      'Without a name, nothing of it is shown. A name that starts with a letter is the easiest to read on the icons; an emoji is hard to make out there.',
     profileColor: 'Color',
+    profileColorHint:
+      'The icons have the color as it is here. The strip has a darker shade of it in a light theme and a lighter one in a dark theme.',
     profileColors: {
       blue: 'Blue',
       green: 'Green',
@@ -669,6 +699,8 @@ export default defineMessages({
     listKeyEntered: 'Key saved. The list appears with the next sync.',
     listMore: 'More …',
     listMoveUp: 'Move up',
+    /** The same for the search in the settings, which names no list. */
+    listStatusSearch: 'How each list is loaded on this device',
     listStatusLabel: (name: string) => `How “${name}” is loaded on this device`,
     listRenameAction: 'Rename',
     listArchiveLegend: 'Archive: how many closed windows this list keeps',
@@ -879,9 +911,23 @@ export default defineMessages({
     labsIntro:
       'Experiments, each switched on or off on this device only. They may change or go away in a later version.',
     labsOnAtFirst: 'On at first.',
-    // Per experiment: its name and a line on what it changes (none at the moment).
-    labsNames: {} as Record<LabId, string>,
-    labsHints: {} as Record<LabId, string>,
+    // Per experiment: its name and a line on what it changes; per choice, its options.
+    labsNames: {
+      titlesParallel: 'Get titles: several pages at once',
+      titlesPrivate: 'Get titles: in a private window',
+      markFollowsFront: 'Tab by tab: the reading mark follows the active tab',
+    } satisfies Record<LabId, string>,
+    labsHints: {
+      titlesParallel:
+        '“Get missing titles” and “Get titles again” open up to three pages at once, each in a tab of its own. That is faster, but each page then stays in the browser’s list of recently closed tabs. Otherwise one tab goes through the pages one after another and leaves one entry there.',
+      titlesPrivate:
+        'The pages for titles open in a minimized private window. They do not go into the browser’s history or its recently closed tabs. A page that needs a login usually gives no title there. All private windows share one session, so no titles are fetched while you have a private window of your own open, and opening one ends it.',
+      markFollowsFront:
+        'In a window worked tab by tab, the tab you bring to the front takes the reading mark after a moment, also one opened beside the tab you are reading. Tabs opened in the background do not take it. When a pinned tab, a tab that opens with the window or an empty new tab is active, the mark stays where it was. When you close the window, its open tabs stay saved in it, except empty new tabs, and the tab with the mark opens first next time, then the queue. With only one tab open, closing the window still counts as done, and the next tab opens.',
+    } satisfies Record<LabId, string>,
+    labsPrivateNotAllowed:
+      'Off: Tab-Bat is not allowed in private windows. Allow it in the browser’s extension details to use this.',
+    labsOptions: {} satisfies LabOptionTexts,
   },
   de: {
     title: 'Tab-Bat – Einstellungen',
@@ -997,6 +1043,11 @@ export default defineMessages({
       'Die anderen Tabs zeigen ihren Titel, laden aber erst, wenn du zu ihnen gehst. Große Fenster öffnen sich dadurch schnell und brauchen wenig Arbeitsspeicher. „Öffnen und alle Tabs laden“ gibt es dann im Kontextmenü.',
     openUnloadedChrome:
       'In Chrome laden die Tabs trotzdem kurz an. Chrome kann keinen Tab entladen öffnen, deshalb entlädt Tab-Bat jeden, sobald er seine Adresse hat. Das spart Arbeitsspeicher, aber nicht das erste Laden.',
+    openLoadMarked: 'Auch Tabs mit „Mit dem Fenster öffnen“ laden',
+    openLoadMarkedHint:
+      'Die Markierung wirkt in Fenstern, deren Tabs sich nur einzeln oder Tab für Tab öffnen. Angeheftete Tabs laden immer.',
+    openLoadMarkedFixed:
+      'Das kannst du ändern, sobald „Nur den aktiven Tab laden“ gewählt ist. Bis dahin laden alle Tabs.',
     moveIntoSavedLegend: 'Offene Tabs in ein geschlossenes Fenster verschieben',
     moveIntoSavedOpenMoved: 'Fenster mit diesen Tabs öffnen',
     moveIntoSavedOpenMovedHint:
@@ -1053,6 +1104,28 @@ export default defineMessages({
       'active-tab': 'Den aktiven Tab',
     } as Record<'domains' | 'favicons' | 'active-tab', string>,
     windowLabelHint: 'Benannte Fenster zeigen immer ihren Namen.',
+    dropPreview: 'Die Stelle, an der gezogene Einträge landen',
+    dropPreviewChoices: {
+      off: 'Nur die Markierung',
+      preview: 'Mit einer Vorschau der Einträge',
+      placeholder: 'Mit einem Platzhalter',
+    },
+    dropPreviewHints: {
+      off: 'Eine Linie markiert die Stelle, ein Rahmen den Eintrag, in den sie kommen.',
+      preview:
+        'Eine blasse Kopie des ersten Eintrags steht dort, wo sie landen würden, und die Zeilen darunter rücken nach unten.',
+      placeholder:
+        'Eine leere Zeile in der Akzentfarbe steht dort, wo sie landen würden, und die Zeilen darunter rücken nach unten.',
+    },
+    dropBlock: 'Das Fenster oder der Eintrag, in dem gezogene Einträge landen',
+    dropBlockChoices: {
+      off: 'Nicht hervorgehoben',
+      tint: 'Eingefärbt',
+      bar: 'Mit einem Balken an seiner Einrückung',
+      barTint: 'Mit Balken und leichter Färbung',
+    },
+    dropBlockHint:
+      'Tab-Bat hebt es erst hervor, wenn der Zeiger einen Moment darauf bleibt, damit beim Weiterziehen nichts flackert.',
     motion: 'Animationen',
     motionChoices: {
       system: 'Wie das System',
@@ -1325,10 +1398,13 @@ export default defineMessages({
     profileHeading: 'Dieses Profil',
     profileShow: 'Name und Farbe für dieses Profil zeigen',
     profileShowHint:
-      'Für mehrere Browser-Profile mit Tab-Bat, damit du ihre Tab-Bat-Fenster auseinanderhältst. Der Name steht im Titel des Tab-Bat-Fensters. Ein Streifen in der Farbe mit dem Namen steht oben im Tab-Bat-Fenster und in der Seitenleiste, und der erste Buchstabe in der Farbe markiert das Symbol in der Symbolleiste und das Symbol der Tab-Bat-Seite. Name und Farbe werden nicht abgeglichen. Schaltest du es aus, bleiben sie erhalten.',
+      'Für mehrere Browser-Profile mit Tab-Bat, damit du ihre Tab-Bat-Fenster auseinanderhältst. Schaltest du es ohne Namen ein, trägt Tab-Bat den Namen dieses Geräts ein, falls es einen hat. Der Name steht im Titel des Tab-Bat-Fensters. Ein Streifen in der Farbe mit dem Namen steht oben im Tab-Bat-Fenster und in der Seitenleiste, und der erste Buchstabe in der Farbe markiert das Symbol in der Symbolleiste und das Symbol der Tab-Bat-Seite. Name und Farbe werden nicht abgeglichen. Schaltest du es aus, bleiben sie erhalten.',
     profileName: 'Name',
-    profileNameHint: 'Ohne Namen zeigt Tab-Bat nichts davon.',
+    profileNameHint:
+      'Ohne Namen zeigt Tab-Bat nichts davon. Auf den Symbolen liest sich ein Name am besten, der mit einem Buchstaben anfängt. Ein Emoji ist dort kaum zu erkennen.',
     profileColor: 'Farbe',
+    profileColorHint:
+      'Die Symbole haben die Farbe so wie hier. Der Streifen ist dunkler, wenn Tab-Bat helle Farben hat, und heller, wenn es dunkle hat.',
     profileColors: {
       blue: 'Blau',
       green: 'Grün',
@@ -1549,6 +1625,7 @@ export default defineMessages({
     listKeyEntered: 'Schlüssel gespeichert. Die Liste erscheint mit dem nächsten Abgleich.',
     listMore: 'Mehr …',
     listMoveUp: 'Nach oben',
+    listStatusSearch: 'Wie jede Liste auf diesem Gerät geladen ist',
     listStatusLabel: (name: string) => `Wie „${name}“ auf diesem Gerät geladen ist`,
     listRenameAction: 'Umbenennen',
     listArchiveLegend: 'Archiv: wie viele geschlossene Fenster diese Liste behält',
@@ -1760,7 +1837,21 @@ export default defineMessages({
     labsIntro:
       'Experimente, jedes nur auf diesem Gerät ein- oder ausgeschaltet. Sie können sich in einer späteren Version ändern oder wegfallen.',
     labsOnAtFirst: 'Anfangs an.',
-    labsNames: {},
-    labsHints: {},
+    labsNames: {
+      titlesParallel: 'Titel holen: mehrere Seiten gleichzeitig',
+      titlesPrivate: 'Titel holen: in einem privaten Fenster',
+      markFollowsFront: 'Tab für Tab: Die Lesemarke folgt dem aktiven Tab',
+    },
+    labsHints: {
+      titlesParallel:
+        '„Fehlende Titel holen“ und „Titel neu holen“ öffnen bis zu drei Seiten gleichzeitig, jede in einem eigenen Tab. Das geht schneller, dafür bleibt jede Seite in der Liste der zuletzt geschlossenen Tabs des Browsers. Sonst geht ein einziger Tab die Seiten nacheinander durch und hinterlässt dort einen Eintrag.',
+      titlesPrivate:
+        'Die Seiten für die Titel öffnen sich in einem minimierten privaten Fenster. Sie kommen nicht in die Chronik des Browsers und nicht in seine zuletzt geschlossenen Tabs. Eine Seite, die eine Anmeldung braucht, liefert dort meist keinen Titel. Alle privaten Fenster teilen sich eine Sitzung. Solange du ein eigenes privates Fenster offen hast, werden deshalb keine Titel geholt, und öffnest du eines, endet das Holen.',
+      markFollowsFront:
+        'In einem Fenster, das du Tab für Tab abarbeitest, bekommt der Tab, den du nach vorn holst, nach einem Moment die Lesemarke, auch einer, der neben dem gerade gelesenen aufging. Im Hintergrund geöffnete Tabs bekommen sie nicht. Ist ein angehefteter Tab, einer, der mit dem Fenster aufgeht, oder ein leerer neuer Tab aktiv, bleibt sie, wo sie war. Schließt du das Fenster, bleiben seine offenen Tabs darin gespeichert, außer leeren neuen Tabs, und beim nächsten Mal geht zuerst der Tab mit der Lesemarke auf, danach die Warteschlange. Ist nur ein Tab offen, gilt das Schließen des Fensters weiterhin als erledigt, und der nächste Tab geht auf.',
+    },
+    labsPrivateNotAllowed:
+      'Aus: Tab-Bat ist in privaten Fenstern nicht erlaubt. Erlaube es dafür in den Details der Erweiterung im Browser.',
+    labsOptions: {},
   },
 });

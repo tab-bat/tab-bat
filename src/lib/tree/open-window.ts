@@ -5,11 +5,13 @@
  * the views act on it.
  *
  * A window set to "Open tabs one by one only" never opens as a whole: it opens with its
- * pinned tabs, which are its start tabs, and, if it works tab by tab, with its next tab
- * (`nextTab`). An open window only comes to the front. Putting back a window Tab-Bat closed
- * is not opening it: that opens the tabs that were open (`opensAsItWas`).
+ * start tabs (`isStartTab`: pinned, or marked "Open with the window") and, if it works tab by
+ * tab, with its next tab (`nextTab`). An open window only comes to the front. Putting back a
+ * window Tab-Bat closed is not opening it: that opens the tabs that were open (`opensAsItWas`).
  */
+import { isBlankPage } from './new-tab';
 import { nextTab, tabsInOrder, type NextChoice } from './next-tab';
+import { isStartTab, opensOneByOne, opensWithWindow } from './start-tabs';
 import type { NodeId, TabNode, TreeNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
@@ -19,18 +21,20 @@ export type WindowOpening =
   | { kind: 'whole' }
   /** Open in the browser: it comes to the front. */
   | { kind: 'front' }
-  /** One by one, without pinned tabs and not tab by tab: nothing opens, which is said. */
+  /** One by one, without start tabs and not tab by tab: nothing opens, which is said. */
   | { kind: 'refused' }
   /**
-   * One by one: its saved pinned tabs (in the window's order) and its next tab, if it works
-   * tab by tab and one is left; `through`: it works tab by tab and none is left, which is said.
-   * Both may be empty: then nothing opens.
+   * One by one: its saved start tabs and its next tab, if it works tab by tab and one is left;
+   * `through`: it works tab by tab and none is left, which is said. `tabs`: all of them in the
+   * order of the tab strip (the pinned ones first, as the browser keeps them at the left, then
+   * the marked ones and the next tab in the window's order); it may be empty: then nothing
+   * opens. `pinned`: those of them that are pinned.
    */
-  | { kind: 'tabs'; pinned: NodeId[]; next?: NextChoice; through: boolean };
+  | { kind: 'tabs'; tabs: NodeId[]; pinned: NodeId[]; next?: NextChoice; through: boolean };
 
 /**
  * What opening the window `windowId` does. `asClosed`: as if it were closed, also when it is
- * open here, with its open pinned tabs too: for a copy of it in a private window (nothing of
+ * open here, with its open start tabs too: for a copy of it in a private window (nothing of
  * the window changes) and for asking whether it has anything to open at all. Undefined: not
  * a window.
  */
@@ -44,22 +48,63 @@ export function opensWith(
   const open = window.chromeWindowId !== null && !asClosed;
   if (open) return { kind: 'front' };
   if (!window.locked) return { kind: 'whole' };
-  const pinned = tabsInOrder(nodes, windowId)
-    .filter((tab) => tab.pinned && (asClosed || tab.chromeTabId === null))
-    .map((tab) => tab.id);
+  const next = window.nextOnClose && nextTab(nodes, windowId, window.nextOnClose, { random });
+  const opening = tabsInOrder(nodes, windowId).filter(
+    (tab) =>
+      tab.id === next?.id || (isStartTab(tab, window) && (asClosed || tab.chromeTabId === null)),
+  );
+  const pinned = opening.filter((tab) => tab.pinned).map((tab) => tab.id);
+  const tabs = [...pinned, ...opening.filter((tab) => !tab.pinned).map((tab) => tab.id)];
   if (!window.nextOnClose) {
-    return pinned.length > 0 ? { kind: 'tabs', pinned, through: false } : { kind: 'refused' };
+    return tabs.length > 0 ? { kind: 'tabs', tabs, pinned, through: false } : { kind: 'refused' };
   }
-  const next = nextTab(nodes, windowId, window.nextOnClose, { random });
   return next
-    ? { kind: 'tabs', pinned, next, through: false }
-    : { kind: 'tabs', pinned, through: true };
+    ? { kind: 'tabs', tabs, pinned, next, through: false }
+    : { kind: 'tabs', tabs, pinned, through: true };
 }
 
-/** The tabs a one-by-one window opens with (`opensWith`): its pinned tabs, then its next. */
+/** What opens in place of blank pages (`openInPlaceOfBlank`). */
+export interface InPlaceOfBlank {
+  /** Comes to the front: the next tab, without one the first marked one. */
+  front: NodeId;
+  /** The others, in the order of the tree. */
+  beside: NodeId[];
+  /** Whether `front` is the next tab. */
+  next: boolean;
+}
+
+/**
+ * What opens in place of the blank pages of a window the browser brought back with only its
+ * pinned tabs (see `pairByPinned`), as opening it from Tab-Bat would bring it beside those:
+ * its saved tabs marked "Open with the window" and, when it works tab by tab, its next tab.
+ * None once the user works in it (another tab of it open that is neither pinned nor blank).
+ * Undefined: nothing opens, the blank pages stay.
+ */
+export function openInPlaceOfBlank(
+  nodes: Nodes,
+  windowId: NodeId,
+  random: () => number = Math.random,
+): InPlaceOfBlank | undefined {
+  const window = nodes.get(windowId);
+  if (window?.type !== 'window' || window.chromeWindowId === null || !opensOneByOne(window)) {
+    return undefined;
+  }
+  const tabs = tabsInOrder(nodes, windowId);
+  if (tabs.some((tab) => tab.chromeTabId !== null && !tab.pinned && !isBlankPage(tab.url))) {
+    return undefined;
+  }
+  const next = window.nextOnClose && nextTab(nodes, windowId, window.nextOnClose, { random })?.id;
+  const marked = tabs
+    .filter((tab) => tab.chromeTabId === null && opensWithWindow(tab, window))
+    .map((tab) => tab.id);
+  const front = next ?? marked[0];
+  if (front === undefined) return undefined;
+  return { front, beside: marked.filter((id) => id !== front), next: next !== undefined };
+}
+
+/** The tabs a one-by-one window opens with (`opensWith`), in the order of the tab strip. */
 export function openingTabs(opening: WindowOpening | undefined): NodeId[] {
-  if (opening?.kind !== 'tabs') return [];
-  return opening.next ? [...opening.pinned, opening.next.id] : opening.pinned;
+  return opening?.kind === 'tabs' ? opening.tabs : [];
 }
 
 /**
@@ -69,6 +114,8 @@ export function openingTabs(opening: WindowOpening | undefined): NodeId[] {
 export interface OpenBefore {
   open: ReadonlySet<NodeId>;
   front: ReadonlySet<NodeId>;
+  /** Any window opens with just these, not only a one-by-one window (redo). */
+  exact?: boolean;
 }
 
 /** The tabs open, and in front, among nodes as they were (an undo step's `previous`). */
@@ -84,10 +131,10 @@ export function openBefore(nodes: Iterable<TreeNode | null>): OpenBefore {
 }
 
 /**
- * A closed one-by-one window put back as it was: its saved tabs that were open before (in
+ * A closed one-by-one window (with `exact`, any closed window) put back as it was: its saved tabs that were open before (in
  * the window's order), and the one of them that was in front. Putting a window back is not
- * opening it, so `opensWith` (its pinned and next tab) does not decide here. Undefined when
- * it is no closed one-by-one window or none of its saved tabs was open: then it opens as a
+ * opening it, so `opensWith` (its start tabs and next tab) does not decide here. Undefined when
+ * it is no such window or none of its saved tabs was open: then it opens as a
  * click does.
  */
 export function opensAsItWas(
@@ -96,7 +143,8 @@ export function opensAsItWas(
   before: OpenBefore,
 ): { tabs: NodeId[]; front?: NodeId } | undefined {
   const window = nodes.get(windowId);
-  if (window?.type !== 'window' || !window.locked || window.chromeWindowId !== null) {
+  if (window?.type !== 'window' || window.chromeWindowId !== null) return undefined;
+  if (!window.locked && !before.exact) {
     return undefined;
   }
   const tabs = tabsInOrder(nodes, windowId)
@@ -109,28 +157,31 @@ export function opensAsItWas(
 
 /**
  * What a click on a closed one-by-one window opens (see `oneByOneOpens`): its next tab, a
- * random tab, only its pinned tabs, nothing as it works tab by tab and none is left
- * (`through`), or nothing as it has no pinned tab and does not work tab by tab; `pinned`:
- * its pinned tabs open with it.
+ * random tab, only its start tabs (`start`), nothing as it works tab by tab and none is left
+ * (`through`), or nothing as it has no start tab and does not work tab by tab. `start`: which
+ * start tabs open with it, if any: pinned ones, marked ones ("Open with the window") or both.
  */
 export type OneByOneOpens = {
-  opens: 'next' | 'random' | 'pinned' | 'through' | 'nothing';
-  pinned: boolean;
+  opens: 'next' | 'random' | 'start' | 'through' | 'nothing';
+  start?: 'pinned' | 'marked' | 'both';
 };
 
 /**
  * What a click on a closed one-by-one window opens, for the entries and tooltips that name it:
- * its next tab, a random tab or only its pinned tabs (each with its pinned tabs), or nothing.
+ * its next tab, a random tab or only its start tabs (each with its start tabs), or nothing.
  * Undefined for any other window.
  */
 export function oneByOneOpens(nodes: Nodes, windowId: NodeId): OneByOneOpens | undefined {
   const opening = opensWith(nodes, windowId);
-  if (opening?.kind === 'refused') return { opens: 'nothing', pinned: false };
+  if (opening?.kind === 'refused') return { opens: 'nothing' };
   if (opening?.kind !== 'tabs') return undefined;
-  const pinned = opening.pinned.length > 0;
-  if (opening.next) return { opens: opening.next.source === 'random' ? 'random' : 'next', pinned };
-  if (pinned) return { opens: 'pinned', pinned };
-  return { opens: opening.through ? 'through' : 'nothing', pinned };
+  const { tabs, pinned, next } = opening;
+  const marked = tabs.length - pinned.length - (next ? 1 : 0) > 0;
+  const withStart: Pick<OneByOneOpens, 'start'> =
+    pinned.length > 0 ? { start: marked ? 'both' : 'pinned' } : marked ? { start: 'marked' } : {};
+  if (next) return { opens: next.source === 'random' ? 'random' : 'next', ...withStart };
+  if (withStart.start) return { opens: 'start', ...withStart };
+  return { opens: 'through' };
 }
 
 /**

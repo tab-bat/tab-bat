@@ -23,7 +23,7 @@ import {
  * order of the page (the lists to pick from show them so).
  */
 export const PORTABLE_GROUPS = {
-  clicking: ['clickMode', 'partialWindow', 'openLoad', 'openWarningTabs'],
+  clicking: ['clickMode', 'partialWindow', 'openLoad', 'openLoadMarked', 'openWarningTabs'],
   newTabs: [
     'newTabBelow',
     'arrangeTabStrip',
@@ -42,7 +42,15 @@ export const PORTABLE_GROUPS = {
     'quickSort',
     'dockMode',
   ],
-  appearance: ['theme', 'themeColors', 'language', 'motion', 'windowLabel'],
+  appearance: [
+    'theme',
+    'themeColors',
+    'language',
+    'motion',
+    'windowLabel',
+    'dropPreview',
+    'dropBlock',
+  ],
   search: ['searchMode', 'searchWords', 'searchPageText'],
   cleanup: ['cleanupInterval', 'cleanupAge'],
   private: ['privateClose', 'privateMoveNoAsk', 'privateLeaveNoAsk'],

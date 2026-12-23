@@ -6,10 +6,17 @@
  *
  * Everything here is pure: no browser, no server.
  */
-import type { DeviceId } from '../guards';
+import { own, type DeviceId } from '../guards';
 import { machineLabel } from '../sync/machine-label';
 import { MAIN_LIST, type ListId, type NodeId, type TreeNode } from '../tree/types';
-import { diffEvents, materialize, type Clock, type RoomEvent, type RoomState } from './crdt';
+import {
+  diffEvents,
+  emptyState,
+  materialize,
+  type Clock,
+  type RoomEvent,
+  type RoomState,
+} from './crdt';
 
 /** What a member writes of itself. */
 export interface Presence {
@@ -27,6 +34,110 @@ export interface Presence {
    * there. Missing in notes of older versions.
    */
   reads?: ListId[];
+  /**
+   * The browser session it was written in (a random id), for the installation itself: told
+   * apart from the note of another one with the same device id (`judgeOwnNotes`). Missing in
+   * notes of older versions.
+   */
+  run?: string;
+  /** For how long that session wrote notes, at least (`noteWritten`). */
+  lasted?: number;
+}
+
+/** This browser session as its notes name it, with where and when it wrote them. */
+export interface NoteRun {
+  id: string;
+  /** When it wrote its last note, and for how long it wrote them, at least. */
+  at?: number;
+  lasted: number;
+  /** Per place: the time of the last note it wrote there. */
+  wrote: Record<string, number>;
+}
+
+/** A note with this device's id from a session it does not know; `at`: when it was found. */
+interface Stranger {
+  run?: string;
+  seenAt: number;
+  at: number;
+}
+
+/** What an installation keeps of its own notes, to tell them from another's. */
+export interface NoteWriters {
+  /** The browser sessions it wrote notes in, the newest last. */
+  runs: string[];
+  /**
+   * The last note with its id it did not know as its own: written by another installation, or
+   * by itself right before a crash of the computer took the memory of that session along.
+   */
+  stranger?: Stranger;
+}
+
+/** A crash loses the newest sessions only: a few are enough to know one again. */
+const RUNS_KEPT = 5;
+/**
+ * A session that wrote notes for this long is taken to be on the disk: a crash of the computer
+ * takes back what was written in its last moments. How long these are is an assumption (about
+ * a minute, nothing promises it); this leaves ample room.
+ */
+export const SETTLED_MS = 10 * 60_000;
+/** A second strange note within this time is no second crash, but another installation. */
+export const STRANGER_MS = 30 * 24 * 60 * 60 * 1000;
+
+/** The sessions with this one as the newest; the same object when it is already. */
+export function withRun(writers: NoteWriters, run: string): NoteWriters {
+  if (writers.runs.at(-1) === run) return writers;
+  return { ...writers, runs: [...writers.runs, run].slice(-RUNS_KEPT) };
+}
+
+/**
+ * The session as it writes a note at `now`. Between two notes no more than their usual
+ * distance counts: the clock put right in between is no long session.
+ */
+export function noteWritten(run: NoteRun, now: number): NoteRun {
+  const since = Math.min(Math.max(now - (run.at ?? now), 0), PRESENCE_AGAIN_MS);
+  return { ...run, at: now, lasted: run.lasted + since };
+}
+
+/**
+ * Whether another installation uses this device's id (a copied browser profile), from the
+ * notes with that id in the places. `lastOwn`: when this one last wrote its note, as it
+ * remembers. After a crash of the computer that memory may be older than the note, which had
+ * arrived: a newer note alone proves nothing.
+ *
+ * - `shared`: what no crash explains. In a place this session wrote to (a crash would have
+ *   ended it), a newer note of another session; or a newer note from a session unknown here
+ *   that had lasted too long to be lost (`SETTLED_MS`); or the second short one.
+ * - `stranger`: a newer note from a short session it does not know. Noted once, as a crash
+ *   right after the browser started looks the same.
+ * - `own`: anything else.
+ */
+export function judgeOwnNotes(
+  notes: readonly { place: string; note: Presence }[],
+  lastOwn: number,
+  run: NoteRun,
+  writers: NoteWriters,
+  now: number,
+): { verdict: 'own' } | { verdict: 'shared' } | { verdict: 'stranger'; stranger: Stranger } {
+  const others = notes.filter(({ note }) => note.run !== run.id);
+  if (others.some(({ place, note }) => note.seenAt > (own(run.wrote, place) ?? Infinity))) {
+    return { verdict: 'shared' };
+  }
+  const known = writers.stranger;
+  const strange = others
+    .map(({ note }) => note)
+    .filter((note) => note.seenAt > lastOwn)
+    .filter((note) => note.run === undefined || !writers.runs.includes(note.run))
+    // The one noted already, still there (not written over yet, or in another place).
+    .filter((note) => !known || note.run !== known.run || note.seenAt > known.seenAt)
+    .sort((a, b) => b.seenAt - a.seenAt)[0];
+  if (!strange) return { verdict: 'own' };
+  const { seenAt, lasted = 0 } = strange;
+  if (lasted >= SETTLED_MS) return { verdict: 'shared' };
+  if (known && now - known.at < STRANGER_MS) return { verdict: 'shared' };
+  return {
+    verdict: 'stranger',
+    stranger: { ...(strange.run ? { run: strange.run } : {}), seenAt, at: now },
+  };
 }
 
 /**
@@ -133,6 +244,6 @@ export function presenceDue(
  * history, but whoever has only the new key reads the tree from these.
  */
 export function snapshotEvents(state: RoomState, clock: Clock): RoomEvent[] {
-  const shared = materialize(state);
-  return diffEvents(shared as unknown as Map<NodeId, TreeNode>, new Map(), clock);
+  const nodes = materialize(state) as unknown as Map<NodeId, TreeNode>;
+  return diffEvents(nodes, new Map(), clock, emptyState());
 }

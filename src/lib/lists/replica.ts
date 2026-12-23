@@ -9,8 +9,10 @@ import { errorKind } from '../diagnostics';
 import { MAX_HELD_AHEAD, MAX_PACK_CHARS } from '../limits';
 import { applyShared, type Applied } from '../shared/apply';
 import {
+  agreeWhereSame,
   applyEvents,
   Clock,
+  completeKnown,
   diffEvents,
   materialize,
   project,
@@ -26,10 +28,24 @@ import type { Tree } from '../tree/tree';
 import { topLevelIn } from '../tree/lists';
 import { isOpen, type ListId, type NodeId } from '../tree/types';
 import { PackTaken, type EventLog, type LogCursor, type Pack } from './event-log';
+import {
+  keepTakenOut,
+  leavingArchive,
+  letBackIn,
+  rememberAgain,
+  rememberPruned,
+  sayThereAgain,
+  soundPruned,
+  takeBackDeletions,
+  type PrunedWindow,
+} from './archive-return';
+import { bringBack } from './bring-back';
+import { goneWithList, type Restored } from './restored';
 import { listTree, listView, mergeList, withoutForeign } from './list-tree';
 import { SyncError } from '../sync/format';
 import type { SyncTarget } from '../settings';
 import { isDeviceId, isSnapshotFile, parseAs, type DeviceId } from '../guards';
+import { isKnown, UNKNOWN, unknownOnError, type Unknown } from '../unknown';
 
 export interface ListRecord {
   listId: ListId;
@@ -73,6 +89,13 @@ export interface ListRecord {
    */
   ownBefore?: number;
   /**
+   * Packs of this device that this record did not know were read and changed the state: only
+   * the place they were read in may have them. The whole state goes out once more.
+   */
+  wholeDue?: boolean;
+  /** The first number of the newest pack(s) that hold the whole state. */
+  wholeAt?: number;
+  /**
    * Per place and device: since when its packs wait (a gap, one that does not open). After
    * `WAIT_AT_MOST_MS` the packs after it are taken in anyway, the cursor still waits.
    */
@@ -82,6 +105,31 @@ export interface ListRecord {
    * in the state yet, taken in once their time comes (at most `MAX_HELD_AHEAD`).
    */
   ahead?: RoomEvent[];
+  /**
+   * Entries of the shared state left out of the tree because it had them in another list: once
+   * they are gone there (they moved, and that list had its turn), they are taken in.
+   */
+  leftOut?: NodeId[];
+  /**
+   * The number of the last agreement with the tree: one more with each `exchange` that changed
+   * the record. The tree's database holds the same number, written with the tree the record
+   * agreed to (`Commit.agree`) and before the record. The two go back on their own in a crash
+   * of the computer: a smaller number there says that the tree is older than this record, and
+   * what it lacks was not deleted. Missing: from before this number (the update from 1.5).
+   */
+  agreed?: number;
+  /**
+   * The windows this device deleted from the archive last: one taken out of it on another
+   * device at the same time is there again, whole (see `archive-return.ts`).
+   */
+  pruned?: PrunedWindow[];
+  /**
+   * The list was imported here after its deletion (`before`: its time), the entries of the file
+   * under these ids: what the storage locations hold of them from before goes (`goneWithList`),
+   * at every exchange that takes state in, until `until` (checked by the round, in
+   * `src/lib/background/list-sync.ts`, on this device's clock).
+   */
+  restored?: Restored;
 }
 
 export function newListRecord(listId: ListId, member: DeviceId): ListRecord {
@@ -292,6 +340,32 @@ export async function pull(
   return pulled;
 }
 
+/** How far this device's own packs are read without a gap in the place that has the most. */
+function ownReadElsewhere(record: ListRecord, here: PlaceId): number {
+  let most = 0;
+  for (const [place, cursor] of Object.entries(record.cursors)) {
+    if (place !== here) most = Math.max(most, cursor[record.member] ?? 0);
+  }
+  return most;
+}
+
+/**
+ * Whether a snapshot in the place claims a device's pack. `UNKNOWN`: none does, but not all of
+ * them could be read now (one cut off, or of a newer format, too).
+ */
+async function snapshotCovers(
+  record: ListRecord,
+  place: Place,
+  member: DeviceId,
+  seq: number,
+): Promise<boolean | Unknown> {
+  const files = await unknownOnError(place.log.readSnapshots(record.listId, true));
+  if (!isKnown(files)) return UNKNOWN;
+  const parsed = files.map(({ data }) => parseSnapshot(data));
+  if (parsed.some((file) => file && (file.cursor[member] ?? 0) >= seq)) return true;
+  return parsed.includes(undefined) ? UNKNOWN : false;
+}
+
 async function pullPlace(
   record: ListRecord,
   place: Place,
@@ -315,7 +389,10 @@ async function pullPlace(
     record.ownBefore = Math.max(record.ownBefore ?? 0, there);
     record.seq = there;
   }
-  if (sent > 0 && there < sent) await sendWholeAgain(record, place, there, seal);
+  // Not while the whole state waits to be sent there already: else each round would add another
+  // one, as long as the place can be read but not written.
+  const lost = sent > 0 && there < sent && !wholeWaits(record, place.id);
+  if (lost) await sendWholeAgain(record, place, there, seal);
   const { packs, cursor } = await place.log.read(record.listId, record.cursors[place.id] ?? {});
   // How far each device's packs are read without a gap: a number further on only once all
   // before it are in, also for a device read here for the first time (its first packs may
@@ -363,8 +440,28 @@ async function pullPlace(
       await takeAnyway(pack);
       return;
     }
-    const expected = (done[pack.member] ?? 0) + 1;
+    let expected = (done[pack.member] ?? 0) + 1;
     if (pack.seq < expected) return;
+    // Its own numbers missing here, but read in another place: the record went back to before
+    // them (a crash of the computer) when only that place had them, and they never come here.
+    // Unless a snapshot here covers them: then they were here and tidied away, and may have
+    // held something else than under the same numbers in the other place.
+    if (own && pack.seq > expected && ownReadElsewhere(record, place.id) >= pack.seq - 1) {
+      const covered = await snapshotCovers(record, place, pack.member, expected);
+      // One that stays unreadable is waited for as long as any pack is; tried a last time.
+      const waitedEnough = covered !== false && pastBound(pack.member);
+      if (waitedEnough) {
+        const gap = new Map([[pack.member, expected]]);
+        const changes = changesInPlace(record);
+        if (await fillFromSnapshot(record, place, seal, clock, done, gap)) pulled = true;
+        if (changesInPlace(record) !== changes) record.wholeDue = true;
+      }
+      if (covered === false || waitedEnough) {
+        done[pack.member] = Math.max(done[pack.member] ?? 0, pack.seq - 1);
+        expected = done[pack.member]! + 1;
+        if (pack.seq < expected) return;
+      }
+    }
     // Its own pack, written by this record: already in the state. Only once its own numbers
     // from before this record are read; those it has to read like any other device's.
     if (own && expected > (record.ownBefore ?? 0) && pack.seq <= record.seq) {
@@ -379,7 +476,9 @@ async function pullPlace(
     try {
       const { events, whole } = await open(pack);
       // Its own pack read again changes nothing: then nothing came in.
-      if (takeIn(record, events, clock) || !own) {
+      const changed = takeIn(record, events, clock);
+      if (changed && own) record.wholeDue = true;
+      if (changed || !own) {
         pulled = true;
         record.packsSince = (record.packsSince ?? 0) + 1;
       }
@@ -405,8 +504,12 @@ async function pullPlace(
   // another snapshot may reach past that one.
   while (blocked.size > 0) {
     const before = new Set(blocked.keys());
+    const changes = changesInPlace(record);
     if (await fillFromSnapshot(record, place, seal, clock, done, blocked)) pulled = true;
     const filled = [...before].filter((member) => !blocked.has(member));
+    if (filled.includes(record.member) && changesInPlace(record) !== changes) {
+      record.wholeDue = true;
+    }
     if (filled.length === 0) break;
     for (const member of filled) {
       const again = held.get(member) ?? [];
@@ -435,6 +538,9 @@ async function pullPlace(
     Object.values(record.cursors).every((read) => (read[record.member] ?? 0) >= ownBefore)
   ) {
     delete record.ownBefore;
+    // Snapshots written meanwhile did not claim them: a reader at a gap in them waits for
+    // this one.
+    wholeStateWritten(record);
   }
   // Since when each device waits here, for the bound; a device no longer waiting is dropped.
   const since: Record<string, number> = {};
@@ -523,14 +629,72 @@ export function exchange(
   clock: Clock,
   pulled: boolean,
   loadedNow = false,
+  /** The agreement the tree has (`ListRecord.agreed`); not given: the one of the record. */
+  treeAgreed: number = record.agreed ?? 0,
+  /** Whether the tree holds what a restore of the list brought back; not given: not known. */
+  copiesHere = false,
 ): Exchanged {
   let applied: Applied | undefined;
   let foreign = 0;
+  const isHere = (id: NodeId) => tree.get(id) !== undefined;
+  const agreed = record.agreed ?? 0;
+  const before = { known: record.known, inPlace: changesInPlace(record) };
+  // Agreed by an older version: what it did not know may be in the state by now, from a device
+  // with this version, and is taken into the tree below.
+  const updated = completeKnown(record.known);
+  if (updated) changedInPlace(record);
   if (loadedNow && record.known.size > 0 && topLevelIn(tree.map, record.listId).length === 0) {
     record.known = new Map();
     record.pending = [];
     record.fresh = true;
   }
+  // Moved here from another list, whose turn came after this one's: it is out of that now.
+  if (record.leftOut?.some((id) => !tree.get(id))) record.fresh = true;
+  if (record.pruned !== undefined) {
+    const sound = soundPruned(record.pruned);
+    if (sound.length > 0) record.pruned = sound;
+    else delete record.pruned;
+  }
+  if (treeAgreed < agreed) {
+    // The tree went back to before this record (the start did not bring it back: the record
+    // was not readable then, the list not loaded): what it lacks was lost, not deleted.
+    bringBack(tree, record);
+  } else if (treeAgreed > agreed && record.known.size > 0) {
+    // The record went back to before the tree: what the tree took in since is in the state
+    // again by now (read from the places) and is no change made here.
+    const pruned = rememberAgain(record, isHere);
+    if (pruned.length > 0) record.pruned = pruned;
+    const shared = materialize(record.state);
+    if (agreeWhereSame(listView(tree, record.listId), shared, record.known)) changedInPlace(record);
+  }
+  // A record that never met the tree knows nothing yet: what the tree has is no change of it.
+  const met = record.known.size > 0;
+  const events: RoomEvent[] = [];
+  /** A window deleted here is back, as it was taken out of the archive elsewhere. */
+  let back = false;
+  if (met) {
+    const letIn = letBackIn(record.state, record.known, isHere);
+    back = letIn.length > 0;
+    if (treeAgreed > agreed) events.push(...sayThereAgain(record.state, letIn, clock));
+    const view = () => listView(tree, record.listId);
+    events.push(...keepTakenOut(record.state, record.known, view, record.pending, clock));
+  }
+  if (record.pruned) {
+    const taken = takeBackDeletions(record.state, record.pruned, clock);
+    if (taken.events.length > 0) back = true;
+    // Here all the same, from a tree that went back to before the deletion: it is as old as
+    // that, and takes what was changed elsewhere instead of going out as new.
+    for (const { node: id } of taken.events) {
+      const node = tree.get(id);
+      if (!node || record.known.has(id)) continue;
+      const siblings = node.parentId === null ? [] : (tree.get(node.parentId)?.children ?? []);
+      record.known.set(id, project(node, siblings));
+    }
+    events.push(...taken.events);
+    if (taken.pruned.length > 0) record.pruned = taken.pruned;
+    else delete record.pruned;
+  }
+  if (back || events.length > 0) changedInPlace(record);
   /** What is different here, as events with times of now, into the state. */
   const ownChanges = (): RoomEvent[] => {
     const view = listView(tree, record.listId);
@@ -544,7 +708,9 @@ export function exchange(
       if (!sameProjection(record.known.get(id), projected)) changedInPlace(record);
       record.known.set(id, projected);
     }
-    const events = diffEvents(view, record.known, clock);
+    const leaving = leavingArchive(record.known, isHere);
+    const events = diffEvents(view, record.known, clock, record.state);
+    if (leaving.length > 0) record.pruned = rememberPruned(record.pruned ?? [], leaving, events);
     if (events.length > 0) {
       applyEvents(record.state, events);
       changedInPlace(record);
@@ -555,11 +721,36 @@ export function exchange(
   // changed here and changed elsewhere is decided by time, field by field, like any other:
   // a change made here, newer than one from elsewhere, is not lost to it. Not for a record
   // that never met the tree (it knows nothing yet): there the tree is not a change made here.
-  const events = record.known.size > 0 ? ownChanges() : [];
-  if (pulled || record.fresh) {
+  if (met) events.push(...ownChanges());
+  // A restore undone or redone since the last look: what the list held before comes back or goes.
+  const turned = record.restored !== undefined && record.restored.copiesHere !== copiesHere;
+  if (pulled || record.fresh || updated || back || turned) {
+    if (record.restored !== undefined) {
+      // Redone: what came back into the tree for the undo goes from it, but nothing opened since.
+      const redone = turned && record.restored.copiesHere === false;
+      if (turned) {
+        record.restored = { ...record.restored, copiesHere };
+        changedInPlace(record);
+      }
+      let view: ReadonlyMap<NodeId, unknown> | undefined;
+      const isHere = (id: NodeId) => {
+        if (!redone) return (view ??= listView(tree, record.listId)).has(id);
+        const node = tree.get(id);
+        return node !== undefined && isOpen(node);
+      };
+      const done = goneWithList(record.state, record.restored, isHere, clock, record.member);
+      if (done.length > 0) {
+        applyEvents(record.state, done);
+        changedInPlace(record);
+      }
+      events.push(...done);
+    }
     const shared: Map<NodeId, SharedNode> = materialize(record.state);
     // Only this list's entries: what the tree has in another list stays there.
-    foreign = withoutForeign(shared, tree, record.listId);
+    const out = withoutForeign(shared, tree, record.listId);
+    foreign = out.size;
+    if (foreign > 0) record.leftOut = [...out].filter((id) => tree.get(id));
+    else delete record.leftOut;
     const sub = listTree(tree, record.listId);
     applied = applyShared(sub, shared, record.known);
     mergeList(tree, record.listId, sub);
@@ -573,14 +764,14 @@ export function exchange(
   const waiting = new Set(record.pending);
   let living: Map<NodeId, SharedNode> | undefined;
   /** Whether the shared state has it now: brought back elsewhere by a later change. */
-  const back = (id: NodeId) => (living ??= materialize(record.state)).has(id);
+  const alive = (id: NodeId) => (living ??= materialize(record.state)).has(id);
   record.pending = record.pending.filter((id) => {
     if (!mine.has(id)) return false;
     const node = tree.get(id);
     if (!node) return false;
     if (isOpen(node)) return true;
     // Brought back elsewhere while it waited: it stays, as the shared state has it.
-    if (back(id)) return false;
+    if (alive(id)) return false;
     // Something put below it here while it waited (new, or moved in) is not removed with it:
     // the entry stays, and goes out again as new here (it was taken as agreed while it waited).
     if (tree.descendantsOf(id).some((below) => !waiting.has(below.id))) {
@@ -598,6 +789,14 @@ export function exchange(
   // What is still different here: kept because open here, lifted out of what went, new here
   // in a record that knew nothing before.
   events.push(...ownChanges());
+  if (
+    record.agreed === undefined ||
+    treeAgreed !== agreed ||
+    record.known !== before.known ||
+    changesInPlace(record) !== before.inPlace
+  ) {
+    record.agreed = Math.max(treeAgreed, agreed) + 1;
+  }
   return { applied, events, ...(foreign > 0 ? { foreign } : {}) };
 }
 
@@ -623,13 +822,14 @@ export function parkedChangedHere(record: ListRecord, parked: Tree): boolean {
 function differsFromKnown(record: ListRecord, tree: Tree): boolean {
   const view = listView(tree, record.listId);
   const known = new Map(record.known);
+  completeKnown(known);
   // Waiting to be closed: taken as agreed, as `exchange` does.
   for (const id of record.pending) {
     const node = view.get(id);
     const parent = node?.parentId ? view.get(node.parentId) : undefined;
     if (node) known.set(id, project(node, parent?.children ?? []));
   }
-  return diffEvents(view, known, new Clock(record.member)).length > 0;
+  return diffEvents(view, known, new Clock(record.member), record.state).length > 0;
 }
 
 /**
@@ -674,13 +874,15 @@ export async function push(
   const behindGap = places.some((place) => {
     const sent = record.sent[place.id] ?? 0;
     const first = record.packs[0]?.seq ?? record.seq + 1;
-    return sent < record.seq && first > sent + 1;
+    return sent < record.seq && first > sent + 1 && !wholeWaits(record, place.id);
   });
-  if (behindGap) {
+  // With one place only, what was read there is where it belongs.
+  const more = record.wholeDue && new Set([...configured, ...places.map((p) => p.id)]).size > 1;
+  delete record.wholeDue;
+  if (behindGap || more) {
     const all = everything(record);
     if (all.length > 0) {
-      await sealPacks(record, all, seal);
-      wholeStateWritten(record);
+      await sealWhole(record, all, seal);
     }
   }
   for (const place of places) {
@@ -694,7 +896,9 @@ export async function push(
         // there again under numbers after the last one there.
         const there = Math.max(await place.log.lastSeq(record.listId, record.member), error.seq);
         record.ownBefore = Math.max(record.ownBefore ?? 0, there);
-        await sendWholeAgain(record, place, there, seal);
+        // Past every number used before, so that a pack still kept for another place under
+        // one of them is not sent here.
+        await sendWholeAgain(record, place, record.ownBefore, seal);
         await sendMissing(record, place);
       }
     } catch (error) {
@@ -713,6 +917,11 @@ async function sendMissing(record: ListRecord, place: Place): Promise<void> {
   const sent = record.sent[place.id] ?? 0;
   const missing = record.packs.filter((pack) => pack.seq > sent);
   if (missing.length === 0) return;
+  // A number used before by a pack this record does not know (gone back after a crash): it may
+  // have been tidied away there, and look free. Other devices read past it already, and the
+  // gap it left is what says that something is to be read.
+  const first = missing[0]!.seq;
+  if (first <= (record.ownBefore ?? 0)) throw new PackTaken(first);
   await place.log.append(record.listId, record.member, missing);
   record.sent[place.id] = missing.at(-1)!.seq;
 }
@@ -735,8 +944,7 @@ async function sendWholeAgain(
   record.seq = Math.max(record.seq, there);
   const events = everything(record);
   if (events.length > 0) {
-    await sealPacks(record, events, seal);
-    wholeStateWritten(record);
+    await sealWhole(record, events, seal);
   }
 }
 
@@ -754,8 +962,7 @@ export async function restart(record: ListRecord, seal: Seal): Promise<void> {
   delete record.waitingSince;
   const events = everything(record);
   if (events.length > 0) {
-    await sealPacks(record, events, seal);
-    wholeStateWritten(record);
+    await sealWhole(record, events, seal);
   }
 }
 
@@ -794,6 +1001,24 @@ export function withoutPlaceState(record: ListRecord, places: readonly PlaceId[]
   if (record.snapshotOwed)
     next.snapshotOwed = record.snapshotOwed.filter((id) => !places.includes(id));
   return next;
+}
+
+/** Seals the whole state as the next pack(s); a snapshot follows (`wholeStateWritten`). */
+async function sealWhole(record: ListRecord, all: RoomEvent[], seal: Seal): Promise<void> {
+  const at = record.seq + 1;
+  await sealPacks(record, all, seal);
+  record.wholeAt = at;
+  wholeStateWritten(record);
+}
+
+/**
+ * Whether the whole state is among the packs kept for a place and not sent there yet (it
+ * refuses writes): it needs no other one.
+ */
+function wholeWaits(record: ListRecord, place: PlaceId): boolean {
+  const { wholeAt } = record;
+  if (wholeAt === undefined || (record.sent[place] ?? 0) >= wholeAt) return false;
+  return record.packs.some((pack) => pack.seq === wholeAt);
 }
 
 /**

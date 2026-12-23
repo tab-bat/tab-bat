@@ -60,8 +60,12 @@
     if (client.dragIds.length === 0) return;
     event.preventDefault();
     over = true;
+    if (client.dragging) client.drag.overHead(list.id);
   }}
-  ondragleave={() => (over = false)}
+  ondragleave={() => {
+    over = false;
+    if (client.dragging) client.drag.overHead(undefined);
+  }}
   onpointermove={onMovePointer}
   onpointerleave={() => (over = false)}
   onclickcapture={onClickWhileMoving}
@@ -110,8 +114,8 @@
 
   /* Marked as a window is as a target ("into this"): a line in the drop colour, not grey alone. */
   .list-head.drop .list-toggle {
-    outline: 2px solid var(--drop);
-    outline-offset: -2px;
+    outline: var(--drop-width) solid var(--drop);
+    outline-offset: calc(-1 * var(--drop-width));
     background: var(--row-hover);
   }
 

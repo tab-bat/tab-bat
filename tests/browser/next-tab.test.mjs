@@ -390,9 +390,9 @@ test('one by one, tab by tab: opening the window opens its pinned tabs and its n
         locked: true,
         nextOnClose: 'order',
         tabs: [
-          { id: 'sp', url: pages.url('start-pinned'), pinned: true, active: true },
           { id: 'sa', url: pages.url('start-a') },
           { id: 'sb', url: pages.url('start-b') },
+          { id: 'sp', url: pages.url('start-pinned'), pinned: true, active: true },
         ],
       },
     ]),
@@ -427,6 +427,10 @@ test('one by one, tab by tab: opening the window opens its pinned tabs and its n
     'pinned first, the next tab in front',
   );
   assert.equal((await node(b)).chromeTabId, null, 'the other tab stays saved');
+  // In the tree only the pinned tab moved, to the front as in the browser.
+  const order = async () => (await node(windowId)).children;
+  assert.ok(await waitFor(async () => (await order())[0] === p), 'the pinned tab is in front');
+  assert.deepEqual(await order(), [p, a, b], 'the others keep their order');
   // Open, it only comes to the front. A request sent after it is handled after it (one queue):
   // once that one shows, the first is done.
   await s.send({ type: 'restore', nodeId: windowId });

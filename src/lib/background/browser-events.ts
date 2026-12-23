@@ -6,13 +6,15 @@
  */
 import { browser, type Browser } from 'wxt/browser';
 import { t } from '../i18n';
-import { namedLabel } from '../undo-label';
 import { isFirefox } from '../platform';
 import { ROOT_ID, type NodeId, type WindowNode } from '../tree/types';
 import { toBrowserTab } from './browser-read';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
+import type { TreeSync } from '../tree/sync';
+import type { TitleTabs } from './title-tabs';
 import { createFrontTabs } from './front-tabs';
+import { keepReopened } from './keep-reopened';
 import { holdsUnpin, UNPIN_WAIT_MS, unpinApplies } from './unpin';
 import {
   browserSession,
@@ -33,12 +35,33 @@ export interface BrowserEventDeps {
   noWindow: number;
   /** Where the tab in front of each window outlives the background going to sleep. */
   session?: SessionStore;
+  /** The tabs opened to get a title: their events end here (`title-tabs.ts`). */
+  titleTabs: TitleTabs;
   /** Chrome reports `pinned: false` just before it closes a pinned tab; Firefox does not. */
   unpinsBeforeClose?: boolean;
+  /**
+   * Whether the reading mark may follow the tab in front (Labs, or not known yet): then a
+   * change of the front asks the tree a moment later (`frontLater`), which decides.
+   */
+  marksFollowFront?: () => boolean;
 }
 
 /** The browser's tab as far as the events need it. */
 type Tab = Browser.tabs.Tab;
+
+/** After a window's last open tab closed, the window opens again with the next this much later. */
+export const REOPEN_MS = 200;
+/**
+ * How long a window kept open by tabs opened for titles may take to close: the browser closes
+ * it only once those are gone too, which `title-tabs.ts` does a moment later.
+ */
+export const REOPEN_WAIT_MS = 5000;
+/**
+ * Labs "the reading mark follows the tab in front": the mark goes to the tab in front once the
+ * front has rested this long, so that switching through tabs writes (and syncs) it once. A
+ * window that ends before sets it as it ends (`TreeSync.windowRemoved`, `saveWindow`).
+ */
+export const MARK_FOLLOW_MS = 1500;
 
 export function createBrowserEvents(
   bg: Background,
@@ -49,8 +72,10 @@ export function createBrowserEvents(
     treeWindowId,
     hasBoundsEvent,
     noWindow,
+    titleTabs,
     session = browserSession,
     unpinsBeforeClose = !isFirefox,
+    marksFollowFront = () => false,
   }: BrowserEventDeps,
 ) {
   const { state, commit, log } = bg;
@@ -65,10 +90,85 @@ export function createBrowserEvents(
     whenKnown(() => {
       if (!isPrivate(windowId)) log(kind, data);
     });
+  keepReopened(state.reopened, session);
   /** The tab in front of each window, also as it was before the background slept. */
   const fronts = createFrontTabs(session);
+  /** What waits for a browser window to close, by window (`watchClose`). */
+  const closeWaiters = new Map<number, Set<() => void>>();
+  /** Per browser window, the timer that gives the reading mark to its tab in front (`frontLater`). */
+  const frontTimers = new Map<number, ReturnType<typeof setTimeout>>();
 
-  function tabCreated(tab: Tab): void {
+  /**
+   * Labs: the front of a window changed (another tab, or the tab in front shows another page):
+   * once it rested for `MARK_FOLLOW_MS`, the tree gives the mark to the tab in front then, as
+   * it decides (`TreeSync.frontTakesMark`). Another tab in front starts the wait anew; a new
+   * address of the same tab (`again: false`) does not, so that a page that keeps changing its
+   * address while it is read does not hold the mark up. Only for windows that may be worked tab
+   * by tab (`mayWorkTabByTab`; the tree not loaded yet after waking: asked all the same).
+   */
+  function frontLater(windowId: number, { again = true }: { again?: boolean } = {}): void {
+    if (!marksFollowFront()) return;
+    const sync = state.sync as TreeSync | undefined;
+    if (sync && !sync.mayWorkTabByTab(windowId)) return;
+    if (!again && frontTimers.has(windowId)) return;
+    clearTimeout(frontTimers.get(windowId));
+    const timer = setTimeout(() => {
+      if (frontTimers.get(windowId) !== timer) return;
+      frontTimers.delete(windowId);
+      enqueue(() => state.sync.frontTakesMark(windowId));
+    }, MARK_FOLLOW_MS);
+    frontTimers.set(windowId, timer);
+  }
+
+  /**
+   * Waits for a window that tabs opened for titles keep open after its last open tab closed:
+   * the window opens again with the next once it closed (its close is in the queue by then),
+   * not after a fixed time, which came too early at times. Started as the tab's event comes, so
+   * that a close the queue has not got to yet is not missed.
+   */
+  function watchClose(windowId: number): { then(run: () => void): void; drop(): void } {
+    let closed = false;
+    let run: (() => void) | undefined;
+    let limit: ReturnType<typeof setTimeout> | undefined;
+    const waiters = closeWaiters.get(windowId) ?? new Set<() => void>();
+    closeWaiters.set(windowId, waiters);
+    const drop = () => {
+      waiters.delete(onClose);
+      if (waiters.size === 0 && closeWaiters.get(windowId) === waiters) {
+        closeWaiters.delete(windowId);
+      }
+    };
+    const fire = () => {
+      const go = run;
+      run = undefined;
+      clearTimeout(limit);
+      drop();
+      go?.();
+    };
+    function onClose(): void {
+      closed = true;
+      if (run) fire();
+    }
+    waiters.add(onClose);
+    return {
+      then(next) {
+        run = next;
+        if (closed) return fire();
+        // It may not close after all (a tab the user took over): then nothing opens.
+        limit = setTimeout(fire, REOPEN_WAIT_MS);
+      },
+      drop,
+    };
+  }
+
+  function tabCreated(
+    tab: Tab,
+    // The browser says so before it brings the new tab to the front.
+    from = state.openingAtEnd || state.mirroring || state.openingSaved > 0
+      ? undefined
+      : (state.openingBelow ?? tab.openerTabId ?? state.inFront.get(tab.windowId)),
+  ): void {
+    if (titleTabs.created(tab, from)) return;
     // Private tabs: in the private list, never in the diagnostic log.
     if (tab.incognito) privateWindows.tabSeen(tab);
     else
@@ -78,18 +178,18 @@ export function createBrowserEvents(
         index: tab.index,
         openerTab: tab.openerTabId,
       });
-    // The browser says so before it brings the new tab to the front.
-    const from =
-      state.openingAtEnd || state.mirroring || state.openingSaved > 0
-        ? undefined
-        : (state.openingBelow ?? tab.openerTabId ?? state.inFront.get(tab.windowId));
+    if (!tab.incognito) state.reopened.tabCreated(tab);
     enqueue(async () => {
+      // Known as one of these only now: the event woke the background.
+      if (titleTabs.stateOf(tab.id ?? -1) === 'ours') return;
       if (!(await actions.arrangeNewTab(tab, from))) await actions.syncWindowById(tab.windowId);
       return actions.adoptedStep();
     });
   }
 
   function tabUpdated(tabId: number, changeInfo: Browser.tabs.OnUpdatedInfo, tab: Tab): void {
+    if (titleTabs.updated(tabId, changeInfo, tab)) return;
+    if (!tab.incognito) state.reopened.tabUpdated(tab);
     // Private pages are never read for the search. Asked in the queue, after what came
     // before: the tab's entry is in the tree then, and its list says whether it is read
     // (never a tab of a private list). The reading itself does not hold the queue up.
@@ -113,6 +213,8 @@ export function createBrowserEvents(
         ...(changeInfo.pinned !== undefined ? { pinned: changeInfo.pinned } : {}),
       });
     }
+    // The tab in front shows another page (a new tab page that got an address): Labs.
+    if (changeInfo.url !== undefined && tab.active) frontLater(tab.windowId, { again: false });
     enqueue(async () => {
       const browserTab = toBrowserTab(tab);
       // Chrome unpins a tab just before it closes it: the entry keeps its pin until the
@@ -127,7 +229,10 @@ export function createBrowserEvents(
         state.sync.tabUntracked(tabId);
       } else if (
         changeInfo.groupId !== undefined ||
-        !state.sync.tabUpdated(held ? { ...browserTab, pinned: true } : browserTab)
+        !state.sync.tabUpdated(held ? { ...browserTab, pinned: true } : browserTab) ||
+        // It may be a window the browser brings back: its address, its pin and its place come
+        // one after the other (Firefox).
+        (!held && state.sync.mayBeReopened(tabId))
       ) {
         await actions.syncWindowById(tab.windowId);
       }
@@ -149,6 +254,12 @@ export function createBrowserEvents(
     tabId: number,
     { isWindowClosing, windowId }: { isWindowClosing: boolean; windowId: number },
   ): void {
+    // Asked before the tab is forgotten: whether tabs opened for titles keep its window open.
+    const closing = titleTabs.inWindow(windowId) ? watchClose(windowId) : undefined;
+    if (titleTabs.removed(tabId, { windowId, isWindowClosing })) {
+      closing?.drop();
+      return;
+    }
     logUnlessPrivate(windowId, 'tab-removed', {
       tab: tabId,
       window: windowId,
@@ -162,19 +273,24 @@ export function createBrowserEvents(
       const wasInFront = typeof inFront === 'boolean' ? inFront : await inFront;
       const sync = state.sync;
       const node = sync.nodeOfTab(tabId);
-      // The tab goes from the list: done with it. Only the window's last open unpinned tab
-      // brings the next one. With pinned tabs left, the window stays and the next opens in it;
+      // The tab goes from the list: done with it. Only the window's last open tab, start
+      // tabs aside, brings the next one. With start tabs left, the window stays and the next opens in it;
       // else the tab takes the window along (the browser does not always say so), which then
       // opens again with the next.
       const quiet = node !== undefined && state.quietTabs.delete(tabId);
       const plan = node && !quiet ? actions.nextFor(node.id) : undefined;
       if (plan?.stays) {
+        closing?.drop();
         if (!isWindowClosing) enqueue(() => actions.openNext(plan));
       } else if (plan && node) {
         const closedId = node.id;
         actions.awaitReopen(plan);
-        setTimeout(() => enqueue(() => actions.reopenWithNext(plan, closedId)), 200);
-      }
+        const reopen = () => enqueue(() => actions.reopenWithNext(plan, closedId));
+        if (closing) {
+          logUnlessPrivate(windowId, 'next-tab-wait', { window: windowId });
+          closing.then(reopen);
+        } else setTimeout(reopen, REOPEN_MS);
+      } else closing?.drop();
       // The tab in front closed beside several other open tabs: the window's rule, not the
       // browser, picks the one that comes to the front, right after the browser's own choice.
       const front =
@@ -185,13 +301,11 @@ export function createBrowserEvents(
         logUnlessPrivate(windowId, 'next-front', { window: windowId });
         enqueue(() => actions.bringToFront(front));
       }
+      // Named before: with the lists the label tells of, as long as the entry is there.
+      const named =
+        node && actions.naming([node.id], t.background.tabClosed, t.background.tabClosedPlain);
       sync.tabRemoved(tabId, { isWindowClosing });
-      if (node && !isWindowClosing) {
-        return {
-          label: namedLabel(t.background.tabClosed, t.background.tabClosedPlain, [node.title]),
-          reopen: [node.id],
-        };
-      }
+      if (node && !isWindowClosing) return { ...named!, reopen: [node.id] };
     });
   }
 
@@ -199,6 +313,7 @@ export function createBrowserEvents(
     tabId: number,
     { windowId, fromIndex, toIndex }: { windowId: number; fromIndex: number; toIndex: number },
   ): void {
+    if (titleTabs.moved(tabId, windowId)) return;
     logUnlessPrivate(windowId, 'tab-moved', {
       tab: tabId,
       window: windowId,
@@ -218,6 +333,7 @@ export function createBrowserEvents(
     tabId: number,
     { newWindowId, newPosition }: { newWindowId: number; newPosition: number },
   ): void {
+    if (titleTabs.attached(tabId)) return;
     logUnlessPrivate(newWindowId, 'tab-attached', {
       tab: tabId,
       window: newWindowId,
@@ -233,23 +349,28 @@ export function createBrowserEvents(
     });
   }
 
+  /** The tab in front goes to the room, if wished. */
+  function mirrorFront(windowId: number, tabId: number): void {
+    if (!state.mirrorActive) return;
+    const { sync } = state;
+    const windowNode = sync.tree
+      .childrenOf(ROOT_ID)
+      .find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+    const tab = sync.nodeOfTab(tabId);
+    if (windowNode?.type === 'window' && tab && windowNode.activeTab !== tab.id) {
+      sync.tree.update<WindowNode>(windowNode.id, { activeTab: tab.id });
+    }
+  }
+
   function tabActivated({ tabId, windowId }: { tabId: number; windowId: number }): void {
+    if (titleTabs.activated({ tabId, windowId })) return;
     state.inFront.set(windowId, tabId);
     fronts.activated(windowId);
     whenAllKnown(() => fronts.keep(state.inFront, isPrivate));
+    frontLater(windowId);
     enqueue(async () => {
-      const sync = state.sync;
-      sync.tabActivated(windowId, tabId);
-      // The tab in front goes to the room, if wished.
-      if (state.mirrorActive) {
-        const windowNode = sync.tree
-          .childrenOf(ROOT_ID)
-          .find((n) => n.type === 'window' && n.chromeWindowId === windowId);
-        const tab = sync.nodeOfTab(tabId);
-        if (windowNode?.type === 'window' && tab && windowNode.activeTab !== tab.id) {
-          sync.tree.update<WindowNode>(windowNode.id, { activeTab: tab.id });
-        }
-      }
+      state.sync.tabActivated(windowId, tabId);
+      mirrorFront(windowId, tabId);
       await actions.reportActiveTab();
     });
   }
@@ -258,6 +379,8 @@ export function createBrowserEvents(
   // Firefox has no onBoundsChanged, so there the size and place of a window are taken
   // when the focus leaves it: moving or resizing a window mostly ends with that.
   function focusChanged(windowId: number): void {
+    // A private window opened for titles: not the user's, and in no list.
+    if (titleTabs.focused(windowId)) return;
     const left = state.focusedWindowId;
     state.focusedWindowId = windowId === noWindow ? undefined : windowId;
     bg.lists.noteFocusedList(state.focusedWindowId);
@@ -277,6 +400,7 @@ export function createBrowserEvents(
   }
 
   function tabReplaced(addedTabId: number, removedTabId: number): void {
+    if (titleTabs.replaced(addedTabId, removedTabId)) return;
     enqueue(async () => {
       const tab = await browser.tabs.get(addedTabId);
       // Private tabs: never in the diagnostic log, not even their ids (before,
@@ -294,7 +418,9 @@ export function createBrowserEvents(
 
   function boundsChanged(window: { id?: number }): void {
     const id = window.id;
-    if (id !== undefined) enqueue(() => actions.syncWindowById(id));
+    if (id !== undefined && !titleTabs.hidesWindow({ id })) {
+      enqueue(() => actions.syncWindowById(id));
+    }
   }
 
   /** Tab groups. Firefox before version 139 has none. */
@@ -303,15 +429,46 @@ export function createBrowserEvents(
     enqueue(() => actions.syncWindowById(group.windowId));
   };
 
+  /**
+   * A window held back is in the tree now (`TreeSync.holdsBack`): what its focus and its tab in
+   * front set elsewhere is made up for, and a saved window that came back is said, whichever
+   * event decided it.
+   */
+  function windowDecided(windowId: number): void {
+    if (state.focusedWindowId === windowId) bg.lists.noteFocusedList(windowId);
+    const tabId = state.inFront.get(windowId);
+    enqueue(async () => {
+      if (tabId !== undefined && state.inFront.get(windowId) === tabId) {
+        mirrorFront(windowId, tabId);
+      }
+      await actions.reportActiveTab();
+      return actions.adoptedStep();
+    });
+  }
+
   function windowCreated(window: { id?: number; incognito: boolean }): void {
+    // A private window opened for titles, or one that may be it: not for the tree (yet).
+    if (titleTabs.windowCreated(window)) return;
+    // A window after "Save all and quit": the browser goes on.
+    void actions.didNotQuit();
+    if (window.id !== undefined && !window.incognito) state.reopened.windowCreated(window.id);
     privateWindows.windowCreated(window);
   }
 
   function windowRemoved(windowId: number): void {
+    // A private window opened for titles: nothing of it in the tree or the log.
+    if (titleTabs.windowRemoved(windowId)) return;
     state.inFront.delete(windowId);
     fronts.windowGone(windowId);
+    // The tree sets the mark as the window ends (`TreeSync.windowRemoved`).
+    clearTimeout(frontTimers.get(windowId));
+    frontTimers.delete(windowId);
     // A private window that closes while the background sleeps: still known as private.
-    whenKnown(() => windowGone(windowId));
+    whenKnown(() => {
+      windowGone(windowId);
+      // After its close is in the queue: what waited for it comes after that.
+      for (const closed of [...(closeWaiters.get(windowId) ?? [])]) closed();
+    });
   }
 
   function windowGone(windowId: number): void {
@@ -324,7 +481,15 @@ export function createBrowserEvents(
       state.movedAway.delete(windowId);
       enqueue(() => {
         state.sync.windowRemoved(windowId);
-        state.sync.finishClosingOf(emptied);
+        const merged = state.mergedAway.delete(emptied);
+        // Not empty after all (a tab whose page kept it open): a window closed as any.
+        const open = state.sync.tree
+          .descendantsOf(emptied)
+          .some((n) => n.type === 'tab' && n.chromeTabId !== null);
+        if (open) return actions.finishClosingLater();
+        if (merged && state.sync.tree.get(emptied)?.children.length === 0) {
+          state.sync.deleteNode(emptied);
+        } else state.sync.finishClosingOf(emptied);
       });
       return;
     }
@@ -349,6 +514,7 @@ export function createBrowserEvents(
     boundsChanged,
     groupChanged,
     windowCreated,
+    windowDecided,
     windowRemoved,
   };
 }
