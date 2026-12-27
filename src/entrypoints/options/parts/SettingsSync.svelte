@@ -20,6 +20,11 @@
     await editValue(settingsSyncConfig, (now) => ({ ...now, ...change(now) }));
   }
 
+  /** With the box's value, read in its event: `currentTarget` is gone when the edit runs. */
+  function setOwn(own: boolean) {
+    void setConfig(() => ({ own }));
+  }
+
   function toggleGroup(group: PortableGroup, on: boolean) {
     void setConfig((now) => ({
       groups: on
@@ -34,7 +39,7 @@
   <input
     type="checkbox"
     checked={config.own ?? false}
-    onchange={(event) => void setConfig(() => ({ own: event.currentTarget.checked }))}
+    onchange={(event) => setOwn(event.currentTarget.checked)}
   />
   <span>{t.options.transferSyncOwn}</span>
   <DefaultHint setting="settingsSyncOwn" />

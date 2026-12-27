@@ -11,6 +11,30 @@ RuleTester.itOnly = it.only;
 const tester = new RuleTester({ languageOptions: { parser: ts.parser } });
 const silent = [{ messageId: 'silent' }];
 
+const late = [{ messageId: 'late' }];
+
+tester.run('no-late-current-target', plugin.rules['no-late-current-target'], {
+  valid: [
+    '(event) => save(event.currentTarget.checked);',
+    '(event) => { const on = event.currentTarget.checked; void edit(() => ({ on })); };',
+    'async (event) => { const { value } = event.currentTarget; await f(); g(value); };',
+    'async (event) => { await save(event.currentTarget.value); };',
+    // An await of a function inside is none of the handler.
+    '(event) => { void run(async () => { await f(); }); g(event.currentTarget); };',
+    // The event of the inner function itself, and no parameter at all.
+    '(event) => on("x", (event) => f(event.currentTarget));',
+    'const event = make(); () => event.currentTarget;',
+    // `target` stays.
+    '(event) => void edit(() => event.target);',
+  ],
+  invalid: [
+    { code: '(event) => void edit(() => ({ on: event.currentTarget.checked }));', errors: late },
+    { code: 'function f(e) { setTimeout(function () { g(e.currentTarget); }); }', errors: late },
+    { code: 'async (event) => { await f(); g(event.currentTarget.value); };', errors: late },
+    { code: 'async (event) => { if (await f()) g(event.currentTarget); };', errors: late },
+  ],
+});
+
 tester.run('no-silent-catch', plugin.rules['no-silent-catch'], {
   valid: [
     // The error is used or passed on.

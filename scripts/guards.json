@@ -5148,5 +5148,13 @@
     "pattern": "opened: notElsewhere(from!.opened, closed),",
     "mutation": "opened: from!.opened,",
     "tests": ["src/lib/background/private-windows-controller.test.ts"]
+  },
+  {
+    "id": "settings-sync-switch-stored",
+    "what": "switching the sync of the settings on or off is stored: the box's value is read in its event",
+    "file": "src/entrypoints/options/parts/SettingsSync.svelte",
+    "pattern": "onchange={(event) => setOwn(event.currentTarget.checked)}",
+    "mutation": "onchange={(event) => void setConfig(() => ({ own: event.currentTarget.checked }))}",
+    "tests": ["src/entrypoints/options/parts/SettingsSync.component.test.ts"]
   }
 ]
