@@ -5148,5 +5148,53 @@
     "pattern": "if (listErrors.has(MAIN_LIST)) unsure.add(MAIN_LIST);",
     "mutation": "",
     "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "pack-only-under-known-description",
+    "what": "packs go only into a place whose description of the list is still the one the round read",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "  if (!(await mayWrite(place.id))) return;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "snapshot-only-under-known-description",
+    "what": "a snapshot goes only into a place whose description of the list is still the one the round read",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "(await leftAlone(record, place)) || !(await mayWrite(place.id))",
+    "mutation": "await leftAlone(record, place)",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "description-not-over-a-newer-one",
+    "what": "a description is not written over one that came since the round read it",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!(await seen.still(place, meta.id))) continue;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "emptied-place-waits-a-round",
+    "what": "a place that lost this device’s packs gets nothing in the round that finds it so",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (lost && !emptiedIn(record, place.id)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "emptied-place-only-read-waits",
+    "what": "a device that only read a list waits too when the place lost what it read",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (await leftAlone(record, place)) return;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "new-key-seals-anew",
+    "what": "what waits here sealed with the key of before is sealed anew once the new key opens the list",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "(opened || before.get(list.id) !== Boolean(list.private))",
+    "mutation": "before.get(list.id) !== Boolean(list.private)",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]

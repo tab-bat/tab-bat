@@ -82,6 +82,13 @@ export interface ListRecord {
    */
   snapshotFix?: number;
   /**
+   * Places that lost the packs this device wrote or read there, as a round found them
+   * (`pullPlace`, `leftAlone`): `new` in the round that found it, when nothing is written to
+   * the place, `waited` from the next one on, when what it lacks goes there again. Gone once
+   * the place has this device's packs.
+   */
+  emptied?: Record<PlaceId, 'new' | 'waited'>;
+  /**
    * The highest of this device's own numbers whose packs this record did not write itself (a
    * record made anew on a device that wrote to the list before, or numbers used before a
    * stop): their events reach the state only by reading them, like another device's. Cleared
@@ -366,6 +373,38 @@ async function snapshotCovers(
   return parsed.includes(undefined) ? UNKNOWN : false;
 }
 
+/** Whether a round found that the place lost this device's packs, and in which step it is. */
+const emptiedIn = (record: ListRecord, place: PlaceId): 'new' | 'waited' | undefined =>
+  record.emptied && Object.hasOwn(record.emptied, place) ? record.emptied[place] : undefined;
+
+/** The place has this device's packs (again), or none are expected there. */
+function notEmptied(record: ListRecord, place: PlaceId): void {
+  if (!emptiedIn(record, place)) return;
+  const rest = { ...record.emptied };
+  delete rest[place];
+  if (Object.keys(rest).length > 0) record.emptied = rest;
+  else delete record.emptied;
+}
+
+/**
+ * Whether nothing goes into a place in this round because it was found emptied (`pullPlace`).
+ * A device that never wrote there has no packs of its own to miss: before its first one, the
+ * place must still have the newest pack read there of another device (tidying up keeps it).
+ */
+async function leftAlone(record: ListRecord, place: Place): Promise<boolean> {
+  const state = emptiedIn(record, place.id);
+  if (state !== undefined) return state === 'new';
+  if ((record.sent[place.id] ?? 0) > 0) return false;
+  const [read] = Object.entries(record.cursors[place.id] ?? {})
+    .filter(([member, seq]) => isDeviceId(member) && member !== record.member && seq > 0)
+    .sort(([, a], [, b]) => b - a);
+  if (!read || (await place.log.lastSeq(record.listId, read[0] as DeviceId)) >= read[1]) {
+    return false;
+  }
+  record.emptied = { ...record.emptied, [place.id]: 'new' };
+  return true;
+}
+
 async function pullPlace(
   record: ListRecord,
   place: Place,
@@ -389,10 +428,22 @@ async function pullPlace(
     record.ownBefore = Math.max(record.ownBefore ?? 0, there);
     record.seq = there;
   }
+  const lost = sent > 0 && there < sent;
+  // It may have been emptied for a new key of the list, with the description that says so not
+  // here yet (a folder moved by a sync program brings its files in any order): the whole state
+  // sealed with the key of before would lie there for everyone who holds that one. So this
+  // round leaves the place alone, and the next one, which reads the description again, sends it.
+  if (lost && !emptiedIn(record, place.id)) {
+    record.emptied = { ...record.emptied, [place.id]: 'new' };
+    return pulled;
+  }
+  // Found so by `leftAlone` in the round before, with nothing of this device's there yet.
+  const found = sent === 0 && emptiedIn(record, place.id) !== undefined;
+  if (lost || found) record.emptied = { ...record.emptied, [place.id]: 'waited' };
+  else notEmptied(record, place.id);
   // Not while the whole state waits to be sent there already: else each round would add another
   // one, as long as the place can be read but not written.
-  const lost = sent > 0 && there < sent && !wholeWaits(record, place.id);
-  if (lost) await sendWholeAgain(record, place, there, seal);
+  if (lost && !wholeWaits(record, place.id)) await sendWholeAgain(record, place, there, seal);
   const { packs, cursor } = await place.log.read(record.listId, record.cursors[place.id] ?? {});
   // How far each device's packs are read without a gap: a number further on only once all
   // before it are in, also for a device read here for the first time (its first packs may
@@ -869,6 +920,11 @@ export async function push(
   onPlaceError: (place: string, error: unknown) => void = (_place, error) => {
     throw error;
   },
+  /**
+   * Asked right before something is written to a place: whether it may be. If not, the place is
+   * left as it is, and what it lacks stays in the record for the next round.
+   */
+  mayWrite: (place: PlaceId) => Promise<boolean> = () => Promise.resolve(true),
 ): Promise<void> {
   await sealOwn(record, events, seal);
   const behindGap = places.some((place) => {
@@ -888,7 +944,7 @@ export async function push(
   for (const place of places) {
     try {
       try {
-        await sendMissing(record, place);
+        await sendMissing(record, place, mayWrite);
       } catch (error) {
         if (!(error instanceof PackTaken)) throw error;
         // A number of this device holds another pack there: nothing is written over or
@@ -899,7 +955,7 @@ export async function push(
         // Past every number used before, so that a pack still kept for another place under
         // one of them is not sent here.
         await sendWholeAgain(record, place, record.ownBefore, seal);
-        await sendMissing(record, place);
+        await sendMissing(record, place, mayWrite);
       }
     } catch (error) {
       onPlaceError(place.id, error);
@@ -913,15 +969,22 @@ export async function push(
 }
 
 /** Sends a place this device's packs it does not have yet, and notes how far it has them. */
-async function sendMissing(record: ListRecord, place: Place): Promise<void> {
+async function sendMissing(
+  record: ListRecord,
+  place: Place,
+  mayWrite: (place: PlaceId) => Promise<boolean>,
+): Promise<void> {
   const sent = record.sent[place.id] ?? 0;
   const missing = record.packs.filter((pack) => pack.seq > sent);
   if (missing.length === 0) return;
+  // Found emptied in this round: a single pack now would also hide that it lacks the rest.
+  if (await leftAlone(record, place)) return;
   // A number used before by a pack this record does not know (gone back after a crash): it may
   // have been tidied away there, and look free. Other devices read past it already, and the
   // gap it left is what says that something is to be read.
   const first = missing[0]!.seq;
   if (first <= (record.ownBefore ?? 0)) throw new PackTaken(first);
+  if (!(await mayWrite(place.id))) return;
   await place.log.append(record.listId, record.member, missing);
   record.sent[place.id] = missing.at(-1)!.seq;
 }
@@ -960,6 +1023,8 @@ export async function restart(record: ListRecord, seal: Seal): Promise<void> {
   // Its packs from before went out with the old key and are gone: nothing to wait for.
   delete record.ownBefore;
   delete record.waitingSince;
+  // Nothing of it is expected there any more.
+  delete record.emptied;
   const events = everything(record);
   if (events.length > 0) {
     await sealWhole(record, events, seal);
@@ -984,6 +1049,7 @@ export function withoutPlaceState(record: ListRecord, places: readonly PlaceId[]
     !has(record.cursors) &&
     !has(record.sent) &&
     !has(record.waitingSince) &&
+    !has(record.emptied) &&
     !listed(record.snapshotOwed)
   ) {
     return record;
@@ -998,6 +1064,7 @@ export function withoutPlaceState(record: ListRecord, places: readonly PlaceId[]
     sent: without(record.sent),
   };
   if (record.waitingSince) next.waitingSince = without(record.waitingSince);
+  if (record.emptied) next.emptied = without(record.emptied);
   if (record.snapshotOwed)
     next.snapshotOwed = record.snapshotOwed.filter((id) => !places.includes(id));
   return next;
@@ -1137,6 +1204,8 @@ export async function writeSnapshots<P extends Place>(
   onPlaceError: (place: PlaceId, error: unknown) => void = (_place, error) => {
     throw error;
   },
+  /** As for `push`: a place not to be written to now is owed the snapshot. */
+  mayWrite: (place: PlaceId) => Promise<boolean> = () => Promise.resolve(true),
 ): Promise<P[]> {
   const due = snapshotDue(record, now);
   const events = everything(record);
@@ -1158,6 +1227,10 @@ export async function writeSnapshots<P extends Place>(
       const head = { v: 1 as const, at: now, member: record.member, cursor };
       const data = await seal.seal(events, snapshotContext(record.listId, { ...head, data: '' }));
       const file: SnapshotFile = { ...head, data };
+      if ((await leftAlone(record, place)) || !(await mayWrite(place.id))) {
+        owed.add(place.id);
+        continue;
+      }
       await place.log.writeSnapshot(record.listId, record.member, JSON.stringify(file));
       written.push(place);
       owed.delete(place.id);
