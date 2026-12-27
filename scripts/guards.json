@@ -5116,5 +5116,37 @@
     "pattern": "await saveSyncKey(key, own ?? JSON.stringify(await makeKeyCheck(key, 'code')));",
     "mutation": "await saveSyncKey(key, own);",
     "tests": ["src/entrypoints/options/SyncSettings.component.test.ts"]
+  },
+  {
+    "id": "first-list-stays-private",
+    "what": "the first list keeps its properties, private above all, when it gets an id of its own",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "                  ...l,\n                  id: to,",
+    "mutation": "                  id: to,",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "first-list-key-follows",
+    "what": "the key of the first list is stored under its new id",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (key) await this.keys.saveListKey(to, key);",
+    "mutation": "",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "first-list-without-key-keeps-id",
+    "what": "a private first list whose key is not here keeps its id",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (list.private && !key) throw new Error('list-key-missing');",
+    "mutation": "",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "first-list-kept-not-sent",
+    "what": "nothing of a first list that kept its id is sent, its description neither",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (listErrors.has(MAIN_LIST)) unsure.add(MAIN_LIST);",
+    "mutation": "",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
   }
 ]

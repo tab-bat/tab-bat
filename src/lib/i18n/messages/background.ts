@@ -418,6 +418,8 @@ export default defineMessages({
       count === 1
         ? '1 archived window came in as a saved window: more than the archive keeps'
         : `${count} archived windows came in as saved windows: more than the archive keeps`,
+    firstListNotSent:
+      'The first list could not be prepared for syncing, so nothing of it was sent. It stays on this device as it is, and Tab-Bat tries again with every round. If it is private and this message stays, give it a new key in Settings → Lists.',
     listPacksWaiting:
       'Some changes from other devices cannot be read yet. They have not fully arrived, are damaged, or come from a newer version of Tab-Bat. In the last case, update Tab-Bat here. Tab-Bat tries again with every round.',
     saveFailed: (reason: string) =>
@@ -789,6 +791,8 @@ export default defineMessages({
       count === 1
         ? '1 archiviertes Fenster als gespeichertes Fenster übernommen: mehr, als das Archiv behält'
         : `${count} archivierte Fenster als gespeicherte Fenster übernommen: mehr, als das Archiv behält`,
+    firstListNotSent:
+      'Die erste Liste ließ sich nicht für den Abgleich vorbereiten, deshalb wurde nichts von ihr gesendet. Sie bleibt auf diesem Gerät, wie sie ist, und Tab-Bat versucht es mit jeder Runde wieder. Ist sie privat und bleibt diese Meldung, gib ihr unter Einstellungen → Listen einen neuen Schlüssel.',
     listPacksWaiting:
       'Einige Änderungen anderer Geräte lassen sich noch nicht lesen. Sie sind noch nicht ganz angekommen, beschädigt oder stammen von einer neueren Version von Tab-Bat. Im letzten Fall aktualisiere Tab-Bat hier. Tab-Bat versucht es mit jeder Runde wieder.',
     saveFailed: (reason: string) =>

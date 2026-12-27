@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Fixed: the first list of a device, made private before a storage location was set up, stays private when syncing starts, with its key and its other settings. In earlier versions it could become a normal list at the first sync. If you made your first list private before setting up syncing, check it in Settings → Lists. If it is no longer private, make it private again: Tab-Bat then removes it from the storage locations and sends it again with its own key.
 - The Tab-Bat server 1.3.3: an update of the library for live connections (ws 8.23.4), which fixes a flaw where messages sent in very small pieces could slow the server down, also without a valid token. Update your server to this version.
 - Your own build for everyday use now goes into `local/out/chrome/dev` and `local/out/firefox/dev`, and `npm run install:chrome-stable` builds into `local/out/chrome/stable`, for the released state. In Chrome, load the new folder once with "Load unpacked" and keep the old entry; removing it deletes its data.
 

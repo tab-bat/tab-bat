@@ -4,6 +4,7 @@
  * lists into the tree and back out, read-only lists into a picture to show, lists not
  * loaded here not at all.
  */
+import { t } from '../i18n';
 import { RESTORED_FOR_MS } from '../lists/restored';
 import { errorForLog, errorKind } from '../diagnostics';
 import { readOnlyNodes } from './remotes';
@@ -851,12 +852,21 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       !(await records.ids()).includes(MAIN_LIST)
     ) {
       const to = newListId();
-      await deps.renameList(MAIN_LIST, to, device);
-      deps.log('lists-first-renamed', {});
+      try {
+        await deps.renameList(MAIN_LIST, to, device);
+        deps.log('lists-first-renamed', {});
+      } catch (error) {
+        // It keeps its id and stays here (`unsure` below): nothing of it goes out in this round,
+        // the other lists go on, and the next round tries again.
+        listErrors.set(MAIN_LIST, t.background.firstListNotSent);
+        deps.log('list-error', { list: MAIN_LIST, message: errorKind(error) });
+      }
     }
 
     // Which lists there are.
     const { metas, invisible, unsure, seenIn, proven, unread, held } = await readMetas(places, key);
+    // The first list without an id of its own yet: neither sent nor read, nor described.
+    if (listErrors.has(MAIN_LIST)) unsure.add(MAIN_LIST);
     const recorded = await records.ids();
     // Missing here without having been deleted here: not one this device had and gave up.
     const synced = new Set(

@@ -3,12 +3,15 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordStore } from '../lists/record-store';
+import { openedWith } from '../test/opened-with';
 import { newListRecord } from '../lists/replica';
 import type { ToViewMessage } from '../messages';
 import { applyEvents, Clock, diffEvents, type RoomEvent } from '../shared/crdt';
 import {
   backupCleanupsSetting,
   collapsedListsSetting,
+  defaultPrivateListSetting,
+  hiddenListsSetting,
   listDeletionAsksSetting,
   listsRekeyedSetting,
   listsRekeyWaitingSetting,
@@ -17,7 +20,7 @@ import {
   type ListStatus,
 } from '../settings';
 import { TreeStore } from '../storage/db';
-import { generateKey, openText, sealText } from '../sync/format';
+import { codeFromBytes, exportRaw, generateKey, openText, sealText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
 import type { ListInfo } from '../tree/lists';
 import { TreeSync } from '../tree/sync';
@@ -2129,5 +2132,208 @@ describe('lists controller: a list made private taken out of older backups', () 
     const [info] = await t.store.listBackups();
     expect(inClear((await t.store.getBackup(info!.id))!)).toBe(true);
     expect(await backupCleanupsSetting.getValue()).toEqual({});
+  });
+});
+
+describe('lists controller: the first list gets an id of its own', () => {
+  const FRESH = listId('fresh');
+  const first: ListInfo = {
+    id: MAIN_LIST,
+    name: '',
+    private: true,
+    openPrivately: true,
+    archiveSize: 10,
+    updatedAt: 1,
+  };
+  const other: ListInfo = { id: listId('other'), name: 'Other', archiveSize: 50, updatedAt: 1 };
+  const rename = (t: Awaited<ReturnType<typeof setup>>) =>
+    t.commit.inQueueAsync(() => t.ctl.renameList(MAIN_LIST, FRESH, 'Device'));
+  const raw = async (key: CryptoKey | undefined) => key && codeFromBytes((await exportRaw(key))!);
+
+  /** The background started anew on what is stored: the lists as it finds them. */
+  async function startedAnew(t: Awaited<ReturnType<typeof setup>>) {
+    const nodes = await t.store.loadNodes();
+    const settings: ListSettings = {
+      ...listSettings,
+      lists: () => Promise.resolve(t.values.lists),
+      editLists: () => Promise.resolve(),
+      status: () => Promise.resolve(t.values.status),
+      editStatus: () => Promise.resolve(),
+      defaultList: () => Promise.resolve(t.values.defaultList),
+      archiveSize: () => Promise.resolve(50),
+    };
+    const tree: TreeSync | undefined = undefined;
+    const ctl: ListsController = new ListsController({
+      commit: { holdAgreed: () => undefined, loadCopies: () => undefined } as unknown as Commit,
+      sync: () => tree as unknown as TreeSync,
+      store: () => t.store,
+      settings,
+      keys: t.keys,
+      records: t.records,
+      log: () => undefined,
+    });
+    await ctl.load(nodes);
+    return { ctl, nodes };
+  }
+
+  it('it keeps all its properties, its key and its marks follow, nothing stays under the old id', async () => {
+    const t = await setup([first, other]);
+    const key = await raw(await t.keys.loadListKey(MAIN_LIST));
+    await t.step(async () => addWindow(t.sync().tree, 'mine', MAIN_LIST, null));
+    t.values.rekeyed = [MAIN_LIST];
+    t.values.collapsed = [MAIN_LIST];
+    await hiddenListsSetting.setValue([MAIN_LIST]);
+    await defaultPrivateListSetting.setValue(MAIN_LIST);
+    t.ctl.defaultPrivateList = MAIN_LIST;
+    await rename(t);
+    await t.settle();
+    expect(t.values.lists).toEqual([
+      { ...first, id: FRESH, name: 'Device', updatedAt: expect.any(Number) },
+      other,
+    ]);
+    expect(t.ctl.lists).toEqual(t.values.lists);
+    expect(await raw(await t.keys.loadListKey(FRESH))).toBe(key);
+    expect(await t.keys.loadListKey(MAIN_LIST)).toBeUndefined();
+    expect(t.values.rekeyed).toEqual([FRESH]);
+    expect(t.values.collapsed).toEqual([FRESH]);
+    expect(t.values.defaultList).toBe(FRESH);
+    expect(await hiddenListsSetting.getValue()).toEqual([FRESH]);
+    expect(await defaultPrivateListSetting.getValue()).toBe(FRESH);
+    expect(t.ctl.listForPrivateWindow()).toBe(FRESH);
+    expect((await t.stored()).get('mine')).toMatchObject({ listId: FRESH });
+    await hiddenListsSetting.setValue([]);
+    await defaultPrivateListSetting.setValue(PRIVATE_LIST);
+  });
+
+  it('a private one not loaded here goes along with its parked entries', async () => {
+    const t = await setup([first, other]);
+    await t.step(async () => addWindow(t.sync().tree, 'mine', MAIN_LIST, null));
+    t.values.defaultList = other.id;
+    t.ctl.defaultList = other.id;
+    t.values.status = { [MAIN_LIST]: 'unloaded' };
+    t.ctl.statusChanged(t.values.status);
+    await t.settle();
+    await rename(t);
+    await t.settle();
+    expect(t.values.status).toEqual({ fresh: 'unloaded' });
+    expect((await t.store.loadParked()).map((p) => [p.listId, p.top])).toEqual([[FRESH, ['mine']]]);
+    expect(t.values.lists.find((l) => l.id === FRESH)?.private).toBe(true);
+  });
+
+  it('a stop between any two writes leaves its entries in a private list whose key is here', async () => {
+    let writes = 0;
+    for (let stopAt = 1; ; stopAt++) {
+      const t = await setup([first, other]);
+      await t.step(async () => addWindow(t.sync().tree, 'mine', MAIN_LIST, null));
+      const key = await raw(await t.keys.loadListKey(MAIN_LIST));
+      writes = 0;
+      // From the write `stopAt` on, nothing is written any more.
+      const stopping = (target: object, name: string) => {
+        const holder = target as Record<string, (...args: unknown[]) => Promise<unknown>>;
+        const write = holder[name]!.bind(target);
+        holder[name] = (...args) =>
+          ++writes >= stopAt ? Promise.reject(new Error('stopped')) : write(...args);
+      };
+      for (const name of ['saveListKey', 'clearListKey']) stopping(t.keys, name);
+      for (const name of ['save', 'saveWithParked', 'saveLists']) stopping(t.store, name);
+      const lists = t.values;
+      let stored = lists.lists;
+      Object.defineProperty(lists, 'lists', {
+        get: () => stored,
+        set: (next: ListInfo[]) => {
+          if (++writes >= stopAt) throw new Error('stopped');
+          stored = next;
+        },
+      });
+      await rename(t).catch(() => undefined);
+      const { ctl, nodes } = await startedAnew(t);
+      const at = nodes.find((n) => n.id === 'mine')?.listId ?? MAIN_LIST;
+      const list = ctl.lists.find((l) => l.id === at);
+      expect(list, `stop at ${stopAt}`).toMatchObject({ private: true, openPrivately: true });
+      expect(await raw(await t.keys.loadListKey(at)), `stop at ${stopAt}`).toBe(key);
+      if (writes < stopAt) break;
+    }
+    expect(writes).toBeGreaterThan(5);
+  });
+
+  /** The lists' sync around the real controller, with one storage location. */
+  function synced(t: Awaited<ReturnType<typeof setup>>, storageKey: CryptoKey) {
+    const files = new MemoryStore();
+    const place: ListPlace = { id: placeId('folder'), store: files, log: new FileLog(files) };
+    const listSync = createListSync({
+      inQueue: (step) => t.commit.inQueue(step),
+      inQueueSaved: (step) => t.commit.inQueueSaved(step),
+      follow: () => undefined,
+      lists: () => t.ctl.lists,
+      editLists: (change) => t.ctl.editLists(change),
+      statusOf: (id) => t.ctl.statusOf(id),
+      setStatus: (id, value) => t.ctl.setStatus(id, value),
+      deleteHere: (id) => t.commit.inQueueAsync(() => t.ctl.deleteList(id)),
+      rekeyed: () => t.ctl.rekeyedForRound(),
+      rekeyDone: (id) => t.ctl.rekeyDone(id),
+      keyChanges: (id) => t.ctl.keyChangeCount(id),
+      renameList: (from, to, name) => t.commit.inQueueAsync(() => t.ctl.renameList(from, to, name)),
+      log: () => undefined,
+      onDevices: () => undefined,
+      onJoinRequest: () => undefined,
+      onSharedId: () => undefined,
+      namespace: t.namespace,
+    });
+    const device = { id: deviceId('dev-a'), name: 'A', browser: 'Chrome', app: '' };
+    const opens = (key: CryptoKey) => openedWith(files.files, key);
+    return { files, listSync, round: () => listSync.round([place], storageKey, device), opens };
+  }
+
+  it('made private before the first round: nothing of it goes out with the storage key alone', async () => {
+    const t = await setup([{ id: MAIN_LIST, name: 'Mine', archiveSize: 50, updatedAt: 1 }, other]);
+    await t.step(async () => {
+      addWindow(t.sync().tree, 'hidden', MAIN_LIST, null);
+      addWindow(t.sync().tree, 'open', other.id, null);
+    });
+    await t.step(() => t.ctl.makePrivate(MAIN_LIST, true));
+    const key = (await t.keys.loadListKey(MAIN_LIST))!;
+    const storage = (await generateKey()).key;
+    const s = synced(t, storage);
+    await s.round();
+    await s.round();
+    const withStorageKey = await s.opens(storage);
+    expect(withStorageKey).toContain('example.com/open');
+    expect(withStorageKey).not.toContain('hidden');
+    expect(withStorageKey).not.toContain('Mine');
+    // With the key the user wrote down, it is all there.
+    expect(await s.opens(key)).toContain('example.com/hidden');
+    expect(t.values.lists.find((l) => l.name === 'Mine')).toMatchObject({ private: true });
+    expect(t.values.rekeyed).toEqual([]);
+  });
+
+  it('its key not movable: it keeps its id, nothing of it goes out, the others do, and it is said', async () => {
+    const t = await setup([{ ...first, name: 'Mine' }, other]);
+    await t.step(async () => {
+      addWindow(t.sync().tree, 'hidden', MAIN_LIST, null);
+      addWindow(t.sync().tree, 'open', other.id, null);
+    });
+    const storage = (await generateKey()).key;
+    const s = synced(t, storage);
+    const save = vi.spyOn(t.keys, 'saveListKey').mockRejectedValue(new Error('full'));
+    await s.round();
+    expect([...s.listSync.listErrors().keys()]).toEqual([MAIN_LIST]);
+    expect(t.values.lists.map((l) => l.id)).toEqual([MAIN_LIST, other.id]);
+    expect(await t.keys.loadListKey(MAIN_LIST)).toBeDefined();
+    const folders = new Set(
+      [...s.files.files.keys()].filter((p) => p.startsWith('lists/')).map((p) => p.split('/')[1]),
+    );
+    expect([...folders]).toEqual([other.id]);
+    // The key gone from here altogether: the same.
+    save.mockRestore();
+    const key = (await t.keys.loadListKey(MAIN_LIST))!;
+    await t.keys.clearListKey(MAIN_LIST);
+    await s.round();
+    expect([...s.listSync.listErrors().keys()]).toEqual([MAIN_LIST]);
+    // Movable again: the next round sends it, sealed with its key.
+    await t.keys.saveListKey(MAIN_LIST, key);
+    await s.round();
+    expect(s.listSync.listErrors().size).toBe(0);
+    expect(await s.opens(storage)).not.toContain('hidden');
+    expect(await s.opens(key)).toContain('example.com/hidden');
   });
 });

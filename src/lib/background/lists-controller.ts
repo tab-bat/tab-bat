@@ -31,6 +31,8 @@ import {
   collapsedListsSetting,
   connectedTargets,
   defaultListSetting,
+  defaultPrivateListSetting,
+  hiddenListsSetting,
   lastArchiveSizeSetting,
   listsRekeyedSetting,
   listsRekeyWaitingSetting,
@@ -1082,50 +1084,110 @@ export class ListsController {
   /**
    * Gives a list another id: the first list, before it goes into the places the first
    * time, so that devices do not mix their first lists. A list still called by its default
-   * name takes the given one (the device's).
+   * name takes the given one (the device's). Everything else of the list stays, and all that
+   * is kept by its id follows.
+   *
+   * What the new id needs is there before anything is under it, and what the old one had goes
+   * last: the key and the marks, then the list beside the old one, then its entries, saved,
+   * and only then the old id. So a stop between any two steps leaves every entry in a list as
+   * private as before, its key here. Thrown before the entries are saved under the new id,
+   * the list is as it was: a private one whose key is not here (or cannot be stored) keeps
+   * its id.
    */
   async renameList(from: ListId, to: ListId, name: string): Promise<void> {
     const { commit } = this.deps;
     const sync = this.sync;
-    const away = this.parked.get(from);
-    if (away) {
-      // First, before anything else changes: if this fails, the list is as it was.
-      this.parked.delete(from);
-      const moved = { ...away, listId: to };
-      this.parked.set(to, moved);
-      await commit.saveWithParked(moved, from, () => {
+    const list = this.lists.find((l) => l.id === from);
+    if (!list) return;
+    const key = await this.keys.loadListKey(from);
+    if (list.private && !key) throw new Error('list-key-missing');
+    const plain = (current: string) => !current || current === t.background.mainList;
+    const at = this.now();
+    try {
+      // Also a public list's: with it, a list made public proves that it was.
+      if (key) await this.keys.saveListKey(to, key);
+      if ((await this.settings.rekeyed()).includes(from)) {
+        await this.settings.editRekeyed(withId(to));
+      }
+      const changes = this.keyChanges.get(from);
+      if (changes !== undefined) this.keyChanges.set(to, changes);
+      await this.changeStatus((now) => (from in now ? { ...now, [to]: now[from]! } : now));
+      await this.changeLists((now) =>
+        now.flatMap((l) =>
+          l.id === from
+            ? [
+                l,
+                {
+                  ...l,
+                  id: to,
+                  name: plain(l.name) ? name : l.name,
+                  updatedAt: stampAfter(at, l.updatedAt),
+                },
+              ]
+            : [l],
+        ),
+      );
+      const away = this.parked.get(from);
+      const moved = away && { ...away, listId: to };
+      if (moved) {
+        this.parked.delete(from);
+        this.parked.set(to, moved);
+      }
+      const entries = topLevelIn(sync.tree.map, from);
+      for (const id of entries) sync.tree.update(id, { listId: to });
+      await commit.saveWithParked(moved, away && from, () => {
+        for (const id of entries) sync.tree.update(id, { listId: from });
+        if (!away) return;
         this.parked.delete(to);
         this.parked.set(from, away);
       });
+    } catch (error) {
+      await this.dropNewId(to);
+      throw error;
     }
-    for (const id of topLevelIn(sync.tree.map, from)) sync.tree.update(id, { listId: to });
-    const plain = (current: string) => !current || current === t.background.mainList;
-    const at = this.now();
-    await this.changeStatus((now) => {
-      if (!(from in now)) return now;
-      const status: Record<ListId, ListStatus> = { ...now, [to]: now[from]! };
-      delete status[from];
-      return status;
-    });
+    // A step from before names the old id: undone, its entries would have no list any more,
+    // and go into another one.
+    if (list.private) commit.forgetSteps();
     if (this.defaultList === from) {
       this.defaultList = to;
       await this.settings.setDefaultList(to);
     }
-    await this.changeLists((now) =>
-      now.map((list) =>
-        list.id === from
-          ? {
-              id: to,
-              name: plain(list.name) ? name : list.name,
-              updatedAt: stampAfter(at, list.updatedAt),
-            }
-          : list,
-      ),
-    );
-    await this.settings.editCollapsed((now) =>
-      now.includes(from) ? now.map((id) => (id === from ? to : id)) : now,
-    );
+    if (this.focusedList === from) this.focusedList = to;
+    if (this.defaultPrivateList === from) this.defaultPrivateList = to;
+    await editValue(defaultPrivateListSetting, (id) => (id === from ? to : id));
+    const renamed = (now: ListId[]) =>
+      now.includes(from) ? now.map((id) => (id === from ? to : id)) : now;
+    await this.settings.editCollapsed(renamed);
+    await editValue(hiddenListsSetting, renamed);
+    await this.settings.editArrived(renamed);
+    await this.changeLists((now) => now.filter((l) => l.id !== from));
+    await this.forgetId(from);
     this.log('list-renamed', {});
+  }
+
+  /** The new id of a list that keeps its old one: the list first, what is kept by it after. */
+  private async dropNewId(id: ListId): Promise<void> {
+    try {
+      await this.changeLists((now) => now.filter((list) => list.id !== id));
+      await this.forgetId(id);
+    } catch (error) {
+      // ignore: an empty list, as private as the other one, stays beside it; the caller
+      // passes on why the list kept its id.
+      this.log('list-rename-left', { message: errorKind(error) });
+    }
+  }
+
+  /** Forgets what is kept by the id of a list that has another one: its key last. */
+  private async forgetId(id: ListId): Promise<void> {
+    await this.changeStatus((now) => {
+      if (!(id in now)) return now;
+      const status = { ...now };
+      delete status[id];
+      return status;
+    });
+    await this.settings.editRekeyed(withoutId(id));
+    this.keyChanges.delete(id);
+    await this.keys.clearListKey(id);
   }
 
   /**
