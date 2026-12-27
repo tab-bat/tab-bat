@@ -15,6 +15,7 @@
   let cancelButton = $state<HTMLButtonElement>();
   let name = $state('');
   let listId = $state('');
+  let openPrivately = $state(false);
   let mode = $state<'passphrase' | 'plain' | 'none'>('passphrase');
   let passphrase = $state('');
   let again = $state('');
@@ -40,11 +41,13 @@
   export function open(list: {
     id: string;
     name: string;
+    openPrivately: boolean;
     noCopy?: 'empty' | 'damaged';
   }): Promise<LeaveCopy | undefined> {
     resolve?.(undefined);
     name = list.name;
     listId = list.id;
+    openPrivately = list.openPrivately;
     noCopy = list.noCopy;
     mode = noCopy ? 'none' : 'passphrase';
     passphrase = '';
@@ -96,7 +99,7 @@
 >
   <form onsubmit={submit}>
     <h2 id="leave-title">{t.options.listLeaveTitle(name)}</h2>
-    <p>{t.options.listLeaveConfirm(name)}</p>
+    <p>{t.options.listLeaveConfirm(name)} {t.options.listPrivateWindowsGo(openPrivately)}</p>
 
     {#if noCopy}
       <p class="nothing-here">

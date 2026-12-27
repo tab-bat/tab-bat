@@ -195,6 +195,8 @@ export interface ListsDeps {
   remotesChanged?: () => void;
   /** Closes a browser window (gone already is fine). */
   closeWindow?: (windowId: number) => Promise<void>;
+  /** Whether a browser window is a private one. Without it, none is. */
+  isPrivateWindow?: (windowId: number) => boolean;
   /** Saves and closes an open window or tab. */
   saveAndClose?: (nodeId: NodeId) => Promise<void>;
   /** Tells the user (a notice in the views). */
@@ -822,17 +824,23 @@ export class ListsController {
     // Forgotten before the list goes: without it no round can send the list as deleted.
     const key = await this.keys.loadListKey(listId);
     await this.keys.clearListKey(listId);
+    const closing: number[] = [];
     try {
-      await this.deleteList(listId);
+      await this.takeOut(listId, closing);
     } catch (error) {
       // Not begun (its backup or first write failed): the list stays as it was, with its
       // key, so that it still syncs and goes into backups. Begun: it completes (decision 0008).
       if (key && !this.deleting.has(listId) && this.lists.some((l) => l.id === listId)) {
         await this.keys.saveListKey(listId, key);
       }
+      this.closeWindows(closing);
       throw error;
     }
-    await this.records.forget(listId);
+    try {
+      await this.records.forget(listId);
+    } finally {
+      this.closeWindows(closing);
+    }
     this.log('list-left', { list: listId });
   }
 
@@ -864,7 +872,8 @@ export class ListsController {
 
   /**
    * Deletes a list with all its entries, after a backup (no data loss without a way back).
-   * Its open windows stay open and go to the default list. The last list stays, unless
+   * The open windows of a normal list stay open and go to the default list; those of a private
+   * list close (`takeOut`). The last list stays, unless
    * `replaceLast`: a deletion made on another device, which this device follows without
    * asking (it was decided there, and the backup is here). A device needs a list, so a new,
    * empty one takes the last one's place.
@@ -876,12 +885,56 @@ export class ListsController {
    * and never the list there without its entries (a round would send them as deleted).
    */
   async deleteList(listId: ListId, { replaceLast = false } = {}): Promise<void> {
+    const closing: number[] = [];
+    try {
+      await this.takeOut(listId, closing, { replaceLast });
+    } finally {
+      this.closeWindows(closing);
+    }
+  }
+
+  /** Closes browser windows whose entries are saved, or gone with their list. */
+  private closeWindows(windowIds: readonly number[]): void {
+    for (const windowId of windowIds) void this.deps.closeWindow?.(windowId);
+  }
+
+  /** The browser windows open in a private list that are normal windows. */
+  private normalWindowsOf(listId: ListId): number[] {
+    if (!this.keptPrivate(listId)) return [];
+    const { tree } = this.sync;
+    return topLevelIn(tree.map, listId)
+      .flatMap((id) => [tree.require(id), ...tree.descendantsOf(id)])
+      .flatMap((node) =>
+        node.type === 'window' &&
+        node.chromeWindowId !== null &&
+        !this.deps.isPrivateWindow?.(node.chromeWindowId)
+          ? [node.chromeWindowId]
+          : [],
+      );
+  }
+
+  /**
+   * The work of `deleteList`. `closing` gets the windows the caller closes once everything is
+   * written (with the last window the browser may quit, and the background with it): the
+   * normal windows of a private list. That they belonged to one is known only as long as the
+   * browser session's memory lasts; after an update of the extension or a start of the browser
+   * they would be new windows, and go into a normal list. One that does not close (its page
+   * asks first) stays in the private windows until it does.
+   */
+  private async takeOut(
+    listId: ListId,
+    closing: number[],
+    { replaceLast = false } = {},
+  ): Promise<void> {
     const { commit } = this.deps;
     const sync = this.sync;
     const others = () => this.lists.filter((list) => list.id !== listId);
     if (others().length === 0 && !replaceLast) throw new Error(t.background.lastList);
     // The list itself may be missing from it: a list left here has no key any more.
     await commit.backup({ pinned: true, without: listId });
+    // Deleted elsewhere, and opened here since the round looked whether it is in use: kept, and
+    // the next round asks. A window never closes without the user's yes to it.
+    if (replaceLast && this.normalWindowsOf(listId).length > 0) throw new Error('list-in-use');
     // Asked again after the awaits: a list may have arrived (or gone) meanwhile.
     if (others().length === 0) {
       const archiveSize = await this.settings.archiveSize();
@@ -903,7 +956,8 @@ export class ListsController {
     commit.forgetSteps();
     const order = this.lists.map((list) => list.id);
     // What is open of a private list goes to the private windows, never into a normal list:
-    // shown as long as it is open, saved nowhere.
+    // shown as long as it is open, saved nowhere. Its normal windows close after that.
+    const normalWindows = this.normalWindowsOf(listId);
     const openInto = this.keptPrivate(listId) ? PRIVATE_LIST : target;
     const moved: NodeId[] = [];
     for (const id of topLevelIn(sync.tree.map, listId)) {
@@ -922,6 +976,7 @@ export class ListsController {
       if (moved.length > 0) commit.allowCrossing('list-leaves');
       for (const id of moved) sync.tree.update(id, { listId });
     });
+    closing.push(...normalWindows);
     this.parked.delete(listId);
     await this.finishDeletion(listId, target);
     this.log('list-deleted', { list: listId });

@@ -5196,5 +5196,21 @@
     "pattern": "(opened || before.get(list.id) !== Boolean(list.private))",
     "mutation": "before.get(list.id) !== Boolean(list.private)",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "private-list-gone-windows-close",
+    "what": "the normal windows of a private list close once it is deleted or left",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "closing.push(...normalWindows);",
+    "mutation": "",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "deleted-elsewhere-closes-nothing-unasked",
+    "what": "a deletion from another device closes no normal window of a private list unasked",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (replaceLast && this.normalWindowsOf(listId).length > 0) throw new Error('list-in-use');",
+    "mutation": "",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
   }
 ]

@@ -264,8 +264,8 @@ describe('lists controller: private windows never into a normal list', () => {
     expect(listOfNode(t.sync(), 'work-open')).toBe(MAIN_LIST);
   });
 
-  it('deleting a private list puts its open windows into the private windows, stored nowhere', async () => {
-    const t = await setup(lists);
+  it('deleting a private list puts its open private windows into the private windows, stored nowhere', async () => {
+    const t = await setup(lists, { isPrivateWindow: (id) => id === 5 });
     await t.step(async () => {
       addWindow(t.sync().tree, 'open', SECRET, 5);
       addWindow(t.sync().tree, 'saved', SECRET, null);
@@ -281,6 +281,69 @@ describe('lists controller: private windows never into a normal list', () => {
     expect(nodes.has('saved')).toBe(false);
     expect([...nodes.values()].some((n) => n.listId === SECRET)).toBe(false);
     expect(t.values.lists.map((l) => l.id)).toEqual([MAIN_LIST]);
+    expect(t.closed).toEqual([]);
+  });
+
+  // Only the browser session's memory says that a window belonged to the list: after an update
+  // or a browser start it would be a new window, and go into a normal list.
+  it.each(['deleted', 'left'])(
+    'the normal windows of a private list close once it is %s, also nested ones',
+    async (how) => {
+      const vault: ListInfo = {
+        id: listId('vault'),
+        name: 'Vault',
+        private: true,
+        archiveSize: 50,
+      };
+      const closedWith: { lists: ListId[]; parked: number }[] = [];
+      const closed: number[] = [];
+      const t = await setup([lists[0]!, vault], {
+        isPrivateWindow: (id) => id === 9,
+        closeWindow: async (windowId) => {
+          closed.push(windowId);
+          closedWith.push({
+            lists: t.values.lists.map((l) => l.id),
+            parked: (await t.store.loadParked()).length,
+          });
+        },
+      });
+      await t.step(async () => {
+        const { tree } = t.sync();
+        addWindow(tree, 'normal', vault.id, 5);
+        addWindow(tree, 'nested', vault.id, 7);
+        tree.move('nested', 'normal', 0);
+        addWindow(tree, 'incognito', vault.id, 9);
+        addWindow(tree, 'saved', vault.id, null);
+        addWindow(tree, 'mine', MAIN_LIST, 6);
+      });
+      await t.step(() => (how === 'left' ? t.ctl.leaveList(vault.id) : t.ctl.deleteList(vault.id)));
+      expect(closed.sort()).toEqual([5, 7]);
+      // Only after everything is written: with the last window the browser may quit.
+      expect(closedWith[0]).toEqual({ lists: [MAIN_LIST], parked: 0 });
+      // One that does not close (its page asks first) is never in a normal list.
+      expect(listOfNode(t.sync(), 'normal')).toBe(PRIVATE_LIST);
+      expect([...(await t.stored()).keys()].sort()).toEqual(['mine', 'mine-tab', ROOT_ID].sort());
+    },
+  );
+
+  it('a deletion that fails closes no window', async () => {
+    const vault: ListInfo = { id: listId('vault'), name: 'Vault', private: true, archiveSize: 50 };
+    const t = await setup([lists[0]!, vault]);
+    await t.step(async () => addWindow(t.sync().tree, 'open', vault.id, 5));
+    vi.spyOn(t.store, 'saveWithParked').mockRejectedValueOnce(new Error('blocked'));
+    await expect(t.step(() => t.ctl.deleteList(vault.id))).rejects.toThrow('blocked');
+    expect(t.closed).toEqual([]);
+    expect(listOfNode(t.sync(), 'open')).toBe(vault.id);
+  });
+
+  it('deleted elsewhere, a private list with a normal window open here is kept: the user is asked', async () => {
+    const vault: ListInfo = { id: listId('vault'), name: 'Vault', private: true, archiveSize: 50 };
+    const t = await setup([lists[0]!, vault]);
+    await t.step(async () => addWindow(t.sync().tree, 'open', vault.id, 5));
+    const elsewhere = () => t.step(() => t.ctl.deleteList(vault.id, { replaceLast: true }));
+    await expect(elsewhere()).rejects.toThrow('list-in-use');
+    expect(t.closed).toEqual([]);
+    expect(t.ctl.lists.map((l) => l.id)).toEqual([MAIN_LIST, vault.id]);
   });
 
   // Found while splitting the tracker: the window left the database, but its tab (unchanged by

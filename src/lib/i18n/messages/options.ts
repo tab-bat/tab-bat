@@ -631,7 +631,7 @@ export default defineMessages({
     listWithoutKey:
       'The key of this list is not on this device, so backups and exports made here leave the list out (never in the clear). Enter its key below under “Join a private list”.',
     listLeaveConfirm: (name: string) =>
-      `Leave “${name}” on this device? It goes from here with its key, and your other devices that have it keep it. It comes back only with a new invitation or the key. If no other device has the list and the key is not written down, it is lost. Its open windows stay open under “Private windows” and are saved nowhere.`,
+      `Leave “${name}” on this device? It goes from here with its key, and your other devices that have it keep it. It comes back only with a new invitation or the key. If no other device has the list and the key is not written down, it is lost.`,
     listLeft: (name: string) => `You left “${name}” on this device.`,
     listLeaveKept: (name: string) => `“${name}” stays on this device.`,
     leaveSavedTitle: 'Is the copy saved?',
@@ -732,7 +732,7 @@ export default defineMessages({
     listDeleteConfirm: (name: string) =>
       `Delete the list “${name}” with all its entries? A backup is made first. Its open windows stay open and go to another list.`,
     listDeletePrivateConfirm: (name: string) =>
-      `Delete the private list “${name}” with all its entries, on all devices? A backup is made first (sealed). Its open windows stay open under “Private windows” and are saved nowhere.`,
+      `Delete the private list “${name}” with all its entries, on all devices? A backup is made first (sealed).`,
     listDeleteNotHereConfirm: (name: string) =>
       `Delete the list “${name}” with all its entries, on all devices? This device’s backups hold none of its entries, so the backup made first does not keep them either.`,
     listDeletePrivateNotHereConfirm: (name: string) =>
@@ -786,6 +786,11 @@ export default defineMessages({
     listDeleteEverywhere: 'Delete on all devices',
     listDeleteAsked: (name: string) =>
       `Delete “${name}” here as well? It was deleted on another device. A backup is made first.`,
+    /** After the questions that delete or leave a private list. */
+    listPrivateWindowsGo: (openPrivately: boolean): string =>
+      openPrivately
+        ? 'Its open private windows stay open under “Private windows” and are saved nowhere. Its other open windows close.'
+        : 'Its open windows close.',
     listDeletedThere: (name: string, device: string, ago: string) =>
       `“${name}” was deleted on ${device} (${ago}), but you use it here. If you keep it, it comes back on all devices. Or delete it here as well.`,
     listKeepDeleted: 'Keep (for all devices)',
@@ -1556,7 +1561,7 @@ export default defineMessages({
     listWithoutKey:
       'Der Schlüssel dieser Liste ist nicht auf diesem Gerät, deshalb lassen Backups und Exporte von hier die Liste aus (nie unverschlüsselt). Gib ihren Schlüssel unten unter „Einer privaten Liste beitreten“ ein.',
     listLeaveConfirm: (name: string) =>
-      `„${name}“ auf diesem Gerät verlassen? Die Liste verschwindet hier samt Schlüssel, und deine anderen Geräte, die sie haben, behalten sie. Zurück kommt sie nur mit neuer Einladung oder dem Schlüssel. Hat kein anderes Gerät die Liste und ist der Schlüssel nicht notiert, ist sie verloren. Die offenen Fenster der Liste bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
+      `„${name}“ auf diesem Gerät verlassen? Die Liste verschwindet hier samt Schlüssel, und deine anderen Geräte, die sie haben, behalten sie. Zurück kommt sie nur mit neuer Einladung oder dem Schlüssel. Hat kein anderes Gerät die Liste und ist der Schlüssel nicht notiert, ist sie verloren.`,
     listLeft: (name: string) => `Du hast „${name}“ auf diesem Gerät verlassen.`,
     listLeaveKept: (name: string) => `„${name}“ bleibt auf diesem Gerät.`,
     leaveSavedTitle: 'Ist die Kopie gespeichert?',
@@ -1658,7 +1663,7 @@ export default defineMessages({
     listDeleteConfirm: (name: string) =>
       `Die Liste „${name}“ mit allen Einträgen löschen? Vorher wird ein Backup angelegt. Die offenen Fenster der Liste bleiben offen und kommen in eine andere Liste.`,
     listDeletePrivateConfirm: (name: string) =>
-      `Die private Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Vorher wird ein Backup angelegt (versiegelt). Die offenen Fenster der Liste bleiben offen unter „Private Fenster“ und werden nirgends gespeichert.`,
+      `Die private Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Vorher wird ein Backup angelegt (versiegelt).`,
     listDeleteNotHereConfirm: (name: string) =>
       `Die Liste „${name}“ mit allen Einträgen löschen, auf allen Geräten? Backups dieses Geräts enthalten keinen ihrer Einträge, deshalb behält auch das Backup, das vorher angelegt wird, keinen davon.`,
     listDeletePrivateNotHereConfirm: (name: string) =>
@@ -1712,6 +1717,10 @@ export default defineMessages({
     listDeleteEverywhere: 'Auf allen Geräten löschen',
     listDeleteAsked: (name: string) =>
       `„${name}“ auch hier löschen? Sie wurde auf einem anderen Gerät gelöscht. Vorher wird ein Backup angelegt.`,
+    listPrivateWindowsGo: (openPrivately: boolean): string =>
+      openPrivately
+        ? 'Die offenen privaten Fenster der Liste bleiben offen unter „Private Fenster“ und werden nirgends gespeichert. Andere offene Fenster der Liste werden geschlossen.'
+        : 'Die offenen Fenster der Liste werden geschlossen.',
     listDeletedThere: (name: string, device: string, ago: string) =>
       `„${name}“ wurde auf ${device} gelöscht (${ago}), du nutzt sie aber hier. Behältst du sie, kommt sie auf allen Geräten zurück. Oder du löschst sie auch hier.`,
     listKeepDeleted: 'Behalten (für alle Geräte)',

@@ -576,6 +576,47 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     },
   );
 
+  await t.test('a private list left closes its open window, with nothing left of it', async () => {
+    const id = `vault${randomBytes(6).toString('hex')}`;
+    const url = pages.url(id);
+    await s.ask({
+      type: 'lists-edit',
+      edit: { kind: 'create', id, name: 'Left', archiveSize: 50 },
+    });
+    await s.ask({ type: 'lists-private', listId: id, private: true });
+    await s.send({
+      type: 'import',
+      target: 'keep',
+      data: {
+        ...backupOf([{ id: 'v', name: 'Left window', listId: id, tabs: [{ id: 'v1', url }] }]),
+        lists: [{ id, name: 'Left', private: true }],
+      },
+    });
+    const saved = await waitFor(async () =>
+      (await s.nodes()).find((n) => n.name === 'Left window'),
+    );
+    assert.ok(saved, 'the window is saved in the list');
+    await s.send({ type: 'restore', nodeId: saved.id });
+    const openTabs = () =>
+      s.run(
+        (part) =>
+          chrome.tabs
+            .query({})
+            .then(
+              (tabs) => tabs.filter((x) => (x.url || x.pendingUrl || '').includes(part)).length,
+            ),
+        id,
+      );
+    assert.ok(await waitFor(async () => (await openTabs()) > 0), 'its window is open');
+    await s.ask({ type: 'lists-leave', listId: id });
+    assert.ok(await waitFor(async () => (await openTabs()) === 0), 'its window closed');
+    assert.ok(
+      await waitFor(async () => !JSON.stringify(await s.viewNodes()).includes(id)),
+      'nothing of it in the tree',
+    );
+    assert.ok(!JSON.stringify(await s.nodes()).includes(id), 'nor stored');
+  });
+
   await t.test('a private window closes: its undo and redo steps go, the others stay', async () => {
     const steps = async () => {
       const state = (await viewGreeting(s)).findLast((m) => m.type === 'undo-state');

@@ -481,6 +481,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     changed: () => state.syncEngine?.changed(),
     remotesChanged: () => broadcast({ type: 'remotes', remotes: allRemotes() }),
     closeWindow: (windowId) => gone(browser.windows.remove(windowId)),
+    isPrivateWindow: (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
     notify: (message) => notify(message),
     joins: () => listJoins,

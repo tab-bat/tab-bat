@@ -1087,11 +1087,13 @@ const paths: Record<string, Path> = {
     if (k.keptIn === undefined) return;
     await k.t.lists.handleMessage({ type: 'lists-delete', listId: k.keptIn });
     await k.t.settle();
+    normalWindowClosed(k);
   },
   'the list left': async (k) => {
     if (k.keptIn === undefined) return;
     await k.t.lists.handleMessage({ type: 'lists-leave', listId: k.keptIn });
     await k.t.settle();
+    normalWindowClosed(k);
   },
   // "Add link to" on a page of its open window: into its own list without the yes, into a
   // normal one only with it (not given here).
@@ -1118,6 +1120,20 @@ const paths: Record<string, Path> = {
     }
   },
 };
+
+/** After its list is gone, a normal window is closed: a later start would take it for a new one. */
+function normalWindowClosed(k: KindWorld): void {
+  if (k.openWindow === undefined) return;
+  const open = k.t.browserModel.windows.get(k.openWindow);
+  // Leaving a locked list is refused (no backup without its key): the list stays, its window too.
+  if (k.t.lists.lists.some((list) => list.id === k.keptIn)) {
+    expect(k.kind).toBe('locked list');
+    expect(open).toBeDefined();
+    return;
+  }
+  if (k.kind === 'list that opens privately') expect(open?.incognito).toBe(true);
+  else expect(open).toBeUndefined();
+}
 
 /** Each kind of private list through each path, then every sink. */
 function kindTests(): void {

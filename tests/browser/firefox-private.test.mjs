@@ -8,7 +8,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
-import { pageServer, readable, removeTempDirs, waitFor } from './lib.mjs';
+import { backupOf, pageServer, readable, removeTempDirs, waitFor } from './lib.mjs';
 import {
   firefoxExtensionCopy,
   firefoxProfile,
@@ -200,6 +200,47 @@ test('Firefox: private windows in the tree', { timeout: 180000, skip }, async (t
     assert.ok(places, 'the backup holds the moved tab (the check sees a leak)');
     assert.ok(placesWith(places, plain).includes('tab-bat/nodes'));
     assert.deepEqual(placesWith(places, kept), [], 'the private address is nowhere');
+  });
+
+  await t.test('a private list left closes its open window, with nothing left of it', async () => {
+    const id = `vault${randomBytes(6).toString('hex')}`;
+    const url = pages.url(id);
+    await s.ask({
+      type: 'lists-edit',
+      edit: { kind: 'create', id, name: 'Left', archiveSize: 50 },
+    });
+    await s.ask({ type: 'lists-private', listId: id, private: true });
+    await s.send({
+      type: 'import',
+      target: 'keep',
+      data: {
+        ...backupOf([{ id: 'v', name: 'Left window', listId: id, tabs: [{ id: 'v1', url }] }]),
+        lists: [{ id, name: 'Left', private: true }],
+      },
+    });
+    const saved = await waitFor(async () =>
+      (await s.nodes()).find((n) => n.name === 'Left window'),
+    );
+    assert.ok(saved, 'the window is saved in the list');
+    await s.send({ type: 'restore', nodeId: saved.id });
+    const openTabs = () =>
+      s.run(
+        (part) =>
+          chrome.tabs
+            .query({})
+            .then(
+              (tabs) => tabs.filter((x) => (x.url || x.pendingUrl || '').includes(part)).length,
+            ),
+        id,
+      );
+    assert.ok(await waitFor(async () => (await openTabs()) > 0), 'its window is open');
+    await s.ask({ type: 'lists-leave', listId: id });
+    assert.ok(await waitFor(async () => (await openTabs()) === 0), 'its window closed');
+    assert.ok(
+      await waitFor(async () => !JSON.stringify(await s.viewNodes()).includes(id)),
+      'nothing of it in the tree',
+    );
+    assert.ok(!JSON.stringify(await s.nodes()).includes(id), 'nor stored');
   });
 
   assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');

@@ -17,7 +17,7 @@ function show() {
 describe('the question before leaving a private list', () => {
   it('offers a copy for a list whose entries are kept here', async () => {
     const dialog = show();
-    void dialog.open({ id: 'list-a', name: 'Diary' });
+    void dialog.open({ id: 'list-a', name: 'Diary', openPrivately: false });
     await tick();
     expect(screen.queryByText('Take a copy along')).not.toBeNull();
     expect(screen.queryByText(/This device holds none of this list’s entries/)).toBeNull();
@@ -25,7 +25,12 @@ describe('the question before leaving a private list', () => {
 
   it('offers no copy for a list none of whose entries are here, and says why', async () => {
     const dialog = show();
-    const answer = dialog.open({ id: 'list-a', name: 'Diary', noCopy: 'empty' });
+    const answer = dialog.open({
+      id: 'list-a',
+      name: 'Diary',
+      openPrivately: false,
+      noCopy: 'empty',
+    });
     await tick();
     expect(screen.queryByText('Take a copy along')).toBeNull();
     expect(screen.queryByText(/This device holds none of this list’s entries/)).not.toBeNull();
@@ -34,9 +39,19 @@ describe('the question before leaving a private list', () => {
     expect(await answer).toEqual({ mode: 'none' });
   });
 
+  it('says that its open windows close, or that its private windows stay', async () => {
+    const dialog = show();
+    void dialog.open({ id: 'list-a', name: 'Diary', openPrivately: false });
+    await tick();
+    expect(screen.queryByText(/Its open windows close/)).not.toBeNull();
+    void dialog.open({ id: 'list-a', name: 'Diary', openPrivately: true });
+    await tick();
+    expect(screen.queryByText(/Its open private windows stay open/)).not.toBeNull();
+  });
+
   it('offers no copy for a list whose entries here cannot be read, and says so', async () => {
     const dialog = show();
-    void dialog.open({ id: 'list-a', name: 'Diary', noCopy: 'damaged' });
+    void dialog.open({ id: 'list-a', name: 'Diary', openPrivately: false, noCopy: 'damaged' });
     await tick();
     expect(screen.queryByText('Take a copy along')).toBeNull();
     expect(screen.queryByText(/cannot be read, so no copy can be taken along/)).not.toBeNull();

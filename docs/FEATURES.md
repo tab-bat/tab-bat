@@ -424,7 +424,7 @@ Settings → Lists → "More …": Rename, Move up, archive size, Private …, H
 
 ### Deleting a list safely
 
-- Deleting a list deletes it on all devices. A backup is made first. If the list has open windows, Tab-Bat asks whether to close them (they stay saved in the list) or keep them open and move them to another list.
+- Deleting a list deletes it on all devices. A backup is made first. Open windows of a normal list stay open and go to another list. Open windows of a private list close, and the question says so first; private windows of a list that opens privately stay open under "Private windows" and are saved nowhere. The same goes for leaving a private list. A window whose page asks before it closes stays under "Private windows" until you close it.
 - If another device may still use the list, Tab-Bat says so and offers to hide it only here.
 - A device that still uses a list deleted elsewhere keeps it and asks (notice, and in Settings → Lists): keep it (it comes back on all devices) or delete it there as well.
 - If the list deleted elsewhere is the only list on a device, a new, empty list takes its place there (its open windows move into it).
