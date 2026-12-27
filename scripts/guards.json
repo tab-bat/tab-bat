@@ -5116,5 +5116,37 @@
     "pattern": "await saveSyncKey(key, own ?? JSON.stringify(await makeKeyCheck(key, 'code')));",
     "mutation": "await saveSyncKey(key, own);",
     "tests": ["src/entrypoints/options/SyncSettings.component.test.ts"]
+  },
+  {
+    "id": "private-update-only-opened",
+    "what": "updating a saved window from its private window removes only entries that opened there",
+    "file": "src/lib/tree/opened-privately.ts",
+    "pattern": "gone: [...knownIds].filter(",
+    "mutation": "gone: entries.map(({ id }) => id).filter(",
+    "tests": ["src/lib/tree/opened-privately.test.ts", "src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-update-changed-since",
+    "what": "an entry that shows another address than it opened with privately is not removed by the update",
+    "file": "src/lib/tree/opened-privately.ts",
+    "pattern": "return entry !== undefined && fnv1a(entry.url) === print;",
+    "mutation": "return entry !== undefined;",
+    "tests": ["src/lib/tree/opened-privately.test.ts", "src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-update-tabs-named",
+    "what": "entries count as opened privately only when the browser names one tab for each",
+    "file": "src/lib/tree/opened-privately.ts",
+    "pattern": "  if (tabs?.length !== entries.length) return [];\n",
+    "mutation": "  if (!tabs) return [];\n",
+    "tests": ["src/lib/tree/opened-privately.test.ts", "src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-update-tab-elsewhere",
+    "what": "an entry whose tab was moved into another private window is not removed by the update",
+    "file": "src/lib/background/private-windows-controller.ts",
+    "pattern": "opened: notElsewhere(from!.opened, closed),",
+    "mutation": "opened: from!.opened,",
+    "tests": ["src/lib/background/private-windows-controller.test.ts"]
   }
 ]

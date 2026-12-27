@@ -401,6 +401,7 @@ export function createBrowserEvents(
 
   function tabReplaced(addedTabId: number, removedTabId: number): void {
     if (titleTabs.replaced(addedTabId, removedTabId)) return;
+    privateWindows.tabReplaced(addedTabId, removedTabId);
     enqueue(async () => {
       const tab = await browser.tabs.get(addedTabId);
       // Private tabs: never in the diagnostic log, not even their ids (before,

@@ -7,10 +7,12 @@
 import { errorForLog } from '../diagnostics';
 import { browser } from 'wxt/browser';
 import { createBackup } from '../backup';
+import { isNodeId } from '../guards';
 import { t } from '../i18n';
 import { privateWindowsAsBackup, type PrivateWindow } from '../private-windows';
 import { listOf } from '../tree/lists';
 import { openingTabs, opensWith, type WindowOpening } from '../tree/open-window';
+import { isOpenedPrivately, openedPrivately, type OpenedPrivately } from '../tree/opened-privately';
 import { neverStored } from '../tree/private-list';
 import { ROOT_ID, type ListId, type NodeId, type TabNode } from '../tree/types';
 import type { Undoable } from './commit';
@@ -60,17 +62,55 @@ export function createPrivateWindowsController(
   const keepPrivateIds = () =>
     // ignore: in memory only: after a sleep, private windows are known again by their events.
     void session?.set({ privateWindowIds: [...privateWindowIds] }).catch(() => undefined);
+  /**
+   * Saved windows opened privately, by their private window, with the entries that opened
+   * there: kept in memory only, so that closing it can offer to update the entry instead of
+   * adding a second one.
+   */
+  const privateSources = new Map<number, { nodeId: NodeId; opened: OpenedPrivately[] }>();
+  // Kept in the session's memory, so that waking up does not lose it. By ids, no address.
+  const keepPrivateSources = () =>
+    void session
+      ?.set({
+        privateSources: [...privateSources].map(([windowId, { nodeId, opened }]) => [
+          windowId,
+          nodeId,
+          opened,
+        ]),
+      })
+      // ignore: in memory only: after a sleep, closing the window adds a new entry instead.
+      .catch(() => undefined);
+
+  /**
+   * Takes over the sources from before the background slept. One that does not say what
+   * opened (a version before kept none) says so with no entry: the update then removes none.
+   */
+  function takeSources(stored: unknown): void {
+    if (!Array.isArray(stored)) return;
+    for (const source of stored as unknown[]) {
+      if (!Array.isArray(source)) continue;
+      const [windowId, nodeId, opened] = source as unknown[];
+      if (!Number.isSafeInteger(windowId) || !isNodeId(nodeId)) continue;
+      if (privateSources.has(windowId as number)) continue;
+      privateSources.set(windowId as number, {
+        nodeId,
+        opened: Array.isArray(opened) ? opened.filter(isOpenedPrivately) : [],
+      });
+    }
+  }
+
+  const load = (key: string): Promise<Record<string, unknown>> =>
+    // ignore: not readable: only what is seen from now on is known.
+    (session?.get(key) ?? Promise.resolve({})).catch(() => ({}));
+
   let idsKnown = false;
-  const idsLoaded: Promise<void> = (
-    session?.get('privateWindowIds') ?? Promise.resolve<Record<string, unknown>>({})
-  )
-    .then((stored) => {
+  const idsLoaded: Promise<void> = Promise.all([load('privateWindowIds'), load('privateSources')])
+    .then(([stored, { privateSources: sources }]) => {
+      takeSources(sources);
       const ids = stored.privateWindowIds;
       if (!Array.isArray(ids)) return;
       for (const id of ids) if (Number.isSafeInteger(id)) privateWindowIds.add(id as number);
     })
-    // ignore: not readable: only what is seen from now on is known.
-    .catch(() => undefined)
     .finally(() => (idsKnown = true));
 
   /**
@@ -87,26 +127,6 @@ export function createPrivateWindowsController(
     privateWindowIds.add(windowId);
     keepPrivateIds();
   }
-
-  /**
-   * Saved windows opened privately, by their private window: kept in memory only,
-   * so that closing it can offer to update the entry instead of adding a second one.
-   */
-  const privateSources = new Map<number, NodeId>();
-  // Kept in the session's memory, so that waking up does not lose it.
-  const keepPrivateSources = () =>
-    // ignore: in memory only: after a sleep, closing the window adds a new entry instead.
-    void session?.set({ privateSources: [...privateSources] }).catch(() => undefined);
-  void session
-    ?.get('privateSources')
-    .then((stored) => {
-      for (const [windowId, nodeId] of (stored.privateSources as [number, NodeId][] | undefined) ??
-        []) {
-        if (!privateSources.has(windowId)) privateSources.set(windowId, nodeId);
-      }
-    })
-    // ignore: not readable: closing a window opened before adds a new entry instead of updating it.
-    .catch(() => undefined);
 
   /** A window opened: private ones are noted. */
   function windowCreated(window: { id?: number; incognito: boolean }): void {
@@ -126,7 +146,7 @@ export function createPrivateWindowsController(
     if (!isPrivate(windowId)) return false;
     privateWindowIds.delete(windowId);
     keepPrivateIds();
-    const sourceId = privateSources.get(windowId);
+    const from = privateSources.get(windowId);
     privateSources.delete(windowId);
     keepPrivateSources();
     // In the queue: an event that woke the background comes before the tree is there.
@@ -141,7 +161,7 @@ export function createPrivateWindowsController(
         return;
       }
       // Opened from a saved window: offer to update that one, whatever the setting.
-      const source = sourceId === undefined ? undefined : state.sync.tree.get(sourceId);
+      const source = from && state.sync.tree.get(from.nodeId);
       const fromSaved = source?.type === 'window' && source.chromeWindowId === null;
       if (closed && closed.tabs.length > 0 && fromSaved) {
         toTreeWindow({
@@ -149,12 +169,34 @@ export function createPrivateWindowsController(
           window: closed,
           sourceId: source.id,
           sourceTitle: actions.titleOf(source.id),
+          opened: notElsewhere(from!.opened, closed),
         });
       } else if (state.privateClose === 'ask' && closed && closed.tabs.length > 0) {
         toTreeWindow({ type: 'private-closed', window: closed });
       }
     });
     return true;
+  }
+
+  /** Without entries whose tab is open in another window now: it did not close with this one. */
+  function notElsewhere(opened: OpenedPrivately[], closed: PrivateWindow): OpenedPrivately[] {
+    const here = new Set(closed.tabs.map((tab) => tab.id));
+    const open = new Set(
+      [...state.sync.tree.all()].flatMap((n) => (n.type === 'tab' ? [n.chromeTabId] : [])),
+    );
+    return opened.filter(({ tabId }) => here.has(tabId) || !open.has(tabId));
+  }
+
+  /** The browser swapped a tab for another one with a new id: its entry's tab is that one now. */
+  function tabReplaced(addedTabId: number, removedTabId: number): void {
+    whenKnown(() => {
+      for (const { opened } of privateSources.values()) {
+        const entry = opened.find(({ tabId }) => tabId === removedTabId);
+        if (!entry) continue;
+        entry.tabId = addedTabId;
+        keepPrivateSources();
+      }
+    });
   }
 
   /** The last asking of the browser for its private windows (`refreshPrivate`). */
@@ -314,6 +356,8 @@ export function createPrivateWindowsController(
         ? tabs.findIndex((tab) => tab.id === next)
         : tabs.findIndex((tab) => tab.active),
     );
+    // As they are now: what opens is these addresses, whatever becomes of the entries meanwhile.
+    const entries = tabs.map(({ id, url }) => ({ id, url }));
     log('open-private', { nodeCount: nodeIds.length, tabCount: tabs.length });
     let created: Browser.windows.Window | undefined;
     try {
@@ -327,8 +371,12 @@ export function createPrivateWindowsController(
     }
     if (created?.id === undefined) return;
     const single = nodeIds.length === 1 ? state.sync.tree.get(nodeIds[0]!) : undefined;
-    if (single?.type === 'window') {
-      privateSources.set(created.id, single.id);
+    // One of the private windows itself has no saved entry to update.
+    if (single?.type === 'window' && !neverStored(listOf(state.sync.tree.map, single.id))) {
+      privateSources.set(created.id, {
+        nodeId: single.id,
+        opened: openedPrivately(entries, created.tabs),
+      });
       keepPrivateSources();
     }
     for (const [index, tab] of tabs.entries()) {
@@ -377,6 +425,7 @@ export function createPrivateWindowsController(
     windowCreated,
     tabSeen,
     windowRemoved,
+    tabReplaced,
     refreshPrivate,
     forgetHidden,
     privateWindowOf,
