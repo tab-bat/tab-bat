@@ -5281,7 +5281,7 @@
     "id": "new-key-owed-locks-nothing",
     "what": "a new key whose place could not be emptied does not lock the list on its own device",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "if ((await records.load(list.id))?.clearPending?.length) newKeyOwed.add(list.id);",
+    "pattern": "if (allBefore) newKeyOwed.add(list.id);",
     "mutation": "",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
   },
@@ -5291,6 +5291,22 @@
     "file": "src/lib/lists/replica.ts",
     "pattern": "emptiedIn(record, place.id) !== undefined &&\n    (await lacksWhatWasRead(record, place));",
     "mutation": "emptiedIn(record, place.id) !== undefined;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "new-key-owed-not-by-a-new-name",
+    "what": "a list renamed here after its new key does not put that key over a newer one of another device",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "? lockedAt < current.keyAt",
+    "mutation": "? lockedAt < updatedAt",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "new-key-owed-only-where-due",
+    "what": "in a record without the time of the key, only a storage location still to be emptied holds the description of before",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "return at < updatedAt && Boolean(record?.clearPending?.includes(place));",
+    "mutation": "return at < updatedAt;",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]

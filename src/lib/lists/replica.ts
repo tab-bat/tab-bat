@@ -77,6 +77,12 @@ export interface ListRecord {
    */
   clearPending?: PlaceId[];
   /**
+   * The time the list's description had when it got the key it has here: made here, or entered
+   * here. A sealed description from before that has a key of before. Not the list's own time,
+   * which moves on with a new name as well. Missing in a record from before 1.6.1.
+   */
+  keyAt?: number;
+  /**
    * Which one-time snapshot this record has had (1: after 0.42.1, for the gaps whole-state
    * packs of 0.41/0.42 left without one).
    */
@@ -171,6 +177,21 @@ export function neverRead(record: ListRecord): boolean {
  */
 export function rekeyCanGo(record: ListRecord | undefined, newHere: boolean): boolean {
   return record ? !neverRead(record) : newHere;
+}
+
+/**
+ * Whether a sealed description from `at`, found in a place, is from before the list got the key
+ * it has here. In a record that does not say when that was (`keyAt`), only in a place still to
+ * be emptied after a new key made here, and older than the list (`updatedAt`).
+ */
+export function fromBeforeKey(
+  record: ListRecord | undefined,
+  place: PlaceId,
+  at: number,
+  updatedAt: number,
+): boolean {
+  if (record?.keyAt !== undefined) return at < record.keyAt;
+  return at < updatedAt && Boolean(record?.clearPending?.includes(place));
 }
 
 /**
