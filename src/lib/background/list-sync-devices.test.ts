@@ -523,6 +523,27 @@ describe('a list given a key of its own while another device is behind', () => {
     expect(await openedWith(t.store.files, key)).toContain('late');
   });
 
+  it('two new keys at once: the one that comes last opens the list everywhere', async () => {
+    const t = await two({ secret: true });
+    const list = { ...t.changed, updatedAt: 1, private: true };
+    const z = device('Z', t.place, [list], `behind-Z-${run}`);
+    await z.keys.saveListKey(LIST, t.first!);
+    await t.round(z);
+    // Made on X first, but Y's, made later, is out before it; Z sees both.
+    const key = await t.x.newKey(t.changed);
+    await t.y.newKey({ ...t.changed, updatedAt: 2000 });
+    await t.round(t.y);
+    await t.round(z);
+    await t.round(t.x);
+    await z.keys.addPendingListKey(key);
+    t.add(t.x, 'late');
+    for (let i = 0; i < 3; i++) {
+      await t.round(t.x);
+      await t.round(z);
+    }
+    expect(z.tree.get('late')).toBeDefined();
+  });
+
   it('a description that cannot be read again: the list waits, and it is said', async () => {
     const t = await two();
     t.add(t.y, 'late');

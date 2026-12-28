@@ -5268,5 +5268,13 @@
     "pattern": "return (await vault.loadListKey(id)) !== undefined;",
     "mutation": "return false;",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "later-out-key-is-newer",
+    "what": "a new key going out over the later one of another device gets a newer time, so that it opens the list elsewhere",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (lockedAt !== undefined && lockedAt >= here) {",
+    "mutation": "if (lockedAt === -1) {",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]

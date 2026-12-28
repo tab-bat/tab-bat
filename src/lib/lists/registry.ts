@@ -367,6 +367,15 @@ export function mergeLists(
       locked.push(list.id);
       continue;
     }
+    if (lockedAt !== undefined && lockedAt >= here) {
+      // Another device gave it a new key too, later, but out before this one: this one goes
+      // over it now, and must be newer. Else the devices that saw the other stay locked, also
+      // with this key entered.
+      const updatedAt = stampAfter(now, lockedAt);
+      write.push({ id: list.id, name: list.name, updatedAt, ...extras(list) });
+      lists.push({ ...settled(list), updatedAt });
+      continue;
+    }
     if (!there || here > there.updatedAt) {
       write.push({ id: list.id, name: list.name, updatedAt: here || now, ...extras(list) });
       lists.push(here ? settled(list) : { ...settled(list), updatedAt: now });
