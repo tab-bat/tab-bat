@@ -76,6 +76,7 @@ function device(
   let sync = make();
   const self = { id: deviceId(`dev-${name}`), name, browser: 'Chrome', app: '' };
   return {
+    self,
     tree,
     sync,
     logged,
@@ -227,13 +228,12 @@ describe('a list given a key of its own while another device is behind', () => {
     const kept = new Map<unknown, Record<string, unknown>>();
     const local = fakeBrowser.storage.local;
     /** A round of one device, with its own settings; also inside a round of the other. */
-    const round = async (d: typeof x) => {
+    const round = async (d: typeof x, places = [place]) => {
       const outer = await local.get(KEYS);
       await local.remove(KEYS);
       await local.set(kept.get(d) ?? {});
-      const self = { id: deviceId(d === x ? 'dev-X' : 'dev-Y'), name: '', browser: '', app: '' };
       try {
-        await d.now().round([place], storageKey, self);
+        await d.now().round(places, storageKey, { ...d.self, name: '' });
       } finally {
         kept.set(d, await local.get(KEYS));
         await local.remove(KEYS);
@@ -471,6 +471,56 @@ describe('a list given a key of its own while another device is behind', () => {
     // Written once: the later rounds leave it as it is.
     await both();
     expect(added.files.get(`lists/${LIST}/meta.json`)).toBe(mark);
+  });
+
+  it('a key entered once too often does not take the place of a new key made here', async () => {
+    const t = await two({ secret: true });
+    // Entered on a device that has it already: it waits, as it opened nothing.
+    await t.x.keys.addPendingListKey(t.first!);
+    await t.round(t.x);
+    const key = await t.x.newKey(t.changed);
+    for (let i = 0; i < 3; i++) await t.round(t.x);
+    expect(await openedWith(t.store.files, t.first)).toBe('');
+    expect(await openedWith(t.store.files, key)).toContain('hotel');
+    // The device with the key of before is shut out.
+    await t.round(t.y);
+    t.add(t.x, 'late');
+    await t.round(t.x);
+    await t.round(t.y);
+    expect(t.y.tree.get('late')).toBeUndefined();
+  });
+
+  it('nor the key of another device, entered before the new one was made here', async () => {
+    const t = await two({ secret: true });
+    const other = await t.y.newKey({ ...t.changed, updatedAt: 2000 });
+    await t.round(t.y);
+    await t.x.keys.addPendingListKey(other);
+    const key = await t.x.newKey(t.changed);
+    for (let i = 0; i < 2; i++) await t.round(t.x);
+    expect(await openedWith(t.store.files, key)).toContain('hotel');
+    expect(await openedWith(t.store.files, other)).toBe('');
+  });
+
+  it('nor where a place still holds the list as it was before the new key', async () => {
+    const t = await two({ secret: true });
+    const old = new MemoryStore();
+    const behind: ListPlace = { id: placeId('behind'), store: old, log: new FileLog(old) };
+    const places = [t.place, behind];
+    await t.round(t.x, places);
+    const before = new Map(old.files);
+    // The new key is out in both; then one place is as it was (a copy brought back, or not
+    // reached by the device that made the key), and the key of before still waits here.
+    const key = await t.x.newKey(t.changed);
+    await t.round(t.x, places);
+    await t.y.keys.addPendingListKey(key);
+    await t.round(t.y);
+    old.files.clear();
+    for (const [path, text] of before) old.files.set(path, text);
+    await t.y.keys.addPendingListKey(t.first!);
+    t.add(t.y, 'late');
+    for (let i = 0; i < 3; i++) await t.round(t.y, places);
+    expect(await openedWith(t.store.files, t.first)).toBe('');
+    expect(await openedWith(t.store.files, key)).toContain('late');
   });
 
   it('a description that cannot be read again: the list waits, and it is said', async () => {

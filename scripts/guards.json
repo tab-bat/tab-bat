@@ -5252,5 +5252,21 @@
     "pattern": "if (normal.length === 0 || normal.some((window) => stays(window.id))) return;",
     "mutation": "if (normal.length >= 0) return;",
     "tests": ["src/lib/background/private-sink-table.test.ts"]
+  },
+  {
+    "id": "new-key-here-not-replaced-by-old",
+    "what": "an entered key of before does not take the place of a new key made here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if ((await deps.rekeyed()).includes(id)) return true;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "older-place-gives-no-key",
+    "what": "an entered key that opens only an older description does not take the place of the key here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "return (await vault.loadListKey(id)) !== undefined;",
+    "mutation": "return false;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]

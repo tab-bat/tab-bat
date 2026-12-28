@@ -464,6 +464,21 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       seenIn.get(meta.id)?.set(place.id, -1);
       return bounded;
     };
+    const held = await lockedListsAtSetting.getValue();
+    /**
+     * Whether the key here is newer than a description there that it does not open: given a new
+     * key here that is not out yet, or, in a list not locked here, the description older than
+     * the list (a place not reached since the new key). An entered key that opens that one is
+     * the key of before, still waiting as it was entered once too often: it would take the
+     * place of the newer one. The mark is asked for anew each time, as it is set before the new
+     * key is saved.
+     */
+    const keyHereNewer = async (id: ListId, there: number): Promise<boolean> => {
+      if ((await deps.rekeyed()).includes(id)) return true;
+      const list = deps.lists().find((l) => l.id === id);
+      if (!list?.private || there >= (list.updatedAt ?? 0) || Object.hasOwn(held, id)) return false;
+      return (await vault.loadListKey(id)) !== undefined;
+    };
     /** Entered keys tried on a list they did not open. */
     const triedIn = new Set<string>();
     let opener = false;
@@ -511,7 +526,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         meta = bound(meta, place);
         if (!meta.private && privateHere.has(meta.id)) {
           let mark = await madePublic(place, meta.id);
-          if (mark === false) {
+          if (mark === false && !(await keyHereNewer(meta.id, meta.updatedAt))) {
             // An entered key that proves the mark is the list's key of now (given elsewhere):
             // it becomes its key here, and the list follows to public.
             pending ??= await vault.pendingListKeys();
@@ -549,7 +564,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             seenIn.get(meta.id)?.set(place.id, -1);
             continue;
           }
-          if (!opened && sealed) {
+          if (!opened && sealed && !(await keyHereNewer(meta.id, meta.updatedAt))) {
             pending ??= await vault.pendingListKeys();
             for (const entered of pending) {
               const found = await openMeta(entered.key, sealed, meta.id);
@@ -609,7 +624,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     for (const id of metas.keys()) unsure.delete(id);
     // Also of a list deleted here whose record is still here: unlocked, its deletion would go
     // out as a public one, and the next round would put it over the private description.
-    const held = await lockedListsAtSetting.getValue();
     const kept = new Set([...deps.lists().map((l) => l.id), ...(await records.ids())]);
     const sealedAt = withHeldLocks(invisible, held, kept);
     const locked = unopenedLists(metas, sealedAt);
