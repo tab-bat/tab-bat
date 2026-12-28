@@ -24,7 +24,7 @@ import { Tree } from '../tree/tree';
 import { MAIN_LIST, type ListId, type NodeId, type TreeNode } from '../tree/types';
 import { downloadBackupName } from './download-backup';
 import { createBrowserActions } from './browser-actions';
-import { gone } from './browser-io';
+import { gone, keepOneOpen } from './browser-io';
 import { treeStartDeps } from './browser-start';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
@@ -408,6 +408,7 @@ export async function testBackground({
       : {}),
     joins: () => listSync,
     closeWindow: (windowId) => gone(browser.windows.remove(windowId)),
+    beforeClosing: keepOneOpen,
     isPrivateWindow: (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
     // As in the tracker; `actions` are made below, from `bg`, and only called later.
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),

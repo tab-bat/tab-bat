@@ -1095,6 +1095,15 @@ const paths: Record<string, Path> = {
     await k.t.settle();
     normalWindowClosed(k);
   },
+  'the list not loaded any more, its window the last one': async (k) => {
+    if (k.keptIn === undefined) return;
+    await k.t.lists.setStatus(k.keptIn, 'unloaded');
+    k.t.commit.enqueue(() => k.t.lists.applyListStatus());
+    await k.t.settle();
+    if (k.openWindow === undefined) return;
+    expect(k.t.browserModel.windows.has(k.openWindow)).toBe(false);
+    if (k.kind !== 'list that opens privately') aNormalWindowIsOpen(k);
+  },
   // "Add link to" on a page of its open window: into its own list without the yes, into a
   // normal one only with it (not given here).
   'a link from its open window, into its own list and into a normal one': async (k) => {
@@ -1121,6 +1130,11 @@ const paths: Record<string, Path> = {
   },
 };
 
+function aNormalWindowIsOpen(k: KindWorld): void {
+  const normal = [...k.t.browserModel.windows.values()].filter((window) => !window.incognito);
+  expect(normal).toHaveLength(1);
+}
+
 /** After its list is gone, a normal window is closed: a later start would take it for a new one. */
 function normalWindowClosed(k: KindWorld): void {
   if (k.openWindow === undefined) return;
@@ -1132,7 +1146,11 @@ function normalWindowClosed(k: KindWorld): void {
     return;
   }
   if (k.kind === 'list that opens privately') expect(open?.incognito).toBe(true);
-  else expect(open).toBeUndefined();
+  else {
+    expect(open).toBeUndefined();
+    // It was the last normal window: with it the browser would quit, and bring it back.
+    aNormalWindowIsOpen(k);
+  }
 }
 
 /** Each kind of private list through each path, then every sink. */

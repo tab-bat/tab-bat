@@ -89,7 +89,7 @@ import {
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
-import { bringBack, browserWindows, gone, ignoreGone, tellView } from './browser-io';
+import { bringBack, browserWindows, gone, ignoreGone, keepOneOpen, tellView } from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
 import { bringBackAfterCrash } from './crash-recovery';
 import { realTimer } from './time-limit';
@@ -481,6 +481,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     changed: () => state.syncEngine?.changed(),
     remotesChanged: () => broadcast({ type: 'remotes', remotes: allRemotes() }),
     closeWindow: (windowId) => gone(browser.windows.remove(windowId)),
+    beforeClosing: keepOneOpen,
     isPrivateWindow: (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
     notify: (message) => notify(message),

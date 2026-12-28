@@ -111,6 +111,19 @@ export async function gone<T>(promise: Promise<T>): Promise<T | undefined> {
 }
 
 /**
+ * Opens an empty normal window if closing these would close the last normal one. With that the
+ * browser would quit, and at its next start could bring back the windows closed last: those of
+ * a private list that is gone or not loaded would be new windows then, in a normal list.
+ */
+export async function keepOneOpen(closing: readonly number[]): Promise<void> {
+  const windows = await browser.windows.getAll();
+  const normal = windows.filter((window) => window.type === 'normal' && !window.incognito);
+  const stays = (id: number | undefined) => id === undefined || !closing.includes(id);
+  if (normal.length === 0 || normal.some((window) => stays(window.id))) return;
+  await browser.windows.create({});
+}
+
+/**
  * Firefox: whether the user has allowed opening tabs in containers (the permission `cookies`,
  * which Firefox asks for to pass a container). Chrome has no containers and never holds it.
  */

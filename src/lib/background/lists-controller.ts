@@ -195,6 +195,8 @@ export interface ListsDeps {
   remotesChanged?: () => void;
   /** Closes a browser window (gone already is fine). */
   closeWindow?: (windowId: number) => Promise<void>;
+  /** Before windows close for good: keeps the browser from quitting with them (`keepOneOpen`). */
+  beforeClosing?: (windowIds: readonly number[]) => Promise<void>;
   /** Whether a browser window is a private one. Without it, none is. */
   isPrivateWindow?: (windowId: number) => boolean;
   /** Saves and closes an open window or tab. */
@@ -778,7 +780,7 @@ export class ListsController {
             sync.tree.update(id, { listId: target });
           }
         }
-        for (const windowId of closing) void this.deps.closeWindow?.(windowId);
+        this.closeWindows(closing);
         groupLists(sync.tree, order);
         commit.forgetSteps();
         const out = parkList(sync.tree, list.id);
@@ -895,9 +897,23 @@ export class ListsController {
     }
   }
 
-  /** Closes browser windows whose entries are saved, or gone with their list. */
+  /**
+   * Closes browser windows whose entries are saved, or gone with their list. Not awaited: what
+   * opens and closes is followed in the queue this runs in.
+   */
   private closeWindows(windowIds: readonly number[]): void {
-    for (const windowId of windowIds) void this.deps.closeWindow?.(windowId);
+    if (windowIds.length === 0) return;
+    const close = () => {
+      for (const windowId of windowIds) void this.deps.closeWindow?.(windowId);
+    };
+    if (!this.deps.beforeClosing) return close();
+    void this.deps
+      .beforeClosing(windowIds)
+      .catch((error: unknown) => {
+        // ignore: logged: they close all the same.
+        this.log('list-window-kept-open-failed', { message: errorKind(error) });
+      })
+      .then(close);
   }
 
   /** The browser windows open in a private list that are normal windows. */

@@ -5244,5 +5244,13 @@
     "pattern": "{ ...locks, ...Object.fromEntries(opening) }",
     "mutation": "{ ...locks }",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "private-list-last-window-leaves-one-open",
+    "what": "before the last normal window closes with its private list, an empty one opens",
+    "file": "src/lib/background/browser-io.ts",
+    "pattern": "if (normal.length === 0 || normal.some((window) => stays(window.id))) return;",
+    "mutation": "if (normal.length >= 0) return;",
+    "tests": ["src/lib/background/private-sink-table.test.ts"]
   }
 ]
