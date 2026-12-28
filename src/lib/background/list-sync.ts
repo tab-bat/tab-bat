@@ -1052,7 +1052,15 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     );
     // Rounds are the only writer of `lockedListsAt` and run one at a time: what `held` read in
     // `readMetas` is still what is stored.
-    if (JSON.stringify(locks) !== JSON.stringify(held)) await lockedListsAtSetting.setValue(locks);
+    // One that opened stays among them until what waits here with the key of before is sealed
+    // anew (below): a stop in between leaves that to the next round.
+    const opening = Object.entries(held).filter(
+      ([id]) => !Object.hasOwn(locks, id) && localIds.has(id as ListId),
+    );
+    const heldOn: Record<string, number> = { ...locks, ...Object.fromEntries(opening) };
+    if (JSON.stringify(heldOn) !== JSON.stringify(held)) {
+      await lockedListsAtSetting.setValue(heldOn);
+    }
     // Shown only for the lists here.
     const lockedNow = (Object.keys(locks) as ListId[]).filter((id) => localIds.has(id));
     lockedIds = new Set(lockedNow);
@@ -1199,6 +1207,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // whatever got into the lists here (an older import, say). Such a list stays here.
     const sendable = roundLists.filter((list) => isListId(list.id));
 
+    /** Lists of this round in which nothing waits any more with the key of before. */
+    const sealedAnew = new Set<string>();
     // Key changed here: its old events leave the places, and it goes out anew.
     for (const list of sendable) {
       // Made private or public elsewhere: what this device sent with the other key is gone.
@@ -1227,7 +1237,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         // it would take this device's own packs there for known, and they would be lost.
         const asBefore = before.get(list.id) === Boolean(list.private);
         const nothingHeld = neverRead(current) && current.packs.length === 0;
-        if (!rekeyed.has(list.id) && asBefore && nothingHeld) continue;
+        if (!rekeyed.has(list.id) && asBefore && nothingHeld) {
+          sealedAnew.add(list.id);
+          continue;
+        }
         if (rekeyed.has(list.id)) {
           // Every place set up is emptied, also one not in this round.
           current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];
@@ -1235,6 +1248,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         }
         await restart(current, sealWith(listKey));
         await store(current);
+        sealedAnew.add(list.id);
         // Asked again: the awaits since gave room for another change.
         if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);
         deps.log('list-rekeyed', { list: list.id, here: rekeyed.has(list.id) });
@@ -1247,6 +1261,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           message: errorKind(error),
         });
       }
+    }
+    if (opening.some(([id]) => sealedAnew.has(id))) {
+      const still = Object.entries(heldOn).filter(([id]) => !sealedAnew.has(id));
+      await lockedListsAtSetting.setValue(Object.fromEntries(still));
     }
 
     // Each list's events.

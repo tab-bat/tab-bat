@@ -5217,8 +5217,8 @@
     "id": "key-entered-again-keeps-own-packs",
     "what": "a private list opened again on a device that lost its databases reads this device's own packs",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "if (!rekeyed.has(list.id) && asBefore && nothingHeld) continue;",
-    "mutation": "",
+    "pattern": "const nothingHeld = neverRead(current) && current.packs.length === 0;",
+    "mutation": "const nothingHeld = false;",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
   },
   {
@@ -5236,5 +5236,13 @@
     "pattern": "const to = goesOn ? begun : newId;",
     "mutation": "const to = newId;",
     "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "unlocked-held-until-sealed-anew",
+    "what": "a list just unlocked stays noted as locked until what waits with the key of before is sealed anew",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "{ ...locks, ...Object.fromEntries(opening) }",
+    "mutation": "{ ...locks }",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]

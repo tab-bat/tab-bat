@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordDb, recordStore } from '../lists/record-store';
@@ -232,10 +232,13 @@ describe('a list given a key of its own while another device is behind', () => {
       await local.remove(KEYS);
       await local.set(kept.get(d) ?? {});
       const self = { id: deviceId(d === x ? 'dev-X' : 'dev-Y'), name: '', browser: '', app: '' };
-      await d.now().round([place], storageKey, self);
-      kept.set(d, await local.get(KEYS));
-      await local.remove(KEYS);
-      await local.set(outer);
+      try {
+        await d.now().round([place], storageKey, self);
+      } finally {
+        kept.set(d, await local.get(KEYS));
+        await local.remove(KEYS);
+        await local.set(outer);
+      }
     };
     x.tree.insert(
       { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: LIST, name: 'Trip' },
@@ -307,6 +310,33 @@ describe('a list given a key of its own while another device is behind', () => {
     expect(await openedWith(t.store.files, t.first)).toBe('');
     // With the new key entered, what waited here goes out sealed with that one only.
     await t.y.keys.addPendingListKey(key!);
+    await t.round(t.y);
+    expect(await openedWith(t.store.files, t.first)).toBe('');
+    await t.round(t.x);
+    expect(t.x.tree.get('late')).toBeDefined();
+  });
+
+  it('a stop right after the new key opened the list: what waited is still sealed anew', async () => {
+    const t = await two({ secret: true });
+    t.add(t.y, 'late');
+    let key: CryptoKey;
+    t.hold(async () => {
+      key = await t.x.newKey(t.changed);
+      await t.round(t.x);
+    });
+    await t.round(t.y);
+    await t.round(t.y);
+    await t.y.keys.addPendingListKey(key!);
+    // The round ends as it stores that no list is locked any more.
+    const local = fakeBrowser.storage.local;
+    const set = local.set.bind(local);
+    const stopped = vi.spyOn(local, 'set').mockImplementation((items) => {
+      const locked = (items as { lockedLists?: unknown[] }).lockedLists;
+      return locked?.length === 0 ? Promise.reject(new Error('stopped')) : set(items);
+    });
+    await expect(t.round(t.y)).rejects.toThrow('stopped');
+    stopped.mockRestore();
+    t.y.restart();
     await t.round(t.y);
     expect(await openedWith(t.store.files, t.first)).toBe('');
     await t.round(t.x);
