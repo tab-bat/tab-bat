@@ -415,6 +415,34 @@ describe('a list given a key of its own while another device is behind', () => {
     }
   });
 
+  it('deleted: the mark reaches a storage location without the list once, and its record goes', async () => {
+    const t = await two();
+    const added = new MemoryStore();
+    const places = [
+      t.place,
+      { id: placeId('added'), store: added, log: new FileLog(added) },
+    ] satisfies ListPlace[];
+    const both = () =>
+      t.x.now().round(places, t.storageKey, {
+        id: deviceId('dev-X'),
+        name: '',
+        browser: '',
+        app: '',
+      });
+    t.x.setLists([]);
+    t.x.logged.length = 0;
+    for (let i = 0; i < 3; i++) await both();
+    const mark = added.files.get(`lists/${LIST}/meta.json`);
+    expect(mark).toBeDefined();
+    const open = await openText(t.storageKey, mark!, { context: `meta|${LIST}` });
+    expect(JSON.parse(open)).toMatchObject({ deletedAt: expect.any(Number) as number });
+    expect(t.x.logged).not.toContain('list-place-left');
+    expect(await t.x.records.load(LIST)).toBeUndefined();
+    // Written once: the later rounds leave it as it is.
+    await both();
+    expect(added.files.get(`lists/${LIST}/meta.json`)).toBe(mark);
+  });
+
   it('a description that cannot be read again: the list waits, and it is said', async () => {
     const t = await two();
     t.add(t.y, 'late');

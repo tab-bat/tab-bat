@@ -5220,5 +5220,13 @@
     "pattern": "if (!rekeyed.has(list.id) && asBefore && nothingHeld) continue;",
     "mutation": "",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "deletion-mark-into-a-place-without-the-list",
+    "what": "the mark of a deleted list goes into a storage location that has no folder of it",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const known = listed.has(place.id) && !notKnown.has(at(place.id, id));",
+    "mutation": "const known = texts.has(at(place.id, id));",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]

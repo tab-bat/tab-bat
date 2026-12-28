@@ -287,6 +287,8 @@ const devicePath = (id: DeviceId) => `devices/${id}.json`;
 interface SeenMetas {
   /** The text there, `undefined` if there was none. */
   note(place: PlaceId, id: ListId, text: string | undefined): void;
+  /** The place's lists were read: one that is not noted has no description there. */
+  listed(place: PlaceId): void;
   /** Not known what is there: it could not be read, or writing it failed half way. */
   unknown(place: PlaceId, id: ListId): void;
   /** Whether the description there is still the one the round knows, read again now. */
@@ -481,8 +483,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         placesUnread.add(place.id);
         continue;
       }
-      // Not there at all: known too, unless its folder is listed and read below.
-      for (const list of deps.lists()) seen.note(place.id, list.id, undefined);
+      // Not there at all: known too, unless its folder is listed and read below. Also of a list
+      // that is not here any more: its deletion mark goes there.
+      seen.listed(place.id);
       for (const entry of entries) {
         // A folder whose name is no list id (the private windows', say) is no list.
         if (!entry.folder || !isListId(entry.name)) continue;
@@ -659,12 +662,18 @@ export function createListSync(deps: ListSyncDeps): ListSync {
   /** What a round knows of the descriptions in the places; nothing yet. */
   function seenMetas(): SeenMetas {
     const texts = new Map<string, string | undefined>();
+    const listed = new Set<PlaceId>();
+    const notKnown = new Set<string>();
     const at = (place: PlaceId, id: ListId) => `${place}|${id}`;
     return {
-      note: (place, id, text) => void texts.set(at(place, id), text),
-      unknown: (place, id) => void texts.delete(at(place, id)),
+      note: (place, id, text) => {
+        texts.set(at(place, id), text);
+        notKnown.delete(at(place, id));
+      },
+      listed: (place) => void listed.add(place),
+      unknown: (place, id) => void notKnown.add(at(place, id)),
       still: async (place, id) => {
-        const known = texts.has(at(place.id, id));
+        const known = listed.has(place.id) && !notKnown.has(at(place.id, id));
         try {
           const now = await place.store.get(metaPath(id));
           if (known && now === texts.get(at(place.id, id))) return true;
