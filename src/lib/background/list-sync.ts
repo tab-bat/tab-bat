@@ -1213,6 +1213,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       if (list.private && !listKey) continue;
       try {
         const current = await record(list.id, member, places);
+        // Only opened here, with nothing read into its record yet and nothing waiting in it (made
+        // anew, the databases were lost): nothing is sealed with a key of before. Started anew,
+        // it would take this device's own packs there for known, and they would be lost.
+        const asBefore = before.get(list.id) === Boolean(list.private);
+        const nothingHeld = neverRead(current) && current.packs.length === 0;
+        if (!rekeyed.has(list.id) && asBefore && nothingHeld) continue;
         if (rekeyed.has(list.id)) {
           // Every place set up is emptied, also one not in this round.
           current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];

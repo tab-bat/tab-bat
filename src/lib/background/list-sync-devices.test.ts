@@ -313,6 +313,26 @@ describe('a list given a key of its own while another device is behind', () => {
     expect(t.x.tree.get('late')).toBeDefined();
   });
 
+  it('databases lost, the key entered again: what this device wrote last comes back', async () => {
+    const t = await two({ secret: true });
+    for (const id of ['late1', 'late2']) {
+      t.add(t.y, id);
+      await t.round(t.y);
+    }
+    // The same device with its settings, but its records, keys and tree gone.
+    const list = { ...t.changed, updatedAt: 1, private: true };
+    const again = device('Y', t.place, [list], `behind-Y-again-${run}`);
+    await t.round(again);
+    expect(again.tree.get('hotel')).toBeUndefined();
+    await again.keys.addPendingListKey(t.first!);
+    for (let i = 0; i < 4; i++) await t.round(again);
+    for (const id of ['hotel', 'late1', 'late2']) expect(again.tree.get(id)).toBeDefined();
+    // Nor taken out of the storage location: a device that comes later still gets them.
+    await t.round(t.x);
+    await t.round(t.x);
+    for (const id of ['late1', 'late2']) expect(t.x.tree.get(id)).toBeDefined();
+  });
+
   it('a description renamed here does not go over the private one written meanwhile', async () => {
     const t = await two();
     t.y.setLists([{ ...t.changed, name: 'Renamed', updatedAt: 2000 }]);

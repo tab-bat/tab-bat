@@ -5212,5 +5212,13 @@
     "pattern": "if (replaceLast && this.normalWindowsOf(listId).length > 0) throw new Error('list-in-use');",
     "mutation": "",
     "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "key-entered-again-keeps-own-packs",
+    "what": "a private list opened again on a device that lost its databases reads this device's own packs",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!rekeyed.has(list.id) && asBefore && nothingHeld) continue;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]
