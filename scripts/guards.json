@@ -5156,5 +5156,21 @@
     "pattern": "onchange={(event) => setOwn(event.currentTarget.checked)}",
     "mutation": "onchange={(event) => void setConfig(() => ({ own: event.currentTarget.checked }))}",
     "tests": ["src/entrypoints/options/parts/SettingsSync.component.test.ts"]
+  },
+  {
+    "id": "private-update-keeps-marked",
+    "what": "updating a saved window from its private window keeps a closed tab with a note, a favorite mark or \"Open with the window\"",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      if (isKeptIn(this.tree.require(id), windowNode)) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-windows-controller.test.ts"]
+  },
+  {
+    "id": "private-update-tab-dragged",
+    "what": "a tab dragged into another private window does not count as closed, whichever window closes first",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    privateWindows.tabAttached(tabId, newWindowId);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-windows-controller.test.ts"]
   }
 ]

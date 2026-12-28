@@ -2918,11 +2918,12 @@ describe('updateSavedWindow', () => {
       opened(0, 1, 2, 3),
     );
     expect(done).toBe(true);
-    expect(urls(sync, windowId)).toEqual([page(11), NEW, page(13)]);
+    // 12 was closed there; so was 14, which has a note and stays, as when it closes elsewhere.
+    expect(urls(sync, windowId)).toEqual([page(11), NEW, page(13), page(14)]);
     const tabs = sync.tree.descendantsOf(windowId) as TabNode[];
     expect(tabs[0]!.note).toBe('important');
     expect(tabs[0]!.title).toBe('One');
-    expect(tabs.map((t) => t.active)).toEqual([false, true, false]);
+    expect(tabs.map((t) => t.active)).toEqual([false, true, false, false]);
   });
 
   it('opened in part: what did not open stays, in its place, with note and star', () => {
@@ -2951,7 +2952,7 @@ describe('updateSavedWindow', () => {
     const { sync, windowId, entries, opened } = saved();
     sync.tree.update<TabNode>(entries[3]!.id, { favIconUrl: 'https://example.com/old.png' });
     sync.updateSavedWindow(windowId, [tab(101, NEW)], opened(0, 3));
-    expect(urls(sync, windowId)).toEqual([page(12), page(13), NEW]);
+    expect(urls(sync, windowId)).toEqual([page(11), page(12), page(13), NEW]);
     const node = sync.tree.get(entries[3]!.id) as TabNode;
     expect(node).toMatchObject({
       url: NEW,

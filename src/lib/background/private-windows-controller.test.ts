@@ -279,6 +279,10 @@ describe('updating the saved window from its private window', () => {
     const t = await testBackground();
     fakeChrome(t);
     await readingList(t);
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<TabNode>('saved-1', { note: undefined, favoriteAt: undefined });
+    });
+    await t.settle();
     await openPrivately(t);
     await closeTab(t, 71);
     const before = structuredClone(t.state.sync.tree.descendantsOf('saved'));
@@ -288,6 +292,61 @@ describe('updating the saved window from its private window', () => {
     await t.fromView({ type: 'undo' });
     await t.settle();
     expect(t.state.sync.tree.descendantsOf('saved')).toEqual(before);
+  });
+
+  it.each<[string, Partial<TabNode>]>([
+    ['a note', { note: 'read this' }],
+    ['a favorite mark', { favoriteAt: 3 }],
+    ['"Open with the window"', { startTab: true }],
+  ])('a tab with %s stays saved when it was closed there, as everywhere', async (_, mark) => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await savedWindow(t, 'saved', LIST, { locked: true, nextOnClose: 'order' });
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<TabNode>('saved-0', { pinned: true });
+      t.state.sync.tree.update<TabNode>('saved-1', mark);
+    });
+    await t.settle();
+    await openPrivately(t);
+    const tabId = [...t.browserModel.windows.get(7)!.tabs].find(
+      (tab) => tab.url === page('a'),
+    )!.id!;
+    await closeTab(t, tabId);
+    await closeAndUpdate(t);
+    expect(urls(t)).toEqual(LIST);
+    expect(t.state.sync.tree.get('saved-1')).toMatchObject(mark);
+  });
+
+  it.each([
+    ['the source first', [7, 8]],
+    ['the other one first', [8, 7]],
+  ])('a tab dragged into another private window, both close, %s: it stays', async (_, order) => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await savedWindow(t, 'saved', [page('a'), page('b')]);
+    await openPrivately(t);
+    // As the browser reports it: the window, then the tab in it.
+    t.browserModel.open(8, true);
+    const from = t.browserModel.windows.get(7)!;
+    const dragged = from.tabs.find((tab) => tab.id === 71)!;
+    from.tabs = from.tabs.filter((tab) => tab !== dragged);
+    t.browserModel.windows.get(8)!.tabs = [{ ...dragged, windowId: 8 }];
+    t.events.windowCreated({ id: 8, incognito: true });
+    t.events.tabAttached(71, { newWindowId: 8, newPosition: 0 });
+    await t.settle();
+    // Both at once, as "Close all" does: no time between the events.
+    for (const id of order) {
+      t.browserModel.windows.delete(id);
+      t.events.windowRemoved(id);
+    }
+    await t.settle();
+    const offer = closedOffers(t).find((m) => m.type === 'private-closed' && m.sourceId);
+    if (offer?.type !== 'private-closed') throw new Error('nothing offered');
+    const { sourceId, window, opened } = offer;
+    expect(window.tabs.map((tab) => tab.id)).toEqual([70]);
+    await t.fromView({ type: 'private-update', nodeId: sourceId!, window, opened });
+    await t.settle();
+    expect(urls(t)).toEqual([page('a'), page('b')]);
   });
 
   it('a tab gone on to another address keeps its entry, also after a swapped id', async () => {
@@ -315,7 +374,7 @@ describe('updating the saved window from its private window', () => {
     expect(urls(t)).toEqual(['chrome://settings/', page('a')]);
   });
 
-  it('a tab moved into another private window did not close: its entry stays', async () => {
+  it('a tab the tree has in another window did not close: its entry stays', async () => {
     const t = await testBackground();
     fakeChrome(t);
     await savedWindow(t, 'saved', [page('a'), page('b')]);

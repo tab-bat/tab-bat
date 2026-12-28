@@ -4061,8 +4061,8 @@ export class TreeSync {
    * (opened privately from this entry; `opened`: its entries that opened there, and as which
    * tab). An entry whose tab is still there stays, with its notes and place, and takes the
    * address its tab went on to; new tabs come after the tab before them. Entries that opened
-   * and whose tab is gone go (their children move up); every other entry stays, as nothing
-   * says that its page was closed. Returns false if the window is not a saved window (any more).
+   * and whose tab is gone go (their children move up), unless they stay saved whenever their
+   * tab closes (`isKeptIn`); every other entry stays, as nothing says that its page was closed. Returns false if the window is not a saved window (any more).
    */
   updateSavedWindow(
     windowNodeId: NodeId,
@@ -4119,6 +4119,8 @@ export class TreeSync {
       previous = id;
     }
     for (const id of gone) {
+      // What stays saved when its tab closes anywhere else stays here, too.
+      if (isKeptIn(this.tree.require(id), windowNode)) continue;
       this.liftChildren(id);
       this.removeNode(id);
     }

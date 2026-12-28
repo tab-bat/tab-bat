@@ -2,7 +2,7 @@
 // A saved window opened in a private window, then "Update the entry" once that closes: only
 // what opened there and was closed there goes. A window one by one, of which only the pinned
 // and the next tab open, and an entry no private window opens; the next tab goes on to another
-// page. Rests on the tabs the browser names for the window it creates. In Chrome (its
+// page. Of a window opened whole, one tab moves into another private window. Rests on the tabs the browser names for the window it creates. In Chrome (its
 // background stopped in between) and in Firefox (skipped without a test Firefox on a
 // developer's machine; on CI that fails).
 // covers: src/lib/tree/opened-privately.ts, src/lib/background/private-windows-controller.ts
@@ -125,11 +125,33 @@ async function updateFromPrivate(s, pause) {
   ]);
   assert.equal((await s.nodes()).find((n) => n.url === url('went-on')).id, entry, 'its entry');
 
-  // Opened whole: the tab closed there goes.
+  // Opened whole: the tab closed there goes, the one moved out of it stays.
   const whole = await openPrivately('Whole', 3);
   const two = whole.tabs.find((n) => n.url === url('two'));
   await s.run((id) => chrome.tabs.remove(id).then(() => undefined), two.chromeTabId);
   await waitFor(async () => !(await s.viewNodes()).some((n) => n.id === two.id));
+  // Another one goes into a second private window, which closes first: it was not closed here.
+  const three = whole.tabs.find((n) => n.url === url('three'));
+  const second = await s.run(
+    (page) => chrome.windows.create({ url: page, incognito: true }).then((w) => w.id),
+    url('second'),
+  );
+  const secondInTree = async () =>
+    (await s.viewNodes()).find((n) => n.type === 'window' && n.chromeWindowId === second);
+  await waitFor(secondInTree);
+  await s.run(
+    (id, windowId) => chrome.tabs.move(id, { windowId, index: -1 }).then(() => undefined),
+    three.chromeTabId,
+    second,
+  );
+  await waitFor(async () => {
+    const window = (await s.viewNodes()).find((n) => n.chromeWindowId === whole.id);
+    return !(await s.viewNodes()).some(
+      (n) => n.chromeTabId === three.chromeTabId && n.parentId === window.id,
+    );
+  });
+  await s.run((id) => chrome.windows.remove(id).then(() => undefined), second);
+  await waitFor(async () => !(await secondInTree()));
   await closeAndUpdate(whole.id, 'Whole');
   assert.deepEqual(await urlsOf('Whole'), [url('one'), url('three')]);
 }

@@ -187,6 +187,22 @@ export function createPrivateWindowsController(
     return opened.filter(({ tabId }) => here.has(tabId) || !open.has(tabId));
   }
 
+  /**
+   * A tab came into a window from another one. One that opened in a private window here is not
+   * closed with that window, whichever of the two closes first: its entry counts as not opened.
+   */
+  function tabAttached(tabId: number, windowId: number): void {
+    whenKnown(() => {
+      for (const [sourceWindowId, source] of privateSources) {
+        if (sourceWindowId === windowId) continue;
+        const left = source.opened.filter((entry) => entry.tabId !== tabId);
+        if (left.length === source.opened.length) continue;
+        source.opened = left;
+        keepPrivateSources();
+      }
+    });
+  }
+
   /** The browser swapped a tab for another one with a new id: its entry's tab is that one now. */
   function tabReplaced(addedTabId: number, removedTabId: number): void {
     whenKnown(() => {
@@ -425,6 +441,7 @@ export function createPrivateWindowsController(
     windowCreated,
     tabSeen,
     windowRemoved,
+    tabAttached,
     tabReplaced,
     refreshPrivate,
     forgetHidden,

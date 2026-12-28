@@ -334,6 +334,7 @@ export function createBrowserEvents(
     { newWindowId, newPosition }: { newWindowId: number; newPosition: number },
   ): void {
     if (titleTabs.attached(tabId)) return;
+    privateWindows.tabAttached(tabId, newWindowId);
     logUnlessPrivate(newWindowId, 'tab-attached', {
       tab: tabId,
       window: newWindowId,
