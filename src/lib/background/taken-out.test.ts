@@ -61,7 +61,8 @@ async function takeOut(t: Background, tabIds: number[], { incognito = false } = 
   await t.settle();
   return {
     /** The browser shows them in the new window from now on. */
-    arrive: () => t.browserModel.windows.get(NEW)!.tabs.push(...moving),
+    arrive: (ids = tabIds) =>
+      t.browserModel.windows.get(NEW)!.tabs.push(...moving.filter((tab) => ids.includes(tab.id))),
     activated: async () => {
       t.events.tabActivated({ tabId: tabIds[0]!, windowId: NEW });
       await t.settle();
@@ -202,6 +203,27 @@ describe('tabs taken out into a new window that shows them only later (Firefox)'
     expect(openIn(t, OLD)).toEqual([10]);
   });
 
+  it('tabs out of windows of two lists: the browser moved them, so they may cross', async () => {
+    const vault = listId('vault');
+    const t = await testBackground({
+      lists: [
+        { id: MAIN_LIST, name: 'My list' },
+        { id: vault, name: 'Vault', private: true },
+      ],
+    });
+    await openWindow(t, OLD, [10, 11]);
+    await t.lists.handleMessage({ type: 'lists-take-open', listId: vault });
+    await t.settle();
+    const other = await openWindow(t, 3, [20, 21]);
+    await t.fromView({ type: 'move-to-list', nodeIds: [other], listId: MAIN_LIST, leave: true });
+    expect(listOf(t.state.sync.tree.map, other)).toBe(MAIN_LIST);
+    const out = await takeOut(t, [11, 21]);
+    out.arrive();
+    await out.activated();
+    expect(openIn(t, NEW)).toEqual([11, 21]);
+    expect(t.logged.some((e) => e.kind === 'crossing-refused')).toBe(false);
+  });
+
   it('only this move may cross between a private and a normal list', async () => {
     const vault = listId('vault');
     const lists: ListInfo[] = [
@@ -257,6 +279,19 @@ describe('closed before the new window showed the tab', () => {
     expect(entriesOf(t, page(11))).toEqual([]);
   });
 
+  it('out of a window worked tab by tab, in front already: no other tab there comes to the front', async () => {
+    const t = await testBackground();
+    const old = await openWindow(t, OLD, [10, 11, 13]);
+    await workTabByTab(t, old);
+    const update = vi.spyOn(browser.tabs, 'update').mockResolvedValue({} as never);
+    const out = await takeOut(t, [11]);
+    await out.activated();
+    t.events.tabRemoved(11, { windowId: NEW, isWindowClosing: false });
+    await t.settle();
+    expect(update).not.toHaveBeenCalled();
+    expect(openIn(t, OLD)).toEqual([10, 13]);
+  });
+
   it('out of a window worked tab by tab: no next tab opens there', async () => {
     const t = await testBackground();
     const old = await openWindow(t, OLD, [11]);
@@ -269,6 +304,27 @@ describe('closed before the new window showed the tab', () => {
     expect(create).not.toHaveBeenCalled();
     expect(t.state.nextOpening.size).toBe(0);
     expect((t.state.sync.tree.get('next') as TabNode).chromeTabId).toBeNull();
+  });
+});
+
+describe('reported as closed with the new window, but still in the old one (Firefox)', () => {
+  it.each([
+    ['normal', false],
+    ['private', true],
+  ])('a tab of a %s window stays open, with its one entry', async (_, incognito) => {
+    const t = await testBackground();
+    await openWindow(t, OLD, [10, 11], incognito);
+    const entry = t.state.sync.nodeOfTab(11)!.id;
+    await takeOut(t, [11], { incognito });
+    t.browserModel.addTab(OLD, 11, page(11));
+    t.browserModel.windows.delete(NEW);
+    t.events.tabRemoved(11, { windowId: NEW, isWindowClosing: true });
+    t.events.windowRemoved(NEW);
+    await t.settle();
+    t.events.boundsChanged({ id: OLD });
+    await t.settle();
+    expect(openIn(t, OLD)).toEqual([10, 11]);
+    expect(entriesOf(t, page(11)).map((n) => n.id)).toEqual([entry]);
   });
 });
 
@@ -295,5 +351,50 @@ describe('the old window closed or deleted in Tab-Bat before the new one showed 
     out.arrive();
     await out.activated();
     expect(openIn(t, NEW)).toEqual([11]);
+  });
+
+  it('several tabs that come one by one: each is in the tree once a read shows it', async () => {
+    const t = await testBackground();
+    const old = await openWindow(t, OLD, [10, 11, 12]);
+    vi.spyOn(browser.windows, 'remove').mockResolvedValue(undefined as never);
+    const out = await takeOut(t, [11, 12]);
+    await t.fromView({ type: 'delete', nodeId: old });
+    out.arrive([11]);
+    await out.activated();
+    expect(openIn(t, NEW)).toEqual([11]);
+    out.arrive([12]);
+    await out.activated();
+    expect(openIn(t, NEW)).toEqual([11, 12]);
+  });
+
+  it('deleted before the tab is reported in the new window: it comes there all the same', async () => {
+    const t = await testBackground();
+    const old = await openWindow(t, OLD, [10, 11]);
+    vi.spyOn(browser.windows, 'remove').mockResolvedValue(undefined as never);
+    await t.fromView({ type: 'delete', nodeId: old });
+    const out = await takeOut(t, [11]);
+    out.arrive();
+    await out.activated();
+    expect(openIn(t, NEW)).toEqual([11]);
+  });
+
+  it('a saved window with that page takes the new one, and Tab-Bat says so', async () => {
+    const t = await testBackground();
+    const old = await openWindow(t, OLD, [10, 11]);
+    vi.spyOn(browser.windows, 'remove').mockResolvedValue(undefined as never);
+    t.commit.enqueue(() => {
+      const { tree } = t.state.sync;
+      const window = { chromeWindowId: null, createdAt: 1, listId: MAIN_LIST, name: 'Saved' };
+      const tab = { chromeTabId: null, url: page(11), title: 'x', pinned: false, active: false };
+      tree.insert({ id: 'saved', type: 'window', ...window }, ROOT_ID);
+      tree.insert({ id: 'saved-tab', type: 'tab', ...tab }, 'saved');
+    });
+    await t.settle();
+    const out = await takeOut(t, [11]);
+    await t.fromView({ type: 'delete', nodeId: old });
+    out.arrive();
+    await out.activated();
+    expect(windowNode(t, NEW)!.id).toBe('saved');
+    expect(t.logged.filter((e) => e.kind === 'adopted')).toHaveLength(1);
   });
 });

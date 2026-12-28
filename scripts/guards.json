@@ -5185,8 +5185,16 @@
     "id": "taken-out-crossing-once",
     "what": "the leave to cross between private and normal lists for a tab taken out ends once it has arrived",
     "file": "src/lib/background/browser-events.ts",
-    "pattern": "    for (const tabId of awaited) if (!isOnTheWay(tabId, windowId)) onTheWay.delete(tabId);\n",
+    "pattern": "    for (const tabId of awaited) if (shown.has(tabId)) onTheWay.delete(tabId);\n",
     "mutation": "",
+    "tests": ["src/lib/background/taken-out.test.ts"]
+  },
+  {
+    "id": "taken-out-still-there",
+    "what": "a tab Firefox reports as closed with its new window, but still has in the old one, keeps its open entry",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "if (left?.tabs.some((tab) => tab.id === tabId)) {",
+    "mutation": "if (left === null) {",
     "tests": ["src/lib/background/taken-out.test.ts"]
   },
   {

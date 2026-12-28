@@ -126,11 +126,14 @@ export function createBrowserEvents(
   /**
    * Moved by the user in the browser: the tree follows, also between a private list whose
    * windows are normal windows and a normal list. The browser cannot move a tab between
-   * private and normal windows.
+   * private and normal windows. Gives the tabs the read showed.
    */
-  async function followInto(windowId: number): Promise<void> {
+  async function followInto(windowId: number): Promise<ReadonlySet<number>> {
+    const window = await bg.read.window(windowId);
+    if (!window) return new Set();
     commit.allowCrossing('browser-move');
-    await actions.syncWindowById(windowId);
+    state.sync.syncWindow(window);
+    return new Set(window.tabs.map((tab) => tab.id));
   }
 
   /**
@@ -140,8 +143,8 @@ export function createBrowserEvents(
   async function arrivedIn(windowId: number): Promise<boolean> {
     const awaited = [...onTheWay].flatMap(([tabId, to]) => (to === windowId ? [tabId] : []));
     if (awaited.length === 0) return false;
-    await followInto(windowId);
-    for (const tabId of awaited) if (!isOnTheWay(tabId, windowId)) onTheWay.delete(tabId);
+    const shown = await followInto(windowId);
+    for (const tabId of awaited) if (shown.has(tabId)) onTheWay.delete(tabId);
     return true;
   }
 
@@ -325,6 +328,14 @@ export function createBrowserEvents(
       // window it came from, whose rules for a closed tab do not apply. With its new window it
       // stays as saved, as the page of a window that closes does; the browser may be ending.
       const strayed = onTheWay.delete(tabId) && node && isOnTheWay(tabId, windowId);
+      // Firefox reports it as closed also when the new window closed before the tab left the
+      // old one: it is still there, though `tabs.get` does not know it any more.
+      const from = strayed && windowOf(sync.tree.map, node.id)?.chromeWindowId;
+      const left = from ? await bg.read.window(from) : undefined;
+      if (left?.tabs.some((tab) => tab.id === tabId)) {
+        closing?.drop();
+        return;
+      }
       if (strayed && isWindowClosing && !neverStored(listOf(sync.tree.map, node.id))) {
         closing?.drop();
         sync.saveTab(node.id);
