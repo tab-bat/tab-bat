@@ -544,6 +544,22 @@ describe('a list given a key of its own while another device is behind', () => {
     expect(z.tree.get('late')).toBeDefined();
   });
 
+  it('a new key while the place takes nothing: the list does not lock here, and is sent later', async () => {
+    const t = await two({ secret: true });
+    const put = t.store.put.bind(t.store);
+    const remove = t.store.delete.bind(t.store);
+    const down = () => Promise.reject(new Error('503'));
+    t.store.put = down;
+    t.store.delete = down;
+    const key = await t.x.newKey(t.changed);
+    await t.round(t.x);
+    t.store.put = put;
+    t.store.delete = remove;
+    for (let i = 0; i < 2; i++) await t.round(t.x);
+    expect(await openedWith(t.store.files, t.first)).toBe('');
+    expect(await openedWith(t.store.files, key)).toContain('hotel');
+  });
+
   it('a description that cannot be read again: the list waits, and it is said', async () => {
     const t = await two();
     t.add(t.y, 'late');

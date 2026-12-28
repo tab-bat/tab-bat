@@ -5276,5 +5276,13 @@
     "pattern": "if (lockedAt !== undefined && lockedAt >= here) {",
     "mutation": "if (lockedAt === -1) {",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "new-key-owed-locks-nothing",
+    "what": "a new key whose place could not be emptied does not lock the list on its own device",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if ((await records.load(list.id))?.clearPending?.length) newKeyOwed.add(list.id);",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]

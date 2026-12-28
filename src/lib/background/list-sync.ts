@@ -1012,6 +1012,14 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       );
       deps.log('list-rekey-waits', { list: list.id });
     }
+    // Given a new key here before, with a place not emptied since: a description there that is
+    // older than the change is the one of before, and locks nothing here.
+    const newKeyOwed = new Set(rekeyed);
+    for (const list of local) {
+      const lockedAt = invisible.get(list.id);
+      if (lockedAt === undefined || lockedAt >= (list.updatedAt ?? 0)) continue;
+      if ((await records.load(list.id))?.clearPending?.length) newKeyOwed.add(list.id);
+    }
     const waitingKeys = Object.fromEntries(rekeyWaits);
     if (JSON.stringify(waitingKeys) !== JSON.stringify(await listsRekeyWaitingSetting.getValue())) {
       await listsRekeyWaitingSetting.setValue(waitingKeys);
@@ -1023,7 +1031,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       inUse: (id) => inUse.has(id),
       device: `${self.name} · ${self.browser}`,
       proven,
-      rekeyedHere: rekeyed,
+      rekeyedHere: newKeyOwed,
     });
     if (merged.keptPrivate.length > 0) {
       deps.log('list-public-unproven', { count: merged.keptPrivate.length });
