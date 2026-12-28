@@ -817,6 +817,26 @@ describe('a list given a key of its own while another device is behind', () => {
     },
   );
 
+  it('the place emptied and filled again with the key of before: entered here, it opens the list', async () => {
+    const t = await two({ secret: true });
+    await t.x.newKey(t.changed);
+    await t.round(t.x);
+    // Emptied from outside; the other device never saw the new key.
+    t.store.files.clear();
+    for (let i = 0; i < 2; i++) await t.round(t.y);
+    await t.round(t.x);
+    expect(t.x.now().locked()).toEqual([LIST]);
+    await t.x.keys.addPendingListKey(t.first!);
+    t.add(t.y, 'late');
+    for (let i = 0; i < 2; i++) {
+      await t.round(t.x);
+      await t.round(t.y);
+    }
+    await t.round(t.x);
+    for (const d of [t.x, t.y]) expect(d.now().locked()).toEqual([]);
+    expect(t.x.tree.get('late')).toBeDefined();
+  });
+
   it('a device that only reads: a place emptied again after it was filled waits again', async () => {
     const t = await two();
     const snapshots = () => [...t.store.files.keys()].filter((p) => p.includes('/snapshots/'));

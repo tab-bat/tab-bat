@@ -479,7 +479,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       if ((await deps.rekeyed()).includes(id)) return true;
       const list = deps.lists().find((l) => l.id === id);
       if (!list?.private || !(await vault.loadListKey(id))) return false;
-      return fromBeforeKey(await records.load(id), place, there, list.updatedAt ?? 0);
+      const record = await records.load(id);
+      if (!fromBeforeKey(record, place, there, list.updatedAt ?? 0)) return false;
+      // Locked here, the key entered is the answer to that, also for an older description (a
+      // place emptied from outside, filled again by a device with the key of before). Not
+      // where a place is still to be emptied: that one gets the key from here.
+      return !Object.hasOwn(held, id) || Boolean(record?.clearPending?.includes(place));
     };
     /** The entered keys that may open a description there; read once per round. */
     const enteredFor = async (id: ListId, place: PlaceId, there: number) => {

@@ -5265,8 +5265,8 @@
     "id": "older-place-gives-no-key",
     "what": "an entered key that opens only an older description does not take the place of the key here",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "return fromBeforeKey(await records.load(id), place, there, list.updatedAt ?? 0);",
-    "mutation": "return false;",
+    "pattern": "if (!fromBeforeKey(record, place, there, list.updatedAt ?? 0)) return false;",
+    "mutation": "if (record || !record) return false;",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
   },
   {
@@ -5313,8 +5313,8 @@
     "id": "entered-key-tried-after-a-rename",
     "what": "a key made elsewhere and entered here is tried also when the list got a new name here since",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "return fromBeforeKey(await records.load(id), place, there, list.updatedAt ?? 0);",
-    "mutation": "return there < (list.updatedAt ?? 0);",
+    "pattern": "if (!fromBeforeKey(record, place, there, list.updatedAt ?? 0)) return false;",
+    "mutation": "if (there >= (list.updatedAt ?? 0)) return false;",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
   },
   {
@@ -5339,6 +5339,22 @@
     "file": "src/lib/background/list-sync.ts",
     "pattern": "if (localIds.has(id)) opening.push([id, at]);",
     "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "entered-key-answers-the-lock",
+    "what": "a key entered for a list locked here opens it also when the description is older than the key here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "return !Object.hasOwn(held, id) || Boolean(record?.clearPending?.includes(place));",
+    "mutation": "return true;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "entered-key-not-where-still-due",
+    "what": "but no key of before from a storage location still to be emptied after the new key made here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "return !Object.hasOwn(held, id) || Boolean(record?.clearPending?.includes(place));",
+    "mutation": "return !Object.hasOwn(held, id);",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]
