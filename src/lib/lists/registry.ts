@@ -235,6 +235,11 @@ export interface Unopened {
    * private here, is written anew.
    */
   rekeyedHere?: ReadonlySet<ListId>;
+  /**
+   * Lists locked here up to this round, or opened in it by an entered key: whether they are
+   * private is not this device's to say, only what opened them says it.
+   */
+  openedNow?: ReadonlySet<ListId>;
 }
 
 /**
@@ -374,6 +379,16 @@ export function mergeLists(
       const updatedAt = stampAfter(now, lockedAt);
       write.push({ id: list.id, name: list.name, updatedAt, ...extras(list) });
       lists.push({ ...settled(list), updatedAt });
+      continue;
+    }
+    // Public here, made private elsewhere, and only now opened by its key: a change made here
+    // meanwhile (a new name) is newer, but it is no wish to make the list public again.
+    const privateThere = there?.private && !list.private && unopened.openedNow?.has(list.id);
+    if (privateThere && here > there.updatedAt && !unopened.rekeyedHere?.has(list.id)) {
+      const kept: ListInfo = { ...settled(list), private: true };
+      if (there.openPrivately) kept.openPrivately = true;
+      write.push({ id: list.id, name: list.name, updatedAt: here, ...extras(kept) });
+      lists.push(kept);
       continue;
     }
     if (!there || here > there.updatedAt) {

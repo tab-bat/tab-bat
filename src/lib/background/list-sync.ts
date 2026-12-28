@@ -1047,6 +1047,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       device: `${self.name} · ${self.browser}`,
       proven,
       rekeyedHere: newKeyOwed,
+      openedNow: new Set([...keyFound, ...Object.keys(held).filter(isListId)]),
     });
     if (merged.keptPrivate.length > 0) {
       deps.log('list-public-unproven', { count: merged.keptPrivate.length });

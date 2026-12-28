@@ -5316,5 +5316,13 @@
     "pattern": "return fromBeforeKey(await records.load(id), place, there, list.updatedAt ?? 0);",
     "mutation": "return there < (list.updatedAt ?? 0);",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "renamed-list-stays-private",
+    "what": "a list made private elsewhere, renamed here and then opened by its key is not made public",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "const privateThere = there?.private && !list.private && unopened.openedNow?.has(list.id);",
+    "mutation": "const privateThere = false as boolean | undefined;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]

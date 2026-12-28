@@ -93,6 +93,16 @@ function device(
       rekeyed.add(list.id);
       return key;
     },
+    /** The list public again, as the settings make it; its key stays for the proof. */
+    makePublic: (updatedAt: number) => {
+      known = known.map((l) => {
+        const next = { ...l, updatedAt };
+        delete next.private;
+        delete next.openPrivately;
+        rekeyed.add(l.id);
+        return next;
+      });
+    },
     lists: () => known,
     round: () => sync.round([place], undefined, self),
     records: recordStore(namespace),
@@ -369,6 +379,92 @@ describe('a list given a key of its own while another device is behind', () => {
     await t.round(t.x);
     for (const id of ['late1', 'late2']) expect(t.x.tree.get(id)).toBeDefined();
   });
+
+  it.each([
+    ['after it was locked', true],
+    ['before it was locked', false],
+  ])(
+    'made private elsewhere, renamed here %s, then its key entered: private everywhere, with the new name',
+    async (_, lockedFirst) => {
+      const t = await two();
+      const key = await t.x.newKey({ ...t.changed, openPrivately: true });
+      t.add(t.x, 'late');
+      await t.round(t.x);
+      if (lockedFirst) await t.round(t.y);
+      t.y.setLists([{ ...t.y.lists()[0]!, name: 'Renamed', updatedAt: 2000 }]);
+      if (!lockedFirst) await t.round(t.y);
+      expect(t.y.now().locked()).toEqual([LIST]);
+      await t.y.keys.addPendingListKey(key);
+      for (let i = 0; i < 3; i++) {
+        await t.round(t.y);
+        await t.round(t.x);
+      }
+      for (const d of [t.x, t.y]) {
+        expect(d.lists()).toMatchObject([{ private: true, openPrivately: true, name: 'Renamed' }]);
+        expect(d.now().locked()).toEqual([]);
+        expect(d.tree.get('late')).toBeDefined();
+      }
+      const open = await openedWith(t.store.files, t.storageKey);
+      for (const text of ['hotel', 'late', 'Renamed']) expect(open).not.toContain(text);
+      expect(await openedWith(t.store.files, key)).toContain('late');
+    },
+  );
+
+  it('its key entered before it was ever locked here: private as well', async () => {
+    const t = await two();
+    const key = await t.x.newKey(t.changed);
+    await t.round(t.x);
+    t.y.setLists([{ ...t.y.lists()[0]!, name: 'Renamed', updatedAt: 2000 }]);
+    await t.y.keys.addPendingListKey(key);
+    for (let i = 0; i < 2; i++) {
+      await t.round(t.y);
+      await t.round(t.x);
+    }
+    expect(t.x.lists()).toMatchObject([{ private: true, name: 'Renamed' }]);
+    expect(await openedWith(t.store.files, t.storageKey)).not.toContain('hotel');
+  });
+
+  it('made public again on the device that got the key: public everywhere', async () => {
+    const t = await two();
+    const key = await t.x.newKey(t.changed);
+    await t.round(t.x);
+    await t.round(t.y);
+    await t.y.keys.addPendingListKey(key);
+    await t.round(t.y);
+    expect(t.y.lists()[0]!.private).toBe(true);
+    t.y.makePublic(3000);
+    for (let i = 0; i < 2; i++) {
+      await t.round(t.y);
+      await t.round(t.x);
+    }
+    for (const d of [t.x, t.y]) expect(d.lists()[0]!.private).toBeUndefined();
+    expect(await openedWith(t.store.files, t.storageKey)).toContain('hotel');
+  });
+
+  it.each([[false], [true]])(
+    'made private and public again elsewhere, locked here meanwhile (renamed: %s): public, not locked',
+    async (renamed) => {
+      const t = await two();
+      await t.x.newKey(t.changed);
+      await t.round(t.x);
+      await t.round(t.y);
+      expect(t.y.now().locked()).toEqual([LIST]);
+      if (renamed) t.y.setLists([{ ...t.y.lists()[0]!, name: 'Renamed', updatedAt: 4000 }]);
+      t.x.makePublic(3000);
+      t.add(t.x, 'late');
+      await t.round(t.x);
+      for (let i = 0; i < 2; i++) {
+        await t.round(t.y);
+        await t.round(t.x);
+      }
+      for (const d of [t.x, t.y]) {
+        expect(d.lists()[0]!.private).toBeUndefined();
+        expect(d.lists()[0]!.name).toBe(renamed ? 'Renamed' : 'Holiday');
+        expect(d.now().locked()).toEqual([]);
+      }
+      expect(t.y.tree.get('late')).toBeDefined();
+    },
+  );
 
   it('a description renamed here does not go over the private one written meanwhile', async () => {
     const t = await two();
