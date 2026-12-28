@@ -5228,5 +5228,13 @@
     "pattern": "const known = listed.has(place.id) && !notKnown.has(at(place.id, id));",
     "mutation": "const known = texts.has(at(place.id, id));",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "first-list-one-new-id",
+    "what": "a first list whose old id could not go is not given yet another id with every round",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "const to = goesOn ? begun : newId;",
+    "mutation": "const to = newId;",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
   }
 ]

@@ -205,6 +205,7 @@ async function setup(lists: ListInfo[], extra: Partial<ListsDeps> = {}) {
     }
   };
   return {
+    settings,
     ctl,
     commit,
     sync: () => sync,
@@ -2318,6 +2319,46 @@ describe('lists controller: the first list gets an id of its own', () => {
     }
     expect(writes).toBeGreaterThan(5);
   });
+
+  it.each([
+    ['the folded lists', 'editCollapsed'],
+    ['the default list', 'setDefaultList'],
+    ['the list of lists', 'lists'],
+  ])(
+    'a failed write of %s after its entries moved leaves no list more per try',
+    async (_, name) => {
+      const t = await setup([first, other]);
+      await t.step(async () => addWindow(t.sync().tree, 'mine', MAIN_LIST, null));
+      t.values.collapsed = [MAIN_LIST];
+      let failing = true;
+      const settings = t.settings as unknown as Record<string, (...args: unknown[]) => unknown>;
+      if (name === 'lists') {
+        // Only taking the old id out fails, and the settings report the lists as they are.
+        const write = settings.editLists!.bind(settings);
+        settings.editLists = async (change) => {
+          const next = (change as (now: ListInfo[]) => ListInfo[])(t.values.lists);
+          if (failing && !next.some((l) => l.id === MAIN_LIST)) throw new Error('quota');
+          await write(change);
+        };
+      } else {
+        const write = settings[name]!.bind(settings);
+        settings[name] = (...args) =>
+          failing ? Promise.reject(new Error('quota')) : write(...args);
+      }
+      for (let i = 0; i < 4; i++) {
+        failing = i < 3;
+        if (!t.values.lists.some((l) => l.id === MAIN_LIST)) break;
+        t.ctl.listsChanged(t.values.lists);
+        await t.commit.inQueueAsync(() =>
+          t.ctl.renameList(MAIN_LIST, listId(`fresh-${i}`), 'Device'),
+        );
+        await t.settle();
+      }
+      expect(t.values.lists.map((l) => l.id)).toEqual(['fresh-0', other.id]);
+      expect(t.ctl.lists.map((l) => l.id)).toEqual(['fresh-0', other.id]);
+      expect((await t.stored()).get('mine')).toMatchObject({ listId: 'fresh-0' });
+    },
+  );
 
   /** The lists' sync around the real controller, with one storage location. */
   function synced(t: Awaited<ReturnType<typeof setup>>, storageKey: CryptoKey) {

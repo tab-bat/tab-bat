@@ -303,6 +303,8 @@ export class ListsController {
    * yet: gone here, and left out of every write of the lists (see `finishDeletion`).
    */
   private readonly deleting = new Set<ListId>();
+  /** Lists that have another id, their old one not out of the settings yet (`renameList`). */
+  private readonly renamed = new Map<ListId, ListId>();
   /** Lists deleted here whose deletion may still have to go out (`ListMarks.deleted`). */
   private deleted = new Set<ListId>();
   /** The lists as the tree's database has them (`ListMarks.lists`); undefined: not written. */
@@ -1147,29 +1149,36 @@ export class ListsController {
    * and only then the old id. So a stop between any two steps leaves every entry in a list as
    * private as before, its key here. Thrown before the entries are saved under the new id,
    * the list is as it was: a private one whose key is not here (or cannot be stored) keeps
-   * its id.
+   * its id. Once they are, it does not throw: what else follows is written as far as it can
+   * be, and if the old id could not go, the next try goes on with the same new one.
    */
-  async renameList(from: ListId, to: ListId, name: string): Promise<void> {
+  async renameList(from: ListId, newId: ListId, name: string): Promise<void> {
     const { commit } = this.deps;
     const sync = this.sync;
     const list = this.lists.find((l) => l.id === from);
     if (!list) return;
     const key = await this.keys.loadListKey(from);
-    if (list.private && !key) throw new Error('list-key-missing');
+    const begun = this.renamed.get(from);
+    const goesOn = begun !== undefined && this.lists.some((l) => l.id === begun);
+    const to = goesOn ? begun : newId;
+    if (list.private && !key && !goesOn) throw new Error('list-key-missing');
     const plain = (current: string) => !current || current === t.background.mainList;
     const at = this.now();
     try {
       // Also a public list's: with it, a list made public proves that it was.
-      if (key) await this.keys.saveListKey(to, key);
-      if ((await this.settings.rekeyed()).includes(from)) {
+      // Going on, the new id has its own by now, maybe newer: a new key, another status.
+      if (key && !goesOn) await this.keys.saveListKey(to, key);
+      if (!goesOn && (await this.settings.rekeyed()).includes(from)) {
         await this.settings.editRekeyed(withId(to));
       }
       const changes = this.keyChanges.get(from);
-      if (changes !== undefined) this.keyChanges.set(to, changes);
-      await this.changeStatus((now) => (from in now ? { ...now, [to]: now[from]! } : now));
+      if (changes !== undefined && !goesOn) this.keyChanges.set(to, changes);
+      await this.changeStatus((now) =>
+        from in now && !goesOn ? { ...now, [to]: now[from]! } : now,
+      );
       await this.changeLists((now) =>
         now.flatMap((l) =>
-          l.id === from
+          l.id === from && !now.some((one) => one.id === to)
             ? [
                 l,
                 {
@@ -1197,27 +1206,40 @@ export class ListsController {
         this.parked.set(from, away);
       });
     } catch (error) {
-      await this.dropNewId(to);
+      if (!goesOn) await this.dropNewId(to);
       throw error;
     }
+    this.renamed.set(from, to);
     // A step from before names the old id: undone, its entries would have no list any more,
     // and go into another one.
     if (list.private) commit.forgetSteps();
     if (this.defaultList === from) {
       this.defaultList = to;
-      await this.settings.setDefaultList(to);
+      await this.follows(() => this.settings.setDefaultList(to));
     }
     if (this.focusedList === from) this.focusedList = to;
     if (this.defaultPrivateList === from) this.defaultPrivateList = to;
-    await editValue(defaultPrivateListSetting, (id) => (id === from ? to : id));
+    await this.follows(() => editValue(defaultPrivateListSetting, (id) => (id === from ? to : id)));
     const renamed = (now: ListId[]) =>
       now.includes(from) ? now.map((id) => (id === from ? to : id)) : now;
-    await this.settings.editCollapsed(renamed);
-    await editValue(hiddenListsSetting, renamed);
-    await this.settings.editArrived(renamed);
-    await this.changeLists((now) => now.filter((l) => l.id !== from));
-    await this.forgetId(from);
+    await this.follows(() => this.settings.editCollapsed(renamed));
+    await this.follows(() => editValue(hiddenListsSetting, renamed));
+    await this.follows(() => this.settings.editArrived(renamed));
+    await this.follows(async () => {
+      await this.changeLists((now) => now.filter((l) => l.id !== from));
+      await this.forgetId(from);
+    });
     this.log('list-renamed', {});
+  }
+
+  /** A write that follows a list to its new id: one that fails is logged, the others go on. */
+  private async follows(write: () => Promise<unknown>): Promise<void> {
+    try {
+      await write();
+    } catch (error) {
+      // ignore: logged: the list and its entries have the new id already.
+      this.log('list-rename-left', { message: errorKind(error) });
+    }
   }
 
   /** The new id of a list that keeps its old one: the list first, what is kept by it after. */
