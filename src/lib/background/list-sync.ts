@@ -1095,6 +1095,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const opening = Object.entries(held).filter(
       ([id]) => !Object.hasOwn(locks, id) && localIds.has(id as ListId),
     );
+    // So is one opened by a key entered before it was ever locked here.
+    for (const id of keyFound) {
+      const at = metas.get(id)?.updatedAt;
+      if (at === undefined || Object.hasOwn(held, id) || Object.hasOwn(locks, id)) continue;
+      if (localIds.has(id)) opening.push([id, at]);
+    }
     const heldOn: Record<string, number> = { ...locks, ...Object.fromEntries(opening) };
     if (JSON.stringify(heldOn) !== JSON.stringify(held)) {
       await lockedListsAtSetting.setValue(heldOn);
@@ -1247,6 +1253,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
 
     /** Lists of this round in which nothing waits any more with the key of before. */
     const sealedAnew = new Set<string>();
+    /** Lists in which something may still wait with it: nothing of them goes out now. */
+    const notSealedAnew = new Set<ListId>();
     // Key changed here: its old events leave the places, and it goes out anew.
     for (const list of sendable) {
       // Made private or public elsewhere: what this device sent with the other key is gone.
@@ -1296,9 +1304,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);
         deps.log('list-rekeyed', { list: list.id, here: rekeyed.has(list.id) });
       } catch (error) {
-        // Not done (a place not read, say): still to do, tried again next round; the other
-        // lists go on.
+        // Not done (a place not read, the record not stored): still to do, tried again next
+        // round; the other lists go on. This one waits: its record is as it was before.
+        notSealedAnew.add(list.id);
         records.drop(list.id);
+        if (deps.statusOf(list.id) !== 'unloaded') {
+          listErrors.set(list.id, error instanceof Error ? error.message : String(error));
+        }
         deps.log('list-error', {
           list: list.id,
           message: errorKind(error),
@@ -1383,7 +1395,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     };
     for (const list of sendable) {
       try {
-        if (unsure.has(list.id)) {
+        if (unsure.has(list.id) || notSealedAnew.has(list.id)) {
           changed = (await showAsStored(list)) || changed;
           continue;
         }

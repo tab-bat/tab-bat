@@ -360,6 +360,48 @@ describe('a list given a key of its own while another device is behind', () => {
     expect(t.x.tree.get('late')).toBeDefined();
   });
 
+  it.each([
+    ['after it was locked', true],
+    ['before it was locked', false],
+  ])(
+    'the record cannot be stored as the new key opens the list, entered %s: what waited is not sent as it is',
+    async (_, lockedFirst) => {
+      const t = await two({ secret: true });
+      // Sealed with the key of before, and not out: the place takes no packs just then.
+      t.add(t.y, 'late');
+      const append = t.place.log.append.bind(t.place.log);
+      t.place.log.append = () => Promise.reject(new Error('503'));
+      await t.round(t.y);
+      t.place.log.append = append;
+      const key = await t.x.newKey(t.changed);
+      await t.round(t.x);
+      if (lockedFirst) await t.round(t.y);
+      await t.y.keys.addPendingListKey(key);
+      const { put } = IDBObjectStore.prototype;
+      let failed = 0;
+      const full = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+        this: IDBObjectStore,
+        ...args
+      ) {
+        if (failed === 0 && (args[0] as Partial<ListRecord> | undefined)?.listId === LIST) {
+          failed++;
+          throw new DOMException('full', 'QuotaExceededError');
+        }
+        return put.apply(this, args);
+      });
+      await t.round(t.y);
+      full.mockRestore();
+      expect(failed).toBe(1);
+      expect(t.y.logged).toContain('list-error');
+      expect(t.y.now().listErrors().has(LIST)).toBe(true);
+      expect(await openedWith(t.store.files, t.first)).toBe('');
+      await t.round(t.y);
+      expect(await openedWith(t.store.files, t.first)).toBe('');
+      await t.round(t.x);
+      expect(t.x.tree.get('late')).toBeDefined();
+    },
+  );
+
   it('databases lost, the key entered again: what this device wrote last comes back', async () => {
     const t = await two({ secret: true });
     for (const id of ['late1', 'late2']) {

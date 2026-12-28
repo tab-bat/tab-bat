@@ -5324,5 +5324,21 @@
     "pattern": "const privateThere = there?.private && !list.private && unopened.openedNow?.has(list.id);",
     "mutation": "const privateThere = false as boolean | undefined;",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "not-sealed-anew-not-sent",
+    "what": "a list whose record could not be stored as its new key opened it sends nothing in that round",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "notSealedAnew.add(list.id);",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "opened-at-once-held-until-sealed-anew",
+    "what": "a list opened by a key entered before it was locked is noted as well until what waits is sealed anew",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (localIds.has(id)) opening.push([id, at]);",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]
