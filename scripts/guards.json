@@ -5265,7 +5265,7 @@
     "id": "older-place-gives-no-key",
     "what": "an entered key that opens only an older description does not take the place of the key here",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "return (await vault.loadListKey(id)) !== undefined;",
+    "pattern": "return fromBeforeKey(await records.load(id), place, there, list.updatedAt ?? 0);",
     "mutation": "return false;",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
   },
@@ -5307,6 +5307,14 @@
     "file": "src/lib/lists/replica.ts",
     "pattern": "return at < updatedAt && Boolean(record?.clearPending?.includes(place));",
     "mutation": "return at < updatedAt;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "entered-key-tried-after-a-rename",
+    "what": "a key made elsewhere and entered here is tried also when the list got a new name here since",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "return fromBeforeKey(await records.load(id), place, there, list.updatedAt ?? 0);",
+    "mutation": "return there < (list.updatedAt ?? 0);",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]

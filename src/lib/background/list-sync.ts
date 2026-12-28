@@ -469,23 +469,22 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     };
     const held = await lockedListsAtSetting.getValue();
     /**
-     * Whether the key here is newer than a description there that it does not open: given a new
-     * key here that is not out yet, or, in a list not locked here, the description older than
-     * the list (a place not reached since the new key). An entered key that opens that one is
-     * the key of before, still waiting as it was entered once too often: it would take the
-     * place of the newer one. The mark is asked for anew each time, as it is set before the new
-     * key is saved.
+     * Whether the key here is newer than a description there that it does not open: a new key
+     * made here that is not out yet, or a description from before the list got its key
+     * (`fromBeforeKey`). An entered key that opens that one is a key of before, still waiting as
+     * it was entered once too often: it would take the place of the newer one. The mark is asked
+     * for anew each time, as it is set before the new key is saved.
      */
-    const keyHereNewer = async (id: ListId, there: number): Promise<boolean> => {
+    const keyHereNewer = async (id: ListId, place: PlaceId, there: number): Promise<boolean> => {
       if ((await deps.rekeyed()).includes(id)) return true;
       const list = deps.lists().find((l) => l.id === id);
-      if (!list?.private || there >= (list.updatedAt ?? 0) || Object.hasOwn(held, id)) return false;
-      return (await vault.loadListKey(id)) !== undefined;
+      if (!list?.private || !(await vault.loadListKey(id))) return false;
+      return fromBeforeKey(await records.load(id), place, there, list.updatedAt ?? 0);
     };
     /** The entered keys that may open a description there; read once per round. */
-    const enteredFor = async (id: ListId, there: number) => {
+    const enteredFor = async (id: ListId, place: PlaceId, there: number) => {
       pending ??= await vault.pendingListKeys();
-      return pending.length > 0 && !(await keyHereNewer(id, there)) ? pending : [];
+      return pending.length > 0 && !(await keyHereNewer(id, place, there)) ? pending : [];
     };
     /** Entered keys tried on a list they did not open. */
     const triedIn = new Set<string>();
@@ -537,7 +536,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           if (mark === false) {
             // An entered key that proves the mark is the list's key of now (given elsewhere):
             // it becomes its key here, and the list follows to public.
-            for (const entered of await enteredFor(meta.id, meta.updatedAt)) {
+            for (const entered of await enteredFor(meta.id, place.id, meta.updatedAt)) {
               if ((await madePublic(place, meta.id, entered.key)) !== true) continue;
               mark = true;
               opener = true;
@@ -572,7 +571,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             continue;
           }
           if (!opened && sealed) {
-            for (const entered of await enteredFor(meta.id, meta.updatedAt)) {
+            for (const entered of await enteredFor(meta.id, place.id, meta.updatedAt)) {
               const found = await openMeta(entered.key, sealed, meta.id);
               // The key fits, the form is old: not wrong, it waits until it is written anew.
               if (found === OLD_FORMAT) continue;

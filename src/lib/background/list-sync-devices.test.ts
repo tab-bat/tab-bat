@@ -645,10 +645,37 @@ describe('a list given a key of its own while another device is behind', () => {
       Object.assign(t.store, { put, delete: remove });
       await withoutKeyTime(t.x, 'X');
       if (locked) t.settings(t.x, { lockedLists: [LIST], lockedListsAt: { [LIST]: 1 } });
+      // The key of before, entered once too often, does not come back either.
+      await t.x.keys.addPendingListKey(t.first!);
       for (let i = 0; i < 2; i++) await t.round(t.x);
       expect(t.x.now().locked()).toEqual([]);
       expect(await openedWith(t.store.files, t.first)).toBe('');
       expect(await openedWith(t.store.files, key)).toContain('hotel');
+    },
+  );
+
+  it.each([[false], [true]])(
+    'a new key made elsewhere, entered here after the list was renamed (out in one place: %s): it counts',
+    async (out) => {
+      const t = await two({ secret: true });
+      const store = new MemoryStore();
+      const second: ListPlace = { id: placeId('second'), store, log: new FileLog(store) };
+      const both = [second, t.place];
+      const ids = both.map((p) => p.id);
+      await t.round(t.x, both);
+      const key = await t.y.newKey({ ...t.changed, updatedAt: 2000 });
+      await t.round(t.y, [t.place], ids);
+      t.x.setLists([{ ...t.x.lists()[0]!, name: 'Renamed', updatedAt: 3000 }]);
+      if (out) await t.round(t.x, [second], ids);
+      await t.x.keys.addPendingListKey(key);
+      t.add(t.x, 'late');
+      await t.round(t.x, both);
+      expect(t.x.now().locked()).toEqual([]);
+      await t.round(t.y, [t.place], ids);
+      expect(t.y.now().locked()).toEqual([]);
+      expect(t.y.tree.get('late')).toBeDefined();
+      expect(t.y.lists()[0]!.name).toBe('Renamed');
+      expect(await openedWith(t.store.files, t.first)).toBe('');
     },
   );
 
