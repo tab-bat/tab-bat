@@ -4507,8 +4507,8 @@
     "id": "mark-front-on-switch",
     "what": "Labs: another tab brought to the front asks the tree for the reading mark a moment later",
     "file": "src/lib/background/browser-events.ts",
-    "pattern": "    frontLater(windowId);\n    enqueue(async () => {\n      state.sync.tabActivated(windowId, tabId);",
-    "mutation": "    enqueue(async () => {\n      state.sync.tabActivated(windowId, tabId);",
+    "pattern": "    frontLater(windowId);\n    enqueue(async () => {\n      const arrived = await arrivedIn(windowId);",
+    "mutation": "    enqueue(async () => {\n      const arrived = await arrivedIn(windowId);",
     "tests": ["src/lib/background/browser-events.test.ts"]
   },
   {
@@ -5172,5 +5172,29 @@
     "pattern": "    privateWindows.tabAttached(tabId, newWindowId);\n",
     "mutation": "",
     "tests": ["src/lib/background/private-windows-controller.test.ts"]
+  },
+  {
+    "id": "taken-out-read-again",
+    "what": "a tab taken out into a new window that shows it only later (Firefox) leaves its old window's entry",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "      const arrived = await arrivedIn(windowId);\n",
+    "mutation": "      const arrived = false;\n",
+    "tests": ["src/lib/background/taken-out.test.ts"]
+  },
+  {
+    "id": "taken-out-crossing-once",
+    "what": "the leave to cross between private and normal lists for a tab taken out ends once it has arrived",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    for (const tabId of awaited) if (!isOnTheWay(tabId, windowId)) onTheWay.delete(tabId);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/taken-out.test.ts"]
+  },
+  {
+    "id": "taken-out-closed-kept",
+    "what": "a tab closed with its new window before that showed it stays as saved, never as open",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "        sync.saveTab(node.id);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/taken-out.test.ts"]
   }
 ]
