@@ -989,6 +989,7 @@ const paths: Record<string, Path> = {
           type: 'private-update',
           nodeId: offer.sourceId,
           window: offer.window,
+          opened: offer.opened,
         });
       }
     }

@@ -16,6 +16,7 @@ import type { PastedItem } from './tree/markdown';
 import type { CollapseScope, FoldedAway } from './tree/navigation';
 import type { SortWindowsBy } from './tree/sort-windows';
 import type { NextOpening } from './tree/next-tab';
+import type { OpenedPrivately } from './tree/opened-privately';
 import type { QueueMove } from './tree/queue';
 import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
 import type { UndoHistory } from './undo-history';
@@ -82,8 +83,17 @@ export type ToViewMessage =
    */
   | { type: 'confirm-open'; count: number; request: ConfirmableMessage }
   /** A private window closed, and the settings say to offer keeping it. Tree window only. */
-  /** `sourceId`: the saved window it was opened from, to update that instead. */
-  | { type: 'private-closed'; window: PrivateWindow; sourceId?: NodeId; sourceTitle?: string }
+  /**
+   * `sourceId`: the saved window it was opened from, to update that instead; `opened`: which
+   * of its entries opened there, sent back with the update.
+   */
+  | {
+      type: 'private-closed';
+      window: PrivateWindow;
+      sourceId?: NodeId;
+      sourceTitle?: string;
+      opened?: OpenedPrivately[];
+    }
   /**
    * A link from the browser's menu waiting in Tab-Bat's small window (`token`): to pick a
    * target for, or with `ask` to confirm one first. Without `link`, nothing waits (any more);
@@ -202,8 +212,16 @@ export type FromViewMessage =
   | { type: 'private-adopt'; windows: PrivateWindow[] }
   /** Opens windows and tabs in a new private window; the entries stay as they are. */
   | { type: 'open-private'; nodeIds: NodeId[]; confirmed?: boolean }
-  /** Updates a saved window with the tabs of the private window opened from it. */
-  | { type: 'private-update'; nodeId: NodeId; window: PrivateWindow }
+  /**
+   * Updates a saved window with the tabs of the private window opened from it. Only entries of
+   * `opened` can go; without it, none does.
+   */
+  | {
+      type: 'private-update';
+      nodeId: NodeId;
+      window: PrivateWindow;
+      opened?: OpenedPrivately[];
+    }
   /** Sync with the other computers now. */
   | { type: 'sync-now' }
   /** Copies windows or tabs of another computer into this tree. */

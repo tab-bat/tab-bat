@@ -3,6 +3,7 @@
  * and `server/eslint.config.js`.
  */
 import logIds from './log-ids.js';
+import noLateCurrentTarget from './no-late-current-target.js';
 import noSilentCatch from './no-silent-catch.js';
 import noStringKeyLookup from './no-string-key-lookup.js';
 
@@ -10,6 +11,7 @@ export default {
   meta: { name: 'tab-bat' },
   rules: {
     'log-ids': logIds,
+    'no-late-current-target': noLateCurrentTarget,
     'no-silent-catch': noSilentCatch,
     'no-string-key-lookup': noStringKeyLookup,
   },

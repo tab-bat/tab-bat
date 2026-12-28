@@ -2415,7 +2415,13 @@ export class TreeClient {
           this.showNotice(t.privateWindows.closedFromNotice(message.sourceTitle ?? ''), {
             action: {
               label: t.privateWindows.update,
-              run: () => this.send({ type: 'private-update', nodeId: sourceId, window: closed }),
+              run: () =>
+                this.send({
+                  type: 'private-update',
+                  nodeId: sourceId,
+                  window: closed,
+                  opened: message.opened,
+                }),
             },
           });
           break;

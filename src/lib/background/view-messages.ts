@@ -524,7 +524,11 @@ export function createViewMessages(
     },
     'open-private': async (message) => openPrivate(message.nodeIds),
     'private-update': async (message) => {
-      const done = state.sync.updateSavedWindow(message.nodeId, message.window.tabs);
+      const done = state.sync.updateSavedWindow(
+        message.nodeId,
+        message.window.tabs,
+        message.opened ?? [],
+      );
       if (!done) return;
       log('private-update', { node: message.nodeId, tabCount: message.window.tabs.length });
       return naming(

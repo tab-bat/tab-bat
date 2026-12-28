@@ -20,6 +20,8 @@ import { openingTabs, opensWith } from './open-window';
 import { canKeepInList, staysWhenClosed } from './start-windows';
 import { groupLists, listOf, listTop, settleLists, topLevelOf } from './lists';
 import { linkTarget } from './link-targets';
+import { isWebUrl } from './openable';
+import { matchOpened, type OpenedPrivately } from './opened-privately';
 import { isAddressTitle } from './address-title';
 import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
 import { pairReopened, Reopened, type ClosedWindow } from './reopened';
@@ -4056,37 +4058,49 @@ export class TreeSync {
 
   /**
    * Brings a saved window up to date with the tabs a private window had when it closed
-   * (opened privately from this entry). Tabs with the same address stay, with their
-   * notes and place; new ones come after the tab before them; tabs no longer there go
-   * (their children move up). Returns false if the window is not a saved window (any more).
+   * (opened privately from this entry; `opened`: its entries that opened there, and as which
+   * tab). An entry whose tab is still there stays, with its notes and place, and takes the
+   * address its tab went on to; new tabs come after the tab before them. Entries that opened
+   * and whose tab is gone go (their children move up), unless they stay saved whenever their
+   * tab closes (`isKeptIn`); every other entry stays, as nothing says that its page was closed. Returns false if the window is not a saved window (any more).
    */
   updateSavedWindow(
     windowNodeId: NodeId,
-    tabs: readonly { url: string; title: string; favIconUrl?: string; active: boolean }[],
+    tabs: readonly {
+      id: number;
+      url: string;
+      title: string;
+      favIconUrl?: string;
+      active: boolean;
+    }[],
+    opened: readonly OpenedPrivately[],
   ): boolean {
     const windowNode = this.tree.get(windowNodeId);
     if (windowNode?.type !== 'window' || windowNode.chromeWindowId !== null) return false;
     const existing = this.tree
       .descendantsOf(windowNodeId)
       .filter((n): n is TabNode => n.type === 'tab' && n.chromeTabId === null);
-    const unused = new Set(existing.map((n) => n.id));
+    const { entryOf, gone } = matchOpened(existing, tabs, opened);
+    // One tab was in front: an entry that did not open there is not it any more.
+    if (tabs.some((tab) => tab.active)) {
+      for (const entry of existing) {
+        if (entry.active) this.tree.update<TabNode>(entry.id, { active: false });
+      }
+    }
     let previous: NodeId | undefined;
     for (const tab of tabs) {
-      const match = existing.find((n) => unused.has(n.id) && n.url === tab.url);
-      if (match) {
-        unused.delete(match.id);
-        this.tree.update<TabNode>(match.id, {
-          title: tab.title || tab.url,
-          active: tab.active,
-          ...(tab.favIconUrl ? { favIconUrl: tab.favIconUrl } : {}),
-        });
-        previous = match.id;
+      const match = entryOf.get(tab.id);
+      if (match !== undefined) {
+        this.takePrivateTab(match, tab);
+        previous = match;
         continue;
       }
       const parentId =
         previous === undefined ? windowNodeId : this.tree.require(previous).parentId!;
-      const index =
-        previous === undefined ? 0 : this.tree.require(parentId).children.indexOf(previous) + 1;
+      const siblings = this.tree.childrenOf(parentId);
+      let index = previous === undefined ? 0 : siblings.findIndex((n) => n.id === previous) + 1;
+      // Behind the pinned entries there, as in a browser window.
+      for (let at = siblings[index]; at?.type === 'tab' && at.pinned; at = siblings[index]) index++;
       const id = this.newId();
       this.tree.insert(
         {
@@ -4104,12 +4118,35 @@ export class TreeSync {
       );
       previous = id;
     }
-    for (const id of unused) {
-      if (!this.tree.get(id)) continue;
+    for (const id of gone) {
+      // What stays saved when its tab closes anywhere else stays here, too.
+      if (isKeptIn(this.tree.require(id), windowNode)) continue;
       this.liftChildren(id);
       this.removeNode(id);
     }
     return true;
+  }
+
+  /**
+   * An entry takes what its tab in the closed private window showed. A tab without a page of
+   * its own (still blank, a page of the browser) says nothing about the entry's page.
+   */
+  private takePrivateTab(
+    nodeId: NodeId,
+    tab: { url: string; title: string; favIconUrl?: string; active: boolean },
+  ): void {
+    const node = this.tree.require(nodeId) as TabNode;
+    this.tree.update<TabNode>(nodeId, { active: tab.active });
+    const samePage = tab.url === node.url;
+    if (!samePage && !isWebUrl(tab.url, { file: true })) return;
+    const titled = tab.title !== '' && !isAddressTitle(tab.title, tab.url);
+    this.tree.update<TabNode>(nodeId, {
+      url: tab.url,
+      // Closed before the page had a title: the one it had stays.
+      title: titled || !samePage ? tab.title || tab.url : node.title,
+      // Another page's icon does not stay.
+      favIconUrl: tab.favIconUrl || (samePage ? node.favIconUrl : undefined),
+    });
   }
 
   /**

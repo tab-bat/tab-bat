@@ -250,6 +250,18 @@ describe('titles being fetched', () => {
   });
 });
 
+describe('a private window opened from a saved one closed', () => {
+  it('"Update the entry" sends back its tabs and what opened there', () => {
+    const { client, receive, sent } = connectedView();
+    const window = { id: 7, focused: false, tabs: [] };
+    const opened = [{ id: 'a', tabId: 70, print: 'x' }];
+    receive({ type: 'private-closed', window, sourceId: 'w', sourceTitle: 'Mine', opened });
+    expect(client.notice).toBe(t.privateWindows.closedFromNotice('Mine'));
+    client.noticeAction?.run();
+    expect(sent).toContainEqual({ type: 'private-update', nodeId: 'w', window, opened });
+  });
+});
+
 describe('the browser start', () => {
   it('says that the start window was closed, with the way to the setting, and notes it', async () => {
     const { client, receive } = connectedView();

@@ -4507,8 +4507,8 @@
     "id": "mark-front-on-switch",
     "what": "Labs: another tab brought to the front asks the tree for the reading mark a moment later",
     "file": "src/lib/background/browser-events.ts",
-    "pattern": "    frontLater(windowId);\n    enqueue(async () => {\n      state.sync.tabActivated(windowId, tabId);",
-    "mutation": "    enqueue(async () => {\n      state.sync.tabActivated(windowId, tabId);",
+    "pattern": "    frontLater(windowId);\n    enqueue(async () => {\n      const arrived = await arrivedIn(windowId);",
+    "mutation": "    enqueue(async () => {\n      const arrived = await arrivedIn(windowId);",
     "tests": ["src/lib/background/browser-events.test.ts"]
   },
   {
@@ -5116,5 +5116,93 @@
     "pattern": "await saveSyncKey(key, own ?? JSON.stringify(await makeKeyCheck(key, 'code')));",
     "mutation": "await saveSyncKey(key, own);",
     "tests": ["src/entrypoints/options/SyncSettings.component.test.ts"]
+  },
+  {
+    "id": "private-update-only-opened",
+    "what": "updating a saved window from its private window removes only entries that opened there",
+    "file": "src/lib/tree/opened-privately.ts",
+    "pattern": "gone: [...knownIds].filter(",
+    "mutation": "gone: entries.map(({ id }) => id).filter(",
+    "tests": ["src/lib/tree/opened-privately.test.ts", "src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-update-changed-since",
+    "what": "an entry that shows another address than it opened with privately is not removed by the update",
+    "file": "src/lib/tree/opened-privately.ts",
+    "pattern": "return entry !== undefined && fnv1a(entry.url) === print;",
+    "mutation": "return entry !== undefined;",
+    "tests": ["src/lib/tree/opened-privately.test.ts", "src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-update-tabs-named",
+    "what": "entries count as opened privately only when the browser names one tab for each",
+    "file": "src/lib/tree/opened-privately.ts",
+    "pattern": "  if (tabs?.length !== entries.length) return [];\n",
+    "mutation": "  if (!tabs) return [];\n",
+    "tests": ["src/lib/tree/opened-privately.test.ts", "src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-update-tab-elsewhere",
+    "what": "an entry whose tab was moved into another private window is not removed by the update",
+    "file": "src/lib/background/private-windows-controller.ts",
+    "pattern": "opened: notElsewhere(from!.opened, closed),",
+    "mutation": "opened: from!.opened,",
+    "tests": ["src/lib/background/private-windows-controller.test.ts"]
+  },
+  {
+    "id": "settings-sync-switch-stored",
+    "what": "switching the sync of the settings on or off is stored: the box's value is read in its event",
+    "file": "src/entrypoints/options/parts/SettingsSync.svelte",
+    "pattern": "onchange={(event) => setOwn(event.currentTarget.checked)}",
+    "mutation": "onchange={(event) => void setConfig(() => ({ own: event.currentTarget.checked }))}",
+    "tests": ["src/entrypoints/options/parts/SettingsSync.component.test.ts"]
+  },
+  {
+    "id": "private-update-keeps-marked",
+    "what": "updating a saved window from its private window keeps a closed tab with a note, a favorite mark or \"Open with the window\"",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      if (isKeptIn(this.tree.require(id), windowNode)) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-windows-controller.test.ts"]
+  },
+  {
+    "id": "private-update-tab-dragged",
+    "what": "a tab dragged into another private window does not count as closed, whichever window closes first",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    privateWindows.tabAttached(tabId, newWindowId);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-windows-controller.test.ts"]
+  },
+  {
+    "id": "taken-out-read-again",
+    "what": "a tab taken out into a new window that shows it only later (Firefox) leaves its old window's entry",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "      const arrived = await arrivedIn(windowId);\n",
+    "mutation": "      const arrived = false;\n",
+    "tests": ["src/lib/background/taken-out.test.ts"]
+  },
+  {
+    "id": "taken-out-crossing-once",
+    "what": "the leave to cross between private and normal lists for a tab taken out ends once it has arrived",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    for (const tabId of awaited) if (shown.has(tabId)) onTheWay.delete(tabId);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/taken-out.test.ts"]
+  },
+  {
+    "id": "taken-out-still-there",
+    "what": "a tab Firefox reports as closed with its new window, but still has in the old one, keeps its open entry",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "if (left?.tabs.some((tab) => tab.id === tabId)) {",
+    "mutation": "if (left === null) {",
+    "tests": ["src/lib/background/taken-out.test.ts"]
+  },
+  {
+    "id": "taken-out-closed-kept",
+    "what": "a tab closed with its new window before that showed it stays as saved, never as open",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "        sync.saveTab(node.id);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/taken-out.test.ts"]
   }
 ]

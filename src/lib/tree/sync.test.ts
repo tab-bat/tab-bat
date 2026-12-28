@@ -12,6 +12,7 @@ import {
   type BrowserWindow,
 } from './sync';
 import { isAddressTitle } from './address-title';
+import { openedPrivately } from './opened-privately';
 import { Tree } from './tree';
 import { listPrivacy } from './private-list';
 import {
@@ -2879,52 +2880,152 @@ describe('TreeSync', () => {
 });
 
 describe('updateSavedWindow', () => {
+  /** A saved window with the tabs 11 to 14; the first and the last have a note. */
   function saved() {
     const sync = newSync();
-    sync.reconcile([win(1, [11, 12, 13])]);
+    sync.reconcile([win(1, [11, 12, 13, 14])]);
     sync.windowRemoved(1);
     sync.finishPendingClosings();
-    const windowNode = sync.tree.childrenOf(ROOT_ID)[0]!;
-    const [first] = sync.tree.childrenOf(windowNode.id) as TabNode[];
-    sync.tree.update<TabNode>(first!.id, { note: 'important' });
-    return { sync, windowId: windowNode.id };
+    const windowId = sync.tree.childrenOf(ROOT_ID)[0]!.id;
+    const entries = sync.tree.childrenOf(windowId) as TabNode[];
+    sync.tree.update<TabNode>(entries[0]!.id, { note: 'important' });
+    sync.tree.update<TabNode>(entries[3]!.id, { note: 'later', favoriteAt: 5 });
+    /** The entries at these places opened privately, as the tabs 100, 101 and so on. */
+    const opened = (...places: number[]) =>
+      openedPrivately(
+        places.map((at) => entries[at]!),
+        places.map((_, i) => ({ id: 100 + i })),
+      );
+    return { sync, windowId, entries, opened };
   }
+  const tab = (id: number, url: string, extra: { title?: string; active?: boolean } = {}) => ({
+    id,
+    url,
+    title: `Title of ${url}`,
+    active: false,
+    ...extra,
+  });
+  const page = (n: number) => `https://example.com/${n}`;
+  const NEW = 'https://new.example/';
   const urls = (sync: TreeSync, id: string) =>
     sync.tree.descendantsOf(id).map((n) => (n as TabNode).url);
 
-  it('keeps tabs that are still there with their notes, adds new ones, drops the rest', () => {
-    const { sync, windowId } = saved();
-    const done = sync.updateSavedWindow(windowId, [
-      { url: 'https://example.com/11', title: 'One', active: false },
-      { url: 'https://new.example/', title: 'New', active: true },
-      { url: 'https://example.com/13', title: 'Three', active: false },
-    ]);
+  it('opened whole: keeps tabs still there with their notes, adds new ones, drops the closed', () => {
+    const { sync, windowId, opened } = saved();
+    const done = sync.updateSavedWindow(
+      windowId,
+      [tab(100, page(11), { title: 'One' }), tab(7, NEW, { active: true }), tab(102, page(13))],
+      opened(0, 1, 2, 3),
+    );
     expect(done).toBe(true);
-    expect(urls(sync, windowId)).toEqual([
-      'https://example.com/11',
-      'https://new.example/',
-      'https://example.com/13',
-    ]);
+    // 12 was closed there; so was 14, which has a note and stays, as when it closes elsewhere.
+    expect(urls(sync, windowId)).toEqual([page(11), NEW, page(13), page(14)]);
     const tabs = sync.tree.descendantsOf(windowId) as TabNode[];
     expect(tabs[0]!.note).toBe('important');
     expect(tabs[0]!.title).toBe('One');
-    expect(tabs.map((t) => t.active)).toEqual([false, true, false]);
+    expect(tabs.map((t) => t.active)).toEqual([false, true, false, false]);
   });
 
-  it('puts new tabs first when nothing before them matched', () => {
+  it('opened in part: what did not open stays, in its place, with note and star', () => {
+    const { sync, windowId, entries, opened } = saved();
+    // 12 and 13 opened; 13 was closed there.
+    sync.updateSavedWindow(
+      windowId,
+      [tab(100, page(12), { active: true }), tab(7, NEW)],
+      opened(1, 2),
+    );
+    expect(urls(sync, windowId)).toEqual([page(11), page(12), NEW, page(14)]);
+    expect(sync.tree.get(entries[0]!.id)).toMatchObject({ note: 'important' });
+    expect(sync.tree.get(entries[3]!.id)).toMatchObject({ note: 'later', favoriteAt: 5 });
+    // One tab was in front last: the one of the private window.
+    const active = (sync.tree.descendantsOf(windowId) as TabNode[]).filter((n) => n.active);
+    expect(active.map((n) => n.url)).toEqual([page(12)]);
+  });
+
+  it('nothing known of what opened: nothing goes', () => {
     const { sync, windowId } = saved();
-    sync.updateSavedWindow(windowId, [
-      { url: 'https://new.example/', title: 'New', active: true },
-      { url: 'https://example.com/12', title: 'Two', active: false },
+    sync.updateSavedWindow(windowId, [tab(100, page(12)), tab(101, NEW)], []);
+    expect(urls(sync, windowId)).toEqual([page(11), page(12), NEW, page(13), page(14)]);
+  });
+
+  it('a tab that went on to another address keeps its entry with note and star', () => {
+    const { sync, windowId, entries, opened } = saved();
+    sync.tree.update<TabNode>(entries[3]!.id, { favIconUrl: 'https://example.com/old.png' });
+    sync.updateSavedWindow(windowId, [tab(101, NEW)], opened(0, 3));
+    expect(urls(sync, windowId)).toEqual([page(11), page(12), page(13), NEW]);
+    const node = sync.tree.get(entries[3]!.id) as TabNode;
+    expect(node).toMatchObject({
+      url: NEW,
+      title: `Title of ${NEW}`,
+      note: 'later',
+      favoriteAt: 5,
+    });
+    expect(node.favIconUrl).toBeUndefined();
+  });
+
+  it('a tab without a page of its own yet leaves its entry as it was', () => {
+    const { sync, windowId, entries, opened } = saved();
+    sync.updateSavedWindow(
+      windowId,
+      [tab(100, 'about:blank'), tab(101, page(12), { title: page(12) })],
+      opened(0, 1),
+    );
+    expect(urls(sync, windowId)).toEqual([page(11), page(12), page(13), page(14)]);
+    expect(entries.slice(0, 2).map(({ id }) => (sync.tree.get(id) as TabNode).title)).toEqual(
+      entries.slice(0, 2).map((entry) => entry.title),
+    );
+  });
+
+  it('an entry changed since it opened counts as not opened', () => {
+    const { sync, windowId, entries, opened } = saved();
+    const before = opened(0, 1);
+    sync.tree.update<TabNode>(entries[1]!.id, { url: 'https://example.com/elsewhere' });
+    sync.updateSavedWindow(windowId, [tab(100, page(11))], before);
+    expect(urls(sync, windowId)).toEqual([
+      page(11),
+      'https://example.com/elsewhere',
+      page(13),
+      page(14),
     ]);
-    expect(urls(sync, windowId)).toEqual(['https://new.example/', 'https://example.com/12']);
+  });
+
+  it('entries that left the window meanwhile are left alone, those that came stay', () => {
+    const { sync, windowId, entries, opened } = saved();
+    const before = opened(0, 1);
+    const other = 'other';
+    sync.tree.insert({ id: other, type: 'window', chromeWindowId: null, createdAt: 0 }, ROOT_ID);
+    sync.tree.move(entries[1]!.id, other);
+    sync.tree.insert({ ...entries[1]!, id: 'came', url: NEW }, windowId);
+    sync.updateSavedWindow(windowId, [tab(100, page(11))], before);
+    expect(urls(sync, windowId)).toEqual([page(11), page(13), page(14), NEW]);
+    expect(urls(sync, other)).toEqual([page(12)]);
+  });
+
+  it('entries below a closed one move up, whether they opened or not', () => {
+    const { sync, windowId, entries, opened } = saved();
+    sync.tree.move(entries[2]!.id, entries[1]!.id);
+    sync.updateSavedWindow(windowId, [tab(100, page(11))], opened(0, 1));
+    expect(urls(sync, windowId)).toEqual([page(11), page(13), page(14)]);
+    expect(sync.tree.get(entries[2]!.id)!.parentId).toBe(windowId);
+  });
+
+  it('puts new tabs first when nothing before them matched, but behind pinned entries', () => {
+    const { sync, windowId, entries, opened } = saved();
+    const tabs = [tab(7, NEW), tab(100, page(12))];
+    sync.tree.update<TabNode>(entries[0]!.id, { pinned: true });
+    sync.updateSavedWindow(windowId, tabs, opened(1));
+    expect(urls(sync, windowId)).toEqual([page(11), NEW, page(12), page(13), page(14)]);
+
+    const loose = saved();
+    loose.sync.updateSavedWindow(loose.windowId, tabs, loose.opened(1));
+    expect(urls(loose.sync, loose.windowId)[0]).toBe(NEW);
   });
 
   it('leaves a window alone that is open again', () => {
     const sync = newSync();
     sync.reconcile([win(1, [11])]);
     const windowId = sync.tree.childrenOf(ROOT_ID)[0]!.id;
-    expect(sync.updateSavedWindow(windowId, [])).toBe(false);
+    expect(sync.updateSavedWindow(windowId, [], [])).toBe(false);
     expect(urls(sync, windowId)).toEqual(['https://example.com/11']);
   });
 });

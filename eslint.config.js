@@ -50,8 +50,8 @@ export default ts.config(
   // With the types: promises not forgotten, switches complete. Only these rules,
   // not all of recommendedTypeChecked: the rest finds nothing here that is a real fault.
   // And Tab-Bat's own: no silent catch, no `JSON.parse(...) as T`, no lookup of a name that may
-  // be any text on a plain object, no shared state written back whole (CONTRIBUTING.md, rules
-  // 1, 4, 6).
+  // be any text on a plain object, no shared state written back whole, no `currentTarget` read
+  // after its event (CONTRIBUTING.md, rules 1, 4, 6).
   {
     files: ['src/**/*.ts', 'src/**/*.svelte'],
     ignores: ['**/*.test.ts'],
@@ -65,6 +65,7 @@ export default ts.config(
     plugins: { 'tab-bat': tabBat },
     rules: {
       'tab-bat/log-ids': 'error',
+      'tab-bat/no-late-current-target': 'error',
       'tab-bat/no-silent-catch': 'error',
       'tab-bat/no-string-key-lookup': 'error',
       'no-restricted-syntax': ['error', JSON_PARSE_CAST, SHARED_SET_VALUE],
