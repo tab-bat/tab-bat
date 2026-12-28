@@ -5284,5 +5284,13 @@
     "pattern": "if ((await records.load(list.id))?.clearPending?.length) newKeyOwed.add(list.id);",
     "mutation": "",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "emptied-place-found-again",
+    "what": "a storage location filled and emptied again is found emptied again by a device that only reads",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "emptiedIn(record, place.id) !== undefined &&\n    (await lacksWhatWasRead(record, place));",
+    "mutation": "emptiedIn(record, place.id) !== undefined;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]

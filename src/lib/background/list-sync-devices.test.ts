@@ -560,6 +560,35 @@ describe('a list given a key of its own while another device is behind', () => {
     expect(await openedWith(t.store.files, key)).toContain('hotel');
   });
 
+  it('a device that only reads: a place emptied again after it was filled waits again', async () => {
+    const t = await two();
+    const snapshots = () => [...t.store.files.keys()].filter((p) => p.includes('/snapshots/'));
+    // Read anew each time: a store keeps the record it read.
+    const due = () =>
+      recordStore(`behind-Y-${run}`).edit(
+        LIST,
+        (r) => r && { ...r, packsSince: 1000, snapshotAt: undefined },
+      );
+    const empty = async () => {
+      for (const path of [...t.store.files.keys()]) {
+        if (path.startsWith(EVENTS) || path.includes('/snapshots/')) t.store.files.delete(path);
+      }
+      await due();
+      t.y.restart();
+    };
+    await empty();
+    await t.round(t.y);
+    expect(snapshots()).toEqual([]);
+    await t.round(t.y);
+    expect(snapshots()).toHaveLength(1);
+    // The other device fills it, and this one reads that.
+    for (let i = 0; i < 2; i++) await t.round(t.x);
+    await t.round(t.y);
+    await empty();
+    await t.round(t.y);
+    expect(snapshots()).toEqual([]);
+  });
+
   it('a description that cannot be read again: the list waits, and it is said', async () => {
     const t = await two();
     t.add(t.y, 'late');

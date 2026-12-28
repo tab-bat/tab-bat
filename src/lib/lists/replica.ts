@@ -386,6 +386,16 @@ function notEmptied(record: ListRecord, place: PlaceId): void {
   else delete record.emptied;
 }
 
+/** Whether the newest pack read in a place of another device is not there any more. */
+async function lacksWhatWasRead(record: ListRecord, place: Place): Promise<boolean> {
+  const [read] = Object.entries(record.cursors[place.id] ?? {})
+    .filter(([member, seq]) => isDeviceId(member) && member !== record.member && seq > 0)
+    .sort(([, a], [, b]) => b - a);
+  return (
+    read !== undefined && (await place.log.lastSeq(record.listId, read[0] as DeviceId)) < read[1]
+  );
+}
+
 /**
  * Whether nothing goes into a place in this round because it was found emptied (`pullPlace`).
  * A device that never wrote there has no packs of its own to miss: before its first one, the
@@ -395,12 +405,7 @@ async function leftAlone(record: ListRecord, place: Place): Promise<boolean> {
   const state = emptiedIn(record, place.id);
   if (state !== undefined) return state === 'new';
   if ((record.sent[place.id] ?? 0) > 0) return false;
-  const [read] = Object.entries(record.cursors[place.id] ?? {})
-    .filter(([member, seq]) => isDeviceId(member) && member !== record.member && seq > 0)
-    .sort(([, a], [, b]) => b - a);
-  if (!read || (await place.log.lastSeq(record.listId, read[0] as DeviceId)) >= read[1]) {
-    return false;
-  }
+  if (!(await lacksWhatWasRead(record, place))) return false;
   record.emptied = { ...record.emptied, [place.id]: 'new' };
   return true;
 }
@@ -437,8 +442,12 @@ async function pullPlace(
     record.emptied = { ...record.emptied, [place.id]: 'new' };
     return pulled;
   }
-  // Found so by `leftAlone` in the round before, with nothing of this device's there yet.
-  const found = sent === 0 && emptiedIn(record, place.id) !== undefined;
+  // Found so by `leftAlone` in a round before, with nothing of this device's there yet: until
+  // the others filled the place again. Emptied after that, it is found anew.
+  const found =
+    sent === 0 &&
+    emptiedIn(record, place.id) !== undefined &&
+    (await lacksWhatWasRead(record, place));
   if (lost || found) record.emptied = { ...record.emptied, [place.id]: 'waited' };
   else notEmptied(record, place.id);
   // Not while the whole state waits to be sent there already: else each round would add another
