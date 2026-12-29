@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordDb, recordStore } from '../lists/record-store';
-import type { ListRecord } from '../lists/replica';
+import type { ListRecord, PlaceId } from '../lists/replica';
 import type { RoomEvent } from '../shared/crdt';
 import {
   closeInBrowser,
@@ -537,6 +537,164 @@ describe('a list given a key of its own while another device is behind', () => {
       expect(t.y.tree.get('late')).toBeDefined();
     },
   );
+
+  /** A round of Y that stops for good at one step; only what is stored by then is left. */
+  const stopped = async (
+    t: Awaited<ReturnType<typeof two>>,
+    places: ListPlace[],
+    ids: PlaceId[],
+    reached: Promise<unknown>,
+  ) => {
+    const { local } = fakeBrowser.storage;
+    void t.y.now().round(places, t.storageKey, { ...t.y.self, name: '' }, ids);
+    await reached;
+    t.settings(t.y, await local.get(KEYS));
+    await local.remove(KEYS);
+    t.y.restart();
+  };
+  /** A place that never answers when its lists are read, and when it was asked. */
+  const silent = (place: ListPlace) => {
+    let asked = () => {};
+    const reached = new Promise<void>((done) => (asked = done));
+    const list = () => {
+      asked();
+      return new Promise<never>(() => {});
+    };
+    return {
+      reached,
+      place: { ...place, store: Object.assign(Object.create(place.store), { list }) },
+    };
+  };
+
+  it.each([
+    ['', false],
+    [', a new name out in the other place', true],
+  ])(
+    'stopped right after the entered key was kept, never locked here%s: private all the same',
+    async (_, out) => {
+      const t = await two();
+      const { second, both, ids } = withSecond(t.place);
+      await t.round(t.y, both);
+      const key = await t.x.newKey(t.changed);
+      t.add(t.x, 'late');
+      await t.round(t.x);
+      t.y.setLists([{ ...t.y.lists()[0]!, name: 'Renamed', updatedAt: 2000 }]);
+      if (out) await t.round(t.y, [second], ids);
+      await t.y.keys.addPendingListKey(key);
+      const away = silent(second);
+      await stopped(t, [t.place, away.place], ids, away.reached);
+      expect(await t.y.keys.loadListKey(LIST)).toBeDefined();
+      expect(await t.y.keys.pendingListKeys()).toEqual([]);
+      for (let i = 0; i < 3; i++) {
+        await t.round(t.y, both);
+        await t.round(t.x);
+      }
+      for (const d of [t.x, t.y]) {
+        expect(d.lists()).toMatchObject([{ private: true, name: 'Renamed' }]);
+        expect(d.now().locked()).toEqual([]);
+        expect(d.tree.get('late')).toBeDefined();
+      }
+      expect(await openedWith(t.store.files, t.storageKey)).not.toContain('late');
+    },
+  );
+
+  it.each([
+    ['the key still waits: it opens the list', false],
+    ['the key gone, made public elsewhere: public', true],
+  ])('stopped before the entered key was kept, %s', async (_, gone) => {
+    const t = await two();
+    const key = await t.x.newKey(t.changed);
+    await t.round(t.x);
+    await t.y.keys.addPendingListKey(key);
+    // The note is stored, the key is not.
+    let asked = () => {};
+    const reached = new Promise<void>((done) => (asked = done));
+    const at = fakeBrowser.storage.local;
+    const set = at.set.bind(at) as (items: object) => Promise<void>;
+    const noting = vi.spyOn(at, 'set').mockImplementation(async (items) => {
+      await set(items);
+      if ('lockedListsAt' in items) {
+        asked();
+        await new Promise(() => {});
+      }
+    });
+    const round = stopped(t, [t.place], [t.place.id], reached);
+    await reached;
+    noting.mockRestore();
+    await round;
+    expect(await t.y.keys.loadListKey(LIST)).toBeUndefined();
+    const [waiting] = await t.y.keys.pendingListKeys();
+    expect(waiting).toBeDefined();
+    if (gone) {
+      await t.y.keys.dropPendingListKey(waiting!.id);
+      await t.round(t.y);
+      expect(t.y.now().locked()).toEqual([LIST]);
+      t.x.makePublic(3000);
+    }
+    t.add(t.x, 'late');
+    for (let i = 0; i < 2; i++) {
+      await t.round(t.x);
+      await t.round(t.y);
+    }
+    expect(t.y.now().locked()).toEqual([]);
+    expect(Boolean(t.y.lists()[0]!.private)).toBe(!gone);
+    expect(t.y.tree.get('late')).toBeDefined();
+  });
+
+  it('whether it is public not readable as its key opens it: it waits, then stays private', async () => {
+    const t = await two();
+    const { second, both, ids } = withSecond(t.place);
+    await t.round(t.y, both);
+    const key = await t.x.newKey(t.changed);
+    await t.round(t.x);
+    t.y.setLists([{ ...t.y.lists()[0]!, name: 'Renamed', updatedAt: 2000 }]);
+    await t.round(t.y, [second], ids);
+    await t.y.keys.addPendingListKey(key);
+    const { get } = second.store;
+    second.store.get = (path) =>
+      path.endsWith('/secret.json')
+        ? Promise.reject(new Error('503'))
+        : get.call(second.store, path);
+    const files = new Map(t.store.files);
+    await t.round(t.y, both);
+    for (const [path, text] of files) {
+      if (path.startsWith('lists/')) expect(t.store.files.get(path)).toBe(text);
+    }
+    second.store.get = get;
+    for (let i = 0; i < 2; i++) {
+      await t.round(t.y, both);
+      await t.round(t.x);
+    }
+    for (const d of [t.x, t.y])
+      expect(d.lists()).toMatchObject([{ private: true, name: 'Renamed' }]);
+    expect(t.y.now().locked()).toEqual([]);
+  });
+
+  it('made public again, its mark not readable as the key opens an older description: public', async () => {
+    const t = await two();
+    const { both, ids } = withSecond(t.place);
+    await t.round(t.x, both);
+    const key = await t.x.newKey(t.changed);
+    await t.round(t.x, both);
+    t.x.makePublic(3000);
+    await t.round(t.x, [t.place], ids);
+    t.y.setLists([{ ...t.y.lists()[0]!, name: 'Renamed', updatedAt: 4000 }]);
+    await t.y.keys.addPendingListKey(key);
+    const { get } = t.store;
+    t.store.get = (path) =>
+      path.endsWith('/secret.json') ? Promise.reject(new Error('503')) : get.call(t.store, path);
+    await t.round(t.y, both);
+    t.store.get = get;
+    for (let i = 0; i < 2; i++) {
+      await t.round(t.y, both);
+      await t.round(t.x, both);
+    }
+    for (const d of [t.x, t.y]) {
+      expect(d.lists()[0]!.private).toBeUndefined();
+      expect(d.lists()[0]!.name).toBe('Renamed');
+      expect(d.now().locked()).toEqual([]);
+    }
+  });
 
   it('made public again on the device that got the key: public everywhere', async () => {
     const t = await two();

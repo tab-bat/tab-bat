@@ -27,6 +27,7 @@ import {
   unopenedLists,
   withHeldLocks,
   type DeletionAsk,
+  type HeldLocks,
   type ListMeta,
 } from '../lists/registry';
 import type { ListActivity } from '../lists/usage';
@@ -451,7 +452,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const proven = new Set<ListId>();
     /** Private lists an entered key opened: theirs from now on. */
     const keyFound = new Set<ListId>();
-    /** Per list, the newest private description a key here opened. */
+    /** Per list, the newest private description a key here opened (no deletion). */
     const openedPrivate = new Map<ListId, ListMeta>();
     /** Per list, the places whose description says that it is public. */
     const publicIn = new Map<ListId, ListPlace[]>();
@@ -472,6 +473,17 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       return bounded;
     };
     const held = await lockedListsAtSetting.getValue();
+    /** Lists here that an entered key opens in this round, noted like a lock (`noteOpening`). */
+    const noted: Record<string, number> = {};
+    /**
+     * Noted before the entered key is kept: a stop right after that leaves a list that opens by
+     * itself, and the next round must know that its privacy comes from what opened it.
+     */
+    const noteOpening = async (meta: ListMeta): Promise<void> => {
+      if (Object.hasOwn(held, meta.id) || !deps.lists().some((l) => l.id === meta.id)) return;
+      noted[meta.id] = meta.updatedAt;
+      await lockedListsAtSetting.setValue({ ...held, ...noted });
+    };
     /**
      * Whether the key here is newer than a description there that it does not open: a new key
      * made here that is not out yet, or a description from before the list got its key
@@ -590,6 +602,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
                 continue;
               }
               opener = true;
+              await noteOpening(meta);
               await vault.saveListKey(meta.id, entered.key);
               await vault.dropPendingListKey(entered.id);
               pending = pending?.filter((p) => p !== entered);
@@ -629,7 +642,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         }
         meta = bound(meta, place);
         if (!meta.private) publicIn.set(meta.id, [...(publicIn.get(meta.id) ?? []), place]);
-        else if (meta.updatedAt > (openedPrivate.get(meta.id)?.updatedAt ?? -1)) {
+        else if (
+          meta.deletedAt === undefined &&
+          meta.updatedAt > (openedPrivate.get(meta.id)?.updatedAt ?? -1)
+        ) {
           openedPrivate.set(meta.id, meta);
         }
         const known = metas.get(meta.id);
@@ -638,9 +654,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     }
     // Opened by an entered key, and public in another place that missed that it was made private
     // (a new name went out there since, say): however new, that counts only with the mark
-    // sealed with the key. The mark not readable now: the list waits for the next round.
+    // sealed with the key. The mark not readable now: the list waits for the next round. So it
+    // is for a list still noted from a round before, opened by what locked it or newer.
+    const heldNow: HeldLocks = { ...held, ...noted };
     for (const [id, opened] of openedPrivate) {
-      if (!keyFound.has(id) || metas.get(id)?.private) continue;
+      if (!keyFound.has(id) && !(opened.updatedAt >= (heldNow[id] ?? Infinity))) continue;
+      if (metas.get(id)?.private) continue;
       const marks: (boolean | Unknown)[] = [];
       for (const place of publicIn.get(id) ?? []) marks.push(await madePublic(place, id));
       if (marks.includes(true)) continue;
@@ -658,9 +677,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // Also of a list deleted here whose record is still here: unlocked, its deletion would go
     // out as a public one, and the next round would put it over the private description.
     const kept = new Set([...deps.lists().map((l) => l.id), ...(await records.ids())]);
-    const sealedAt = withHeldLocks(invisible, held, kept);
+    const sealedAt = withHeldLocks(invisible, heldNow, kept);
     const locked = unopenedLists(metas, sealedAt);
-    for (const id of heldUnproven(metas, held, privateHere, proven)) locked.add(id);
+    for (const id of heldUnproven(metas, heldNow, privateHere, proven)) locked.add(id);
     invisible.clear();
     for (const [id, at] of sealedAt) {
       if (!locked.has(id)) continue;
@@ -676,7 +695,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       deps.log('list-key-wrong', {});
     }
     const unread = (id: ListId) => new Set([...placesUnread, ...(unreadFor.get(id) ?? [])]);
-    return { metas, invisible, sealedIn, unsure, seenIn, proven, unread, held, keyFound };
+    return {
+      ...{ metas, invisible, sealedIn, unsure, seenIn, proven, unread, keyFound },
+      held: heldNow,
+    };
   }
 
   /**
@@ -1121,12 +1143,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const opening = Object.entries(held).filter(
       ([id]) => !Object.hasOwn(locks, id) && localIds.has(id as ListId),
     );
-    // So is one opened by a key entered before it was ever locked here.
-    for (const id of keyFound) {
-      const at = metas.get(id)?.updatedAt;
-      if (at === undefined || Object.hasOwn(held, id) || Object.hasOwn(locks, id)) continue;
-      if (localIds.has(id)) opening.push([id, at]);
-    }
     const heldOn: Record<string, number> = { ...locks, ...Object.fromEntries(opening) };
     if (JSON.stringify(heldOn) !== JSON.stringify(held)) {
       await lockedListsAtSetting.setValue(heldOn);

@@ -1344,7 +1344,7 @@
     "id": "lock-held-across-rounds",
     "what": "a list locked because a sealed description no key here opens stays locked in a round that does not read the place holding it",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "const sealedAt = withHeldLocks(invisible, held, kept);",
+    "pattern": "const sealedAt = withHeldLocks(invisible, heldNow, kept);",
     "mutation": "const sealedAt = new Map(invisible);",
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   },
@@ -2116,7 +2116,7 @@
     "id": "held-lock-unproven-public",
     "what": "a held lock stays while what opens is a public description without proof",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "for (const id of heldUnproven(metas, held, privateHere, proven)) locked.add(id);",
+    "pattern": "for (const id of heldUnproven(metas, heldNow, privateHere, proven)) locked.add(id);",
     "mutation": "",
     "tests": ["src/lib/background/list-sync-decisions.test.ts", "src/lib/lists/registry.test.ts"]
   },
@@ -5337,7 +5337,7 @@
     "id": "opened-at-once-held-until-sealed-anew",
     "what": "a list opened by a key entered before it was locked is noted as well until what waits is sealed anew",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "if (localIds.has(id)) opening.push([id, at]);",
+    "pattern": "await noteOpening(meta);",
     "mutation": "",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
   },
@@ -5371,6 +5371,22 @@
     "file": "src/lib/background/list-sync.ts",
     "pattern": "if (marks.includes(true)) continue;",
     "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "entered-key-kept-after-the-note",
+    "what": "after a stop, a list noted as opened by an entered key still follows a public description only with its mark",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!keyFound.has(id) && !(opened.updatedAt >= (heldNow[id] ?? Infinity))) continue;",
+    "mutation": "if (!keyFound.has(id)) continue;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "public-mark-not-read-waits",
+    "what": "a mark that cannot be read now decides nothing: the list waits",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (marks.includes(UNKNOWN)) {",
+    "mutation": "if (marks.length < 0) {",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]
