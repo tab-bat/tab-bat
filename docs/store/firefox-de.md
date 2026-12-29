@@ -77,16 +77,12 @@ AMO keeps one set of screenshots for all languages; only their captions are per 
 The German release notes of the version, added after the upload (see [README](README.md)); same source and rules as in [firefox-en.md](firefox-en.md#version-notes).
 
 ```text
-Neu in 1.6:
-• Eine Warteschlange, Tab für Tab: „Warteschlange ›“ im Kontextmenü gespeicherter Tabs legt fest, was in einem Fenster, das du Tab für Tab abarbeitest, als Nächstes aufgeht. Zahlen zeigen die Reihenfolge, und du kannst Tabs auf eine Zahl ziehen. Die Warteschlange wird abgeglichen.
-• „Mit dem Fenster öffnen“ im Kontextmenü eines Tabs, in Fenstern, deren Tabs sich nur einzeln oder Tab für Tab öffnen: Der Tab geht wie ein angehefteter mit seinem Fenster auf, an seinem eigenen Platz.
-• „Ins Archiv verschieben“ bringt ein Fenster dorthin, offen oder gespeichert. Du kannst es auch auf das Archiv ziehen. Name und Favoritenmarke behält es. „In die Liste zurückholen“ holt es zurück, ohne es zu öffnen.
-• „In der Liste behalten“ für Fenster ohne Namen: Geschlossen bleiben sie mit allen Tabs in der Liste, wie benannte. Deine anderen Geräte brauchen dafür auch 1.6.
-• Leichter ziehen im Baum: Am Zeiger steht, wo die Einträge landen, Stellen, die nichts aufnehmen, sind ausgegraut, und zugeklappte Einträge öffnen sich, wenn der Zeiger darauf ruht.
-• „Fehlende Titel holen“ im Kontextmenü eines Fensters, einer Tabgruppe oder einer Auswahl holt die Titel gespeicherter Tabs, die nur ihre Adresse zeigen. Tab-Bat öffnet ihre Seiten kurz im Hintergrund, die Websites werden also besucht, und die Seiten stehen danach in der Chronik des Browsers.
-• Die Einstellungen haben eine Suche, links oben.
-• Rückgängig nimmt auch zurück, wenn du offene Tabs in ihrem Fenster umordnest oder offene Fenster zusammenführst.
-• Dazu Fehlerbehebungen, unter anderem: Fehlen nach einem Systemabsturz Einträge, löscht Tab-Bat sie nicht mehr auch auf deinen anderen Geräten, und ein mit Strg+Umschalt+T zurückgeholtes Fenster wird öfter als das gespeicherte erkannt.
+Fehlerbehebungen in 1.6.1:
+• Private Listen bleiben beim Abgleich privat und behalten ihren neuesten Schlüssel. Sieh bitte unter Einstellungen → Listen nach, ob deine privaten Listen noch privat sind. Wenn nicht, mach die Liste wieder privat. Aktualisiere Tab-Bat auf allen deinen Geräten.
+• Wenn du eine private Liste löschst oder verlässt, schließen sich ihre offenen Fenster. Die Rückfrage sagt das vorher.
+• Ein Tab, den du in ein neues Fenster herausziehst, wandert im Baum sofort mit.
+• „Eintrag aktualisieren“ entfernt nach dem Schließen eines privaten Fensters nur Tabs, die du dort geöffnet und geschlossen hast.
+• Der Schalter „Auch diese Einstellungen abgleichen“ unter Einstellungen → Daten und Geräte wird wieder gespeichert, wenn du ihn anklickst. Sieh bitte einmal nach, ob das Kästchen stimmt.
 ```
 
 ## Privacy policy
