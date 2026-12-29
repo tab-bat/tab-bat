@@ -466,6 +466,78 @@ describe('a list given a key of its own while another device is behind', () => {
     expect(await openedWith(t.store.files, t.storageKey)).not.toContain('hotel');
   });
 
+  /** A second storage location beside the one both devices use. */
+  const withSecond = (first: ListPlace) => {
+    const store = new MemoryStore();
+    const second: ListPlace = { id: placeId('second'), store, log: new FileLog(store) };
+    const both = [first, second];
+    return { second, both, ids: both.map((p) => p.id) };
+  };
+
+  it.each([
+    ['here', true],
+    ['on another device', false],
+  ])(
+    'made private in one place, a new name given %s out in the other: private with its key',
+    async (_, here) => {
+      const t = await two();
+      const { second, both, ids } = withSecond(t.place);
+      await t.round(t.y, both);
+      const key = await t.x.newKey(t.changed);
+      t.add(t.x, 'late');
+      await t.round(t.x);
+      const before = t.y.lists()[0]!;
+      t.y.setLists([{ ...before, name: 'Renamed', updatedAt: 2000 }]);
+      await t.round(t.y, [second], ids);
+      // As if another device had sent it: here the list is as before.
+      if (!here) t.y.setLists([before]);
+      await t.y.keys.addPendingListKey(key);
+      for (let i = 0; i < 3; i++) {
+        await t.round(t.y, both);
+        await t.round(t.x);
+      }
+      for (const d of [t.x, t.y]) {
+        expect(d.lists()[0]!.private).toBe(true);
+        expect(d.now().locked()).toEqual([]);
+        expect(d.tree.get('late')).toBeDefined();
+      }
+      expect(await openedWith(t.store.files, t.storageKey)).not.toContain('late');
+      const { files } = second.store as MemoryStore;
+      expect(await openedWith(files, t.storageKey)).not.toContain('late');
+      expect(await openedWith(files, t.storageKey)).not.toContain('Renamed');
+      expect(await openedWith(files, key)).toContain('late');
+    },
+  );
+
+  it.each([
+    ['', false],
+    [', renamed here', true],
+  ])(
+    'made public again in one place, an older private description in the other%s: public',
+    async (_, renamed) => {
+      const t = await two();
+      const { both, ids } = withSecond(t.place);
+      await t.round(t.x, both);
+      const key = await t.x.newKey(t.changed);
+      await t.round(t.x, both);
+      t.x.makePublic(3000);
+      t.add(t.x, 'late');
+      await t.round(t.x, [t.place], ids);
+      if (renamed) t.y.setLists([{ ...t.y.lists()[0]!, name: 'Renamed', updatedAt: 4000 }]);
+      await t.y.keys.addPendingListKey(key);
+      for (let i = 0; i < 3; i++) {
+        await t.round(t.y, both);
+        await t.round(t.x, both);
+      }
+      for (const d of [t.x, t.y]) {
+        expect(d.lists()[0]!.private).toBeUndefined();
+        expect(d.lists()[0]!.name).toBe(renamed ? 'Renamed' : 'Holiday');
+        expect(d.now().locked()).toEqual([]);
+      }
+      expect(t.y.tree.get('late')).toBeDefined();
+    },
+  );
+
   it('made public again on the device that got the key: public everywhere', async () => {
     const t = await two();
     const key = await t.x.newKey(t.changed);

@@ -5356,5 +5356,21 @@
     "pattern": "return !Object.hasOwn(held, id) || Boolean(record?.clearPending?.includes(place));",
     "mutation": "return !Object.hasOwn(held, id);",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "public-elsewhere-needs-the-mark",
+    "what": "a list opened by an entered key follows a newer public description only with the mark sealed with that key",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "} else metas.set(id, opened);",
+    "mutation": "}",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "public-elsewhere-with-the-mark-counts",
+    "what": "and with that mark it is public, whatever older private description another storage location holds",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (marks.includes(true)) continue;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]

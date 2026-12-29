@@ -451,6 +451,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const proven = new Set<ListId>();
     /** Private lists an entered key opened: theirs from now on. */
     const keyFound = new Set<ListId>();
+    /** Per list, the newest private description a key here opened. */
+    const openedPrivate = new Map<ListId, ListMeta>();
+    /** Per list, the places whose description says that it is public. */
+    const publicIn = new Map<ListId, ListPlace[]>();
     const privateHere = new Set(
       deps
         .lists()
@@ -624,9 +628,26 @@ export function createListSync(deps: ListSyncDeps): ListSync {
               : { ...opened, id: meta.id, updatedAt: meta.updatedAt, private: true };
         }
         meta = bound(meta, place);
+        if (!meta.private) publicIn.set(meta.id, [...(publicIn.get(meta.id) ?? []), place]);
+        else if (meta.updatedAt > (openedPrivate.get(meta.id)?.updatedAt ?? -1)) {
+          openedPrivate.set(meta.id, meta);
+        }
         const known = metas.get(meta.id);
         if (!known || meta.updatedAt > known.updatedAt) metas.set(meta.id, meta);
       }
+    }
+    // Opened by an entered key, and public in another place that missed that it was made private
+    // (a new name went out there since, say): however new, that counts only with the mark
+    // sealed with the key. The mark not readable now: the list waits for the next round.
+    for (const [id, opened] of openedPrivate) {
+      if (!keyFound.has(id) || metas.get(id)?.private) continue;
+      const marks: (boolean | Unknown)[] = [];
+      for (const place of publicIn.get(id) ?? []) marks.push(await madePublic(place, id));
+      if (marks.includes(true)) continue;
+      if (marks.includes(UNKNOWN)) {
+        metas.delete(id);
+        unsure.add(id);
+      } else metas.set(id, opened);
     }
     // Opened in one place: not unsure because another place differs, and not invisible either,
     // unless what no key here opens is newer than everything that opened (made private or
