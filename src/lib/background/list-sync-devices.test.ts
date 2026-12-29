@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { FileLog, MemoryStore } from '../lists/event-log';
 import { recordDb, recordStore } from '../lists/record-store';
@@ -20,7 +20,8 @@ import { generateKey, openText } from '../sync/format';
 import { keyStore } from '../sync/keystore';
 import type { ListInfo } from '../tree/lists';
 import { Tree } from '../tree/tree';
-import { ROOT_ID, type TreeNode, type WindowNode } from '../tree/types';
+import { ROOT_ID, type ListId, type TreeNode, type WindowNode } from '../tree/types';
+import { openedWith } from '../test/opened-with';
 import { createListSync, type ListPlace, type ListSyncDeps } from './list-sync';
 
 const LIST = listId('list-shared');
@@ -37,7 +38,10 @@ function device(
   const tree = Tree.empty();
   let known = lists;
   const status = new Map<string, ListStatus>();
-  const sync = createListSync({
+  const rekeyed = new Set<ListId>();
+  const logged: string[] = [];
+  const make = () => createListSync(deps);
+  const deps: ListSyncDeps = {
     inQueue: (step) => Promise.resolve(step(tree)),
     inQueueSaved: (step) => Promise.resolve({ value: step(tree), saved: true }),
     follow: () => undefined,
@@ -55,21 +59,50 @@ function device(
       known = known.filter((l) => l.id !== id);
       return Promise.resolve();
     },
-    rekeyed: () => Promise.resolve([]),
+    rekeyed: () => Promise.resolve([...rekeyed]),
     keyChanges: () => 0,
-    rekeyDone: () => Promise.resolve(),
+    rekeyDone: (id) => {
+      rekeyed.delete(id);
+      return Promise.resolve();
+    },
     renameList: () => Promise.resolve(),
-    log: () => undefined,
+    log: (kind) => logged.push(kind),
     onDevices: () => undefined,
     onJoinRequest: () => undefined,
     onSharedId: () => undefined,
     ...(cleanups ? { cleanups } : {}),
     namespace,
-  });
+  };
+  let sync = make();
   const self = { id: deviceId(`dev-${name}`), name, browser: 'Chrome', app: '' };
   return {
+    self,
     tree,
     sync,
+    logged,
+    setLists: (next: ListInfo[]) => (known = next),
+    /** The lists' sync as it runs now (`restart`). */
+    now: () => sync,
+    /** The background started anew: only what is stored is left. */
+    restart: () => (sync = make()),
+    /** A new key for the list, as the settings make it: private from now on. */
+    newKey: async (list: ListInfo) => {
+      const { key } = await generateKey();
+      await keyStore(namespace).saveListKey(list.id, key);
+      known = known.map((l) => (l.id === list.id ? { ...l, ...list, private: true } : l));
+      rekeyed.add(list.id);
+      return key;
+    },
+    /** The list public again, as the settings make it; its key stays for the proof. */
+    makePublic: (updatedAt: number) => {
+      known = known.map((l) => {
+        const next = { ...l, updatedAt };
+        delete next.private;
+        delete next.openPrivately;
+        rekeyed.add(l.id);
+        return next;
+      });
+    },
     lists: () => known,
     round: () => sync.round([place], undefined, self),
     records: recordStore(namespace),
@@ -160,6 +193,707 @@ describe('several devices in one test, each with its own databases', () => {
       );
       expect(note.open, String(secret)).toEqual(secret ? [] : ['w']);
     }
+  });
+});
+
+describe('a list given a key of its own while another device is behind', () => {
+  const EVENTS = `lists/${LIST}/events`;
+  const KEYS = ['lockedLists', 'lockedListsAt', 'listsRekeyWaiting'];
+
+  /**
+   * Two devices with the same list in one storage location with encryption, each with the
+   * settings a round keeps of its own; `held`: runs once, at the next access to the list's
+   * events, before it is answered.
+   */
+  async function two({ secret = false } = {}) {
+    const store = new MemoryStore();
+    let held: (() => Promise<unknown>) | undefined;
+    const gets: string[] = [];
+    const shared = Object.assign(Object.create(store) as MemoryStore, {
+      list: async (path: string) => {
+        const step = path.startsWith(EVENTS) ? held : undefined;
+        if (step) {
+          held = undefined;
+          await step();
+        }
+        return store.list(path);
+      },
+      get: (path: string) => {
+        gets.push(path);
+        return store.get(path);
+      },
+    });
+    const place: ListPlace = { id: placeId('folder'), store: shared, log: new FileLog(shared) };
+    run++;
+    const list: ListInfo = { id: LIST, name: 'Holiday', updatedAt: 1 };
+    const lists = [secret ? { ...list, private: true } : list];
+    const storageKey = (await generateKey()).key;
+    const devices = ['X', 'Y'].map((name) => device(name, place, lists, `behind-${name}-${run}`));
+    const [x, y] = devices as [ReturnType<typeof device>, ReturnType<typeof device>];
+    let first: CryptoKey | undefined;
+    if (secret) {
+      first = (await generateKey()).key;
+      for (const d of [x, y]) await d.keys.saveListKey(LIST, first);
+    }
+    const kept = new Map<unknown, Record<string, unknown>>();
+    const local = fakeBrowser.storage.local;
+    /** A round of one device, with its own settings; also inside a round of the other. */
+    const round = async (
+      d: typeof x,
+      places: ListPlace[] = [place],
+      configured = places.map((p) => p.id),
+    ) => {
+      const outer = await local.get(KEYS);
+      await local.remove(KEYS);
+      await local.set(kept.get(d) ?? {});
+      try {
+        await d.now().round(places, storageKey, { ...d.self, name: '' }, configured);
+      } finally {
+        kept.set(d, await local.get(KEYS));
+        await local.remove(KEYS);
+        await local.set(outer);
+      }
+    };
+    x.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: LIST, name: 'Trip' },
+      ROOT_ID,
+    );
+    const add = (d: typeof x, id: string) =>
+      d.tree.insert(
+        {
+          id,
+          type: 'tab',
+          chromeTabId: null,
+          url: `https://example.com/${id}`,
+          title: id,
+          pinned: false,
+          active: false,
+        },
+        'w',
+      );
+    add(x, 'hotel');
+    await round(x);
+    await round(y);
+    await round(x);
+    expect(y.tree.get('hotel')).toBeDefined();
+    return {
+      ...{ x, y, store, storageKey, first, round, add, gets, place },
+      /** The settings a round of this device finds, as a version before left them. */
+      settings: (d: typeof x, values: Record<string, unknown>) =>
+        kept.set(d, { ...kept.get(d), ...values }),
+      hold: (step: () => Promise<unknown>) => (held = step),
+      changed: { ...list, updatedAt: 1000 },
+    };
+  }
+
+  it('made private while its round runs: nothing goes back with the storage key alone', async () => {
+    const t = await two();
+    t.add(t.y, 'late');
+    let key: CryptoKey;
+    t.hold(async () => {
+      key = await t.x.newKey(t.changed);
+      await t.round(t.x);
+    });
+    await t.round(t.y);
+    for (let i = 0; i < 3; i++) {
+      await t.round(t.x);
+      await t.round(t.y);
+    }
+    const open = await openedWith(t.store.files, t.storageKey);
+    expect(open).not.toContain('hotel');
+    expect(open).not.toContain('late');
+    expect(open).not.toContain('Holiday');
+    expect(await openedWith(t.store.files, key!)).toContain('hotel');
+    // What the other device has is still there, and goes out once it has the key.
+    expect(t.y.tree.get('late')).toBeDefined();
+    await t.y.keys.addPendingListKey(key!);
+    await t.round(t.y);
+    await t.round(t.x);
+    expect(t.x.tree.get('late')).toBeDefined();
+    expect(await openedWith(t.store.files, t.storageKey)).not.toContain('late');
+  });
+
+  it('a new key for a private list: nothing goes back sealed with the key of before', async () => {
+    const t = await two({ secret: true });
+    t.add(t.y, 'late');
+    let key: CryptoKey;
+    t.hold(async () => {
+      key = await t.x.newKey(t.changed);
+      await t.round(t.x);
+    });
+    await t.round(t.y);
+    await t.round(t.x);
+    await t.round(t.y);
+    expect(await openedWith(t.store.files, t.first)).toBe('');
+    // With the new key entered, what waited here goes out sealed with that one only.
+    await t.y.keys.addPendingListKey(key!);
+    await t.round(t.y);
+    expect(await openedWith(t.store.files, t.first)).toBe('');
+    await t.round(t.x);
+    expect(t.x.tree.get('late')).toBeDefined();
+  });
+
+  it('a stop right after the new key opened the list: what waited is still sealed anew', async () => {
+    const t = await two({ secret: true });
+    t.add(t.y, 'late');
+    let key: CryptoKey;
+    t.hold(async () => {
+      key = await t.x.newKey(t.changed);
+      await t.round(t.x);
+    });
+    await t.round(t.y);
+    await t.round(t.y);
+    await t.y.keys.addPendingListKey(key!);
+    // The round ends as it stores that no list is locked any more.
+    const local = fakeBrowser.storage.local;
+    const set = local.set.bind(local);
+    const stopped = vi.spyOn(local, 'set').mockImplementation((items) => {
+      const locked = (items as { lockedLists?: unknown[] }).lockedLists;
+      return locked?.length === 0 ? Promise.reject(new Error('stopped')) : set(items);
+    });
+    await expect(t.round(t.y)).rejects.toThrow('stopped');
+    stopped.mockRestore();
+    t.y.restart();
+    await t.round(t.y);
+    expect(await openedWith(t.store.files, t.first)).toBe('');
+    await t.round(t.x);
+    expect(t.x.tree.get('late')).toBeDefined();
+  });
+
+  it.each([
+    ['after it was locked', true],
+    ['before it was locked', false],
+  ])(
+    'the record cannot be stored as the new key opens the list, entered %s: what waited is not sent as it is',
+    async (_, lockedFirst) => {
+      const t = await two({ secret: true });
+      // Sealed with the key of before, and not out: the place takes no packs just then.
+      t.add(t.y, 'late');
+      const append = t.place.log.append.bind(t.place.log);
+      t.place.log.append = () => Promise.reject(new Error('503'));
+      await t.round(t.y);
+      t.place.log.append = append;
+      const key = await t.x.newKey(t.changed);
+      await t.round(t.x);
+      if (lockedFirst) await t.round(t.y);
+      await t.y.keys.addPendingListKey(key);
+      const { put } = IDBObjectStore.prototype;
+      let failed = 0;
+      const full = vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementation(function (
+        this: IDBObjectStore,
+        ...args
+      ) {
+        if (failed === 0 && (args[0] as Partial<ListRecord> | undefined)?.listId === LIST) {
+          failed++;
+          throw new DOMException('full', 'QuotaExceededError');
+        }
+        return put.apply(this, args);
+      });
+      await t.round(t.y);
+      full.mockRestore();
+      expect(failed).toBe(1);
+      expect(t.y.logged).toContain('list-error');
+      expect(t.y.now().listErrors().has(LIST)).toBe(true);
+      expect(await openedWith(t.store.files, t.first)).toBe('');
+      await t.round(t.y);
+      expect(await openedWith(t.store.files, t.first)).toBe('');
+      await t.round(t.x);
+      expect(t.x.tree.get('late')).toBeDefined();
+    },
+  );
+
+  it('databases lost, the key entered again: what this device wrote last comes back', async () => {
+    const t = await two({ secret: true });
+    for (const id of ['late1', 'late2']) {
+      t.add(t.y, id);
+      await t.round(t.y);
+    }
+    // The same device with its settings, but its records, keys and tree gone.
+    const list = { ...t.changed, updatedAt: 1, private: true };
+    const again = device('Y', t.place, [list], `behind-Y-again-${run}`);
+    await t.round(again);
+    expect(again.tree.get('hotel')).toBeUndefined();
+    await again.keys.addPendingListKey(t.first!);
+    for (let i = 0; i < 4; i++) await t.round(again);
+    for (const id of ['hotel', 'late1', 'late2']) expect(again.tree.get(id)).toBeDefined();
+    // Nor taken out of the storage location: a device that comes later still gets them.
+    await t.round(t.x);
+    await t.round(t.x);
+    for (const id of ['late1', 'late2']) expect(t.x.tree.get(id)).toBeDefined();
+  });
+
+  it.each([
+    ['after it was locked', true],
+    ['before it was locked', false],
+  ])(
+    'made private elsewhere, renamed here %s, then its key entered: private everywhere, with the new name',
+    async (_, lockedFirst) => {
+      const t = await two();
+      const key = await t.x.newKey({ ...t.changed, openPrivately: true });
+      t.add(t.x, 'late');
+      await t.round(t.x);
+      if (lockedFirst) await t.round(t.y);
+      t.y.setLists([{ ...t.y.lists()[0]!, name: 'Renamed', updatedAt: 2000 }]);
+      if (!lockedFirst) await t.round(t.y);
+      expect(t.y.now().locked()).toEqual([LIST]);
+      await t.y.keys.addPendingListKey(key);
+      for (let i = 0; i < 3; i++) {
+        await t.round(t.y);
+        await t.round(t.x);
+      }
+      for (const d of [t.x, t.y]) {
+        expect(d.lists()).toMatchObject([{ private: true, openPrivately: true, name: 'Renamed' }]);
+        expect(d.now().locked()).toEqual([]);
+        expect(d.tree.get('late')).toBeDefined();
+      }
+      const open = await openedWith(t.store.files, t.storageKey);
+      for (const text of ['hotel', 'late', 'Renamed']) expect(open).not.toContain(text);
+      expect(await openedWith(t.store.files, key)).toContain('late');
+    },
+  );
+
+  it('its key entered before it was ever locked here: private as well', async () => {
+    const t = await two();
+    const key = await t.x.newKey(t.changed);
+    await t.round(t.x);
+    t.y.setLists([{ ...t.y.lists()[0]!, name: 'Renamed', updatedAt: 2000 }]);
+    await t.y.keys.addPendingListKey(key);
+    for (let i = 0; i < 2; i++) {
+      await t.round(t.y);
+      await t.round(t.x);
+    }
+    expect(t.x.lists()).toMatchObject([{ private: true, name: 'Renamed' }]);
+    expect(await openedWith(t.store.files, t.storageKey)).not.toContain('hotel');
+  });
+
+  it('made public again on the device that got the key: public everywhere', async () => {
+    const t = await two();
+    const key = await t.x.newKey(t.changed);
+    await t.round(t.x);
+    await t.round(t.y);
+    await t.y.keys.addPendingListKey(key);
+    await t.round(t.y);
+    expect(t.y.lists()[0]!.private).toBe(true);
+    t.y.makePublic(3000);
+    for (let i = 0; i < 2; i++) {
+      await t.round(t.y);
+      await t.round(t.x);
+    }
+    for (const d of [t.x, t.y]) expect(d.lists()[0]!.private).toBeUndefined();
+    expect(await openedWith(t.store.files, t.storageKey)).toContain('hotel');
+  });
+
+  it.each([[false], [true]])(
+    'made private and public again elsewhere, locked here meanwhile (renamed: %s): public, not locked',
+    async (renamed) => {
+      const t = await two();
+      await t.x.newKey(t.changed);
+      await t.round(t.x);
+      await t.round(t.y);
+      expect(t.y.now().locked()).toEqual([LIST]);
+      if (renamed) t.y.setLists([{ ...t.y.lists()[0]!, name: 'Renamed', updatedAt: 4000 }]);
+      t.x.makePublic(3000);
+      t.add(t.x, 'late');
+      await t.round(t.x);
+      for (let i = 0; i < 2; i++) {
+        await t.round(t.y);
+        await t.round(t.x);
+      }
+      for (const d of [t.x, t.y]) {
+        expect(d.lists()[0]!.private).toBeUndefined();
+        expect(d.lists()[0]!.name).toBe(renamed ? 'Renamed' : 'Holiday');
+        expect(d.now().locked()).toEqual([]);
+      }
+      expect(t.y.tree.get('late')).toBeDefined();
+    },
+  );
+
+  it('a description renamed here does not go over the private one written meanwhile', async () => {
+    const t = await two();
+    t.y.setLists([{ ...t.changed, name: 'Renamed', updatedAt: 2000 }]);
+    // Held once the description was read, before this device writes its own.
+    let once = true;
+    const get = t.store.get.bind(t.store);
+    t.store.get = async (path) => {
+      const text = await get(path);
+      if (once && path === `lists/${LIST}/meta.json`) {
+        once = false;
+        await t.x.newKey(t.changed);
+        await t.round(t.x);
+      }
+      return text;
+    };
+    await t.round(t.y);
+    expect(await openedWith(t.store.files, t.storageKey)).not.toContain('Renamed');
+    expect(await openedWith(t.store.files, t.storageKey)).not.toContain('hotel');
+  });
+
+  it.each([
+    ['that wrote to the list before', true],
+    ['that only read it so far', false],
+  ])(
+    'a folder that brings the deletions first, for a device %s: the list waits',
+    async (_, wrote) => {
+      const t = await two();
+      if (wrote) {
+        t.add(t.y, 'mine');
+        await t.round(t.y);
+        await t.round(t.x);
+      }
+      const before = new Map(t.store.files);
+      await t.x.newKey(t.changed);
+      await t.round(t.x);
+      const after = new Map(t.store.files);
+      // The other device sees its packs gone, and the description as it was.
+      t.store.files.clear();
+      for (const [path, text] of before) {
+        if (!path.startsWith(EVENTS) && !path.includes('/snapshots/'))
+          t.store.files.set(path, text);
+      }
+      t.add(t.y, 'late');
+      await t.round(t.y);
+      expect(await openedWith(t.store.files, t.storageKey)).not.toMatch(/hotel|late|mine/);
+      // Then the rest arrives.
+      t.store.files.clear();
+      for (const [path, text] of after) t.store.files.set(path, text);
+      await t.round(t.y);
+      await t.round(t.y);
+      expect(await openedWith(t.store.files, t.storageKey)).not.toMatch(/hotel|late|mine/);
+    },
+  );
+
+  it('a place really emptied gets everything one round later, also after a restart in between', async () => {
+    for (const [restart, wrote] of [
+      [false, true],
+      [true, true],
+      [true, false],
+    ]) {
+      const t = await two();
+      if (wrote) {
+        t.add(t.y, 'mine');
+        await t.round(t.y);
+        await t.round(t.x);
+      }
+      t.store.files.clear();
+      t.add(t.y, 'late');
+      await t.round(t.y);
+      expect(await openedWith(t.store.files, t.storageKey)).not.toMatch(/hotel|late|mine/);
+      if (restart) t.y.restart();
+      await t.round(t.y);
+      const open = await openedWith(t.store.files, t.storageKey);
+      if (wrote) expect(open).toContain('hotel');
+      expect(open).toContain('late');
+      await t.round(t.x);
+      await t.round(t.x);
+      expect(await openedWith(t.store.files, t.storageKey)).toContain('hotel');
+      expect(t.x.tree.get('late')).toBeDefined();
+    }
+  });
+
+  it('deleted: the mark reaches a storage location without the list once, and its record goes', async () => {
+    const t = await two();
+    const added = new MemoryStore();
+    const places = [
+      t.place,
+      { id: placeId('added'), store: added, log: new FileLog(added) },
+    ] satisfies ListPlace[];
+    const both = () =>
+      t.x.now().round(places, t.storageKey, {
+        id: deviceId('dev-X'),
+        name: '',
+        browser: '',
+        app: '',
+      });
+    t.x.setLists([]);
+    t.x.logged.length = 0;
+    for (let i = 0; i < 3; i++) await both();
+    const mark = added.files.get(`lists/${LIST}/meta.json`);
+    expect(mark).toBeDefined();
+    const open = await openText(t.storageKey, mark!, { context: `meta|${LIST}` });
+    expect(JSON.parse(open)).toMatchObject({ deletedAt: expect.any(Number) as number });
+    expect(t.x.logged).not.toContain('list-place-left');
+    expect(await t.x.records.load(LIST)).toBeUndefined();
+    // Written once: the later rounds leave it as it is.
+    await both();
+    expect(added.files.get(`lists/${LIST}/meta.json`)).toBe(mark);
+  });
+
+  it('a key entered once too often does not take the place of a new key made here', async () => {
+    const t = await two({ secret: true });
+    // Entered on a device that has it already: it waits, as it opened nothing.
+    await t.x.keys.addPendingListKey(t.first!);
+    await t.round(t.x);
+    const key = await t.x.newKey(t.changed);
+    for (let i = 0; i < 3; i++) await t.round(t.x);
+    expect(await openedWith(t.store.files, t.first)).toBe('');
+    expect(await openedWith(t.store.files, key)).toContain('hotel');
+    // The device with the key of before is shut out.
+    await t.round(t.y);
+    t.add(t.x, 'late');
+    await t.round(t.x);
+    await t.round(t.y);
+    expect(t.y.tree.get('late')).toBeUndefined();
+  });
+
+  it('nor the key of another device, entered before the new one was made here', async () => {
+    const t = await two({ secret: true });
+    const other = await t.y.newKey({ ...t.changed, updatedAt: 2000 });
+    await t.round(t.y);
+    await t.x.keys.addPendingListKey(other);
+    const key = await t.x.newKey(t.changed);
+    for (let i = 0; i < 2; i++) await t.round(t.x);
+    expect(await openedWith(t.store.files, key)).toContain('hotel');
+    expect(await openedWith(t.store.files, other)).toBe('');
+  });
+
+  it('nor where a place still holds the list as it was before the new key', async () => {
+    const t = await two({ secret: true });
+    const old = new MemoryStore();
+    const behind: ListPlace = { id: placeId('behind'), store: old, log: new FileLog(old) };
+    const places = [t.place, behind];
+    await t.round(t.x, places);
+    const before = new Map(old.files);
+    // The new key is out in both; then one place is as it was (a copy brought back, or not
+    // reached by the device that made the key), and the key of before still waits here.
+    const key = await t.x.newKey(t.changed);
+    await t.round(t.x, places);
+    await t.y.keys.addPendingListKey(key);
+    await t.round(t.y);
+    old.files.clear();
+    for (const [path, text] of before) old.files.set(path, text);
+    await t.y.keys.addPendingListKey(t.first!);
+    t.add(t.y, 'late');
+    for (let i = 0; i < 3; i++) await t.round(t.y, places);
+    expect(await openedWith(t.store.files, t.first)).toBe('');
+    expect(await openedWith(t.store.files, key)).toContain('late');
+  });
+
+  it('two new keys at once: the one that comes last opens the list everywhere', async () => {
+    const t = await two({ secret: true });
+    const list = { ...t.changed, updatedAt: 1, private: true };
+    const z = device('Z', t.place, [list], `behind-Z-${run}`);
+    await z.keys.saveListKey(LIST, t.first!);
+    await t.round(z);
+    // Made on X first, but Y's, made later, is out before it; Z sees both.
+    const key = await t.x.newKey(t.changed);
+    await t.y.newKey({ ...t.changed, updatedAt: 2000 });
+    await t.round(t.y);
+    await t.round(z);
+    await t.round(t.x);
+    await z.keys.addPendingListKey(key);
+    t.add(t.x, 'late');
+    for (let i = 0; i < 3; i++) {
+      await t.round(t.x);
+      await t.round(z);
+    }
+    expect(z.tree.get('late')).toBeDefined();
+  });
+
+  it('a new key while the place takes nothing: the list does not lock here, and is sent later', async () => {
+    const t = await two({ secret: true });
+    const put = t.store.put.bind(t.store);
+    const remove = t.store.delete.bind(t.store);
+    const down = () => Promise.reject(new Error('503'));
+    t.store.put = down;
+    t.store.delete = down;
+    const key = await t.x.newKey(t.changed);
+    await t.round(t.x);
+    t.store.put = put;
+    t.store.delete = remove;
+    for (let i = 0; i < 2; i++) await t.round(t.x);
+    expect(await openedWith(t.store.files, t.first)).toBe('');
+    expect(await openedWith(t.store.files, key)).toContain('hotel');
+  });
+
+  /**
+   * A new key made on X while its second place is away, entered on Y, which gives the list
+   * another one: X still has a place to empty, and Y's key is out in the other.
+   */
+  async function owedAndNewer() {
+    const t = await two({ secret: true });
+    const away = new MemoryStore();
+    const second: ListPlace = { id: placeId('second'), store: away, log: new FileLog(away) };
+    const both = [t.place, second];
+    const ids = both.map((p) => p.id);
+    const onlyFirst = (d: typeof t.x) => t.round(d, [t.place], ids);
+    await t.round(t.x, both);
+    const mine = await t.x.newKey(t.changed);
+    await onlyFirst(t.x);
+    await t.y.keys.addPendingListKey(mine);
+    for (let i = 0; i < 2; i++) await onlyFirst(t.y);
+    const newer = await t.y.newKey({ ...t.changed, updatedAt: 2000 });
+    t.add(t.y, 'late');
+    await onlyFirst(t.y);
+    expect((await t.x.records.load(LIST))?.clearPending).toEqual(['second']);
+    const rename = () => t.x.setLists([{ ...t.x.lists()[0]!, name: 'Renamed', updatedAt: 3000 }]);
+    return { ...t, both, onlyFirst, mine, newer, rename };
+  }
+  /** The record as a version before 1.6.1 stored it: without the time of the key. */
+  const withoutKeyTime = async (d: ReturnType<typeof device>, name: string) => {
+    await recordStore(`behind-${name}-${run}`).edit(LIST, (now) => {
+      const { keyAt, ...before } = now!;
+      expect(keyAt).toBeDefined();
+      return before;
+    });
+    d.restart();
+  };
+
+  it.each([
+    ['after it was locked', true, false],
+    ['before it was locked', false, false],
+    ['after it was locked, the record from a version before', true, true],
+    ['before it was locked, the record from a version before', false, true],
+  ])(
+    'a place still to be emptied, the list renamed here %s: a newer key made elsewhere stays',
+    async (_, lockedFirst, old) => {
+      const t = await owedAndNewer();
+      if (old) await withoutKeyTime(t.x, 'X');
+      if (lockedFirst) await t.onlyFirst(t.x);
+      t.rename();
+      t.add(t.x, 'mine');
+      for (let i = 0; i < 3; i++) {
+        await t.onlyFirst(t.x);
+        await t.onlyFirst(t.y);
+      }
+      expect(t.x.now().locked()).toEqual([LIST]);
+      expect(t.y.now().locked()).toEqual([]);
+      expect(await openedWith(t.store.files, t.mine)).toBe('');
+      expect(await openedWith(t.store.files, t.newer)).toContain('late');
+      // With that key entered here, both places get it, and what was added here.
+      await t.x.keys.addPendingListKey(t.newer);
+      for (let i = 0; i < 2; i++) await t.round(t.x, t.both);
+      expect(t.x.now().locked()).toEqual([]);
+      for (const place of t.both) {
+        const files = (place.store as MemoryStore).files;
+        expect(await openedWith(files, t.newer)).toContain('mine');
+        expect(await openedWith(files, t.mine)).toBe('');
+        expect(await openedWith(files, t.first)).toBe('');
+      }
+    },
+  );
+
+  it.each([[false], [true]])(
+    'updated with a place still to be emptied (locked by the version before: %s): opens, and is sent',
+    async (locked) => {
+      const t = await two({ secret: true });
+      const { put, delete: remove } = t.store;
+      t.store.put = t.store.delete = () => Promise.reject(new Error('503'));
+      const key = await t.x.newKey(t.changed);
+      await t.round(t.x);
+      Object.assign(t.store, { put, delete: remove });
+      await withoutKeyTime(t.x, 'X');
+      if (locked) t.settings(t.x, { lockedLists: [LIST], lockedListsAt: { [LIST]: 1 } });
+      // The key of before, entered once too often, does not come back either.
+      await t.x.keys.addPendingListKey(t.first!);
+      for (let i = 0; i < 2; i++) await t.round(t.x);
+      expect(t.x.now().locked()).toEqual([]);
+      expect(await openedWith(t.store.files, t.first)).toBe('');
+      expect(await openedWith(t.store.files, key)).toContain('hotel');
+    },
+  );
+
+  it.each([[false], [true]])(
+    'a new key made elsewhere, entered here after the list was renamed (out in one place: %s): it counts',
+    async (out) => {
+      const t = await two({ secret: true });
+      const store = new MemoryStore();
+      const second: ListPlace = { id: placeId('second'), store, log: new FileLog(store) };
+      const both = [second, t.place];
+      const ids = both.map((p) => p.id);
+      await t.round(t.x, both);
+      const key = await t.y.newKey({ ...t.changed, updatedAt: 2000 });
+      await t.round(t.y, [t.place], ids);
+      t.x.setLists([{ ...t.x.lists()[0]!, name: 'Renamed', updatedAt: 3000 }]);
+      if (out) await t.round(t.x, [second], ids);
+      await t.x.keys.addPendingListKey(key);
+      t.add(t.x, 'late');
+      await t.round(t.x, both);
+      expect(t.x.now().locked()).toEqual([]);
+      await t.round(t.y, [t.place], ids);
+      expect(t.y.now().locked()).toEqual([]);
+      expect(t.y.tree.get('late')).toBeDefined();
+      expect(t.y.lists()[0]!.name).toBe('Renamed');
+      expect(await openedWith(t.store.files, t.first)).toBe('');
+    },
+  );
+
+  it('the place emptied and filled again with the key of before: entered here, it opens the list', async () => {
+    const t = await two({ secret: true });
+    await t.x.newKey(t.changed);
+    await t.round(t.x);
+    // Emptied from outside; the other device never saw the new key.
+    t.store.files.clear();
+    for (let i = 0; i < 2; i++) await t.round(t.y);
+    await t.round(t.x);
+    expect(t.x.now().locked()).toEqual([LIST]);
+    await t.x.keys.addPendingListKey(t.first!);
+    t.add(t.y, 'late');
+    for (let i = 0; i < 2; i++) {
+      await t.round(t.x);
+      await t.round(t.y);
+    }
+    await t.round(t.x);
+    for (const d of [t.x, t.y]) expect(d.now().locked()).toEqual([]);
+    expect(t.x.tree.get('late')).toBeDefined();
+  });
+
+  it('a device that only reads: a place emptied again after it was filled waits again', async () => {
+    const t = await two();
+    const snapshots = () => [...t.store.files.keys()].filter((p) => p.includes('/snapshots/'));
+    // Read anew each time: a store keeps the record it read.
+    const due = () =>
+      recordStore(`behind-Y-${run}`).edit(
+        LIST,
+        (r) => r && { ...r, packsSince: 1000, snapshotAt: undefined },
+      );
+    const empty = async () => {
+      for (const path of [...t.store.files.keys()]) {
+        if (path.startsWith(EVENTS) || path.includes('/snapshots/')) t.store.files.delete(path);
+      }
+      await due();
+      t.y.restart();
+    };
+    await empty();
+    await t.round(t.y);
+    expect(snapshots()).toEqual([]);
+    await t.round(t.y);
+    expect(snapshots()).toHaveLength(1);
+    // The other device fills it, and this one reads that.
+    for (let i = 0; i < 2; i++) await t.round(t.x);
+    await t.round(t.y);
+    await empty();
+    await t.round(t.y);
+    expect(snapshots()).toEqual([]);
+  });
+
+  it('a description that cannot be read again: the list waits, and it is said', async () => {
+    const t = await two();
+    t.add(t.y, 'late');
+    const get = t.store.get.bind(t.store);
+    let reads = 0;
+    t.store.get = (path) =>
+      path === `lists/${LIST}/meta.json` && ++reads > 1
+        ? Promise.reject(new Error('503'))
+        : get(path);
+    await t.round(t.y);
+    expect(await openedWith(t.store.files, t.storageKey)).not.toContain('late');
+    expect([...t.y.now().placeErrors()]).toEqual([['folder', '503']]);
+    t.store.get = get;
+    await t.round(t.y);
+    expect(await openedWith(t.store.files, t.storageKey)).toContain('late');
+  });
+
+  it('asks for the description again only when it has something to write', async () => {
+    const t = await two();
+    const meta = `lists/${LIST}/meta.json`;
+    await t.round(t.y);
+    t.gets.length = 0;
+    await t.round(t.y);
+    expect(t.gets.filter((path) => path === meta)).toHaveLength(1);
+    t.gets.length = 0;
+    t.add(t.y, 'late');
+    await t.round(t.y);
+    expect(t.gets.filter((path) => path === meta)).toHaveLength(2);
   });
 });
 

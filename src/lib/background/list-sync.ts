@@ -4,6 +4,7 @@
  * lists into the tree and back out, read-only lists into a picture to show, lists not
  * loaded here not at all.
  */
+import { t } from '../i18n';
 import { RESTORED_FOR_MS } from '../lists/restored';
 import { errorForLog, errorKind } from '../diagnostics';
 import { readOnlyNodes } from './remotes';
@@ -62,6 +63,7 @@ import {
   clockFor,
   EventsLeftOut,
   exchange,
+  fromBeforeKey,
   neverRead,
   newListRecord,
   pull,
@@ -278,6 +280,22 @@ const metaPath = (id: ListId) => `${listFolder(id)}/meta.json`;
 const secretPath = (id: ListId) => `${listFolder(id)}/secret.json`;
 const devicePath = (id: DeviceId) => `devices/${id}.json`;
 
+/**
+ * The descriptions (`meta.json`) in the storage locations as a round works with them: the text
+ * it read there, or wrote there since. Sealed anew with every write, the same text says that
+ * nobody wrote the description since.
+ */
+interface SeenMetas {
+  /** The text there, `undefined` if there was none. */
+  note(place: PlaceId, id: ListId, text: string | undefined): void;
+  /** The place's lists were read: one that is not noted has no description there. */
+  listed(place: PlaceId): void;
+  /** Not known what is there: it could not be read, or writing it failed half way. */
+  unknown(place: PlaceId, id: ListId): void;
+  /** Whether the description there is still the one the round knows, read again now. */
+  still(place: ListPlace, id: ListId): Promise<boolean>;
+}
+
 /** A list's privacy and key here, as a round read them with the lists. */
 interface KeyState {
   private: boolean;
@@ -421,14 +439,18 @@ export function createListSync(deps: ListSyncDeps): ListSync {
    * or with a key entered for it (which then becomes its key); one no key here opens is
    * invisible for this device, one that could not be read this time is unsure.
    */
-  async function readMetas(places: ListPlace[], key: CryptoKey | undefined) {
+  async function readMetas(places: ListPlace[], key: CryptoKey | undefined, seen: SeenMetas) {
     const metas = new Map<ListId, ListMeta>();
     /** Per list, the places that hold its description and how new it is there. */
     const seenIn = new Map<ListId, Map<string, number>>();
     const invisible = new Map<ListId, number>();
+    /** Per list, the places whose description no key here opens, and how new it is there. */
+    const sealedIn = new Map<ListId, Map<PlaceId, number>>();
     const unsure = new Set<ListId>();
     /** Lists private here whose public description carries a mark sealed with their key. */
     const proven = new Set<ListId>();
+    /** Private lists an entered key opened: theirs from now on. */
+    const keyFound = new Set<ListId>();
     const privateHere = new Set(
       deps
         .lists()
@@ -444,6 +466,30 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       deps.log('list-meta-ahead', { list: meta.id, place: place.id });
       seenIn.get(meta.id)?.set(place.id, -1);
       return bounded;
+    };
+    const held = await lockedListsAtSetting.getValue();
+    /**
+     * Whether the key here is newer than a description there that it does not open: a new key
+     * made here that is not out yet, or a description from before the list got its key
+     * (`fromBeforeKey`). An entered key that opens that one is a key of before, still waiting as
+     * it was entered once too often: it would take the place of the newer one. The mark is asked
+     * for anew each time, as it is set before the new key is saved.
+     */
+    const keyHereNewer = async (id: ListId, place: PlaceId, there: number): Promise<boolean> => {
+      if ((await deps.rekeyed()).includes(id)) return true;
+      const list = deps.lists().find((l) => l.id === id);
+      if (!list?.private || !(await vault.loadListKey(id))) return false;
+      const record = await records.load(id);
+      if (!fromBeforeKey(record, place, there, list.updatedAt ?? 0)) return false;
+      // Locked here, the key entered is the answer to that, also for an older description (a
+      // place emptied from outside, filled again by a device with the key of before). Not
+      // where a place is still to be emptied: that one gets the key from here.
+      return !Object.hasOwn(held, id) || Boolean(record?.clearPending?.includes(place));
+    };
+    /** The entered keys that may open a description there; read once per round. */
+    const enteredFor = async (id: ListId, place: PlaceId, there: number) => {
+      pending ??= await vault.pendingListKeys();
+      return pending.length > 0 && !(await keyHereNewer(id, place, there)) ? pending : [];
     };
     /** Entered keys tried on a list they did not open. */
     const triedIn = new Set<string>();
@@ -464,14 +510,19 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         placesUnread.add(place.id);
         continue;
       }
+      // Not there at all: known too, unless its folder is listed and read below. Also of a list
+      // that is not here any more: its deletion mark goes there.
+      seen.listed(place.id);
       for (const entry of entries) {
         // A folder whose name is no list id (the private windows', say) is no list.
         if (!entry.folder || !isListId(entry.name)) continue;
         const text = await unknownOnError(place.store.get(metaPath(entry.name)));
         if (text === UNKNOWN) {
           notRead(entry.name, place);
+          seen.unknown(place.id, entry.name);
           continue;
         }
+        seen.note(place.id, entry.name, text);
         if (!text) continue;
         let meta: ListMeta | undefined;
         try {
@@ -490,14 +541,13 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           if (mark === false) {
             // An entered key that proves the mark is the list's key of now (given elsewhere):
             // it becomes its key here, and the list follows to public.
-            pending ??= await vault.pendingListKeys();
-            for (const entered of pending) {
+            for (const entered of await enteredFor(meta.id, place.id, meta.updatedAt)) {
               if ((await madePublic(place, meta.id, entered.key)) !== true) continue;
               mark = true;
               opener = true;
               await vault.saveListKey(meta.id, entered.key);
               await vault.dropPendingListKey(entered.id);
-              pending = pending.filter((p) => p !== entered);
+              pending = pending?.filter((p) => p !== entered);
               deps.log('list-key-found', {});
               break;
             }
@@ -526,8 +576,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             continue;
           }
           if (!opened && sealed) {
-            pending ??= await vault.pendingListKeys();
-            for (const entered of pending) {
+            for (const entered of await enteredFor(meta.id, place.id, meta.updatedAt)) {
               const found = await openMeta(entered.key, sealed, meta.id);
               // The key fits, the form is old: not wrong, it waits until it is written anew.
               if (found === OLD_FORMAT) continue;
@@ -539,7 +588,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
               opener = true;
               await vault.saveListKey(meta.id, entered.key);
               await vault.dropPendingListKey(entered.id);
-              pending = pending.filter((p) => p !== entered);
+              pending = pending?.filter((p) => p !== entered);
+              keyFound.add(meta.id);
               deps.log('list-key-found', {});
               break;
             }
@@ -555,6 +605,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             // deletes anything.
             if (sealed && looksSealed(sealed)) {
               invisible.set(meta.id, Math.max(meta.updatedAt, invisible.get(meta.id) ?? 0));
+              if (!sealedIn.has(meta.id)) sealedIn.set(meta.id, new Map());
+              sealedIn.get(meta.id)!.set(place.id, meta.updatedAt);
             } else unsure.add(meta.id);
             continue;
           }
@@ -584,7 +636,6 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     for (const id of metas.keys()) unsure.delete(id);
     // Also of a list deleted here whose record is still here: unlocked, its deletion would go
     // out as a public one, and the next round would put it over the private description.
-    const held = await lockedListsAtSetting.getValue();
     const kept = new Set([...deps.lists().map((l) => l.id), ...(await records.ids())]);
     const sealedAt = withHeldLocks(invisible, held, kept);
     const locked = unopenedLists(metas, sealedAt);
@@ -604,7 +655,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       deps.log('list-key-wrong', {});
     }
     const unread = (id: ListId) => new Set([...placesUnread, ...(unreadFor.get(id) ?? [])]);
-    return { metas, invisible, unsure, seenIn, proven, unread, held };
+    return { metas, invisible, sealedIn, unsure, seenIn, proven, unread, held, keyFound };
   }
 
   /**
@@ -634,6 +685,40 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     return sealText(own, JSON.stringify(mark), `secret|${id}`);
   }
 
+  /** What a round knows of the descriptions in the places; nothing yet. */
+  function seenMetas(): SeenMetas {
+    const texts = new Map<string, string | undefined>();
+    const listed = new Set<PlaceId>();
+    const notKnown = new Set<string>();
+    const at = (place: PlaceId, id: ListId) => `${place}|${id}`;
+    return {
+      note: (place, id, text) => {
+        texts.set(at(place, id), text);
+        notKnown.delete(at(place, id));
+      },
+      listed: (place) => void listed.add(place),
+      unknown: (place, id) => void notKnown.add(at(place, id)),
+      still: async (place, id) => {
+        const known = listed.has(place.id) && !notKnown.has(at(place.id, id));
+        try {
+          const now = await place.store.get(metaPath(id));
+          if (known && now === texts.get(at(place.id, id))) return true;
+        } catch (error) {
+          placeError(place.id, error);
+        }
+        deps.log('list-place-left', { list: id, place: place.id, known });
+        return false;
+      },
+    };
+  }
+
+  /** Writes a list's description into a place, and notes it as the one there now. */
+  async function putMeta(place: ListPlace, id: ListId, text: string, seen: SeenMetas) {
+    seen.unknown(place.id, id);
+    await place.store.put(metaPath(id), text);
+    seen.note(place.id, id, text);
+  }
+
   /**
    * Empties the places of this round that are still due after a new key, and puts
    * the list's description there anew, sealed with the key of now.
@@ -644,6 +729,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     list: ListInfo,
     key: CryptoKey | undefined,
     asRead: () => boolean,
+    seen: SeenMetas,
   ): Promise<void> {
     const due = places.filter((place) => current.clearPending?.includes(place.id));
     if (due.length === 0) return;
@@ -657,6 +743,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     };
     // Public again: the key it had, kept for the mark that proves it.
     const own = await vault.loadListKey(list.id);
+    const metaSeal = `meta|${list.id}`;
     for (const place of due) {
       // Made private or public, or a new key, meanwhile: the description below would say what
       // is no longer so. The places left stay due, for the next round.
@@ -670,10 +757,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             await sealText(own, JSON.stringify(meta), `secret|${list.id}`),
           );
           const open = { id: list.id, name: '', updatedAt: meta.updatedAt, private: true };
-          await place.store.put(
-            metaPath(list.id),
-            await sealText(key, JSON.stringify(open), `meta|${list.id}`),
-          );
+          await putMeta(place, list.id, await sealText(key, JSON.stringify(open), metaSeal), seen);
         } else if (!list.private) {
           // Without the key here the old secret stays: removing it proves nothing, and a
           // device holding the key keeps the list private until the mark is there.
@@ -681,10 +765,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             const mark = await publicMark(own, list.id, meta.updatedAt);
             await place.store.put(secretPath(list.id), mark);
           }
-          await place.store.put(
-            metaPath(list.id),
-            await sealText(key, JSON.stringify(meta), `meta|${list.id}`),
-          );
+          await putMeta(place, list.id, await sealText(key, JSON.stringify(meta), metaSeal), seen);
         }
         current.cursors[place.id] = {};
         current.sent[place.id] = 0;
@@ -779,6 +860,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     ready: ListPlace[],
     configured: readonly PlaceId[],
     asRead: () => boolean,
+    mayWrite: (place: PlaceId) => Promise<boolean>,
   ): Promise<void> {
     const cleanups = deps.cleanups;
     if (!cleanups) return;
@@ -800,7 +882,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     await addOwn(current, [event], seal);
     await store(current);
     try {
-      await push(current, ready, seal, [], configured, placeError);
+      await push(current, ready, seal, [], configured, placeError, mayWrite);
     } finally {
       await store(current);
     }
@@ -851,12 +933,33 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       !(await records.ids()).includes(MAIN_LIST)
     ) {
       const to = newListId();
-      await deps.renameList(MAIN_LIST, to, device);
-      deps.log('lists-first-renamed', {});
+      try {
+        await deps.renameList(MAIN_LIST, to, device);
+        deps.log('lists-first-renamed', {});
+      } catch (error) {
+        // It keeps its id and stays here (`unsure` below): nothing of it goes out in this round,
+        // the other lists go on, and the next round tries again.
+        listErrors.set(MAIN_LIST, t.background.firstListNotSent);
+        deps.log('list-error', { list: MAIN_LIST, message: errorKind(error) });
+      }
     }
 
     // Which lists there are.
-    const { metas, invisible, unsure, seenIn, proven, unread, held } = await readMetas(places, key);
+    const seen = seenMetas();
+    const { metas, invisible, sealedIn, unsure, seenIn, proven, unread, held, keyFound } =
+      await readMetas(places, key, seen);
+    /**
+     * Asked right before anything of a list is written into a place: whether its description
+     * there is still the one this round decided on. Made private or given a new key by another
+     * device since, everything sealed here would lie there for whoever holds the key of before.
+     * Changed or not readable: the list waits in that place for the next round.
+     */
+    const mayWriteOf = (id: ListId) => async (placeId: PlaceId) => {
+      const place = places.find((p) => p.id === placeId);
+      return place !== undefined && (await seen.still(place, id));
+    };
+    // The first list without an id of its own yet: neither sent nor read, nor described.
+    if (listErrors.has(MAIN_LIST)) unsure.add(MAIN_LIST);
     const recorded = await records.ids();
     // Missing here without having been deleted here: not one this device had and gave up.
     const synced = new Set(
@@ -918,6 +1021,25 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       );
       deps.log('list-rekey-waits', { list: list.id });
     }
+    // Given a new key here before, with a place not emptied since: a description from before
+    // that key locks nothing here. Newer than the key, it has the key of another device, also
+    // when the list here got a new name since. A record that does not say when the list got its
+    // key: only if every description that locks it was found in a place still to be emptied.
+    const newKeyOwed = new Set(rekeyed);
+    for (const list of local) {
+      const lockedAt = invisible.get(list.id);
+      const updatedAt = list.updatedAt ?? 0;
+      if (lockedAt === undefined || lockedAt >= updatedAt) continue;
+      const current = await records.load(list.id);
+      if (!current?.clearPending?.length) continue;
+      const found = [...(sealedIn.get(list.id) ?? [])];
+      const allBefore =
+        current.keyAt !== undefined
+          ? lockedAt < current.keyAt
+          : found.some(([, at]) => at === lockedAt) &&
+            found.every(([place, at]) => fromBeforeKey(current, place, at, updatedAt));
+      if (allBefore) newKeyOwed.add(list.id);
+    }
     const waitingKeys = Object.fromEntries(rekeyWaits);
     if (JSON.stringify(waitingKeys) !== JSON.stringify(await listsRekeyWaitingSetting.getValue())) {
       await listsRekeyWaitingSetting.setValue(waitingKeys);
@@ -929,7 +1051,8 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       inUse: (id) => inUse.has(id),
       device: `${self.name} · ${self.browser}`,
       proven,
-      rekeyedHere: rekeyed,
+      rekeyedHere: newKeyOwed,
+      openedNow: new Set([...keyFound, ...Object.keys(held).filter(isListId)]),
     });
     if (merged.keptPrivate.length > 0) {
       deps.log('list-public-unproven', { count: merged.keptPrivate.length });
@@ -972,7 +1095,21 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     );
     // Rounds are the only writer of `lockedListsAt` and run one at a time: what `held` read in
     // `readMetas` is still what is stored.
-    if (JSON.stringify(locks) !== JSON.stringify(held)) await lockedListsAtSetting.setValue(locks);
+    // One that opened stays among them until what waits here with the key of before is sealed
+    // anew (below): a stop in between leaves that to the next round.
+    const opening = Object.entries(held).filter(
+      ([id]) => !Object.hasOwn(locks, id) && localIds.has(id as ListId),
+    );
+    // So is one opened by a key entered before it was ever locked here.
+    for (const id of keyFound) {
+      const at = metas.get(id)?.updatedAt;
+      if (at === undefined || Object.hasOwn(held, id) || Object.hasOwn(locks, id)) continue;
+      if (localIds.has(id)) opening.push([id, at]);
+    }
+    const heldOn: Record<string, number> = { ...locks, ...Object.fromEntries(opening) };
+    if (JSON.stringify(heldOn) !== JSON.stringify(held)) {
+      await lockedListsAtSetting.setValue(heldOn);
+    }
     // Shown only for the lists here.
     const lockedNow = (Object.keys(locks) as ListId[]).filter((id) => localIds.has(id));
     lockedIds = new Set(lockedNow);
@@ -1063,12 +1200,14 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       const read = localStates.get(meta.id);
       for (const place of targets) {
         if (read && !keyStateHolds(meta.id, read)) break;
+        // Nor over one written there since: a public one would go over a private one.
+        if (!(await seen.still(place, meta.id))) continue;
         try {
           // WebDAV wants the folder first (409 otherwise).
           await place.store.makeFolders(listFolder(meta.id));
           // The secret first: a device reading in between finds the new pair or the old one.
           if (secret) await place.store.put(secretPath(meta.id), secret);
-          await place.store.put(metaPath(meta.id), text);
+          await putMeta(place, meta.id, text, seen);
           done.push(place.id);
         } catch (error) {
           placeError(place.id, error);
@@ -1117,10 +1256,19 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // whatever got into the lists here (an older import, say). Such a list stays here.
     const sendable = roundLists.filter((list) => isListId(list.id));
 
+    /** Lists of this round in which nothing waits any more with the key of before. */
+    const sealedAnew = new Set<string>();
+    /** Lists in which something may still wait with it: nothing of them goes out now. */
+    const notSealedAnew = new Set<ListId>();
     // Key changed here: its old events leave the places, and it goes out anew.
     for (const list of sendable) {
       // Made private or public elsewhere: what this device sent with the other key is gone.
-      const there = before.has(list.id) && before.get(list.id) !== Boolean(list.private);
+      // So is what waits here sealed with the key a private list had before it got a new one:
+      // locked here until its key was entered, or opened by an entered key in this round.
+      const opened =
+        keyFound.has(list.id) || (Object.hasOwn(held, list.id) && !lockedIds.has(list.id));
+      const there =
+        before.has(list.id) && (opened || before.get(list.id) !== Boolean(list.private));
       if (!rekeyed.has(list.id) && !there) continue;
       // Locked here, or its description not read: nothing in or out, as for its events. The
       // mark stays until the list opens here.
@@ -1135,25 +1283,48 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       if (list.private && !listKey) continue;
       try {
         const current = await record(list.id, member, places);
+        // Opened by the key it has now: that key is as new as the description it opened.
+        const by = metas.get(list.id);
+        if (opened && by?.private && !newKeyOwed.has(list.id)) current.keyAt = by.updatedAt;
+        // Only opened here, with nothing read into its record yet and nothing waiting in it (made
+        // anew, the databases were lost): nothing is sealed with a key of before. Started anew,
+        // it would take this device's own packs there for known, and they would be lost.
+        const asBefore = before.get(list.id) === Boolean(list.private);
+        const nothingHeld = neverRead(current) && current.packs.length === 0;
+        if (!rekeyed.has(list.id) && asBefore && nothingHeld) {
+          await store(current);
+          sealedAnew.add(list.id);
+          continue;
+        }
         if (rekeyed.has(list.id)) {
           // Every place set up is emptied, also one not in this round.
           current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];
-          await clearWhatIsDue(current, places, list, key, () => asRead(list.id));
+          current.keyAt = list.updatedAt;
+          await clearWhatIsDue(current, places, list, key, () => asRead(list.id), seen);
         }
         await restart(current, sealWith(listKey));
         await store(current);
+        sealedAnew.add(list.id);
         // Asked again: the awaits since gave room for another change.
         if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);
         deps.log('list-rekeyed', { list: list.id, here: rekeyed.has(list.id) });
       } catch (error) {
-        // Not done (a place not read, say): still to do, tried again next round; the other
-        // lists go on.
+        // Not done (a place not read, the record not stored): still to do, tried again next
+        // round; the other lists go on. This one waits: its record is as it was before.
+        notSealedAnew.add(list.id);
         records.drop(list.id);
+        if (deps.statusOf(list.id) !== 'unloaded') {
+          listErrors.set(list.id, error instanceof Error ? error.message : String(error));
+        }
         deps.log('list-error', {
           list: list.id,
           message: errorKind(error),
         });
       }
+    }
+    if (opening.some(([id]) => sealedAnew.has(id))) {
+      const still = Object.entries(heldOn).filter(([id]) => !sealedAnew.has(id));
+      await lockedListsAtSetting.setValue(Object.fromEntries(still));
     }
 
     // Each list's events.
@@ -1206,7 +1377,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         const clock = clockFor(current);
         const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
         await pull(current, ready, seal, clock, blockedIn(list, true), placeError, gone);
-        await cleanupRequests(list, current, clock, seal, ready, configured, () => asRead(list.id));
+        await cleanupRequests(
+          list,
+          current,
+          clock,
+          seal,
+          ready,
+          configured,
+          () => asRead(list.id),
+          mayWriteOf(list.id),
+        );
         // Left or deleted meanwhile: its record goes, it is not written back.
         if (!deps.lists().some((l) => l.id === list.id)) {
           await forget(list.id);
@@ -1220,7 +1400,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     };
     for (const list of sendable) {
       try {
-        if (unsure.has(list.id)) {
+        if (unsure.has(list.id) || notSealedAnew.has(list.id)) {
           changed = (await showAsStored(list)) || changed;
           continue;
         }
@@ -1291,7 +1471,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         // A place back after a key change elsewhere is emptied first; one still to be
         // emptied is left out of reading and writing.
         if (current.clearPending?.length) {
-          await clearWhatIsDue(current, places, list, key, () => asRead(list.id));
+          await clearWhatIsDue(current, places, list, key, () => asRead(list.id), seen);
         }
         const ready = places.filter((place) => !current.clearPending?.includes(place.id));
         const active = status === 'active';
@@ -1305,6 +1485,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         const gone = new Set(Object.keys(await removedDevicesSetting.getValue()));
         const heldBefore = current.ahead?.length ?? 0;
         const pulled = await pull(current, ready, seal, clock, blockedIn(list), placeError, gone);
+        if (Object.values(current.emptied ?? {}).includes('new')) {
+          deps.log('list-place-emptied', { list: list.id });
+        }
         // Stamped too far ahead of this device's clock: held, said (how many, not what).
         const heldNow = (current.ahead?.length ?? 0) - heldBefore;
         if (heldNow > 0) {
@@ -1363,7 +1546,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
           // no change (the pack waits in the record and goes out with the next round).
           await store(current);
           try {
-            await push(current, ready, seal, [], configured, placeError);
+            await push(current, ready, seal, [], configured, placeError, mayWriteOf(list.id));
           } finally {
             await store(current);
           }
@@ -1374,7 +1557,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         } else {
           changed = renamedShown(list) || changed;
         }
-        await cleanupRequests(list, current, clock, seal, ready, configured, () => asRead(list.id));
+        await cleanupRequests(
+          list,
+          current,
+          clock,
+          seal,
+          ready,
+          configured,
+          () => asRead(list.id),
+          mayWriteOf(list.id),
+        );
         // Now and then the whole state as a snapshot; what all devices have then goes. Each
         // place on its own: one that fails is said and left out, the others still get the
         // snapshot, and tidying up follows only where it was written.
@@ -1396,6 +1588,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
               });
               placeError(place, error);
             },
+            mayWriteOf(list.id),
           );
           if (written.length > 0) {
             await pruneCovered(list.id, written, readersOf(devices, list.id, member), seal);

@@ -608,6 +608,7 @@
     const copy = await leaveDialog.open({
       id: list.id,
       name: label(list),
+      openPrivately: Boolean(list.openPrivately),
       ...(holds === 'entries' ? {} : { noCopy: holds }),
     });
     if (!copy) return;
@@ -643,6 +644,7 @@
     const moveFirst =
       statusOf(list.id) === 'active' && activeCount > 1 ? ` ${t.options.listDeleteMoveFirst}` : '';
     const isPrivate = list.private || list.openPrivately;
+    const windowsGo = t.options.listPrivateWindowsGo(Boolean(list.openPrivately));
     // Never active here: the backup made first holds none of it, and the deletion goes to the
     // devices that have it. Said, with the way that touches no other device first.
     const notHere = !askOf(list.id) && nothingHere(list.id, await keptNow());
@@ -651,7 +653,7 @@
         ? t.options.listDeletePrivateNotHereConfirm(label(list))
         : t.options.listDeleteNotHereConfirm(label(list))
       : (isPrivate
-          ? t.options.listDeletePrivateConfirm(label(list))
+          ? `${t.options.listDeletePrivateConfirm(label(list))} ${windowsGo}`
           : t.options.listDeleteConfirm(label(list))) + moveFirst;
     // Maybe in use elsewhere: said, and first the way that touches no other device.
     const inUse =
@@ -677,7 +679,9 @@
     } else if (
       !(await confirmAction({
         title: t.options.listDeleteTitle(label(list)),
-        text: askOf(list.id) ? t.options.listDeleteAsked(label(list)) : question,
+        text: askOf(list.id)
+          ? t.options.listDeleteAsked(label(list)) + (isPrivate ? ` ${windowsGo}` : '')
+          : question,
         action: t.options.listDeleteAction,
         danger: true,
       }))

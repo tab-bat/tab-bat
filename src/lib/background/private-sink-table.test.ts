@@ -1088,11 +1088,22 @@ const paths: Record<string, Path> = {
     if (k.keptIn === undefined) return;
     await k.t.lists.handleMessage({ type: 'lists-delete', listId: k.keptIn });
     await k.t.settle();
+    normalWindowClosed(k);
   },
   'the list left': async (k) => {
     if (k.keptIn === undefined) return;
     await k.t.lists.handleMessage({ type: 'lists-leave', listId: k.keptIn });
     await k.t.settle();
+    normalWindowClosed(k);
+  },
+  'the list not loaded any more, its window the last one': async (k) => {
+    if (k.keptIn === undefined) return;
+    await k.t.lists.setStatus(k.keptIn, 'unloaded');
+    k.t.commit.enqueue(() => k.t.lists.applyListStatus());
+    await k.t.settle();
+    if (k.openWindow === undefined) return;
+    expect(k.t.browserModel.windows.has(k.openWindow)).toBe(false);
+    if (k.kind !== 'list that opens privately') aNormalWindowIsOpen(k);
   },
   // "Add link to" on a page of its open window: into its own list without the yes, into a
   // normal one only with it (not given here).
@@ -1119,6 +1130,29 @@ const paths: Record<string, Path> = {
     }
   },
 };
+
+function aNormalWindowIsOpen(k: KindWorld): void {
+  const normal = [...k.t.browserModel.windows.values()].filter((window) => !window.incognito);
+  expect(normal).toHaveLength(1);
+}
+
+/** After its list is gone, a normal window is closed: a later start would take it for a new one. */
+function normalWindowClosed(k: KindWorld): void {
+  if (k.openWindow === undefined) return;
+  const open = k.t.browserModel.windows.get(k.openWindow);
+  // Leaving a locked list is refused (no backup without its key): the list stays, its window too.
+  if (k.t.lists.lists.some((list) => list.id === k.keptIn)) {
+    expect(k.kind).toBe('locked list');
+    expect(open).toBeDefined();
+    return;
+  }
+  if (k.kind === 'list that opens privately') expect(open?.incognito).toBe(true);
+  else {
+    expect(open).toBeUndefined();
+    // It was the last normal window: with it the browser would quit, and bring it back.
+    aNormalWindowIsOpen(k);
+  }
+}
 
 /** Each kind of private list through each path, then every sink. */
 function kindTests(): void {

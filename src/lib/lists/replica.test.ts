@@ -781,6 +781,7 @@ describe('packs small enough for every place', () => {
     // The whole state for a place that lost everything goes in parts too.
     folder.files.clear();
     await a.round();
+    await a.round();
     const again = [...folder.files].filter(([path]) => path.includes('/events/a/'));
     expect(again.length).toBeGreaterThan(2);
     const c = new Device('c', places);
@@ -976,10 +977,66 @@ describe('a place that lost everything', () => {
     a.tree.insert(tab('t2', 'Train'), 'w');
     await a.round();
     folder.files.clear();
+    // Emptied for a new key, maybe: the round that finds it so writes nothing, neither what
+    // was there nor what is new, and the next one sends all of it.
+    a.tree.insert(tab('t3', 'Museum'), 'w');
     await a.round();
+    expect([...folder.files.keys()]).toEqual([]);
+    // Stopped in between: the record as it is stored says what the next round does.
+    a.record = structuredClone(a.record);
+    await a.round();
+    expect(a.record.emptied?.[placeId('folder')]).not.toBe('new');
     const late = new Device('c', places);
     await late.round();
-    expect(shape(listView(late.tree, listId('s')))).toEqual([['w', ['t1:Hotel', 't2:Train']]]);
+    expect(shape(listView(late.tree, listId('s')))).toEqual([
+      ['w', ['t1:Hotel', 't2:Train', 't3:Museum']],
+    ]);
+    // Emptied once more, later: the same again.
+    await a.round();
+    expect(a.record.emptied).toBeUndefined();
+    folder.files.clear();
+    await a.round();
+    expect([...folder.files.keys()]).toEqual([]);
+    await a.round();
+    expect(folder.files.size).toBeGreaterThan(0);
+  });
+
+  it('its packs back before the next round (a sync program still at work): nothing goes twice', async () => {
+    const folder = new MemoryStore();
+    const a = new Device('a', [{ id: placeId('folder'), log: new FileLog(folder) }]);
+    a.tree.insert(tab('t1', 'Hotel'), ROOT_ID);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    a.tree.insert(tab('t2', 'Train'), 'w');
+    await a.round();
+    const kept = new Map(folder.files);
+    folder.files.clear();
+    await a.round();
+    for (const [path, text] of kept) folder.files.set(path, text);
+    await a.round();
+    expect([...folder.files]).toEqual([...kept]);
+    expect(a.record.emptied).toBeUndefined();
+  });
+
+  it('a place that may not be written to now gets it later, packs and snapshot', async () => {
+    const folder = new MemoryStore();
+    const place = { id: placeId('folder'), log: new FileLog(folder) };
+    const a = new Device('a', [place]);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    const clock = clockFor(a.record);
+    const { events } = exchange(a.record, a.tree, clock, false);
+    const no = () => Promise.resolve(false);
+    await push(a.record, [place], plain, events, undefined, undefined, no);
+    expect(await writeSnapshots(a.record, [place], plain, 5, undefined, no)).toEqual([]);
+    expect(folder.files.size).toBe(0);
+    expect(a.record.snapshotOwed).toEqual([place.id]);
+    await push(a.record, [place], plain, []);
+    expect([...folder.files.keys()]).toEqual(['lists/s/events/a/0000000001.json']);
   });
 
   it('a server that starts counting again is read from the start', async () => {
