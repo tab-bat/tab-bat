@@ -293,7 +293,7 @@
     "id": "one-list-fails-alone",
     "what": "a list that fails does not stop the round",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "listErrors.set(list.id, error instanceof Error ? error.message : String(error));",
+    "pattern": "records.drop(list.id);\n        listErrors.set(list.id, error instanceof Error ? error.message : String(error));",
     "mutation": "throw error;",
     "tests": [
       "src/lib/background/list-sync.test.ts",
@@ -1352,7 +1352,7 @@
     "id": "lock-held-stored",
     "what": "the time that locked a list is stored, so that the next round still holds the lock",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "if (JSON.stringify(locks) !== JSON.stringify(held)) await lockedListsAtSetting.setValue(locks);",
+    "pattern": "await lockedListsAtSetting.setValue(heldOn);",
     "mutation": "",
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   },
@@ -1600,8 +1600,8 @@
     "id": "round-key-recheck-rekey",
     "what": "a key change is not taken as sent by a round that read the list with the key of before (checked before the resend and again before its mark goes)",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "if (!asRead(list.id)) continue;\n      const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id));\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);",
-    "mutation": "const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id));\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);",
+    "pattern": "if (!asRead(list.id)) continue;\n      const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        // Opened by the key it has now: that key is as new as the description it opened.\n        const by = metas.get(list.id);\n        if (opened && by?.private && !newKeyOwed.has(list.id)) current.keyAt = by.updatedAt;\n        // Only opened here, with nothing read into its record yet and nothing waiting in it (made\n        // anew, the databases were lost): nothing is sealed with a key of before. Started anew,\n        // it would take this device's own packs there for known, and they would be lost.\n        const asBefore = before.get(list.id) === Boolean(list.private);\n        const nothingHeld = neverRead(current) && current.packs.length === 0;\n        if (!rekeyed.has(list.id) && asBefore && nothingHeld) {\n          await store(current);\n          sealedAnew.add(list.id);\n          continue;\n        }\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          current.keyAt = list.updatedAt;\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id), seen);\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        sealedAnew.add(list.id);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);",
+    "mutation": "const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        // Opened by the key it has now: that key is as new as the description it opened.\n        const by = metas.get(list.id);\n        if (opened && by?.private && !newKeyOwed.has(list.id)) current.keyAt = by.updatedAt;\n        // Only opened here, with nothing read into its record yet and nothing waiting in it (made\n        // anew, the databases were lost): nothing is sealed with a key of before. Started anew,\n        // it would take this device's own packs there for known, and they would be lost.\n        const asBefore = before.get(list.id) === Boolean(list.private);\n        const nothingHeld = neverRead(current) && current.packs.length === 0;\n        if (!rekeyed.has(list.id) && asBefore && nothingHeld) {\n          await store(current);\n          sealedAnew.add(list.id);\n          continue;\n        }\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          current.keyAt = list.updatedAt;\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id), seen);\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        sealedAnew.add(list.id);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);",
     "tests": ["src/lib/background/list-sync.test.ts"]
   },
   {
@@ -5129,7 +5129,7 @@
     "id": "first-list-key-follows",
     "what": "the key of the first list is stored under its new id",
     "file": "src/lib/background/lists-controller.ts",
-    "pattern": "if (key) await this.keys.saveListKey(to, key);",
+    "pattern": "if (key && !goesOn) await this.keys.saveListKey(to, key);",
     "mutation": "",
     "tests": ["src/lib/background/lists-controller.test.ts"]
   },
@@ -5137,7 +5137,7 @@
     "id": "first-list-without-key-keeps-id",
     "what": "a private first list whose key is not here keeps its id",
     "file": "src/lib/background/lists-controller.ts",
-    "pattern": "if (list.private && !key) throw new Error('list-key-missing');",
+    "pattern": "if (list.private && !key && !goesOn) throw new Error('list-key-missing');",
     "mutation": "",
     "tests": ["src/lib/background/lists-controller.test.ts"]
   },

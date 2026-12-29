@@ -1283,12 +1283,12 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       if (list.private && !listKey) continue;
       try {
         const current = await record(list.id, member, places);
-        // Only opened here, with nothing read into its record yet and nothing waiting in it (made
-        // anew, the databases were lost): nothing is sealed with a key of before. Started anew,
-        // it would take this device's own packs there for known, and they would be lost.
         // Opened by the key it has now: that key is as new as the description it opened.
         const by = metas.get(list.id);
         if (opened && by?.private && !newKeyOwed.has(list.id)) current.keyAt = by.updatedAt;
+        // Only opened here, with nothing read into its record yet and nothing waiting in it (made
+        // anew, the databases were lost): nothing is sealed with a key of before. Started anew,
+        // it would take this device's own packs there for known, and they would be lost.
         const asBefore = before.get(list.id) === Boolean(list.private);
         const nothingHeld = neverRead(current) && current.packs.length === 0;
         if (!rekeyed.has(list.id) && asBefore && nothingHeld) {
