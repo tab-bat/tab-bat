@@ -1346,8 +1346,10 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);
         deps.log('list-rekeyed', { list: list.id, here: rekeyed.has(list.id) });
       } catch (error) {
-        // Not done (a place not read, the record not stored): still to do, tried again next
-        // round; the other lists go on. This one waits: its record is as it was before.
+        // Not done (a place not read, the record not stored): nothing of the list goes out in
+        // this round, its record is as it was before; the other lists go on. Its key changed
+        // here, or opened by a key: still noted, tried again next round. Made public elsewhere:
+        // nothing notes it, and what waits sealed with the key of before goes out as it is.
         notSealedAnew.add(list.id);
         records.drop(list.id);
         if (deps.statusOf(list.id) !== 'unloaded') {
