@@ -361,6 +361,14 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       await browser.storage.session?.set({ [PRIVATE_SESSION_KEY]: nodes });
     },
     readSession: readPrivateSession,
+    // To the view that did it, else (in the browser, the popup) to all: each view has a selection
+    // of its own, and what another one did does not change what its Ctrl+Z means.
+    acted: (area, by) => {
+      const port = by as Browser.runtime.Port | undefined;
+      const message: ToViewMessage = { type: 'acted', area };
+      if (port && isTreePageUrl(port.sender?.url)) tellView(port, message);
+      else broadcast(message);
+    },
     keepUndo: async (steps) => {
       await browser.storage.session?.set({ [UNDO_SESSION_KEY]: steps });
     },
@@ -1454,6 +1462,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
             ? undefined
             : viewMessages.handleViewMessage(message, port),
         ask,
+        port,
       );
       // A turn of its own, after the save.
       if (answeredWithDone(message)) enqueue(() => tellView(port, { type: 'done' }));

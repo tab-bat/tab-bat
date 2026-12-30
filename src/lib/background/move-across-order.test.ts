@@ -494,9 +494,10 @@ describe('undo and redo of a move out of or into the private windows', () => {
     expect(settledShape()).toEqual(moved);
     await step('undo', from);
     expect(shape(t)).toEqual(start);
-    // The older step is next.
+    // The older step is next, in the history of its window.
     expect(older).toMatchObject({ name: 'Older step' });
-    await t.fromView({ type: 'undo' });
+    const isPrivate = listOf(t.state.sync.tree.map, other.window) === PRIVATE_LIST;
+    await t.fromView({ type: 'undo', area: isPrivate ? 'private' : 'normal' });
     expect(t.state.sync.tree.get(other.window)).not.toMatchObject({ name: 'Older step' });
   });
 });

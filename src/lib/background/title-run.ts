@@ -655,6 +655,7 @@ export function createTitleRun(
         return {
           ...actions.naming(own.written, t.background.titlesFetched, t.background.getTitles),
           joins: own.key,
+          quiet: true,
         };
       });
     });

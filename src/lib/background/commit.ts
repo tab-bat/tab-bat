@@ -11,22 +11,35 @@ import { t } from '../i18n';
 import { UnsavedChanges } from '../storage/unsaved';
 import type { Agreed, CopiesHere, ParkedList, TreeStore } from '../storage/db';
 import { listOf, topLevelOf } from '../tree/lists';
-import { crossings, privateListsUndoLeaves, putBack, PrivateFilter } from '../tree/private-list';
+import {
+  crossings,
+  neverStored,
+  privateListsUndoLeaves,
+  putBack,
+  PrivateFilter,
+} from '../tree/private-list';
 import type { TreeSync } from '../tree/sync';
 import { Tree, type TreeChanges } from '../tree/tree';
 import { PRIVATE_LIST, ROOT_ID, type ListId, type NodeId, type TreeNode } from '../tree/types';
 import { isKnown, UNKNOWN, unknownOnError, type Unknown } from '../unknown';
-import { historyOf, PRIVATE_STEPS_KEPT, UNDO_STEPS_KEPT } from '../undo-history';
 import {
-  alongOut,
-  heldBelow,
+  HISTORY_AREAS,
+  historyOf,
+  stepCount,
+  UNDO_STEPS_KEPT,
+  type HistoryArea,
+} from '../undo-history';
+import {
+  areaOf,
+  copiesAcross,
   joinedParts,
+  movedOnWindows,
   listsNoted,
   privatePartsOf,
   privateWindowGone,
-  trimSteps,
   withoutGoneWindows,
-  type HeldEntry,
+  withoutLists,
+  type AcrossEntry,
   type PrivateLabel,
   type PrivateParts,
 } from './private-steps';
@@ -85,6 +98,13 @@ export interface Undoable {
    */
   joins?: string;
   /**
+   * Made by something that goes on by itself while the user is elsewhere (getting titles):
+   * Ctrl+Z keeps to what the user is at (`CommitDeps.acted`).
+   */
+  quiet?: true;
+  /** Undo and redo: the history of the step taken back, where the new one goes too. */
+  area?: HistoryArea;
+  /**
    * Which list the step goes to: a normal step onto the undo list (and redo starts over),
    * an undo onto the redo list, a redo back onto the undo list.
    */
@@ -115,13 +135,10 @@ export interface UndoStep extends Undoable {
   crossing?: CrossingPath;
   /** What it has to do with the private windows: forgotten when they close. */
   privately?: PrivateParts;
-  /**
-   * What it took into the private windows without changing it (`heldBelow`): undo brings back
-   * what of it is gone by then. What is still there is not touched.
-   */
-  held?: ReadonlyMap<NodeId, HeldEntry>;
-  /** What went out of the private windows with what it moved (`alongOut`): goes back with it. */
-  along?: ReadonlySet<NodeId>;
+  /** What it took between the private windows and a list, as it was (`copiesAcross`). */
+  across?: ReadonlyMap<NodeId, AcrossEntry>;
+  /** Counts the steps of both histories: the one made last is the latest of all. */
+  made?: number;
 }
 
 /**
@@ -183,6 +200,11 @@ export interface CommitDeps {
         >)
     | undefined;
   broadcast: (message: ToViewMessage) => void;
+  /**
+   * A step was made, taken back or done again just now, in this history. `by`: who asked for it
+   * (`enqueue`), undefined for what came from the browser. Never throws.
+   */
+  acted?: (area: HistoryArea, by: unknown) => void;
   now: () => number;
   log: (kind: string, data?: Record<string, unknown>) => void;
   /** Everything as a backup, private lists sealed. */
@@ -271,6 +293,7 @@ export function errorText(error: unknown): string {
 
 /** A step and what it went on with later (`Undoable.joins`), as one. */
 function joined(before: UndoStep, later: UndoStep): UndoStep {
+  const across = joinedAcross(before.across, later.across);
   const labelLists = [...new Set([...(before.labelLists ?? []), ...(later.labelLists ?? [])])];
   return {
     ...later,
@@ -278,18 +301,37 @@ function joined(before: UndoStep, later: UndoStep): UndoStep {
     at: before.at,
     ...(labelLists.length > 0 ? { labelLists } : {}),
     privately: joinedParts(before.privately, later.privately),
-    ...(before.held || later.held
-      ? { held: new Map([...(later.held ?? []), ...(before.held ?? [])]) }
-      : {}),
-    ...(before.along || later.along
-      ? { along: new Set([...(before.along ?? []), ...(later.along ?? [])]) }
-      : {}),
+    across,
     // As each entry was before all of it, and as it is after all of it.
     previous: new Map([...later.previous, ...before.previous]),
-    lists: new Map([...later.lists, ...before.lists]),
+    lists: new Map([
+      ...later.lists,
+      // Went along with its parent in the first of them: from there.
+      ...[...(before.across ?? [])].flatMap(([id, { list }]) =>
+        later.lists.has(id) ? [[id, list] as const] : [],
+      ),
+      ...before.lists,
+    ]),
     listsAfter: new Map([...before.listsAfter, ...later.listsAfter]),
     nodesAfter: new Map([...before.nodesAfter, ...later.nodesAfter]),
   };
+}
+
+/** What two steps took over the line, as one: from where the first had it to where it is now. */
+function joinedAcross(
+  before: UndoStep['across'],
+  later: UndoStep['across'],
+): UndoStep['across'] | undefined {
+  if (!before) return later;
+  const across = new Map(before);
+  for (const [id, entry] of later ?? []) {
+    const first = across.get(id);
+    if (!first) across.set(id, entry);
+    // Over the line and back: it did not cross.
+    else if (neverStored(first.list) === neverStored(entry.to)) across.delete(id);
+    else across.set(id, { ...first, to: entry.to });
+  }
+  return across.size > 0 ? across : undefined;
 }
 
 /**
@@ -307,10 +349,49 @@ function changedNothing(
   );
 }
 
+/** Puts what `left` gives in the place of each step, or takes it out; whether any changed. */
+function replaceSteps(steps: UndoStep[], left: (step: UndoStep) => UndoStep | undefined): boolean {
+  let changed = false;
+  for (const step of [...steps]) {
+    const now = left(step);
+    if (now === step) continue;
+    changed = true;
+    // The same step still, for a run of undo on its way through the history.
+    if (now) Object.assign(step, now);
+    else steps.splice(steps.indexOf(step), 1);
+  }
+  return changed;
+}
+
+/** Whether a private window went with this change, and none is left. */
+function lastPrivateWent(taken: TreeChanges, now: ReadonlyMap<NodeId, TreeNode>): boolean {
+  const went = [...taken.previous].some(([id, node]) => {
+    const list = taken.lists.get(id);
+    return node?.type === 'window' && list !== undefined && neverStored(list);
+  });
+  if (!went) return false;
+  return !(now.get(ROOT_ID)?.children ?? []).some((id) => {
+    const node = now.get(id);
+    return node?.type === 'window' && neverStored(node.listId);
+  });
+}
+
 export class Commit {
   private queue: Promise<void> = Promise.resolve();
-  private readonly undoSteps: UndoStep[] = [];
-  private readonly redoSteps: UndoStep[] = [];
+  /**
+   * The two histories, each with its steps to undo and to redo, the oldest first. The private one
+   * is about the private windows only and stays in this memory (`areaOf`).
+   */
+  private readonly steps: Record<HistoryArea, Record<'undo' | 'redo', UndoStep[]>> = {
+    normal: { undo: [], redo: [] },
+    private: { undo: [], redo: [] },
+  };
+  /** Private windows whose content moved on, with the one it is in now (`movedOnWindows`). */
+  private readonly movedOn = new Map<NodeId, NodeId>();
+  /** How many steps were made (`UndoStep.made`). */
+  private stepsMade = 0;
+  /** Who asked for the task running now (`enqueue`). */
+  private taskBy: unknown;
   /** Changes a write could not save: they go with the next one. */
   private readonly unsaved = new UnsavedChanges();
   private saveFailing = false;
@@ -520,12 +601,14 @@ export class Commit {
 
   /**
    * Runs tasks strictly one after another, then saves and broadcasts their changes.
-   * A task that returns an `Undoable` becomes a step that `undo` can take back.
+   * A task that returns an `Undoable` becomes a step that `undo` can take back. `by`: the view
+   * that asked for it (`CommitDeps.acted`).
    */
-  enqueue(task: Task, answers?: string): void {
+  enqueue(task: Task, answers?: string, by?: unknown): void {
     this.queue = this.queue
       .then(
         this.watched(async () => {
+          this.taskBy = by;
           const made = await Promise.resolve()
             .then(task)
             .catch((error: unknown) => {
@@ -801,7 +884,9 @@ export class Commit {
     const keep = this.deps.keepUndo;
     if (!keep) return;
     if (!this.undoBehind && seen === this.undoPrivateSeen) return;
-    const stored = undoForSession(this.undoSteps, this.redoSteps, (id) => kept.has(id));
+    const stored = undoForSession(this.steps.normal.undo, this.steps.normal.redo, (id) =>
+      kept.has(id),
+    );
     this.undoBehind = false;
     this.undoPrivateSeen = seen;
     try {
@@ -833,8 +918,13 @@ export class Commit {
    */
   private tellUndoIfPrivateChanged(seen: string): void {
     if (this.undoStatePrivateSeen === undefined || seen === this.undoStatePrivateSeen) return;
-    if (this.undoSteps.length === 0 && this.redoSteps.length === 0) return;
+    if (this.empty) return;
     this.tell(this.undoState());
+  }
+
+  /** Whether neither history has a step. */
+  private get empty(): boolean {
+    return HISTORY_AREAS.every((area) => stepCount(this.steps[area]) === 0);
   }
 
   /**
@@ -843,10 +933,10 @@ export class Commit {
    * Only at the start, before any step of this run.
    */
   restoreSteps(value: unknown, usable: (listId: ListId) => boolean): void {
-    if (this.undoSteps.length > 0 || this.redoSteps.length > 0) return;
+    if (!this.empty) return;
     const { undo, redo } = undoFromSession(value, usable, UNDO_STEPS_KEPT);
-    this.undoSteps.push(...undo);
-    this.redoSteps.push(...redo);
+    this.steps.normal.undo.push(...undo);
+    this.steps.normal.redo.push(...redo);
     // Written again with the next save: what was left out goes from there too.
     this.undoBehind = true;
     if (undo.length + redo.length === 0) return;
@@ -974,6 +1064,8 @@ export class Commit {
       await this.keepUndoInSession();
       return;
     }
+    /** The history this made a step in. */
+    let acted: HistoryArea | undefined;
     // Steps about private windows that are gone now go too, also in every open view.
     // From here to the save nothing may throw: the changes are taken, and noted nowhere yet.
     let forgot: boolean;
@@ -982,13 +1074,12 @@ export class Commit {
     } catch (error) {
       this.deps.log('undo-step-error', { message: errorForLog(error) });
       // What a step still holds of a private window is not known: none is kept.
-      this.forgetSteps();
+      for (const area of HISTORY_AREAS) this.forgetSteps(area);
       forgot = true;
     }
     try {
       if (undoable && !(kind === 'step' && changedNothing(undoable, taken, sync.tree.map))) {
-        const { kind = 'step', ...rest } = undoable;
-        const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;
+        const { kind = 'step', area: takenIn, quiet, ...rest } = undoable;
         const noted = (of: TreeChanges) =>
           listsNoted(of, sync.tree.map, (listId) => this.keptPrivateNow().has(listId));
         const lists = noted(changes);
@@ -1015,8 +1106,8 @@ export class Commit {
             ...taken.upserts.map((node) => [node.id, node] as const),
           ]),
           ...(crossing ? { crossing } : {}),
-          held: heldBelow(lists, sync.tree.map),
-          along: alongOut(lists, sync.tree.map),
+          across: copiesAcross({ previous: lasting, lists }, sync.tree.map),
+          made: ++this.stepsMade,
           privately: privatePartsOf(
             { ...taken, lists: noted(taken) },
             sync.tree.map,
@@ -1024,23 +1115,20 @@ export class Commit {
           ),
         };
         // Of a private window that closed with this step, nothing is kept, not even for undo.
-        const step = this.withoutGone(made);
+        const whole = this.withoutGone(made);
+        const step =
+          whole && kind !== 'step' && takenIn === 'private'
+            ? withoutLists(whole, sync.tree.map, t.background.changeStep)
+            : whole;
         if (step) {
-          const before =
-            kind === 'step' && rest.joins !== undefined
-              ? steps.findIndex((one) => one.joins === rest.joins && one.crossing === crossing)
-              : -1;
-          if (before < 0) steps.push(step);
-          else steps[before] = joined(steps[before]!, step);
-          trimSteps(steps, UNDO_STEPS_KEPT, PRIVATE_STEPS_KEPT);
-          if (kind === 'step') this.redoSteps.length = 0;
-          this.undoBehind = true;
+          const area = this.addStep(step, kind, takenIn);
+          if (!quiet) acted = area;
         }
       }
     } catch (error) {
       // Only the step is lost. What could be done again stood on the state before it.
       this.deps.log('undo-step-error', { message: errorForLog(error) });
-      if (kind === 'step') this.redoSteps.length = 0;
+      if (kind === 'step') for (const area of HISTORY_AREAS) this.steps[area].redo.length = 0;
       this.undoBehind = true;
     }
     // Saved first, then the views are told: nothing between taking the changes and saving
@@ -1054,6 +1142,7 @@ export class Commit {
       this.saveFailed(error);
     }
     if (undoable || forgot) this.tell(this.undoState());
+    if (acted) this.deps.acted?.(acted, this.taskBy);
     this.tell({
       type: 'patch',
       upserts: changes.upserts,
@@ -1170,13 +1259,61 @@ export class Commit {
   }
 
   /**
-   * What `undo` would take back next and `redo` would do again, with the steps behind them:
-   * labels, times and the private lists each would take entries out of.
+   * Puts a step onto its history: a normal step onto the steps to undo (and redo of that history
+   * starts over), an undo or redo onto the other stack of the history it was taken from (`takenIn`).
+   * Gives the history.
    */
+  private addStep(
+    step: UndoStep,
+    kind: 'step' | 'undo' | 'redo',
+    takenIn?: HistoryArea,
+  ): HistoryArea {
+    const now = this.sync.tree.map;
+    let whole = step;
+    let area = kind === 'step' ? areaOf(step, now) : (takenIn ?? 'normal');
+    let at = -1;
+    if (kind === 'step' && step.joins !== undefined) {
+      for (const one of HISTORY_AREAS) {
+        const { undo } = this.steps[one];
+        const before = undo.findIndex(
+          (other) => other.joins === step.joins && other.crossing === step.crossing,
+        );
+        if (before < 0) continue;
+        whole = joined(undo[before]!, step);
+        // A private step that goes on in a list belongs to the normal history, never the other
+        // way round.
+        area = one === 'normal' ? one : areaOf(whole, now);
+        if (area === one) at = before;
+        else undo.splice(before, 1);
+        break;
+      }
+    }
+    const steps = this.steps[area][kind === 'undo' ? 'redo' : 'undo'];
+    if (at < 0) steps.push(whole);
+    else steps[at] = whole;
+    steps.splice(0, Math.max(0, steps.length - UNDO_STEPS_KEPT));
+    if (kind === 'step') this.steps[area].redo.length = 0;
+    this.undoBehind = true;
+    return area;
+  }
+
   /** Whether the steps to undo hold the one with this key (`Undoable.joins`). */
   holdsStep(key: string): boolean {
-    return this.undoSteps.some((step) => step.joins === key);
+    return HISTORY_AREAS.some((area) => this.steps[area].undo.some((step) => step.joins === key));
   }
+
+  /** The step made last of all that undo can take back, in whichever history it is. */
+  latestMade(): UndoStep | undefined {
+    const [normal, ofPrivate] = [this.latest('undo'), this.latest('undo', 'private')];
+    if (!normal || !ofPrivate) return normal ?? ofPrivate;
+    return (normal.made ?? 0) > (ofPrivate.made ?? 0) ? normal : ofPrivate;
+  }
+
+  /**
+   * What `undo` would take back next and `redo` would do again, with the steps behind them:
+   * labels, times and the private lists each would take entries out of. For both histories; the
+   * private one only when it has a step.
+   */
 
   undoState(): Extract<ToViewMessage, { type: 'undo-state' }> {
     const kept = this.keptPrivateNow();
@@ -1184,10 +1321,14 @@ export class Commit {
     const sync = this.deps.sync();
     const leaves = (step: UndoStep) =>
       sync ? privateListsUndoLeaves((id) => kept.has(id), step, sync.tree.map) : [];
+    const told = (area: HistoryArea) => ({
+      undo: historyOf(this.steps[area].undo, leaves),
+      redo: historyOf(this.steps[area].redo, leaves),
+    });
     return {
       type: 'undo-state',
-      undo: historyOf(this.undoSteps, leaves),
-      redo: historyOf(this.redoSteps, leaves),
+      ...told('normal'),
+      ...(stepCount(this.steps.private) > 0 ? { private: told('private') } : {}),
     };
   }
 
@@ -1195,8 +1336,8 @@ export class Commit {
    * The private lists that taking back the latest step of a stack would take entries out of,
    * on the tree and the lists as they are now: only with the user's yes (see `takeBack`).
    */
-  leavesOf(kind: 'undo' | 'redo'): ListId[] {
-    const step = this.latest(kind);
+  leavesOf(kind: 'undo' | 'redo', area: HistoryArea = 'normal'): ListId[] {
+    const step = this.latest(kind, area);
     const sync = this.deps.sync();
     if (!step || !sync) return [];
     const kept = this.keptPrivateNow();
@@ -1204,22 +1345,52 @@ export class Commit {
   }
 
   /** A step without what it holds of private windows that are gone; undefined: nothing left. */
-  private withoutGone(
-    step: UndoStep,
-    gone = privateWindowGone(this.sync.tree.map),
-  ): UndoStep | undefined {
+  private withoutGone(step: UndoStep, gone = this.windowGone()): UndoStep | undefined {
     return withoutGoneWindows(step, gone, t.background.changeStep);
+  }
+
+  /** Whether a private window is gone, and all it held with it. */
+  private windowGone(): (id: NodeId, windowId: number | null) => boolean {
+    const gone = privateWindowGone(this.sync.tree.map);
+    return (id, windowId) => {
+      if (!gone(id, windowId)) return false;
+      let at = id;
+      for (let left = this.movedOn.size; left > 0 && this.movedOn.has(at); left--) {
+        at = this.movedOn.get(at)!;
+      }
+      return at === id || gone(at, null);
+    };
   }
 
   /**
    * Nothing of a private window stays once it has closed (decision 0002): undo and redo forget
-   * it, however it went (closed in the browser or here, deleted, merged). `taken`: what the task
-   * running now changed. Gives whether a step changed or went.
+   * it, however it went (closed in the browser or here, deleted). One whose content moved on to
+   * another private window is kept until that one closes. `taken`: what the task running now
+   * changed. Gives whether a step changed or went.
    */
   private forgetGoneWindows(taken: TreeChanges): boolean {
-    const stacks = [this.undoSteps, this.redoSteps];
-    if (!stacks.some((steps) => steps.some((step) => step.privately))) return false;
+    const { normal, private: own } = this.steps;
     const now = this.sync.tree.map;
+    // One that is back (undo) counts for itself again.
+    for (const id of this.movedOn.keys()) if (now.has(id)) this.movedOn.delete(id);
+    const made = [...normal.undo, ...normal.redo, ...own.undo, ...own.redo].sort(
+      (a, b) => (b.made ?? 0) - (a.made ?? 0),
+    );
+    for (const [id, to] of movedOnWindows(taken, made, now)) this.movedOn.set(id, to);
+    let changed = false;
+    // The last private window went: so does the private history, also what it holds of notes
+    // beside the windows.
+    if (stepCount(own) > 0 && lastPrivateWent(taken, now)) {
+      own.undo.length = own.redo.length = 0;
+      changed = true;
+    }
+    // What was moved out of the private windows since is no matter of theirs any more.
+    for (const steps of [own.undo, own.redo]) {
+      changed =
+        replaceSteps(steps, (step) => withoutLists(step, now, t.background.changeStep)) || changed;
+    }
+    const stacks = [normal.undo, normal.redo, own.undo, own.redo];
+    if (!stacks.some((steps) => steps.some((step) => step.privately))) return changed;
     // An entry that goes belongs to the window it went from, wherever a step knew it.
     const went = privatePartsOf(
       {
@@ -1228,18 +1399,13 @@ export class Commit {
       },
       now,
     );
-    const gone = privateWindowGone(now);
-    let changed = false;
+    const gone = this.windowGone();
     for (const steps of stacks) {
-      for (const step of [...steps]) {
-        step.privately = joinedParts(step.privately, went, { only: true });
-        const left = this.withoutGone(step, gone);
-        if (left === step) continue;
-        changed = true;
-        // The same step still, for a run of undo on its way through the history.
-        if (left) Object.assign(step, left);
-        else steps.splice(steps.indexOf(step), 1);
-      }
+      changed =
+        replaceSteps(steps, (step) => {
+          step.privately = joinedParts(step.privately, went, { only: true });
+          return this.withoutGone(step, gone);
+        }) || changed;
     }
     if (changed) this.undoBehind = true;
     return changed;
@@ -1249,38 +1415,50 @@ export class Commit {
    * The steps from the latest of a stack to the one with this id, as they are now; undefined
    * when it is not there any more.
    */
-  through(kind: 'undo' | 'redo', id: string): ReadonlySet<UndoStep> | undefined {
-    const steps = this.stepsOf(kind);
+  through(
+    kind: 'undo' | 'redo',
+    id: string,
+    area: HistoryArea = 'normal',
+  ): ReadonlySet<UndoStep> | undefined {
+    const steps = this.stepsOf(kind, area);
     const at = steps.findIndex((step) => step.id === id);
     return at < 0 ? undefined : new Set(steps.slice(at));
   }
 
+  /** The history that has the step with this id on this stack. */
+  areaWith(kind: 'undo' | 'redo', id: string): HistoryArea | undefined {
+    return HISTORY_AREAS.find((area) => this.steps[area][kind].some((step) => step.id === id));
+  }
+
   /** The steps of a stack, the oldest first. */
-  stepsOf(kind: 'undo' | 'redo'): readonly UndoStep[] {
-    return kind === 'undo' ? this.undoSteps : this.redoSteps;
+  stepsOf(kind: 'undo' | 'redo', area: HistoryArea = 'normal'): readonly UndoStep[] {
+    return this.steps[area][kind];
   }
 
   /** The step `undo` (or `redo`) would take back next. */
-  latest(kind: 'undo' | 'redo'): UndoStep | undefined {
-    return (kind === 'undo' ? this.undoSteps : this.redoSteps).at(-1);
+  latest(kind: 'undo' | 'redo', area: HistoryArea = 'normal'): UndoStep | undefined {
+    return this.steps[area][kind].at(-1);
   }
 
   /** The step is taken back in the tree: off its list (if it is still the latest). */
-  taken(kind: 'undo' | 'redo', step: UndoStep): void {
-    const steps = kind === 'undo' ? this.undoSteps : this.redoSteps;
+  taken(kind: 'undo' | 'redo', step: UndoStep, area: HistoryArea = 'normal'): void {
+    const steps = this.steps[area][kind];
     if (steps.at(-1) === step) steps.pop();
     this.undoBehind = true;
     this.tell(this.undoState());
   }
 
   /**
-   * Undo and redo forget their steps: a list leaves this device (parked, left, deleted), so
-   * that none brings its entries back into another list, or the user clears the history.
+   * Undo and redo of a history forget their steps: a list leaves this device (parked, left,
+   * deleted), so that none brings its entries back into another list, or the user clears the
+   * history. The private one holds nothing of a list and stays when one leaves.
    */
-  forgetSteps(): void {
-    if (this.undoSteps.length === 0 && this.redoSteps.length === 0) return;
-    this.undoSteps.length = 0;
-    this.redoSteps.length = 0;
+  forgetSteps(area: HistoryArea = 'normal'): void {
+    const { undo, redo } = this.steps[area];
+    if (undo.length + redo.length === 0) return;
+    undo.length = redo.length = 0;
+    // The session's memory never has the private ones.
+    if (area === 'private') return this.tell(this.undoState());
     // Forgotten in the session's memory too, at once: a restart must not bring them back.
     this.undoBehind = true;
     this.toForget = true;

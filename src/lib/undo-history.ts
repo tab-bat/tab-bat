@@ -22,16 +22,27 @@ export interface UndoHistory {
   redo: HistoryStep[];
 }
 
-/** At most this many steps per stack, undo and redo each. */
+/**
+ * The two histories: one of the private windows, and the normal one for everything else, also
+ * for private lists and for what goes between the private windows and a list.
+ */
+export type HistoryArea = 'normal' | 'private';
+export const HISTORY_AREAS = ['normal', 'private'] as const;
+
+/** Undo and redo of both histories. */
+export type UndoHistories = Record<HistoryArea, UndoHistory>;
+
+/** The history a view's message means; anything unknown is the normal one. */
+export const areaMeant = (area: unknown): HistoryArea =>
+  area === 'private' ? 'private' : 'normal';
+
+/** At most this many steps per stack: undo and redo each, of each history. */
 export const UNDO_STEPS_KEPT = 30;
 
-/**
- * Steps only about the private windows count for themselves, with this limit: they do not push
- * out the normal ones, nor the other way round.
- */
-export const PRIVATE_STEPS_KEPT = 30;
-
 export const NO_HISTORY: UndoHistory = { undo: [], redo: [] };
+
+/** How many steps a history has, those to redo too. */
+export const stepCount = ({ undo, redo }: UndoHistory): number => undo.length + redo.length;
 
 /**
  * The steps of a stack as the views get them: the one taken next first. `leaves` gives what

@@ -11,6 +11,7 @@ import {
   type NamedStep,
   type NamedText,
 } from '../undo-label';
+import { areaMeant } from '../undo-history';
 import { bringsTabsIn, cameTwice, meantTwice, windowsOfTabs } from '../tree/already-there';
 import { nextTab } from '../tree/next-tab';
 import { markOnSwitchOn } from '../tree/reading-mark';
@@ -902,17 +903,19 @@ export function createViewMessages(
     undo: async (message) => {
       titles.stopForUndo();
       return takeBack('undo', {
+        area: areaMeant(message.area),
         leave: agreedLists(message.leave),
         through: message.through,
       });
     },
-    'clear-history': () => {
+    'clear-history': (message) => {
       log('clear-history');
-      commit.forgetSteps();
+      commit.forgetSteps(areaMeant(message.area));
     },
     redo: async (message) => {
       titles.stopForUndo();
       return takeBack('redo', {
+        area: areaMeant(message.area),
         leave: agreedLists(message.leave),
         through: message.through,
       });
@@ -1029,7 +1032,7 @@ export function createViewMessages(
       const pairs = message.pairs.filter((pair) => isNodeId(pair?.added) && isNodeId(pair?.older));
       if (pairs.length === 0) return;
       // Part of the step the tabs came with, if nothing came after it.
-      const latest = commit.latest('undo');
+      const latest = commit.latestMade();
       const before = latest?.joins === message.key ? latest : undefined;
       if (before?.crossing) commit.allowCrossing(before.crossing);
       const kept = await older.keepOlder(pairs, {
@@ -1086,7 +1089,7 @@ export function createViewMessages(
     ].join(' ');
     const key = crypto.randomUUID();
     commit.enqueue(() => {
-      const latest = commit.latest('undo');
+      const latest = commit.latestMade();
       tellView(port, {
         ...notice(said),
         twice: {

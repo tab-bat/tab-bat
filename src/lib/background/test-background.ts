@@ -367,6 +367,7 @@ export async function testBackground({
     store: () => state.store,
     sync: () => state.sync,
     broadcast: (message) => views.push(message),
+    acted: (area) => views.push({ type: 'acted', area }),
     now: Date.now,
     log,
     backupData: () => listsCtl.backupData(),

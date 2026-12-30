@@ -643,13 +643,7 @@ export function createMoveActions(
     // The browser can keep tabs elsewhere (a pinned one stays left), and a pinned one loses its
     // pin in another window: that is the step then, and undo pins it again.
     if (destinationId !== undefined) await followStrip(destinationId, openMoved);
-    // Undo moves them back, open. Within the private windows no step of its own: the browser
-    // keeps its order there, and the tree follows. In a move with others it must not cost
-    // those their step: a normal tab moved into a private window would be lost with it.
-    const landed = merging ? targetId : nodeId;
-    if (neverStored(listOf(state.sync.tree.map, landed))) {
-      return { ...named, moveBack: openMoved, onlyInOthers: true };
-    }
+    // Undo moves them back, open.
     return { ...named, moveBack: openMoved };
   }
 

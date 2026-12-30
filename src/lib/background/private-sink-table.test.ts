@@ -544,16 +544,16 @@ const messages: Record<FromViewMessage['type'], Row> = {
   },
   undo: async (w) => {
     await deleteOne(w);
-    await send(w, { type: 'undo' });
+    await send(w, { type: 'undo', area: 'private' });
   },
   redo: async (w) => {
     await deleteOne(w);
-    await send(w, { type: 'undo' });
-    await send(w, { type: 'redo' });
+    await send(w, { type: 'undo', area: 'private' });
+    await send(w, { type: 'redo', area: 'private' });
   },
   'clear-history': async (w) => {
     await deleteOne(w);
-    await send(w, { type: 'clear-history' });
+    await send(w, { type: 'clear-history', area: 'private' });
   },
   batch: (w) =>
     send(w, {
@@ -824,7 +824,7 @@ describe('every message from a view, on a private window', () => {
       messages: [{ type: 'move', nodeId: w.saved, targetId: w.one, position: 'before' }],
     });
     await w.t.settle();
-    const labels = w.t.commit.undoState().undo.map((step) => step.label);
+    const labels = w.t.commit.undoState().private!.undo.map((step) => step.label);
     expect(labels.some((label) => label.includes(w.secret))).toBe(true);
     await expectNoSink(w.t, w.secret, { ids: w.ids });
   });

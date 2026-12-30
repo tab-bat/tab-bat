@@ -890,6 +890,11 @@ export class TreeSync {
       staysOpen?: ReadonlySet<NodeId>;
       /** What was open and is closed for this undo or redo, without what it opens again. */
       closed?: ReadonlySet<NodeId>;
+      /**
+       * Entries that go back whole, as `previous` has them, with nothing they became since: over
+       * the line between private windows and lists.
+       */
+      whole?: ReadonlySet<NodeId>;
     } = {},
   ): void {
     const listsAfter = after.lists ?? new Map<NodeId, ListId>();
@@ -921,7 +926,7 @@ export class TreeSync {
     previous = new Map(
       [...previous].map(([id, before]) => [
         id,
-        after.nodes?.has(id)
+        after.nodes?.has(id) && !after.whole?.has(id)
           ? fieldsUndone(before, after.nodes.get(id) ?? null, this.tree.get(id))
           : before,
       ]),

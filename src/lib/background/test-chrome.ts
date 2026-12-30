@@ -6,12 +6,13 @@ import type { TestBackground } from './test-background';
 /**
  * The browser's windows and tabs as moving, closing and opening use them: `tabs.move` moves
  * them in the model too. `removed` notes, for each tab closed, whether its entry was saved
- * (no browser id any more) at that moment.
+ * (no browser id any more) at that moment. `after`: its new ids start this much later, for a
+ * background that starts again with the same browser.
  */
-export function fakeChrome(t: TestBackground) {
-  let nextTabId = 100;
-  let nextWindowId = 50;
-  let nextGroupId = 900;
+export function fakeChrome(t: TestBackground, { after = 0 }: { after?: number } = {}) {
+  let nextTabId = 100 + after;
+  let nextWindowId = 50 + after;
+  let nextGroupId = 900 + after;
   const removed: { id: number; savedFirst: boolean }[] = [];
   const moves: number[] = [];
   vi.spyOn(browser.system.display, 'getInfo').mockImplementation((() =>

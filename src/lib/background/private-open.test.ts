@@ -248,7 +248,7 @@ describe('opening a tab of a private window', () => {
           tabs: w.tabs.map((tab) => t.browserModel.tab(tab.id)!),
         })),
       )) as never);
-    t.commit.enqueue(() => t.actions.takeBack('undo'));
+    t.commit.enqueue(() => t.actions.takeBack('undo', { area: 'private' }));
     await t.settle();
 
     expect(fake.created.filter((props) => props.url !== undefined)).toEqual([]);

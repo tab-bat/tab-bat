@@ -559,7 +559,7 @@ describe('privateListsUndoLeaves: what taking back a step takes out of private l
     const step = (id: string, list: typeof MAIN_LIST) => ({
       lists: new Map<string, typeof MAIN_LIST>(),
       listsAfter: new Map<string, typeof MAIN_LIST>(),
-      held: new Map([[id, { list }]]),
+      across: new Map([[id, { list, to: PRIVATE_LIST }]]),
     });
     expect(privateListsUndoLeaves(isKept, step('p', A), tree())).toEqual([PRIVATE_LIST]);
     // In a list by now, or gone.

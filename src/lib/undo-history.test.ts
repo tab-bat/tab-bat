@@ -6,7 +6,6 @@ import {
   historyOf,
   historyRows,
   leavesUpTo,
-  PRIVATE_STEPS_KEPT,
   UNDO_STEPS_KEPT,
   type HistoryStep,
 } from './undo-history';
@@ -19,7 +18,6 @@ describe('the undo history', () => {
     for (const language of ['en', 'de'] as const) {
       const text = JSON.stringify(textsIn(help, language).undoText);
       expect(text).toMatch(new RegExp(`(last|letzten) ${UNDO_STEPS_KEPT} (steps|Schritte)`));
-      expect(text).toMatch(new RegExp(`(have|es) ${PRIVATE_STEPS_KEPT} (of their own|eigene)`));
     }
   });
 

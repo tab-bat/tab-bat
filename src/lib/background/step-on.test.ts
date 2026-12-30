@@ -303,7 +303,7 @@ describe('"Open the next, leave this one open"', () => {
     await press(true, 'next-1');
     expect(isOpen(t, current)).toBe(true);
     expect(isOpen(t, 'next-1')).toBe(true);
-    await t.fromView({ type: 'undo' });
+    await t.fromView({ type: 'undo', area: 'private' });
     expect(tab(t, 'next-1')).toMatchObject({ chromeTabId: null });
     expect(JSON.stringify(await t.store.loadNodes())).not.toContain('next-1');
     expect(JSON.stringify(t.logged)).not.toContain('next-1');
