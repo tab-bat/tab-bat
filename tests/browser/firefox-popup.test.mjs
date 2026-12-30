@@ -113,7 +113,8 @@ test('Firefox: the popup', { timeout: 180000, skip }, async (t) => {
 
   await t.test('the search has the focus; Esc leads back a step at a time', async () => {
     await s.openPopup(sourceId);
-    assert.equal(await s.inPopup((v) => v.document.activeElement.type), 'search');
+    const inSearch = () => s.inPopup((v) => v?.document.activeElement?.type === 'search');
+    assert.ok(await waitFor(inSearch), 'the search has the focus once the popup is drawn');
     await press('.this-tab .lead');
     await press('.this-tab .entries button');
     const label = () => s.inPopup((v) => v.document.activeElement.getAttribute('aria-label'));
