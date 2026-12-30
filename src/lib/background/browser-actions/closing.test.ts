@@ -5,13 +5,13 @@ import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { t as texts } from '../../i18n';
 import { fakeStrip } from '../../test/fake-strip';
 import { TreeSync } from '../../tree/sync';
-import { TestTree } from '../../tree/test-tree';
+import { listId, TestTree } from '../../tree/test-tree';
 import { Tree } from '../../tree/tree';
-import { PRIVATE_LIST } from '../../tree/types';
+import { MAIN_LIST, PRIVATE_LIST } from '../../tree/types';
 import { WINDOW_CLOSE_GRACE_MS } from '../context';
 import type { Timer } from '../time-limit';
 import { QUIT_LOG_FLUSH_MS } from './closing';
-import { testBackground } from '../test-background';
+import { expectNoSink, testBackground } from '../test-background';
 
 beforeEach(() => {
   fakeBrowser.reset();
@@ -490,6 +490,38 @@ describe('closing saved', () => {
     expect(t.state.sync.tree.get('p')).toMatchObject({ chromeWindowId: 3 });
     expect(t.state.sync.tree.get('pt')).toMatchObject({ chromeTabId: 30 });
   });
+
+  it.each(['save-close-all', 'save-close-quit'] as const)(
+    '%s: a private window closes and nothing of it is stored; one of a private list is kept',
+    async (type) => {
+      const VAULT = listId('vault');
+      const t = await withTree(
+        (tree) => {
+          working(tree);
+          tree.window('p', { chromeWindowId: 3, listId: PRIVATE_LIST });
+          tree.tab('pt', 'p', { chromeTabId: 30, url: 'https://secret.example/' });
+          tree.window('v', { chromeWindowId: 4, listId: VAULT, name: 'Vault' });
+          tree.tab('vt', 'v', { chromeTabId: 40, url: 'https://vault.example/' });
+        },
+        {
+          lists: [
+            { id: MAIN_LIST, name: 'Main', archiveSize: 50 },
+            { id: VAULT, name: 'Vault', private: true, openPrivately: true, archiveSize: 50 },
+          ],
+        },
+      );
+      const remove = vi.spyOn(browser.windows, 'remove').mockResolvedValue();
+      vi.spyOn(browser.windows, 'getAll').mockResolvedValue([]);
+      await t.fromView({ type });
+      expect(remove.mock.calls.map(([id]) => id).sort()).toEqual([1, 3, 4]);
+      expect(t.commit.latest('undo')?.reopen).toEqual(['w', 'v']);
+      const stored = new Map((await t.store.loadNodes()).map((node) => [node.id, node]));
+      expect(stored.get('v')).toMatchObject({ chromeWindowId: null, listId: VAULT });
+      expect(stored.get('vt')).toMatchObject({ chromeTabId: null, url: 'https://vault.example/' });
+      expect(stored.has('p') || stored.has('pt')).toBe(false);
+      await expectNoSink(t, 'secret.example', { ids: { nodes: ['p', 'pt'] } });
+    },
+  );
 
   it('everything, then the browser quits once the step is saved', async () => {
     const t = await withTree((tree) => {

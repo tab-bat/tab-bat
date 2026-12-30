@@ -340,8 +340,8 @@ For windows full of tabs to work through, "Tab by tab ›" in a window's context
 
 ### Closing everything
 
-- ⋯ → "Close all windows and keep them" closes all windows in the browser; they stay saved.
-- ⋯ → "Close all windows, keep them and quit" (at the very end of the menu) then quits the browser too. It may keep running unseen if Chrome may run apps in the background; on a Mac quit with ⌘Q.
+- ⋯ → "Close all windows and keep them" closes all windows in the browser; they stay saved. The private windows (under "Private windows") close too, if Tab-Bat is allowed there, and nothing of them is kept, as when they are closed in the browser; no question comes first. Private windows of a private list stay saved in it.
+- ⋯ → "Close all windows, keep them and quit" (at the very end of the menu) does the same and then quits the browser. It may keep running unseen if Chrome may run apps in the background; on a Mac quit with ⌘Q.
 - Both are also available as browser shortcuts (not set by default).
 
 ### Placeholder page

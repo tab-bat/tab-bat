@@ -26,6 +26,7 @@ What closing a window keeps, how the archive is bounded without deleting what th
 - Tab-Bat's own "close" keeps the entry saved; "delete" removes it (and closes it if open). Children of a deleted tab move up; with Shift the whole subtree goes.
 - When a window closes, each tab records whether it was open, so a saved window can reopen just those.
 - "Close the other tabs and keep them" closes every open tab of the window that is not selected, pinned ones too, and keeps them saved; a saved pinned tab opens pinned again. Not offered in the private windows, where nothing is kept. (2026-11-29, #138: unlike the browser's own "Close other tabs", which leaves pinned tabs open; leaving a tab that is not selected open only because it is pinned would confuse.)
+- 2026-12-30 (#418): "Close all windows and keep them" and "Close all windows, keep them and quit" mean: close everything, as closing the browser would, and keep what is normally kept. So the private windows close too and nothing of them stays, without a question or a notice; the tooltips and the help say it. Windows of a private list that opens privately stay saved in it like any other. Rejected: leaving the private windows open, or asking about them, as both would make "all" depend on what is open.
 
 ### The archive
 
