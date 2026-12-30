@@ -39,7 +39,7 @@ export default defineMessages({
       'The background of Tab-Bat does not answer. When this message goes, choose the target again. If it stays, close this window and try again later.',
     optionOn: 'Add entries to the right-click menu of web pages',
     optionOnHint:
-      'When you right-click a link in a page, “Tab-Bat: Add link to ›” adds it to a window or tab group. A window that is open here gets it as a tab opened in the background. A closed window, or one set to open tabs one by one only, gets it as a saved tab. For the current tab, use the Tab-Bat button in the toolbar.',
+      'When you right-click a link in a page, “Tab-Bat: Add link to ›” adds it to a window or tab group. A window that is open here gets it as a tab opened in the background. A closed window, or one set to open tabs one by one only, gets it as a saved tab. For the current tab, use “This tab ›” in the quick list. It opens at the Tab-Bat icon in the toolbar while “Show the quick list at the toolbar icon” (Settings → The Tab-Bat window) is on.',
     recentLabel: 'Targets used last at the top when you choose a target',
     recentHint:
       'From 0 to 10. Favorites (windows and tab groups) come next. This applies to “Add link to ›”, to “This tab ›” in the quick list and to “Move ›” of a tab in the Tab-Bat window. All three share the same targets.',
@@ -107,7 +107,7 @@ export default defineMessages({
       'Der Hintergrund von Tab-Bat antwortet nicht. Verschwindet diese Meldung, wähle das Ziel noch einmal. Bleibt sie stehen, schließe dieses Fenster und versuch es später noch einmal.',
     optionOn: 'Einträge ins Rechtsklick-Menü von Webseiten aufnehmen',
     optionOnHint:
-      'Klickst du in einer Seite mit rechts auf einen Link, fügt „Tab-Bat: Link hinzufügen zu ›“ ihn einem Fenster oder einer Tabgruppe hinzu. Ein Fenster, das hier offen ist, bekommt ihn als Tab, der im Hintergrund geöffnet wird. Ein geschlossenes Fenster oder eines, das Tabs nur einzeln öffnet, bekommt ihn als gespeicherten Tab. Für den aktuellen Tab nimm das Tab-Bat-Symbol in der Symbolleiste.',
+      'Klickst du in einer Seite mit rechts auf einen Link, fügt „Tab-Bat: Link hinzufügen zu ›“ ihn einem Fenster oder einer Tabgruppe hinzu. Ein Fenster, das hier offen ist, bekommt ihn als Tab, der im Hintergrund geöffnet wird. Ein geschlossenes Fenster oder eines, das Tabs nur einzeln öffnet, bekommt ihn als gespeicherten Tab. Für den aktuellen Tab nimm „Dieser Tab ›“ in der Schnellwahl. Sie öffnet sich am Tab-Bat-Symbol in der Symbolleiste, solange „Schnellwahl am Symbol in der Symbolleiste zeigen“ (Einstellungen → Das Tab-Bat-Fenster) an ist.',
     recentLabel: 'Zuletzt benutzte Ziele oben, wenn du ein Ziel wählst',
     recentHint:
       'Von 0 bis 10. Danach kommen die Favoriten (Fenster und Tabgruppen). Das gilt für „Link hinzufügen zu ›“, für „Dieser Tab ›“ in der Schnellwahl und für „Verschieben ›“ eines Tabs im Tab-Bat-Fenster. Alle drei teilen sich dieselben Ziele.',
