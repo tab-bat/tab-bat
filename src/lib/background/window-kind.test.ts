@@ -213,6 +213,8 @@ describe.each(CHANGES)('a list with open private windows that %s', (_, change) =
     await t.settle();
     expect(save).toHaveBeenCalled();
     expect(removed).not.toHaveBeenCalled();
+    // An update waits for it: the reload would end this before it is stored.
+    expect(t.state.sync.mayBeAsked([id], [])).toBe(true);
     save.mockRestore();
     t.commit.enqueue(() => undefined);
     await t.settle();

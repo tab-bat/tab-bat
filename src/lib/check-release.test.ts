@@ -54,7 +54,8 @@ describe('scripts/check-release.mjs --changed', () => {
     expect(output).toContain('NOTHING CHANGED since HEAD');
     expect(status).toBe(1);
     expect(check('--since', 'HEAD', '--allow-empty').status).toBe(0);
-  });
+    // Starts the script twice: 2 seconds alone, once 44 on a busy machine.
+  }, 120_000);
 
   it('asks for a ref, and takes only a ref', () => {
     expect(check().output).toContain('--changed needs --since <ref>');

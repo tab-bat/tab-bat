@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { devEditionProfiles, profileEntries } from './firefox-profiles';
+import { allowsUnsigned, devEditionProfiles, profileEntries } from './firefox-profiles';
 
 const OLD = `[General]
 StartWithLastProfile=1
@@ -62,5 +62,21 @@ describe('devEditionProfiles', () => {
 
   it('leaves the ordinary Firefox alone', () => {
     expect(devEditionProfiles(OLD.replace(/dev-edition-default/g, 'other'), () => [])).toEqual([]);
+  });
+});
+
+describe('allowsUnsigned', () => {
+  const pref = (value: boolean) => `user_pref("xpinstall.signatures.required", ${value});`;
+
+  it('only with the setting off in this profile', () => {
+    expect(allowsUnsigned([`user_pref("a.b", 1);\r\n${pref(false)}\r\n`, ''])).toBe(true);
+    expect(allowsUnsigned([pref(true), ''])).toBe(false);
+    expect(allowsUnsigned(['', ''])).toBe(false);
+    expect(allowsUnsigned([`// ${pref(false)}`, ''])).toBe(false);
+  });
+
+  it('user.js counts over prefs.js', () => {
+    expect(allowsUnsigned([pref(true), pref(false)])).toBe(true);
+    expect(allowsUnsigned([pref(false), pref(true)])).toBe(false);
   });
 });

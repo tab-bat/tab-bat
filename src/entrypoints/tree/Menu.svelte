@@ -17,7 +17,13 @@
     client,
     openWindowCount,
     onCleanup,
-  }: { client: TreeClient; openWindowCount: number; onCleanup: () => void } = $props();
+    onDuplicates,
+  }: {
+    client: TreeClient;
+    openWindowCount: number;
+    onCleanup: () => void;
+    onDuplicates: () => void;
+  } = $props();
 
   /** How long to wait for the backup list before telling the user something is wrong. */
   const BACKUPS_TIMEOUT_MS = 5000;
@@ -193,6 +199,16 @@
         }}
       >
         {t.dialogs.cleanupMenu}
+      </button>
+      <button
+        type="button"
+        role="menuitem"
+        onclick={() => {
+          menuOpen = false;
+          onDuplicates();
+        }}
+      >
+        {t.dialogs.duplicatesMenu}
       </button>
       <button type="button" role="menuitem" onclick={openSettings}>{t.dialogs.settingsMenu}</button>
       <hr />

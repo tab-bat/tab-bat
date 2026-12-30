@@ -212,7 +212,7 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'Each device chooses how it shows a list: active in the tree, read only at the bottom, or not loaded',
           'Move windows between lists by dragging them onto a list’s head, in the quick list, or with “Move ›” and “Copy into list ›”. A list’s head moves or copies all its windows at once',
-          '“Sort windows ›” on a list’s head or a section heading puts its windows in order once, by name, tab count or last used. Undo takes it back',
+          '“Sort windows ›” on a list’s head or a section heading puts its windows in order once, by name, tab count or last used, if you like with the favorites first. Undo takes it back',
           'Tabs and windows dropped on a list’s head, or moved there with Ctrl+X, go to the end of that list, also of an empty one. The arrow keys stop on the heads',
           'Windows opened from a window of a list stay in that list',
           'With a storage location, the lists of your other devices arrive as not loaded, and you choose which ones to load. From a list loaded read only, you can open a window or copy it into your own list',
@@ -327,7 +327,7 @@ export const features: Record<Language, FeaturesText> = {
         intro: 'For trees that grew over the years.',
         points: [
           'Old tabs: saved tabs not used for a time you choose, from three months to three years, to delete or keep',
-          'Duplicate tabs: the same address more than once in a list, and you pick the one to keep',
+          'Duplicate tabs: the same address more than once in a list or in one window, and you pick the one to keep',
           'Open tabs, tabs with a note or a favorite mark and tabs that open with their window are never suggested as old. A favorite window never goes as a whole',
           '“Show in the tree” shows an entry in its place before you decide',
           'Each clean-up makes a backup first and is one undo step',
@@ -593,7 +593,7 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'Jedes Gerät wählt, wie es eine Liste zeigt: aktiv im Baum, nur lesend unten oder nicht geladen',
           'Fenster wechseln die Liste, wenn du sie auf den Kopf einer Liste ziehst, in der Schnellwahl oder mit „Verschieben ›“ und „In Liste kopieren ›“. Der Kopf einer Liste verschiebt oder kopiert alle ihre Fenster auf einmal',
-          '„Fenster sortieren ›“ am Kopf einer Liste oder an einer Abschnittsüberschrift ordnet ihre Fenster einmal, nach Name, Anzahl der Tabs oder letzter Nutzung. Rückgängig nimmt es zurück',
+          '„Fenster sortieren ›“ am Kopf einer Liste oder an einer Abschnittsüberschrift ordnet ihre Fenster einmal, nach Name, Anzahl der Tabs oder letzter Nutzung, auf Wunsch mit den Favoriten zuerst. Rückgängig nimmt es zurück',
           'Tabs und Fenster, die du auf den Kopf einer Liste ziehst oder mit Strg+X dorthin verschiebst, kommen ans Ende dieser Liste, auch einer leeren. Die Pfeiltasten halten auf den Köpfen',
           'Fenster, die aus einem Fenster einer Liste geöffnet werden, bleiben in dieser Liste',
           'Mit einem Speicherort kommen die Listen deiner anderen Geräte als nicht geladen an, und du wählst, welche du lädst. Nur lesend öffnest du ein Fenster von dort oder übernimmst es in deine eigene Liste',
@@ -708,7 +708,7 @@ export const features: Record<Language, FeaturesText> = {
         intro: 'Für Bäume, die über die Jahre gewachsen sind.',
         points: [
           'Alte Tabs: gespeicherte Tabs, die du eine Zeit lang nicht benutzt hast, von drei Monaten bis drei Jahren, zum Löschen oder Behalten',
-          'Doppelte Tabs: dieselbe Adresse mehrfach in einer Liste, und du wählst, welche bleibt',
+          'Doppelte Tabs: dieselbe Adresse mehrfach in einer Liste oder in einem Fenster, und du wählst, welche bleibt',
           'Offene Tabs, Tabs mit Notiz oder Favoritenmarke und Tabs, die mit ihrem Fenster aufgehen, werden nie als alt vorgeschlagen. Ein Fenster, das ein Favorit ist, geht nie als Ganzes',
           '„Im Baum zeigen“ zeigt einen Eintrag an seiner Stelle, bevor du entscheidest',
           'Jedes Aufräumen macht vorher ein Backup und ist ein Schritt für Rückgängig',

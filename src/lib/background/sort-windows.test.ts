@@ -7,6 +7,7 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { listTree, mergeList } from '../lists/list-tree';
 import { topLevelIn, type ListInfo } from '../tree/lists';
+import type { SortOrder } from '../tree/sort-windows';
 import {
   MAIN_LIST,
   PRIVATE_LIST,
@@ -198,6 +199,57 @@ describe('sorting the windows of a list once', () => {
     ]);
     await t.fromView({ type: 'undo' });
     expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST).slice(0, 3)).toEqual(['w0', 'w1', 'w2']);
+  });
+
+  it('favorites first: in groups, one step whose name and notice say so', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await fill(t, 3);
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<WindowNode>('w1', { favoriteAt: 1 });
+    });
+    await t.settle();
+    const before = topLevelIn(t.state.sync.tree.map, MAIN_LIST);
+    const sort = (by: SortOrder, favoritesFirst: unknown) =>
+      t.fromView({
+        type: 'sort-windows',
+        listId: MAIN_LIST,
+        by,
+        favoritesFirst: favoritesFirst as boolean,
+      });
+    // Without groups there is no order to keep: nothing happens.
+    await sort('kept', undefined);
+    await sort('kept', 'yes');
+    expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST)).toEqual(before);
+    expect(t.views.filter((message) => message.type === 'notice')).toEqual([]);
+
+    await sort('name', true);
+    expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST).slice(0, 4)).toEqual([
+      'w1',
+      'w0',
+      'w2',
+      'n',
+    ]);
+    expect(t.commit.undoState().undo.at(-1)?.label).toBe(
+      'Windows sorted by name (A to Z), favorites first',
+    );
+    expect(t.views).toContainEqual({
+      type: 'notice',
+      message: 'Windows sorted by name (A to Z), favorites first.',
+      transient: true,
+    });
+    await t.fromView({ type: 'undo' });
+    expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST)).toEqual(before);
+
+    await sort('kept', true);
+    expect(topLevelIn(t.state.sync.tree.map, MAIN_LIST).slice(0, 4)).toEqual([
+      'w1',
+      'w2',
+      'n',
+      'w0',
+    ]);
+    expect(t.commit.undoState().undo.at(-1)?.label).toBe(
+      'Favorites and named windows moved to the top',
+    );
   });
 
   it('a view gone meanwhile hears nothing, but the sort has its undo step', async () => {

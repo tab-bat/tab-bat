@@ -3528,8 +3528,8 @@
     "id": "duplicates-keep-start-tab",
     "what": "\"Duplicate tabs\" never deletes a tab marked \"Open with the window\" where that counts",
     "file": "src/lib/tree/duplicates.ts",
-    "pattern": "marked: isKeptIn(tab, window),",
-    "mutation": "marked: Boolean(tab.note) || tab.favoriteAt !== undefined,",
+    "pattern": "marked: isKeptIn(node, window),",
+    "mutation": "marked: Boolean(node.note) || node.favoriteAt !== undefined,",
     "tests": ["src/lib/tree/duplicates.test.ts"]
   },
   {
@@ -6604,5 +6604,157 @@
     "pattern": "const fits = windowFits({ opensPrivately: privately }, id, window);",
     "mutation": "const fits = true;",
     "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "update-waits-for-a-window",
+    "what": "an update whose reload would close Firefox's last window waits",
+    "file": "src/lib/background/update-backup.ts",
+    "pattern": "    if (early) {",
+    "mutation": "    if (false) {",
+    "tests": ["src/lib/background/update-backup.test.ts"]
+  },
+  {
+    "id": "update-window-asked-again",
+    "what": "and it is asked again right before the reload, as the window may have closed during the backup",
+    "file": "src/lib/background/update-backup.ts",
+    "pattern": "    if (late) {",
+    "mutation": "    if (false) {",
+    "tests": ["src/lib/background/update-backup.test.ts"]
+  },
+  {
+    "id": "update-windows-unknown-waits",
+    "what": "windows that cannot be read are no reason to reload",
+    "file": "src/lib/background/update-backup.ts",
+    "pattern": "hold?.reason().catch(() => 'no-window-would-stay' as const)",
+    "mutation": "hold?.reason().catch(() => undefined)",
+    "tests": ["src/lib/background/update-backup.test.ts"]
+  },
+  {
+    "id": "update-wait-backed-up",
+    "what": "the waiting begins with a backup, as Firefox may end and install the update itself",
+    "file": "src/lib/background/update-backup.ts",
+    "pattern": "if (!backedUp) await makeBackup(version);",
+    "mutation": "",
+    "tests": ["src/lib/background/update-backup.test.ts"]
+  },
+  {
+    "id": "own-window-does-not-stay",
+    "what": "a window with nothing but Tab-Bat's pages does not count as one that stays",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": " && !addressOf(tab).startsWith(ownPages)",
+    "mutation": "",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "blank-tab-does-not-stay",
+    "what": "nor does one whose tab has no address yet",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": "!isBlank(tab) && ",
+    "mutation": "",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "update-waits-for-blank-tabs",
+    "what": "an update waits for tabs without an address yet, which the start after the reload would not find again",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": "isBlank(tab) || tab.status === 'loading'",
+    "mutation": "tab.status === 'loading'",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "update-waits-for-own-openings",
+    "what": "and for what Tab-Bat itself is opening",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": "if (ownWork) keys.push(OWN_WORK);",
+    "mutation": "",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "update-waits-for-quiet",
+    "what": "and for a moment without tab events, which the tree may not have yet",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": " || !recent.quiet()",
+    "mutation": "",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "duplicates-only-shown-go",
+    "what": "cleaning up duplicates removes nothing the dialog did not show as going",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "    shown.has(id),",
+    "mutation": "    shown.has(id) || true,",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-kept-copy-gone",
+    "what": "and nothing of an address whose kept copy is gone, or no copy would be left",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "    if (keep !== KEEP_NONE && !group.tabs.some((tab) => tab.id === keep)) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/duplicates.test.ts", "src/lib/background/remove-duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-within-chosen-windows",
+    "what": "duplicates of one window leave the copies in other windows alone",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "    if (within && !within.others && !tab.chosen) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-broken-filter-refused",
+    "what": "a request whose windows cannot be read is refused, never taken as all windows",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "  if (!isRecord(within) || typeof within.others !== 'boolean') return undefined;",
+    "mutation": "  if (!isRecord(within) || typeof within.others !== 'boolean') return { withQuery, keep, remove };",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-private-left-out",
+    "what": "duplicates are never looked for in the private windows nor in the archive",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "    node.archivedAt === undefined &&\n    !neverStored(node.listId ?? MAIN_LIST)",
+    "mutation": "    true",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-backup-first",
+    "what": "duplicates go only after a pinned backup",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "      return commit.afterPinnedBackup(async () => {\n        // Looked at now",
+    "mutation": "      return (async (run: () => Promise<Undoable | void>) => run())(async () => {\n        // Looked at now",
+    "tests": ["src/lib/background/remove-duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-open-no-next",
+    "what": "removing duplicates opens no next tab in a window worked tab by tab",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "({ type: 'delete' as const, nodeId, skipNext: true })",
+    "mutation": "({ type: 'delete' as const, nodeId })",
+    "tests": ["src/lib/background/remove-duplicates.test.ts"]
+  },
+  {
+    "id": "sort-groups-need-true",
+    "what": "only a real true sorts in groups, and without groups there is no order to keep",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "const favoritesFirst = message.favoritesFirst === true;",
+    "mutation": "const favoritesFirst = Boolean(message.favoritesFirst);",
+    "tests": ["src/lib/background/sort-windows.test.ts"]
+  },
+  {
+    "id": "update-waits-for-own-closings",
+    "what": "an update waits for a tab Tab-Bat closed and kept whose page may still ask",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "tabIds.some((id) => lately(this.askedTabs.get(id)))",
+    "mutation": "false",
+    "tests": ["src/lib/background/update-own-work.test.ts"]
+  },
+  {
+    "id": "blank-pages-no-duplicates",
+    "what": "new tab and blank pages are never offered as duplicates, nor said to be there twice",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "isBlankPage(url) ? undefined : ",
+    "mutation": "",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
   }
 ]

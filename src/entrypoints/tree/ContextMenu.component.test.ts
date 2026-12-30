@@ -10,6 +10,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { t } from '@/lib/i18n';
+import { isPortableKey } from '@/lib/portable-settings';
+import { sortFavoritesFirstSetting } from '@/lib/settings';
 import type { ListInfo } from '@/lib/tree/lists';
 import { listId, TestTree } from '@/lib/tree/test-tree';
 import { MAIN_LIST, type ListId } from '@/lib/tree/types';
@@ -229,6 +231,47 @@ describe('the menu and the focus', () => {
     expect(sent).toEqual([]);
     await fireEvent.click(item(text.sortByTabsReversed));
     expect(sent).toEqual([{ type: 'sort-windows', listId: MAIN_LIST, by: 'tabs', reversed: true }]);
+  });
+
+  it('"Favorites first" is a switch: the menu stays, the focus too, and it is remembered', async () => {
+    const { client, sent } = show();
+    client.contextMenu = { nodeId: '', listId: MAIN_LIST, x: 0, y: 0 };
+    await tick();
+    await fireEvent.click(item(text.sortWindows));
+    await tick();
+    const box = () => screen.getByRole('menuitemcheckbox', { name: text.sortFavoritesFirst });
+    expect(box().getAttribute('aria-checked')).toBe('false');
+    const groupsAlone = () => screen.getByRole('menuitem', { name: text.sortKeepOrder });
+    expect(groupsAlone().getAttribute('aria-disabled')).toBe('true');
+    await fireEvent.click(groupsAlone());
+    expect(sent).toEqual([]);
+    expect(client.contextMenu).toBeDefined();
+    box().focus();
+    // → opens lists of choices only.
+    await fireEvent.keyDown(box(), { key: 'ArrowRight' });
+    await tick();
+    expect(box().getAttribute('aria-checked')).toBe('false');
+    await fireEvent.click(box());
+    await tick();
+    expect(client.contextMenu).toBeDefined();
+    expect(box().getAttribute('aria-checked')).toBe('true');
+    expect(document.activeElement).toBe(box());
+    await vi.waitFor(async () => expect(await sortFavoritesFirstSetting.getValue()).toBe(true));
+    // Only on this device: not among the settings that travel.
+    expect(isPortableKey('sortFavoritesFirst')).toBe(false);
+    expect(sent).toEqual([]);
+    expect(groupsAlone().getAttribute('aria-disabled')).toBeNull();
+    await fireEvent.click(groupsAlone());
+    expect(sent).toEqual([
+      { type: 'sort-windows', listId: MAIN_LIST, by: 'kept', favoritesFirst: true },
+    ]);
+    expect(client.contextMenu).toBeUndefined();
+    // The next view starts with it, and one open meanwhile follows.
+    const next = connectedView(new TestTree().nodes).client;
+    next.watchSettings();
+    await vi.waitFor(() => expect(next.sortFavoritesFirst).toBe(true));
+    client.setSortFavoritesFirst(false);
+    await vi.waitFor(() => expect(next.sortFavoritesFirst).toBe(false));
   });
 
   it('Esc in a list of choices goes back one level; from the entries it closes the menu', async () => {

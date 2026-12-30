@@ -26,7 +26,12 @@ describe('the ⋯ menu', () => {
     const { client } = connectedView(tree.nodes);
     // Only the menu's own timers count: the client's ping stops first (and it sends nothing).
     client.stop();
-    const { unmount } = render(Menu, { client, openWindowCount: 0, onCleanup: vi.fn() });
+    const { unmount } = render(Menu, {
+      client,
+      openWindowCount: 0,
+      onCleanup: vi.fn(),
+      onDuplicates: vi.fn(),
+    });
     await fireEvent.click(screen.getByRole('button', { name: t.dialogs.menu }));
     await fireEvent.click(screen.getByRole('menuitem', { name: t.dialogs.autoBackupsMenu }));
     // Svelte's own timer of the events done; the wait for the backups is left.

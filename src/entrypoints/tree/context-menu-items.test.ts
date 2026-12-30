@@ -31,6 +31,7 @@ function stubClient(
     listLabel: (list) => list.name,
     windowLabel: 'domains',
     collapsedLists: [],
+    sortFavoritesFirst: false,
     isOpen: countsAsOpen,
     selectedFor: (id) => (selected.includes(id) && selected.length > 1 ? selected : [id]),
     targetsFor: (id) => (selected.includes(id) && selected.length > 1 ? selected : [id]),
@@ -914,6 +915,7 @@ describe('menuFor', () => {
         [text.sortByName, text.sortByNameReversed],
         [text.sortByTabs, text.sortByTabsReversed],
         [text.sortByUsed, text.sortByUsedReversed],
+        [text.sortFavoritesFirst, text.sortKeepOrder],
         [text.back],
       ]);
       for (const item of choices.slice(0, 3).flat()) item.run();
@@ -924,6 +926,41 @@ describe('menuFor', () => {
         { type: 'sort-windows', listId: MAIN_LIST, by: 'tabs', reversed: true },
         { type: 'sort-windows', listId: MAIN_LIST, by: 'used' },
         { type: 'sort-windows', listId: MAIN_LIST, by: 'used', reversed: true },
+      ]);
+    });
+
+    it('"Favorites first" goes along with every order, and offers the groups alone', () => {
+      const { client, sent } = sorting();
+      const turned: boolean[] = [];
+      const set = { setSortFavoritesFirst: (on: boolean) => turned.push(on) };
+      const choices = () => menuFor(client, { nodeId: '', listId: MAIN_LIST }, options('sort'));
+      Object.assign(client, set, { sortFavoritesFirst: false });
+      // The groups alone need the switch: greyed without it, at the same place and size.
+      const hint = text.sortKeepOrderHint;
+      expect(choices()[3]).toMatchObject([
+        { checked: false, stay: true },
+        { label: text.sortKeepOrder, disabled: true, hint },
+      ]);
+      choices()[3]![0]!.run();
+      Object.assign(client, { sortFavoritesFirst: true });
+      expect(choices()[3]!.map((item) => [item.label, item.checked])).toEqual([
+        [text.sortFavoritesFirst, true],
+        [text.sortKeepOrder, undefined],
+      ]);
+      expect(choices()[3]![1]).toMatchObject({ disabled: false, hint });
+      choices()[3]![0]!.run();
+      expect(turned).toEqual([true, false]);
+      choices()[2]![1]!.run();
+      choices()[3]![1]!.run();
+      expect(sent).toEqual([
+        {
+          type: 'sort-windows',
+          listId: MAIN_LIST,
+          by: 'used',
+          reversed: true,
+          favoritesFirst: true,
+        },
+        { type: 'sort-windows', listId: MAIN_LIST, by: 'kept', favoritesFirst: true },
       ]);
     });
 
@@ -1237,5 +1274,33 @@ describe('"Open with the window"', () => {
     expect(labels(client, 'w')).toContain(text.openStartTabs);
     for (const id of ['p', 'pm']) Object.assign(tree.nodes.get(id)!, { pinned: false });
     expect(labels(client, 'w')).toContain(text.openStartTabs);
+  });
+});
+
+describe('finding the duplicate tabs of windows', () => {
+  function asked(nodeId: NodeId, selected: NodeId[] = []) {
+    const tree = new TestTree();
+    tree.window('w');
+    tree.tab('a', 'w');
+    tree.window('v');
+    tree.window('old', { archivedAt: 1 });
+    tree.window('p', { listId: PRIVATE_LIST, chromeWindowId: 3 });
+    const found: (readonly NodeId[])[] = [];
+    const client = stubClient(tree.nodes, selected);
+    Object.assign(client, { findDuplicates: (ids: readonly NodeId[]) => found.push(ids) });
+    menuFor(client, { nodeId }, options())
+      .flat()
+      .find((item) => item.label === text.findDuplicates)
+      ?.run();
+    return found;
+  }
+
+  it('is offered for a window, not for a tab, an archived or a private window', () => {
+    expect(asked('w')).toEqual([['w']]);
+    for (const id of ['a', 'old', 'p']) expect(asked(id)).toEqual([]);
+  });
+
+  it('takes the selected windows together, without the archived and the private ones', () => {
+    expect(asked('w', ['w', 'v', 'a', 'old', 'p'])).toEqual([['w', 'v']]);
   });
 });
