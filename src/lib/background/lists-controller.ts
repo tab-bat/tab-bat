@@ -233,6 +233,8 @@ export type ImportTarget = ((sourceList: ListId) => ListId | null) & {
   made: ListId[];
   /** Those made under their own id, which may be lists deleted before (`ListInfo.restoredFrom`). */
   restored: ListId[];
+  /** Lists whose entries stay out as they are not active here, with their names. */
+  notActive: ReadonlyMap<ListId, string>;
 };
 
 /** The requests of the settings page about lists. */
@@ -1100,6 +1102,7 @@ export class ListsController {
     return Object.assign(into, {
       made: plan.create.map(({ id }) => id),
       restored: plan.create.flatMap(({ id, from }) => (id === from ? [id] : [])),
+      notActive: new Map(plan.notActive.map((id) => [id, this.listName(id)])),
     });
   }
 

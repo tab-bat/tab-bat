@@ -9,6 +9,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - Fixed: when you turn two entries around (the lower one goes above, with the other below it), another device no longer puts them back at the next sync. Update Tab-Bat on all your devices: one on an older version can still put them back.
 - Fixed: a list deleted on one device and kept on another is no longer deleted again when the first device cannot reach one of its storage locations. The list comes back there, not loaded. Before, the question came again and again, or the list was deleted after a backup. The device that deleted the list needs this version.
 - Fixed: when settings sync and the clock of one device is ahead, a setting changed on that device no longer undoes later changes of the same setting on your other devices. Update Tab-Bat on all your devices.
+- Fixed: adding a backup, or importing a file with "Each into its list", no longer copies windows of a list that is read only or not loaded on this device into your default list. They are left out, and the message names the list. To get them back, set the list to "Active" and add the backup again.
 
 ## 1.6.1 – 2026-12-30
 

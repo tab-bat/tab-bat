@@ -20,7 +20,7 @@ import { openInNormalWindow } from '../../normal-window';
 import { loadListKey } from '../../sync/keystore';
 import { openableUrl } from '../../tree/openable';
 import { remoteCopy } from '../../tree/remote-copy';
-import { isListId, ROOT_ID, type ListId } from '../../tree/types';
+import { isListId, MAIN_LIST, ROOT_ID, type ListId } from '../../tree/types';
 import { canOpenPrivately, ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
 import type { Background } from '../context';
@@ -194,6 +194,11 @@ export function createImportActions(
       // Before anything is deleted: this writes keys and lists and can fail.
       into = await listsCtl.importTarget(data, target, sealed.keys);
       if (replace) {
+        // Nor for one of which nothing would go in.
+        const goesIn = data.nodes.some(
+          (node) => node.parentId === ROOT_ID && into(node.listId ?? MAIN_LIST) !== null,
+        );
+        if (!goesIn) throw new Error(t.background.replaceNotActive);
         await clearAll();
         cleared = true;
       }
@@ -221,7 +226,7 @@ export function createImportActions(
     const { linked } = await linkOpenWindows(added.windowIds, added.wasOpen);
     // Lists made for it: a fresh install's own empty first list may give its place to one.
     await listsCtl.giveFirstListPlace(into.made);
-    notify(importNotice(added, { linked, locked, keptSaved, repaired }));
+    notify(importNotice(added, { linked, locked, keptSaved, repaired, notActive: into.notActive }));
     return true;
   }
 

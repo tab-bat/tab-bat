@@ -95,8 +95,8 @@ export interface ImportResult extends BackupSummary {
    * groups, order, pinned tabs): kept as they are here, the file's version not taken.
    */
   differed: number;
-  /** Entries left out because their list may not take them here. */
-  left: number;
+  /** Per list of the file, the entries left out because it may not take them here. */
+  left: ReadonlyMap<ListId, number>;
   /** Notes and favourites the windows already there got from the file. */
   filled: number;
 }
@@ -482,15 +482,16 @@ export function importBackup(
 
   // Entries before the first imported section join those before the first existing section,
   // so that they do not end up in it; sections come at the end.
-  let left = 0;
+  const left = new Map<ListId, number>();
   const firstSection = root.children.findIndex((id) => byId.get(id)?.type === 'separator');
   let merged: ReturnType<typeof mergeDuplicates>;
   try {
     for (const [i, id] of root.children.entries()) {
       const type = byId.get(id)?.type;
       if (type !== 'window' && type !== 'note' && type !== 'separator') continue;
-      if (listFor && listFor(byId.get(id)!.listId ?? MAIN_LIST) === null) {
-        left++;
+      const from = byId.get(id)!.listId ?? MAIN_LIST;
+      if (listFor?.(from) === null) {
+        left.set(from, (left.get(from) ?? 0) + 1);
         continue;
       }
       const before = firstSection === -1 || i < firstSection;

@@ -41,6 +41,8 @@ export interface ImportListPlan {
   create: { id: ListId; from: ListId }[];
   /** Per list of the backup: the list here, or null to leave its entries out. */
   into: Map<ListId, ListId | null>;
+  /** Of those left out, the normal ones: only not active here, to be named to the user. */
+  notActive: ListId[];
 }
 
 export function planImportLists(input: ImportListInput): ImportListPlan {
@@ -48,6 +50,7 @@ export function planImportLists(input: ImportListInput): ImportListPlan {
   const newId = input.newId ?? newListId;
   const create: { id: ListId; from: ListId }[] = [];
   const into = new Map<ListId, ListId | null>();
+  const notActive: ListId[] = [];
   /**
    * The list a list of the file goes back into. An id from a file can be anything: one
    * that is not a list id (the private windows', a path) never becomes a list here; its
@@ -70,13 +73,18 @@ export function planImportLists(input: ImportListInput): ImportListPlan {
       into.set(source, parked.has(source) ? null : own(source));
     } else if (chosen) {
       into.set(source, target);
-    } else if (target === 'keep' && !parked.has(source)) {
+    } else if (target === 'keep' && parked.has(source)) {
+      // Its entries are on this device or in the storage locations. In another list they would
+      // be copies, sent to every device that has that one.
+      into.set(source, null);
+      notActive.push(source);
+    } else if (target === 'keep') {
       into.set(source, own(source));
     } else {
       into.set(source, fallback);
     }
   }
-  return { create, into };
+  return { create, into, notActive };
 }
 
 /** The ids of a file's entries in one of its lists, at every level. */

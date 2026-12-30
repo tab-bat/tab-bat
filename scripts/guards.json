@@ -380,6 +380,22 @@
     ]
   },
   {
+    "id": "import-not-active-left-out",
+    "what": "an import never copies windows of a list that is not active here into another list",
+    "file": "src/lib/lists/import-lists.ts",
+    "pattern": "into.set(source, null);\n      notActive.push(source);",
+    "mutation": "into.set(source, fallback);",
+    "tests": ["src/lib/lists/import-lists.test.ts", "src/lib/background/import-not-loaded.test.ts"]
+  },
+  {
+    "id": "import-replace-needs-something",
+    "what": "a replace of which nothing can go in deletes nothing",
+    "file": "src/lib/background/browser-actions/import.ts",
+    "pattern": "if (!goesIn) throw new Error(t.background.replaceNotActive);",
+    "mutation": "void goesIn;",
+    "tests": ["src/lib/background/import-not-loaded.test.ts"]
+  },
+  {
     "id": "import-new-id-for-bad-list",
     "what": "an imported list with a bad id gets a new id",
     "file": "src/lib/lists/import-lists.ts",

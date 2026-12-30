@@ -4,6 +4,7 @@
  */
 import type { ImportResult } from '../../backup';
 import { t } from '../../i18n';
+import type { ListId } from '../../tree/types';
 
 /** What an import did, beyond what `importBackup` counts. */
 export interface ImportCounts {
@@ -15,13 +16,19 @@ export interface ImportCounts {
   keptSaved: number;
   /** Entries the file had damaged, repaired on the way in. */
   repaired: number;
+  /** Normal lists whose entries stayed out as they are not active here, with their names. */
+  notActive: ReadonlyMap<ListId, string>;
 }
 
 /** The notice after an import: what was added, then each thing worth knowing, in one line. */
 export function importNotice(
   added: Pick<ImportResult, 'windows' | 'tabs' | 'merged' | 'differed' | 'filled' | 'left'>,
-  { linked, locked, keptSaved, repaired }: ImportCounts,
+  { linked, locked, keptSaved, repaired, notActive }: ImportCounts,
 ): string {
+  /** Never the name of a private list: those are only counted. */
+  const named = [...added.left].filter(([id]) => notActive.has(id));
+  const unnamed = [...added.left].filter(([id]) => !notActive.has(id));
+  const privateLeft = unnamed.reduce((sum, [, count]) => sum + count, 0);
   const parts = [
     added.windows === 0
       ? t.background.noNewWindows
@@ -31,9 +38,11 @@ export function importNotice(
     ...(added.differed > 0 ? [t.background.twinsDiffer(added.differed)] : []),
     ...(added.filled > 0 ? [t.background.tabsFilledIn(added.filled)] : []),
     ...(locked > 0 ? [t.background.privateListsLocked(locked)] : []),
-    ...(added.left > 0 ? [t.background.privateEntriesLeft(added.left)] : []),
+    ...(privateLeft > 0 ? [t.background.privateEntriesLeft(privateLeft)] : []),
+    ...named.map(([id, count]) => t.background.entriesNotActive(count, notActive.get(id)!)),
     ...(keptSaved > 0 ? [t.background.archivedKeptSaved(keptSaved)] : []),
     ...(repaired > 0 ? [t.background.entriesRepaired(repaired)] : []),
   ];
-  return `${parts.join(', ')}.`;
+  const next = named.length > 0 ? ` ${t.background.notActiveNext(named.length)}` : '';
+  return `${parts.join(', ')}.${next}`;
 }
