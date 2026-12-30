@@ -617,6 +617,21 @@ export type ConfirmableMessage = Extract<FromViewMessage, { type: (typeof CONFIR
 export function isConfirmable(message: FromViewMessage): message is ConfirmableMessage {
   return (CONFIRMABLE as readonly string[]).includes(message.type);
 }
+/** Whether a request moves entries, so that they wait for the answer too. */
+export function waitsToMove(request: FromViewMessage): boolean {
+  switch (request.type) {
+    case 'move':
+    case 'move-to-target':
+    case 'move-to-list':
+      return true;
+    case 'tab-to-target':
+      return request.copy !== true;
+    case 'batch':
+      return request.messages.some(waitsToMove);
+    default:
+      return false;
+  }
+}
 /** The request again, after the user agreed. */
 export function confirmed(request: ConfirmableMessage): ConfirmableMessage {
   return { ...request, confirmed: true };

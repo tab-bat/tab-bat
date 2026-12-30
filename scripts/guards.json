@@ -2815,7 +2815,7 @@
     "id": "popup-many-tabs-asks-first",
     "what": "moving a tab from the popup into a closed window that opens many tabs along asks first",
     "file": "src/lib/background/view-messages.ts",
-    "pattern": "    if (message.type === 'tab-to-target') return links.opensAlong(message);\n",
+    "pattern": " || (message.type === 'tab-to-target' && !message.copy)",
     "mutation": "",
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },

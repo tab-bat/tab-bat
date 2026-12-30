@@ -6,7 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
-- "Ask before opening many tabs at once" now also asks before a window of another device or of a read-only list opens with more tabs than the limit, and before you move an open tab into a closed window that opens with all its tabs then. Before, these opened without a question.
+- "Ask before opening many tabs at once" now also asks before a window of another device or of a read-only list opens with more tabs than the limit, and before you move an open tab into a closed window that opens with all its tabs then. For a move, the question says that nothing moves until you answer. Before, these opened without a question.
 - Tab by tab: when you delete several tabs at once, with the last open one among them, the next tab that stays now opens. Before, a tab could load that was deleted right after, or the window closed without a next tab. In the browser, closing the next tab right after it opened now brings the one after it too, however quick you are. Only after five in a row that close at once no other opens, so that downloads do not use up the window.
 - Fixed: when you undo deleting the last open tab of a window worked tab by tab, the next tab, which opened for it, stays open and is in the tree once. Before, it was there twice: saved at its place, and open at the end of the window.
 - The tooltips and the help for "Close all windows and keep them" and "Close all windows, keep them and quit" now say that windows under "Private windows" close too and are not kept. What the two do has not changed.

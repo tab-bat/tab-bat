@@ -68,10 +68,7 @@ export interface ViewMessageDeps {
   /** The diagnostic log with the tree as it is now. */
   diagnosticsFile: () => DiagnosticsFile;
   /** "Add link to" in the browser's menu with its small window, and the popup's current tab. */
-  links: Pick<
-    LinkMenu,
-    'view' | 'answer' | 'cancel' | 'moveTo' | 'entryOf' | 'tabToTarget' | 'opensAlong'
-  >;
+  links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo' | 'entryOf' | 'tabToTarget'>;
   /** Getting titles of saved tabs from their pages. */
   titles: Pick<TitleRun, 'start' | 'stop' | 'stopForUndo' | 'count' | 'fillsClosedList'>;
 }
@@ -203,9 +200,13 @@ export function createViewMessages(
       const windowId = windowMovedInto(map, targetId, position);
       return windowId === undefined ? [] : [{ ids: [nodeId], windowId }];
     }
-    if (message.type === 'move-to-target') {
+    if (message.type === 'move-to-target' || (message.type === 'tab-to-target' && !message.copy)) {
       const windowId = windowOf(map, message.targetId)?.id;
-      const ids = targetMoves(map, message.nodeIds, message.targetId);
+      const moving =
+        message.type === 'move-to-target'
+          ? message.nodeIds
+          : (state.sync.nodeOfTab(message.tabId)?.id ?? []);
+      const ids = targetMoves(map, [moving].flat(), message.targetId);
       return windowId === undefined ? [] : [{ ids, windowId }];
     }
     if (message.type === 'move-to-list' && !message.copy) {
@@ -229,7 +230,6 @@ export function createViewMessages(
     if (message.type === 'remote-open') {
       return remoteTabsToOpen(message.machineId, message.tabs).length;
     }
-    if (message.type === 'tab-to-target') return links.opensAlong(message);
     return 0;
   }
 
@@ -252,6 +252,8 @@ export function createViewMessages(
       return true;
     }
     if (state.openWarning === 0 || message.confirmed) return false;
+    // The popup names the tab by the browser's id: its entry, also in a window held back.
+    if (message.type === 'tab-to-target') await links.entryOf(message.tabId);
     const count = tabsOpenedBy(message);
     if (count <= state.openWarning) return false;
     log('confirm-open', { count });

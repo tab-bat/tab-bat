@@ -206,6 +206,21 @@ describe('tabs moved into a closed window', () => {
     }
   });
 
+  it('the popup counts as the tree does: with the saved tabs below the tab, none for a copy', async () => {
+    const { t, tab } = await world();
+    await t.commit.inQueue((tree) => void tree.move('s1', tab));
+    const count = t.viewMessages.tabsOpenedBy;
+    const popup = {
+      type: 'tab-to-target',
+      token: 'popup',
+      tabId: OPEN_TAB,
+      targetId: 'closed',
+    } as const;
+    expect(count(popup)).toBe(3);
+    expect(count({ type: 'move-to-target', nodeIds: [tab], targetId: 'closed' })).toBe(3);
+    expect(count({ ...popup, copy: true })).toBe(0);
+  });
+
   it('several moved together count the tabs of the window once', async () => {
     const { t, tab } = await world();
     const moves = [tab, 's1', 's2'].map(
