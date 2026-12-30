@@ -259,5 +259,3 @@ export function createOlderOne(
 
   return { sayTwice, askTwice, keepOlder };
 }
-
-export type OlderOne = ReturnType<typeof createOlderOne>;
