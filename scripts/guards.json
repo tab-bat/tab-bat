@@ -1138,8 +1138,8 @@
     "id": "failed-backup-deletes-nothing",
     "what": "nothing is deleted after a pinned backup that failed",
     "file": "src/lib/background/commit.ts",
-    "pattern": "this.notify(t.background.backupFailedNothingDeleted(errorText(error)));\n      return undefined;",
-    "mutation": "this.notify(t.background.backupFailedNothingDeleted(errorText(error)));",
+    "pattern": "failed?.(reason);\n      return undefined;",
+    "mutation": "failed?.(reason);",
     "tests": ["src/lib/background/commit.test.ts"]
   },
   {
@@ -5961,7 +5961,7 @@
     "id": "sealed-unread-not-none",
     "what": "files that cannot be read are no sign of an empty storage location",
     "file": "src/lib/sync/place-sealed.ts",
-    "pattern": "return seen.has('unreadable') && !seen.has('plain') ? 'other' : 'none';",
+    "pattern": "return seen.has('unreadable') && !seen.has('plain') ? 'unclear' : 'none';",
     "mutation": "return 'none';",
     "tests": ["src/lib/sync/place-sealed.test.ts"]
   },
@@ -5969,7 +5969,7 @@
     "id": "round-stops-at-unknown-key",
     "what": "a round writes nothing beside encrypted files of another key whose key check is missing",
     "file": "src/lib/background/sync-round.ts",
-    "pattern": "return (await sealedThere(store, folder, key)) === 'other' ? PLACE_UNKNOWN : undefined;",
+    "pattern": "return isUnknown(await sealedThere(store, folder, key)) ? PLACE_UNKNOWN : undefined;",
     "mutation": "return undefined;",
     "tests": ["src/lib/background/sync-round.test.ts"]
   },
@@ -5977,7 +5977,7 @@
     "id": "server-check-not-beside-others",
     "what": "the background puts no key check beside encrypted files of another key",
     "file": "src/lib/background/sync-engine.ts",
-    "pattern": "(await sealedThere(api, '', key)) !== 'other' &&",
+    "pattern": "!isUnknown(await sealedThere(api, '', key, { machineId: await machineId() })) &&",
     "mutation": "",
     "tests": ["src/lib/background/sync-engine.test.ts"]
   },
@@ -5985,8 +5985,8 @@
     "id": "key-kept-before-place",
     "what": "a key is kept on this device before a storage location gets its key check",
     "file": "src/lib/sync/connect.ts",
-    "pattern": "await options.keep(entry.key, checkText, made);",
-    "mutation": "await store.put(path, checkText); await options.keep(entry.key, checkText, made);",
+    "pattern": "if (!(await options.keep(entry.key, checkText, made))) return { status: 'declined' };",
+    "mutation": "await store.put(path, checkText); if (!(await options.keep(entry.key, checkText, made))) return { status: 'declined' };",
     "tests": ["src/lib/sync/connect.test.ts"]
   },
   {
@@ -6025,8 +6025,8 @@
     "id": "joined-key-followed",
     "what": "a key from another device by comparison code reaches the other storage locations, like a typed one",
     "file": "src/entrypoints/options/SyncSettings.svelte",
-    "pattern": "{ key: taken!, checkText, changed: true },",
-    "mutation": "{ key: taken!, checkText, changed: false },",
+    "pattern": "{ key: taken!, checkText, changed: true, pending: kept?.pending },",
+    "mutation": "{ key: taken!, checkText, changed: false, pending: kept?.pending },",
     "tests": ["src/entrypoints/options/keys.component.test.ts"]
   },
   {
@@ -6068,5 +6068,85 @@
     "pattern": "shared ? listsHeld(nodes, await listsSetting.getValue()) : [],",
     "mutation": "[],",
     "tests": ["src/entrypoints/options/parts/StartOver.component.test.ts"]
+  },
+  {
+    "id": "unseen-key-followed-once",
+    "what": "the settings follow a key nobody has seen once, not at each of their changes",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "if (!raw || healed === kept.check) return;",
+    "mutation": "if (!raw) return;",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "typed-only-when-typed",
+    "what": "asked for a key and nothing typed: this device’s key is used, not replaced by a new one",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "use ?? (keyEntry && typed ? 'typed' : 'own');",
+    "mutation": "use ?? (keyEntry ? 'typed' : 'own');",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "replace-key-asked",
+    "what": "another key replaces this device’s only after a yes while storage locations use it",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "if (before.key && !asked && !(await mayReplaceKey(at, store))) return undefined;",
+    "mutation": "",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "join-asks-before-request",
+    "what": "joining asks before the key here is replaced, and before anything goes out",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "if (here && !(await mayReplaceKey(target, store))) return;",
+    "mutation": "",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "same-key-keeps-what-is-open",
+    "what": "the same key typed again keeps what is still to be done for it",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "await saveSyncKey(key, before.check, { follow: open, unseen });",
+    "mutation": "await saveSyncKey(key, before.check);",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "useless-key-taken-back",
+    "what": "a key made for a storage location another device set up first is not kept",
+    "file": "src/lib/sync/connect.ts",
+    "pattern": "await options.takeBack?.(checkText);",
+    "mutation": "",
+    "tests": ["src/lib/sync/connect.test.ts"]
+  },
+  {
+    "id": "writing-tried-before-key",
+    "what": "the key here is replaced only when the storage location can be written",
+    "file": "src/lib/sync/connect.ts",
+    "pattern": "await tryWriting(store, folder, options.machineId, options.now ?? Date.now());",
+    "mutation": "",
+    "tests": ["src/lib/sync/connect.test.ts"]
+  },
+  {
+    "id": "plain-round-not-beside-sealed",
+    "what": "a round without encryption writes nothing beside encrypted files whose key check is missing",
+    "file": "src/lib/background/sync-round.ts",
+    "pattern": "return files === 'other' ? PLACE_UNKNOWN : undefined;",
+    "mutation": "return files === 'fits' ? PLACE_UNKNOWN : undefined;",
+    "tests": ["src/lib/background/sync-round.test.ts"]
+  },
+  {
+    "id": "empty-folders-not-empty-place",
+    "what": "folders of lists or other devices without a file yet are no sign of an empty storage location",
+    "file": "src/lib/sync/place-sealed.ts",
+    "pattern": "if (device.name !== machineId) seen.add('unreadable');",
+    "mutation": "",
+    "tests": ["src/lib/sync/place-sealed.test.ts"]
+  },
+  {
+    "id": "folder-kept-once-connected",
+    "what": "another folder is the one in use only once it is connected",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "picked.set(store, handle);",
+    "mutation": "picked.set(store, handle); await saveSyncFolder(handle);",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
   }
 ]

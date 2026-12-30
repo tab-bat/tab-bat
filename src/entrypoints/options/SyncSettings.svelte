@@ -31,7 +31,10 @@
     saveKeyCheck,
     saveSyncFolder,
     saveSyncKey,
+    takeBackKey,
+    type FollowPlace,
     type KeyFollow,
+    type KeptKey,
   } from '@/lib/sync/keystore';
   import {
     folderAccess,
@@ -40,7 +43,7 @@
     requestFolderAccess,
   } from '@/lib/sync/local-folder';
   import { newKeyForAll } from '@/lib/sync/new-key';
-  import { syncErrorText } from '@/lib/sync/badge';
+  import { PLACE_UNKNOWN, syncErrorText } from '@/lib/sync/badge';
   import { browserName, defaultMachineName } from '@/lib/sync/machine-label';
   import {
     approveStorageJoin,
@@ -158,6 +161,8 @@
         (storedKind !== undefined && storedKind !== kindOf(settings.encryption))),
   );
   let folderName = $state<string | undefined>();
+  /** The key check of a key nobody has seen that the settings followed from here: once each. */
+  let healed: string | undefined;
   /** The key and the chosen folder of this device, read again when the settings change. */
   function loadKeyState() {
     void loadKeptKey().then(async (kept) => {
@@ -168,11 +173,13 @@
       unseenCode = raw ? codeFromBytes(raw) : undefined;
       // Stopped right after the key was kept: the settings follow it, and the background then
       // writes everything with it.
+      // Once for a key: that change of the settings leads back here.
+      if (!raw || healed === kept.check) return;
+      healed = kept.check;
       const now = await syncSetting.getValue();
-      if (raw && now.encryption !== 'none') {
-        settings.encryption = 'key';
-        await syncSetting.setValue({ ...now, encryption: 'key', keyChangedAt: Date.now() });
-      }
+      if (now.encryption === 'none') return;
+      settings.encryption = 'key';
+      await syncSetting.setValue({ ...now, encryption: 'key', keyChangedAt: Date.now() });
     });
     void loadSyncFolder().then((handle) => (folderName = handle?.name));
   }
@@ -222,16 +229,96 @@
     return places;
   };
 
+  /** The folder just picked behind a store: kept as the local folder once it is connected. */
+  const picked = new WeakMap<SyncStore, FileSystemDirectoryHandle>();
+
+  /** Which key connecting uses: this device's, a new one, or the one typed. */
+  type KeyUse = 'own' | 'new' | 'typed';
+
+  /**
+   * Another key for this device: asked first while its storage locations use the one it has,
+   * as other devices' files there open only with that one. `store`: where `at` is connected
+   * now, if it is not the place it was (another folder, another address).
+   */
+  async function mayReplaceKey(at: SyncTarget | 'server', store?: SyncStore): Promise<boolean> {
+    if (stored.encryption === 'none') return true;
+    const targets: (SyncTarget | 'server')[] = otherPlaces(at).map(({ target }) => target);
+    if (at !== 'server' && connectedTargets(stored).includes(at) && (await leaves(at, store))) {
+      targets.push(at);
+    }
+    if (targets.length === 0) return true;
+    const known = { webdavUrl: stored.url, folderName, serverUrl: server?.url };
+    return confirmAction({
+      title: t.options.replaceKeyTitle,
+      text: t.options.replaceKeyText(targets.map((each) => forgetName(each, known)).join(', ')),
+      action: t.options.replaceKeyAction,
+      danger: true,
+    });
+  }
+
+  /** Whether connecting there leaves the folder or address used before. */
+  async function leaves(at: SyncTarget, store: SyncStore | undefined): Promise<boolean> {
+    if (at === 'webdav') return settings.url !== stored.url;
+    const handle = store && picked.get(store);
+    const before = await loadSyncFolder();
+    return handle !== undefined && before !== undefined && !(await before.isSameEntry(handle));
+  }
+
+  /** A key as kept here: with the check that belongs to it, and how to take it back. */
+  interface KeptNow {
+    checkText: string;
+    /** Storage locations that still wait for this very key: no rule decides about them. */
+    pending: FollowPlace[];
+    takeBack: () => Promise<void>;
+  }
+
+  /**
+   * The one way a key is kept on this device, however it came. The key here once more (typed
+   * again, or read from it) changes nothing that belongs to it: its check, what is still to
+   * be done for it. Undefined when the user keeps the key there is (`asked`: asked before).
+   */
+  async function keepKey(
+    key: CryptoKey,
+    checkText: string,
+    at: SyncTarget | 'server',
+    { made = false, asked = false, store }: { made?: boolean; asked?: boolean; store?: SyncStore },
+  ): Promise<KeptNow | undefined> {
+    const before: KeptKey = await loadKeptKey();
+    const check = parseKeyCheck(before.check);
+    const same =
+      before.key !== undefined &&
+      check !== undefined &&
+      (await keyMatches(before.key, check)) &&
+      (await keyMatches(key, check));
+    if (same) {
+      const { follow: open, unseen } = before;
+      await saveSyncKey(key, before.check, { follow: open, unseen });
+      const pending = (Object.keys(open) as FollowPlace[]).filter((each) => open[each] !== 'rule');
+      return { checkText: before.check!, pending, takeBack: () => Promise.resolve() };
+    }
+    if (before.key && !asked && !(await mayReplaceKey(at, store))) return undefined;
+    await saveSyncKey(key, checkText, { follow: followRule(at), unseen: made });
+    // With other storage locations it is not useless: they follow it.
+    const alone = otherPlaces(at).length === 0;
+    const takeBack = () => (alone ? takeBackKey(checkText, before) : Promise.resolve());
+    return { checkText, pending: [], takeBack };
+  }
+
   /**
    * Sets up a target with the one key of this computer (0.28.1); what counts is decided in
    * `connectTarget` (lib/sync/connect.ts). Here the key is kept and the page updated. `done`:
    * what to say once it is connected; `takeUnknown`: the user chose to go on where encrypted
-   * files lack their key check.
+   * files lack their key check. `use`: which key; left out, the one typed where another was
+   * asked for, else this device's, if it has one. Nothing typed never costs the key here.
    */
   async function connectTo(
     store: SyncStore,
     target: SyncTarget,
-    { done = t.options.syncConnected, takeUnknown = false } = {},
+    {
+      done = t.options.syncConnected,
+      takeUnknown = false,
+      use,
+    }: { done?: string; takeUnknown?: boolean; use?: KeyUse | undefined } = {},
   ): Promise<boolean> {
     const plainWanted = settings.encryption === 'none';
     const keyHere = plainWanted ? await loadSyncKey() : undefined;
@@ -256,38 +343,49 @@
         done = t.options.placeEncryptedKeyKept;
       }
     }
-    const stored = settings.encryption !== 'none' && !keyEntry ? await loadSyncKey() : undefined;
+    const typed = settings.encryption === 'key' ? code.trim() : passphrase;
+    const keyUse = use ?? (keyEntry && typed ? 'typed' : 'own');
+    const ownKey =
+      settings.encryption !== 'none' && keyUse === 'own' ? await loadSyncKey() : undefined;
     let storedCheck: string | undefined;
-    if (stored) {
+    if (ownKey) {
       storedCheck = await loadKeyCheck();
       if (!storedCheck) {
         // Set up before 0.28.1, the key check was not kept on this computer.
         const here = { target, store: () => Promise.resolve(store) };
-        storedCheck = await checkFromPlaces(stored, [...otherPlaces(target), here], folder());
+        storedCheck = await checkFromPlaces(ownKey, [...otherPlaces(target), here], folder());
         if (storedCheck) await saveKeyCheck(storedCheck);
       }
     }
+    let kept: KeptNow | undefined;
     const result = await connectTarget(store, {
       folder: folder(),
       encryption: settings.encryption,
       machineId: await machineIdSetting.getValue(),
-      stored,
+      ...(ownKey ? { stored: ownKey } : {}),
       storedCheck,
       entered: { code, passphrase, passphraseAgain },
       // A passphrase was typed by the user, so only a generated key is still to be shown.
-      keep: (key, checkText, made) =>
-        saveSyncKey(key, checkText, {
-          follow: followRule(target),
-          unseen: made && settings.encryption === 'key',
-        }),
+      keep: async (key, checkText, made) => {
+        kept = await keepKey(key, checkText, target, {
+          made: made && settings.encryption === 'key',
+          store,
+        });
+        return kept !== undefined;
+      },
+      takeBack: async () => kept?.takeBack(),
       takeUnknown,
     });
+    // The user keeps the key there is: all stays as it was, also what was asked for there.
+    if (result.status === 'declined') return false;
     unknownAt = undefined;
     if (result.status === 'unknown') {
       // Encrypted files without what says which key: nothing written there, nothing kept here.
       message = { text: result.error, error: true };
-      unknownAt = { store, target, keyHere: stored !== undefined };
+      unknownAt = { store, target };
       joinable = undefined;
+      // What was typed did not open it: the key here counts again.
+      keyEntry = false;
       // "None" and no key here: the way to use it without encryption is offered at the place.
       plainAsked = plainWanted && !keyHere ? target : undefined;
       return false;
@@ -310,12 +408,12 @@
       return false;
     }
     if (result.status === 'plain') {
-      await finishConnecting(target, undefined, done);
+      await finishConnecting(store, target, undefined, done);
       return true;
     }
     if (result.made && !result.newCode) done = t.options.placeEmptyPassphrase;
     try {
-      await finishConnecting(target, result, done);
+      await finishConnecting(store, target, { ...result, pending: kept?.pending }, done);
     } finally {
       // Also when something after it failed: the key is kept here, and the storage location
       // has its key check already.
@@ -345,8 +443,9 @@
    * `key` undefined: without encryption; the key here goes last, once nothing uses it.
    */
   async function finishConnecting(
+    store: SyncStore,
     target: SyncTarget,
-    taken: { key: CryptoKey; checkText: string | undefined; changed: boolean } | undefined,
+    taken: TakenKey | undefined,
     done: string,
   ): Promise<void> {
     const elsewhere = taken ? await followKeyHere(taken, target) : undefined;
@@ -358,6 +457,13 @@
     if (target === 'webdav') settings.webdav = true;
     else settings.local = true;
     await syncSetting.setValue($state.snapshot(settings));
+    // Only now, after the encryption that goes with it: until then the folder before is the
+    // one in use, also when connecting stopped or failed.
+    const handle = picked.get(store);
+    if (target === 'local' && handle) {
+      await saveSyncFolder(handle);
+      folderName = handle.name;
+    }
     if (!taken) {
       await clearSyncKey();
       hasKey = false;
@@ -372,6 +478,15 @@
       : { text: done, setUp: true };
   }
 
+  /** A key kept here, for the places that follow it. */
+  interface TakenKey {
+    key: CryptoKey;
+    checkText: string | undefined;
+    changed: boolean;
+    /** Places that still wait for this very key (`KeptNow`): left to the round. */
+    pending?: FollowPlace[] | undefined;
+  }
+
   /**
    * A key that fits a place is kept on this device; if it differs from the one before
    * (`changed`), the other places follow (`rekeyTargets`): one with only this device's files
@@ -380,16 +495,13 @@
    * another key, if any.
    */
   async function followKeyHere(
-    {
-      key,
-      checkText,
-      changed,
-    }: { key: CryptoKey; checkText: string | undefined; changed: boolean },
+    { key, checkText, changed, pending = [] }: TakenKey,
     from: SyncTarget | 'server',
   ): Promise<string | undefined> {
     let said: string | undefined;
     if (changed && checkText) {
-      const elsewhere = await rekeyTargets(key, checkText, otherPlaces(from), {
+      const others = otherPlaces(from).filter(({ target }) => !pending.includes(target));
+      const elsewhere = await rekeyTargets(key, checkText, others, {
         folder: folder(),
         machineId: await machineIdSetting.getValue(),
         settled: (target) => keyFollowed(target, checkText),
@@ -412,24 +524,37 @@
    * The key of the Tab-Bat server, typed in its section and checked against its key check
    * (#167): this device takes it, and its encryption the kind the server uses; the other
    * places follow as when a folder's or WebDAV's key is taken. The server's key check stays
-   * as it is. `show`: this device made the key, and its section shows it.
+   * as it is. `show`: this device made the key, and its section shows it. `write`: puts the
+   * key check there, false if another device's is there; a key made for it is then taken back
+   * (`'other'`). `'declined'`: the user keeps the key this device has.
    */
   async function takeServerKey(
     key: CryptoKey,
     checkText: string,
     encryption: 'key' | 'passphrase',
-    show?: () => Promise<void>,
-  ): Promise<string | undefined> {
-    const unseen = show !== undefined;
-    await saveSyncKey(key, checkText, { follow: followRule('server'), unseen });
+    { show, write }: { show?: () => Promise<void>; write?: () => Promise<boolean> } = {},
+  ): Promise<{ said?: string | undefined } | 'declined' | 'other'> {
+    const kept = await keepKey(key, checkText, 'server', { made: show !== undefined });
+    if (!kept) return 'declined';
+    try {
+      if (write && !(await write())) {
+        await kept.takeBack();
+        return 'other';
+      }
+    } finally {
+      // Kept and not shown (writing failed): shown at the top of the section.
+      loadKeyState();
+    }
     await show?.();
     settings.encryption = encryption;
-    const said = await followKeyHere({ key, checkText, changed: true }, 'server');
+    const taken = { key, checkText: kept.checkText, changed: true, pending: kept.pending };
+    const said = await followKeyHere(taken, 'server');
     // Only the encryption, once the key is kept: what is typed into the other fields stays
     // until it is saved.
     await syncSetting.setValue({ ...(await syncSetting.getValue()), encryption });
+    loadKeyState();
     syncNow();
-    return said;
+    return { said };
   }
 
   /**
@@ -437,32 +562,42 @@
    * Offered there: trying again, its key, or going on with a new key (this device's, if it
    * has one), only after a question.
    */
-  let unknownAt = $state.raw<
-    { store: SyncStore; target: SyncTarget; keyHere: boolean } | undefined
-  >();
+  let unknownAt = $state.raw<{ store: SyncStore; target: SyncTarget } | undefined>();
+  /** With what going on there would encrypt it, for the kind chosen now. */
+  const takeWith = $derived(takenWith(hasKey, storedKind));
+  /** This device's key only for its own kind; one whose kind is not known is never replaced. */
+  function takenWith(here: boolean, kind: KeyCheck['kind'] | undefined) {
+    if (here && (!kind || kind === kindOf(settings.encryption))) return 'own' as const;
+    return settings.encryption === 'passphrase' ? ('passphrase' as const) : ('new' as const);
+  }
   /** The key here lacks its key check: "Create a new key for all devices …" is offered. */
   let keyIncomplete = $state(false);
 
   async function tryUnknown(takeUnknown = false) {
     if (!unknownAt) return;
-    const { store, target, keyHere } = unknownAt;
+    const { store, target } = unknownAt;
     messagePlace = target;
+    let use: KeyUse | undefined =
+      settings.encryption === 'key' && code.trim() ? 'typed' : undefined;
     if (takeUnknown) {
+      // From the key as it is kept now, not as the page last read it.
+      const kept = await loadKeptKey();
+      const wanted = takenWith(kept.key !== undefined, parseKeyCheck(kept.check)?.kind);
       const yes = await confirmAction({
         title: t.options.placeTakeTitle,
-        text: t.options.placeTakeText(keyHere),
+        text: t.options.placeTakeText(wanted),
         action: t.options.placeTakeAction,
         danger: true,
       });
       if (!yes) return;
       // What was typed did not open it: it is not the new key.
       code = '';
-      if (keyHere) keyEntry = false;
-    } else if (settings.encryption === 'key' && code.trim()) keyEntry = true;
+      use = wanted === 'own' ? 'own' : 'new';
+    }
     message = undefined;
     busy = true;
     try {
-      await connectTo(store, target, { takeUnknown });
+      await connectTo(store, target, { takeUnknown, use });
     } catch (error) {
       message = { text: explainError(error), error: true };
     } finally {
@@ -480,7 +615,8 @@
   const offerPlain = (target: SyncTarget) =>
     !hasKey &&
     (plainAsked === target ||
-      (stored.encryption === 'none' && status.errors?.[target] === 'place-encrypted'));
+      (stored.encryption === 'none' &&
+        ['place-encrypted', PLACE_UNKNOWN].includes(status.errors?.[target] ?? '')));
 
   /**
    * "Use this storage location unencrypted again …": after a red question, only the place's
@@ -541,6 +677,9 @@
     if (!joinable) return;
     messagePlace = joinable.target;
     const { store, target, checkText } = joinable;
+    // Before the other device sends its key: that is kept without another question.
+    const here = await loadSyncKey();
+    if (here && !(await mayReplaceKey(target, store))) return;
     let current = await requestStorageJoin(store, folder(), {
       name: settings.machineName || defaultName,
       browser: browserName(),
@@ -563,9 +702,10 @@
       current = joining;
       try {
         let taken: CryptoKey | undefined;
+        let kept: KeptNow | undefined;
         const next = await followStorageJoin(store, current, checkText, async (key) => {
           clearInterval(joinTimer);
-          await saveSyncKey(key, checkText, { follow: followRule(target) });
+          kept = await keepKey(key, checkText, target, { asked: true });
           taken = key;
         });
         if (next.state === 'expired') {
@@ -587,8 +727,9 @@
         joinable = undefined;
         // As after a typed key.
         await finishConnecting(
+          store,
           target,
-          { key: taken!, checkText, changed: true },
+          { key: taken!, checkText, changed: true, pending: kept?.pending },
           t.options.joinDone(next.from),
         );
       } catch (error) {
@@ -881,9 +1022,9 @@
     }
     busy = true;
     try {
-      await saveSyncFolder(handle);
-      folderName = handle.name;
-      await connectTo(new LocalFolder(handle), 'local');
+      const store = new LocalFolder(handle);
+      picked.set(store, handle);
+      await connectTo(store, 'local');
     } catch (error) {
       message = { text: explainError(error), error: true };
     } finally {
@@ -1183,7 +1324,11 @@
             disabled={busy}
             onclick={() => void tryUnknown(true)}
           >
-            {unknownAt.keyHere ? t.options.placeTakeOwn : t.options.placeTakeNew}
+            {takeWith === 'own'
+              ? t.options.placeTakeOwn
+              : takeWith === 'passphrase'
+                ? t.options.placeTakePassphrase
+                : t.options.placeTakeNew}
           </button>
         {/if}
       </div>

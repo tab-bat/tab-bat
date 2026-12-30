@@ -280,18 +280,23 @@ export default defineMessages({
     placeCheckUnreadable:
       'This storage location is in use, but this version of Tab-Bat cannot read the file that says which key encrypts it (keycheck.json), so nothing was written there. If your other devices have a newer Tab-Bat, update it on this device first. Otherwise the file may be damaged. On a device that syncs there, “Create a new key for all devices …” writes it anew.',
     placeCheckMissing:
-      'This storage location holds encrypted files, but the file that says which key encrypts them (keycheck.json) is missing, and no key on this device opens them. So nothing was written there. The file may still be on its way, for example while a cloud program is copying the folder. Wait until it has finished, then try again.',
+      'This storage location holds files of other devices, but the file that says which key encrypts them (keycheck.json) is missing. This device does not know which key that is, so nothing was written there. The file may still be on its way, for example while a cloud program is copying the folder. Wait until it has finished, then try again.',
     placeUnknownKeyHint:
       'If you have the key, enter it before you try again. If it opens the files there, this device uses it for every storage location.',
     placeUnknownHint:
       'If the file does not come back by itself, connect this storage location once more on a device that has its key. That device writes the file again.',
     placeTryAgain: 'Try again',
     placeTakeNew: 'Use it with a new key …',
+    placeTakePassphrase: 'Use it with a new passphrase …',
     placeTakeOwn: 'Use it with this device’s key …',
     placeTakeTitle: 'Use this storage location with another key?',
-    placeTakeText: (own: boolean) =>
-      `${own ? 'This device’s key then encrypts this storage location, for all devices.' : 'This device makes a new key. It then encrypts this storage location, for all devices.'} Your other devices stop syncing there until you enter this key on them. Nothing is deleted, but what they encrypted there before cannot be opened with this key. Do this only if the missing file does not come back and you cannot find the old key.`,
+    placeTakeText: (wanted: 'own' | 'new' | 'passphrase') =>
+      `${{ own: 'This device’s key then encrypts this storage location, for all devices.', new: 'This device makes a new key. It then encrypts this storage location, for all devices.', passphrase: 'The passphrase you entered under “Key that encrypts the storage location” then encrypts this storage location, for all devices.' }[wanted]} Your other devices stop syncing there until you enter this key on them. Nothing is deleted, but what they encrypted there before cannot be opened with this key. Do this only if the missing file does not come back and you cannot find the old key.`,
     placeTakeAction: 'Use this key',
+    replaceKeyTitle: 'Replace this device’s key?',
+    replaceKeyText: (places: string) =>
+      `A device has one key for all its storage locations. These use the key this device has now: ${places}. If only files of this device are there, they change to the other key. If your other devices have files there, those still need the key this device has now, and this device stops syncing there. If you have not kept that key anywhere else, cancel and keep it first (“Show key”).`,
+    replaceKeyAction: 'Replace key',
     syncKeyIncomplete:
       'This device has a key, but the information your other devices recognize it by is missing or does not fit. New devices can then not be set up from here. Choose “Create a new key for all devices …” under “Key that encrypts the storage location”, note the new key and enter it on your other devices. Nothing was deleted.',
     keyUnseen:
@@ -370,7 +375,7 @@ export default defineMessages({
     plainAgain: 'Use this storage location unencrypted again …',
     plainAgainTitle: 'Use this storage location without encryption again?',
     plainAgainText:
-      'This removes the file that says which key encrypts this storage location (keycheck.json), for all devices. The file is kept aside there for 30 days. Lists, backups and everything else in it stay as they are. Then this device and your other devices set to “None” sync with it without encryption, as plain text readable by whoever can open it. Do this only if no device encrypts it any more. Devices that still encrypt with its key no longer sync with the others there until they are set to “None” too. On a Tab-Bat server they write the file back, which stops the devices without encryption again. If you still have the key, cancel and enter it instead.',
+      'This removes the file that says which key encrypts this storage location (keycheck.json), for all devices. The file and the encrypted settings your devices share there are kept aside there for 30 days. Lists, backups and everything else in it stay as they are. Then this device and your other devices set to “None” sync with it without encryption, as plain text readable by whoever can open it. Do this only if no device encrypts it any more. Devices that still encrypt with its key no longer sync with the others there until they are set to “None” too. On a Tab-Bat server they write the file back, which stops the devices without encryption again. If you still have the key, cancel and enter it instead.',
     plainAgainAction: 'Use without encryption',
     plainAgainDone:
       'The storage location is used without encryption again. The first sync runs now.',
@@ -1237,18 +1242,23 @@ export default defineMessages({
     placeCheckUnreadable:
       'Dieser Speicherort wird genutzt, aber diese Version von Tab-Bat kann die Datei nicht lesen, die sagt, mit welchem Schlüssel er verschlüsselt ist (keycheck.json). Deshalb wurde dort nichts geschrieben. Haben deine anderen Geräte ein neueres Tab-Bat, aktualisiere es zuerst auf diesem Gerät. Sonst ist die Datei vielleicht beschädigt. Auf einem Gerät, das dort abgleicht, schreibt „Neuen Schlüssel für alle Geräte erzeugen …“ sie neu.',
     placeCheckMissing:
-      'In diesem Speicherort liegen verschlüsselte Dateien, aber die Datei fehlt, die sagt, mit welchem Schlüssel (keycheck.json), und kein Schlüssel auf diesem Gerät öffnet sie. Deshalb wurde dort nichts geschrieben. Vielleicht ist die Datei noch unterwegs, etwa während ein Cloud-Programm den Ordner kopiert. Warte, bis es fertig ist, und versuch es dann erneut.',
+      'In diesem Speicherort liegen Dateien anderer Geräte, aber die Datei fehlt, die sagt, mit welchem Schlüssel sie verschlüsselt sind (keycheck.json). Dieses Gerät weiß nicht, welcher das ist, und hat dort nichts geschrieben. Vielleicht ist die Datei noch unterwegs, etwa während ein Cloud-Programm den Ordner kopiert. Warte, bis es fertig ist, und versuch es dann erneut.',
     placeUnknownKeyHint:
       'Hast du den Schlüssel, gib ihn ein, bevor du es erneut versuchst. Öffnet er die Dateien dort, nutzt dieses Gerät ihn für alle Speicherorte.',
     placeUnknownHint:
       'Kommt die Datei nicht von selbst zurück, verbinde diesen Speicherort auf einem Gerät, das seinen Schlüssel hat, noch einmal. Dieses Gerät schreibt die Datei dann neu.',
     placeTryAgain: 'Erneut versuchen',
     placeTakeNew: 'Mit neuem Schlüssel nutzen …',
+    placeTakePassphrase: 'Mit neuer Passphrase nutzen …',
     placeTakeOwn: 'Mit dem Schlüssel dieses Geräts nutzen …',
     placeTakeTitle: 'Diesen Speicherort mit einem anderen Schlüssel nutzen?',
-    placeTakeText: (own: boolean) =>
-      `${own ? 'Der Schlüssel dieses Geräts verschlüsselt dann diesen Speicherort, für alle Geräte.' : 'Dieses Gerät erzeugt einen neuen Schlüssel. Er verschlüsselt dann diesen Speicherort, für alle Geräte.'} Deine anderen Geräte gleichen dort nicht mehr ab, bis du diesen Schlüssel auf ihnen eingibst. Gelöscht wird nichts, aber was sie dort vorher verschlüsselt haben, lässt sich mit diesem Schlüssel nicht öffnen. Tu das nur, wenn die fehlende Datei nicht zurückkommt und du den alten Schlüssel nicht findest.`,
+    placeTakeText: (wanted: 'own' | 'new' | 'passphrase') =>
+      `${{ own: 'Der Schlüssel dieses Geräts verschlüsselt dann diesen Speicherort, für alle Geräte.', new: 'Dieses Gerät erzeugt einen neuen Schlüssel. Er verschlüsselt dann diesen Speicherort, für alle Geräte.', passphrase: 'Die Passphrase, die du unter „Schlüssel, der den Speicherort verschlüsselt“ eingegeben hast, verschlüsselt dann diesen Speicherort, für alle Geräte.' }[wanted]} Deine anderen Geräte gleichen dort nicht mehr ab, bis du diesen Schlüssel auf ihnen eingibst. Gelöscht wird nichts, aber was sie dort vorher verschlüsselt haben, lässt sich mit diesem Schlüssel nicht öffnen. Tu das nur, wenn die fehlende Datei nicht zurückkommt und du den alten Schlüssel nicht findest.`,
     placeTakeAction: 'Diesen Schlüssel nutzen',
+    replaceKeyTitle: 'Schlüssel dieses Geräts ersetzen?',
+    replaceKeyText: (places: string) =>
+      `Ein Gerät hat einen Schlüssel für alle seine Speicherorte. Diese nutzen den Schlüssel, den dieses Gerät jetzt hat: ${places}. Liegen dort nur Dateien dieses Geräts, wechseln sie zum anderen Schlüssel. Liegen dort Dateien deiner anderen Geräte, brauchen diese den jetzigen Schlüssel weiter, und dieses Gerät gleicht dort nicht mehr ab. Hast du ihn nirgends sonst aufgehoben, brich ab und heb ihn zuerst auf („Schlüssel zeigen“).`,
+    replaceKeyAction: 'Schlüssel ersetzen',
     syncKeyIncomplete:
       'Dieses Gerät hat einen Schlüssel, aber die Angaben, an denen ihn deine anderen Geräte erkennen, fehlen oder passen nicht. Neue Geräte lassen sich von hier aus dann nicht einrichten. Wähle „Neuen Schlüssel für alle Geräte erzeugen …“ unter „Schlüssel, der den Speicherort verschlüsselt“, schreib dir den neuen Schlüssel auf und gib ihn auf deinen anderen Geräten ein. Gelöscht wurde nichts.',
     keyUnseen:
@@ -1328,7 +1338,7 @@ export default defineMessages({
     plainAgain: 'Speicherort wieder ohne Verschlüsselung nutzen …',
     plainAgainTitle: 'Diesen Speicherort wieder ohne Verschlüsselung nutzen?',
     plainAgainText:
-      'Damit wird die Datei, die sagt, mit welchem Schlüssel dieser Speicherort verschlüsselt ist (keycheck.json), für alle Geräte entfernt. Sie bleibt dort 30 Tage beiseitegelegt. Listen, Backups und alles andere darin bleiben, wie sie sind. Danach gleichen dieses Gerät und deine anderen Geräte mit „Keine“ ohne Verschlüsselung mit ihm ab, als Klartext, lesbar für jeden, der ihn öffnen kann. Tu das nur, wenn kein Gerät ihn mehr verschlüsselt. Geräte, die noch mit seinem Schlüssel verschlüsseln, gleichen dort nicht mehr mit den anderen ab, bis sie auch auf „Keine“ stehen. Auf einem Tab-Bat-Server legen sie die Datei wieder an, sodass die Geräte ohne Verschlüsselung wieder anhalten. Hast du den Schlüssel noch, brich ab und gib ihn stattdessen ein.',
+      'Damit wird die Datei, die sagt, mit welchem Schlüssel dieser Speicherort verschlüsselt ist (keycheck.json), für alle Geräte entfernt. Sie und die verschlüsselten Einstellungen, die deine Geräte dort teilen, bleiben dort 30 Tage beiseitegelegt. Listen, Backups und alles andere darin bleiben, wie sie sind. Danach gleichen dieses Gerät und deine anderen Geräte mit „Keine“ ohne Verschlüsselung mit ihm ab, als Klartext, lesbar für jeden, der ihn öffnen kann. Tu das nur, wenn kein Gerät ihn mehr verschlüsselt. Geräte, die noch mit seinem Schlüssel verschlüsseln, gleichen dort nicht mehr mit den anderen ab, bis sie auch auf „Keine“ stehen. Auf einem Tab-Bat-Server legen sie die Datei wieder an, sodass die Geräte ohne Verschlüsselung wieder anhalten. Hast du den Schlüssel noch, brich ab und gib ihn stattdessen ein.',
     plainAgainAction: 'Ohne Verschlüsselung nutzen',
     plainAgainDone:
       'Der Speicherort wird wieder ohne Verschlüsselung genutzt. Der erste Abgleich läuft.',

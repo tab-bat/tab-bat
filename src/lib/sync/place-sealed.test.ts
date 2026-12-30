@@ -73,12 +73,53 @@ describe('encrypted files in a storage location without a key check (sealedThere
   });
 
   it('only files that cannot be read, or a list without its description: not known, not empty', async () => {
-    expect(await sealedThere(await place({ 'settings.json': '' }), F, undefined)).toBe('other');
+    expect(await sealedThere(await place({ 'settings.json': '' }), F, undefined)).toBe('unclear');
     const list = await place({ 'lists/L/events/a/0000000001.json': 'x' });
-    expect(await sealedThere(list, F, undefined)).toBe('other');
+    expect(await sealedThere(list, F, undefined)).toBe('unclear');
     // Beside a plain one, the storage location is known to be without encryption.
     await list.put(`${F}/devices/a.json`, await plain());
     expect(await sealedThere(list, F, undefined)).toBe('none');
+  });
+
+  it('folders of others without a file yet (a cloud folder still arriving): not known, not empty', async () => {
+    /** A store with folders that hold nothing. */
+    const withFolder = (parent: string, name: string) => {
+      const store = new MemoryStore();
+      const list = store.list.bind(store);
+      store.list = async (path) =>
+        path === `${F}/${parent}` ? [{ name, folder: true }] : await list(path);
+      return store;
+    };
+    const key = await newKey();
+    expect(await sealedThere(withFolder('lists', 'L'), F, key)).toBe('unclear');
+    expect(await sealedThere(withFolder('backups', 'other'), F, key)).toBe('unclear');
+    // This device's own says nothing.
+    expect(await sealedThere(withFolder('backups', 'me'), F, key, { machineId: 'me' })).toBe(
+      'none',
+    );
+  });
+
+  it('plain shared settings or a plain list: one old sealed note does not make it unknown', async () => {
+    const old = await newKey();
+    const note = { 'devices/old.json': await sealText(old, '{}', 'presence|old') };
+    for (const shared of ['settings.json', 'lists/L/meta.json']) {
+      const store = await place({ ...note, [shared]: await plain() });
+      for (const key of [undefined, await newKey()]) {
+        expect([shared, await sealedThere(store, F, key)]).toEqual([shared, 'none']);
+      }
+    }
+    // A plain note alone does not say it: a device without encryption may have left it there.
+    const notes = await place({ ...note, 'devices/a.json': await plain() });
+    expect(await sealedThere(notes, F, undefined)).toBe('other');
+  });
+
+  it('sealed and plain shared files: in use encrypted for a new device, plain for one that uses it so', async () => {
+    const store = await place({
+      'settings.json': await plain(),
+      'lists/L/meta.json': await sealText(await newKey(), '{}', 'meta|L'),
+    });
+    expect(await sealedThere(store, F, undefined)).toBe('other');
+    expect(await sealedThere(store, F, undefined, { plainCounts: true })).toBe('none');
   });
 
   it('what cannot be fetched is unknown: it fails instead of saying "none"', async () => {

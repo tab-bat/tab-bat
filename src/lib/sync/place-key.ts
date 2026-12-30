@@ -38,7 +38,7 @@ export interface PlaceKeyFacts {
   onlyOwn: boolean;
   /**
    * Without a key check: whether there are encrypted files all the same that the key here does
-   * not open (`sealedThere`: 'other').
+   * not open (`sealedThere`, `isUnknown`).
    */
   sealedOther: boolean;
 }

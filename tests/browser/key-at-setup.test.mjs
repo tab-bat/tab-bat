@@ -361,6 +361,10 @@ test(
         );
         await (await page.waitForSelector(SERVER_PASSPHRASE)).type(PASSPHRASE);
         await (await page.waitForSelector('#server ::-p-text(Use this key)')).click();
+        // Its WebDAV uses the key it has: asked before that one is replaced.
+        const replace = await page.waitForSelector('dialog[open] button.btn-danger');
+        assert.match(await textOf(page, 'dialog[open]'), /Replace this device’s key\?/);
+        await replace.click();
         const said = await serverSays(page, 'holds other devices’ files with another key');
         assert.ok(said, 'says that WebDAV keeps its key');
         assert.ok(said.includes('WebDAV'), said);

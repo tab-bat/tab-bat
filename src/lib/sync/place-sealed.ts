@@ -16,31 +16,37 @@ import type { SyncStore } from './store';
  * - `none`: nothing encrypted there (empty, or in use without encryption).
  * - `fits`: encrypted files, and the key given opens at least one of them. Not each: after a
  *   new key, files sealed with the one before stay for a while.
- * - `other`: encrypted files that the key given does not open (or no key was given), or
- *   nothing but files that cannot be read (cut off, empty): not known what they are.
+ * - `other`: encrypted files that the key given does not open (or no key was given).
+ * - `unclear`: nothing but files that cannot be read (cut off, empty), or folders of lists and
+ *   of other devices without a file yet, as in a cloud folder still arriving.
  */
-export type SealedThere = 'none' | 'fits' | 'other';
+export type SealedThere = 'none' | 'fits' | 'other' | 'unclear';
 
 type Look = 'missing' | 'plain' | 'unreadable' | 'sealed' | 'opened';
 
 const at = (folder: string, name: string) => (folder ? `${folder}/${name}` : name);
 
-/** What one file says: sealed (and opened by the key), plain, or not readable. */
-async function look(
-  text: string | undefined,
-  key: CryptoKey | undefined,
-  open: (key: CryptoKey, text: string) => Promise<unknown>,
-): Promise<Look> {
+/** What a file says without a key: sealed, plain, or not readable. */
+export function sealedOrPlain(text: string | undefined): Exclude<Look, 'opened'> {
   if (text === undefined) return 'missing';
   const box = parseAs(text, isRecord);
   if (!box) return 'unreadable';
   // A backup in parts: the parts say it, not this file.
   if (Array.isArray(box.parts)) return 'unreadable';
   // Of any format, also a newer one: only what encrypts has a nonce.
-  if (typeof box.iv !== 'string') return 'plain';
-  if (!key) return 'sealed';
+  return typeof box.iv === 'string' ? 'sealed' : 'plain';
+}
+
+/** The same with a key to try: whether it opens the file. */
+async function look(
+  text: string | undefined,
+  key: CryptoKey | undefined,
+  open: (key: CryptoKey, text: string) => Promise<unknown>,
+): Promise<Look> {
+  const found = sealedOrPlain(text);
+  if (found !== 'sealed' || !key) return found;
   try {
-    await open(key, text);
+    await open(key, text!);
     return 'opened';
   } catch (error) {
     // The key fits, only the form is an older one.
@@ -49,42 +55,56 @@ async function look(
 }
 
 /**
- * Looks at the files of a storage location that has no key information. A file that cannot be
- * fetched rejects: what was not read is unknown, and the caller writes nothing.
+ * Looks at the files of a storage location that has no key information. What the devices
+ * share (the settings, the lists' descriptions) decides first: one of them sealed, and it is
+ * encrypted; else one of them plain, and it is in use without encryption, whatever single
+ * devices left there before. Only without either do the devices' notes and backups say it.
+ *
+ * `plainCounts`, for a device that uses it without encryption already: one plain shared file
+ * is enough, also beside sealed ones left from before. `machineId`: this device, whose own
+ * empty backup folder says nothing. A file that cannot be fetched rejects: what was not read
+ * is unknown, and the caller writes nothing.
  */
 export async function sealedThere(
   store: SyncStore,
   folder: string,
   key: CryptoKey | undefined,
+  { plainCounts = false, machineId }: { plainCounts?: boolean; machineId?: string | null } = {},
 ): Promise<SealedThere> {
   const seen = new Set<Look>();
-  /** Gives whether the answer is known: opened by the key, or sealed and no key to try. */
-  const note = (found: Look) => {
+  const sealed = async (path: string, context: string) => {
+    const found = await look(await store.get(at(folder, path)), key, (k, text) =>
+      openText(k, text, { context }),
+    );
     seen.add(found);
-    return found === 'opened' || (found === 'sealed' && !key);
+    return found;
   };
-  const sealed = (path: string, context: string) => async () =>
-    look(await store.get(at(folder, path)), key, (k, text) => openText(k, text, { context }));
+  /** What is known already, if anything: more files would not change it. */
+  const known = (): SealedThere | undefined => {
+    if (seen.has('opened')) return 'fits';
+    if (plainCounts && seen.has('plain')) return 'none';
+    return seen.has('sealed') && !key && !plainCounts ? 'other' : undefined;
+  };
 
-  if (note(await sealed('settings.json', 'settings')())) return key ? 'fits' : 'other';
+  await sealed('settings.json', 'settings');
+  if (known()) return known()!;
+  for (const entry of await store.list(at(folder, 'lists'))) {
+    if (!entry.folder) continue;
+    // No description (yet): not known whether the list is a private one, so its files, sealed
+    // with whatever key, are no sign of an empty storage location; nor is an empty folder.
+    if ((await sealed(`lists/${entry.name}/meta.json`, `meta|${entry.name}`)) === 'missing') {
+      seen.add('unreadable');
+    }
+    if (known()) return known()!;
+  }
+  if (seen.has('plain') && !seen.has('sealed')) return 'none';
   for (const entry of await store.list(at(folder, 'devices'))) {
     if (entry.folder || !entry.name.endsWith('.json')) continue;
     const id = entry.name.slice(0, -'.json'.length);
-    if (note(await sealed(`devices/${entry.name}`, `presence|${id}`)())) {
-      return key ? 'fits' : 'other';
-    }
+    if ((await sealed(`devices/${entry.name}`, `presence|${id}`)) === 'opened') return 'fits';
+    if (seen.has('sealed') && !key) return 'other';
   }
-  for (const entry of await store.list(at(folder, 'lists'))) {
-    if (!entry.folder) continue;
-    const list = `lists/${entry.name}`;
-    const described = await sealed(`${list}/meta.json`, `meta|${entry.name}`)();
-    if (note(described)) return key ? 'fits' : 'other';
-    if (described !== 'missing') continue;
-    // No description (yet): not known whether the list is a private one, so its files, sealed
-    // with whatever key, are no sign of an empty storage location.
-    if (await holdsFiles(store, at(folder, list))) seen.add('unreadable');
-  }
-  if (![...seen].some((found) => found === 'sealed' || found === 'plain')) {
+  if (!seen.has('sealed') && !seen.has('plain')) {
     for (const device of await store.list(at(folder, 'backups'))) {
       if (!device.folder) continue;
       const path = `backups/${device.name}`;
@@ -94,16 +114,21 @@ export async function sealedThere(
         .map((entry) => entry.name)
         .sort()
         .at(-1);
-      if (newest === undefined) continue;
-      const text = await store.get(at(folder, `${path}/${newest}`));
-      if (note(await look(text, key, openBackup))) {
-        return key ? 'fits' : 'other';
+      if (newest === undefined) {
+        if (device.name !== machineId) seen.add('unreadable');
+        continue;
       }
+      const found = await look(await store.get(at(folder, `${path}/${newest}`)), key, openBackup);
+      if (found === 'opened') return 'fits';
+      seen.add(found);
     }
   }
   if (seen.has('sealed')) return 'other';
-  return seen.has('unreadable') && !seen.has('plain') ? 'other' : 'none';
+  return seen.has('unreadable') && !seen.has('plain') ? 'unclear' : 'none';
 }
+
+/** Whether a storage location without key information is unknown to the key looked with. */
+export const isUnknown = (there: SealedThere): boolean => there === 'other' || there === 'unclear';
 
 /** Opens a backup; one of an older form is refused before its key is tried: it says nothing. */
 async function openBackup(key: CryptoKey, text: string): Promise<void> {
@@ -112,10 +137,4 @@ async function openBackup(key: CryptoKey, text: string): Promise<void> {
   } catch {
     throw new SyncError('wrong-key');
   }
-}
-
-/** Whether a list's folder without a description holds events or snapshots. */
-async function holdsFiles(store: SyncStore, list: string): Promise<boolean> {
-  if ((await store.list(`${list}/snapshots`)).length > 0) return true;
-  return (await store.list(`${list}/events`)).length > 0;
 }

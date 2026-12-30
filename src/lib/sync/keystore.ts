@@ -120,16 +120,35 @@ export function keyStore(namespace = '') {
     checkText?: string,
     { follow = {}, unseen = false }: { follow?: KeyFollow; unseen?: boolean } = {},
   ): Promise<void> {
+    await inOne((store) => putKey(store, { key, check: checkText, follow, unseen }));
+  }
+
+  /** The steps of keeping a key with what belongs to it (none: nothing is left). */
+  function putKey(
+    store: IDBObjectStore,
+    { key, check, follow, unseen }: Omit<KeptKey, 'check'> & { check?: string | undefined },
+  ): void {
+    if (key) store.put(key, KEY);
+    else store.delete(KEY);
+    if (check) store.put(check, CHECK);
+    else store.delete(CHECK);
+    // Both name the key check they belong to: an older version replaces only the key.
+    if (check && Object.keys(follow).length > 0) store.put({ check, places: follow }, FOLLOW);
+    else store.delete(FOLLOW);
+    if (check && unseen) store.put(check, UNSEEN);
+    else store.delete(UNSEEN);
+  }
+
+  /**
+   * The key kept with this check is used nowhere: what was here `before` it comes back, in
+   * one step, and only if no other key was kept since.
+   */
+  async function takeBackKey(checkText: string, before: KeptKey): Promise<void> {
     await inOne((store) => {
-      store.put(key, KEY);
-      if (checkText) store.put(checkText, CHECK);
-      else store.delete(CHECK);
-      // Both name the key check they belong to: an older version replaces only the key.
-      if (checkText && Object.keys(follow).length > 0) {
-        store.put({ check: checkText, places: follow }, FOLLOW);
-      } else store.delete(FOLLOW);
-      if (checkText && unseen) store.put(checkText, UNSEEN);
-      else store.delete(UNSEEN);
+      const reading = store.get(CHECK) as IDBRequest<string | undefined>;
+      reading.onsuccess = () => {
+        if (reading.result === checkText) putKey(store, before);
+      };
     });
   }
 
@@ -263,6 +282,7 @@ export function keyStore(namespace = '') {
   return {
     loadSyncKey,
     saveSyncKey,
+    takeBackKey,
     clearSyncKey,
     loadKeptKey,
     keyFollowed,
@@ -287,6 +307,7 @@ export function keyStore(namespace = '') {
 const own = keyStore();
 export const loadSyncKey = own.loadSyncKey;
 export const saveSyncKey = own.saveSyncKey;
+export const takeBackKey = own.takeBackKey;
 export const clearSyncKey = own.clearSyncKey;
 export const loadKeptKey = own.loadKeptKey;
 export const keyFollowed = own.keyFollowed;

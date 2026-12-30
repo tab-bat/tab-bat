@@ -40,7 +40,7 @@ import {
   loadSyncKey,
   saveKeyCheck,
 } from '../sync/keystore';
-import { sealedThere } from '../sync/place-sealed';
+import { isUnknown, sealedThere } from '../sync/place-sealed';
 import { isJoinRequest, JOIN_FOLDER, joinExpired } from '../sync/join';
 import { isDeviceId, isRecord, newDeviceId, parseAs, type DeviceId } from '../guards';
 import { UNKNOWN, unknownOnError } from '../unknown';
@@ -482,7 +482,7 @@ export function startSyncEngine({
         (await keyMatches(key, parsed)) &&
         // Encrypted files of another key, their check missing: the round says so. Looking
         // around takes a while: the check may have come back meanwhile.
-        (await sealedThere(api, '', key)) !== 'other' &&
+        !isUnknown(await sealedThere(api, '', key, { machineId: await machineId() })) &&
         (await api.get('keycheck.json')) === undefined
       ) {
         await api.put('keycheck.json', check);

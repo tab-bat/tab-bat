@@ -18,6 +18,7 @@ import {
   saveKeyCheck,
   saveListKey,
   saveSyncKey,
+  takeBackKey,
 } from './keystore';
 
 const aesKey = (extractable = false) =>
@@ -113,6 +114,25 @@ describe('the key store', () => {
     await saveSyncKey(await aesKey(), 'e');
     expect(await loadKeptKey()).toMatchObject({ check: 'e', follow: {}, unseen: false });
     await clearSyncKey();
+  });
+
+  it('a key taken back: what was here before is there again, but never over a later key', async () => {
+    const [before, made] = [await aesKey(true), await aesKey(true)];
+    await saveSyncKey(before, 'old', { follow: { local: { was: null } } });
+    const kept = await loadKeptKey();
+    await saveSyncKey(made, 'new', { unseen: true });
+    await takeBackKey('new', kept);
+    const now = await loadKeptKey();
+    expect(now).toMatchObject({ check: 'old', follow: { local: { was: null } }, unseen: false });
+    expect(await sameKey(before, now.key!)).toBe(true);
+    // Another one kept since stays.
+    await saveSyncKey(made, 'later');
+    await takeBackKey('new', kept);
+    expect((await loadKeptKey()).check).toBe('later');
+    // None before: none after.
+    await takeBackKey('later', { follow: {}, unseen: false });
+    expect(await loadSyncKey()).toBeUndefined();
+    expect(await loadKeyCheck()).toBeUndefined();
   });
 
   it('a list key per list; clearing one leaves the others and the sync key', async () => {

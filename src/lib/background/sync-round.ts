@@ -18,7 +18,7 @@ import {
 } from '../settings';
 import { KEY_INCOMPLETE, LIST_LOCKED, PLACE_UNKNOWN } from '../sync/badge';
 import { inFolder, KEY_CHECK, keyCheckThere, parseKeyCheck } from '../sync/connect';
-import { sealedThere } from '../sync/place-sealed';
+import { isUnknown, sealedThere } from '../sync/place-sealed';
 import { backupOfPart, backupPartName } from '../sync/backup-envelope';
 import {
   encodeEnvelope,
@@ -75,9 +75,11 @@ async function fitsCheck(
 /**
  * What keeps the round from writing into a place, if anything: with a key, a key check there
  * it does not fit ('key-changed'); without one (no encryption here), any key check there: the
- * place is encrypted for the other devices and gets no plain text ('place-encrypted'). With a
- * key and no key check there, encrypted files that this key does not open (`PLACE_UNKNOWN`):
- * the check is missing, and a file sealed with this key would go among those of another.
+ * place is encrypted for the other devices and gets no plain text ('place-encrypted'). With no
+ * key check there, encrypted files that the key here does not open (`PLACE_UNKNOWN`): the
+ * check is missing, and what goes out would lie among files of another key. Without a key,
+ * one plain file the devices share says that the place is used so; what cannot be read (this
+ * device's own first round, stopped) does not hold it up.
  */
 export async function placeKeyProblem(
   store: SyncStore,
@@ -87,9 +89,14 @@ export async function placeKeyProblem(
 ): Promise<'key-changed' | 'place-encrypted' | typeof PLACE_UNKNOWN | undefined> {
   const text = await store.get(inFolder(folder, KEY_CHECK));
   if (key && !(await fitsCheck(text, key, checks))) return 'key-changed';
-  if (!key) return keyCheckThere(text) === 'none' ? undefined : 'place-encrypted';
-  if (keyCheckThere(text) !== 'none') return undefined;
-  return (await sealedThere(store, folder, key)) === 'other' ? PLACE_UNKNOWN : undefined;
+  const there = keyCheckThere(text);
+  if (!key) {
+    if (there !== 'none') return 'place-encrypted';
+    const files = await sealedThere(store, folder, undefined, { plainCounts: true });
+    return files === 'other' ? PLACE_UNKNOWN : undefined;
+  }
+  if (there !== 'none') return undefined;
+  return isUnknown(await sealedThere(store, folder, key)) ? PLACE_UNKNOWN : undefined;
 }
 
 /**

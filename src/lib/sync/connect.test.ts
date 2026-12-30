@@ -1,8 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MemoryStore } from '../lists/event-log';
-import { keyStillFits } from '../background/sync-round';
+import { keyStillFits, placeKeyProblem } from '../background/sync-round';
 import { t } from '../i18n';
-import { generateKey, keyFromPassphrase, keyMatches, makeKeyCheck, sealText } from './format';
+import {
+  generateKey,
+  keyFromPassphrase,
+  keyMatches,
+  makeKeyCheck,
+  openText,
+  sealText,
+} from './format';
 import { HOSTILE } from '../test/hostile';
 import { placeKeyText } from './place-key';
 import {
@@ -38,7 +45,7 @@ const options = (more: Partial<ConnectOptions> = {}): ConnectOptions => ({
   encryption: 'key',
   machineId: ME,
   entered: noEntry,
-  keep: () => Promise.resolve(),
+  keep: () => Promise.resolve(true),
   now: 1000,
   ...more,
 });
@@ -914,7 +921,7 @@ describe('encrypted files without a key check (its file is missing)', () => {
     it('not empty: no key is made, nothing is written or kept', async () => {
       const { store, folder, before } = await without(kind);
       const own = await newKey();
-      const keep = vi.fn(() => Promise.resolve());
+      const keep = vi.fn(() => Promise.resolve(true));
       for (const more of [
         {},
         { stored: own.key, storedCheck: own.check },
@@ -961,6 +968,18 @@ describe('encrypted files without a key check (its file is missing)', () => {
     });
   });
 
+  it('used without encryption by choice: said there, so that the next round goes on', async () => {
+    const { store, folder, at } = await without('folder');
+    const sealed = await sealText((await newKey()).key, '{}', 'settings');
+    await store.put(at('settings.json'), sealed);
+    const more = { folder, encryption: 'none' as const, takeUnknown: true };
+    expect(await connectTarget(store, options(more))).toEqual({ status: 'plain' });
+    expect(await openText(undefined, store.files.get(at('settings.json'))!)).toBe('{}');
+    expect(store.files.get(at(`_removed/${ME}--1000/settings.json`))).toBe(sealed);
+    const checks = { load: () => Promise.resolve(undefined), save: () => Promise.resolve() };
+    expect(await placeKeyProblem(store, folder, undefined, checks)).toBeUndefined();
+  });
+
   it('the choice does not get past a key check that came back meanwhile', async () => {
     const { store, its, folder, at } = await without('folder');
     await store.put(at('keycheck.json'), its.check);
@@ -982,25 +1001,49 @@ describe('encrypted files without a key check (its file is missing)', () => {
 });
 
 describe('a key is kept here before the storage location gets it', () => {
-  it('made here: kept first; a write that fails leaves the key here, nothing half there', async () => {
+  it('writing is tried first, then the key kept, then its key check goes there', async () => {
     const store = new MemoryStore();
     const steps: string[] = [];
     const put = store.put.bind(store);
     store.put = (path, text) => {
-      steps.push('put');
+      steps.push(path.endsWith('keycheck.json') ? 'check' : 'try');
       return put(path, text);
     };
     const keep = (_key: CryptoKey, _check: string, made: boolean) => {
       steps.push(made ? 'keep made' : 'keep');
-      return Promise.resolve();
+      return Promise.resolve(true);
     };
     await connectTarget(store, options({ keep }));
-    expect(steps).toEqual(['keep made', 'put']);
-    const failing = new MemoryStore();
-    failing.put = () => Promise.reject(new Error('offline'));
+    expect(steps).toEqual(['try', 'keep made', 'check']);
+    expect([...store.files.keys()]).toEqual([`${F}/keycheck.json`]);
+    // Refused at the first try: no key is made or replaced.
+    const closed = new MemoryStore();
+    closed.put = () => Promise.reject(new Error('offline'));
     steps.length = 0;
-    await expect(connectTarget(failing, options({ keep }))).rejects.toThrow('offline');
+    await expect(connectTarget(closed, options({ keep }))).rejects.toThrow('offline');
+    expect(steps).toEqual([]);
+    // Refused only at the end: the key is kept here, as its check may have arrived.
+    const late = new MemoryStore();
+    late.put = (path) =>
+      path.endsWith('keycheck.json') ? Promise.reject(new Error('offline')) : Promise.resolve();
+    await expect(connectTarget(late, options({ keep }))).rejects.toThrow('offline');
     expect(steps).toEqual(['keep made']);
+  });
+
+  it('the user keeps the key there is: nothing is written there', async () => {
+    const its = await newKey();
+    const used = new MemoryStore();
+    await used.put(`${F}/keycheck.json`, its.check);
+    await used.put(`${F}/devices/${OTHER}.json`, 'note');
+    for (const store of [new MemoryStore(), used]) {
+      const before = new Map(store.files);
+      const keep = () => Promise.resolve(false);
+      const entered = { ...noEntry, code: its.code };
+      expect(await connectTarget(store, options({ keep, entered }))).toEqual({
+        status: 'declined',
+      });
+      expect(store.files).toEqual(before);
+    }
   });
 
   it('not kept (the database fails): nothing is written there', async () => {
@@ -1013,11 +1056,37 @@ describe('a key is kept here before the storage location gets it', () => {
   it('two devices at once: the key check written first counts, the other is asked for that key', async () => {
     const store = new MemoryStore();
     const first = await newKey();
-    const keep = async () => store.put(`${F}/keycheck.json`, first.check);
-    expect(await connectTarget(store, options({ keep }))).toMatchObject({
+    const keep = async () => {
+      await store.put(`${F}/keycheck.json`, first.check);
+      return true;
+    };
+    const takeBack = vi.fn(() => Promise.resolve());
+    expect(await connectTarget(store, options({ keep, takeBack }))).toMatchObject({
       status: 'needs-key',
       placeCheck: first.check,
     });
+    // The key made here is in no storage location.
+    expect(takeBack).toHaveBeenCalledOnce();
+    // Both wrote at the same moment, the other one last.
+    const late = new MemoryStore();
+    const put = late.put.bind(late);
+    late.put = (path, text) => put(path, path.endsWith('keycheck.json') ? first.check : text);
+    expect(await connectTarget(late, options({ takeBack }))).toMatchObject({ status: 'needs-key' });
+    expect(takeBack).toHaveBeenCalledTimes(2);
+    expect(store.files.get(`${F}/keycheck.json`)).toBe(first.check);
+  });
+
+  it('a device with a key meets an empty place another one sets up right then: its check stays', async () => {
+    const [here, first] = [await newKey(), await newKey()];
+    const store = new MemoryStore();
+    const get = store.get.bind(store);
+    let looked = 0;
+    store.get = async (path) => {
+      if (path.endsWith('keycheck.json') && (looked += 1) === 2) await store.put(path, first.check);
+      return get(path);
+    };
+    const more = { stored: here.key, storedCheck: here.check };
+    expect(await connectTarget(store, options(more))).toMatchObject({ status: 'needs-key' });
     expect(store.files.get(`${F}/keycheck.json`)).toBe(first.check);
   });
 

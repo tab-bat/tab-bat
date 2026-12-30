@@ -25,12 +25,13 @@ import {
   keyFromPassphrase,
   keyMatches,
   makeKeyCheck,
+  sealText,
   fromBase64,
   type KeyCheck,
 } from './format';
 import type { FollowHow } from './keystore';
 import { placeKeyState, placeKeyText } from './place-key';
-import { sealedThere } from './place-sealed';
+import { isUnknown, sealedOrPlain, sealedThere } from './place-sealed';
 import { copyFolder, type SyncStore } from './store';
 
 export const KEY_CHECK = 'keycheck.json';
@@ -275,7 +276,9 @@ export async function plainConnectMeets(
   machineId: string | null | undefined,
 ): Promise<KeyCheck | 'plain' | 'unreadable' | 'unknown'> {
   const there = keyCheckThere(await store.get(inFolder(folder, KEY_CHECK)));
-  if (there === 'none' && (await sealedThere(store, folder, undefined)) === 'none') return 'plain';
+  if (there === 'none' && !isUnknown(await sealedThere(store, folder, undefined, { machineId }))) {
+    return 'plain';
+  }
   if (await onlyOwnFiles(store, folder, machineId)) return 'plain';
   return there === 'none' ? 'unknown' : there;
 }
@@ -300,6 +303,46 @@ export async function setKeyCheckAside(
   await store.makeFolders(aside);
   await moveEntry(store, path, `${aside}/${KEY_CHECK}`, false);
   return aside;
+}
+
+/**
+ * The user chose to use a place without encryption although encrypted files lie there: the
+ * shared settings say so from now on, plain and empty (sealed ones, which no device without
+ * the key could read or replace, are copied aside first). Without that, each later round
+ * would find a place that is not known to be plain, and write nothing.
+ */
+export async function leavePlain(
+  store: SyncStore,
+  folder: string,
+  machineId: string | null | undefined,
+  now: number,
+): Promise<void> {
+  const path = inFolder(folder, 'settings.json');
+  const text = await store.get(path);
+  if (sealedOrPlain(text) === 'plain') return;
+  if (text !== undefined) {
+    const aside = inFolder(folder, `${ASIDE_FOLDER}/${machineId || 'device'}--${now}`);
+    await store.makeFolders(aside);
+    await store.put(`${aside}/settings.json`, text);
+  }
+  await store.put(path, await sealText(undefined, '{}', 'settings'));
+}
+
+/**
+ * Whether a place can be written at all, before this device keeps another key for it: a file
+ * among those put aside, removed again. Rejects where it cannot; nothing has changed then.
+ */
+export async function tryWriting(
+  store: SyncStore,
+  folder: string,
+  machineId: string | null | undefined,
+  now: number,
+): Promise<void> {
+  const aside = inFolder(folder, `${ASIDE_FOLDER}/${machineId || 'device'}--${now}`);
+  await store.makeFolders(aside);
+  await store.put(`${aside}/try.json`, '{}');
+  // ignore: not removed: tidied with what was put aside, after 30 days.
+  await store.delete(aside).catch(() => undefined);
 }
 
 /**
@@ -366,9 +409,15 @@ export interface ConnectOptions {
   /**
    * Keeps a key on this device (with its key check), before anything about it is written into
    * the place: closed in between, the key is here and the place as it was. The other way
-   * round, the place would have a key nobody ever saw. `made`: this device made the key.
+   * round, the place would have a key nobody ever saw. `made`: this device made the key. False
+   * when the user would rather keep the key there is: then nothing is written.
    */
-  keep: (key: CryptoKey, checkText: string, made: boolean) => Promise<void>;
+  keep: (key: CryptoKey, checkText: string, made: boolean) => Promise<boolean>;
+  /**
+   * The key just kept is in no storage location, as another device set this one up first:
+   * what was here before may come back.
+   */
+  takeBack?: (checkText: string) => Promise<void>;
   /**
    * The user chose to go on in a place that is `unknown`: it then counts as one without
    * encrypted files. Never set without that choice.
@@ -427,7 +476,9 @@ export type ConnectResult =
    * not made up: how the key was made (generated, or from a passphrase, with which salt) is
    * not known. `error` leads to a new key for all devices.
    */
-  | { status: 'incomplete'; error: string };
+  | { status: 'incomplete'; error: string }
+  /** The user kept the key this device has (`keep`): nothing changed here or there. */
+  | { status: 'declined' };
 
 /**
  * Sets up a place with the one key of this computer (0.28.1): a new place gets it (and its
@@ -464,7 +515,12 @@ export async function connectTarget(
     }) as const;
   if (encryption === 'none') {
     if (text === undefined) {
-      if (takeUnknown || (await sealedThere(store, folder, undefined)) === 'none') {
+      const { machineId } = options;
+      if (!isUnknown(await sealedThere(store, folder, undefined, { machineId }))) {
+        return { status: 'plain' };
+      }
+      if (takeUnknown) {
+        await leavePlain(store, folder, machineId, options.now ?? Date.now());
         return { status: 'plain' };
       }
       // Encrypted files, and what says with which key is missing: no plain text beside them.
@@ -501,7 +557,9 @@ export async function connectTarget(
       : undefined;
   const fits = own !== undefined && check !== undefined && (await keyMatches(own.key, check));
   const sealedOther =
-    check === undefined && !takeUnknown && (await sealedThere(store, folder, own?.key)) === 'other';
+    check === undefined &&
+    !takeUnknown &&
+    isUnknown(await sealedThere(store, folder, own?.key, { machineId: options.machineId }));
   const state = placeKeyState({
     check: check !== undefined,
     keyHere: own !== undefined,
@@ -552,7 +610,7 @@ export async function connectTarget(
     const entry = await placeKeyFromEntry(check, state, encryption, options.entered, true);
     if ('error' in entry) return { ...asked, error: entry.error };
     // The place's own key, checked against its key check: nothing is written there.
-    await options.keep(entry.key, text!, false);
+    if (!(await options.keep(entry.key, text!, false))) return { status: 'declined' };
     return { status: 'ready', key: entry.key, checkText: text, changed: entry.key !== stored };
   }
   if (stored && !own && !(storedCheck && (await keyMatches(stored, storedCheck)))) {
@@ -573,28 +631,37 @@ export async function connectTarget(
   if ('error' in entry) return { status: 'needs-key', error: entry.error };
   const made = entry.newCode !== undefined || entry.salt !== undefined;
   const checkText = JSON.stringify(await makeKeyCheck(entry.key, kindOf(encryption), entry.salt));
-  await options.keep(entry.key, checkText, made);
+  // Before the key here is replaced: the place can be written, and is still as read.
+  await tryWriting(store, folder, options.machineId, options.now ?? Date.now());
+  if (!(await asRead())) return connectTarget(store, { ...options, justSetUp: true });
+  if (!(await options.keep(entry.key, checkText, made))) return { status: 'declined' };
   const added = {
     changed: true,
     ...(entry.newCode ? { newCode: entry.newCode } : {}),
     ...(made ? { made: true as const } : {}),
   };
-  if (!(await asRead())) {
-    // Another device set it up in the meantime: decided anew, with the key kept here.
-    const again = await connectTarget(store, {
-      ...options,
-      justSetUp: true,
-      stored: entry.key,
-      storedCheck: checkText,
-      entered: { code: '', passphrase: '', passphraseAgain: '' },
-    });
-    return again.status === 'ready' ? { ...again, ...added } : again;
-  }
+  /**
+   * Another device set it up in the meantime: its key check counts. The key kept here is in no
+   * place then (unless it is the same, the same code typed on both), so it goes back, and the
+   * place is decided on anew.
+   */
+  const second = async (): Promise<ConnectResult> => {
+    const theirs = await store.get(path);
+    if (await fittingCheck(entry.key, [theirs])) {
+      return { status: 'ready', key: entry.key, checkText: theirs, ...added };
+    }
+    await options.takeBack?.(checkText);
+    return connectTarget(store, { ...options, justSetUp: true });
+  };
+  if (!(await asRead())) return second();
   const movedAside =
     state === 'empty' && sealedOther
       ? await moveOwnAside(store, folder, options.machineId, options.now ?? Date.now())
       : undefined;
   await store.put(path, checkText);
+  // ignore: not read again: it was written, and a round says it if another key is there.
+  const written = await store.get(path).catch(() => undefined);
+  if (written !== undefined && written !== checkText) return second();
   return {
     status: 'ready',
     key: entry.key,
@@ -664,7 +731,7 @@ export async function followPlace(
   }
   const own = await onlyOwnFiles(store, folder, machineId);
   if (!own) {
-    if (there !== 'none' || (await sealedThere(store, folder, key)) === 'other') return 'kept';
+    if (there !== 'none' || isUnknown(await sealedThere(store, folder, key))) return 'kept';
   }
   // One that cannot be read here is never taken for none: only a place with nothing but
   // this device's files gets the new one, and that check goes aside with them.

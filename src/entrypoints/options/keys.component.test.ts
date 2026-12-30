@@ -16,6 +16,7 @@ import { generateKey, keyMatches, makeKeyCheck, sealText } from '@/lib/sync/form
 import {
   clearSyncKey,
   loadKeptKey,
+  loadSyncFolder,
   loadSyncKey,
   saveSyncFolder,
   saveSyncKey,
@@ -29,8 +30,9 @@ vi.mock('@/lib/sync/local-folder', async (original) => ({
   ...(await original<typeof import('@/lib/sync/local-folder')>()),
   localFoldersSupported: () => true,
   folderAccess: () => Promise.resolve(places.access),
-  LocalFolder: function () {
-    return places.folder;
+  // The files of the folder a handle stands for.
+  LocalFolder: function (handle: { files?: unknown }) {
+    return handle.files ?? places.folder;
   },
 }));
 vi.mock('@/lib/sync/storage-join', { spy: true });
@@ -107,7 +109,11 @@ function serve(server = new Map<string, string>()) {
       }
       files.set(path, String(init?.body));
     }
-    if (method === 'DELETE') files.delete(path);
+    if (method === 'DELETE') {
+      for (const key of [...files.keys()]) {
+        if (key === path || key.startsWith(`${path}/`)) files.delete(key);
+      }
+    }
     if (method === 'MOVE') return Promise.resolve(new Response('', { status: 404 }));
     return Promise.resolve(new Response('{}', { status: 201 }));
   });
@@ -293,6 +299,7 @@ describe('a key taken for one storage location: the others follow, whichever way
     await folder.put(CHECK, mine.check);
     await folderConnected({ encryption: 'key' });
     await joinAtWebdav(its);
+    (await dialog()).answer(true);
     await waitFor(async () => expect(await fits(its.key, folder.files.get(CHECK))).toBe(true), {
       timeout: 10_000,
     });
@@ -329,6 +336,7 @@ describe('a key taken for one storage location: the others follow, whichever way
       target: { value: its.code },
     });
     await fireEvent.click(section.getByRole('button', { name: t.options.syncKeySave }));
+    (await dialog()).answer(true);
     const said = await section.findByText(/Other devices’ files with another key are here/);
     expect(said.textContent).toContain(t.options.syncKeySaved);
     expect(folder.files.get(CHECK)).toBe(mine.check);
@@ -410,5 +418,313 @@ describe('the settings closed before a new key was shown', () => {
     await waitFor(() => expect(screen.queryByText(made.code)).toBeNull());
     expect((await loadKeptKey()).unseen).toBe(false);
     expect(await loadSyncKey()).toBeDefined();
+  });
+});
+
+/** The local folder "Cloud" with this device's key and another device's files. */
+async function folderWithKey() {
+  const mine = await newKey();
+  await saveSyncKey(mine.key, mine.check);
+  await folder.put(CHECK, mine.check);
+  await folder.put(OTHERS, await lostCheck(mine.key));
+  await folderConnected({ encryption: 'key' });
+  return mine;
+}
+const keptIs = async (its: { key: CryptoKey }) => {
+  const kept = await loadKeptKey();
+  return (await fits(its.key, kept.check)) && (await fits(kept.key!, kept.check));
+};
+const answered = () => waitFor(() => expect(asking.current).toBeUndefined());
+
+describe('the settings follow a key nobody has seen', () => {
+  it('written once for a key, however often the settings change; a change elsewhere stays', async () => {
+    const made = await newKey();
+    await saveSyncKey(made.key, made.check, { unseen: true });
+    await folderConnected({ encryption: 'key' });
+    let writes = 0;
+    const stop = syncSetting.watch((now, before) => {
+      if (now?.keyChangedAt !== before?.keyChangedAt) writes += 1;
+    });
+    render(SyncSettings, { level: 2 });
+    await screen.findByText(made.code);
+    await waitFor(() => expect(writes).toBe(1));
+    await setSync({ machineName: 'Renamed elsewhere' });
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    stop();
+    expect(writes).toBe(1);
+    expect((await syncSetting.getValue()).machineName).toBe('Renamed elsewhere');
+  });
+});
+
+/** The section of the key, opened. */
+async function keySection() {
+  const section = document.getElementById('sync-key')!;
+  const title = section.querySelector<HTMLButtonElement>('button.title')!;
+  if (title.getAttribute('aria-expanded') === 'false') await fireEvent.click(title);
+  return within(section);
+}
+
+describe('this device’s key is not lost at a location whose key check is missing', () => {
+  /** WebDAV holds encrypted files of an unknown key, the folder uses this device's. */
+  async function unknownBesideFolder() {
+    const mine = await folderWithKey();
+    dav.set(OTHERS, await lostCheck((await newKey()).key));
+    const section = await connectWebdav();
+    await section.findByText(t.options.placeCheckMissing);
+    return { mine, section };
+  }
+  const type = (section: Awaited<ReturnType<typeof connectWebdav>>, value: string) =>
+    fireEvent.input(section.getByPlaceholderText('TBK-…'), { target: { value } });
+
+  it('after a wrong key, going on uses the key here, and says so', async () => {
+    const { mine, section } = await unknownBesideFolder();
+    await type(section, (await newKey()).code);
+    await fireEvent.click(section.getByRole('button', { name: t.options.placeTryAgain }));
+    await section.findByText(new RegExp(t.options.syncWrongKey.slice(0, 20)));
+    const take = await section.findByRole('button', { name: t.options.placeTakeOwn });
+    await waitFor(() => expect(take).toHaveProperty('disabled', false));
+    await fireEvent.click(take);
+    expect((await dialog()).text).toBe(t.options.placeTakeText('own'));
+    asking.current!.answer(true);
+    await waitFor(async () =>
+      expect((await syncSetting.getValue()).connected).toEqual(['local', 'webdav']),
+    );
+    expect(await keptIs(mine)).toBe(true);
+    expect(dav.get(CHECK)).toBe(mine.check);
+  });
+
+  it('the field cleared after a wrong key: the key here is tried again', async () => {
+    const { mine, section } = await unknownBesideFolder();
+    await type(section, (await newKey()).code);
+    const again = section.getByRole('button', { name: t.options.placeTryAgain });
+    await fireEvent.click(again);
+    await section.findByText(new RegExp(t.options.syncWrongKey.slice(0, 20)));
+    await type(section, '');
+    dav.set('Tab-Bat/settings.json', await sealText(mine.key, '{}', 'settings'));
+    await waitFor(() => expect(again).toHaveProperty('disabled', false));
+    await fireEvent.click(again);
+    await waitFor(() => expect(dav.get(CHECK)).toBe(mine.check));
+    expect(await keptIs(mine)).toBe(true);
+  });
+
+  it('the button follows the encryption chosen: the key here only for its own kind', async () => {
+    const { mine, section } = await unknownBesideFolder();
+    const key = await keySection();
+    await fireEvent.click(key.getByRole('radio', { name: /passphrase/i }));
+    const take = await section.findByRole('button', { name: t.options.placeTakePassphrase });
+    await fireEvent.click(take);
+    expect((await dialog()).text).toBe(t.options.placeTakeText('passphrase'));
+    asking.current!.answer(false);
+    await answered();
+    expect(await keptIs(mine)).toBe(true);
+  });
+
+  it('"None" first, then a key: it says that the key here is used', async () => {
+    const mine = await newKey();
+    await saveSyncKey(mine.key, mine.check);
+    await setSync({ encryption: 'none' });
+    dav.set(OTHERS, await lostCheck((await newKey()).key));
+    const section = await connectWebdav();
+    await section.findByText(t.options.placeCheckMissing);
+    const key = await keySection();
+    await fireEvent.click(key.getByRole('radio', { name: /generated key/i }));
+    await section.findByRole('button', { name: t.options.placeTakeOwn });
+  });
+
+  it('asked for a key elsewhere and nothing typed: an empty location gets the key here', async () => {
+    const mine = await folderWithKey();
+    render(SyncSettings, { level: 2 });
+    const key = await keySection();
+    await fireEvent.click(await key.findByRole('button', { name: t.options.syncKeyOther }));
+    const section = within(document.getElementById('sync-webdav')!);
+    await fireEvent.input(section.getByLabelText('WebDAV address', { exact: false }), {
+      target: { value: 'https://dav.example/' },
+    });
+    await fireEvent.click(section.getByRole('button', { name: 'Save and connect' }));
+    await waitFor(() => expect(dav.has(CHECK)).toBe(true));
+    expect(dav.get(CHECK)).toBe(mine.check);
+    expect(await keptIs(mine)).toBe(true);
+  });
+});
+
+describe('another key replaces this device’s only after a yes, while locations use it', () => {
+  async function typedAtWebdav() {
+    const mine = await folderWithKey();
+    const its = await newKey();
+    dav.set(CHECK, its.check);
+    dav.set(OTHERS, '{}');
+    const section = await connectWebdav();
+    await fireEvent.input(await section.findByPlaceholderText('TBK-…'), {
+      target: { value: its.code },
+    });
+    await fireEvent.click(section.getByRole('button', { name: t.options.syncKeySave }));
+    return { mine, its };
+  }
+
+  it('typed: asked, naming the locations; "no" keeps the key and connects nothing', async () => {
+    const { mine } = await typedAtWebdav();
+    const asked = await dialog();
+    expect(asked).toMatchObject({ title: t.options.replaceKeyTitle, danger: true });
+    expect(asked.text).toContain('Cloud');
+    asked.answer(false);
+    await answered();
+    expect(await keptIs(mine)).toBe(true);
+    expect((await syncSetting.getValue()).connected).toEqual(['local']);
+  });
+
+  it('joining: asked before the other device sends anything', async () => {
+    const mine = await folderWithKey();
+    await joinAtWebdav(await newKey());
+    (await dialog()).answer(false);
+    await answered();
+    expect(requestStorageJoin).not.toHaveBeenCalled();
+    expect(await keptIs(mine)).toBe(true);
+  });
+
+  it('the Tab-Bat server’s key typed: asked too', async () => {
+    const mine = await folderWithKey();
+    const its = await newKey();
+    serve(
+      new Map([
+        ['keycheck.json', its.check],
+        ['devices/other.json', '{}'],
+      ]),
+    );
+    await serverSetting.setValue({
+      server: { url: 'https://tabbat.example/', token: 'server-test-token', enabled: true },
+    });
+    location.hash = '#server';
+    render(SyncSettings, { level: 2 });
+    const section = within(document.getElementById('server')!);
+    await fireEvent.input(await section.findByPlaceholderText('TBK-…'), {
+      target: { value: its.code },
+    });
+    await fireEvent.click(section.getByRole('button', { name: t.options.serverKeyEnter }));
+    (await dialog()).answer(false);
+    await answered();
+    expect(await keptIs(mine)).toBe(true);
+  });
+
+  it('a location that cannot be written: the key here stays, nothing is asked', async () => {
+    const mine = await folderWithKey();
+    refused = 'Tab-Bat/';
+    render(SyncSettings, { level: 2 });
+    const key = await keySection();
+    await fireEvent.click(await key.findByRole('button', { name: t.options.syncKeyOther }));
+    await fireEvent.input(key.getByPlaceholderText('TBK-…'), {
+      target: { value: (await newKey()).code },
+    });
+    const section = within(document.getElementById('sync-webdav')!);
+    await fireEvent.input(section.getByLabelText('WebDAV address', { exact: false }), {
+      target: { value: 'https://dav.example/' },
+    });
+    await fireEvent.click(section.getByRole('button', { name: 'Save and connect' }));
+    await waitFor(() =>
+      expect(document.getElementById('webdav-message')!.textContent!.trim()).not.toBe(''),
+    );
+    expect(asking.current).toBeUndefined();
+    expect(await keptIs(mine)).toBe(true);
+  });
+
+  it('the same new key typed again: a replacement still to be done stays', async () => {
+    const mine = await folderWithKey();
+    const old = await newKey();
+    await folder.put(CHECK, old.check);
+    await saveSyncKey(mine.key, mine.check, { follow: { local: { was: old.check } } });
+    dav.set(CHECK, mine.check);
+    dav.set(OTHERS, '{}');
+    await setSync({
+      url: 'https://dav.example/',
+      connected: ['webdav', 'local'],
+      webdav: true,
+      target: 'webdav',
+    });
+    location.hash = '#sync-key';
+    render(SyncSettings, { level: 2 });
+    const key = await keySection();
+    await fireEvent.click(await key.findByRole('button', { name: t.options.syncKeyOther }));
+    await fireEvent.input(key.getByPlaceholderText('TBK-…'), { target: { value: mine.code } });
+    await fireEvent.click(key.getByRole('button', { name: t.options.syncKeySave }));
+    await screen.findByText(t.options.syncKeySaved);
+    expect((await loadKeptKey()).follow).toEqual({ local: { was: old.check } });
+  });
+});
+
+describe('choosing another folder', () => {
+  function pick(files: MemoryStore) {
+    vi.stubGlobal('showDirectoryPicker', () =>
+      Promise.resolve({ name: 'New', kind: 'directory', files }),
+    );
+  }
+  const choose = async () => {
+    location.hash = '#sync-local';
+    render(SyncSettings, { level: 2 });
+    const section = within(document.getElementById('sync-local')!);
+    const button = await section.findByRole('button', { name: t.options.syncLocalOther });
+    await fireEvent.click(button);
+    return section;
+  };
+
+  it('one that is unknown: the folder before stays the one in use', async () => {
+    await folderConnected({ encryption: 'none' });
+    const files = new MemoryStore();
+    await files.put(OTHERS, await lostCheck((await newKey()).key));
+    pick(files);
+    const section = await choose();
+    await section.findByText(t.options.placeCheckMissing);
+    expect((await loadSyncFolder())?.name).toBe('Cloud');
+    expect(section.queryByText(/New/)).toBeNull();
+  });
+
+  it('one that connects: it is the one in use from then on', async () => {
+    await folderConnected({ encryption: 'none' });
+    pick(new MemoryStore());
+    const section = await choose();
+    await section.findByText(t.options.syncConnected);
+    expect((await loadSyncFolder())?.name).toBe('New');
+  });
+});
+
+describe('two devices set up the same empty location at once', () => {
+  it('the same at the Tab-Bat server', async () => {
+    const first = await newKey();
+    const files = new Map<string, string>();
+    serve(files);
+    const real = fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.includes('keycheck.json') && (await loadSyncKey())) {
+        files.set('keycheck.json', first.check);
+      }
+      return real(url, init);
+    });
+    location.hash = '#server';
+    render(SyncSettings, { level: 2 });
+    const section = within(document.getElementById('server')!);
+    await fireEvent.input(section.getByLabelText('Server address', { exact: false }), {
+      target: { value: 'https://tabbat.example/' },
+    });
+    await fireEvent.input(section.getByLabelText('Access token of the server', { exact: false }), {
+      target: { value: 'server-test-token' },
+    });
+    await fireEvent.click(section.getByRole('button', { name: 'Save and connect' }));
+    await section.findByText(/already used by other devices/);
+    expect(await loadSyncKey()).toBeUndefined();
+    expect(screen.queryByText(/^TBK-/)).toBeNull();
+    expect(files.get('keycheck.json')).toBe(first.check);
+  });
+
+  it('the slower one: its key is not kept or shown, the other one’s is asked for', async () => {
+    const first = await newKey();
+    const real = fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      // The other device is faster: its key check is there once this one has kept its key.
+      if (url.includes('keycheck.json') && (await loadSyncKey())) dav.set(CHECK, first.check);
+      return real(url, init);
+    });
+    const section = await connectWebdav();
+    await section.findByText(/already use/i);
+    await waitFor(async () => expect(await loadSyncKey()).toBeUndefined());
+    expect(screen.queryByText(/^TBK-/)).toBeNull();
+    expect(dav.get(CHECK)).toBe(first.check);
   });
 });

@@ -28,13 +28,15 @@
   import {
     encryptionOf,
     keyCheckThere,
+    leavePlain,
     parseKeyCheck,
     placeKeyFromEntry,
     setKeyCheckAside,
+    tryWriting,
   } from '@/lib/sync/connect';
   import { keySeen, loadKeptKey, loadKeyCheck, loadSyncKey } from '@/lib/sync/keystore';
   import { PLACE_UNKNOWN } from '@/lib/sync/badge';
-  import { sealedThere } from '@/lib/sync/place-sealed';
+  import { isUnknown, sealedThere } from '@/lib/sync/place-sealed';
   import { placeKeyState, placeKeyText, type PlaceKeyState } from '@/lib/sync/place-key';
   import { syncState, syncStateLine, syncStateShort } from '@/lib/sync/sync-state';
   import Section from './Section.svelte';
@@ -59,8 +61,8 @@
       key: CryptoKey,
       checkText: string,
       encryption: 'key' | 'passphrase',
-      show?: () => Promise<void>,
-    ) => Promise<string | undefined>;
+      how?: { show?: () => Promise<void>; write?: () => Promise<boolean> },
+    ) => Promise<{ said?: string | undefined } | 'declined' | 'other'>;
   } = $props();
 
   /**
@@ -192,7 +194,7 @@
         return;
       }
       const made = keyState?.state === 'empty' && encryption === 'key' && !hasKey;
-      const said = made ? await makeKey(true) : undefined;
+      const said = made ? await makeKey({ url, token }, true) : undefined;
       await serverSetting.setValue({ server: { url, token, enabled: true } });
       // An older server works, but without what came since.
       const connected = features.includes('auth-message')
@@ -288,7 +290,15 @@
         keyHere: key !== undefined,
         fits,
         onlyOwn: false,
-        sealedOther: check === undefined && (await sealedThere(api, '', key)) === 'other',
+        sealedOther:
+          check === undefined &&
+          isUnknown(
+            await sealedThere(api, '', key, {
+              // In use without encryption here already.
+              plainCounts: here === 'none' && on,
+              machineId: await machineIdSetting.getValue(),
+            }),
+          ),
       });
       return { state, kind: check?.kind ?? 'code' };
     } catch (error) {
@@ -304,9 +314,9 @@
       : undefined;
   /**
    * The server holds encrypted files without what says which key: nothing goes there until the
-   * user decided. On a device set to "None" with the server switched on, that was decided.
+   * user decided.
    */
-  const unknown = $derived(keyState?.state === 'unknown' && !(on && encryption === 'none'));
+  const unknown = $derived(keyState?.state === 'unknown');
   /** Also without encryption here: the round sends nothing to a server encrypted by others. */
   const asking = $derived(askedFor(keyState));
   /** Read once the page knows the server is on, so that a reload asks the same. */
@@ -323,18 +333,63 @@
    * The first device: a new key for all places; it goes to the other devices. `connecting`:
    * made for an empty server while connecting, which syncs right after.
    */
-  async function makeKey(connecting = false): Promise<string | undefined> {
+  async function makeKey(
+    server: { url: string; token: string },
+    connecting = false,
+  ): Promise<string | undefined> {
     // Asked now: another settings page may have made or taken one, which stays.
     hasKey = (await loadSyncKey()) !== undefined;
     if (hasKey) return undefined;
     const made = await generateKey();
     const check = JSON.stringify(await makeKeyCheck(made.key, 'code'));
     const text = connecting ? t.options.placeEmptyMade : t.options.serverKeyText;
-    const said = await takeKey(made.key, check, 'key', () => showMade(made.code, text));
+    await tryServer(server);
+    const taken = await takeKey(made.key, check, 'key', {
+      show: () => showMade(made.code, text),
+      write: () => putCheck(server, made.key, check),
+    });
+    if (typeof taken === 'string') {
+      // Another device was faster: its key is asked for.
+      keyState = await readKeyState(server.url, server.token, true);
+      return undefined;
+    }
+    const { said } = taken;
     hasKey = true;
     if (keyState?.state === 'empty') keyState = { ...keyState, state: 'fits' };
     if (said && !connecting) message = { text: said, error: true };
     return said;
+  }
+
+  /** The button "Create a new key" at a server without one. */
+  async function makeKeyAsked() {
+    if (!settings.server) return;
+    try {
+      await makeKey(settings.server);
+    } catch (error) {
+      fail(error);
+    }
+  }
+
+  /** Whether the server can be written, before the key here is replaced for it. */
+  const tryServer = async (server: { url: string; token: string }) =>
+    tryWriting(
+      new TabBatServer(server.url, server.token),
+      '',
+      await machineIdSetting.getValue(),
+      Date.now(),
+    );
+
+  /** Puts a key's check on the server, unless it has one; whether the one there is of this key. */
+  async function putCheck(
+    server: { url: string; token: string },
+    key: CryptoKey,
+    checkText: string,
+  ): Promise<boolean> {
+    const api = new TabBatServer(server.url, server.token);
+    if ((await api.get('keycheck.json')) === undefined) await api.put('keycheck.json', checkText);
+    // Read again: another device may have been faster, with another key.
+    const there = keyCheckThere(await api.get('keycheck.json'));
+    return there === 'none' || (typeof there === 'object' && (await keyMatches(key, there)));
   }
 
   /** Shows a key made here, and notes that it was: until then the next start shows it. */
@@ -386,16 +441,16 @@
    */
   async function takeUnknown() {
     message = undefined;
+    const kept = await loadKeptKey();
     const yes = await confirmAction({
       title: t.options.placeTakeTitle,
-      text: t.options.placeTakeText(hasKey),
+      text: t.options.placeTakeText(kept.key ? 'own' : 'new'),
       action: t.options.placeTakeAction,
       danger: true,
     });
     if (!yes || !settings.server) return;
     busy = true;
     try {
-      const kept = await loadKeptKey();
       if (!kept.key) {
         const { key, code: made } = await generateKey();
         const text = JSON.stringify(await makeKeyCheck(key, 'code'));
@@ -416,7 +471,10 @@
     }
   }
 
-  /** The key is kept here first, then the server gets its key check, unless it has one again. */
+  /**
+   * The server is tried, the key kept here, then the server gets its key check, unless it has
+   * one again.
+   */
   async function useKey(
     server: { url: string; token: string },
     key: CryptoKey,
@@ -424,12 +482,15 @@
     kind: 'key' | 'passphrase',
     show?: () => Promise<void>,
   ) {
-    const said = await takeKey(key, checkText, kind, show);
-    hasKey = true;
+    await tryServer(server);
+    const taken = await takeKey(key, checkText, kind, {
+      ...(show ? { show } : {}),
+      write: () => putCheck(server, key, checkText),
+    });
+    if (taken === 'declined') return;
+    const said = taken === 'other' ? undefined : taken.said;
+    hasKey = (await loadSyncKey()) !== undefined;
     code = '';
-    const api = new TabBatServer(server.url, server.token);
-    if ((await api.get('keycheck.json')) === undefined) await api.put('keycheck.json', checkText);
-    // Read again: another device may have been faster, with another key.
     keyState = await readKeyState(server.url, server.token, true);
     await switchOn(server);
     const asks = askedFor(keyState);
@@ -468,11 +529,12 @@
           false,
         );
         if ('error' in entry) return void (message = { text: entry.error, error: true });
-        const said = await takeKey(entry.key, text, encryption);
+        const taken = await takeKey(entry.key, text, encryption);
+        if (typeof taken === 'string') return;
         hasKey = true;
         keyState = { state: 'fits', kind: check.kind };
         code = passphrase = '';
-        message = keySaved(said);
+        message = keySaved(taken.said);
         return;
       }
       // A server without a key check: the key typed, checked against the one kept here.
@@ -484,10 +546,12 @@
         throw new Error(wrongKey());
       }
       // Encrypted files there without a key check: the key typed has to open them.
-      if ((await sealedThere(api, '', key)) === 'other') throw new Error(wrongKey());
+      if (isUnknown(await sealedThere(api, '', key))) throw new Error(wrongKey());
       // None here either: made now, as for a new key (one typed here is always a code).
       const check = own ?? JSON.stringify(await makeKeyCheck(key, 'code'));
-      const said = await takeKey(key, check, encryptionOf(parsed?.kind ?? 'code'));
+      const taken = await takeKey(key, check, encryptionOf(parsed?.kind ?? 'code'));
+      if (typeof taken === 'string') return;
+      const { said } = taken;
       hasKey = true;
       if (keyState) keyState = { ...keyState, state: 'fits' };
       code = '';
@@ -524,7 +588,9 @@
         message = { text: t.options.plainAgainServerOld, error: true };
         return;
       }
-      await setKeyCheckAside(api, '', await machineIdSetting.getValue(), Date.now());
+      const machineId = await machineIdSetting.getValue();
+      await setKeyCheckAside(api, '', machineId, Date.now());
+      await leavePlain(api, '', machineId, Date.now());
       // Decided: what other devices encrypted there before says nothing any more.
       keyState = { state: 'empty', kind: 'code' };
       code = passphrase = '';
@@ -553,11 +619,12 @@
       const key = await loadSyncKey();
       if (text === undefined || typeof there !== 'object' || !key) throw new Error(wrongKey());
       if (!(await keyMatches(key, there))) throw new Error(wrongKey());
-      const said = await takeKey(key, text, encryptionOf(there.kind));
+      const taken = await takeKey(key, text, encryptionOf(there.kind));
+      if (typeof taken === 'string') return;
       hasKey = true;
       unusedKeyFits = false;
       keyState = { state: 'fits', kind: there.kind };
-      message = keySaved(said);
+      message = keySaved(taken.said);
     } catch (error) {
       fail(error);
     }
@@ -782,7 +849,7 @@
       </button>
       {#if !asking && !checkUnreadable}
         <!-- Not for a server in use: a new key here would not open what is there. -->
-        <button class="btn" type="button" onclick={() => void makeKey()}>
+        <button class="btn" type="button" onclick={() => void makeKeyAsked()}>
           {t.options.serverKeyMake}
         </button>
       {/if}
