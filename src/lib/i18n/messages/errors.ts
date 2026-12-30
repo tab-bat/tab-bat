@@ -27,6 +27,8 @@ export default defineMessages({
       'The data is damaged and could not be read. Try again later. If it keeps happening, save the diagnostic log (⋯ menu) and report it.',
     listingIncomplete:
       'The storage location did not send a complete list of its files. Check its address and try again later. If it keeps happening, ask whoever runs the server.',
+    listingTooLarge:
+      'One folder in the storage location holds too many files for Tab-Bat to read. Set up a new, empty folder as storage location on all your devices. Your lists stay on the devices. There, remove devices you no longer use under “Other devices”, so that files do not pile up again.',
     oldFormat:
       'An older Tab-Bat wrote this in a form that is no longer read. A device with a current Tab-Bat writes it anew. If the problem stays, save the diagnostic log (⋯ menu) and report it.',
     joinOlder:
@@ -65,6 +67,8 @@ export default defineMessages({
       'Die Daten sind beschädigt und ließen sich nicht lesen. Versuch es später noch einmal. Bleibt es so, speichere das Diagnose-Protokoll (Menü ⋯) und melde es.',
     listingIncomplete:
       'Der Speicherort hat keine vollständige Liste seiner Dateien geschickt. Prüfe seine Adresse und versuche es später noch einmal. Bleibt es so, frag, wer den Server betreibt.',
+    listingTooLarge:
+      'In einem Ordner des Speicherorts liegen zu viele Dateien, Tab-Bat kann ihn nicht lesen. Richte auf allen deinen Geräten einen neuen, leeren Ordner als Speicherort ein. Deine Listen bleiben auf den Geräten. Entferne dort unter „Andere Geräte“ die Geräte, die du nicht mehr benutzt, damit sich nicht wieder so viele Dateien ansammeln.',
     oldFormat:
       'Das hat ein älteres Tab-Bat in einer Form geschrieben, die nicht mehr gelesen wird. Ein Gerät mit aktuellem Tab-Bat schreibt es neu. Bleibt es so, speichere das Diagnose-Protokoll (Menü ⋯) und melde es.',
     joinOlder:

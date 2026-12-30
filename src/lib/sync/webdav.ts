@@ -3,7 +3,7 @@
  * servers. Files only below the address the user gave; Basic auth with an app password.
  */
 
-import { MAX_LISTING_BYTES, REQUEST_TIMEOUT_MS } from '../limits';
+import { MAX_DOWNLOAD_BYTES, REQUEST_TIMEOUT_MS } from '../limits';
 import { boundedText, isEntryName, pathParts, type StoreEntry, type SyncStore } from './store';
 
 export type DavEntry = StoreEntry;
@@ -131,7 +131,8 @@ export class WebDav implements SyncStore {
  */
 async function readListing(response: Response, folderUrl: string): Promise<DavEntry[]> {
   if (response.status !== 207) throw incomplete();
-  return parseMultistatus(await boundedText(response, MAX_LISTING_BYTES), folderUrl);
+  const xml = await boundedText(response, MAX_DOWNLOAD_BYTES, 'listing-too-large');
+  return parseMultistatus(xml, folderUrl);
 }
 
 /** An answer that is no complete listing: the folder counts as not read, never as empty. */
@@ -212,6 +213,7 @@ export function parseMultistatus(xml: string, folderUrl: string): DavEntry[] {
   ) {
     const body = found.content;
     const href = unescapeXml(element(body, 'href')?.content.trim() ?? '');
+    if (!href) continue;
     let path: string;
     try {
       path = decodeURIComponent(new URL(href, folderUrl).pathname).replace(/\/$/, '');
@@ -219,7 +221,7 @@ export function parseMultistatus(xml: string, folderUrl: string): DavEntry[] {
       // ignore: an address that cannot be read names no entry: passed over.
       continue;
     }
-    if (!href || path === folderPath) continue;
+    if (path === folderPath) continue;
     const name = path.split('/').pop() ?? '';
     // A name that is no name in a folder (`..`, with a slash once decoded) is passed over:
     // further paths are built from it.

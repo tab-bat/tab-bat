@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { MAX_LISTING_BYTES } from '../limits';
+import { explainError } from '../errors';
+import { MAX_DOWNLOAD_BYTES } from '../limits';
 import { expectInBudget, LONG_TEST_MS } from '../test/large';
 import { DavError, parseMultistatus, WebDav } from './webdav';
 
@@ -210,28 +211,28 @@ describe('WebDav', () => {
   const packs =
     '/dav/Tab%20Bat/Backups%20of%20my%20browser/lists/3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b/events/7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a';
 
-  it('a folder of 18,000 files is listed whole, and quickly', async () => {
+  it('a folder of 70,000 files is listed whole, and quickly', async () => {
     const names = Array.from(
-      { length: 18_000 },
+      { length: 70_000 },
       (_, i) => `${String(i + 1).padStart(10, '0')}.json`,
     );
     const body = `<?xml version="1.0" encoding="utf-8"?>
 <D:multistatus xmlns:D="DAV:">${names.map((name) => apacheEntry(`${packs}/${name}`)).join('')}</D:multistatus>`;
-    expect(body.length).toBeLessThan(MAX_LISTING_BYTES);
+    expect(body.length).toBeLessThan(MAX_DOWNLOAD_BYTES);
     serve(() => ({ status: 207, body }));
     const started = performance.now();
     const listed = await dav().list('lists');
-    expectInBudget('list', 1500, performance.now() - started);
+    expectInBudget('list', 5000, performance.now() - started);
     expect(listed.map((entry) => entry.name)).toEqual(names);
   });
 
   it('a listing above its bound is refused as not read, never as an empty folder', async () => {
-    const body = ' '.repeat(MAX_LISTING_BYTES + 1);
+    const body = ' '.repeat(MAX_DOWNLOAD_BYTES + 1);
     serve(() => ({ status: 207, body }));
-    await expect(dav().list('lists')).rejects.toThrow('damaged');
-    await expect(dav().stat('lists/a.json')).rejects.toThrow('damaged');
-    // A file may be larger than a listing.
-    expect(await dav().get('lists/a.json')).toHaveLength(MAX_LISTING_BYTES + 1);
+    await expect(dav().list('lists')).rejects.toThrow('listing-too-large');
+    await expect(dav().stat('lists/a.json')).rejects.toThrow('listing-too-large');
+    // Said as what it is: nothing is damaged, and trying again does not help.
+    expect(explainError(new Error('listing-too-large'))).toMatch(/too many files/);
   });
 
   it('list and stat refuse an answer that is not 207, or not complete', async () => {

@@ -81,8 +81,8 @@
     "id": "webdav-listing-bound",
     "what": "a folder listing above its bound is refused as not read, before its entries are looked at",
     "file": "src/lib/sync/webdav.ts",
-    "pattern": "return parseMultistatus(await boundedText(response, MAX_LISTING_BYTES), folderUrl);",
-    "mutation": "return parseMultistatus(await boundedText(response), folderUrl);",
+    "pattern": "const xml = await boundedText(response, MAX_DOWNLOAD_BYTES, 'listing-too-large');",
+    "mutation": "const xml = await response.text();",
     "tests": ["src/lib/sync/webdav.test.ts"]
   },
   {
