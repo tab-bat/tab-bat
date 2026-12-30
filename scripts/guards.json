@@ -5414,6 +5414,14 @@
     "tests": ["src/entrypoints/tree/undo-area.component.test.ts"]
   },
   {
+    "id": "redo-private-delete-leaves-none",
+    "what": "a deletion in a private window done again leaves no entry of it behind",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        !after.closed?.has(id)\n      ) {",
+    "mutation": "        after.closed !== null\n      ) {",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
     "id": "private-steps-leave-lists",
     "what": "a private step forgets an entry moved to a list since: undo of private steps changes no entry of a list",
     "file": "src/lib/background/commit.ts",

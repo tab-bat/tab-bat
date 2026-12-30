@@ -32,6 +32,10 @@ Patch versions that only polished the preceding release are grouped under one he
 - WebDAV: Tab-Bat now uses a folder listing only when it is complete. Any other answer, such as a login page or a listing cut off, counts as not read, and Tab-Bat tries again later.
 - If your browser opens every window as a private window (Chrome with Incognito forced, for example by an organization), a saved window opens as one of the private windows. Its entry stays saved, and what you do in the private window is not saved. Opening the entry again brings that window to the front.
 - When a private list no longer opens in private windows, its private windows close only after they are saved in the list. A window with a page that is not saved there stays open under "Private windows", and Tab-Bat says so.
+- Private windows have their own undo history, with 30 steps each way. With an entry of a private window selected, Undo and Redo take back only what you did there, and both buttons show a small hat and glasses; else they leave private windows alone. Right after a change, Undo always takes back that change. While there are private steps, the history has two tabs, "Normal" and "Private", and "Clear this history" clears the one shown.
+- Reordering and moving tabs within private windows, and merging one into another, can now be undone.
+- Undo of a move between a private and a normal window brings the tab back as it was before the move, without pages you opened in it since.
+- Fixed: redoing a deletion in a private window left the deleted tabs there as saved entries.
 
 ## 1.6.1 – 2026-12-30
 

@@ -173,7 +173,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
       await waitFor(async () => !(await s.viewNodes()).some((n) => n.id === node.id)),
       'deleted',
     );
-    await s.send({ type: 'undo' });
+    await s.send({ type: 'undo', area: 'private' });
     const back = await waitFor(async () => (await s.viewNodes()).find((n) => n.id === node.id));
     assert.ok(back, 'back in the tree');
     const tabs = await s.run(() => chrome.tabs.query({}));
@@ -666,7 +666,9 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
   await t.test('a private window closes: its undo and redo steps go, the others stay', async () => {
     const steps = async () => {
       const state = (await viewGreeting(s)).findLast((m) => m.type === 'undo-state');
-      return [...(state?.undo ?? []), ...(state?.redo ?? [])].map((step) => step.label);
+      return [state, state?.private]
+        .flatMap((history) => [...(history?.undo ?? []), ...(history?.redo ?? [])])
+        .map((step) => step.label);
     };
     const opened = async (name, incognito) => {
       const id = await s.run(
@@ -684,7 +686,7 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     await s.send({ type: 'rename', nodeId: normal.node.id, name: `${plain} named` });
     await s.send({ type: 'rename', nodeId: hidden.node.id, name: `${secret} one` });
     await s.send({ type: 'rename', nodeId: hidden.node.id, name: `${secret} two` });
-    await s.send({ type: 'undo' });
+    await s.send({ type: 'undo', area: 'private' });
     assert.equal((await steps()).filter((label) => label.includes(secret)).length, 2);
 
     await s.run((id) => chrome.windows.remove(id), hidden.id);

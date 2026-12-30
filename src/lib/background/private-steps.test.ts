@@ -650,6 +650,21 @@ describe('two histories', () => {
     });
   });
 
+  it('a deletion done again leaves nothing behind, in both', async () => {
+    for (const kind of ['n', 'p'] as const) {
+      const { t, ...windows } = await both();
+      const { window, tabs } = windows[kind];
+      const [first, last] = tabs as [NodeId, NodeId];
+      const area = kind === 'p' ? { area: 'private' as const } : {};
+      await t.fromView({ type: 'delete', nodeId: last });
+      expect(childrenOf(t, window)).toEqual([first]);
+      await t.fromView({ type: 'undo', ...area });
+      expect(childrenOf(t, window)).toEqual([first, last]);
+      await t.fromView({ type: 'redo', ...area });
+      expect(childrenOf(t, window)).toEqual([first]);
+    }
+  });
+
   it('a move between the kinds is a normal step, in both directions', async () => {
     const { t, n, p } = await both();
     await t.fromView({

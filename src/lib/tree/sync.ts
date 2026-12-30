@@ -1015,9 +1015,15 @@ export class TreeSync {
           // `groupPlan` makes a new browser group for the open tabs.
           adjusted.set(id, { ...node, chromeGroupId: null });
         }
-      } else if (node === null && this.tree.get(id) && isOpen(this.tree.require(id))) {
+      } else if (
+        node === null &&
+        this.tree.get(id) &&
+        isOpen(this.tree.require(id)) &&
+        !after.closed?.has(id)
+      ) {
         // Never remove something that is open in the browser, unless the browser id goes
-        // back to another node.
+        // back to another node. What was closed for this counts as closed: in a private window
+        // it is not saved first, so it still looks open here.
         const current = browserKey(this.tree.require(id));
         if (current === undefined || !reclaimed.has(current)) continue;
         adjusted.set(id, null);

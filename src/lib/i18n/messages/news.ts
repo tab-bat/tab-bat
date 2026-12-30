@@ -39,6 +39,11 @@ export default defineMessages({
           text: 'Tab-Bat says when a tab you move, copy or add is already in the target window. In the Tab-Bat window, a notice then offers to keep only the older one. The quick list at the toolbar icon and “Add link to” ask first. You can switch it off under Settings → New and moved tabs.',
           help: 'quick-list',
         },
+        {
+          title: 'Undo for private windows by themselves',
+          text: 'Private windows now have their own undo history. With an entry of a private window selected, Undo and Redo take back only what you did there, and both buttons show a small hat and glasses. Right after a change, Undo always takes back that change.',
+          help: 'safety',
+        },
       ),
       '1.6': news(
         {
@@ -322,6 +327,11 @@ export default defineMessages({
           title: 'Kein Tab mehr aus Versehen doppelt',
           text: 'Tab-Bat sagt, wenn ein Tab, den du verschiebst, kopierst oder hinzufügst, schon im Zielfenster ist. Im Tab-Bat-Fenster bietet ein Hinweis dann an, nur den älteren zu behalten. Die Schnellwahl am Symbol in der Symbolleiste und „Link hinzufügen zu“ fragen vorher. Unter Einstellungen → Neue und verschobene Tabs kannst du das ausschalten.',
           help: 'quick-list',
+        },
+        {
+          title: 'Rückgängig für private Fenster getrennt',
+          text: 'Private Fenster haben jetzt ihren eigenen Verlauf der Schritte. Ist ein Eintrag eines privaten Fensters ausgewählt, nehmen Rückgängig und Wiederholen nur zurück, was du dort getan hast, und beide Knöpfe zeigen einen kleinen Hut mit Brille. Direkt nach einer Änderung nimmt Rückgängig immer diese Änderung zurück.',
+          help: 'safety',
         },
       ),
       '1.6': news(
