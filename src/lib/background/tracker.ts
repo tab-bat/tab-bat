@@ -352,6 +352,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       linkMenu.changed();
     },
     keptPrivate: () => listsCtl.keptPrivateIds(),
+    beforeSave: () => listsCtl.leaveOtherKind(),
     retryLater: (retry, ms) => void setTimeout(retry, ms),
     timer: realTimer,
     saveFailing: (reason) => saveMarker.failing(reason),
@@ -504,6 +505,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     remotesChanged: () => broadcast({ type: 'remotes', remotes: allRemotes() }),
     closeWindow: (windowId) => closeWindows([windowId]),
     beforeClosing: keepOneOpen,
+    readWindow: (windowId) => bg.read.window(windowId),
     isPrivateWindow: (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
     notify: (message) => notify(message),
@@ -1087,6 +1089,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
         startNotices.push(t.background.backupFailed(errorText(error)));
       },
       matchFailed: () => startNotices.push(t.background.startNotMatched),
+    });
+    // Said once the windows are closed: a view may have taken the start's notices by then.
+    listsCtl.leaveOtherKind((message) => {
+      if (views.size > 0) notify(message);
+      else startNotices.push(message);
     });
     if (matched && !newSession) {
       // Woken in the same browser session: the undo steps from before it slept.
