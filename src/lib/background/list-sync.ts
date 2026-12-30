@@ -66,6 +66,7 @@ import {
   exchange,
   fromBeforeKey,
   neverRead,
+  startedOver,
   newListRecord,
   pull,
   pruneCovered,
@@ -175,6 +176,12 @@ export interface ListSyncDeps {
   deletedHere?: (id: ListId) => boolean;
   /** A list's deletion is out, or never goes out: the mark that it was deleted here goes. */
   deletionDone?: (id: ListId) => Promise<void>;
+  /**
+   * The time the deletion of a list made here went out with, and noting it, right before it
+   * goes. Without them, a list kept elsewhere is deleted anew by the next round.
+   */
+  deletionAt?: (id: ListId) => number | undefined;
+  deletionGoesOut?: (id: ListId, at: number) => Promise<void>;
   /**
    * The number of the last agreement the tree has with a list's record (`ListRecord.agreed`),
    * and a new one, saved with the tree: called within a step of `inQueueSaved` only.
@@ -1088,7 +1095,14 @@ export function createListSync(deps: ListSyncDeps): ListSync {
       await listsRekeyWaitingSetting.setValue(waitingKeys);
     }
     const unsureHere = rekeyWaits.size > 0 ? new Set([...unsure, ...rekeyWaits.keys()]) : unsure;
+    const deletedAt = new Map(
+      [...synced].flatMap((id) => {
+        const at = deps.deletionAt?.(id);
+        return at === undefined ? [] : [[id, at] as const];
+      }),
+    );
     const merged = mergeLists(local, metas, synced, now, {
+      deletedAt,
       invisible,
       unsure: unsureHere,
       inUse: (id) => inUse.has(id),
@@ -1183,7 +1197,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     // memory is from before it left and goes, or loading it later would take the empty
     // tree for every entry deleted (a list read only here once cleared that by reading it).
     for (const id of merged.arrived) {
+      const before = deletedAt.has(id) ? await records.load(id) : undefined;
       await forget(id);
+      if (before?.member === member) await records.edit(id, (now) => now ?? startedOver(before));
       await deps.setStatus(id, ARRIVED_STATUS);
     }
     await deps.editLists((current) => listsAfterRound(current, local, merged.lists, deletedHere));
@@ -1265,6 +1281,16 @@ export function createListSync(deps: ListSyncDeps): ListSync {
     const readFor = (id: ListId, targets: readonly ListPlace[]) =>
       targets.filter((place) => !unread(id).has(place.id));
     for (const meta of merged.write) {
+      if (meta.deletedAt !== undefined && deletedAt.get(meta.id) !== meta.deletedAt) {
+        try {
+          await deps.deletionGoesOut?.(meta.id, meta.deletedAt);
+        } catch (error) {
+          // Not noted: the deletion waits for the next round. Out without its time here, it
+          // would go out anew over a decision to keep the list.
+          deps.log('list-error', { list: meta.id, message: errorKind(error) });
+          continue;
+        }
+      }
       const targets = readFor(meta.id, places);
       const wrote = await writeMeta(meta, targets);
       if (meta.deletedAt !== undefined && markedEverywhere(meta.id, wrote, targets)) {
@@ -1517,7 +1543,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         // Loaded again: what came in meanwhile goes into the tree.
         const loadedNow = active && !current.active;
         if (loadedNow) current.fresh = true;
-        current.active = active;
+        if (!active) current.active = false;
         // Looked at long enough: the copies stay as they are now.
         if (current.restored && current.restored.until < Date.now()) delete current.restored;
         const clock = clockFor(current);
@@ -1547,6 +1573,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             const agreed = deps.agreed?.of(list.id);
             const copies = deps.copiesHere?.(list.id) ?? false;
             const done = exchange(current, tree, clock, pulled, loadedNow, agreed, copies);
+            // Only now: the tree has it. Said while it is still being read, an import would
+            // take the list for loaded.
+            current.active = true;
             deps.agreed?.set(list.id, current.agreed!);
             return done;
           });

@@ -12,6 +12,7 @@ import {
   parseSettingsFile,
   pickPortable,
   reconcileSettings,
+  withNewer,
   portableKeys,
   serverAccessOfConfig,
   serverTakeover,
@@ -447,7 +448,44 @@ describe('reconcileSettings', () => {
       { theme: { v: 'dark', t: 9999 } },
       50,
     );
-    expect(plan).toEqual({ toLocal: {}, toSync: { theme: { v: 'dark', t: 50 } } });
+    expect(plan).toEqual({ toLocal: {}, toSync: { theme: { v: 'dark', t: 50 } }, times: {} });
+  });
+
+  it('times of here from a clock ahead are set right: by the place, or to now', () => {
+    const plan = reconcileSettings(
+      keys,
+      { theme: 'dark', clickMode: 'single', motion: 'off' },
+      { theme: 80, clickMode: 9999, motion: 30 },
+      {
+        theme: { v: 'dark', t: 40 },
+        clickMode: { v: 'double', t: 45 },
+        motion: { v: 'off', t: 30 },
+      },
+      100,
+      { theme: 80 },
+    );
+    expect(plan).toEqual({
+      toLocal: {},
+      toSync: { clickMode: { v: 'single', t: 100 } },
+      times: { theme: 40, clickMode: 100 },
+    });
+  });
+
+  it('the same value with an earlier time, not sent since it changed here: it goes out', () => {
+    const synced = { theme: { v: 'dark', t: 40 } };
+    const before: Record<string, number>[] = [{}, { theme: 40 }];
+    for (const sent of before) {
+      const plan = reconcileSettings(keys, { theme: 'dark' }, { theme: 80 }, synced, 100, sent);
+      expect(plan).toEqual({ toLocal: {}, toSync: { theme: { v: 'dark', t: 80 } }, times: {} });
+    }
+  });
+
+  it('merging before the write: decided on as it was, or not older; what came since stays', () => {
+    const ahead = { v: 'double', t: 9999 };
+    const right = { clickMode: { v: 'double', t: 50 } };
+    expect(withNewer({ clickMode: ahead }, right, { clickMode: ahead })).toEqual(right);
+    const since = { clickMode: { v: 'single', t: 60 } };
+    expect(withNewer(since, right, { clickMode: ahead })).toEqual(since);
   });
 
   it('does nothing when both agree', () => {
@@ -457,6 +495,6 @@ describe('reconcileSettings', () => {
       { theme: 1 },
       { theme: { v: 'dark', t: 9 } },
     );
-    expect(plan).toEqual({ toLocal: {}, toSync: {} });
+    expect(plan).toEqual({ toLocal: {}, toSync: {}, times: {} });
   });
 });

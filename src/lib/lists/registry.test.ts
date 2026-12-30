@@ -230,6 +230,42 @@ describe('deleting safely', () => {
     expect(merged.back).toEqual([{ listId: 'a', deletedAt: 500, ids: ['w'] }]);
   });
 
+  describe('deleted here, that deletion not in every place yet', () => {
+    const a = listId('a');
+    const DAY = 24 * 60 * 60 * 1000;
+    const round = (updatedAt: number, out: number | undefined, now = 1000) =>
+      mergeLists([], new Map([meta(a, 'A', updatedAt)]), new Set([a]), now, {
+        ...(out === undefined ? {} : { deletedAt: new Map([[a, out]]) }),
+      });
+
+    it('described from before it: the same deletion once more, never a newer one', () => {
+      const merged = round(400, 500);
+      expect(merged.write).toEqual([{ id: a, name: 'A', updatedAt: 500, deletedAt: 500 }]);
+      expect(merged.arrived).toEqual([]);
+    });
+
+    it('described since: kept elsewhere, so it arrives again', () => {
+      for (const at of [500, 501, 5000]) {
+        const merged = round(at, 500);
+        expect(merged.write, String(at)).toEqual([]);
+        expect(merged.arrived, String(at)).toEqual([a]);
+        expect(merged.lists).toEqual([{ id: a, name: 'A', updatedAt: at }]);
+      }
+    });
+
+    it('not out yet: the deletion wins, also over a clock ahead', () => {
+      expect(round(5000, undefined).write).toEqual([
+        { id: a, name: 'A', updatedAt: 5001, deletedAt: 5001 },
+      ]);
+    });
+
+    it('stamped by a clock far ahead, set right since: in doubt it stays', () => {
+      const merged = round(400, 1000 + 2 * DAY);
+      expect(merged.write).toEqual([]);
+      expect(merged.arrived).toEqual([a]);
+    });
+  });
+
   it('without the mark of an import, no time is no reason to win over a deletion', () => {
     const merged = mergeLists(
       [{ id: listId('a'), name: 'Recovered list' }],

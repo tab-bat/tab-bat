@@ -956,57 +956,73 @@ export class Commit {
       return;
     }
     // Steps about private windows that are gone now go too, also in every open view.
-    const forgot = this.forgetGoneWindows(taken);
-    if (undoable && !(kind === 'step' && changedNothing(undoable, taken, sync.tree.map))) {
-      const { kind = 'step', ...rest } = undoable;
-      const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;
-      const noted = (of: TreeChanges) =>
-        listsNoted(of, sync.tree.map, (listId) => this.keptPrivateNow().has(listId));
-      const lists = noted(changes);
-      // What came and went within the step (an entry made for a moment) is nothing to take back.
-      const lasting = new Map(
-        [...changes.previous].filter(([id, node]) => node !== null || sync.tree.get(id)),
-      );
-      const made: UndoStep = {
-        ...rest,
-        ...(restored.length > 0 ? { restored } : {}),
-        id: crypto.randomUUID(),
-        at: this.deps.now(),
-        previous: lasting,
-        lists,
-        listsAfter: new Map(
-          [...lasting.keys()].flatMap((id) =>
-            sync.tree.get(id) ? [[id, listOf(sync.tree.map, id)] as const] : [],
+    // From here to the save nothing may throw: the changes are taken, and noted nowhere yet.
+    let forgot: boolean;
+    try {
+      forgot = this.forgetGoneWindows(taken);
+    } catch (error) {
+      this.deps.log('undo-step-error', { message: errorForLog(error) });
+      // What a step still holds of a private window is not known: none is kept.
+      this.forgetSteps();
+      forgot = true;
+    }
+    try {
+      if (undoable && !(kind === 'step' && changedNothing(undoable, taken, sync.tree.map))) {
+        const { kind = 'step', ...rest } = undoable;
+        const steps = kind === 'undo' ? this.redoSteps : this.undoSteps;
+        const noted = (of: TreeChanges) =>
+          listsNoted(of, sync.tree.map, (listId) => this.keptPrivateNow().has(listId));
+        const lists = noted(changes);
+        // What came and went within the step (an entry made for a moment) is nothing to take back.
+        const lasting = new Map(
+          [...changes.previous].filter(([id, node]) => node !== null || sync.tree.get(id)),
+        );
+        const made: UndoStep = {
+          ...rest,
+          ...(restored.length > 0 ? { restored } : {}),
+          id: crypto.randomUUID(),
+          at: this.deps.now(),
+          previous: lasting,
+          lists,
+          listsAfter: new Map(
+            [...lasting.keys()].flatMap((id) =>
+              sync.tree.get(id) ? [[id, listOf(sync.tree.map, id)] as const] : [],
+            ),
           ),
-        ),
-        // Only what this step changed: the entries of an earlier change still unsaved (of
-        // another list, a private one perhaps) are not part of it.
-        nodesAfter: new Map<NodeId, TreeNode | null>([
-          ...taken.deletes.flatMap((id) => (lasting.has(id) ? [[id, null] as const] : [])),
-          ...taken.upserts.map((node) => [node.id, node] as const),
-        ]),
-        ...(crossing ? { crossing } : {}),
-        held: heldBelow(lists, sync.tree.map),
-        along: alongOut(lists, sync.tree.map),
-        privately: privatePartsOf(
-          { ...taken, lists: noted(taken) },
-          sync.tree.map,
-          rest.labelPrivate?.entries,
-        ),
-      };
-      // Of a private window that closed with this step, nothing is kept, not even for undo.
-      const step = this.withoutGone(made);
-      if (step) {
-        const before =
-          kind === 'step' && rest.joins !== undefined
-            ? steps.findIndex((one) => one.joins === rest.joins && one.crossing === crossing)
-            : -1;
-        if (before < 0) steps.push(step);
-        else steps[before] = joined(steps[before]!, step);
-        trimSteps(steps, UNDO_STEPS_KEPT, PRIVATE_STEPS_KEPT);
-        if (kind === 'step') this.redoSteps.length = 0;
-        this.undoBehind = true;
+          // Only what this step changed: the entries of an earlier change still unsaved (of
+          // another list, a private one perhaps) are not part of it.
+          nodesAfter: new Map<NodeId, TreeNode | null>([
+            ...taken.deletes.flatMap((id) => (lasting.has(id) ? [[id, null] as const] : [])),
+            ...taken.upserts.map((node) => [node.id, node] as const),
+          ]),
+          ...(crossing ? { crossing } : {}),
+          held: heldBelow(lists, sync.tree.map),
+          along: alongOut(lists, sync.tree.map),
+          privately: privatePartsOf(
+            { ...taken, lists: noted(taken) },
+            sync.tree.map,
+            rest.labelPrivate?.entries,
+          ),
+        };
+        // Of a private window that closed with this step, nothing is kept, not even for undo.
+        const step = this.withoutGone(made);
+        if (step) {
+          const before =
+            kind === 'step' && rest.joins !== undefined
+              ? steps.findIndex((one) => one.joins === rest.joins && one.crossing === crossing)
+              : -1;
+          if (before < 0) steps.push(step);
+          else steps[before] = joined(steps[before]!, step);
+          trimSteps(steps, UNDO_STEPS_KEPT, PRIVATE_STEPS_KEPT);
+          if (kind === 'step') this.redoSteps.length = 0;
+          this.undoBehind = true;
+        }
       }
+    } catch (error) {
+      // Only the step is lost. What could be done again stood on the state before it.
+      this.deps.log('undo-step-error', { message: errorForLog(error) });
+      if (kind === 'step') this.redoSteps.length = 0;
+      this.undoBehind = true;
     }
     // Saved first, then the views are told: nothing between taking the changes and saving
     // them may throw them away.

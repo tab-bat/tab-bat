@@ -206,7 +206,7 @@ export interface ListsDeps {
   /** Joining private lists, once the sync runs. */
   joins?: () => ListSync | undefined;
   /** A sync round right now. */
-  syncNow?: () => void;
+  syncNow?: () => Promise<void> | undefined;
   /**
    * The lists to be taken out of older backups, stored on this device; without it, in the
    * extension's storage, waiting for no storage location.
@@ -233,6 +233,10 @@ export type ImportTarget = ((sourceList: ListId) => ListId | null) & {
   made: ListId[];
   /** Those made under their own id, which may be lists deleted before (`ListInfo.restoredFrom`). */
   restored: ListId[];
+  /** Lists whose entries stay out as they are not active here, with their names. */
+  notActive: ReadonlyMap<ListId, string>;
+  /** The same for lists that are active, but not loaded by a round yet. */
+  loading: ReadonlyMap<ListId, string>;
 };
 
 /** The requests of the settings page about lists. */
@@ -309,6 +313,8 @@ export class ListsController {
   private readonly renamed = new Map<ListId, ListId>();
   /** Lists deleted here whose deletion may still have to go out (`ListMarks.deleted`). */
   private deleted = new Set<ListId>();
+  /** The time such a deletion went out with (`ListMarks.deletedAt`). */
+  private deletedAt = new Map<ListId, number>();
   /** The lists as the tree's database has them (`ListMarks.lists`); undefined: not written. */
   private listsKept: readonly ListInfo[] | undefined;
   /** Lists whose stored number goes with their mark of a deletion (see `load`). */
@@ -361,6 +367,7 @@ export class ListsController {
     this.deps.commit.holdAgreed(marks.agreed);
     this.deps.commit.loadCopies(marks.copies);
     this.deleted = marks.deleted;
+    this.deletedAt = marks.deletedAt;
     this.listsKept = marks.lists;
     const stored = withoutReserved(await this.settings.lists());
     /** The lists with entries on this device, in the tree or parked. */
@@ -482,6 +489,24 @@ export class ListsController {
    */
   deletedHere(id: ListId): boolean {
     return this.deleting.has(id) || this.deleted.has(id);
+  }
+
+  /** The time the deletion of a list made here went out with; undefined: not out yet. */
+  deletionAt(id: ListId): number | undefined {
+    return this.deleted.has(id) ? this.deletedAt.get(id) : undefined;
+  }
+
+  /**
+   * The deletion of a list goes out now, with this time. Kept before it does, so that what
+   * another device decides afterwards is not taken for older. Not for one that is not deleted
+   * here (any more). One whose deletion here is not finished (or failed: the next start
+   * finishes it) has no mark yet to keep the time in: it waits, the caller told by the error.
+   */
+  async deletionGoesOut(id: ListId, at: number): Promise<void> {
+    if (this.deleting.has(id)) throw new Error('deletion not finished');
+    if (!this.deleted.has(id)) return;
+    await this.deps.store().markDeletedAt(id, at);
+    this.deletedAt.set(id, at);
   }
 
   /** The number of the last agreement in a list's sync record; undefined: none. */
@@ -805,6 +830,11 @@ export class ListsController {
       this.deps.remotesChanged?.();
       this.deps.changed?.();
     }
+    // What the storage locations have of a list just made active, at once: until then it may
+    // look empty here.
+    const activated = [...this.activated].filter((id) => this.statusOf(id) === 'active');
+    for (const id of activated) this.activated.delete(id);
+    this.loadNow(activated);
   }
 
   /** The open windows of a list in the tree. */
@@ -1025,7 +1055,45 @@ export class ListsController {
     await this.deps.store().dropDeletedList(listId);
     this.deps.commit.forgetCopies(listId);
     this.deleted.add(listId);
+    this.deletedAt.delete(listId);
     this.deleting.delete(listId);
+  }
+
+  /**
+   * Whether a list is active, but no round has brought into the tree what the storage locations
+   * have of it: its record is there (it came from them, or was read only here), and never took
+   * part as active. A backup's windows would be there twice once the round comes. Not one a
+   * round has tried to load in vain: the location is away or gone, or the list is locked, and
+   * the user must still get at the backup. Not known counts as loaded, for the same reason.
+   */
+  private async stillLoading(id: ListId): Promise<boolean> {
+    if (this.statusOf(id) !== 'active' || this.triedToLoad.has(id)) return false;
+    const record = await unknownOnError(this.records.load(id));
+    return isKnown(record) && record !== undefined && !record.active;
+  }
+
+  /** Active lists the round asked for did not load (in memory only: asked again after a start). */
+  private readonly triedToLoad = new Set<ListId>();
+  /** Lists made active whose entries here are not back in the tree yet (`applyListStatus`). */
+  private readonly activated = new Set<ListId>();
+  /** Lists a round was asked for that has not ended yet. */
+  private readonly loadingNow = new Set<ListId>();
+
+  /** A round now, for lists just made active. Not awaited: it needs the queue this may run in. */
+  private loadNow(ids: readonly ListId[]): void {
+    const due = ids.filter((id) => !this.loadingNow.has(id));
+    const round = due.length > 0 ? this.deps.syncNow?.() : undefined;
+    if (!round) return;
+    for (const id of due) this.loadingNow.add(id);
+    void round
+      // ignore: a round that fails says so itself; here it only counts as tried.
+      .catch(() => undefined)
+      .then(async () => {
+        for (const id of due) {
+          if (await this.stillLoading(id)) this.triedToLoad.add(id);
+          this.loadingNow.delete(id);
+        }
+      });
   }
 
   /**
@@ -1037,13 +1105,26 @@ export class ListsController {
     target: ListId | 'keep' | undefined,
     keys: ReadonlyMap<ListId, CryptoKey> = new Map(),
   ): Promise<ImportTarget> {
+    const used = new Set(
+      data.nodes.flatMap((n) => (n.parentId === ROOT_ID ? [n.listId ?? MAIN_LIST] : [])),
+    );
+    const loading = new Set<ListId>();
+    for (const { id } of this.lists) {
+      if (used.has(id) && (await this.stillLoading(id))) loading.add(id);
+    }
+    this.loadNow([...loading]);
     const plan = planImportLists({
-      used: data.nodes.flatMap((n) => (n.parentId === ROOT_ID ? [n.listId ?? MAIN_LIST] : [])),
+      loading,
+      used,
       // Opened from the sealed part: private lists, only ever into themselves.
       sealed: new Set(keys.keys()),
       privateHere: new Set(this.lists.filter((l) => this.keptPrivate(l.id)).map((l) => l.id)),
       known: new Set(this.lists.map((l) => l.id)),
-      parked: new Set(this.parked.keys()),
+      // Also one that just arrived and is not parked yet: only its status says so.
+      parked: new Set([
+        ...this.parked.keys(),
+        ...this.lists.flatMap(({ id }) => (this.statusOf(id) === 'active' ? [] : [id])),
+      ]),
       target,
       fallback: this.activeDefault(),
     });
@@ -1080,6 +1161,8 @@ export class ListsController {
     return Object.assign(into, {
       made: plan.create.map(({ id }) => id),
       restored: plan.create.flatMap(({ id, from }) => (id === from ? [id] : [])),
+      notActive: new Map(plan.notActive.map((id) => [id, this.listName(id)])),
+      loading: new Map(plan.loading.map((id) => [id, this.listName(id)])),
     });
   }
 
@@ -1467,6 +1550,10 @@ export class ListsController {
     // Not one of the three: a page of another version; nothing is stored.
     if (!LIST_STATUSES.includes(value)) throw new TypeError('list status');
     if (!this.lists.some((list) => list.id === id)) throw new Error(t.background.listGone);
+    if (value === 'active' && this.wantedStatus(id) !== 'active') {
+      this.activated.add(id);
+      this.triedToLoad.delete(id);
+    }
     await this.writeStatus(id, value);
     // Chosen: the note on it as a list that arrived has done its work.
     try {
@@ -1907,7 +1994,7 @@ export class ListsController {
             ),
           );
           await this.dropDeletionAsk(message.listId);
-          this.deps.syncNow?.();
+          void this.deps.syncNow?.();
         });
       case 'lists-private':
         // In the queue: making a list public closes its private windows in the tree.
@@ -1938,14 +2025,14 @@ export class ListsController {
               why === 'not-an-invite' ? t.background.listNotInvite : t.background.listJoinNoPlace,
             );
           });
-          this.deps.syncNow?.();
+          void this.deps.syncNow?.();
         });
       case 'lists-join-cancel':
         return answer(async () => this.deps.joins?.()?.cancelJoin(message.id));
       case 'lists-join-confirm':
         return answer(async () => {
           await this.deps.joins?.()?.confirmJoin(message.id);
-          this.deps.syncNow?.();
+          void this.deps.syncNow?.();
         });
       case 'lists-join-check':
         return answer(async () => this.deps.joins?.()?.checkJoin(message.id));
@@ -1958,7 +2045,7 @@ export class ListsController {
           const key = await keyFromCode(message.code);
           if (!key) throw new Error(t.background.listBadKey);
           await this.keys.addPendingListKey(key);
-          this.deps.syncNow?.();
+          void this.deps.syncNow?.();
         });
     }
   }
