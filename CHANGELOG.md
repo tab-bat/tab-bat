@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- "Backup from a storage location …": when a backup is not encrypted although its storage location is, Tab-Bat now says so and asks before it adds it. This is normal for a backup from before the storage location got its key. Otherwise, someone without the key may have put it there. "Make private and remove from older backups" no longer encrypts such a backup when it takes the list out of it.
 - The privacy policy and the help now say it exactly: when you switch on "Also search the text of pages", Tab-Bat reads the pages that are open at that moment, and then each page as it loads. Before, they named only the pages loaded later. What Tab-Bat does has not changed.
 - WebDAV: a folder listing that the server sends broken no longer keeps Tab-Bat busy for minutes. A listing may now be 16 MB at most, enough for at least 18,000 files in one folder.
 

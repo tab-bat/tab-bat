@@ -1493,6 +1493,30 @@
     "tests": ["src/lib/background/backup-cleanup.test.ts"]
   },
   {
+    "id": "cleanup-plain-stays-plain",
+    "what": "a backup that was not encrypted is never written back encrypted, where it would look like a real one",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "const seal = opened.encrypted ? key : undefined;",
+    "mutation": "const seal = key;",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "plain-backup-said",
+    "what": "a backup that is not encrypted is said to be so also when the key check was taken away",
+    "file": "src/lib/sync/location-backups.ts",
+    "pattern": "return encryptedHere || (await encryptedThere())",
+    "mutation": "return (await encryptedThere())",
+    "tests": ["src/lib/sync/location-backups.test.ts"]
+  },
+  {
+    "id": "plain-backup-asked",
+    "what": "a backup not encrypted in an encrypted storage location is added only after a yes",
+    "file": "src/entrypoints/tree/LocationBackups.svelte",
+    "pattern": "opened.notEncrypted &&",
+    "mutation": "false &&",
+    "tests": ["src/entrypoints/tree/LocationBackups.component.test.ts"]
+  },
+  {
     "id": "cleanup-name-time-mismatch",
     "what": "a backup named for another time is not written again beside the old one",
     "file": "src/lib/background/backup-cleanup.ts",

@@ -1,10 +1,10 @@
 <script lang="ts">
   import { BACKUPS_KEPT } from '@/lib/limits';
   import { intlLocale, t } from '@/lib/i18n';
-  import type { DeviceId } from '@/lib/guards';
   import type { SettingsAnswer } from '@/lib/messages';
   import { syncErrorText } from '@/lib/sync/badge';
   import type { DeviceBackups, LocationBackups, LocationKind } from '@/lib/sync/location-backups';
+  import { confirmAction } from '@/lib/ui/ask.svelte';
   import { openAskingKey } from './envelope-key';
   import type { TreeClient } from './tree-client.svelte';
 
@@ -62,28 +62,39 @@
 
   /**
    * Opens one backup (asking for the key of its storage location if this device has none
-   * that fits) and adds its windows, each into its list; nothing is overwritten.
+   * that fits) and adds its windows, each into its list; nothing is overwritten. One that is
+   * not encrypted although its storage location is comes in only after a question.
    */
-  async function add(place: LocationKind, device: DeviceId, file: string) {
+  async function add(place: LocationKind, device: DeviceBackups, file: string, date: string) {
     if (busy) return;
     busy = true;
     try {
       // From a storage location: its passphrase can be typed too (made with its key check).
-      const backup = await openAskingKey(
+      const opened = await openAskingKey(
         (code) =>
           browser.runtime.sendMessage({
             type: 'location-backup-open',
             place,
-            device,
+            device: device.device,
             file,
             ...(code ? { code } : {}),
           }),
         true,
       );
       // The key was asked for and not given: nothing is added, the list stays.
-      if (!backup) return;
+      if (!opened) return;
+      if (
+        opened.notEncrypted &&
+        !(await confirmAction({
+          title: t.dialogs.plainBackupTitle,
+          text: t.dialogs.plainBackupText(deviceLabel(device), date),
+          action: t.dialogs.plainBackupAdd,
+        }))
+      ) {
+        return;
+      }
       dialog.close();
-      client.send({ type: 'import', data: backup, target: 'keep' });
+      client.send({ type: 'import', data: opened.data, target: 'keep' });
     } catch (error) {
       client.notice = syncErrorText(error instanceof Error ? error.message : String(error));
     } finally {
@@ -121,7 +132,7 @@
                     type="button"
                     disabled={busy}
                     aria-label={t.dialogs.locationBackupAdd(deviceLabel(device), date)}
-                    onclick={() => void add(location.place, device.device, backup.file)}
+                    onclick={() => void add(location.place, device, backup.file, date)}
                   >
                     {t.dialogs.restoreBackup}
                   </button>

@@ -1,7 +1,7 @@
 /**
  * ⋯ → "Backup from a storage location …": the daily backups of every storage location, per
  * device, each with "Add". The background's part runs for real behind a fake message
- * (`listLocationBackups`, `openLocationBackup` on stores in memory); adding sends the
+ * (`listLocationBackups`, `openBackupToAdd` on stores in memory); adding sends the
  * backup the import's way, each window into its list.
  */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
@@ -15,7 +15,7 @@ import type { FromViewMessage, SettingsAnswer } from '@/lib/messages';
 import { codeFromBytes, exportRaw, generateKey } from '@/lib/sync/format';
 import {
   listLocationBackups,
-  openLocationBackup,
+  openBackupToAdd,
   type OpenedLocation,
 } from '@/lib/sync/location-backups';
 import { deviceId, TestTree } from '@/lib/tree/test-tree';
@@ -53,7 +53,7 @@ const answer = <T>(work: () => Promise<T>) =>
   );
 
 /** The dialog, with a background that has these storage locations and `stored` as its key. */
-function shown(locations: OpenedLocation[], stored?: CryptoKey) {
+function shown(locations: OpenedLocation[], stored?: CryptoKey, encryptedHere = false) {
   const { client, sent } = connectedView(new TestTree().nodes);
   const asked: { type: string; code?: string }[] = [];
   vi.spyOn(browser.runtime, 'sendMessage').mockImplementation(((message: {
@@ -70,7 +70,13 @@ function shown(locations: OpenedLocation[], stored?: CryptoKey) {
       );
     }
     return answer(() =>
-      openLocationBackup(locations, message, message.code, () => Promise.resolve(stored)),
+      openBackupToAdd(
+        locations,
+        message,
+        message.code,
+        () => Promise.resolve(stored),
+        encryptedHere,
+      ),
     );
   }) as unknown as typeof browser.runtime.sendMessage);
   const { component } = render(LocationBackups, { client });
@@ -150,6 +156,41 @@ describe('the daily backups of the storage locations', () => {
     );
     expect(imports(sent)).toEqual([]);
     expect(screen.getByRole('dialog')).toBeTruthy();
+  });
+
+  it('not encrypted, but its storage location is: added only after a yes to the question', async () => {
+    const { key } = await generateKey();
+    const { sent, asked, open } = shown([{ place: 'webdav', store: await storeWith() }], key, true);
+    await open();
+    const add = await screen.findByRole('button', { name: /^Add the backup of/ });
+    await fireEvent.click(add);
+    await waitFor(() => expect(asking.current?.title).toBe('Add a backup that is not encrypted?'));
+    // Named as in the list, so that its day can be compared with that of the key.
+    expect(asking.current?.text).toContain('The backup of Laptop from Jan 2, 1970');
+    expect(asking.current?.danger).toBeUndefined();
+    expect(imports(sent)).toEqual([]);
+    asking.current!.answer(undefined);
+    // No: nothing added, and the list stays for another one.
+    await waitFor(() => expect(add).toHaveProperty('disabled', false));
+    expect(imports(sent)).toEqual([]);
+    expect(screen.getByRole('dialog')).toBeTruthy();
+
+    await fireEvent.click(add);
+    await waitFor(() => expect(asking.current).toBeDefined());
+    // What was asked about is what is added: the file is not read again after the yes.
+    const requests = asked.length;
+    asking.current!.answer(true);
+    await waitFor(() => expect(imports(sent)).toHaveLength(1));
+    expect(asked).toHaveLength(requests);
+  });
+
+  it('nothing encrypted here or there: no question, also with a key kept on this device', async () => {
+    const { key } = await generateKey();
+    const { sent, open } = shown([{ place: 'webdav', store: await storeWith() }], key);
+    await open();
+    await fireEvent.click(await screen.findByRole('button', { name: /^Add the backup of/ }));
+    await waitFor(() => expect(imports(sent)).toHaveLength(1));
+    expect(asking.current).toBeUndefined();
   });
 
   it('a backup gone meanwhile: a notice that says so, nothing added', async () => {

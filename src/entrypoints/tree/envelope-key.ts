@@ -6,10 +6,9 @@
  * comes from a storage location, which also takes its passphrase (a picked file cannot: the
  * salt is in its storage location's key check).
  */
-import type { BackupData } from '@/lib/backup';
 import { t } from '@/lib/i18n';
 import type { SettingsAnswer } from '@/lib/messages';
-import type { OpenedEnvelope } from '@/lib/sync/backup-envelope';
+import type { BackupToAdd } from '@/lib/sync/location-backups';
 import { askText } from '@/lib/ui/ask.svelte';
 
 /** Asks the background to open the backup, with the key typed in if there is one. */
@@ -18,15 +17,15 @@ export type OpenRequest = (code: string | undefined) => Promise<unknown>;
 export async function openAskingKey(
   request: OpenRequest,
   passphrase = false,
-): Promise<BackupData | undefined> {
+): Promise<Extract<BackupToAdd, { data: unknown }> | undefined> {
   let code: string | undefined;
   for (;;) {
     const reply = (await request(code)
       // ignore: no answer: handled right below like a refusal.
-      .catch(() => undefined)) as SettingsAnswer<OpenedEnvelope> | undefined;
+      .catch(() => undefined)) as SettingsAnswer<BackupToAdd> | undefined;
     if (!reply?.ok) throw new Error(reply ? reply.error : t.dialogs.importUnsealFailed);
     const opened = reply.value;
-    if ('data' in opened) return opened.data;
+    if ('data' in opened) return opened;
     const typed = await askText({
       title: t.dialogs.importStorageKeyTitle,
       text: `${

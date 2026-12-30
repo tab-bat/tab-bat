@@ -158,6 +158,11 @@ export default defineMessages({
           ? `${name} (this device)`
           : 'This device'
         : (name ?? `Device ${id.slice(0, 8)}`),
+    /** Asked before adding a backup that is not encrypted, from a storage location that is. */
+    plainBackupTitle: 'Add a backup that is not encrypted?',
+    plainBackupText: (device: string, date: string) =>
+      `The backup of ${device} from ${date} is not encrypted, but its storage location is now. That is normal if the storage location got its key later. If it already had its key on that day, someone without the key may have put the backup there, and the windows in it may not be yours. Adding it overwrites nothing, and you can undo it.`,
+    plainBackupAdd: 'Add backup',
     locationBackupAdd: (device: string, date: string) => `Add the backup of ${device} from ${date}`,
     locationBackupsFound: (count: number) =>
       count === 0
@@ -411,6 +416,10 @@ export default defineMessages({
           ? `${name} (dieses Gerät)`
           : 'Dieses Gerät'
         : (name ?? `Gerät ${id.slice(0, 8)}`),
+    plainBackupTitle: 'Ein Backup hinzufügen, das nicht verschlüsselt ist?',
+    plainBackupText: (device: string, date: string) =>
+      `Das Backup von ${device} vom ${date} ist nicht verschlüsselt, sein Speicherort inzwischen aber schon. Das ist normal, wenn der Speicherort seinen Schlüssel erst später bekommen hat. Hatte er ihn an dem Tag schon, kann jemand ohne den Schlüssel das Backup dort abgelegt haben, und die Fenster darin sind vielleicht nicht deine. Hinzufügen überschreibt nichts, und du kannst es rückgängig machen.`,
+    plainBackupAdd: 'Backup hinzufügen',
     locationBackupAdd: (device: string, date: string) =>
       `Hinzufügen: das Backup von ${device} vom ${date}`,
     locationBackupsFound: (count: number) =>
