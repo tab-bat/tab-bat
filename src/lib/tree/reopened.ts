@@ -154,6 +154,11 @@ export class Reopened {
     return [...this.closed.values()].filter(({ at }) => this.now() - at <= REOPEN_MS);
   }
 
+  /** A window noted as closed is open after all: there is nothing to bring back. */
+  forgetClosing(windowId: number): void {
+    if (this.closed.delete(windowId)) this.keep();
+  }
+
   /** The browser started anew: what it closed before, it does not bring back one by one. */
   forgetClosings(): void {
     this.closed.clear();

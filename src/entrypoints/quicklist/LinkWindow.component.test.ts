@@ -16,7 +16,7 @@ import LinkWindow from './LinkWindow.svelte';
 const TOKEN = 'link-test-token';
 
 /** The small window behind a fake background that sent a tree with one window. */
-async function linkWindow(menu: 'link' | 'page' | 'move' = 'link') {
+async function linkWindow() {
   const listeners: ((message: ToViewMessage) => void)[] = [];
   const disconnects: (() => void)[] = [];
   const sent: FromViewMessage[] = [];
@@ -28,7 +28,7 @@ async function linkWindow(menu: 'link' | 'page' | 'move' = 'link') {
     disconnect: () => undefined,
   };
   vi.spyOn(browser.runtime, 'connect').mockReturnValue(port as unknown as Browser.runtime.Port);
-  render(LinkWindow, { token: TOKEN, menu });
+  render(LinkWindow, { token: TOKEN });
   await tick();
   const tell = (message: ToViewMessage) => {
     for (const listener of listeners) listener(message);
@@ -70,81 +70,6 @@ describe('the question before a private page’s link goes into a normal list', 
         ask: { targetId: 'w', label: 'Office' },
       },
     });
-    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBe(null));
-    await vi.waitFor(() =>
-      expect((document.activeElement as HTMLElement | null)?.textContent?.trim()).toBe('Cancel'),
-    );
-    await fireEvent.click(document.activeElement as HTMLElement);
-    await tick();
-    expect(sent.filter((m) => m.type === 'link-add')).toEqual([]);
-    expect(sent).toContainEqual({ type: 'link-cancel', token: TOKEN });
-  });
-});
-
-describe('the small window for "Add this page to"', () => {
-  it('names the page in its heading and its question', async () => {
-    const { sent, tell } = await linkWindow('page');
-    tell({
-      type: 'link',
-      token: TOKEN,
-      link: {
-        url: 'https://shop.example/item',
-        title: 'An item',
-        fromPrivate: {},
-        ask: { targetId: 'w', label: 'Office' },
-      },
-    });
-    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBe(null));
-    expect(document.querySelector('h1')?.textContent).toBe('Where should the page go?');
-    const dialog = document.querySelector('dialog[open]')!;
-    expect(dialog.textContent).toContain('Add a page from a private window?');
-    const add = dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!;
-    expect(add.textContent?.trim()).toBe('Add page');
-    await fireEvent.click(add);
-    await tick();
-    expect(sent).toContainEqual({ type: 'link-add', token: TOKEN, targetId: 'w', leave: true });
-  });
-});
-
-describe('the small window for "Move this tab to"', () => {
-  const ask = {
-    type: 'link' as const,
-    token: TOKEN,
-    link: {
-      url: 'https://example.com/71',
-      title: 'A tab',
-      nodeId: 'pt',
-      fromPrivate: {},
-      ask: { targetId: 'w', label: 'Office' },
-    },
-  };
-
-  it('asks what dropping the tab there asks, always, without "do not ask again"', async () => {
-    const { sent, tell } = await linkWindow('move');
-    tell(ask);
-    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBe(null));
-    expect(document.querySelector('h1')?.textContent).toBe('Where should the tab go?');
-    const dialog = document.querySelector('dialog[open]')!;
-    expect(dialog.querySelector('h2')?.textContent).toBe('Move out of private windows?');
-    expect(dialog.querySelector('input[type="checkbox"]')).toBe(null);
-    await vi.waitFor(() =>
-      expect((document.activeElement as HTMLElement | null)?.textContent?.trim()).toBe('Cancel'),
-    );
-    await fireEvent.click(dialog.querySelector<HTMLButtonElement>('.btn-primary')!);
-    await tick();
-    expect(sent).toContainEqual({
-      type: 'link-add',
-      token: TOKEN,
-      targetId: 'w',
-      confirmed: true,
-      reopen: true,
-      leave: true,
-    });
-  });
-
-  it('"Cancel" moves nothing and closes the window', async () => {
-    const { sent, tell } = await linkWindow('move');
-    tell(ask);
     await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBe(null));
     await vi.waitFor(() =>
       expect((document.activeElement as HTMLElement | null)?.textContent?.trim()).toBe('Cancel'),

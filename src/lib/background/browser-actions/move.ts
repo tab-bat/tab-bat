@@ -8,6 +8,7 @@ import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
 import { placeForOpening, workAreas, type WindowBounds } from '../../screen';
 import { listAt, listOf } from '../../tree/lists';
+import { landingOf, openTabsIn, type Landing } from '../../tree/landing';
 import { openBefore } from '../../tree/open-window';
 import { neverStored, privateListsLeft, type MoveIntoList } from '../../tree/private-list';
 import { canMove, windowOf } from '../../tree/rules';
@@ -15,7 +16,7 @@ import type { DropPosition, MoveResult } from '../../tree/sync';
 import { ROOT_ID, type ListId, type NodeId, type TreeNode } from '../../tree/types';
 import { fitAfterAction } from '../attach';
 import type { TabMove } from '../../shared/mirror';
-import { ignoreGone } from '../browser-io';
+import { closeTabs, closeWindows, ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
 import type { Background } from '../context';
 import type { ClosingActions } from './closing';
@@ -260,8 +261,8 @@ export function createMoveActions(
     const whole = windowId !== null && result.stayed.size === 0;
     await keepBrowserOpen({ tabIds: closing, windowIds: whole ? [windowId] : [] });
     if (!whole) emptiedByClosing(old.sources, closing);
-    if (whole) await ignoreGone(browser.windows.remove(windowId));
-    else if (closing.length > 0) await ignoreGone(browser.tabs.remove(closing));
+    if (whole) await closeWindows([windowId]);
+    else await closeTabs(closing);
     return result;
   }
 
@@ -295,7 +296,7 @@ export function createMoveActions(
       });
       for (const window of opened) state.sync.saveWindow(window.id);
       state.sync.takeChangeBack(before, { saved });
-      for (const window of opened) await ignoreGone(browser.windows.remove(window.windowId));
+      await closeWindows(opened.map((window) => window.windowId));
     }
     for (const id of sources) {
       const window = await read.window(id);
@@ -476,7 +477,7 @@ export function createMoveActions(
         if (!made) return false;
         const { windowNodeId, result } = made;
         log('move-into-new-window', { node: windowNodeId, tabCount: wereOpen.length });
-        if (result.kind === 'close-tabs') await ignoreGone(browser.tabs.remove(result.tabIds));
+        if (result.kind === 'close-tabs') await closeTabs(result.tabIds);
         if (result.kind === 'open-window') {
           for (const id of sources) {
             const source = state.sync.tree.get(id);
@@ -590,7 +591,7 @@ export function createMoveActions(
     }
     if (result.kind === 'close-tabs') {
       emptiedBy(sourceWindowId, merging);
-      await ignoreGone(browser.tabs.remove(result.tabIds));
+      await closeTabs(result.tabIds);
       // Undo: they go back, saved, and open again where they were; a merged window as a whole.
       if (merging) return { ...named, reopen: [nodeId] };
       return { ...named, ...(openMoved.length > 0 ? { reopen: openMoved } : {}) };
@@ -869,14 +870,37 @@ export function createMoveActions(
   }
 
   /**
-   * A move the user asked for (a drop, "Move ›", "Move this tab to"): out of a private list
+   * A move the user asked for (a drop, "Move ›", "Move to ›" in the popup): out of a private list
    * only with `leave`, between private and normal windows only with `reopen` (closed and
    * opened again in the other kind, `moveAcross`); refused otherwise, as the question was not
    * answered. A move that is refused, or that the browser refused and that was taken back, is
    * no step, but costs the others it was asked with none either (`onlyInOthers`): a normal tab
    * that went into a private window with them would be lost with that window.
+   * Gives the step and where the entry arrived (`landingOf`).
    */
   async function moveEntry(
+    nodeId: NodeId,
+    targetId: NodeId,
+    position: DropPosition,
+    agreed: MoveAgreed = {},
+  ): Promise<{ step: Undoable | void; landing: Landing }> {
+    const { map } = state.sync.tree;
+    const windowId = windowOf(map, nodeId)?.id;
+    const before = { ...(windowId ? { windowId } : {}), open: openTabsIn(map, nodeId) };
+    const across = crossesPrivate([nodeId], listAt(map, targetId));
+    const keepsClosed = state.moveIntoSaved === 'close';
+    const step = await moveAgreed(nodeId, targetId, position, agreed);
+    const refused = !step || step.refused === true;
+    const landing = landingOf(state.sync.tree.map, nodeId, before, {
+      refused,
+      across,
+      keepsClosed,
+    });
+    return { step, landing };
+  }
+
+  /** The move of `moveEntry`. */
+  async function moveAgreed(
     nodeId: NodeId,
     targetId: NodeId,
     position: DropPosition,

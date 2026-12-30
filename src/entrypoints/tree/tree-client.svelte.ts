@@ -344,7 +344,7 @@ export class TreeClient {
   openLoad = $state<OpenLoadMode>(openLoadSetting.fallback);
   /**
    * The targets used last as stored (read through `usedTargetsOf`), and how many "Move ›"
-   * shows: those of the browser's menus, one history for both.
+   * shows: those of the browser's menu and the popup, one history for all.
    */
   usedTargets = $state<unknown>([]);
   recentTargets = $state<number>(linkMenuRecentSetting.fallback);
@@ -611,8 +611,8 @@ export class TreeClient {
   /** A move or copy waiting for the user's yes; see `MoveQuestion`. */
   confirmAcross = $state<MoveQuestion | undefined>();
   /**
-   * A link, page or tab from the browser's menu: what waits under a token, as the background
-   * said last (Tab-Bat's small window, or the question this view asks for it).
+   * A link from the browser's menu, or the popup's page or tab: what waits under a token, as the
+   * background said last (Tab-Bat's small window, or the question this view asks for it).
    */
   linkWaiting = $state<{ token: string; link?: LinkWaiting; added?: boolean } | undefined>();
   /**
@@ -620,9 +620,7 @@ export class TreeClient {
    * order they came (`LinkQuestion`); the first is asked. Each with the connection it came
    * over: the background forgets them when that ends. In memory only.
    */
-  linkQuestions = $state<{ token: string; menu: 'link' | 'page' | 'move'; connection: number }[]>(
-    [],
-  );
+  linkQuestions = $state<{ token: string; connection: number }[]>([]);
   /** Counts the connections to the background: a new one means a new start there. */
   connection = $state(0);
   /**
@@ -666,7 +664,7 @@ export class TreeClient {
    * list (`moveCrossing`). `run` gets whether the entries have to close and open again
    * (`reopen`) and whether they leave a private list (`leave`), as the background wants both
    * said. With `always` it asks even where "do not ask again" was chosen, and offers no such
-   * choice ("Move this tab to" in the browser's menu, which cannot ask); `cancel` runs when
+   * choice ("Move to ›" in the popup); `cancel` runs when
    * the answer is no; `subject` names what is asked about.
    */
   acrossOrNot(
@@ -834,11 +832,9 @@ export class TreeClient {
     openLoadSetting.watch((mode) => (this.openLoad = mode));
     void searchModeSetting.getValue().then((mode) => (this.searchMode = mode));
     searchModeSetting.watch((mode) => (this.searchMode = mode));
-    // The targets used last of "Move ›", shared with the browser's menus (read only here).
-    void linkTargetsUsedSetting.getValue().then((value) => (this.usedTargets = value));
-    linkTargetsUsedSetting.watch((value) => (this.usedTargets = value));
-    void linkMenuRecentSetting.getValue().then((count) => (this.recentTargets = count));
-    linkMenuRecentSetting.watch((count) => (this.recentTargets = count));
+    // The targets used last of "Move ›", shared with the browser's menu and the popup (read only
+    // here).
+    this.watchTargets();
     for (const [setting, option] of [
       [searchWordsSetting, 'words'],
       [searchPageTextSetting, 'pageText'],
@@ -854,6 +850,14 @@ export class TreeClient {
   private reconnecting: ReturnType<typeof setTimeout> | undefined;
   /** What was asked of the background and has no word yet, also while it is away. */
   private readonly requests = new ViewRequests();
+  /** The targets used last and how many to show; the popup reads only these. */
+  watchTargets(): void {
+    void linkTargetsUsedSetting.getValue().then((value) => (this.usedTargets = value));
+    linkTargetsUsedSetting.watch((value) => (this.usedTargets = value));
+    void linkMenuRecentSetting.getValue().then((count) => (this.recentTargets = count));
+    linkMenuRecentSetting.watch((count) => (this.recentTargets = count));
+  }
+
   /**
    * Why the tree does not come: the background has not sent it for `NO_ANSWER_MS`, or said
    * itself that it has none. Shown until it comes; nothing but text is taken meanwhile.
@@ -888,6 +892,14 @@ export class TreeClient {
   /** Whether something asked still waits for the background: the popup stays open for it. */
   get holdsRequests(): boolean {
     return this.requests.holds;
+  }
+
+  /**
+   * Whether the background still owes an answer to what was asked under this token: no more
+   * once it is through with it, or when the request was refused, dropped or lost on the way.
+   */
+  stillAsks(token: string): boolean {
+    return this.requests.asks(token);
   }
 
   connect(): void {
@@ -2448,7 +2460,7 @@ export class TreeClient {
       case 'link-question':
         this.linkQuestions = [
           ...this.linkQuestions,
-          { token: message.token, menu: message.menu, connection: this.connection },
+          { token: message.token, connection: this.connection },
         ];
         break;
       case 'remotes':

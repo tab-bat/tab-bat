@@ -15,6 +15,7 @@ const CHANGES_NOTHING: ReadonlySet<FromViewMessage['type']> = new Set([
   'get-diagnostics',
   'list-backups',
   'reveal-active',
+  'show-in-panel',
   'show-in-tree',
   'sync-now',
 ] as const);
@@ -68,6 +69,13 @@ export class ViewRequests {
   /** Whether a request still waits for the tree. */
   get holds(): boolean {
     return this.waiting.length > 0;
+  }
+
+  /** Whether what was asked under a token (`tab-to-target`) waits or is not answered yet. */
+  asks(token: string): boolean {
+    return [...this.waiting.map((w) => w.message), ...this.sent].some(
+      (message) => message.type === 'tab-to-target' && message.token === token,
+    );
   }
 
   /** Keeps a request until the tree comes. */

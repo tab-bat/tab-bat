@@ -1,26 +1,24 @@
 import { addTexts } from '@/lib/i18n';
 import type { LinkWaiting } from '@/lib/messages';
+import type { MenuKind } from '@/lib/tree/link-targets';
 import { listOf } from '@/lib/tree/lists';
 import { confirmAction } from '@/lib/ui/ask.svelte';
 import type { TreeClient } from './tree-client.svelte';
 
-/** Which of the browser's menus a link, page or tab came from. */
-export type LinkMenuKind = 'link' | 'page' | 'move';
-
 /**
- * Asks the question about a link, page or tab from the browser's menu that waits in the
- * background under `token`, before it goes to the target `link.ask` names: for a link or page
- * from a page kept private, whether it may leave (`AskDialog`); for a tab to move, what
- * dropping it there asks (`ConfirmAcross`), always, without "do not ask again". The yes sends
- * `link-add` with what was agreed, then runs `yes`; any other way out runs `no`. The
- * background decides again and asks once more if the yes does not cover the move. Tab-Bat's
- * small window asks this, and the open Tab-Bat window instead of it. `subject`
- * names what is asked about, for a view that does not show it already.
+ * Asks the question about a link from the browser's menu, or the popup's page or tab, that waits in
+ * the background under `token`, before it goes to the target `link.ask` names: for a link or page
+ * from a page kept private, whether it may leave (`AskDialog`); for a tab to move, what dropping it
+ * there asks (`ConfirmAcross`), always, without "do not ask again". The yes sends `link-add` with
+ * what was agreed, then runs `yes`; any other way out runs `no`. The background decides again and
+ * asks once more if the yes does not cover the move. Tab-Bat's small window asks this, the open
+ * Tab-Bat window instead of it, and the popup. `subject` names what is asked about, for a view that
+ * does not show it already.
  */
 export function askAboutLink(
   client: Pick<TreeClient, 'acrossOrNot' | 'nodes' | 'send'>,
   token: string,
-  menu: LinkMenuKind,
+  menu: MenuKind,
   link: LinkWaiting & { ask: NonNullable<LinkWaiting['ask']> },
   no: () => void,
   { yes, subject }: { yes?: () => void; subject?: string } = {},

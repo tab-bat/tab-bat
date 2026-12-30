@@ -28,6 +28,7 @@ import type { ImportTarget } from '../lists-controller';
 import type { ClosingActions } from './closing';
 import { importNotice } from './import-notice';
 import type { OpeningActions } from './opening';
+import type { TabActions } from './tabs';
 
 /** A tab of another computer or of a list read only here, as the view sends it to open. */
 type RemoteTab = { url: string; title: string; pinned?: boolean };
@@ -39,8 +40,10 @@ export function createImportActions(
     createWindowAt,
     tellStaySaved,
     windowInTime,
+    syncWindowById,
   }: Pick<ClosingActions, 'clearAll'> &
-    Pick<OpeningActions, 'createWindowAt' | 'tellStaySaved' | 'windowInTime'>,
+    Pick<OpeningActions, 'createWindowAt' | 'tellStaySaved' | 'windowInTime'> &
+    Pick<TabActions, 'syncWindowById'>,
 ) {
   const { state, lists: listsCtl, log, notify } = bg;
 
@@ -275,7 +278,10 @@ export function createImportActions(
 
   /**
    * Lets saved windows take over open windows with the same tabs (see
-   * `TreeSync.adoptOpenWindows`), then brings order and links in line with the browser.
+   * `TreeSync.adoptOpenWindows`), then brings the linked ones in line with the browser. Only
+   * those, not all windows as at a start (`reconcile`): that compares by address, and a tab
+   * anywhere whose address has just changed would leave its entry behind, with its note; and it
+   * finishes windows that are just closing, without their step to undo.
    * Returns how many were linked and how many were left without a clear match.
    */
   async function linkOpenWindows(
@@ -286,14 +292,18 @@ export function createImportActions(
     const result = state.sync.adoptOpenWindows(candidateIds, preferred, { lastOpenRule: 'half' });
     const { linked, unclear } = result;
     // Reported by the caller; not a step of its own.
-    state.sync.takeAdopted();
+    const adopted = state.sync.takeAdopted();
     log('link-open-windows', {
       candidates: candidateIds.length,
       linked,
       unclear,
       links: bg.windowLinks(),
     });
-    if (linked > 0) state.sync.reconcile(await bg.read.allWindows());
+    for (const id of adopted) {
+      const window = state.sync.tree.get(id);
+      if (window?.type !== 'window' || window.chromeWindowId === null) continue;
+      await syncWindowById(window.chromeWindowId);
+    }
     return result;
   }
 

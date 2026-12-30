@@ -188,6 +188,31 @@ describe('a window that works through its tabs', () => {
     expect(t.state.nextOpening.size).toBe(0);
   });
 
+  it('its last open tab closed and kept, "Leave" on its page only later: it stays, no next tab', async () => {
+    const t = await testBackground();
+    const { createdTabs, createdWindows } = fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, { 10: 'https://example.com/a' });
+    await nextOnClose(t, w, 'next');
+    const kept = t.state.sync.nodeOfTab(10)!.id;
+    // The page asks: the browser closes nothing yet.
+    vi.spyOn(browser.tabs, 'remove').mockResolvedValue(undefined as never);
+    await t.fromView({ type: 'save-close', nodeId: kept });
+    expect(t.state.sync.nodeOfTab(10)).toBeUndefined();
+    // An event of the tab links it again.
+    t.events.tabUpdated(10, { title: 'A' }, t.browserModel.tab(10)!);
+    await t.settle();
+    expect(t.state.sync.nodeOfTab(10)?.id).toBe(kept);
+    closeTab(t, 1, 10, false);
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await t.settle();
+    expect(createdWindows).toEqual([]);
+    expect(createdTabs).toEqual([]);
+    expect(t.state.sync.tree.get(kept)).toMatchObject({ type: 'tab', chromeTabId: null });
+  });
+
   it('a tab opened for a title keeps the window open a while: it opens again once it closed', async () => {
     const t = await testBackground();
     const { createdWindows } = fakeChrome(t);
@@ -585,6 +610,37 @@ describe('a window the user closed', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('the tree window becomes known', () => {
+  /** An open window with these pages in the browser and in the tree; its entry. */
+  async function openWindow(t: Background, urls: string[]) {
+    t.browserModel.open(1, false);
+    t.events.windowCreated({ id: 1, incognito: false });
+    urls.forEach((url, i) => t.events.tabCreated(t.browserModel.addTab(1, 10 + i, url)));
+    await t.settle();
+    vi.spyOn(browser.windows, 'get').mockImplementation(((id: number) =>
+      Promise.resolve({ id, tabs: t.browserModel.windows.get(id)?.tabs })) as never);
+    return t.state.sync.tree.childrenOf(ROOT_ID)[0]?.id;
+  }
+
+  it('its blank first tab in Firefox leaves no entry', async () => {
+    const t = await testBackground();
+    expect(await openWindow(t, ['about:blank'])).toBeDefined();
+    t.events.treeWindowKnown(1);
+    await t.settle();
+    expect(t.state.sync.tree.childrenOf(ROOT_ID)).toEqual([]);
+  });
+
+  it('a window with other pages never loses its entry for it', async () => {
+    const t = await testBackground();
+    const id = await openWindow(t, ['https://example.com/a', 'https://example.com/b']);
+    const before = new Map(t.state.sync.tree.map);
+    t.events.treeWindowKnown(1);
+    await t.settle();
+    expect(t.state.sync.tree.get(id!)).toMatchObject({ chromeWindowId: 1 });
+    expect(new Map(t.state.sync.tree.map)).toEqual(before);
   });
 });
 

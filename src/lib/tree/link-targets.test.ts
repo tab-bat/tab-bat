@@ -7,10 +7,10 @@ import {
   linkMenu,
   linkTarget,
   menuLink,
-  menuPage,
   MENU_LEVEL_MAX,
   offersTarget,
   parseLinkRecent,
+  OLD_MENU_ROOTS,
   parseMenuId,
   rememberTarget,
   targetLabel,
@@ -189,30 +189,6 @@ describe('menuLink', () => {
   });
 });
 
-describe('menuPage', () => {
-  it("takes the tab's address and title, else the click's address with itself as title", () => {
-    const url = 'https://a.example/';
-    expect(menuPage({ url, title: ' A\n page ' }, 'https://b.example/')).toEqual({
-      url,
-      title: 'A page',
-    });
-    expect(menuPage({ url }, undefined)).toEqual({ url, title: url });
-    expect(menuPage({ url: '' }, url)).toEqual({ url, title: url });
-    expect(menuPage(undefined, url)).toEqual({ url, title: url });
-    expect(menuPage({ title: 'Kept?' }, url)).toEqual({ url, title: url });
-  });
-
-  it('takes only web pages and files', () => {
-    expect(menuPage({ url: 'file:///home/a.pdf', title: 'a.pdf' }, undefined)?.url).toBe(
-      'file:///home/a.pdf',
-    );
-    expect(menuPage({ url: 'about:blank', title: 'x' }, 'https://a.example/')).toBeUndefined();
-    expect(menuPage({ url: 'chrome-extension://id/tree.html' }, undefined)).toBeUndefined();
-    expect(menuPage({ url: 42 }, 42)).toBeUndefined();
-    expect(menuPage(undefined, undefined)).toBeUndefined();
-  });
-});
-
 describe('targets used last', () => {
   it('keeps each once, newest first, ten at most', () => {
     let used: string[] = [];
@@ -241,9 +217,9 @@ describe('targets used last', () => {
 
 describe('parseMenuId', () => {
   it('reads targets and the search, nothing else', () => {
-    expect(parseMenuId('tb-link:find')).toEqual({ menu: 'link', find: true });
-    expect(parseMenuId('tb-link:fav:t:abc')).toEqual({ menu: 'link', targetId: 'abc' });
-    expect(parseMenuId('tb-link:fav:in:t:abc')).toEqual({ menu: 'link', targetId: 'abc' });
+    expect(parseMenuId('tb-link:find')).toEqual({ find: true });
+    expect(parseMenuId('tb-link:fav:t:abc')).toEqual({ targetId: 'abc' });
+    expect(parseMenuId('tb-link:fav:in:t:abc')).toEqual({ targetId: 'abc' });
     expect(parseMenuId('tb-link:open:w:abc')).toBeUndefined();
     expect(parseMenuId('tb-link:sep:1')).toBeUndefined();
     expect(parseMenuId('tb-link')).toBeUndefined();
@@ -251,20 +227,11 @@ describe('parseMenuId', () => {
     expect(parseMenuId(7)).toBeUndefined();
   });
 
-  it('tells the menu on pages by its own ids', () => {
-    expect(parseMenuId('tb-page:find')).toEqual({ menu: 'page', find: true });
-    expect(parseMenuId('tb-page:recent:t:abc')).toEqual({ menu: 'page', targetId: 'abc' });
-    expect(parseMenuId('tb-page:locked:in:t:abc')).toEqual({ menu: 'page', targetId: 'abc' });
-    expect(parseMenuId('tb-page:open:w:abc')).toBeUndefined();
-    expect(parseMenuId('tb-pages:find')).toBeUndefined();
-    expect(parseMenuId('tb-other:find')).toBeUndefined();
-  });
-
-  it('tells the menu that moves a tab by its own ids', () => {
-    expect(parseMenuId('tb-move:find')).toEqual({ menu: 'move', find: true });
-    expect(parseMenuId('tb-move:open:in:t:abc')).toEqual({ menu: 'move', targetId: 'abc' });
-    expect(parseMenuId('tb-move:open:w:abc')).toBeUndefined();
-    expect(parseMenuId('tb-moves:find')).toBeUndefined();
+  it('takes none of the entries on pages that earlier versions made', () => {
+    for (const root of OLD_MENU_ROOTS) {
+      expect(parseMenuId(`${root}:find`)).toBeUndefined();
+      expect(parseMenuId(`${root}:open:t:abc`)).toBeUndefined();
+    }
   });
 });
 
@@ -407,29 +374,6 @@ describe('linkMenu', () => {
     for (const id of targets) expect(parseMenuId(id)).toBeDefined();
   });
 
-  it('the menu on pages is the same, under its own ids and title', () => {
-    const nodes = sample();
-    nodes.set('o', { ...nodes.get('o')!, favoriteAt: 3 } as TreeNode);
-    const flat = (entry: MenuEntry): MenuEntry[] =>
-      entry.kind === 'submenu' ? [entry, ...entry.children.flatMap(flat)] : [entry];
-    const page = flat(
-      linkMenu(nodes, {
-        ...options({ used: ['o'] }),
-        menu: 'page',
-        texts: { ...options().texts, root: 'Add this page to' },
-      }),
-    );
-    const link = flat(linkMenu(nodes, options({ used: ['o'] })));
-    expect(page.map((entry) => entry.id.replace(/^tb-page/, 'tb-link'))).toEqual(
-      link.map((entry) => entry.id),
-    );
-    expect(page.every((entry) => entry.id.startsWith('tb-page'))).toBe(true);
-    expect(page[0]).toMatchObject({ id: 'tb-page', title: 'Add this page to' });
-    for (const entry of page.filter((e) => e.kind === 'target')) {
-      expect(parseMenuId(entry.id)).toMatchObject({ menu: 'page' });
-    }
-  });
-
   it('formats large counts in each language', async () => {
     const { setLocale, t } = await import('../i18n');
     expect(t.linkMenu.tabCount(1234)).toBe('(1,234)');
@@ -457,29 +401,6 @@ describe('marksForFront', () => {
     expect(marksForFront(nodes, { windowId: 42, incognito: false }, keptPrivate)).toBe(false);
     expect(marksForFront(nodes, undefined, keptPrivate)).toBe(false);
     expect(marksForFront(new Map(), { windowId: 1, incognito: false }, keptPrivate)).toBe(false);
-  });
-});
-
-describe('the menu that moves a tab', () => {
-  it('is the same as the menu on links, under its own ids and title', () => {
-    const nodes = sample();
-    const flat = (entry: MenuEntry): MenuEntry[] =>
-      entry.kind === 'submenu' ? [entry, ...entry.children.flatMap(flat)] : [entry];
-    const move = flat(
-      linkMenu(nodes, {
-        ...options({ used: ['l'] }),
-        menu: 'move',
-        texts: { ...options().texts, root: 'Move this tab to' },
-      }),
-    );
-    const link = flat(linkMenu(nodes, options({ used: ['l'] })));
-    expect(move.map((entry) => entry.id.replace(/^tb-move/, 'tb-link'))).toEqual(
-      link.map((entry) => entry.id),
-    );
-    expect(move[0]).toMatchObject({ id: 'tb-move', title: 'Move this tab to' });
-    for (const entry of move.filter((e) => e.kind === 'target')) {
-      expect(parseMenuId(entry.id)).toMatchObject({ menu: 'move' });
-    }
   });
 });
 
