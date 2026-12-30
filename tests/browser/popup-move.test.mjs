@@ -1,21 +1,22 @@
 /* global chrome -- code run in the extension pages and its worker */
-// "Tab-Bat: Move this tab to ›" in Chrome's menu on a page, and "Move ›" to a target in the
-// tree (`move-to-target`): the menu is there beside the other two with the same targets and
-// follows its own setting; a click moves the tab itself into the target window, the way a drop
+// "Move to ›" in the popup as the background does it (`tab-to-target`), and "Move ›" to a target
+// in the tree (`move-to-target`): the tab itself moves into the target window, the way a drop
 // there does, and undo brings it back; a tab from a private window moves only after the yes in
-// Tab-Bat's small window, which asks the tree's question. Headless Chrome neither shows nor
-// clicks its own menu: as in page-menu.test.mjs, entries are found with `contextMenus.update`
-// and a click is dispatched to the worker's own listeners with the tab as Chrome gives it.
+// the popup. The request goes from an extension page as the popup sends it, where only what the
+// background does is looked at; the popup itself is in popup.test.mjs, and here for a question.
+// covers: src/lib/background/link-menu.ts, src/lib/tree/link-targets.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   extensionCopy,
   launch,
+  openPopup,
   pageServer,
   pastGrace,
+  pickInPopup,
+  popupGone,
   removeTempDirs,
   settled,
-  sleep,
   tempDir,
   waitFor,
 } from './lib.mjs';
@@ -33,41 +34,10 @@ after(async () => {
   removeTempDirs();
 });
 
-/** Whether the browser's menu has an entry with this id. */
-const hasEntry = (id) =>
-  s.inWorker(
-    (entry) =>
-      new Promise((resolve) =>
-        chrome.contextMenus.update(entry, {}, () => resolve(!chrome.runtime.lastError)),
-      ),
-    id,
-  );
+/** "Move to ›" a target for a tab, as the popup asks for it. */
+const moveTo = (targetId, tabId) =>
+  s.send({ type: 'tab-to-target', token: `move-${tabId}-${targetId}`, tabId, targetId });
 
-/** A click on an entry of the menu on the page of a tab, as the browser reports it. */
-const click = (menuItemId, tab) =>
-  s.inWorker(
-    (info, source) => chrome.contextMenus.onClicked.dispatch(info, source),
-    { menuItemId, editable: false, pageUrl: tab.url },
-    tab,
-  );
-
-/** Notes the menu's entries as the background creates them, by id. In the worker's memory. */
-const noteMenu = () =>
-  s.inWorker(() => {
-    if (self.menuItems) return;
-    const api = chrome.contextMenus;
-    const create = api.create.bind(api);
-    api.create = (item, callback) => {
-      self.menuItems[item.id] = item;
-      return create(item, callback);
-    };
-    // Last: a worker that just started may not have its menus yet, and this runs again.
-    self.menuItems = {};
-  });
-const menuItem = (id) => s.inWorker((entry) => self.menuItems[entry] ?? null, id);
-
-/** The browser's tab with this id, as Chrome gives it with a click. */
-const browserTab = (id) => s.run((tabId) => chrome.tabs.get(tabId), id);
 const tabsOf = (windowId) =>
   s.run(
     (id) => chrome.tabs.query({ windowId: id }).then((tabs) => tabs.map((x) => x.id)),
@@ -86,8 +56,7 @@ const undoSteps = async () => {
 const windowNode = async (windowId) =>
   (await s.nodes()).find((n) => n.type === 'window' && n.chromeWindowId === windowId);
 
-test('move this tab to', { timeout: 180000 }, async (t) => {
-  await noteMenu();
+test('move the current tab to', { timeout: 180000 }, async (t) => {
   const officeId = await s.run(
     (url) => chrome.windows.create({ url, focused: false }).then((w) => w.id),
     pages.url('office'),
@@ -102,17 +71,6 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
   // The second tab of Reading, which has no tabs below it; its window keeps the first.
   const [, first] = await tabsOf(readingId);
 
-  await t.test('the menu on pages offers the open windows, beside the other two', async () => {
-    assert.ok(await waitFor(() => hasEntry(`tb-move:open:t:${office.id}`)), 'entry of Office');
-    assert.equal(await hasEntry('tb-move:find'), true);
-    assert.equal(await hasEntry('tb-page:find'), true);
-    const root = await waitFor(() => menuItem('tb-move'));
-    assert.deepEqual(root.contexts, ['page']);
-    // Under Tab-Bat's own entry with "Add this page to", which holds the pages.
-    assert.equal(root.parentId, 'tb-pages');
-    assert.match(root.title, /^(Move this tab to|Diesen Tab verschieben nach)$/);
-  });
-
   await t.test(
     'the tab itself moves to the end of the window; undo moves it back open',
     async () => {
@@ -125,7 +83,7 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
         const node = await nodeOfTab(first);
         return node?.url === pages.url('more-next') ? node : undefined;
       });
-      await click(`tb-move:open:t:${office.id}`, await browserTab(first));
+      await moveTo(office.id, first);
       assert.ok(
         await waitFor(async () => (await tabsOf(officeId)).includes(first)),
         'in Office in the browser',
@@ -168,7 +126,7 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
       return now?.title === 'alone' ? now : undefined;
     });
     const windowId = node.parentId;
-    await click(`tb-move:open:t:${office.id}`, await browserTab(alone));
+    await moveTo(office.id, alone);
     assert.ok(await waitFor(async () => (await tabsOf(officeId)).includes(alone)), 'moved');
     assert.ok(
       await waitFor(
@@ -245,7 +203,7 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     const [one, two] = await tabsOf(sourceId);
     // As set by default: the window opens with just this tab, still the same tab.
     const first = await waitFor(() => nodeOfTab(one));
-    await click(`tb-move:open:t:${saved.id}`, await browserTab(one));
+    await moveTo(saved.id, one);
     const opened = await waitFor(async () => {
       const now = (await s.nodes()).find((n) => n.id === saved.id);
       return now?.chromeWindowId ? now : undefined;
@@ -264,7 +222,7 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     // "Close the moved tabs": saved there first, then closed here.
     await s.setStorage({ moveIntoSaved: 'close' });
     const second = await waitFor(() => nodeOfTab(two));
-    await click(`tb-move:open:t:${saved.id}`, await browserTab(two));
+    await moveTo(saved.id, two);
     const kept = await waitFor(async () => {
       const now = (await s.nodes()).find((n) => n.id === second.id);
       return now?.parentId === saved.id && now.chromeTabId === null ? now : undefined;
@@ -356,22 +314,17 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     );
     const [privateTab] = await tabsOf(privateId);
     const tab = await waitFor(async () => {
-      const now = await browserTab(privateTab);
+      const now = await s.run((id) => chrome.tabs.get(id), privateTab);
       return now.url ? now : undefined;
     });
     // In the tree (private windows are not stored, so not read from the database here).
     assert.deepEqual(await settled(s, 15000), []);
-    await click(`tb-move:open:t:${office.id}`, tab);
-    const target = await s.browser.waitForTarget(
-      (x) => x.type() === 'page' && x.url().includes('quicklist.html?link='),
-      { timeout: 10000 },
-    );
-    assert.ok(target.url().includes('&move=1'), target.url());
-    const page = await target.page();
-    const yes = await page.waitForSelector('dialog[open] .btn-primary', { timeout: 10000 });
-    assert.equal(await page.$('dialog[open] input[type="checkbox"]'), null, 'always asked');
+    const popup = await openPopup(s, privateId);
+    await pickInPopup(popup, 'move', 'Office');
+    const yes = await popup.waitForSelector('dialog[open] .btn-primary', { timeout: 10000 });
+    assert.equal(await popup.$('dialog[open] input[type="checkbox"]'), null, 'always asked');
     assert.deepEqual(await tabsOf(privateId), [privateTab], 'nothing moved before the yes');
-    // The window may close before the click is answered.
+    // The popup may close before the click is answered.
     await yes.click().catch(() => undefined);
     const opened = await waitFor(async () =>
       (await s.run(() => chrome.tabs.query({}))).find(
@@ -382,30 +335,6 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     assert.equal(opened.incognito, false, 'as a normal tab');
   });
 
-  /** Opens "Find a target …" for a tab and picks the window of this name with the keyboard. */
-  async function find(tabId, name) {
-    const before = new Set(s.browser.targets());
-    await click('tb-move:find', await browserTab(tabId));
-    const target = await s.browser.waitForTarget(
-      (x) => x.type() === 'page' && x.url().includes('quicklist.html?link=') && !before.has(x),
-      { timeout: 10000 },
-    );
-    const page = await target.page();
-    const search = await page.waitForSelector('input[role="combobox"]', { timeout: 10000 });
-    await search.type(name);
-    await page.waitForFunction(
-      (wanted) => document.querySelector('[role="option"]')?.textContent.includes(wanted),
-      {},
-      name,
-    );
-    // The page closes its window by itself too, a moment later: only the background's closing
-    // counts here.
-    await page.evaluate(() => (window.close = () => undefined));
-    const closed = new Promise((resolve) => page.once('close', () => resolve(true)));
-    // The window may close before the key is answered.
-    await page.keyboard.press('Enter').catch(() => undefined);
-    return Promise.race([closed, sleep(5000).then(() => false)]);
-  }
   /** The browser's `windows.create` for a moved tab, held until `self.letGo`, or refused. */
   const createOf = (how) =>
     s.inWorker((mode) => {
@@ -418,19 +347,26 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
       };
     }, how);
 
-  await t.test('"Find a target …": the small window closes before the move is done', async () => {
+  await t.test('the popup closes before the move is done, which goes on all the same', async () => {
     const kept = (await s.nodes()).find((n) => n.name === 'Kept');
     assert.equal(kept.chromeWindowId, null, 'Kept is closed');
     const source = (name) =>
       s.run(
-        (url) => chrome.windows.create({ url, focused: false }).then((w) => w.id),
+        (url) => chrome.windows.create({ url, focused: true }).then((w) => w.id),
         pages.url(name),
       );
-    const [sourceId, otherId] = [await source('find-1'), await source('find-2')];
+    const sourceId = await source('find-1');
+    const otherId = await source('find-2');
     assert.deepEqual(await settled(s, 15000), []);
     const [[one], [two]] = [await tabsOf(sourceId), await tabsOf(otherId)];
+    /** Picks Kept in the popup of a window; whether the popup closed. */
+    const pickKept = async (windowId) => {
+      const popup = await openPopup(s, windowId);
+      await pickInPopup(popup, 'move', 'Kept');
+      return popupGone(s);
+    };
     await createOf('held');
-    assert.ok(await find(one, 'Kept'), 'closed while the browser still opens the window');
+    assert.ok(await pickKept(sourceId), 'closed while the browser still opens the window');
     assert.ok((await tabsOf(sourceId)).includes(one), 'the tab has not moved yet');
     await s.inWorker(() => self.letGo());
     const opened = await waitFor(async () => {
@@ -448,21 +384,13 @@ test('move this tab to', { timeout: 180000 }, async (t) => {
     const tree = s.browser.waitForTarget((x) => x.url().includes('/tree.html'), {
       timeout: 10000,
     });
-    assert.ok(await find(two, 'Kept'), 'closed');
+    assert.ok(await pickKept(otherId), 'closed');
     const page = await (await tree).page();
     const said = await page.waitForSelector('.notice', { timeout: 10000 });
     assert.match(await said.evaluate((n) => n.textContent), /abgelehnt|refused/);
     assert.ok((await tabsOf(otherId)).includes(two), 'the tab stayed');
     await createOf('real');
     await s.closeTreeWindow();
-  });
-
-  await t.test('switched off, only this menu is gone', async () => {
-    await s.setStorage({ moveMenu: false });
-    assert.ok(await waitFor(async () => !(await hasEntry('tb-move'))), 'gone');
-    assert.equal(await hasEntry('tb-page'), true, 'the menu on pages stays');
-    await s.setStorage({ moveMenu: true });
-    assert.ok(await waitFor(() => hasEntry('tb-move')), 'back');
   });
 
   assert.deepEqual(s.errors, []);
