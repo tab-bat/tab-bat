@@ -6,6 +6,9 @@ import {
   clearListKey,
   clearSyncKey,
   dropPendingListKey,
+  keyFollowed,
+  keySeen,
+  loadKeptKey,
   loadJoinKeys,
   loadKeyCheck,
   loadListKey,
@@ -15,6 +18,7 @@ import {
   saveKeyCheck,
   saveListKey,
   saveSyncKey,
+  takeBackKey,
 } from './keystore';
 
 const aesKey = (extractable = false) =>
@@ -53,10 +57,82 @@ describe('the key store', () => {
     expect(begun).toHaveBeenCalledTimes(1);
     begun.mockRestore();
     expect(await loadKeyCheck()).toBe('its check');
-    // Without one, the check here stays.
+    // Was a bug: without one, the check of the key before stayed, and spoke for the wrong key.
     await saveSyncKey(await aesKey());
-    expect(await loadKeyCheck()).toBe('its check');
+    expect(await loadKeyCheck()).toBeUndefined();
     await clearSyncKey();
+  });
+
+  it('a step that fails leaves the key before with its own check', async () => {
+    const before = await aesKey();
+    await saveSyncKey(before, 'before');
+    const put = vi.spyOn(IDBObjectStore.prototype, 'put');
+    put.mockImplementationOnce(function (this: IDBObjectStore, value: unknown, id?: IDBValidKey) {
+      put.mockRestore();
+      const request = this.put(value, id);
+      vi.spyOn(IDBObjectStore.prototype, 'put').mockImplementationOnce(() => {
+        throw new Error('full');
+      });
+      return request;
+    });
+    await expect(saveSyncKey(await aesKey(), 'after')).rejects.toThrow('full');
+    vi.restoreAllMocks();
+    expect(await sameKey(before, (await loadSyncKey())!)).toBe(true);
+    expect(await loadKeyCheck()).toBe('before');
+    await clearSyncKey();
+  });
+
+  it('clearing takes the key and all that belongs to it in one step', async () => {
+    await saveSyncKey(await aesKey(), 'c', { follow: { webdav: 'rule' }, unseen: true });
+    const begun = vi.spyOn(IDBDatabase.prototype, 'transaction');
+    await clearSyncKey();
+    expect(begun).toHaveBeenCalledTimes(1);
+    begun.mockRestore();
+    expect(await loadKeptKey()).toEqual({ follow: {}, unseen: false });
+  });
+
+  it('which storage locations still follow, and whether the key was shown', async () => {
+    const follow = { webdav: { was: 'old' }, server: 'rule' } as const;
+    await saveSyncKey(await aesKey(), 'c', { follow, unseen: true });
+    expect(await loadKeptKey()).toMatchObject({ check: 'c', follow, unseen: true });
+    // Late news about another key changes nothing.
+    await keyFollowed('webdav', 'another');
+    expect((await loadKeptKey()).follow).toEqual(follow);
+    await keyFollowed('webdav', 'c');
+    expect((await loadKeptKey()).follow).toEqual({ server: 'rule' });
+    await keyFollowed('server', 'c');
+    await keySeen();
+    expect(await loadKeptKey()).toMatchObject({ follow: {}, unseen: false });
+    await clearSyncKey();
+  });
+
+  it('what belongs to a key does not pass to the next one', async () => {
+    await saveSyncKey(await aesKey(), 'c', { follow: { webdav: 'rule' }, unseen: true });
+    // An older version, after going back to it, replaces only the check.
+    await saveKeyCheck('d');
+    expect(await loadKeptKey()).toMatchObject({ check: 'd', follow: {}, unseen: false });
+    await saveSyncKey(await aesKey(), 'e');
+    expect(await loadKeptKey()).toMatchObject({ check: 'e', follow: {}, unseen: false });
+    await clearSyncKey();
+  });
+
+  it('a key taken back: what was here before is there again, but never over a later key', async () => {
+    const [before, made] = [await aesKey(true), await aesKey(true)];
+    await saveSyncKey(before, 'old', { follow: { local: { was: null } } });
+    const kept = await loadKeptKey();
+    await saveSyncKey(made, 'new', { unseen: true });
+    await takeBackKey('new', kept);
+    const now = await loadKeptKey();
+    expect(now).toMatchObject({ check: 'old', follow: { local: { was: null } }, unseen: false });
+    expect(await sameKey(before, now.key!)).toBe(true);
+    // Another one kept since stays.
+    await saveSyncKey(made, 'later');
+    await takeBackKey('new', kept);
+    expect((await loadKeptKey()).check).toBe('later');
+    // None before: none after.
+    await takeBackKey('later', { follow: {}, unseen: false });
+    expect(await loadSyncKey()).toBeUndefined();
+    expect(await loadKeyCheck()).toBeUndefined();
   });
 
   it('a list key per list; clearing one leaves the others and the sync key', async () => {

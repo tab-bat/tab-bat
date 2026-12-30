@@ -381,9 +381,10 @@ describe('"Forget all storage locations …"', () => {
       ).toBeNull(),
     );
     // An empty Tab-Bat server connected now: this device has no key, so it makes one.
-    vi.stubGlobal('fetch', (url: string) => {
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
       const path = new URL(url).pathname;
-      if (path.startsWith('/v1/files/')) return Promise.resolve(new Response('', { status: 404 }));
+      if (path.startsWith('/v1/files/') && (init?.method ?? 'GET') === 'GET')
+        return Promise.resolve(new Response('', { status: 404 }));
       if (path.startsWith('/v1/list')) return Promise.resolve(new Response('{"entries":[]}'));
       return Promise.resolve(new Response('{}'));
     });

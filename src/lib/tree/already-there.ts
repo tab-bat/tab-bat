@@ -1,22 +1,16 @@
 /**
  * Whether a tab that comes into a window is there already: the same address (as "Duplicate
- * tabs" compares it, `sameAddressKey` with what follows the ?) on another tab of that window, open
+ * tabs" compares it, `countedKey` with what follows the ?) on another tab of that window, open
  * or saved, at any depth and in any tab group. Other windows do not count, nor do new tab and
  * blank pages. The one that was there before is the older one: it stays with its place and its
  * marks, and what the user put on the other goes to it. Pure.
  */
-import { sameAddressKey } from './duplicates';
-import { isBlankPage } from './new-tab';
+import { countedKey } from './duplicates';
 import { tabsInOrder } from './next-tab';
 import { windowOf } from './rules';
 import { ROOT_ID, type NodeId, type TabNode, type TreeNode } from './types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
-
-/** What an address is found by; none for a page that never counts. */
-export function countedKey(url: string): string | undefined {
-  return url === '' || isBlankPage(url) ? undefined : sameAddressKey(url, { withQuery: true });
-}
 
 /** Two tabs whose addresses count as the same. */
 export function sameTab(a: TreeNode | undefined, b: TreeNode | undefined): boolean {

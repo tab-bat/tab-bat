@@ -184,10 +184,10 @@
     } else if (event.key === 'ArrowRight') {
       const at = menuItems(menu).indexOf(document.activeElement as HTMLElement);
       const focused = at < 0 ? undefined : shown.flat()[at];
-      // Every entry that keeps the menu open opens a list of choices, but "‹ Back".
-      if (focused?.stay && !focused.disabled && focused.label !== t.contextMenu.back) {
-        item = focused;
-      }
+      // Every entry that keeps the menu open opens a list of choices, but "‹ Back" and a
+      // switch, which only Enter, Space and a click turn.
+      const opens = focused?.stay && focused.checked === undefined && !focused.disabled;
+      if (opens && focused.label !== t.contextMenu.back) item = focused;
     }
     if (!item) return;
     event.preventDefault();
@@ -275,12 +275,16 @@
              reads its reason (the hint, also shown under the label for touch and keys). -->
           <button
             type="button"
-            role="menuitem"
+            role={item.checked === undefined ? 'menuitem' : 'menuitemcheckbox'}
+            aria-checked={item.checked}
             class:danger={item.danger}
             aria-disabled={item.disabled ? 'true' : undefined}
             aria-describedby={hintId}
             onclick={(event) => choose(item, event.detail === 0)}
           >
+            {#if item.checked !== undefined}
+              <span class="check" aria-hidden="true">{item.checked ? '✓' : ''}</span>
+            {/if}
             <span class="label">
               {#if item.color}<span class="swatch" style:background="var(--color-{item.color})"
                 ></span>{/if}{item.label}
@@ -337,6 +341,24 @@
     flex: 1;
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  /* A switch shows a box, ticked when on, so that it also shows "off" (as in the ⋯ menu). */
+  button:has(> .check) {
+    align-items: center;
+    gap: 0.45rem;
+  }
+
+  .check {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 0.95rem;
+    height: 0.95rem;
+    border: 1px solid var(--text-muted);
+    border-radius: 3px;
+    font-size: 0.75rem;
+    line-height: 1;
   }
 
   /* The key that does the same: on the right, quiet. */

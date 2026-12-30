@@ -102,6 +102,7 @@ const rows: Record<FromViewMessage['type'], Row> = {
   },
   'step-on': { why: 'opens the next tab of a window worked tab by tab' },
   'keep-older': none,
+  'remove-duplicates': none,
   'private-update': none,
   'private-adopt': none,
   'private-close': none,

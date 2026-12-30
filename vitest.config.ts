@@ -41,6 +41,7 @@ export default defineConfig({
           name: 'components',
           include: [COMPONENT_TESTS],
           environment: 'happy-dom',
+          setupFiles: ['src/test/waiting.ts'],
         },
       },
     ],

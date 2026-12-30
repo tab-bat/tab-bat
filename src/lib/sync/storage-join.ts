@@ -117,7 +117,8 @@ export async function followStorageJoin(
     const check = parseKeyCheck(checkText);
     if (!key || !check || !(await keyMatches(key, check))) throw new Error(t.options.syncWrongKey);
     await save(key);
-    await store.delete(join.path);
+    // ignore: the key is here; a request left there runs out and is cleared away.
+    await store.delete(join.path).catch(() => undefined);
     return { state: 'done', encryption: secret.encryption, from: offer.name };
   }
   return { state: 'waiting', join: next };

@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { canSortWindows, isSortWindowsBy, sortedTopLevel } from './sort-windows';
+import {
+  canSortWindows,
+  isSortWindowsBy,
+  KEEP_ORDER,
+  SORT_WINDOWS_BYS,
+  sortedTopLevel,
+  type SortOrder,
+} from './sort-windows';
 import { Tree } from './tree';
 import { MAIN_LIST, ROOT_ID, type ListId, type NodeId } from './types';
 import { listId } from './test-tree';
@@ -11,6 +18,7 @@ interface Win {
   name?: string;
   tabs?: number;
   used?: number;
+  favorite?: boolean;
   archived?: boolean;
   list?: ListId;
 }
@@ -41,6 +49,7 @@ function build(entries: (Win | string)[]): Tree {
         listId: entry.list ?? MAIN_LIST,
         ...(entry.name !== undefined ? { name: entry.name } : {}),
         ...(entry.used !== undefined ? { lastFocusedAt: entry.used } : {}),
+        ...(entry.favorite ? { favoriteAt: 1 } : {}),
         ...(entry.archived ? { archivedAt: 1 } : {}),
       },
       ROOT_ID,
@@ -69,7 +78,7 @@ const sortList = (
   list: ListId = MAIN_LIST,
   locale = 'en',
   reversed = false,
-) => sortedTopLevel(tree.map, { listId: list }, by, locale, reversed);
+) => sortedTopLevel(tree.map, { listId: list }, { by, reversed }, locale);
 
 /** The same, the other way round. */
 const sortListReversed = (tree: Tree, by: 'name' | 'tabs' | 'used') =>
@@ -217,14 +226,9 @@ describe('sorting the windows of a list once', () => {
       '>about-c',
       { id: 'd', name: 'D' },
     ]);
-    expect(sortedTopLevel(tree.map, { sectionId: '#s1' }, 'name', 'en', true)).toEqual([
-      'a',
-      'b',
-      '#s1',
-      'd',
-      'c',
-      '>about-c',
-    ]);
+    expect(
+      sortedTopLevel(tree.map, { sectionId: '#s1' }, { by: 'name', reversed: true }, 'en'),
+    ).toEqual(['a', 'b', '#s1', 'd', 'c', '>about-c']);
     // Already Z to A: nothing to change.
     const done = build([{ id: 'b', name: 'B' }, { id: 'a', name: 'A' }, { id: 'u' }]);
     expect(sortListReversed(done, 'name')).toBeUndefined();
@@ -256,7 +260,7 @@ describe('sorting the windows of a list once', () => {
       { id: 'f', name: 'F' },
       { id: 'e', name: 'E' },
     ]);
-    expect(sortedTopLevel(tree.map, { sectionId: '#s1' }, 'name', 'en')).toEqual([
+    expect(sortedTopLevel(tree.map, { sectionId: '#s1' }, { by: 'name' }, 'en')).toEqual([
       'b',
       'a',
       '#s1',
@@ -356,8 +360,10 @@ describe('sorting the windows of a list once', () => {
     expect(sortList(tree, 'name')).toBeUndefined();
     expect(sortList(build([]), 'name')).toBeUndefined();
     // A heading that is gone, or one that is not a section's.
-    expect(sortedTopLevel(tree.map, { sectionId: 'gone' as NodeId }, 'name', 'en')).toBeUndefined();
-    expect(sortedTopLevel(tree.map, { sectionId: 'a-t0' }, 'name', 'en')).toBeUndefined();
+    expect(
+      sortedTopLevel(tree.map, { sectionId: 'gone' as NodeId }, { by: 'name' }, 'en'),
+    ).toBeUndefined();
+    expect(sortedTopLevel(tree.map, { sectionId: 'a-t0' }, { by: 'name' }, 'en')).toBeUndefined();
   });
 
   it('hundreds of windows in one go, in their order where equal', () => {
@@ -400,5 +406,77 @@ describe('whether there is anything to sort', () => {
     expect(['name', 'tabs', 'used'].every(isSortWindowsBy)).toBe(true);
     expect(isSortWindowsBy('toString')).toBe(false);
     expect(isSortWindowsBy(undefined)).toBe(false);
+  });
+});
+
+describe('favorites first, then the named windows', () => {
+  /** Two favorites with a name and one without, two named and two unnamed, all mixed. */
+  const mixed = () =>
+    build([
+      { id: 'u1', tabs: 3, used: 9 },
+      { id: 'nb', name: 'B', tabs: 5, used: 2 },
+      { id: 'fz', name: 'Z', favorite: true, tabs: 1, used: 5 },
+      { id: 'f0', favorite: true, tabs: 9, used: 1 },
+      { id: 'u2', tabs: 7 },
+      { id: 'na', name: 'A', tabs: 2, used: 8 },
+      { id: 'fc', name: 'C', favorite: true, tabs: 4, used: 7 },
+    ]);
+  const grouped = (tree: Tree, by: SortOrder, reversed = false) =>
+    sortedTopLevel(tree.map, { listId: MAIN_LIST }, { by, reversed, favoritesFirst: true }, 'en');
+
+  it.each([
+    ['name', false, ['fc', 'fz', 'f0', 'na', 'nb', 'u1', 'u2']],
+    ['name', true, ['fz', 'fc', 'f0', 'nb', 'na', 'u1', 'u2']],
+    ['tabs', false, ['f0', 'fc', 'fz', 'nb', 'na', 'u2', 'u1']],
+    ['tabs', true, ['fz', 'fc', 'f0', 'na', 'nb', 'u1', 'u2']],
+    ['used', false, ['fc', 'fz', 'f0', 'na', 'nb', 'u1', 'u2']],
+    ['used', true, ['f0', 'fz', 'fc', 'nb', 'na', 'u1', 'u2']],
+    [KEEP_ORDER, false, ['fz', 'f0', 'fc', 'nb', 'na', 'u1', 'u2']],
+  ] as const)('%s, reversed %s: the order counts within each group', (by, reversed, order) => {
+    expect(grouped(mixed(), by, reversed)).toEqual(order);
+  });
+
+  it('off, every order is the same as without the switch', () => {
+    for (const by of SORT_WINDOWS_BYS) {
+      for (const reversed of [false, true]) {
+        const way = { by, reversed };
+        const scope = { listId: MAIN_LIST };
+        expect(sortedTopLevel(mixed().map, scope, { ...way, favoritesFirst: false }, 'en')).toEqual(
+          sortedTopLevel(mixed().map, scope, way, 'en'),
+        );
+      }
+    }
+    // By name without groups: the favorites are among the others.
+    expect(sortList(mixed(), 'name')).toEqual(['na', 'nb', 'fc', 'fz', 'u1', 'f0', 'u2']);
+  });
+
+  it('each section on its own; notes go along, headings and the archive stay', () => {
+    const tree = build([
+      '>lead',
+      { id: 'a' },
+      '>below-a',
+      { id: 'old', favorite: true, archived: true },
+      { id: 'f', favorite: true },
+      '#s',
+      { id: 'b' },
+      { id: 'n', name: 'N' },
+      '>below-n',
+    ]);
+    expect(grouped(tree, KEEP_ORDER)).toEqual([
+      '>lead',
+      'f',
+      'a',
+      'old',
+      '>below-a',
+      '#s',
+      'n',
+      '>below-n',
+      'b',
+    ]);
+  });
+
+  it('already in the groups: nothing to change', () => {
+    const tree = build([{ id: 'f', favorite: true }, { id: 'n', name: 'N' }, { id: 'u' }]);
+    expect(grouped(tree, KEEP_ORDER)).toBeUndefined();
   });
 });

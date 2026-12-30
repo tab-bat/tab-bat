@@ -123,6 +123,14 @@ export const quickSortSetting = storage.defineItem<QuickSort>('local:quickSort',
   fallback: DEFAULT_QUICK_SORT,
 });
 
+/**
+ * "Favorites first, then named" in "Sort windows ›": as it was last used on this device. Not
+ * among the settings that travel.
+ */
+export const sortFavoritesFirstSetting = storage.defineItem<boolean>('local:sortFavoritesFirst', {
+  fallback: false,
+});
+
 /** What happens when a private window closes: it goes, or Tab-Bat offers to keep it. */
 export const privateCloseSetting = storage.defineItem<PrivateCloseMode>('local:privateClose', {
   fallback: 'discard',
@@ -521,10 +529,10 @@ export interface SyncStatus {
   error?: string;
   /**
    * Per target, and two of the lists in all of them: `locked`, a list locked here (only the
-   * user gets past it), and `lists`, any other (packs that wait, a list that failed). Each
-   * its own, so that one does not hide the other.
+   * user gets past it), and `lists`, any other (packs that wait, a list that failed); and
+   * `key`, of the key on this device. Each its own, so that one does not hide the other.
    */
-  errors?: Partial<Record<SyncTarget | 'server' | 'lists' | 'locked', string>>;
+  errors?: Partial<Record<SyncTarget | 'server' | 'lists' | 'locked' | 'key', string>>;
   /** When the last round that ended with a problem ended: the time `error` is from. */
   failedAt?: number;
   /**

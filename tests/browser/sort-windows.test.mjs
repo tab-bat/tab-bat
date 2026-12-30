@@ -4,7 +4,8 @@
 // out of order and a section after the third. Sorting the list (chosen with the keys only)
 // puts both parts in order, the heading stays in place; one undo takes it all back; sorting
 // from the heading sorts only its section, and then Z to A in a tree 320 px wide, whose menu
-// stays inside it. A window open in the browser stays open, and nothing opens or closes.
+// stays inside it; "Favorites first, then named", switched on there with the keys, stays on for
+// the next menu and brings the favorite to the top of its section. A window open in the browser stays open, and nothing opens or closes.
 // It checks durations against a budget: never next to other files (scripts/test-browser.mjs).
 // test-browser: alone
 import { after, before, test } from 'node:test';
@@ -63,7 +64,7 @@ const byNameReversed = (windows) =>
 async function pick(label) {
   const item = await tree.waitForFunction(
     (text) =>
-      [...document.querySelectorAll('.context-menu [role="menuitem"]')].find(
+      [...document.querySelectorAll('.context-menu [role^="menuitem"]')].find(
         (button) => button.querySelector('.label')?.textContent.trim() === text,
       ),
     { timeout: 10000 },
@@ -207,11 +208,11 @@ test(
     const menu = await tree.waitForFunction(
       () => {
         const element = document.querySelector('.context-menu');
-        if (!element || element.querySelectorAll('[role="menuitem"]').length < 7) return undefined;
+        if (!element || element.querySelectorAll('[role^="menuitem"]').length < 9) return undefined;
         const box = element.getBoundingClientRect();
         return {
-          labels: [...element.querySelectorAll('[role="menuitem"] .label')].map((label) =>
-            label.textContent.trim(),
+          labels: [...element.querySelectorAll('[role^="menuitem"] .label')].map((label) =>
+            label.textContent.replace(label.querySelector('.hint')?.textContent ?? '', '').trim(),
           ),
           left: box.left,
           right: box.right,
@@ -228,6 +229,8 @@ test(
       'By tab count (fewest first)',
       'By last used (latest first)',
       'By last used (oldest first)',
+      'Favorites first, then named',
+      'Group only, keep the order',
       '‹ Back',
     ]);
     assert.ok(
@@ -257,7 +260,77 @@ test(
         .then(() => true),
       'the notice says the order',
     );
-    // German, the longer language: the six orders still one line each, inside 320 px.
+
+    // A favorite in the middle of the section, the switch turned on with the keys.
+    const favorite = topOf(await s.nodes(), testList)[200].id;
+    await s.send({ type: 'set-favorite', nodeIds: [favorite], favorite: true });
+    await waitFor(async () => (await s.nodes()).find((n) => n.id === favorite)?.favoriteAt);
+    await tree.click(`.row[data-id="${SECTION}"]`, { button: 'right' });
+    await chooseByKeys(tree, {
+      entry: 'Sort windows ›',
+      first: 'By name (A to Z)',
+      choice: 'Favorites first, then named',
+    });
+    await tree.waitForSelector(
+      '.context-menu [role="menuitemcheckbox"][aria-checked="true"]:focus',
+      { timeout: 10000 },
+    );
+    // Still on for the next menu.
+    await tree.keyboard.press('Escape');
+    await tree.keyboard.press('Escape');
+
+    // In a menu that opens upwards, the switch stays under the pointer when it is turned: a
+    // second click turns it back, and nothing is sorted.
+    await tree.setViewport({ width: 320, height: 460 });
+    const row = `.row[data-id="${SECTION}"]`;
+    await tree.$eval(row, (element) => element.scrollIntoView({ block: 'end' }));
+    await tree.click(row, { button: 'right' });
+    await pick('Sort windows ›');
+    const box = await tree.waitForSelector('.context-menu [role="menuitemcheckbox"]');
+    // The menu finds its place a frame after it changed: read once it stands still.
+    const switchAt = () =>
+      box.evaluate(async (element) => {
+        const at = () => {
+          const { top, left, height } = element.getBoundingClientRect();
+          return { top, left, height, on: element.getAttribute('aria-checked') };
+        };
+        let last;
+        for (let still = 0, now = at(); still < 15; now = at()) {
+          still = JSON.stringify(now) === JSON.stringify(last) ? still + 1 : 0;
+          last = now;
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+        }
+        return last;
+      });
+    const before = await switchAt();
+    for (const on of ['false', 'true']) {
+      await tree.mouse.click(before.left + 20, before.top + before.height / 2);
+      await waitFor(async () => (await switchAt()).on === on);
+      assert.deepEqual(await switchAt(), { ...before, on }, 'the switch stays where it is');
+    }
+    await tree.keyboard.press('Escape');
+    await tree.keyboard.press('Escape');
+    await tree.setViewport({ width: 320, height: 900 });
+    await tree.click(`.row[data-id="${SECTION}"]`, { button: 'right' });
+    await pick('Sort windows ›');
+    await tree.waitForSelector('.context-menu [role="menuitemcheckbox"][aria-checked="true"]');
+    await pick('By name (A to Z)');
+    assert.ok(
+      await waitFor(
+        async () => {
+          const top = topOf(await s.nodes(), testList);
+          return (
+            top[5].id === favorite &&
+            byName(top.slice(6)) &&
+            top.slice(0, 5).every((n, i) => n.id === original[i])
+          );
+        },
+        { timeout: 60000, every: 250 },
+      ),
+      'the favorite at the top of its section, the others by name',
+    );
+
+    // German, the longer language: every entry still one line each, inside 320 px.
     await s.setStorage({ language: 'de' });
     await tree.reload();
     // The rows are drawn again while the page starts: right-click until the menu opens.
@@ -278,13 +351,14 @@ test(
       await tree.waitForFunction(
         () => {
           const element = document.querySelector('.context-menu');
-          const items = [...(element?.querySelectorAll('[role="menuitem"]') ?? [])];
-          if (items.length < 7) return undefined;
+          const items = [...(element?.querySelectorAll('[role^="menuitem"]') ?? [])];
+          if (items.length < 9) return undefined;
           const box = element.getBoundingClientRect();
           const lines = items.map((item) => {
             const label = item.querySelector('.label');
             const lineHeight = parseFloat(getComputedStyle(label).lineHeight);
-            return Math.round(label.getBoundingClientRect().height / lineHeight);
+            const hint = label.querySelector('.hint')?.getBoundingClientRect().height ?? 0;
+            return Math.round((label.getBoundingClientRect().height - hint) / lineHeight);
           });
           return { left: box.left, right: box.right, lines };
         },

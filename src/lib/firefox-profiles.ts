@@ -63,3 +63,14 @@ export function devEditionProfiles(
 function normalized(path: string): string {
   return path.replace(/\\/g, '/');
 }
+
+/**
+ * Whether a profile runs unsigned extensions such as the local build: only with
+ * `xpinstall.signatures.required` set to false in it. `files` are the contents of its
+ * `prefs.js` and `user.js`, in this order: the later one counts, as in Firefox.
+ */
+export function allowsUnsigned(files: readonly string[]): boolean {
+  const set = /^\s*user_pref\(\s*["']xpinstall\.signatures\.required["']\s*,\s*(true|false)\s*\)/gm;
+  const values = files.flatMap((text) => [...text.matchAll(set)].map((match) => match[1]));
+  return values.at(-1) === 'false';
+}

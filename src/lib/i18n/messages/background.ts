@@ -275,6 +275,8 @@ export default defineMessages({
       tabs: 'Windows sorted by tab count (fewest first)',
       used: 'Windows sorted by last used (oldest first)',
     },
+    sortedFavoritesFirst: (sorted: string) => `${sorted}, favorites first`,
+    sortedInGroups: 'Favorites and named windows moved to the top',
     tabsOpened: (count: number) => (count === 1 ? '1 tab opened' : `${count} tabs opened`),
     tabsOpenedIn: (name: string, count: number) =>
       namedEn(count === 1 ? '1 tab opened in' : `${count} tabs opened in`, name, 0),
@@ -295,17 +297,11 @@ export default defineMessages({
     everythingDeleted: 'Everything deleted',
 
     // Notices
-    windowsSorted: {
-      name: 'Windows sorted by name (A to Z).',
-      tabs: 'Windows sorted by tab count (most first).',
-      used: 'Windows sorted by last used (latest first).',
-    },
-    windowsSortedReversed: {
-      name: 'Windows sorted by name (Z to A).',
-      tabs: 'Windows sorted by tab count (fewest first).',
-      used: 'Windows sorted by last used (oldest first).',
-    },
     windowsAlreadySorted: 'The windows are already in this order.',
+    duplicatesStayed: (count: number) =>
+      count === 1
+        ? '1 tab stays: it or the copy to keep changed in the meantime.'
+        : `${count} tabs stay: they or the copies to keep changed in the meantime.`,
     windowsLinked: (linked: number, unclear: number) => {
       const windows = (count: number) => (count === 1 ? '1 open window' : `${count} open windows`);
       const done =
@@ -477,6 +473,7 @@ export default defineMessages({
       `Tab-Bat could not read its tree (${reason}), so there is nothing to show. Nothing was changed. Restart the browser.`,
     backupFailed: (reason: string) =>
       `The automatic backup failed (${reason}). Tab-Bat tries again in 10 minutes.`,
+    clearFailed: (reason: string) => `Nothing was deleted, and everything is as it was. ${reason}`,
     backupFailedNothingDeleted: (reason: string) =>
       `The backup before deleting failed (${reason}). Nothing was deleted.`,
     backupMissing: (count: number) =>
@@ -674,6 +671,8 @@ export default defineMessages({
       tabs: 'Fenster nach Anzahl der Tabs sortiert (wenigste zuerst)',
       used: 'Fenster nach letzter Nutzung sortiert (älteste zuerst)',
     },
+    sortedFavoritesFirst: (sorted: string) => `${sorted}, Favoriten zuerst`,
+    sortedInGroups: 'Favoriten und benannte Fenster nach oben geholt',
     tabsOpened: (count: number) => (count === 1 ? '1 Tab geöffnet' : `${count} Tabs geöffnet`),
     tabsOpenedIn: (name: string, count: number) =>
       namedDe(count === 1 ? '1 Tab geöffnet in' : `${count} Tabs geöffnet in`, name, 0),
@@ -693,17 +692,11 @@ export default defineMessages({
     windowsRecognized: (names: string) => `Fenster erkannt: ${names}`,
     everythingDeleted: 'Alles gelöscht',
 
-    windowsSorted: {
-      name: 'Fenster nach Name sortiert (A bis Z).',
-      tabs: 'Fenster nach Anzahl der Tabs sortiert (meiste zuerst).',
-      used: 'Fenster nach letzter Nutzung sortiert (neueste zuerst).',
-    },
-    windowsSortedReversed: {
-      name: 'Fenster nach Name sortiert (Z bis A).',
-      tabs: 'Fenster nach Anzahl der Tabs sortiert (wenigste zuerst).',
-      used: 'Fenster nach letzter Nutzung sortiert (älteste zuerst).',
-    },
     windowsAlreadySorted: 'Die Fenster sind schon in dieser Reihenfolge.',
+    duplicatesStayed: (count: number) =>
+      count === 1
+        ? '1 Tab bleibt: Er oder die Kopie, die du behältst, hat sich inzwischen geändert.'
+        : `${count} Tabs bleiben: Sie oder die Kopien, die du behältst, haben sich inzwischen geändert.`,
     windowsLinked: (linked: number, unclear: number) => {
       const windows = (count: number) =>
         count === 1 ? '1 offenes Fenster' : `${count} offene Fenster`;
@@ -886,6 +879,7 @@ export default defineMessages({
       `Tab-Bat konnte seinen Baum nicht lesen (${reason}), deshalb gibt es nichts zu zeigen. Es wurde nichts geändert. Starte den Browser neu.`,
     backupFailed: (reason: string) =>
       `Das automatische Backup ist fehlgeschlagen (${reason}). Tab-Bat versucht es in 10 Minuten wieder.`,
+    clearFailed: (reason: string) => `Nichts wurde gelöscht, alles ist wie vorher. ${reason}`,
     backupFailedNothingDeleted: (reason: string) =>
       `Das Backup vor dem Löschen ist fehlgeschlagen (${reason}). Es wurde nichts gelöscht.`,
     backupMissing: (count: number) =>

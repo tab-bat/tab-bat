@@ -35,9 +35,14 @@ export default defineMessages({
           help: 'tab-by-tab',
         },
         {
-          title: 'No more doubled tabs by accident',
-          text: 'Tab-Bat says when a tab you move, copy or add is already in the target window. In the Tab-Bat window, a notice then offers to keep only the older one. The quick list at the toolbar icon and “Add link to” ask first. You can switch it off under Settings → New and moved tabs.',
-          help: 'quick-list',
+          title: 'No more doubled tabs',
+          text: 'Tab-Bat says when a tab you move, copy or add is already in the target window (Settings → New and moved tabs). To clean up, right-click a window and choose “Find duplicate tabs …”: you see what is there more than once and pick the copy that stays.',
+          help: 'states',
+        },
+        {
+          title: 'Sort windows with the favorites first',
+          text: 'In the context menu of a list head or a section, “Sort windows ›” has a new switch, “Favorites first, then named”. While it is on, every order brings your favorites to the top and the windows with a name below them. It is off until you switch it on.',
+          help: 'lists',
         },
         {
           title: 'Undo for private windows by themselves',
@@ -324,9 +329,14 @@ export default defineMessages({
           help: 'tab-by-tab',
         },
         {
-          title: 'Kein Tab mehr aus Versehen doppelt',
-          text: 'Tab-Bat sagt, wenn ein Tab, den du verschiebst, kopierst oder hinzufügst, schon im Zielfenster ist. Im Tab-Bat-Fenster bietet ein Hinweis dann an, nur den älteren zu behalten. Die Schnellwahl am Symbol in der Symbolleiste und „Link hinzufügen zu“ fragen vorher. Unter Einstellungen → Neue und verschobene Tabs kannst du das ausschalten.',
-          help: 'quick-list',
+          title: 'Keine doppelten Tabs mehr',
+          text: 'Tab-Bat sagt, wenn ein Tab, den du verschiebst, kopierst oder hinzufügst, schon im Zielfenster ist (Einstellungen → Neue und verschobene Tabs). Zum Aufräumen wähle per Rechtsklick auf ein Fenster „Doppelte Tabs finden …“: Du siehst, was dort mehrfach ist, und wählst, welche Kopie bleibt.',
+          help: 'states',
+        },
+        {
+          title: 'Fenster sortieren, Favoriten zuerst',
+          text: 'Im Kontextmenü eines Listenkopfs oder Abschnitts hat „Fenster sortieren ›“ einen neuen Schalter: „Favoriten zuerst, dann benannte“. Ist er an, holt jede Reihenfolge deine Favoriten nach oben und darunter die Fenster mit Namen. Er ist aus, bis du ihn einschaltest.',
+          help: 'lists',
         },
         {
           title: 'Rückgängig für private Fenster getrennt',

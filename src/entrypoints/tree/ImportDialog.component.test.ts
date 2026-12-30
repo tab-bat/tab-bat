@@ -23,6 +23,7 @@ import type { FromViewMessage, SettingsAnswer } from '@/lib/messages';
 import { openBackupEnvelope, pickedParts, type OpenedEnvelope } from '@/lib/sync/backup-envelope';
 import { partsByDigest } from '@/lib/sync/split';
 import { t } from '@/lib/i18n';
+import { syncSetting } from '@/lib/settings';
 import { codeFromBytes, exportRaw, generateKey } from '@/lib/sync/format';
 import { deviceId, listId, TestTree } from '@/lib/tree/test-tree';
 import { asking } from '@/lib/ui/ask.svelte';
@@ -63,8 +64,8 @@ async function dailyFiles(key: CryptoKey | undefined, store: MemoryStore): Promi
 }
 
 /** The dialog, with a background that opens envelopes with `stored` as the key here. */
-function shown(stored?: CryptoKey) {
-  const { client, sent } = connectedView(new TestTree().nodes);
+function shown(stored?: CryptoKey, nodes = new TestTree().nodes) {
+  const { client, sent } = connectedView(nodes);
   const asked: { type: string; code?: string }[] = [];
   vi.spyOn(browser.runtime, 'sendMessage').mockImplementation((async (message: {
     type: string;
@@ -115,6 +116,33 @@ describe('importing the daily backup of a storage location', () => {
     expect(asking.current).toBeUndefined();
     expect(client.notice).toBeUndefined();
     expect(await screen.findByText('Work', undefined, { timeout: SLOW })).toBeTruthy();
+  });
+
+  it('replacing everything: says before that the other devices lose it too, with the lists', async () => {
+    const tree = new TestTree();
+    tree.window('w');
+    const { open } = shown(undefined, tree.nodes);
+    const ask = async () => {
+      await open(await dailyBackup());
+      await fireEvent.click(await screen.findByLabelText(t.dialogs.replaceAll, { exact: false }));
+      for (const box of screen.getAllByRole<HTMLInputElement>('checkbox')) {
+        if (!box.checked) await fireEvent.click(box);
+      }
+      await fireEvent.click(screen.getByRole('button', { name: t.dialogs.replaceAndImport }));
+      await waitFor(() => expect(asking.current).toBeDefined());
+      const { text } = asking.current!;
+      asking.current!.answer(false);
+      asking.current = undefined;
+      return text;
+    };
+    expect(await ask()).not.toContain('other devices');
+    await syncSetting.setValue({
+      ...(await syncSetting.getValue()),
+      connected: ['webdav'],
+      url: 'https://dav.example/',
+    });
+    expect(await ask()).toContain('other devices, in the list: “My list”');
+    expect(screen.getByText(t.dialogs.replaceHint(true))).toBeTruthy();
   });
 
   it('no key here: asked for; a wrong one is asked again, the right one opens it', async () => {

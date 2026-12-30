@@ -11,6 +11,7 @@
 //
 // Puppeteer's `newPage()` opens inside the focused Tab-Bat window here, which would change
 // what is counted: everything is read in the tree page itself, found by its address.
+// covers: src/lib/tree-window.ts, src/lib/local-build.ts, src/lib/background/update-backup.ts, src/lib/background/update-wait.ts
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, writeFileSync } from 'node:fs';
@@ -99,7 +100,8 @@ test(
         JSON.stringify({ version: '9.9.0', builtAt }),
       );
     writeBuild('first');
-    s = await launchFirefox({ profile: firefoxProfile(), extension });
+    // A window with a page: an update waits while no window but Tab-Bat's own would stay.
+    s = await launchFirefox({ profile: firefoxProfile(), extension, startPage: 'about:license' });
     // A new profile: "Open at start" is on until set, the Tab-Bat window opens.
     let page = await treePage();
     await page.evaluate(() => chrome.storage.local.set({ setupPending: false }));

@@ -1138,8 +1138,8 @@
     "id": "failed-backup-deletes-nothing",
     "what": "nothing is deleted after a pinned backup that failed",
     "file": "src/lib/background/commit.ts",
-    "pattern": "this.notify(t.background.backupFailedNothingDeleted(errorText(error)));\n      return undefined;",
-    "mutation": "this.notify(t.background.backupFailedNothingDeleted(errorText(error)));",
+    "pattern": "failed?.(reason);\n      return undefined;",
+    "mutation": "failed?.(reason);",
     "tests": ["src/lib/background/commit.test.ts"]
   },
   {
@@ -3528,8 +3528,8 @@
     "id": "duplicates-keep-start-tab",
     "what": "\"Duplicate tabs\" never deletes a tab marked \"Open with the window\" where that counts",
     "file": "src/lib/tree/duplicates.ts",
-    "pattern": "marked: isKeptIn(tab, window),",
-    "mutation": "marked: Boolean(tab.note) || tab.favoriteAt !== undefined,",
+    "pattern": "marked: isKeptIn(node, window),",
+    "mutation": "marked: Boolean(node.note) || node.favoriteAt !== undefined,",
     "tests": ["src/lib/tree/duplicates.test.ts"]
   },
   {
@@ -5775,17 +5775,17 @@
   },
   {
     "id": "key-with-its-check",
-    "what": "a key of the storage locations is stored together with its key check",
+    "what": "a key of the storage locations never stays with the key check of the key before",
     "file": "src/lib/sync/keystore.ts",
-    "pattern": "return checkText ? store.put(checkText, CHECK) : saved;",
-    "mutation": "return saved;",
+    "pattern": "else store.delete(CHECK);",
+    "mutation": "",
     "tests": ["src/lib/sync/keystore.test.ts"]
   },
   {
     "id": "connected-said-once-stored",
     "what": "a storage location counts as connected on the screen only once its key and settings are stored",
     "file": "src/entrypoints/options/SyncSettings.svelte",
-    "pattern": "if (result.made && !result.newCode) said = { text: t.options.placeEmptyPassphrase };",
+    "pattern": "if (result.made && !result.newCode) done = t.options.placeEmptyPassphrase;",
     "mutation": "if (result.made && !result.newCode) message = { text: t.options.placeEmptyPassphrase };",
     "tests": ["src/entrypoints/options/SyncSettings.component.test.ts"]
   },
@@ -5793,8 +5793,8 @@
     "id": "typed-key-with-a-check",
     "what": "a key typed for a server without a key check is stored with a check of its own",
     "file": "src/entrypoints/options/ServerSettings.svelte",
-    "pattern": "await saveSyncKey(key, own ?? JSON.stringify(await makeKeyCheck(key, 'code')));",
-    "mutation": "await saveSyncKey(key, own);",
+    "pattern": "const check = own ?? JSON.stringify(await makeKeyCheck(key, 'code'));",
+    "mutation": "const check = own ?? '';",
     "tests": ["src/entrypoints/options/SyncSettings.component.test.ts"]
   },
   {
@@ -6182,6 +6182,278 @@
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
   },
   {
+    "id": "sealed-without-check-unknown",
+    "what": "encrypted files without a key check are unknown, never an empty storage location",
+    "file": "src/lib/sync/place-key.ts",
+    "pattern": "if (facts.sealedOther && !facts.onlyOwn) return 'unknown';",
+    "mutation": "",
+    "tests": ["src/lib/sync/place-key.test.ts", "src/lib/sync/connect.test.ts"]
+  },
+  {
+    "id": "sealed-without-check-none",
+    "what": "a device without encryption writes no plain text beside encrypted files whose key check is missing",
+    "file": "src/lib/sync/connect.ts",
+    "pattern": "if (!(await onlyOwnFiles(store, folder, options.machineId))) return unknown();",
+    "mutation": "return { status: 'plain' };",
+    "tests": ["src/lib/sync/connect.test.ts"]
+  },
+  {
+    "id": "sealed-unread-not-none",
+    "what": "files that cannot be read are no sign of an empty storage location",
+    "file": "src/lib/sync/place-sealed.ts",
+    "pattern": "return seen.has('unreadable') && !seen.has('plain') ? 'unclear' : 'none';",
+    "mutation": "return 'none';",
+    "tests": ["src/lib/sync/place-sealed.test.ts"]
+  },
+  {
+    "id": "round-stops-at-unknown-key",
+    "what": "a round writes nothing beside encrypted files of another key whose key check is missing",
+    "file": "src/lib/background/sync-round.ts",
+    "pattern": "return isUnknown(await sealedThere(store, folder, key)) ? PLACE_UNKNOWN : undefined;",
+    "mutation": "return undefined;",
+    "tests": ["src/lib/background/sync-round.test.ts"]
+  },
+  {
+    "id": "server-check-not-beside-others",
+    "what": "the background puts no key check beside encrypted files of another key",
+    "file": "src/lib/background/sync-engine.ts",
+    "pattern": "!isUnknown(await sealedThere(api, '', key, { machineId: await machineId() })) &&",
+    "mutation": "",
+    "tests": ["src/lib/background/sync-engine.test.ts"]
+  },
+  {
+    "id": "key-kept-before-place",
+    "what": "a key is kept on this device before a storage location gets its key check",
+    "file": "src/lib/sync/connect.ts",
+    "pattern": "if (!(await options.keep(entry.key, checkText, made))) return { status: 'declined' };",
+    "mutation": "await store.put(path, checkText); if (!(await options.keep(entry.key, checkText, made))) return { status: 'declined' };",
+    "tests": ["src/lib/sync/connect.test.ts"]
+  },
+  {
+    "id": "new-key-kept-before-places",
+    "what": "a new key for all devices is kept before any storage location has it",
+    "file": "src/lib/sync/new-key.ts",
+    "pattern": "await keep({ key, code, checkText, follow });",
+    "mutation": "for (const { store, folder: at } of ready) await store.put(inFolder(at, KEY_CHECK), checkText); await keep({ key, code, checkText, follow });",
+    "tests": ["src/lib/sync/new-key.test.ts"]
+  },
+  {
+    "id": "new-key-stops-first",
+    "what": "a new key is made only when every storage location can be written",
+    "file": "src/lib/sync/new-key.ts",
+    "pattern": "return { status: 'stopped', target: place.target, error };",
+    "mutation": "continue;",
+    "tests": ["src/lib/sync/new-key.test.ts"]
+  },
+  {
+    "id": "new-key-not-over-newer",
+    "what": "a new key replaces only the key check the user knew of, never one another device wrote since",
+    "file": "src/lib/sync/connect.ts",
+    "pattern": "if ((text ?? null) !== how.was) return 'newer';",
+    "mutation": "",
+    "tests": ["src/lib/sync/connect.test.ts", "src/lib/sync/new-key.test.ts"]
+  },
+  {
+    "id": "check-written-meanwhile-stays",
+    "what": "a key check another device wrote while this one looked around is not written over",
+    "file": "src/lib/sync/connect.ts",
+    "pattern": "!justSetUp &&",
+    "mutation": "",
+    "tests": ["src/lib/sync/connect.test.ts"]
+  },
+  {
+    "id": "joined-key-followed",
+    "what": "a key from another device by comparison code reaches the other storage locations, like a typed one",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "{ key: taken!, checkText, changed: true, pending: kept?.pending },",
+    "mutation": "{ key: taken!, checkText, changed: false, pending: kept?.pending },",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "clear-after-reading-windows",
+    "what": "starting over deletes nothing when the browser’s windows cannot be read",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "failed(reason);\n        notify(reason);\n        return undefined;",
+    "mutation": "failed(reason);\n        notify(reason);\n        return [];",
+    "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "clear-put-back",
+    "what": "a failure while starting over puts everything back",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "log('clear-all-undone', { message: errorKind(error) });\n      putBack();",
+    "mutation": "log('clear-all-undone', { message: errorKind(error) });",
+    "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "replace-put-back",
+    "what": "a failure while everything is replaced puts everything back",
+    "file": "src/lib/background/browser-actions/import.ts",
+    "pattern": "cleared = true;\n        clearAll(windows);",
+    "mutation": "clearAll(windows);\n        cleared = true;",
+    "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "import-step-after-tidying",
+    "what": "an import keeps its undo step when what follows it fails",
+    "file": "src/lib/background/browser-actions/import.ts",
+    "pattern": "step().catch((error: unknown) => log('import-tidy', { message: errorKind(error) }));",
+    "mutation": "step();",
+    "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "start-over-says-other-devices",
+    "what": "the question before starting over names the lists that go on the other devices too",
+    "file": "src/entrypoints/options/parts/StartOver.svelte",
+    "pattern": "shared ? listsHeld(nodes, await listsSetting.getValue()) : [],",
+    "mutation": "[],",
+    "tests": ["src/entrypoints/options/parts/StartOver.component.test.ts"]
+  },
+  {
+    "id": "unseen-key-followed-once",
+    "what": "the settings follow a key nobody has seen once, not at each of their changes",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "if (!raw || healed === kept.check) return;",
+    "mutation": "if (!raw) return;",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "typed-only-when-typed",
+    "what": "asked for a key and nothing typed: this device’s key is used, not replaced by a new one",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "use ?? (keyEntry && typed ? 'typed' : 'own');",
+    "mutation": "use ?? (keyEntry ? 'typed' : 'own');",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "replace-key-asked",
+    "what": "another key replaces this device’s only after a yes while storage locations use it",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "if (before.key && !asked && !(await mayReplaceKey(at, store))) return undefined;",
+    "mutation": "",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "join-asks-before-request",
+    "what": "joining asks before the key here is replaced, and before anything goes out",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "if (here && !(await mayReplaceKey(target, store))) return;",
+    "mutation": "",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "same-key-keeps-what-is-open",
+    "what": "the same key typed again keeps what is still to be done for it",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "const same = await saveSameKey(key);",
+    "mutation": "const same = undefined as Awaited<ReturnType<typeof saveSameKey>>;",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "replace-key-counts-switched-off-server",
+    "what": "before another key replaces this device’s, a Tab-Bat server that is switched off counts too",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "const places = otherPlaces(at, true);",
+    "mutation": "const places = otherPlaces(at);",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "replace-key-asked-when-none",
+    "what": "a device set to \"None\" with a key kept is asked for the locations that use it",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "if (stored.encryption !== 'none') return places.map(({ target }) => target);",
+    "mutation": "if (stored.encryption !== 'none') return places.map(({ target }) => target); else return [];",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "another-server-asked",
+    "what": "another server address does not take the place of the old one unasked while the key here is needed there",
+    "file": "src/entrypoints/options/ServerSettings.svelte",
+    "pattern": "if (!(await mayLeaveServer())) {",
+    "mutation": "if (false) {",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "new-key-names-switched-off-server",
+    "what": "a new key for all devices says that a server switched off does not get it",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "...(server?.enabled === false\n          ? [t.options.changeKeyLeaves",
+    "mutation": "...(false\n          ? [t.options.changeKeyLeaves",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "imported-same-key-keeps-what-is-open",
+    "what": "the same key from a settings file keeps what is still to be done for it",
+    "file": "src/entrypoints/options/parts/SettingsIn.svelte",
+    "pattern": "if (!(await saveSameKey(key))) {",
+    "mutation": "if (key) {",
+    "tests": ["src/entrypoints/options/parts/SettingsIn.component.test.ts"]
+  },
+  {
+    "id": "plain-again-asks-for-the-key",
+    "what": "going on without encryption asks before the key here goes",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "    messagePlace = target;\n    if (!(await mayDropKey())) return;",
+    "mutation": "    messagePlace = target;",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "folder-before-encryption",
+    "what": "from \"None\" to a key, the folder is stored before the settings",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "    if (taken) await takeFolder();\n    await syncSetting.setValue($state.snapshot(settings));\n    if (!taken) await takeFolder();",
+    "mutation": "    await syncSetting.setValue($state.snapshot(settings));\n    await takeFolder();",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "import-names-all-replaced",
+    "what": "the preview of a settings file names the locations whose files need the old key",
+    "file": "src/entrypoints/options/parts/SettingsIn.svelte",
+    "pattern": "needOldKey = otherKey && replaced.length > 0 ? replaced.join(', ') : undefined;",
+    "mutation": "needOldKey = undefined;",
+    "tests": ["src/entrypoints/options/parts/SettingsIn.component.test.ts"]
+  },
+  {
+    "id": "useless-key-taken-back",
+    "what": "a key made for a storage location another device set up first is not kept",
+    "file": "src/lib/sync/connect.ts",
+    "pattern": "await options.takeBack?.(checkText);",
+    "mutation": "",
+    "tests": ["src/lib/sync/connect.test.ts"]
+  },
+  {
+    "id": "writing-tried-before-key",
+    "what": "the key here is replaced only when the storage location can be written",
+    "file": "src/lib/sync/connect.ts",
+    "pattern": "await tryWriting(store, folder, options.machineId, options.now ?? Date.now());",
+    "mutation": "",
+    "tests": ["src/lib/sync/connect.test.ts"]
+  },
+  {
+    "id": "plain-round-not-beside-sealed",
+    "what": "a round without encryption writes nothing beside encrypted files whose key check is missing",
+    "file": "src/lib/background/sync-round.ts",
+    "pattern": "return files === 'other' ? PLACE_UNKNOWN : undefined;",
+    "mutation": "return files === 'fits' ? PLACE_UNKNOWN : undefined;",
+    "tests": ["src/lib/background/sync-round.test.ts"]
+  },
+  {
+    "id": "empty-folders-not-empty-place",
+    "what": "folders of lists or other devices without a file yet are no sign of an empty storage location",
+    "file": "src/lib/sync/place-sealed.ts",
+    "pattern": "if (device.name !== machineId) seen.add('unreadable');",
+    "mutation": "",
+    "tests": ["src/lib/sync/place-sealed.test.ts"]
+  },
+  {
+    "id": "folder-kept-once-connected",
+    "what": "another folder is the one in use only once it is connected",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "picked.set(store, handle);",
+    "mutation": "picked.set(store, handle); await saveSyncFolder(handle);",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
     "id": "step-on-only-once-the-next-is-open",
     "what": "going on tab by tab: a next tab that did not open leaves the current one open",
     "file": "src/lib/background/browser-actions/closing.ts",
@@ -6508,5 +6780,157 @@
     "pattern": "const fits = windowFits({ opensPrivately: privately }, id, window);",
     "mutation": "const fits = true;",
     "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "update-waits-for-a-window",
+    "what": "an update whose reload would close Firefox's last window waits",
+    "file": "src/lib/background/update-backup.ts",
+    "pattern": "    if (early) {",
+    "mutation": "    if (false) {",
+    "tests": ["src/lib/background/update-backup.test.ts"]
+  },
+  {
+    "id": "update-window-asked-again",
+    "what": "and it is asked again right before the reload, as the window may have closed during the backup",
+    "file": "src/lib/background/update-backup.ts",
+    "pattern": "    if (late) {",
+    "mutation": "    if (false) {",
+    "tests": ["src/lib/background/update-backup.test.ts"]
+  },
+  {
+    "id": "update-windows-unknown-waits",
+    "what": "windows that cannot be read are no reason to reload",
+    "file": "src/lib/background/update-backup.ts",
+    "pattern": "hold?.reason().catch(() => 'no-window-would-stay' as const)",
+    "mutation": "hold?.reason().catch(() => undefined)",
+    "tests": ["src/lib/background/update-backup.test.ts"]
+  },
+  {
+    "id": "update-wait-backed-up",
+    "what": "the waiting begins with a backup, as Firefox may end and install the update itself",
+    "file": "src/lib/background/update-backup.ts",
+    "pattern": "if (!backedUp) await makeBackup(version);",
+    "mutation": "",
+    "tests": ["src/lib/background/update-backup.test.ts"]
+  },
+  {
+    "id": "own-window-does-not-stay",
+    "what": "a window with nothing but Tab-Bat's pages does not count as one that stays",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": " && !addressOf(tab).startsWith(ownPages)",
+    "mutation": "",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "blank-tab-does-not-stay",
+    "what": "nor does one whose tab has no address yet",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": "!isBlank(tab) && ",
+    "mutation": "",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "update-waits-for-blank-tabs",
+    "what": "an update waits for tabs without an address yet, which the start after the reload would not find again",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": "isBlank(tab) || tab.status === 'loading'",
+    "mutation": "tab.status === 'loading'",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "update-waits-for-own-openings",
+    "what": "and for what Tab-Bat itself is opening",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": "if (ownWork) keys.push(OWN_WORK);",
+    "mutation": "",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "update-waits-for-quiet",
+    "what": "and for a moment without tab events, which the tree may not have yet",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": " || !recent.quiet()",
+    "mutation": "",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "duplicates-only-shown-go",
+    "what": "cleaning up duplicates removes nothing the dialog did not show as going",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "    shown.has(id),",
+    "mutation": "    shown.has(id) || true,",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-kept-copy-gone",
+    "what": "and nothing of an address whose kept copy is gone, or no copy would be left",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "    if (keep !== KEEP_NONE && !group.tabs.some((tab) => tab.id === keep)) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/duplicates.test.ts", "src/lib/background/remove-duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-within-chosen-windows",
+    "what": "duplicates of one window leave the copies in other windows alone",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "    if (within && !within.others && !tab.chosen) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-broken-filter-refused",
+    "what": "a request whose windows cannot be read is refused, never taken as all windows",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "  if (!isRecord(within) || typeof within.others !== 'boolean') return undefined;",
+    "mutation": "  if (!isRecord(within) || typeof within.others !== 'boolean') return { withQuery, keep, remove };",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-private-left-out",
+    "what": "duplicates are never looked for in the private windows nor in the archive",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "    node.archivedAt === undefined &&\n    !neverStored(node.listId ?? MAIN_LIST)",
+    "mutation": "    true",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-backup-first",
+    "what": "duplicates go only after a pinned backup",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "      return commit.afterPinnedBackup(async () => {\n        // Looked at now",
+    "mutation": "      return (async (run: () => Promise<Undoable | void>) => run())(async () => {\n        // Looked at now",
+    "tests": ["src/lib/background/remove-duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-open-no-next",
+    "what": "removing duplicates opens no next tab in a window worked tab by tab",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "({ type: 'delete' as const, nodeId, skipNext: true })",
+    "mutation": "({ type: 'delete' as const, nodeId })",
+    "tests": ["src/lib/background/remove-duplicates.test.ts"]
+  },
+  {
+    "id": "sort-groups-need-true",
+    "what": "only a real true sorts in groups, and without groups there is no order to keep",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "const favoritesFirst = message.favoritesFirst === true;",
+    "mutation": "const favoritesFirst = Boolean(message.favoritesFirst);",
+    "tests": ["src/lib/background/sort-windows.test.ts"]
+  },
+  {
+    "id": "update-waits-for-own-closings",
+    "what": "an update waits for a tab Tab-Bat closed and kept whose page may still ask",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "tabIds.some((id) => lately(this.askedTabs.get(id)))",
+    "mutation": "false",
+    "tests": ["src/lib/background/update-own-work.test.ts"]
+  },
+  {
+    "id": "blank-pages-no-duplicates",
+    "what": "new tab and blank pages are never offered as duplicates, nor said to be there twice",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "isBlankPage(url) ? undefined : ",
+    "mutation": "",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
   }
 ]

@@ -37,11 +37,13 @@ export function createImportActions(
   bg: Background,
   {
     clearAll,
+    putBack,
+    windowsForClearing,
     createWindowAt,
     tellStaySaved,
     windowInTime,
     syncWindowById,
-  }: Pick<ClosingActions, 'clearAll'> &
+  }: Pick<ClosingActions, 'clearAll' | 'putBack' | 'windowsForClearing'> &
     Pick<OpeningActions, 'createWindowAt' | 'tellStaySaved' | 'windowInTime'> &
     Pick<TabActions, 'syncWindowById'>,
 ) {
@@ -210,8 +212,11 @@ export function createImportActions(
           (node) => node.parentId === ROOT_ID && into(node.listId ?? MAIN_LIST) !== null,
         );
         if (!goesIn) throw new Error(t.background.replaceNotActive);
-        await clearAll();
+        // The backup and the browser's windows first: from here on nothing is waited for.
+        const windows = await windowsForClearing();
+        if (!windows) return false;
         cleared = true;
+        clearAll(windows);
       }
       added = importBackup(state.sync.tree, data, undefined, into);
       // More archived windows than an archive keeps: the rest as saved windows, not left for
@@ -225,18 +230,23 @@ export function createImportActions(
         notify(reason);
         return false;
       }
-      // Cleared, and then it failed: everything back as it was, in the same task, so that
-      // the tree is never saved empty. What this task changed is all the clear's and the
-      // import's (each task's changes are saved before the next one runs).
       log('replace-undone', { message: errorKind(error) });
-      const changed = state.sync.tree.pendingChanges();
-      state.sync.undo(changed.previous, changed.lists);
+      putBack();
       notify(t.background.replaceFailed(reason));
       return false;
     }
-    const { linked } = await linkOpenWindows(added.windowIds, added.wasOpen);
+    // It is in: what follows only tidies up, and its failure takes neither the notice nor the
+    // step to undo away (after a replace, the only way back to what was there).
+    let linked = 0;
+    const tidy = async (step: () => Promise<void>) =>
+      step().catch((error: unknown) => log('import-tidy', { message: errorKind(error) }));
+    await tidy(async () => {
+      ({ linked } = await linkOpenWindows(added.windowIds, added.wasOpen));
+    });
     // Lists made for it: a fresh install's own empty first list may give its place to one.
-    await listsCtl.giveFirstListPlace(into.made);
+    await tidy(async () => {
+      await listsCtl.giveFirstListPlace(into.made);
+    });
     notify(
       importNotice(added, {
         linked,
