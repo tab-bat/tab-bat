@@ -43,7 +43,6 @@ import {
   type MenuLink,
 } from '../tree/link-targets';
 import { tabWithAddress, wouldBeTwice } from '../tree/already-there';
-import { tabsOf } from '../tree/labels';
 import { toFollow, type Landing } from '../tree/landing';
 import { listOf } from '../tree/lists';
 import { moveCrossing, neverStored, privateListsLeft } from '../tree/private-list';
@@ -657,20 +656,6 @@ export function createLinkMenu(
   }
 
   /**
-   * How many saved tabs "Move to ›" would open along with the tab: those of a closed window
-   * that opens with all its tabs then (the setting "Open tabs moved into a closed window").
-   * The tree's question about many tabs goes by this, as the popup shows no window opening.
-   */
-  function opensAlong({ targetId, copy }: Pick<TabToTarget, 'targetId' | 'copy'>): number {
-    const sync = loaded();
-    const target = sync && linkTarget(sync.tree.map, targetId);
-    if (!target || copy || state.moveIntoSaved !== 'open-all') return 0;
-    const window = windowOf(sync.tree.map, target.id);
-    if (!window || window.chromeWindowId !== null || sync.blockedByLock(window.id)) return 0;
-    return tabsOf(sync.tree.map, window.id).filter((tab) => tab.chromeTabId === null).length;
-  }
-
-  /**
    * Whether moving an entry to a target needs a yes the answer does not give: the question a
    * drop there asks (`moveCrossing`), whatever "do not ask again" says.
    */
@@ -1103,7 +1088,6 @@ export function createLinkMenu(
     tabToTarget,
     asksFirst,
     movesWith,
-    opensAlong,
     view,
     answer,
     cancel,

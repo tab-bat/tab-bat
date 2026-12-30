@@ -2,7 +2,7 @@
 // The popup in a window worked tab by tab, opened for real in Chrome: it names the tab that opens
 // next, "Close and keep, open the next" opens that one and closes and keeps the current one in the
 // same window, "Open the next, leave this one open" opens it beside, both by mouse and keys, and
-// one undo takes each back; on a pinned tab the first is gray. A page that asks before it is left
+// one undo takes each back (the next tab stays open after the first); on a pinned tab the first is gray. A page that asks before it is left
 // stays open in the browser while its entry is saved. Nothing sticks out with large text.
 // covers: src/entrypoints/quicklist/NextTab.svelte, src/lib/tree/step-on.ts
 // covers: src/lib/background/browser-actions/closing.ts, src/lib/background/browser-actions/undo.ts
@@ -96,13 +96,15 @@ test('going on tab by tab from the popup', { timeout: 180000 }, async (t) => {
     assert.equal((await node(ids.window)).chromeWindowId, first, 'the window never closed');
   });
 
-  await t.test('one undo brings the first back, in the same window', async () => {
+  await t.test('one undo brings the first back beside the next, in the same window', async () => {
     await s.send({ type: 'undo' });
-    assert.ok(await open('one'));
+    assert.ok(await open('one', 'two'));
+    assert.equal(await active(), pages.url('one'));
     assert.deepEqual(await marked(), ['one']);
     assert.equal((await node(ids.window)).chromeWindowId, first);
     await s.send({ type: 'redo' });
     assert.ok(await open('two'));
+    assert.deepEqual(await marked(), ['two']);
     assert.equal((await node(ids.window)).chromeWindowId, first);
   });
 
@@ -139,10 +141,12 @@ test('going on tab by tab from the popup', { timeout: 180000 }, async (t) => {
     await sleep(2500);
     assert.deepEqual(await marked(), ['three']);
     await s.send({ type: 'undo' });
-    assert.ok(await open('two'));
+    assert.ok(await open('two', 'three'));
     await sleep(2500);
     assert.deepEqual(await marked(), ['two']);
     await s.setStorage({ labs: {} });
+    await s.send({ type: 'save-close', nodeId: ids.three });
+    assert.ok(await open('two'));
   });
 
   await t.test('a pinned tab stays: only the second button works', async () => {

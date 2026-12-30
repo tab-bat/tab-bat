@@ -86,49 +86,68 @@ describe('"Close and keep, open the next"', () => {
     );
   });
 
-  it('one undo opens it again in the same window, marked, and saves the next; redo the other way', async () => {
+  it('one undo opens it again in front, marked, beside the next one; redo closes it again', async () => {
     const { t, window, current, press } = await reading();
     await press(true, 'next-1');
+    // The only tab of its window, with something typed in it by now.
+    const next = tab(t, 'next-1')!.chromeTabId;
+    const update = vi.mocked(browser.tabs.update);
     for (let round = 0; round < 2; round++) {
       await t.fromView({ type: 'undo' });
       expect(isOpen(t, current)).toBe(true);
-      expect(isOpen(t, 'next-1')).toBe(false);
+      expect(tab(t, 'next-1')!.chromeTabId).toBe(next);
       expect(marked(t, window)).toEqual([current]);
       expect(t.state.sync.tree.get(window)).toMatchObject({ chromeWindowId: 1 });
-      expect(strip(t, 1)).toHaveLength(1);
+      expect(strip(t, 1)).toHaveLength(2);
       await t.fromView({ type: 'redo' });
       expect(isOpen(t, current)).toBe(false);
-      expect(isOpen(t, 'next-1')).toBe(true);
+      expect(tab(t, 'next-1')!.chromeTabId).toBe(next);
+      expect(update).toHaveBeenLastCalledWith(next, { active: true });
       expect(marked(t, window)).toEqual(['next-1']);
-      expect(strip(t, 1)).toHaveLength(1);
+      expect(strip(t, 1)).toEqual([next]);
     }
     expect(t.commit.undoState().undo).toHaveLength(1);
+    expect(t.state.sync.tree.childrenOf(window)).toHaveLength(4);
   });
 
-  it('undo of a step that opens a tab in another window: no window is kept open for it', async () => {
-    const { t, current, press } = await reading();
-    await press(true, 'next-1');
-    const other = await openWindow(t, 2);
-    const [reopened] = other.tabs as [NodeId];
-    t.browserModel.removeTab(tab(t, reopened)!.chromeTabId!);
+  it('a tab of the window closed just before: one next tab opens, not two', async () => {
+    // Before the plan is carried out, and after it.
+    for (const late of [false, true]) {
+      for (const close of [false, true]) {
+        const { t, window, tabs, press } = await reading({ tabs: 2 });
+        const [pinned, last] = tabs as [NodeId, NodeId];
+        t.commit.enqueue(() => {
+          t.state.sync.tree.update<TabNode>(last, { readingMark: true });
+          t.state.sync.tree.update<TabNode>(pinned, { pinned: true, readingMark: undefined });
+        });
+        await t.settle();
+        t.browserModel.removeTab(12);
+        t.events.tabRemoved(12, { isWindowClosing: false, windowId: 1 });
+        if (late) await t.settle();
+        if (close)
+          t.commit.enqueue(() => void t.state.sync.tree.update<TabNode>(pinned, { pinned: false }));
+        await press(close, 'next-1', pinned);
+        await t.settle();
+        expect(NEXT.map((id) => isOpen(t, id))).toEqual([true, false, false]);
+        expect(isOpen(t, pinned)).toBe(!close);
+        expect(marked(t, window)).toEqual(['next-1']);
+      }
+    }
+  });
+
+  it('the same where the plan and the button choose different tabs: only the button counts', async () => {
+    const { t, tabs, press } = await reading({ tabs: 2 });
+    const [pinned, last] = tabs as [NodeId, NodeId];
     t.commit.enqueue(() => {
-      t.state.sync.saveTab(reopened);
-      return { label: 'x', close: ['next-1'], reopen: [reopened] };
+      t.state.sync.tree.update<TabNode>(last, { readingMark: true });
+      t.state.sync.tree.update<TabNode>(pinned, { pinned: true, readingMark: undefined });
     });
     await t.settle();
-    const order: string[] = [];
-    for (const name of ['create', 'remove'] as const) {
-      const mock = vi.mocked(browser.tabs[name] as (...args: unknown[]) => Promise<unknown>);
-      const real = mock.getMockImplementation()!;
-      mock.mockImplementation((...args) => {
-        order.push(name);
-        return real(...args);
-      });
-    }
-    await t.fromView({ type: 'undo' });
-    expect(order).toEqual(['remove', 'create']);
-    expect(isOpen(t, 'next-1')).toBe(false);
-    expect(isOpen(t, current)).toBe(false);
+    t.browserModel.removeTab(12);
+    t.events.tabRemoved(12, { isWindowClosing: false, windowId: 1 });
+    await press(false, 'next-2', pinned);
+    await t.settle();
+    expect(NEXT.map((id) => isOpen(t, id))).toEqual([false, true, false]);
   });
 
   it('the tab named opens, also when the queue changed since; one deleted meanwhile does not', async () => {

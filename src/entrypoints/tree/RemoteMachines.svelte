@@ -13,7 +13,9 @@
   import { flushSync } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { composing } from '@/lib/ui/composing';
+  import { onControl } from '@/lib/ui/controls';
   import type { RemoteTree } from '@/lib/background/sync-engine';
+  import type { FromViewMessage } from '@/lib/messages';
   import { machineLabel } from '@/lib/sync/machine-label';
   import { own } from '@/lib/guards';
   import {
@@ -151,30 +153,35 @@
   };
 
   /**
-   * Opens tabs of a computer or list through the background, which knows whether the list
+   * The request that opens tabs of a computer or list through the background, which knows whether the list
    * is private (then only in a private window) and which addresses open by themselves.
    * `oneByOne`: the tabs a one-by-one window opens with: its pinned tabs stay pinned, and
    * `front` comes to the front.
    */
-  function openTabs(
+  function tabsRequest(
     machineId: string,
     tabs: TabNode[],
     asWindow: boolean,
     oneByOne?: { front?: NodeId },
-  ) {
-    if (tabs.length === 0) return;
+  ): FromViewMessage[] {
+    if (tabs.length === 0) return [];
     const front =
       oneByOne?.front === undefined ? -1 : tabs.findIndex((tab) => tab.id === oneByOne.front);
-    client.send({
-      type: 'remote-open',
-      machineId,
-      tabs: tabs.map(({ url, title, pinned }) =>
-        oneByOne && pinned ? { url, title, pinned: true } : { url, title },
-      ),
-      asWindow,
-      ...(front >= 0 ? { front } : {}),
-    });
+    return [
+      {
+        type: 'remote-open',
+        machineId,
+        tabs: tabs.map(({ url, title, pinned }) =>
+          oneByOne && pinned ? { url, title, pinned: true } : { url, title },
+        ),
+        asWindow,
+        ...(front >= 0 ? { front } : {}),
+      },
+    ];
   }
+
+  /** Sends what opens in one go together, so that many tabs are asked about once. */
+  const sendOpen = (messages: FromViewMessage[]) => client.sendBatch(t.tree.undoOpen, messages);
 
   /** A private list read only here: its entries are not copied into another list. */
   function privateList(machineId: string): boolean {
@@ -244,29 +251,29 @@
     const machineId = rows[0]?.machineId;
     if (machineId === undefined) return;
     const windows = rows.filter((row) => row.window);
-    for (const row of windows) openWindowRow(machineId, row);
+    const opening = windows.flatMap((row) => windowRequest(machineId, row));
     const inside = insideOf(remoteOf(machineId), new Set(windows.map((r) => r.nodeId)));
     const loose = rows.flatMap((row) => (row.tab && !inside(row.nodeId) ? [row.tab] : []));
-    openTabs(machineId, loose, false);
+    sendOpen([...opening, ...tabsRequest(machineId, loose, false)]);
   }
 
   /**
-   * Opens a window of the list as a new window. One set to one by one only opens as such a
+   * The request that opens a window of the list as a new window. One set to one by one only opens as such a
    * window of this tree does when it is closed (`readOnlyOpening`); nothing is written.
    */
-  function openWindowRow(machineId: string, row: Row) {
+  function windowRequest(machineId: string, row: Row): FromViewMessage[] {
     const opening = readOnlyOpening(remoteOf(machineId)?.nodes ?? [], row.nodeId);
-    if (!opening) return openTabs(machineId, tabsOf([row]), true);
+    if (!opening) return tabsRequest(machineId, tabsOf([row]), true);
     if (opening.refused) client.showNotice(t.background.lockedWindow(row.window?.label ?? ''));
     if (opening.through) client.showNotice(t.background.nextTabDone, { transient: true });
-    openTabs(machineId, opening.tabs, true, { front: opening.front });
+    return tabsRequest(machineId, opening.tabs, true, { front: opening.front });
   }
 
   /** A window row alone opens as a click on it does (one by one only included). */
   function openAsWindow(row: Row) {
     const rows = rowsFor(row);
-    if (rows.length === 1 && row.window) return openWindowRow(row.machineId, row);
-    openTabs(row.machineId, tabsOf(rows), true);
+    if (rows.length === 1 && row.window) return sendOpen(windowRequest(row.machineId, row));
+    sendOpen(tabsRequest(row.machineId, tabsOf(rows), true));
   }
 
   function copy(row: Row) {
@@ -382,6 +389,9 @@
   function onKeydown(event: KeyboardEvent) {
     if (selected.size === 0 || composing(event)) return;
     if (event.key === 'Enter') {
+      // A row is a button, too; any other one (an arrow, a device, an icon) is pressed.
+      const target = event.target as Element;
+      if (onControl(target) && !target.closest('.main')) return;
       event.preventDefault();
       event.stopPropagation();
       openRows(selectedRows());

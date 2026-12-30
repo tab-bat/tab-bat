@@ -253,12 +253,14 @@ test('Firefox: the popup', { timeout: 180000, skip }, async (t) => {
       'in the same window',
     );
     await s.send({ type: 'undo' });
-    assert.ok(await waitFor(async () => (await isOpen(0)) && !(await isOpen(1))), 'undone');
+    assert.ok(await waitFor(async () => (await isOpen(0)) && (await isOpen(1))), 'undone');
     assert.deepEqual(
       (await tabsOf(windowId)).map((x) => x.url),
-      [urls[0]],
-      'the window stayed',
+      [urls[0], urls[1]],
+      'beside the next one, which stays open',
     );
+    await s.send({ type: 'save-close', nodeId: (await withUrl(urls[1]))[0].id });
+    assert.ok(await waitFor(async () => !(await isOpen(1))));
     await s.openPopup(windowId);
     await press('.step-on button:nth-of-type(2)');
     assert.ok(await waitFor(async () => (await isOpen(0)) && (await isOpen(1))), 'beside');

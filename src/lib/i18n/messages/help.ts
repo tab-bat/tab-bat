@@ -94,7 +94,7 @@ export default defineMessages({
       ' in the toolbar (or Alt+Shift+F anywhere in the browser) lists the favorites, the open windows and the closed ones that are named or kept in the list. Enter goes to a window, and Shift+Enter or a right-click shows it in the tree. A click does what it does in the tree: in double-click mode it shows the window, and a double-click goes to it. Marks show windows set to one by one only and those that work tab by tab. The tooltip of a closed one-by-one window says what a click opens.',
     buttonsHint: 'The buttons appear when you hover over an entry.',
     closeAllText:
-      '“Close all windows and keep them” in the ⋯ menu closes all windows in the browser, and they stay saved. “Close all windows, keep them and quit”, at the very end of the menu, then quits the browser too.',
+      '“Close all windows and keep them” in the ⋯ menu closes all windows in the browser, and they stay saved. Windows under “Private windows” close too, and nothing of them is kept. “Close all windows, keep them and quit”, at the very end of the menu, does the same and then quits the browser.',
     moveItem: [
       b('Move without dragging'),
       ': ',
@@ -477,7 +477,7 @@ export default defineMessages({
       ' in der Werkzeugleiste (oder Alt+Umschalt+F überall im Browser) listet die Favoriten, die offenen und die geschlossenen Fenster, die benannt oder in der Liste behalten sind. Enter wechselt zum Fenster, Umschalt+Enter oder ein Rechtsklick zeigt es im Baum. Ein Klick wirkt wie im Baum: Im Doppelklick-Modus zeigt er das Fenster, ein Doppelklick wechselt hin. Zeichen zeigen Fenster mit „Nur einzeln öffnen“ und solche, die Tab für Tab laufen. Der Tooltip eines geschlossenen Einzeln-Fensters sagt, was ein Klick öffnet.',
     buttonsHint: 'Die Knöpfe erscheinen, wenn die Maus über einem Eintrag steht.',
     closeAllText:
-      '„Alle Fenster schließen und behalten“ im Menü ⋯ schließt alle Fenster im Browser, und sie bleiben gespeichert. „Alle Fenster schließen, behalten und beenden“ ganz am Ende des Menüs beendet danach auch den Browser.',
+      '„Alle Fenster schließen und behalten“ im Menü ⋯ schließt alle Fenster im Browser, und sie bleiben gespeichert. Fenster unter „Private Fenster“ schließen auch, von ihnen bleibt nichts. „Alle Fenster schließen, behalten und beenden“ ganz am Ende des Menüs macht dasselbe und beendet danach den Browser.',
     moveItem: [
       b('Verschieben ohne Ziehen'),
       ': ',

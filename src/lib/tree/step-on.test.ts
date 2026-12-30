@@ -87,7 +87,7 @@ describe('the tab that opens', () => {
   });
 
   it('is the next as it is now when the one named cannot open any more', () => {
-    for (const change of [{ chromeTabId: 2 }, { pinned: true }, { startTab: true }]) {
+    for (const change of [{ pinned: true }, { startTab: true }]) {
       const tree = reading();
       set(tree, 'b', change);
       expect(nextForStep(tree.nodes, 'w', 'b')?.id).toBe('c');
@@ -98,6 +98,13 @@ describe('the tab that opens', () => {
     for (const shown of ['elsewhere', 'gone', 'w']) {
       expect(nextForStep(tree.nodes, 'w', shown)?.id).toBe('b');
     }
+  });
+
+  it('is the one named also when it opened meanwhile, so that no other opens', () => {
+    const tree = reading();
+    set(tree, 'b', { chromeTabId: 2 });
+    expect(nextForStep(tree.nodes, 'w', 'b')?.id).toBe('b');
+    expect(nextForStep(tree.nodes, 'w')?.id).toBe('c');
   });
 
   it('none in a window that is not worked tab by tab (any more)', () => {

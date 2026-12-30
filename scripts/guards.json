@@ -2017,6 +2017,70 @@
     "tests": ["src/lib/background/browser-actions/next-plan.test.ts"]
   },
   {
+    "id": "next-tabs-once-for-a-batch",
+    "what": "several deletes in one step open one next tab for each window, never a tab that is deleted too",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "    if (!together) return openNextFirst(deletionsOf(message));",
+    "mutation": "    if (!together || deletionsOf(message)) return openNextFirst(deletionsOf(message));",
+    "tests": ["src/lib/background/next-together.test.ts"]
+  },
+  {
+    "id": "next-tab-stays-at-undo",
+    "what": "undo of a delete leaves the next tab it opened with its entry, never the tab twice",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        after.staysOpen?.has(id) ||\n",
+    "mutation": "",
+    "tests": ["src/lib/background/next-together.test.ts"]
+  },
+  {
+    "id": "next-plan-of-its-window",
+    "what": "a next tab planned as its window closed whole keeps none from opening once the window is open again",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "planned?.windowId === windowId ? planned.plan : undefined",
+    "mutation": "planned?.plan",
+    "tests": ["src/lib/background/next-together.test.ts"]
+  },
+  {
+    "id": "next-tab-planned-once",
+    "what": "tabs of a window worked tab by tab closed together bring one next tab",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "    return !overtaken.has(plan);",
+    "mutation": "    return true;",
+    "tests": ["src/lib/background/browser-actions/closing.test.ts"]
+  },
+  {
+    "id": "next-tab-not-in-closing-window",
+    "what": "a window closed right after its last tab beside a start tab does not open again",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": " && !(isWindowClosing && plan.overtakes)",
+    "mutation": "",
+    "tests": ["src/lib/background/next-together.test.ts"]
+  },
+  {
+    "id": "next-tabs-in-a-row-bound",
+    "what": "pages that close themselves at once do not take all tabs of a window worked tab by tab along",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "    else if (run.count >= NEXT_IN_A_ROW) {",
+    "mutation": "    else if (false) {",
+    "tests": ["src/lib/background/next-together.test.ts"]
+  },
+  {
+    "id": "many-tabs-along-asked",
+    "what": "a move that opens a closed window with all its tabs asks before many open",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "    return parts.reduce((count, part) => count + tabsAskedFor(part), along);",
+    "mutation": "    return parts.reduce((count, part) => count + tabsAskedFor(part), 0 * along);",
+    "tests": ["src/lib/background/many-tabs.test.ts"]
+  },
+  {
+    "id": "many-tabs-remote-asked",
+    "what": "many tabs of another device or a read-only list open only after a question",
+    "file": "src/lib/messages.ts",
+    "pattern": "  'remote-open',\n  'move',\n",
+    "mutation": "  'move',\n",
+    "tests": ["src/lib/background/many-tabs.test.ts"]
+  },
+  {
     "id": "next-closing-together-bound",
     "what": "windows closing less than 1.5 seconds apart count as closing together, those further apart do not",
     "file": "src/lib/background/browser-actions/next-plan.ts",
@@ -2751,7 +2815,7 @@
     "id": "popup-many-tabs-asks-first",
     "what": "moving a tab from the popup into a closed window that opens many tabs along asks first",
     "file": "src/lib/background/view-messages.ts",
-    "pattern": "    if (message.type === 'tab-to-target') return links.opensAlong(message);\n",
+    "pattern": " || (message.type === 'tab-to-target' && !message.copy)",
     "mutation": "",
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },
@@ -5489,8 +5553,8 @@
     "id": "undo-takes-back-only-earlier-closes",
     "what": "undo looks for windows still open before it closes any, so that the one it closes itself is not taken back",
     "file": "src/lib/background/browser-actions/undo.ts",
-    "pattern": "        else await saveAndClose(nodeId, { movesOn });\n      }\n    });\n",
-    "mutation": "        else await saveAndClose(nodeId, { movesOn });\n      }\n    });\n    await stillOpenFor(step);\n",
+    "pattern": "      for (const nodeId of close) await saveAndClose(nodeId, { movesOn });\n    });\n",
+    "mutation": "      for (const nodeId of close) await saveAndClose(nodeId, { movesOn });\n    });\n    await stillOpenFor(step);\n",
     "tests": ["src/lib/background/move-across-order.test.ts"]
   },
   {
@@ -5945,15 +6009,31 @@
     "id": "step-on-only-once-the-next-is-open",
     "what": "going on tab by tab: a next tab that did not open leaves the current one open",
     "file": "src/lib/background/browser-actions/closing.ts",
-    "pattern": "if (opened?.type !== 'tab' || opened.chromeTabId === null) return;",
-    "mutation": "if (opened?.type !== 'tab') return;",
+    "pattern": "if (openTabIdsOf(next.id, false).length === 0) return;",
+    "mutation": "",
+    "tests": ["src/lib/background/step-on.test.ts"]
+  },
+  {
+    "id": "step-on-undo-leaves-the-next",
+    "what": "undo of closing and going on leaves the next tab open, with what was done in it",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "      opened: [next.id],\n",
+    "mutation": "      close: [next.id],\n",
+    "tests": ["src/lib/background/step-on.test.ts"]
+  },
+  {
+    "id": "step-on-one-next",
+    "what": "a tab closed just before the button press opens no second next tab",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "    overtake(at.windowId);\n",
+    "mutation": "",
     "tests": ["src/lib/background/step-on.test.ts"]
   },
   {
     "id": "step-on-opened-saved-first",
     "what": "the next tab is saved as open before the current one closes, so a stop in between loses neither",
     "file": "src/lib/background/browser-actions/closing.ts",
-    "pattern": "    await commit.flush(first);\n    // The tab as it is now",
+    "pattern": "    if (!wasOpen) await commit.flush(first);\n    // The tab as it is now",
     "mutation": "    // The tab as it is now",
     "tests": ["src/lib/background/step-on.test.ts"]
   },
@@ -5988,14 +6068,6 @@
     "pattern": "isBlankPage(tab.url) && !isKeptIn(tab, window) ? 'discard' : 'keep'",
     "mutation": "isBlankPage(tab.url) ? 'discard' : 'keep'",
     "tests": ["src/lib/tree/step-on.test.ts"]
-  },
-  {
-    "id": "undo-last-tab-closes-last",
-    "what": "undo closes a window's last tab only after the one it opens again there, so the window stays",
-    "file": "src/lib/background/browser-actions/undo.ts",
-    "pattern": "const later = movesOn ? [] : closesLast(close, step);",
-    "mutation": "const later: NodeId[] = [];",
-    "tests": ["src/lib/background/step-on.test.ts"]
   },
   {
     "id": "already-marks-go-to-older",

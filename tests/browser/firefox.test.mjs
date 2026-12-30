@@ -30,7 +30,6 @@ import {
   headSeen,
   noteActive,
   pageServer,
-  pastTogether,
   readable,
   removeTempDirs,
   sleep,
@@ -759,6 +758,8 @@ test(
                 { id: 'ga', url: pages.url(`ghosta${plain}`) },
                 { id: 'gb', url: pages.url(`ghostb${plain}`) },
                 { id: 'gc', url: pages.url(`ghostc${plain}`) },
+                { id: 'gd', url: pages.url(`ghostd${plain}`) },
+                { id: 'ge', url: pages.url(`ghoste${plain}`) },
               ],
             },
           ]),
@@ -780,9 +781,7 @@ test(
         // in it): A did not come back with it.
         await tabEventDone(s, b);
         assert.deepEqual(await withUrl(`ghosta${plain}`), [], 'A is not back');
-        // Past the moment in which closed tabs count as closed together: B's close is its own.
-        await pastTogether(s);
-        // The next close brings C, since no stray open entry counts as an open tab.
+        // The next close, however soon it comes, brings C, since no stray open entry counts as an open tab.
         await s.run((id) => chrome.tabs.remove(id), b);
         const c = await waitFor(async () => (await byUrl(`ghostc${plain}`))?.chromeTabId, {
           timeout: 10000,
@@ -790,6 +789,40 @@ test(
         assert.ok(c, 'C opened');
         assert.deepEqual(await withUrl(`ghosta${plain}`), []);
         assert.deepEqual(await withUrl(`ghostb${plain}`), []);
+        // C and D deleted together in Tab-Bat: E opens before they go.
+        const ids = [];
+        for (const name of ['ghostc', 'ghostd']) ids.push((await byUrl(`${name}${plain}`)).id);
+        await s.send({
+          type: 'batch',
+          label: 'Delete',
+          messages: ids.map((nodeId) => ({ type: 'delete', nodeId })),
+        });
+        const e = await waitFor(async () => (await byUrl(`ghoste${plain}`))?.chromeTabId, {
+          timeout: 10000,
+        });
+        assert.ok(e, 'E opened');
+        assert.ok(await waitFor(async () => (await byUrl(`ghostd${plain}`)) === undefined));
+        // Undo: C is open again, and E stays open as the one entry it is.
+        await s.send({ type: 'undo' });
+        const back = await waitFor(async () => (await byUrl(`ghostc${plain}`))?.chromeTabId, {
+          timeout: 10000,
+        });
+        assert.ok(back, 'C is open again');
+        assert.equal((await byUrl(`ghostd${plain}`))?.chromeTabId, null, 'D is saved again');
+        const next = await withUrl(`ghoste${plain}`);
+        assert.deepEqual(
+          next.map((n) => n.chromeTabId),
+          [e],
+          'E once, still open',
+        );
+        // Redo: both go again, and E is still the same open tab.
+        await s.send({ type: 'redo' });
+        assert.ok(await waitFor(async () => (await byUrl(`ghostc${plain}`)) === undefined));
+        assert.equal(await byUrl(`ghostd${plain}`), undefined);
+        assert.deepEqual(
+          (await withUrl(`ghoste${plain}`)).map((n) => n.chromeTabId),
+          [e],
+        );
       },
     );
 

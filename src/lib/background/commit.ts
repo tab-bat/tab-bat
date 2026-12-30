@@ -61,6 +61,13 @@ export interface Undoable {
    */
   moveBack?: string[];
   /**
+   * Next tabs opened before others went, so that their window stays (`openNextFirst`, `goOn`):
+   * undo leaves them open, each with its entry, and redo brings the last one to the front.
+   * Closed instead, the only one would take the window along, and what was typed in it since
+   * would be gone.
+   */
+  opened?: string[];
+  /**
    * A tab the step brought to the front and that was the active one where it came from: undo
    * (and redo) makes it the active tab of the window it is in then, without the focus.
    */

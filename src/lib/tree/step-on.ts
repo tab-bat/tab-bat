@@ -68,8 +68,8 @@ export function stepOn(nodes: Nodes, tabId: NodeId): StepOn | undefined {
 
 /**
  * The tab to open for one of the buttons: the one the popup named (`shown`), as long as it can
- * still open, also when the queue or the order changed since; else, and by chance, the next as
- * it is now.
+ * still open, also when the queue or the order changed since, or opened meanwhile (then no other
+ * opens); else, and by chance, the next as it is now.
  */
 export function nextForStep(
   nodes: Nodes,
@@ -80,6 +80,9 @@ export function nextForStep(
   if (window?.type !== 'window' || !window.nextOnClose) return undefined;
   const choice = nextTab(nodes, windowId, window.nextOnClose);
   if (shown === undefined || shown === choice?.id) return choice;
-  if (!mayOpenNext(nodes, windowId, nodes.get(shown))) return choice;
+  const tab = nodes.get(shown);
+  const isOpen = tab?.type === 'tab' && tab.chromeTabId !== null;
+  const openedSince = isOpen && windowOf(nodes, shown)?.id === windowId;
+  if (!openedSince && !mayOpenNext(nodes, windowId, tab)) return choice;
   return { id: shown, source: 'shown', wrapped: false };
 }
