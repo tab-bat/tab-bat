@@ -311,7 +311,8 @@ export function createMoveActions(
   }
 
   /**
-   * Before old tabs close in a move between private and normal windows: a normal
+   * Before tabs close in the middle of a step (old ones in a move between private and normal
+   * windows, one that an older one stays for): a normal
    * window of `windowIds` whose last open tabs they are closes with them, without a step of its
    * own (see `emptiedBy`). A private window's steps go with it anyway.
    */
@@ -1011,6 +1012,7 @@ export function createMoveActions(
     allowUserMove,
     moveAcross,
     keepBrowserOpen,
+    emptiedByClosing,
     intoNewWindow,
     splitTabs,
     move,

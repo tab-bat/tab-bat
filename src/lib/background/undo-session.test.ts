@@ -54,6 +54,7 @@ describe('the undo steps in the session’s memory', () => {
         moveBack: ['z'],
         opened: ['w'],
         front: 'z',
+        back: 'z',
       }),
       step('restore', MAIN_LIST, { restored: [WORK] }),
     ];

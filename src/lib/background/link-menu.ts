@@ -18,7 +18,7 @@
  */
 import { addTexts, t } from '../i18n';
 import { errorForLog } from '../diagnostics';
-import type { LinkWaiting, ToViewMessage } from '../messages';
+import type { AlreadyThere, LinkWaiting, ToViewMessage } from '../messages';
 import { editValue, type StoredValue } from '../settings';
 import { ignoreGone, tellView } from './browser-io';
 import {
@@ -42,6 +42,7 @@ import {
   type LinkTarget,
   type MenuLink,
 } from '../tree/link-targets';
+import { tabWithAddress, wouldBeTwice } from '../tree/already-there';
 import { toFollow, type Landing } from '../tree/landing';
 import { listOf } from '../tree/lists';
 import { moveCrossing, neverStored, privateListsLeft } from '../tree/private-list';
@@ -49,11 +50,13 @@ import { windowOf } from '../tree/rules';
 import type { TreeSync } from '../tree/sync';
 import { PRIVATE_LIST, type ListId, type NodeId, type TabNode } from '../tree/types';
 import { digestOf } from '../sync/split';
+import type { ClosingActions } from './browser-actions/closing';
 import type { MoveActions, MoveAgreed } from './browser-actions/move';
 import type { OpeningActions } from './browser-actions/opening';
 import type { TabActions } from './browser-actions/tabs';
 import type { Undoable } from './commit';
 import type { Background } from './context';
+import { createOlderOne } from './older-one';
 import type { SessionStore } from './private-windows-controller';
 
 /** The digest of the menu as built last, in the session's memory (see `LinkMenuDeps.session`). */
@@ -221,6 +224,8 @@ interface Waiting {
   /** Picked in the popup, which asks and picks again itself. */
   popup?: boolean;
   nodeId?: NodeId;
+  /** The window of the page to copy: a copy back into it is meant. */
+  ownWindowId?: NodeId;
   targetId?: NodeId;
 }
 
@@ -232,6 +237,8 @@ export interface LinkAnswer {
   reopen?: boolean;
   /** A tab moved: the user said yes to the question of the move (also into the private windows). */
   confirmed?: boolean;
+  /** It is in the target's window already: there all the same, or only the older one stays. */
+  already?: 'anyway' | 'older';
 }
 
 /** The view an answer came from: the small window, or a view that asked. */
@@ -270,11 +277,13 @@ export function questionView<P>(
 export function createLinkMenu(
   bg: Pick<Background, 'state' | 'commit' | 'lists' | 'log' | 'notify'>,
   actions: Pick<OpeningActions, 'openAddedTabs'> &
-    Pick<MoveActions, 'moveEntry'> &
+    Pick<MoveActions, 'moveEntry' | 'keepBrowserOpen' | 'emptiedByClosing'> &
+    Pick<ClosingActions, 'saveAndClose'> &
     Pick<TabActions, 'naming' | 'namingBut' | 'settleHeldBack' | 'activate'>,
   deps: LinkMenuDeps,
 ) {
   const { state, commit, log, notify } = bg;
+  const older = createOlderOne(bg, actions);
   /** The tree, once the start loaded it. */
   const loaded = () => state.sync as TreeSync | undefined;
   const waiting = new Map<string, Waiting>();
@@ -528,8 +537,9 @@ export function createLinkMenu(
         changed();
         return wait({ menu, link, source, from });
       }
-      if (leaves(source, target.id)) {
-        return wait({ menu, link, source, from, targetId: target.id });
+      const entry = { menu, link, source, from } as const;
+      if (leaves(source, target.id) || alreadyThere(entry, target)) {
+        return wait({ ...entry, targetId: target.id });
       }
       return add(menu, link, target);
     });
@@ -584,9 +594,11 @@ export function createLinkMenu(
       source,
       from: undefined,
       popup: true,
-      ...(copy ? {} : { nodeId: node.id }),
+      ...(copy ? { ownWindowId: windowOf(map, node.id)?.id } : { nodeId: node.id }),
     };
-    const asks = copy ? leaves(source, target.id) : asksMove(node.id, target.id, { leave: false });
+    const asks =
+      (copy ? leaves(source, target.id) : asksMove(node.id, target.id, { leave: false })) ||
+      alreadyThere(entry, target) !== undefined;
     if (asks) {
       keep(token, { ...entry, targetId: target.id });
       inView.set(token, port);
@@ -602,6 +614,48 @@ export function createLinkMenu(
   }
 
   /**
+   * Whether "Move to ›" is asked about in the popup first: only the answer says whether the tab
+   * moves at all, and so whether anything opens along with it.
+   */
+  async function asksFirst({ tabId, targetId, copy }: TabToTarget): Promise<boolean> {
+    if (copy) return false;
+    const node = await entryOf(tabId);
+    const target = node && linkTarget(state.sync.tree.map, targetId);
+    if (!target) return false;
+    const { map } = state.sync.tree;
+    const link = { url: node.url, title: node.title };
+    const entry: Waiting = {
+      menu: 'move',
+      link,
+      source: listOf(map, node.id),
+      from: undefined,
+      nodeId: node.id,
+    };
+    return (
+      asksMove(node.id, target.id, { leave: false }) || alreadyThere(entry, target) !== undefined
+    );
+  }
+
+  /**
+   * The browser's id of the tab that moves with this answer; undefined when there is still
+   * something to ask, or when nothing moves (only the older one stays).
+   */
+  function movesWith(token: string, targetId: NodeId, given: LinkAnswer): number | undefined {
+    const entry = waiting.get(token);
+    const map = loaded()?.tree.map;
+    const target = map && linkTarget(map, targetId);
+    const node = entry?.nodeId === undefined ? undefined : map?.get(entry.nodeId);
+    if (!entry || !target || node?.type !== 'tab') return undefined;
+    if (asksMove(node.id, target.id, given)) return undefined;
+    if (!given.already && alreadyThere(entry, target)) return undefined;
+    if (given.already === 'older') {
+      const { tabs, twice } = wouldBeTwice(map!, node.id, windowOf(map!, target.id)!.id);
+      if (twice.length === 0 || twice.length === tabs.length) return undefined;
+    }
+    return node.chromeTabId ?? undefined;
+  }
+
+  /**
    * Whether moving an entry to a target needs a yes the answer does not give: the question a
    * drop there asks (`moveCrossing`), whatever "do not ask again" says.
    */
@@ -611,6 +665,59 @@ export function createLinkMenu(
     if (crossing.across && !answer.reopen) return true;
     if (crossing.left.length > 0 && !answer.leave) return true;
     return crossing.keptNowhere && !answer.confirmed;
+  }
+
+  /**
+   * What is in the target's window already of what waits (`already-there.ts`), for the question;
+   * undefined: nothing, or the setting is off. A page copied back into its own window is meant.
+   */
+  function alreadyThere(entry: Waiting, target: LinkTarget): AlreadyThere | undefined {
+    if (!state.sayAlreadyThere) return undefined;
+    const map = state.sync.tree.map;
+    const windowId = windowOf(map, target.id)?.id;
+    if (windowId === undefined || windowId === entry.ownWindowId) return undefined;
+    const { url } = entry.link;
+    if (entry.nodeId === undefined) {
+      const there = tabWithAddress(map, windowId, url);
+      return there && older.askTwice(windowId, there.id, { url, tabs: 1, twice: 1 });
+    }
+    const { tabs, twice } = wouldBeTwice(map, entry.nodeId, windowId);
+    const [first] = twice;
+    return (
+      first &&
+      older.askTwice(windowId, first.older, { url, tabs: tabs.length, twice: twice.length })
+    );
+  }
+
+  /**
+   * "Close this tab, keep the one there" instead of a move: what the target's window has already
+   * closes, and the older one stays with what the user put on both. Tabs below it that are not
+   * there yet move as they would have. One step to undo. Nothing closes if the one there is gone.
+   */
+  async function keepThere(nodeId: NodeId, target: LinkTarget): Promise<Undoable | void> {
+    const map = state.sync.tree.map;
+    const windowId = windowOf(map, target.id)!.id;
+    const { tabs, twice } = wouldBeTwice(map, nodeId, windowId);
+    if (twice.length === 0) return notify(t.alreadyThere.olderGone, { outcome: 'failed' });
+    const agreed = agreedFor(nodeId, target.id);
+    let moved: Undoable | void = undefined;
+    let there = twice;
+    const previous = new Map(twice.map(({ added }) => [added, map.get(added)!]));
+    if (twice.length < tabs.length) {
+      moved = await moveTo([nodeId], target.id, agreed, sayMoved);
+      // What the browser refused to move stays where it is.
+      const now = state.sync.tree.map;
+      there = twice.filter(({ added }) => windowOf(now, added)?.id === windowId);
+      if (!moved || there.length === 0) return moved;
+      // Stored before anything closes; one step with what follows.
+      moved = { ...moved, joins: crypto.randomUUID() };
+      await commit.flush(moved);
+      const { crossing } = commit.latest('undo') ?? {};
+      if (crossing) commit.allowCrossing(crossing);
+    }
+    const kept = await older.keepOlder(there, { agreed, before: { ...(moved ?? {}), previous } });
+    notify(kept.said, kept.all ? { transient: true } : { outcome: 'failed' });
+    return kept.step;
   }
 
   /** What a move of an entry to a target needs said, now that it is agreed or needs nothing. */
@@ -685,6 +792,7 @@ export function createLinkMenu(
       source: entry.source,
       from: entry.from,
       ...(entry.nodeId !== undefined ? { nodeId: entry.nodeId } : {}),
+      ...(entry.ownWindowId !== undefined ? { ownWindowId: entry.ownWindowId } : {}),
     };
   }
 
@@ -846,6 +954,7 @@ export function createLinkMenu(
       pickAgain(token, entry);
       if (entry.popup) return { type: 'link', token };
     }
+    const already = target && alreadyThere(entry, target);
     const link: LinkWaiting = {
       url: entry.link.url,
       title: entry.link.title,
@@ -858,6 +967,10 @@ export function createLinkMenu(
             ask: {
               targetId: target.id,
               label: targetLabel(sync.tree.map, target, t.treeItem.unnamedGroup),
+              ...(entry.nodeId === undefined && leaves(entry.source, target.id)
+                ? { leaves: true }
+                : {}),
+              ...(already ? { already } : {}),
             },
           }
         : {}),
@@ -891,7 +1004,8 @@ export function createLinkMenu(
       return tellView(port, view(token));
     }
     if (entry.nodeId !== undefined) return answerMove(token, entry.nodeId, target, given, port);
-    if (!given.leave && leaves(entry.source, target.id)) {
+    const asksLeave = !given.leave && leaves(entry.source, target.id);
+    if (asksLeave || (given.already !== 'anyway' && alreadyThere(entry, target))) {
       waiting.set(token, { ...entry, targetId: target.id });
       return tellView(port, view(token));
     }
@@ -939,12 +1053,14 @@ export function createLinkMenu(
   ): Promise<Undoable | void> {
     const entry = waiting.get(token)!;
     if (!state.sync.tree.get(nodeId)) return tellView(port, tabGone(token));
-    if (asksMove(nodeId, target.id, given)) {
+    if (asksMove(nodeId, target.id, given) || (!given.already && alreadyThere(entry, target))) {
       waiting.set(token, { ...entry, targetId: target.id });
       return tellView(port, view(token));
     }
     return settled(token, port, t.background.movingRefused, () =>
-      moveTo([nodeId], target.id, agreedFor(nodeId, target.id), sayMoved, { follow: true }),
+      given.already === 'older'
+        ? keepThere(nodeId, target)
+        : moveTo([nodeId], target.id, agreedFor(nodeId, target.id), sayMoved, { follow: true }),
     );
   }
 
@@ -970,6 +1086,8 @@ export function createLinkMenu(
     clicked,
     entryOf,
     tabToTarget,
+    asksFirst,
+    movesWith,
     view,
     answer,
     cancel,

@@ -255,6 +255,8 @@ export default defineMessages({
       namedEn('Deleted with child tabs', name, more),
     closedOrDeletedNamed: (name: string, more: number) => namedEn('Closed or deleted', name, more),
     opened: (name: string, more: number) => namedEn('Opened', name, more),
+    keptOlder: (name: string, more: number) => namedEn('Kept only the older one', name, more),
+    keptOlderPlain: 'Kept only the older one',
     mergedInto: (name: string) => namedEn('Windows merged into', name, 0),
     flattened: (name: string) => namedEn('Hierarchy flattened', name, 0),
     movedToNewWindow: (name: string, more: number) => namedEn('Moved to a new window', name, more),
@@ -388,6 +390,7 @@ export default defineMessages({
     nextOnCloseStep: 'Tab by tab',
     /** Undo: a tab moved to another place in the queue. */
     queueStep: 'Move in the queue',
+    notTabByTab: 'This window is no longer worked tab by tab, so no next tab opened.',
     nextTabNone: 'No saved tab left in this window.',
     splitRefused:
       'Chrome could not show these tabs side by side (both pinned or both not, in the same group?).',
@@ -651,6 +654,8 @@ export default defineMessages({
     closedOrDeletedNamed: (name: string, more: number) =>
       namedDe('Geschlossen oder gelöscht', name, more),
     opened: (name: string, more: number) => namedDe('Geöffnet', name, more),
+    keptOlder: (name: string, more: number) => namedDe('Nur den älteren behalten', name, more),
+    keptOlderPlain: 'Nur den älteren behalten',
     mergedInto: (name: string) => namedDe('Fenster zusammengeführt in', name, 0),
     flattened: (name: string) => namedDe('Hierarchie aufgelöst', name, 0),
     movedToNewWindow: (name: string, more: number) =>
@@ -790,6 +795,8 @@ export default defineMessages({
       'Der Schlüssel der Liste lässt sich nur ändern, solange sie auf diesem Gerät geladen ist. Stell sie auf „Aktiv“ oder „Nur lesen“, warte den nächsten Abgleich ab und versuch es noch einmal.',
     nextOnCloseStep: 'Tab für Tab',
     queueStep: 'In der Warteschlange verschieben',
+    notTabByTab:
+      'Dieses Fenster wird nicht mehr Tab für Tab abgearbeitet, darum ging kein nächster Tab auf.',
     nextTabNone: 'Kein gespeicherter Tab mehr in diesem Fenster.',
     splitRefused:
       'Chrome konnte die Tabs nicht nebeneinander zeigen (beide angeheftet oder beide nicht, in derselben Gruppe?).',

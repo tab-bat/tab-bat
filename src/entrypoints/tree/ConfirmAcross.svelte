@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onlyFirstClick } from '@/lib/ui/first-click';
   import { t } from '@/lib/i18n';
   import { privateLeaveNoAskSetting, privateMoveNoAskSetting } from '@/lib/settings';
   import type { TreeClient } from './tree-client.svelte';
@@ -30,7 +31,7 @@
     }
   });
 
-  function answer(go: boolean) {
+  function answer(go: boolean, already?: 'anyway' | 'older') {
     const pending = client.confirmAcross;
     client.confirmAcross = undefined;
     dialog?.close();
@@ -43,7 +44,7 @@
         void privateLeaveNoAskSetting.setValue(true);
       }
     }
-    pending.run();
+    pending.run(already);
   }
 </script>
 
@@ -54,6 +55,7 @@
         .filter(Boolean)
         .join(' ')
     : undefined}
+  {@attach onlyFirstClick}
   bind:this={dialog}
   oncancel={() => answer(false)}
 >
@@ -83,6 +85,12 @@
       {#if ask.leavingPrivateWindows}
         <p>{t.dialogs.leavePrivateWindowsText(ask.copy)}</p>
       {/if}
+      {#if ask.already}
+        <p class="already"><strong>{ask.already.title}.</strong> {ask.already.text}</p>
+        {#if ask.already.details}
+          <p class="details">{ask.already.details.join('\n')}</p>
+        {/if}
+      {/if}
     </div>
     {#if !ask.always}
       <label class="no-ask">
@@ -94,15 +102,24 @@
       <button class="btn" type="button" bind:this={cancelButton} onclick={() => answer(false)}>
         {t.common.cancel}
       </button>
-      <button type="button" class="btn btn-primary" onclick={() => answer(true)}>
-        {ask.reload
-          ? t.dialogs.acrossButton
-          : ask.keptNowhere
-            ? t.dialogs.keptNowhereButton
-            : ask.verb
-              ? t.dialogs.leaveVerbButton(ask.verb)
-              : t.dialogs.leaveButton(ask.copy)}
-      </button>
+      {#if ask.already}
+        <button type="button" class="btn" onclick={() => answer(true, 'anyway')}>
+          {ask.already.anyway}
+        </button>
+        <button type="button" class="btn btn-primary" onclick={() => answer(true, 'older')}>
+          {ask.already.older}
+        </button>
+      {:else}
+        <button type="button" class="btn btn-primary" onclick={() => answer(true)}>
+          {ask.reload
+            ? t.dialogs.acrossButton
+            : ask.keptNowhere
+              ? t.dialogs.keptNowhereButton
+              : ask.verb
+                ? t.dialogs.leaveVerbButton(ask.verb)
+                : t.dialogs.leaveButton(ask.copy)}
+        </button>
+      {/if}
     </div>
   {/if}
 </dialog>
@@ -127,6 +144,7 @@
   h2 {
     margin: 0 0 0.5rem;
     font-size: 1.05rem;
+    overflow-wrap: anywhere;
   }
 
   p {
@@ -141,6 +159,16 @@
     overflow-wrap: anywhere;
   }
 
+  .already {
+    color: var(--text);
+    overflow-wrap: anywhere;
+  }
+
+  .details {
+    overflow-wrap: anywhere;
+    white-space: pre-line;
+  }
+
   .no-ask {
     display: flex;
     gap: 0.4rem;
@@ -148,8 +176,10 @@
     margin-bottom: 0.75rem;
   }
 
+  /* Wrapping where they do not fit side by side, as in `AskDialog`. */
   .actions {
     display: flex;
+    flex-wrap: wrap;
     gap: 0.5rem;
     justify-content: flex-end;
   }

@@ -66,12 +66,15 @@
     if (waiting?.added) close(false);
   });
 
-  /** The question before a link leaves a private page's list, asked once per target. */
-  let askedTarget: string | undefined;
+  /**
+   * The question before a link leaves a private page's list, or goes where it is already: once
+   * for each time the background asks.
+   */
+  let asked: unknown;
   $effect(() => {
     const ask = link?.ask;
-    if (!link || !ask || ask.targetId === askedTarget) return;
-    askedTarget = ask.targetId;
+    if (!link || !ask || link === asked) return;
+    asked = link;
     askAboutLink(client, token, 'link', { ...link, ask }, () => close(true));
   });
 </script>

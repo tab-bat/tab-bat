@@ -141,7 +141,8 @@ export function createUndoActions(
     for (const nodeId of [...(step.reopen ?? []), ...refused]) {
       await restore(nodeId, { asItWas });
     }
-    const front = step.front === undefined ? undefined : state.sync.tree.get(step.front);
+    const inFront = step.front ?? (kind === 'undo' ? step.back : step.opened?.at(-1));
+    const front = inFront === undefined ? undefined : state.sync.tree.get(inFront);
     if (front?.type === 'tab' && front.chromeTabId !== null) {
       await ignoreGone(browser.tabs.update(front.chromeTabId, { active: true }));
     }
@@ -155,6 +156,7 @@ export function createUndoActions(
       ...(step.moveBack ? { moveBack: step.moveBack } : {}),
       ...(step.opened ? { opened: step.opened } : {}),
       ...(step.front ? { front: step.front } : {}),
+      ...(step.back ? { back: step.back } : {}),
       kind,
     };
   }

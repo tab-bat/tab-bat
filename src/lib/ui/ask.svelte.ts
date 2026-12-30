@@ -14,6 +14,10 @@ export interface Question {
   value?: string;
   /** The label of the text field. */
   label?: string;
+  /** Muted lines below the text, such as two addresses to compare. */
+  details?: string[];
+  /** Destroys nothing, but cancel has the focus: a key still held must not answer it. */
+  careful?: boolean;
   /** A milder way out, a second button between cancel and the action. */
   alternative?: string;
   /** What is asked about, named above the text (a link from the browser's menu). */

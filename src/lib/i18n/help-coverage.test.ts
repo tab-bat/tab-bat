@@ -159,6 +159,7 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
     part: 'controls',
     mentioned: /Tab-Bat: Add link to ›/,
   },
+  'Already in the target window': { part: 'controls', mentioned: /already in the window/ },
   'This tab (in the quick list popup)': { part: 'quick-list', mentioned: /This tab ›/ },
   'Pinned tabs and sound': { part: 'controls', mentioned: /Pinned and sound/ },
   'Unloaded tabs': { part: 'controls', mentioned: /Unloaded tabs/ },

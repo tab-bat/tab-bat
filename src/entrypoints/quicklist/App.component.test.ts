@@ -11,7 +11,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
 import { listId, TestTree } from '@/lib/tree/test-tree';
-import { PRIVATE_LIST, type NodeId } from '@/lib/tree/types';
+import { PRIVATE_LIST, type NodeId, type TabNode } from '@/lib/tree/types';
 import App from './App.svelte';
 
 const VAULT = listId('vault');
@@ -226,6 +226,111 @@ describe('"This tab" in the popup', () => {
     await press(/^Move to/);
     await press('Back');
     await vi.waitFor(() => expect(focused()).toBe('Move to ›'));
+  });
+});
+
+describe('the buttons for a window worked tab by tab', () => {
+  const KEEP = /^Close and keep, open the next/;
+  const STAY = 'Open the next, leave this one open';
+  /** Queue (8) with two saved tabs behind the open one, and `change` made to it. */
+  const queue = (change: (tree: TestTree) => void = () => undefined) => {
+    const tree = world();
+    tree.tab('second', 'queue', { title: 'A second item' });
+    tree.tab('third', 'queue', { title: 'A third item' });
+    change(tree);
+    return tree;
+  };
+  const set = (tree: TestTree, id: NodeId, change: object) =>
+    tree.nodes.set(id, { ...tree.nodes.get(id)!, ...change } as never);
+  const lead = () => screen.getByRole('group', { name: /^Tab by tab/ }).querySelector('p')!;
+  const said = () => lead().textContent.replace(/\s+/g, ' ').trim();
+  const gray = (name: string | RegExp) =>
+    screen.getByRole('button', { name }).getAttribute('aria-disabled') === 'true';
+
+  it('names the next tab, and each button says what to do with it once', async () => {
+    const p = await popup(8, 80, queue());
+    expect(said()).toBe('Tab by tab, next: A second item');
+    // Cut there, so it can be read in full with the pointer.
+    expect(lead().title).toBe(`A second item\n${(p.tree.nodes.get('second') as TabNode).url}`);
+    await press(KEEP);
+    await fireEvent.click(screen.getByRole('button', { name: KEEP }));
+    await press(STAY);
+    expect(p.sent).toEqual([{ type: 'step-on', nodeId: 'item', close: true, next: 'second' }]);
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+    cleanup();
+    const other = await popup(8, 80, queue());
+    await press(STAY);
+    expect(other.sent).toEqual([{ type: 'step-on', nodeId: 'item', close: false, next: 'second' }]);
+  });
+
+  it('the line follows the queue while the popup is open, and what it names is sent', async () => {
+    const p = await popup(8, 80, queue());
+    const third = { ...p.tree.nodes.get('third')!, queueOrder: 1 } as never;
+    p.tell({ type: 'patch', upserts: [third], deletes: [] });
+    await vi.waitFor(() => expect(said()).toBe('Tab by tab, next: A third item'));
+    await press(STAY);
+    expect(p.sent).toEqual([{ type: 'step-on', nodeId: 'item', close: false, next: 'third' }]);
+  });
+
+  it('at random it says so and names none', async () => {
+    const random = queue((tree) => set(tree, 'queue', { nextOnClose: 'random' }));
+    const p = await popup(8, 80, random);
+    expect(said()).toBe('Tab by tab, next: at random');
+    await press(KEEP);
+    expect(p.sent).toEqual([{ type: 'step-on', nodeId: 'item', close: true }]);
+  });
+
+  it('without a next tab both are gray and do nothing, and the line says why', async () => {
+    const p = await popup(8);
+    expect(said()).toBe('Tab by tab: no other saved tab');
+    for (const name of [KEEP, STAY]) {
+      expect(gray(name)).toBe(true);
+      await press(name);
+    }
+    expect(p.sent).toEqual([]);
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('on a tab that opens with the window only the first is gray, with the reason', async () => {
+    for (const [change, reason] of [
+      [{ pinned: true }, 'Pinned tabs stay open'],
+      [{ startTab: true }, 'Tabs marked “Open with the window” stay open'],
+    ] as const) {
+      const p = await popup(
+        8,
+        80,
+        queue((tree) => set(tree, 'item', change)),
+      );
+      const keep = screen.getByRole('button', { name: KEEP });
+      expect(gray(KEEP)).toBe(true);
+      expect(document.getElementById('step-on-reason')?.textContent).toBe(reason);
+      expect(keep.getAttribute('aria-describedby')).toContain('step-on-reason');
+      await fireEvent.click(keep);
+      expect(p.sent).toEqual([]);
+      expect(gray(STAY)).toBe(false);
+      cleanup();
+    }
+  });
+
+  it('an empty new tab page: the first says that it only closes', async () => {
+    await popup(
+      8,
+      80,
+      queue((tree) => set(tree, 'item', { url: 'chrome://newtab/' })),
+    );
+    expect(button(KEEP)).toBe(null);
+    expect(button('Close, open the next')).not.toBe(null);
+  });
+
+  it('a private window has only the one that leaves the tab open; other windows have none', async () => {
+    const tree = world();
+    set(tree, 'secret', { nextOnClose: 'order' });
+    await popup(9, 90, tree);
+    expect(button(KEEP)).toBe(null);
+    expect(button(STAY)).not.toBe(null);
+    cleanup();
+    await popup(7);
+    expect(screen.queryByRole('group', { name: /^Tab by tab/ })).toBe(null);
   });
 });
 
@@ -454,12 +559,45 @@ describe('the targets in the popup', () => {
     await fireEvent.click(document.querySelector<HTMLButtonElement>('dialog[open] .btn')!);
     await new Promise((done) => setTimeout(done, 400));
     expect(close).not.toHaveBeenCalled();
-    p.tell({ type: 'confirm-open', count: 40, request });
+    // Picked again.
+    p.sent.length = 0;
+    await fireEvent.click(screen.getAllByRole('option', { name: /^Trip/ })[0]!);
+    const again = p.sent.at(-1) as typeof request;
+    expect(again).toMatchObject({ type: 'tab-to-target', targetId: request.targetId });
+    p.tell({ type: 'confirm-open', count: 40, request: again });
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBe(null));
+    const yes = document.querySelector<HTMLButtonElement>('dialog[open] .btn-primary')!;
+    // The second click of a double-click on the target answers nothing.
+    await fireEvent.click(yes, { detail: 2 });
+    expect(p.sent.at(-1)).toEqual(again);
+    await fireEvent.click(yes, { detail: 1 });
+    expect(p.sent.at(-1)).toEqual({ ...again, confirmed: true });
+    p.tell({ type: 'link', token: again.token, added: true });
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+  });
+
+  it('many tabs, asked after another question: a no forgets the tab that waits', async () => {
+    const p = await popup(9);
+    const { token } = await pick(p, /^Move to/, /^Queue/);
+    const link = {
+      url: 'https://example.com/gift',
+      title: 'Gifts',
+      nodeId: 'gift' as NodeId,
+      fromPrivate: {},
+      ask: { targetId: 'queue' as NodeId, label: 'Queue' },
+    };
+    p.tell({ type: 'link', token, link });
     await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBe(null));
     await fireEvent.click(document.querySelector<HTMLButtonElement>('dialog[open] .btn-primary')!);
-    expect(p.sent.at(-1)).toEqual({ ...request, confirmed: true });
-    p.tell({ type: 'link', token: request.token, added: true });
-    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+    const answer = p.sent.at(-1)!;
+    if (answer.type !== 'link-add') throw new Error('no answer');
+    p.tell({ type: 'confirm-open', count: 40, request: answer });
+    await vi.waitFor(() =>
+      expect(document.getElementById('confirmopen-title')?.closest('dialog[open]')).toBeTruthy(),
+    );
+    await fireEvent.click(document.querySelector<HTMLButtonElement>('dialog[open] .btn')!);
+    expect(p.sent.at(-1)).toEqual({ type: 'link-cancel', token });
+    expect(close).not.toHaveBeenCalled();
   });
 
   it('the tab closed meanwhile: back to the lists, for no other tab', async () => {

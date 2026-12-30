@@ -61,9 +61,10 @@ export interface Undoable {
    */
   moveBack?: string[];
   /**
-   * Next tabs a delete opened so that their window stays (`openNextFirst`): undo leaves them
-   * open, each with its entry. Closed instead, the only one would take the window along, and
-   * what was typed in it since would be gone.
+   * Next tabs opened before others went, so that their window stays (`openNextFirst`, `goOn`):
+   * undo leaves them open, each with its entry, and redo brings the last one to the front.
+   * Closed instead, the only one would take the window along, and what was typed in it since
+   * would be gone.
    */
   opened?: string[];
   /**
@@ -71,6 +72,11 @@ export interface Undoable {
    * (and redo) makes it the active tab of the window it is in then, without the focus.
    */
   front?: string;
+  /**
+   * The tab that was active before the step opened another beside it: undo makes it the active
+   * tab again, redo leaves the one it opens in front.
+   */
+  back?: string;
   /** A part that did not move (refused, taken back): the label of a step of several leaves it out. */
   refused?: boolean;
   /**
