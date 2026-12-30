@@ -530,6 +530,7 @@ function remaining(step: UndoStep, out: ReadonlySet<NodeId>) {
     reopen: ids(step.reopen),
     close: ids(step.close),
     moveBack: ids(step.moveBack),
+    opened: ids(step.opened),
     front: step.front === undefined || out.has(step.front) ? undefined : step.front,
   };
 }

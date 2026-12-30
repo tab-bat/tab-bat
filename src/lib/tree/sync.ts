@@ -886,6 +886,8 @@ export class TreeSync {
       nodes?: ReadonlyMap<NodeId, TreeNode | null>;
       /** Tabs that go back to their earlier window also when they were opened anew since. */
       goesBack?: ReadonlySet<NodeId>;
+      /** Tabs the step opened that stay open where they are (`Undoable.opened`). */
+      staysOpen?: ReadonlySet<NodeId>;
       /** What was open and is closed for this undo or redo, without what it opens again. */
       closed?: ReadonlySet<NodeId>;
     } = {},
@@ -975,7 +977,9 @@ export class TreeSync {
       // and would else come in below a second heading.
       if (now.type === 'group' && key === undefined) return now;
       const lost = key !== undefined && !mayKeep(id, key);
-      const since = after.nodes?.has(id) && browserKey(after.nodes.get(id)) !== current;
+      const since =
+        after.staysOpen?.has(id) ||
+        (after.nodes?.has(id) && browserKey(after.nodes.get(id)) !== current);
       return lost || (since && key !== current) ? now : undefined;
     };
 

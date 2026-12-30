@@ -5,6 +5,8 @@
 // it. The background still answers the next message, and the window and its tabs stay saved,
 // nothing twice. Firefox is skipped without a test Firefox in
 // `.browsers/` on a developer's machine; on CI that fails.
+// And more tabs at once than the limit, from another device or with a move into a closed window:
+// a question first, nothing opens or moves before the yes.
 // covers: src/lib/background/browser-actions/opening.ts, src/lib/background/time-limit.ts
 // covers: src/lib/background/commit.ts, src/lib/tree/sync.ts
 import { after, test } from 'node:test';
@@ -140,10 +142,68 @@ async function eachWay(t, s, prefix) {
   );
 }
 
+/** The limit at two tabs: three of another device, and a tab moved to a closed window's three. */
+async function asksBeforeMany(s, prefix) {
+  await s.setStorage({ openWarningTabs: 2, moveIntoSaved: 'open-all' });
+  const urls = (name) => [1, 2, 3].map((i) => pages.url(`${prefix}-${name}-${i}`));
+  const openUrls = () =>
+    s.run(() => chrome.tabs.query({}).then((tabs) => tabs.map((tab) => tab.pendingUrl || tab.url)));
+  const opened = async (list) => {
+    const now = await openUrls();
+    return list.filter((url) => now.includes(url)).length;
+  };
+  const asked = (type) =>
+    waitFor(async () =>
+      (await s.messages()).find((m) => m.type === 'confirm-open' && m.request.type === type),
+    );
+
+  const remote = {
+    type: 'remote-open',
+    machineId: 'machine-2',
+    tabs: urls('remote').map((url) => ({ url, title: url })),
+    asWindow: true,
+  };
+  await s.send(remote);
+  const first = await asked('remote-open');
+  assert.equal(first.count, 3);
+  assert.equal(await opened(urls('remote')), 0, 'nothing before the yes');
+  await s.send({ ...first.request, confirmed: true });
+  assert.ok(await waitFor(async () => (await opened(urls('remote'))) === 3), 'open after it');
+
+  await s.send({
+    type: 'import',
+    target: 'keep',
+    data: backupOf([
+      {
+        id: 'many',
+        name: `${prefix} many`,
+        tabs: urls('saved').map((url, i) => ({ id: `m${i}`, url })),
+      },
+    ]),
+  });
+  const target = await waitFor(async () =>
+    (await s.nodes()).find((n) => n.name === `${prefix} many`),
+  );
+  const tab = await waitFor(async () =>
+    (await s.nodes()).find((n) => n.url === urls('remote')[0] && n.chromeTabId),
+  );
+  const move = { type: 'move', nodeId: tab.id, targetId: target.id, position: 'inside' };
+  await s.send(move);
+  const second = await asked('move');
+  assert.equal(second.count, 3);
+  assert.equal(await opened(urls('saved')), 0);
+  const parent = async () => (await s.nodes()).find((n) => n.id === tab.id)?.parentId;
+  assert.equal(await parent(), tab.parentId, 'not moved before the yes');
+  await s.send({ ...second.request, confirmed: true });
+  assert.ok(await waitFor(async () => (await opened(urls('saved'))) === 3), 'all of them open');
+  assert.equal(await parent(), target.id);
+}
+
 test('Chrome: a saved window closed while it opens', { timeout: 300000 }, async (t) => {
   const s = await launch({ profile: tempDir('profile'), extension: extensionCopy() });
   sessions.push(s);
   await eachWay(t, s, 'chrome');
+  await t.test('many tabs at once: a question first', () => asksBeforeMany(s, 'chrome'));
 });
 
 test(
@@ -155,5 +215,6 @@ test(
     sessions.push(s);
     await s.send({ type: 'ping' });
     await eachWay(t, s, 'ff');
+    await t.test('many tabs at once: a question first', () => asksBeforeMany(s, 'ff'));
   },
 );

@@ -61,6 +61,12 @@ export interface Undoable {
    */
   moveBack?: string[];
   /**
+   * Next tabs a delete opened so that their window stays (`openNextFirst`): undo leaves them
+   * open, each with its entry. Closed instead, the only one would take the window along, and
+   * what was typed in it since would be gone.
+   */
+  opened?: string[];
+  /**
    * A tab the step brought to the front and that was the active one where it came from: undo
    * (and redo) makes it the active tab of the window it is in then, without the focus.
    */

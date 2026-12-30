@@ -3,6 +3,7 @@ import { edgeRow, eachSelected, inOrder, outermost } from '@/lib/tree/selection'
 import { nextSelectAll, selectAllSteps, type SelectAllStart } from '@/lib/tree/select-all';
 import { isMac } from '@/lib/platform';
 import { composing } from '@/lib/ui/composing';
+import { onControl } from '@/lib/ui/controls';
 import { topLevelOf } from '@/lib/tree/lists';
 import { isArchivedWindow, MAIN_LIST, ROOT_ID, type ListId, type NodeId } from '@/lib/tree/types';
 import { closesKept } from '@/lib/tree/tree-actions';
@@ -29,11 +30,6 @@ export interface KeyOwners {
 
 /** Where typing goes: these keep every key, Ctrl+V included. */
 const TEXT_FIELDS = 'input, textarea';
-/**
- * A button, choice, link or menu outside the row's own name gets its keys itself: Enter on
- * "⋯" opens the menu, not the row that had the focus before; Tab leaves the tree.
- */
-const CONTROLS = 'button, select, a, summary, [role="menu"]';
 /** The head of a list or of the archive: Ctrl+A there selects what is under it. */
 const HEADS = '[data-list-head], [data-archive-head]';
 /** The keys that go on from a list's head as from a row (Home and End: the first, last stop). */
@@ -94,7 +90,8 @@ export function routeKey(
   ) {
     return 'tree';
   }
-  if (target?.closest(CONTROLS)) return 'none';
+  // Enter on "⋯" opens the menu, not the row that had the focus before; Tab leaves the tree.
+  if (onControl(target)) return 'none';
   return 'tree';
 }
 
