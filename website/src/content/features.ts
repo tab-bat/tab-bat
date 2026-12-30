@@ -131,7 +131,7 @@ export const features: Record<Language, FeaturesText> = {
           'Ctrl+C copies entries as Markdown for your notes, and Ctrl+V pastes them back. “Copy with structure” keeps windows, child tabs and notes',
           'Links dragged in from a page or another program become tabs where you drop them',
           'Right-click a link on a page: “Tab-Bat: Add link to ›” puts it into a window or tab group. If the window is open, the link opens there in the background; otherwise it is saved',
-          'The Tab-Bat button in the toolbar has “This tab ›” for the tab in front: “Add a copy to ›” adds a copy of the page the same way, and the page stays open',
+          'The Tab-Bat button in the toolbar has “This tab ›” for the active tab: “Add a copy to ›” adds a copy of the page the same way, and the page stays open',
           '“Move to ›” there moves the tab itself to one of these targets, and “Move ›” in the tree offers the same targets for tabs and tab groups',
           '“Open without loading” opens a saved window with only its active tab loaded. The others keep their titles and icons in the tree. Settings → Clicking and opening → “When a saved window opens” makes it the default. Chrome cannot open a tab unloaded, so there the tabs start to load for a moment first',
           'Pinned tabs and tabs playing sound are marked, and can be pinned or muted from the tree',
