@@ -358,6 +358,10 @@ export default defineMessages({
         ? 'Another device deleted 1 tab that is open here: more than Tab-Bat closes by itself. It stays open, and once you close it, it is gone here too.'
         : `Another device deleted ${count} tabs that are open here: too many to close at once. They stay open, and once you close them, they are gone here too.`,
     quoted: (title: string) => `“${title}”`,
+    windowsStayedOpen: (count: number) =>
+      count === 1
+        ? 'The window did not close, perhaps because one of its pages asks first. It is back in the tree.'
+        : `${count} windows did not close, perhaps because one of their pages asks first. They are back in the tree.`,
     windowAdopted: (names: string) => `New window recognized as saved window ${names}.`,
     windowMirrored: (names: string) =>
       `This window is open on ${names} too. When tabs open, close or move, both follow along.`,
@@ -731,6 +735,10 @@ export default defineMessages({
         ? 'Ein anderes Gerät hat 1 Tab gelöscht, der hier offen ist: mehr, als sich von selbst schließt. Er bleibt offen, und sobald du ihn schließt, ist er auch hier weg.'
         : `Ein anderes Gerät hat ${count} Tabs gelöscht, die hier offen sind: zu viele, um sie auf einmal zu schließen. Sie bleiben offen, und sobald du sie schließt, sind sie auch hier weg.`,
     quoted: (title: string) => `„${title}“`,
+    windowsStayedOpen: (count: number) =>
+      count === 1
+        ? 'Das Fenster ist noch offen, vielleicht weil eine seiner Seiten erst nachfragt. Es ist wieder im Baum.'
+        : `${count} Fenster sind noch offen, vielleicht weil eine ihrer Seiten erst nachfragt. Sie sind wieder im Baum.`,
     windowAdopted: (names: string) => `Neues Fenster als gespeichertes Fenster ${names} erkannt.`,
     windowMirrored: (names: string) =>
       `Dieses Fenster ist auch auf ${names} offen. Gehen Tabs auf oder zu oder werden sie verschoben, ziehen beide mit.`,

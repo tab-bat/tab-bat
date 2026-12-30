@@ -24,7 +24,14 @@ import { windowOf } from '../../tree/rules';
 import type { BrowserTab, RestorePlan } from '../../tree/sync';
 import type { GroupNode, ListId, NodeId, TabNode, WindowNode } from '../../tree/types';
 import { fitAfterAction, openingWindow, placeForNewWindow } from '../attach';
-import { containersAllowed, gone, ignoreGone, tabOpening } from '../browser-io';
+import {
+  closeTabs,
+  closeWindows,
+  containersAllowed,
+  gone,
+  ignoreGone,
+  tabOpening,
+} from '../browser-io';
 import { toBrowserTab } from '../browser-read';
 import type { Undoable } from '../commit';
 import type { Background } from '../context';
@@ -759,7 +766,7 @@ export function createOpeningActions(
       if (window.id !== undefined && window.tabs?.[0]?.id !== undefined) return { window, first };
       // Without its tab the window cannot be used as one created with it; closed, and the
       // caller opens one as before.
-      if (window.id !== undefined) await ignoreGone(browser.windows.remove(window.id));
+      if (window.id !== undefined) await closeWindows([window.id]);
       return undefined;
     } catch (error) {
       console.warn('Tab-Bat: could not create the window with its first tab', errorForLog(error));
@@ -857,7 +864,7 @@ export function createOpeningActions(
       // ignore: tabs unknown: the empty tab stays open.
       (await browser.tabs.query({ windowId }).catch(() => [])).some((tab) => tab.id !== emptyTabId)
     ) {
-      await ignoreGone(browser.tabs.remove(emptyTabId));
+      await closeTabs(emptyTabId);
     }
     await applyGroups(windowNodeId);
     if (placeholders.length > 0) {
@@ -1172,7 +1179,7 @@ export function createOpeningActions(
       (privateWindow || listsCtl.keptPrivate(listOf(state.sync.tree.map, tabNode.id)))
     ) {
       console.warn('Tab-Bat: a tab opened in another window than asked for');
-      await ignoreGone(browser.tabs.remove(tab.id));
+      await closeTabs(tab.id);
       if (privateWindow) staySaved.push(tabNode.title);
       return undefined;
     }

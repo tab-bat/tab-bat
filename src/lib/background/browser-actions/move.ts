@@ -15,7 +15,7 @@ import type { DropPosition, MoveResult } from '../../tree/sync';
 import { ROOT_ID, type ListId, type NodeId, type TreeNode } from '../../tree/types';
 import { fitAfterAction } from '../attach';
 import type { TabMove } from '../../shared/mirror';
-import { ignoreGone } from '../browser-io';
+import { closeTabs, closeWindows, ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
 import type { Background } from '../context';
 import type { ClosingActions } from './closing';
@@ -260,8 +260,8 @@ export function createMoveActions(
     const whole = windowId !== null && result.stayed.size === 0;
     await keepBrowserOpen({ tabIds: closing, windowIds: whole ? [windowId] : [] });
     if (!whole) emptiedByClosing(old.sources, closing);
-    if (whole) await ignoreGone(browser.windows.remove(windowId));
-    else if (closing.length > 0) await ignoreGone(browser.tabs.remove(closing));
+    if (whole) await closeWindows([windowId]);
+    else await closeTabs(closing);
     return result;
   }
 
@@ -295,7 +295,7 @@ export function createMoveActions(
       });
       for (const window of opened) state.sync.saveWindow(window.id);
       state.sync.takeChangeBack(before, { saved });
-      for (const window of opened) await ignoreGone(browser.windows.remove(window.windowId));
+      await closeWindows(opened.map((window) => window.windowId));
     }
     for (const id of sources) {
       const window = await read.window(id);
@@ -476,7 +476,7 @@ export function createMoveActions(
         if (!made) return false;
         const { windowNodeId, result } = made;
         log('move-into-new-window', { node: windowNodeId, tabCount: wereOpen.length });
-        if (result.kind === 'close-tabs') await ignoreGone(browser.tabs.remove(result.tabIds));
+        if (result.kind === 'close-tabs') await closeTabs(result.tabIds);
         if (result.kind === 'open-window') {
           for (const id of sources) {
             const source = state.sync.tree.get(id);
@@ -590,7 +590,7 @@ export function createMoveActions(
     }
     if (result.kind === 'close-tabs') {
       emptiedBy(sourceWindowId, merging);
-      await ignoreGone(browser.tabs.remove(result.tabIds));
+      await closeTabs(result.tabIds);
       // Undo: they go back, saved, and open again where they were; a merged window as a whole.
       if (merging) return { ...named, reopen: [nodeId] };
       return { ...named, ...(openMoved.length > 0 ? { reopen: openMoved } : {}) };
