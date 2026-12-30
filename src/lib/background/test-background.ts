@@ -680,6 +680,8 @@ export async function testBackground({
       setStatus: (id, value) => listsCtl.setStatus(id, value),
       deletedHere: (id) => listsCtl.deletedHere(id),
       deletionDone: (id) => listsCtl.deletionDone(id),
+      deletionAt: (id) => listsCtl.deletionAt(id),
+      deletionGoesOut: (id, at) => listsCtl.deletionGoesOut(id, at),
       agreed: {
         of: (id) => commit.agreedOf(id),
         set: (id, count) => commit.agree(id, count),

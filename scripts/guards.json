@@ -1365,6 +1365,22 @@
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   },
   {
+    "id": "kept-list-not-deleted-anew",
+    "what": "a list decided on after its deletion went out is not deleted again by the device that deleted it",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (synced.has(id) && !decidedSince(there, unopened.deletedAt?.get(id), now)) {",
+    "mutation": "if (synced.has(id)) {",
+    "tests": ["src/lib/lists/registry.test.ts", "src/lib/background/kept-list.test.ts"]
+  },
+  {
+    "id": "deletion-repeated-with-its-time",
+    "what": "a deletion still to reach a place goes out with its own time, not a newer one that would win over a decision to keep",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "const deletedAt = unopened.deletedAt?.get(id) ?? stampAfter(now, there.updatedAt);",
+    "mutation": "const deletedAt = stampAfter(now, there.updatedAt);",
+    "tests": ["src/lib/lists/registry.test.ts", "src/lib/background/kept-list.test.ts"]
+  },
+  {
     "id": "lock-held-only-for-lists-here",
     "what": "a lock held from before goes when its list is no longer here",
     "file": "src/lib/lists/registry.ts",

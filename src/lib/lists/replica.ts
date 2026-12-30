@@ -161,6 +161,22 @@ export function newListRecord(listId: ListId, member: DeviceId): ListRecord {
 }
 
 /**
+ * The record of a list deleted here that arrives again, as it was kept elsewhere: nothing read
+ * yet, as for any list that arrives. It goes on with this device's numbers, and still owes the
+ * storage locations that are to be emptied after a new key. Made from the one before, not from
+ * the storage locations, as one of them may be away: without a record, deleting the list again
+ * would not go out.
+ */
+export function startedOver(before: ListRecord): ListRecord {
+  const made = newListRecord(before.listId, before.member);
+  made.seq = before.seq;
+  if (made.seq > 0) made.ownBefore = made.seq;
+  if (before.clearPending) made.clearPending = before.clearPending;
+  if (before.keyAt !== undefined) made.keyAt = before.keyAt;
+  return made;
+}
+
+/**
  * A record nothing was read into: made for a list not loaded here, or loaded and not read by
  * a round yet. It holds nothing of what the storage locations hold of the list.
  */

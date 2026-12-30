@@ -226,6 +226,11 @@ export interface Unopened {
   /** This device's name, written with a deletion made here. */
   device?: string;
   /**
+   * Of the lists deleted here whose deletion is not in every place yet, the time it went out
+   * with (or was about to).
+   */
+  deletedAt?: ReadonlyMap<ListId, number>;
+  /**
    * Lists private here whose public description is proven: the places hold a mark sealed
    * with the list's key saying it was made public. Only these become public here.
    */
@@ -269,6 +274,17 @@ export function asksStill(
   return JSON.stringify(asks) === JSON.stringify(stored) ? stored : asks;
 }
 
+/**
+ * Whether a list deleted here, and described as alive in a place, was decided on after that
+ * deletion went out (`deletedAt`; not given: it never did): kept for all devices, restored or
+ * changed. Told by the times, as on the device that kept it (`mergeLists`). A deletion stamped
+ * further ahead than the bound (a clock set right since) says nothing: in doubt, keep.
+ */
+function decidedSince(there: ListMeta, deletedAt: number | undefined, now: number): boolean {
+  if (deletedAt === undefined) return false;
+  return there.updatedAt >= deletedAt || notFarAhead(deletedAt, now) !== deletedAt;
+}
+
 /** The properties that travel with a list besides its name. */
 function extras(meta: { archiveSize?: number; private?: boolean; openPrivately?: boolean }) {
   return {
@@ -287,7 +303,8 @@ const askOf = (listId: ListId, deletedAt: number, { deletedBy }: ListMeta): Dele
 /**
  * Brings the lists here and the descriptions in the place together. `synced` are the lists
  * this device had in the place before and did not lose: one of those missing here was deleted
- * here (the caller leaves out a list that is missing without having been deleted).
+ * here (the caller leaves out a list that is missing without having been deleted). It arrives
+ * again when it was decided on after that deletion went out (`Unopened.deletedAt`).
  */
 export function mergeLists(
   local: readonly ListInfo[],
@@ -409,13 +426,16 @@ export function mergeLists(
   for (const [id, there] of remote) {
     // A description whose id is no list id never becomes a list here.
     if (localIds.has(id) || there.deletedAt !== undefined || !isListId(id)) continue;
-    if (synced.has(id)) {
-      // It was here and is gone: deleted here.
+    if (synced.has(id) && !decidedSince(there, unopened.deletedAt?.get(id), now)) {
+      // It was here and is gone: deleted here. The first time newer than the description it
+      // deletes, also one stamped by a clock ahead of this one. After that always the same
+      // deletion: a newer one would also go over a decision to keep the list that is in a
+      // place not read in this round.
+      const deletedAt = unopened.deletedAt?.get(id) ?? stampAfter(now, there.updatedAt);
       write.push({
         ...there,
-        // Newer than the description it deletes, also one stamped by a clock ahead of this one.
-        deletedAt: stampAfter(now, there.updatedAt),
-        updatedAt: stampAfter(now, there.updatedAt),
+        deletedAt,
+        updatedAt: deletedAt,
         ...(unopened.device ? { deletedBy: unopened.device } : {}),
       });
       continue;

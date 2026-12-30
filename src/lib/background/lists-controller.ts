@@ -309,6 +309,8 @@ export class ListsController {
   private readonly renamed = new Map<ListId, ListId>();
   /** Lists deleted here whose deletion may still have to go out (`ListMarks.deleted`). */
   private deleted = new Set<ListId>();
+  /** The time such a deletion went out with (`ListMarks.deletedAt`). */
+  private deletedAt = new Map<ListId, number>();
   /** The lists as the tree's database has them (`ListMarks.lists`); undefined: not written. */
   private listsKept: readonly ListInfo[] | undefined;
   /** Lists whose stored number goes with their mark of a deletion (see `load`). */
@@ -361,6 +363,7 @@ export class ListsController {
     this.deps.commit.holdAgreed(marks.agreed);
     this.deps.commit.loadCopies(marks.copies);
     this.deleted = marks.deleted;
+    this.deletedAt = marks.deletedAt;
     this.listsKept = marks.lists;
     const stored = withoutReserved(await this.settings.lists());
     /** The lists with entries on this device, in the tree or parked. */
@@ -482,6 +485,22 @@ export class ListsController {
    */
   deletedHere(id: ListId): boolean {
     return this.deleting.has(id) || this.deleted.has(id);
+  }
+
+  /** The time the deletion of a list made here went out with; undefined: not out yet. */
+  deletionAt(id: ListId): number | undefined {
+    return this.deleted.has(id) ? this.deletedAt.get(id) : undefined;
+  }
+
+  /**
+   * The deletion of a list goes out now, with this time. Kept before it does, so that what
+   * another device decides afterwards is not taken for older. Not for one that is not deleted
+   * here (any more).
+   */
+  async deletionGoesOut(id: ListId, at: number): Promise<void> {
+    if (!this.deleted.has(id)) return;
+    await this.deps.store().markDeletedAt(id, at);
+    this.deletedAt.set(id, at);
   }
 
   /** The number of the last agreement in a list's sync record; undefined: none. */
@@ -1025,6 +1044,7 @@ export class ListsController {
     await this.deps.store().dropDeletedList(listId);
     this.deps.commit.forgetCopies(listId);
     this.deleted.add(listId);
+    this.deletedAt.delete(listId);
     this.deleting.delete(listId);
   }
 

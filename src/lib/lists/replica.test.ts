@@ -14,11 +14,13 @@ import {
   clockFor,
   EventsLeftOut,
   exchange,
+  neverRead,
   newListRecord,
   pull,
   pruneCovered,
   push,
   rekeyCanGo,
+  startedOver,
   restart,
   snapshotDue,
   snapshotPlaces,
@@ -1095,6 +1097,26 @@ describe('a place that lost everything', () => {
     const fresh = new Device('c', places);
     await fresh.round();
     expect(shape(listView(fresh.tree, listId('s')))).toEqual(shape(listView(a.tree, listId('s'))));
+  });
+});
+
+describe('the record of a list that arrives again after its deletion here', () => {
+  it('goes on with the numbers, owes the emptying after a new key, and holds nothing read', async () => {
+    const a = new Device('a', [{ id: placeId('dav'), log: new FileLog(new MemoryStore()) }]);
+    a.tree.insert(
+      { id: 'w', type: 'window', chromeWindowId: null, createdAt: 0, listId: listId('s') },
+      ROOT_ID,
+    );
+    await a.round();
+    a.record.clearPending = [placeId('away')];
+    a.record.keyAt = 7;
+    const made = startedOver(a.record);
+    expect(neverRead(made)).toBe(true);
+    expect(made).toMatchObject({ seq: 1, ownBefore: 1, clearPending: ['away'], keyAt: 7 });
+    expect([made.known.size, made.packs.length, made.sent]).toEqual([0, 0, {}]);
+    // Nothing was sent from here before: nothing to read of its own.
+    const none = startedOver(newListRecord(listId('s'), deviceId('a')));
+    expect(none).toEqual(newListRecord(listId('s'), deviceId('a')));
   });
 });
 
