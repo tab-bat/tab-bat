@@ -315,10 +315,17 @@ export class TreeClient {
   /** For a screen reader: which history undo and redo are for now, once that changed. */
   areaSaid = $state('');
   private areaBefore: HistoryArea = 'normal';
-  /** Changes under way when the user chose something else: what they did does not count then. */
+  /**
+   * How many changes were under way or waiting when the user chose something else: what these, the
+   * oldest, do does not count then.
+   */
   private passedOver = 0;
-  /** Undo and redo asked for while a change was under way, in their order (`takeBack`). */
-  private takingBack: { kind: 'undo' | 'redo'; area?: HistoryArea; chosen: boolean }[] = [];
+  /**
+   * Undo and redo asked for while a change was under way, in their order (`takeBack`): the
+   * history each means, the one in use then until a change that counts says another (`acted`),
+   * and how many of the changes before it do not count.
+   */
+  private takingBack: { kind: 'undo' | 'redo'; area: HistoryArea; passedOver: number }[] = [];
   /** What undo would take back next, and redo would do again; undefined if nothing. */
   readonly undoLabel = $derived(this.histories[this.historyArea].undo[0]?.label);
   readonly redoLabel = $derived(this.histories[this.historyArea].redo[0]?.label);
@@ -800,9 +807,8 @@ export class TreeClient {
     { through, area }: { through?: string; area?: HistoryArea } = {},
   ): void {
     if (through === undefined && this.anyPrivate && this.requests.changing > 0) {
-      // Something else chosen since: that counts, not the change (`acted`).
-      const chosen = this.passedOver > 0;
-      this.takingBack.push({ kind, area: chosen ? this.historyArea : undefined, chosen });
+      const { passedOver } = this;
+      this.takingBack.push({ kind, area: area ?? this.historyArea, passedOver });
       return;
     }
     const of = area ?? this.historyArea;
@@ -831,15 +837,28 @@ export class TreeClient {
     while (this.takingBack.length > 0 && this.requests.changing === 0) {
       const { kind, area } = this.takingBack.shift()!;
       this.takeBack(kind, { area });
+      // Nothing to take back: no answer comes that would count it.
+      if (this.requests.changing === 0) this.changeOver();
       // A question is open: what was asked for after it was not about its answer.
-      if (this.confirmAcross) this.takingBack = [];
+      if (this.confirmAcross) {
+        this.takingBack = [];
+        this.passedOver = 0;
+      }
     }
+  }
+
+  /** The oldest change is through: one less of those that do not count. */
+  private changeOver(): void {
+    this.passedOver = Math.max(0, this.passedOver - 1);
+    for (const one of this.takingBack) one.passedOver = Math.max(0, one.passedOver - 1);
   }
 
   /** What undo and redo mean changes with this; said once it does. */
   private undoPlaceAfter(event: UndoPlaceEvent): void {
     if (event.type === 'acted' && this.passedOver > 0) return;
-    if (event.type === 'chose') this.passedOver = this.requests.changing;
+    if (event.type === 'chose') {
+      this.passedOver = this.requests.changing + this.takingBack.length;
+    }
     this.undoPlace = nextUndoPlace(this.undoPlace, event);
     this.sayArea();
   }
@@ -1226,15 +1245,32 @@ export class TreeClient {
       .getCurrent()
       .then((window) => {
         this.panelWindowId = window.id;
-        // In a private window it starts with what is done there, until the user chooses.
-        if (window.incognito && this.undoPlace === UNDO_PLACE_AT_START) {
-          this.undoPlaceAfter({ type: 'followed', area: 'private' });
-        }
+        this.startUndoPlace();
         this.announcePanel();
         this.showPanelStart();
       })
       // ignore: unknown window: the side panel follows no window.
       .catch(() => undefined);
+  }
+
+  /** Whether the side panel knows which history it starts with. */
+  private undoPlaceStarted = false;
+
+  /**
+   * In a private window the side panel starts with the history of what is done there, until the
+   * user chooses. By the list of the window's entry: a private window of a private list has its
+   * steps in the normal one.
+   */
+  private startUndoPlace(): void {
+    if (this.undoPlaceStarted || this.panelWindowId === undefined) return;
+    const entry = (this.nodes.get(ROOT_ID)?.children ?? []).find((id) => {
+      const node = this.nodes.get(id);
+      return node?.type === 'window' && node.chromeWindowId === this.panelWindowId;
+    });
+    if (entry === undefined) return;
+    this.undoPlaceStarted = true;
+    if (this.undoPlace !== UNDO_PLACE_AT_START) return;
+    this.undoPlaceAfter({ type: 'followed', area: areaOfEntries(this.nodes, [entry]) });
   }
 
   /** Whether the side panel has been to its start already: only once, when it opens. */
@@ -1406,11 +1442,14 @@ export class TreeClient {
     this.choseSelection('user');
   }
 
-  /** The user leaves the selection and the row of the keyboard. */
+  /**
+   * The user leaves the selection and the row of the keyboard. That chooses nothing else: right
+   * after an action, undo still means it.
+   */
   selectNothing(): void {
     this.clearSelection();
     this.showFocus = false;
-    this.undoPlaceAfter({ type: 'chose', area: 'normal' });
+    this.undoPlaceAfter({ type: 'followed', area: 'normal' });
   }
 
   /** The user went to a row with the keyboard, without selecting it. */
@@ -2553,7 +2592,7 @@ export class TreeClient {
         break;
       }
       case 'done':
-        if (this.requests.done() && this.passedOver > 0) this.passedOver--;
+        if (this.requests.done()) this.changeOver();
         this.takeBackWaiting();
         break;
       case 'patch':
@@ -2594,7 +2633,7 @@ export class TreeClient {
       case 'acted':
         // What was asked for right after a change means this one.
         for (const waiting of this.takingBack) {
-          if (!waiting.chosen) waiting.area = message.area;
+          if (waiting.passedOver === 0) waiting.area = message.area;
         }
         this.undoPlaceAfter(message);
         break;
@@ -2734,6 +2773,7 @@ export class TreeClient {
     if (focusedId !== undefined) void tick().then(() => this.keepFocus(focusedId, acted));
     this.#nodes = withChanges(this.#nodes, upserts, deletes);
     this.sayQueued();
+    this.startUndoPlace();
     this.sayArea();
     this.followFocus();
     if (deletes.length === 0) return;

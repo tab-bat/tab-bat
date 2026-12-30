@@ -356,13 +356,23 @@ describe('with private steps', () => {
     await vi.waitFor(() => expect(sent.at(-1)).toEqual({ type: 'clear-history' }));
   });
 
-  it('the last private window closes meanwhile: the normal steps, no tabs, the focus on a step', async () => {
-    const { receive } = await both({ inPrivate: true });
+  it('the last private window closes meanwhile: the menu closes, the focus is on its button', async () => {
+    const { receive, button } = await both({ inPrivate: true });
     await vi.waitFor(() => expect(focused()).toContain('Private move'));
+    receive({ type: 'undo-state', ...HISTORY });
+    await tick();
+    // Not the normal steps in their place: an Enter meant for a private one would hit them.
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('with the normal history shown it stays open then, without tabs', async () => {
+    const { receive } = await both();
+    await vi.waitFor(() => expect(focused()).toContain('Rename'));
     receive({ type: 'undo-state', ...HISTORY });
     await tick();
     expect(screen.queryByRole('tablist')).toBeNull();
     expect(shown().slice(0, 3)).toEqual(['Delete', 'Move', 'Rename']);
-    await vi.waitFor(() => expect(focused()).toContain('Rename'));
+    expect(focused()).toContain('Rename');
   });
 });

@@ -5422,6 +5422,86 @@
     "tests": ["src/lib/background/private-steps.test.ts"]
   },
   {
+    "id": "private-gone-stays-gone",
+    "what": "undo in one history does not bring back a private entry deleted in the other",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "const previous = withoutGoneSince(whole, step, back, state.sync.tree.map);",
+    "mutation": "const previous = whole;",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "private-gone-rehangs",
+    "what": "what comes back below a private entry that stays gone comes back into its window",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "    if (lost === undefined || !parent) continue;",
+    "mutation": "    if (lost !== null) continue;",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "delete-everything-ends-private",
+    "what": "\"Delete everything\" ends the private history, though the private windows stay open",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "neverStored(node.listId) && taken.previous.get(id) !== null",
+    "mutation": "neverStored(node.listId)",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "idle-private-step-goes",
+    "what": "a private step that would change nothing any more goes, with its label",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "  return [...previous].every(([id, node]) => madeUpOf(node) === madeUpOf(nodesAfter.get(id)));",
+    "mutation": "  return previous.size === 0 && nodesAfter.size >= 0;",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "undo-list-return-leaves-private",
+    "what": "an entry that comes back into a list goes from the private history",
+    "file": "src/lib/background/private-steps.ts",
+    "pattern": "    if (!before) return after !== undefined;",
+    "mutation": "    if (!before) return after !== undefined && neverStored(listOf(now, id));",
+    "tests": ["src/lib/background/private-steps.test.ts"]
+  },
+  {
+    "id": "undo-area-at-press",
+    "what": "Ctrl+Z means the history the buttons showed when it was pressed",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "      this.takingBack.push({ kind, area: area ?? this.historyArea, passedOver });",
+    "mutation": "      this.takingBack.push({ kind, area: this.undoPlace.acted ?? 'normal', passedOver });",
+    "tests": ["src/entrypoints/tree/undo-area.component.test.ts"]
+  },
+  {
+    "id": "undo-counts-latest-change",
+    "what": "a change after the user chose something else counts for Ctrl+Z",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "          if (waiting.passedOver === 0) waiting.area = message.area;",
+    "mutation": "          if (this.passedOver === 0) waiting.area = message.area;",
+    "tests": ["src/entrypoints/tree/undo-area.component.test.ts"]
+  },
+  {
+    "id": "esc-keeps-latest-action",
+    "what": "Esc right after an action leaves Ctrl+Z with that action",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "    this.undoPlaceAfter({ type: 'followed', area: 'normal' });",
+    "mutation": "    this.undoPlaceAfter({ type: 'chose', area: 'normal' });",
+    "tests": ["src/entrypoints/tree/undo-area.component.test.ts"]
+  },
+  {
+    "id": "history-closes-with-private",
+    "what": "the open history closes when its private steps go, instead of showing the normal ones",
+    "file": "src/entrypoints/tree/UndoHistory.svelte",
+    "pattern": "      if (!open || tab !== 'private') return;",
+    "mutation": "      if (open || tab !== 'private') return;",
+    "tests": ["src/entrypoints/tree/UndoHistory.component.test.ts"]
+  },
+  {
+    "id": "panel-history-by-list",
+    "what": "the side panel starts with the history of its window's list",
+    "file": "src/entrypoints/tree/tree-client.svelte.ts",
+    "pattern": "this.undoPlaceAfter({ type: 'followed', area: areaOfEntries(this.nodes, [entry]) });",
+    "mutation": "this.undoPlaceAfter({ type: 'followed', area: 'private' });",
+    "tests": ["src/entrypoints/tree/undo-area.component.test.ts"]
+  },
+  {
     "id": "private-steps-leave-lists",
     "what": "a private step forgets an entry moved to a list since: undo of private steps changes no entry of a list",
     "file": "src/lib/background/commit.ts",

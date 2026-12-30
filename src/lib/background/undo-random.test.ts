@@ -12,7 +12,8 @@
  * - undo and redo take over the line between private windows and lists just what their step had
  *   taken over it, and nothing gets into a list with them that had not shown in one;
  * - undo and redo of the private history change no entry of a list, and those of the normal one
- *   no private entry, unless their step was about both;
+ *   no private entry its step was not about; neither brings back a private entry that something
+ *   else than its step took away;
  * - the private history is gone with the last private entry and with the background, whose sleep
  *   the normal steps outlast, up to the first that has to do with something private;
  * - every other entry is in the tree or held by a step that undo can take back, unless the user
@@ -62,8 +63,13 @@ const LEAVE = [PRIVATE_LIST, VAULT];
 const MARK = /\b[np]\d+_/g;
 const only = process.env.UNDO_SEED;
 /** The seeds of every run. */
-// The last three: what came below a moved entry since, and pages visited in tabs from a list.
-const FAST = [...Array.from({ length: 80 }, (_, i) => i + 1), 72271, 1188850, 2036183];
+// The last ones: what came below a moved entry since, pages visited in tabs from a list, and one
+// that comes back into a list and out of the private history.
+const FOUND = [72271, 1188850, 2036183];
+const FOUND_MIXED = [634520];
+const FAST = [...Array.from({ length: 80 }, (_, i) => i + 1), ...FOUND, ...FOUND_MIXED];
+/** Every other seed: more actions on normal and private entries at once, and on what they had. */
+const mixes = (seed: number) => seed % 2 === 0 && !FOUND.includes(seed);
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
@@ -141,6 +147,7 @@ class Run {
     private t: TestBackground,
     readonly random: ReturnType<typeof seeded>,
     private readonly wakes: () => Promise<TestBackground>,
+    private readonly mixed: boolean,
   ) {}
 
   private steps(
@@ -201,7 +208,7 @@ class Run {
     return parentId === ROOT_ID ? id : this.windowAt(parentId);
   }
   /** An entry without what the browser decides; an empty tab group goes by itself. */
-  private ofUser(id: NodeId): unknown {
+  private ofUser(id: NodeId): Record<string, unknown> | undefined {
     const node = this.tree.get(id);
     if (!node || (node.type === 'group' && node.children.length === 0)) return undefined;
     const all: Record<string, unknown> = { ...node };
@@ -296,6 +303,39 @@ class Run {
     await this.view(message);
   }
 
+  /**
+   * One action on normal and private tabs at once, or a private entry deleted that a normal step
+   * is about. Gives what the user asked to delete.
+   */
+  private async mixes(tabs: TreeNode[]): Promise<Set<NodeId>> {
+    const { random, tree } = this;
+    const isPrivate = this.isPrivate();
+    const known = this.steps(['undo', 'redo'], ['normal'])
+      .flatMap((step) => [...step.previous.keys()])
+      .filter((id) => isPrivate.get(id) && tree.get(id)?.type !== 'window');
+    if (known.length > 0 && random.chance(0.5)) {
+      const nodeId = random.pick(known);
+      this.done.push(`delete ${this.name(nodeId)}, which a normal step is about`);
+      await this.view({ type: 'delete', nodeId });
+      return new Set([nodeId]);
+    }
+    const some = random.shuffle(tabs);
+    const nodeIds = [true, false].flatMap(
+      (own) => some.find(({ id }) => isPrivate.get(id) === own)?.id ?? [],
+    );
+    const names = nodeIds.map((id) => this.name(id)).join(' + ');
+    if (random.chance(0.6)) {
+      this.done.push(`favorites: ${names}`);
+      const favorite = random.chance(0.8);
+      await this.view({ type: 'set-favorite', nodeIds, favorite });
+      return new Set();
+    }
+    this.done.push(`delete ${names}`);
+    const messages = nodeIds.map((nodeId) => ({ type: 'delete', nodeId }) as const);
+    await this.view({ type: 'batch', label: 'Deleted', messages } as FromViewMessage);
+    return new Set(nodeIds);
+  }
+
   private isPrivate(): Map<NodeId, boolean> {
     const { map } = this.tree;
     return new Map(this.nodes().map(({ id }) => [id, listOf(map, id) === PRIVATE_LIST]));
@@ -352,9 +392,23 @@ class Run {
       if (t.commit.latest(kind, area) !== step) return false;
     }
     const entries = new Map(
-      this.nodes().map(({ id }) => [id, { was: this.ofUser(id), name: this.name(id) }]),
+      this.nodes().map(({ id, children }) => [
+        id,
+        { was: this.ofUser(id), name: this.name(id), children },
+      ]),
     );
-    const both = step.privately !== undefined || step.across !== undefined;
+    /** What the step is about: only that may change in the private windows with a normal step. */
+    const about = new Set([
+      ...step.previous.keys(),
+      ...step.nodesAfter.keys(),
+      ...(step.across?.keys() ?? []),
+    ]);
+    /** Gone since the step, which left them there: only what took them brings them back. */
+    const goneSince = [...step.nodesAfter].flatMap(([id, node]) => {
+      const place = node?.type === 'window' || node?.type === 'group';
+      const isPrivate = step.listsAfter.get(id) === PRIVATE_LIST;
+      return node && isPrivate && !place && !tree.get(id) && !step.across?.has(id) ? [id] : [];
+    });
     const before = this.isPrivate();
     const ids = this.stepIds();
     const over = this.over.get(step.id);
@@ -399,9 +453,20 @@ class Run {
     this.noteOver(before, ids, over);
     const why = `\n${this.done.join('\n')}\n`;
     for (const [id, isPrivate] of before) {
-      if (!quiet || (area === 'private' ? isPrivate : !isPrivate || both)) continue;
-      const { was, name } = entries.get(id)!;
-      expect(this.ofUser(id), `${name}, of the other history${why}`).toEqual(was);
+      if (!quiet || (area === 'private' ? isPrivate : !isPrivate || about.has(id))) continue;
+      const { was, name, children } = entries.get(id)!;
+      // A window goes with the last of its entries that the step took over the line.
+      if (!tree.get(id) && children.length > 0 && children.every((child) => about.has(child)))
+        continue;
+      // What hung below an entry that goes back over the line gets another place.
+      const place = step.across ? { parentId: expect.anything() as string } : {};
+      const still = was && { ...was, ...place };
+      expect(this.ofUser(id), `${name}, of the other history${why}`).toEqual(still);
+    }
+    for (const id of goneSince) {
+      expect(this.tree.get(id), `${this.markOf.get(id)} is back, not by its step${why}`).toBe(
+        undefined,
+      );
     }
     if (!over) return true;
     for (const [id, now] of this.isPrivate()) {
@@ -441,6 +506,8 @@ class Run {
     const privates = openWindows.filter((n) => n.listId === PRIVATE_LIST);
     if (privates.length === 0 || all.length < 12) {
       await this.open(privates.length === 0 ? PRIVATE_LIST : MAIN_LIST);
+    } else if (this.mixed && random.chance(0.25)) {
+      gone = await this.mixes(all.filter((n) => n.type === 'tab'));
     } else if (random.chance(0.2)) {
       await this.archives(all.filter((n) => n.type === 'window'));
     } else if (what < 36) {
@@ -729,7 +796,7 @@ it.each(only ? [Number(only)] : seeds(FAST, 500))(
       return t;
     };
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const run = new Run(await wakes(), seeded(seed), wakes);
+    const run = new Run(await wakes(), seeded(seed), wakes, mixes(seed));
     for (const list of [MAIN_LIST, VAULT, PRIVATE_LIST, MAIN_LIST, PRIVATE_LIST]) {
       await run.open(list);
     }

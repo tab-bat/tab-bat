@@ -154,6 +154,29 @@ test('undo in private windows has its own history', { timeout: 180000 }, async (
     await tree.setViewport({ width: 900, height: 700 });
   });
 
+  await t.test('two tree views: each has its own choice, and its own latest action', async () => {
+    const first = tree;
+    const second = await s.extensionPage('tree.html?second');
+    const marks = (page) => page.evaluate(() => document.querySelectorAll('.private-mark').length);
+    try {
+      await click((await there(`${plain}-1`)).id);
+      tree = second;
+      await click((await there(`${secret}-1`)).id);
+      assert.deepEqual([await marks(first), await marks(second)], [0, 2]);
+      await deleteTab(`${secret}-3`);
+      assert.deepEqual([await marks(first), await marks(second)], [0, 2]);
+      // The first view still means the normal history, the second what was done in it.
+      const before = await tree.evaluate(() => document.querySelector('button.undo').title);
+      assert.match(before, new RegExp(`${secret}-3`));
+      await ctrl('z');
+      assert.ok(await there(`${secret}-3`), 'back by the view that deleted it');
+      assert.equal(await marks(first), 0);
+    } finally {
+      tree = first;
+      await second.close();
+    }
+  });
+
   await t.test('nothing of it is stored', async () => {
     const places = { ...(await s.allIndexedDb()) };
     places['storage.local'] = JSON.stringify(await s.storage());

@@ -38,6 +38,7 @@ import {
   privatePartsOf,
   privateWindowGone,
   withoutGoneWindows,
+  touchesPrivate,
   withoutLists,
   type AcrossEntry,
   type PrivateLabel,
@@ -363,16 +364,25 @@ function replaceSteps(steps: UndoStep[], left: (step: UndoStep) => UndoStep | un
   return changed;
 }
 
-/** Whether a private window went with this change, and none is left. */
-function lastPrivateWent(taken: TreeChanges, now: ReadonlyMap<NodeId, TreeNode>): boolean {
+/**
+ * Whether the private windows went with this change, and none of them is left: also when their
+ * browser windows stay open and have new entries now ("Delete everything", and its undo).
+ */
+function lastPrivateWent(
+  taken: TreeChanges,
+  now: ReadonlyMap<NodeId, TreeNode>,
+  movedOn: ReadonlyMap<NodeId, NodeId>,
+): boolean {
   const went = [...taken.previous].some(([id, node]) => {
     const list = taken.lists.get(id);
     return node?.type === 'window' && list !== undefined && neverStored(list);
   });
-  if (!went) return false;
+  // What was in one lives on in another, perhaps a new one: its steps do too.
+  if (!went || [...movedOn.values()].some((id) => now.has(id))) return false;
   return !(now.get(ROOT_ID)?.children ?? []).some((id) => {
     const node = now.get(id);
-    return node?.type === 'window' && neverStored(node.listId);
+    // One that is new came with this change.
+    return node?.type === 'window' && neverStored(node.listId) && taken.previous.get(id) !== null;
   });
 }
 
@@ -1371,6 +1381,7 @@ export class Commit {
   private forgetGoneWindows(taken: TreeChanges): boolean {
     const { normal, private: own } = this.steps;
     const now = this.sync.tree.map;
+    if (!touchesPrivate(taken, now)) return false;
     // One that is back (undo) counts for itself again.
     for (const id of this.movedOn.keys()) if (now.has(id)) this.movedOn.delete(id);
     const made = [...normal.undo, ...normal.redo, ...own.undo, ...own.redo].sort(
@@ -1380,7 +1391,7 @@ export class Commit {
     let changed = false;
     // The last private window went: so does the private history, also what it holds of notes
     // beside the windows.
-    if (stepCount(own) > 0 && lastPrivateWent(taken, now)) {
+    if (stepCount(own) > 0 && lastPrivateWent(taken, now, this.movedOn)) {
       own.undo.length = own.redo.length = 0;
       changed = true;
     }

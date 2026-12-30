@@ -42,7 +42,7 @@ export default defineMessages({
     historyKept: (max: number) =>
       `Tab-Bat keeps the last ${max} steps to undo and to redo, until the browser closes.`,
     historyKeptPrivate: (max: number) =>
-      `Tab-Bat keeps the last ${max} steps here, until the last private window closes. The steps of a window that closes before go with it.`,
+      `Tab-Bat keeps the last ${max} steps here, until the last private window closes. While no Tab-Bat window is open, they may go earlier.`,
     showActiveTitle:
       'Show the active tab in the tree · Shift+click: follow it from now on (on/off)',
     showActive: 'Show active tab',
@@ -256,7 +256,7 @@ export default defineMessages({
     historyKept: (max: number) =>
       `Tab-Bat behält die letzten ${max} Schritte zum Rückgängigmachen und zum Wiederholen, bis der Browser schließt.`,
     historyKeptPrivate: (max: number) =>
-      `Tab-Bat behält hier die letzten ${max} Schritte, bis das letzte private Fenster schließt. Schließt ein Fenster vorher, gehen seine Schritte mit.`,
+      `Tab-Bat behält hier die letzten ${max} Schritte, bis das letzte private Fenster schließt. Solange kein Tab-Bat-Fenster offen ist, können sie schon früher verschwinden.`,
     showActiveTitle: 'Aktiven Tab im Baum zeigen · Umschalt+Klick: ihm ab jetzt folgen (an/aus)',
     showActive: 'Aktiven Tab zeigen',
     showActiveFollowing: 'Aktiven Tab zeigen; der Baum folgt ihm',

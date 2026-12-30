@@ -8,8 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import type { FromViewMessage, ToViewMessage } from '@/lib/messages';
-import { TestTree } from '@/lib/tree/test-tree';
-import { PRIVATE_LIST, type NodeId } from '@/lib/tree/types';
+import { listId, TestTree } from '@/lib/tree/test-tree';
+import { PRIVATE_LIST, type NodeId, type TreeNode, type WindowNode } from '@/lib/tree/types';
 import type { UndoHistory } from '@/lib/undo-history';
 import App from './App.svelte';
 
@@ -29,7 +29,10 @@ const history = (undo?: string, redo?: string): UndoHistory => ({
   redo: redo ? [{ id: redo, label: redo, at: 0 }] : [],
 });
 
-async function treeView({ panelIn }: { panelIn?: 'private' | 'normal' } = {}) {
+async function treeView({
+  panelIn,
+  nodes = sample(),
+}: { panelIn?: 'private' | 'normal'; nodes?: ReadonlyMap<NodeId, TreeNode> } = {}) {
   if (panelIn) {
     vi.stubGlobal('location', { ...window.location, search: '?panel=1', href: 'x:/tree?panel=1' });
     vi.spyOn(browser.windows, 'getCurrent').mockResolvedValue({
@@ -54,7 +57,7 @@ async function treeView({ panelIn }: { panelIn?: 'private' | 'normal' } = {}) {
     await tick();
   };
   await tell(
-    { type: 'snapshot', nodes: [...sample().values()] },
+    { type: 'snapshot', nodes: [...nodes.values()] },
     { type: 'undo-state', ...history('normal', 'normal redo'), private: history('secret') },
   );
   await vi.waitFor(() => expect(rowOf('x')).not.toBeNull());
@@ -182,6 +185,90 @@ describe('the history in use', () => {
     expect(undone()).toEqual([{ type: 'undo', area: 'private' }]);
   });
 
+  it('Esc right after an action, or a click on empty space, leaves Ctrl+Z with it', async () => {
+    const { tell, undone } = await treeView();
+    await fireEvent.click(rowOf('a'));
+    rowOf('a').focus();
+    // A step of the private windows, done elsewhere in the browser.
+    await tell({ type: 'acted', area: 'private' });
+    expect(marks()).toBe(2);
+    await press('Escape');
+    expect(marks()).toBe(2);
+    await ctrlZ();
+    expect(undone()).toEqual([{ type: 'undo', area: 'private' }]);
+    // The next one chosen counts again.
+    await fireEvent.click(rowOf('b'));
+    expect(marks()).toBe(0);
+  });
+
+  it('several quick changes: Ctrl+Z means the last, also when it came after a choice', async () => {
+    const { tell, undone } = await treeView();
+    await fireEvent.click(rowOf('a'));
+    rowOf('a').focus();
+    await press('Delete');
+    // While that is under way: a private entry, and something done on it that goes to a list.
+    await fireEvent.click(rowOf('x'));
+    rowOf('x').focus();
+    await press('Delete');
+    await ctrlZ();
+    await tell({ type: 'acted', area: 'private' }, { type: 'done' });
+    expect(undone()).toEqual([]);
+    await tell({ type: 'acted', area: 'normal' }, { type: 'done' });
+    expect(undone()).toEqual([{ type: 'undo' }]);
+  });
+
+  it('the first change does not count for a Ctrl+Z after the second, which made no step', async () => {
+    const { tell, undone } = await treeView();
+    await fireEvent.click(rowOf('a'));
+    rowOf('a').focus();
+    await press('Delete');
+    await fireEvent.click(rowOf('x'));
+    rowOf('x').focus();
+    await press('Delete');
+    await ctrlZ();
+    await tell({ type: 'acted', area: 'normal' }, { type: 'done' }, { type: 'done' });
+    expect(undone()).toEqual([{ type: 'undo', area: 'private' }]);
+  });
+
+  it('Ctrl+Z means what the buttons said when it was pressed, if the change made no step', async () => {
+    const { tell, undone } = await treeView();
+    await fireEvent.click(rowOf('x'));
+    rowOf('x').focus();
+    await press('Delete');
+    expect(marks()).toBe(2);
+    await ctrlZ();
+    await fireEvent.click(rowOf('a'));
+    await tell({ type: 'done' });
+    expect(undone()).toEqual([{ type: 'undo', area: 'private' }]);
+  });
+
+  it('a choice after the Ctrl+Z does not change what it means: the action before it', async () => {
+    const { tell, undone } = await treeView();
+    await fireEvent.click(rowOf('x'));
+    rowOf('x').focus();
+    await press('Delete');
+    await ctrlZ();
+    await fireEvent.click(rowOf('y'));
+    // The action went into the normal history, though the buttons said private.
+    await tell({ type: 'acted', area: 'normal' }, { type: 'done' });
+    expect(undone()).toEqual([{ type: 'undo' }]);
+  });
+
+  it('a choice between two quick Ctrl+Z counts for the second only', async () => {
+    const { tell, undone } = await treeView();
+    await fireEvent.click(rowOf('a'));
+    rowOf('a').focus();
+    await press('Delete');
+    await ctrlZ();
+    await fireEvent.click(rowOf('x'));
+    await ctrlZ();
+    await tell({ type: 'acted', area: 'normal' }, { type: 'done' });
+    expect(undone()).toEqual([{ type: 'undo' }]);
+    await tell({ type: 'acted', area: 'normal' }, { type: 'done' });
+    expect(undone()).toEqual([{ type: 'undo' }, { type: 'undo', area: 'private' }]);
+    expect(marks()).toBe(2);
+  });
+
   it('the row after a deleted one is not chosen by the user: the history stays', async () => {
     const { tell } = await treeView();
     // The last normal tab: the keyboard goes on with the private window below it.
@@ -215,6 +302,16 @@ describe('the side panel', () => {
     await treeView({ panelIn: 'private' });
     await vi.waitFor(() => expect(marks()).toBe(2));
     await fireEvent.click(rowOf('a'));
+    expect(marks()).toBe(0);
+  });
+
+  it('of a private window that belongs to a private list starts with the normal one', async () => {
+    const nodes = new Map(sample());
+    // The window the side panel is in is one of the list, another private one is open.
+    nodes.set('w', { ...nodes.get('w'), listId: listId('vault'), chromeWindowId: 9 } as WindowNode);
+    nodes.set('p', { ...nodes.get('p'), chromeWindowId: 7 } as WindowNode);
+    await treeView({ panelIn: 'private', nodes });
+    await new Promise((done) => setTimeout(done, 20));
     expect(marks()).toBe(0);
   });
 

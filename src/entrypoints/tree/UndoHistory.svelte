@@ -138,6 +138,19 @@
     if (untrack(() => open) && document.activeElement === document.body) focusNext();
   });
 
+  // The private history shown is gone (its last window closed): closed, not on with the normal
+  // steps, which a click or Enter meant for a private one would hit.
+  $effect.pre(() => {
+    if (both) return;
+    untrack(() => {
+      if (!open || tab !== 'private') return;
+      const focused = root?.contains(document.activeElement) === true;
+      open = false;
+      if (focused && !empty) historyButton?.focus();
+      else if (focused) onEmptied?.();
+    });
+  });
+
   // Nothing left to show (cleared, or the steps were forgotten meanwhile): closed. Before the
   // button is disabled, as the page would have the focus after that.
   $effect.pre(() => {

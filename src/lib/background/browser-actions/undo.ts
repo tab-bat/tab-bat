@@ -13,7 +13,7 @@ import type { Undoable, UndoStep } from '../commit';
 import { gone } from '../browser-io';
 import type { HistoryArea } from '../../undo-history';
 import type { Background } from '../context';
-import { copiesBack, leaveBehind, openedAcross } from '../private-steps';
+import { copiesBack, leaveBehind, openedAcross, withoutGoneSince } from '../private-steps';
 import type { ClosingActions } from './closing';
 import type { GroupActions } from './groups';
 import type { MoveActions } from './move';
@@ -103,10 +103,11 @@ export function createUndoActions(
     // below it since stays in the list it is in now.
     const back = copiesBack(step, state.sync.tree.map);
     leaveBehind(state.sync.tree, back, { id: () => crypto.randomUUID(), now: Date.now() });
-    const previous = new Map<NodeId, TreeNode | null>([
+    const whole = new Map<NodeId, TreeNode | null>([
       ...[...back].map(([id, { node }]) => [id, node] as const),
       ...[...step.previous].filter(([id]) => back.has(id) || !step.across?.has(id)),
     ]);
+    const previous = withoutGoneSince(whole, step, back, state.sync.tree.map);
     const lists = new Map([
       ...[...back].map(([id, { list }]) => [id, list] as const),
       ...step.lists,

@@ -20,7 +20,10 @@ export interface UndoPlace {
 
 export const UNDO_PLACE_AT_START: UndoPlace = { chosen: 'normal' };
 
-/** What happened: the user chose entries, the view followed the active tab, or an action was done. */
+/**
+ * What happened: the user chose entries, the place changed without a choice (the view followed the
+ * active tab, or the user cleared the selection), or an action was done.
+ */
 export type UndoPlaceEvent =
   | { type: 'chose'; area: HistoryArea }
   | { type: 'followed'; area: HistoryArea }
@@ -31,7 +34,7 @@ export function nextUndoPlace(place: UndoPlace, event: UndoPlaceEvent): UndoPlac
     case 'chose':
       return { chosen: event.area };
     case 'followed':
-      // Not the user's doing: Ctrl+Z still means what was done just now.
+      // Nothing else was chosen: Ctrl+Z still means what was done just now.
       return { ...place, chosen: event.area };
     case 'acted':
       return { ...place, acted: event.area };
