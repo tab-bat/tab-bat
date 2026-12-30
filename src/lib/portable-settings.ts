@@ -24,15 +24,7 @@ import {
  */
 export const PORTABLE_GROUPS = {
   clicking: ['clickMode', 'partialWindow', 'openLoad', 'openLoadMarked', 'openWarningTabs'],
-  newTabs: [
-    'newTabBelow',
-    'arrangeTabStrip',
-    'moveIntoSaved',
-    'linkMenu',
-    'pageMenu',
-    'moveMenu',
-    'linkMenuRecent',
-  ],
+  newTabs: ['newTabBelow', 'arrangeTabStrip', 'moveIntoSaved', 'linkMenu', 'linkMenuRecent'],
   window: [
     'autostart',
     'closeStartWindow',

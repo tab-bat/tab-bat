@@ -620,9 +620,7 @@ export class TreeClient {
    * order they came (`LinkQuestion`); the first is asked. Each with the connection it came
    * over: the background forgets them when that ends. In memory only.
    */
-  linkQuestions = $state<{ token: string; menu: 'link' | 'page' | 'move'; connection: number }[]>(
-    [],
-  );
+  linkQuestions = $state<{ token: string; connection: number }[]>([]);
   /** Counts the connections to the background: a new one means a new start there. */
   connection = $state(0);
   /**
@@ -2448,7 +2446,7 @@ export class TreeClient {
       case 'link-question':
         this.linkQuestions = [
           ...this.linkQuestions,
-          { token: message.token, menu: message.menu, connection: this.connection },
+          { token: message.token, connection: this.connection },
         ];
         break;
       case 'remotes':

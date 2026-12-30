@@ -55,8 +55,6 @@ import {
   newTabBelowSetting,
   OPEN_WARNING_DEFAULT,
   openWarningSetting,
-  pageMenuSetting,
-  moveMenuSetting,
   parseBackupsKept,
   parseOpenWarning,
   privateCloseSetting,
@@ -555,7 +553,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     titleTabs.hasWindow(id),
   );
   privateWindowsRef.current = privateWindows;
-  // --- "Tab-Bat: Add link to ›" on links, "Add this page to ›" and "Move this tab to ›" ------
+  // --- "Tab-Bat: Add link to ›" on links, and the current tab in the popup --------------------
 
   const menus = browserMenus();
   const linkMenu = createLinkMenu(bg, actions, {
@@ -569,8 +567,6 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     // Chrome keeps the menu while the background sleeps; Firefox's is built at each start.
     ...(isFirefox || !browserSession ? {} : { session: browserSession }),
     on: () => linkMenuSetting.getValue(),
-    pageOn: () => pageMenuSetting.getValue(),
-    moveOn: () => moveMenuSetting.getValue(),
     recentCount: async () =>
       parseLinkRecent(await linkMenuRecentSetting.getValue()) ?? DEFAULT_LINK_RECENT,
     used: linkTargetsUsedSetting,
@@ -580,15 +576,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     ...(isFirefox ? {} : { linkLabel: readLinkLabel }),
     noWindow: browser.windows.WINDOW_ID_NONE,
     // Tab-Bat's small window, to find a target or to ask first; it is no window of the tree.
-    openWindow: async (token, menu) => {
-      const page = menu === 'page' ? '&page=1' : menu === 'move' ? '&move=1' : '';
+    openWindow: async (token) => {
       // Opened in a queue task: not waited for forever (see `windowInTime`). Taking long, it
       // is said; the link waits for the small window, which may still come.
       const made = await actions.windowInTime(
         browser.windows.create({
-          url: browser.runtime.getURL(
-            `${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}${page}`,
-          ),
+          url: browser.runtime.getURL(`${QUICK_LIST_PAGE}?link=${encodeURIComponent(token)}`),
           type: 'popup',
           width: 420,
           height: 560,
@@ -607,7 +600,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     showingNotices: (work) => unseenNotices.during(work),
     toFront: (windowId) => void bringBack(windowId),
     // The question in the open Tab-Bat window instead (`questionView`).
-    askInView: async (token, menu) => {
+    askInView: async (token) => {
       const treeWindowId = await getTreeWindowId();
       const open = [...views].map((port) => ({
         port,
@@ -616,7 +609,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       }));
       const port = questionView(open, treeWindowId);
       if (!port || treeWindowId === null) return undefined;
-      port.postMessage({ type: 'link-question', token, menu } satisfies ToViewMessage);
+      port.postMessage({ type: 'link-question', token } satisfies ToViewMessage);
       // The Tab-Bat window to the front, with the keyboard.
       await browser.windows.update(treeWindowId, { focused: true }).catch((error: unknown) => {
         // Asked all the same: the window is there, only behind.
@@ -631,7 +624,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   );
   // Firefox says on which tab the menu opens: a private page marks the targets (Chrome cannot).
   menus?.onShown?.addListener((info, tab) => {
-    if (info.contexts.some((context) => context === 'link' || context === 'page')) {
+    if (info.contexts.includes('link')) {
       linkMenu.shown(tab as LinkSourceTab | undefined);
     }
   });
@@ -644,14 +637,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     .then((window) => window.id !== undefined && linkMenu.focused(window.id, true))
     // ignore: no window: the next focus says which one is in front.
     .catch(() => undefined);
-  for (const setting of [
-    linkMenuSetting,
-    pageMenuSetting,
-    moveMenuSetting,
-    linkMenuRecentSetting,
-    languageSetting,
-    listsSetting,
-  ]) {
+  for (const setting of [linkMenuSetting, linkMenuRecentSetting, languageSetting, listsSetting]) {
     (setting as { watch(callback: () => void): unknown }).watch(() => linkMenu.changed());
   }
 

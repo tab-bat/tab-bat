@@ -79,8 +79,6 @@ const CHECKS: Record<string, Check> = {
   arrangeTabStrip: bool,
   linkMenu: bool,
   linkMenuRecent: number(parseLinkRecent),
-  pageMenu: bool,
-  moveMenu: bool,
   openWarningTabs: number(parseOpenWarning),
   partialWindow: oneOf(...PARTIAL_WINDOW_MODES),
   openLoad: oneOf(...OPEN_LOAD_MODES),

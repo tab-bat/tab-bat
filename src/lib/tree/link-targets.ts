@@ -1,12 +1,12 @@
 /**
- * "Tab-Bat: Add link to ›" in the browser's menu on a link, "Tab-Bat: Add this page to ›" and
- * "Tab-Bat: Move this tab to ›" on a page, and the targets of "Move ›" in the tree's own menu:
- * which targets the menus offer and in which order, what becomes of the link or page at each
- * target, which entries a move takes there, and what is said about its source. The browser's
- * three menus are the same but for their ids and titles; a page is added as a copy, like a
- * link, and stays open where it is, while a moved tab leaves its window. A target is a window
- * (open or saved) or a tab group in one. Pure: the background builds the menus from `linkMenu`
- * and adds with `linkLanding` and `linkContainer`; the tree's menu takes `targetSections`.
+ * "Tab-Bat: Add link to ›" in the browser's menu on a link, "Move to ›" and "Add a copy to ›"
+ * for the current tab in the popup, and the targets of "Move ›" in the tree's own menu: which
+ * targets they offer and in which order, what becomes of the link or page at each target, which
+ * entries a move takes there, and what is said about its source. A page is added as a copy,
+ * like a link, and stays open where it is, while a moved tab leaves its window. A target is a
+ * window (open or saved) or a tab group in one. Pure: the background builds the menu from
+ * `linkMenu` and adds with `linkLanding` and `linkContainer`; the popup and the tree's menu
+ * take `targetSections`.
  *
  * The menu is the browser's own: Chrome builds it before the right-click, the same in every
  * window, private ones too (one background spans both, `incognito: 'spanning'`). So it offers
@@ -40,23 +40,20 @@ export const MENU_LABEL_MAX = 60;
 /** Characters of a link's title, as it is saved. */
 export const LINK_TITLE_MAX = 1000;
 
-/** Which of the three menus: on a link, on a page (a copy of it), or moving the page's tab. */
+/**
+ * What goes to a target: a link (the browser's menu), or the current tab from the popup, as a
+ * copy of its page or by moving it.
+ */
 export type MenuKind = 'link' | 'page' | 'move';
 
-/** The id of each menu's own entry in the browser's menu; everything of it starts with it. */
-export const MENU_ROOTS: Readonly<Record<MenuKind, string>> = {
-  link: 'tb-link',
-  page: 'tb-page',
-  move: 'tb-move',
-};
+/** The id of the menu's own entry in the browser's menu; everything of it starts with it. */
+export const MENU_ROOT = 'tb-link';
 
 /**
- * Tab-Bat's own entry on pages, when both menus on pages are on: "Add this page to ›" and
- * "Move this tab to ›" below it, with short titles. The browsers would otherwise put the two
- * under an entry of their own named Tab-Bat, each still named "Tab-Bat: …".
+ * Entries earlier versions made on pages. Chrome keeps a menu while the background sleeps, so
+ * they are taken out by name where the menu is built.
  */
-export const PAGE_MENUS_PARENT = 'tb-pages';
-export const PAGE_MENUS_TITLE = 'Tab-Bat';
+export const OLD_MENU_ROOTS = ['tb-page', 'tb-move', 'tb-pages'] as const;
 
 export type LinkTarget = WindowNode | GroupNode;
 
@@ -163,19 +160,6 @@ export function menuLink(url: unknown, text: unknown): MenuLink | undefined {
   return { url, title: title || url };
 }
 
-/**
- * The page the menu on a page was used on: the tab's address and title; without a tab address
- * (a tab still at its first navigation, or none named), the address the click names, with
- * itself as the title. Undefined if it is none Tab-Bat takes.
- */
-export function menuPage(
-  tab: { url?: unknown; title?: unknown } | undefined,
-  pageUrl: unknown,
-): MenuLink | undefined {
-  if (typeof tab?.url === 'string' && tab.url !== '') return menuLink(tab.url, tab.title);
-  return menuLink(pageUrl, undefined);
-}
-
 /** The targets used last, newest first, with this one in front; each once, at most ten. */
 export function rememberTarget(used: readonly NodeId[], id: NodeId): NodeId[] {
   return [id, ...used.filter((other) => other !== id)].slice(0, MAX_LINK_RECENT);
@@ -239,11 +223,6 @@ export interface MenuOptions {
   texts: MenuTexts;
   /** Firefox takes "&" as the mark of a menu key: written twice there. */
   ampersands: boolean;
-  /**
-   * The menu on links (the default), the one on pages or the one that moves the page's tab;
-   * only their ids and texts differ.
-   */
-  menu?: MenuKind;
 }
 
 /**
@@ -252,25 +231,19 @@ export interface MenuOptions {
  * favourite window is in the section twice, once in the window and once on its own, and the
  * browser refuses a second entry with the same id.
  */
-const targetId = (root: string, section: string, id: NodeId, inWindow = false) =>
-  `${root}:${section}:${inWindow ? 'in:' : ''}t:${id}`;
-const windowMenuId = (root: string, section: string, id: NodeId) => `${root}:${section}:w:${id}`;
+const targetId = (section: string, id: NodeId, inWindow = false) =>
+  `${MENU_ROOT}:${section}:${inWindow ? 'in:' : ''}t:${id}`;
+const windowMenuId = (section: string, id: NodeId) => `${MENU_ROOT}:${section}:w:${id}`;
 
-/** What a click on a menu entry asks for, and in which menu. */
-export type MenuAsk = { menu: MenuKind } & ({ find: true } | { targetId: NodeId });
+/** What a click on a menu entry asks for: a target, or the search. */
+export type MenuAsk = { find: true } | { targetId: NodeId };
 
-/**
- * What a click on a menu entry asks for: a target, or the search, in the menu on links, the
- * one on pages or the one that moves a tab; undefined if none of ours.
- */
+/** What a click on a menu entry asks for; undefined if it is none of ours. */
 export function parseMenuId(id: unknown): MenuAsk | undefined {
   if (typeof id !== 'string') return undefined;
-  const match = /^tb-(link|page|move):(?:find|(?:recent|fav|locked|open):(?:in:)?t:(.+))$/s.exec(
-    id,
-  );
+  const match = /^tb-link:(?:find|(?:recent|fav|locked|open):(?:in:)?t:(.+))$/s.exec(id);
   if (!match) return undefined;
-  const menu: MenuKind = match[1] === 'page' ? 'page' : match[1] === 'move' ? 'move' : 'link';
-  return match[2] === undefined ? { menu, find: true } : { menu, targetId: match[2] };
+  return match[1] === undefined ? { find: true } : { targetId: match[1] };
 }
 
 /** A target as a menu shows it: a window with the groups offered in it, or a leaf. */
@@ -354,16 +327,14 @@ export function targetSections(nodes: Nodes, options: SectionOptions): TargetSec
 }
 
 /**
- * The menu "Tab-Bat: Add link to ›" (with `menu: 'page'`, "Tab-Bat: Add this page to ›"; with
- * `menu: 'move'`, "Tab-Bat: Move this tab to ›"), one entry with the targets below it, in the
- * sections of `targetSections`, each left out when empty, then "Find a target …". A window
- * with groups is a submenu: "(whole window)", then its groups. Everything that does not fit
- * is found through "Find a target …". Every target shows its number of tabs after its name,
- * "(whole window)" not: its window's line above has it.
+ * The menu "Tab-Bat: Add link to ›", one entry with the targets below it, in the sections of
+ * `targetSections`, each left out when empty, then "Find a target …". A window with groups is a
+ * submenu: "(whole window)", then its groups. Everything that does not fit is found through "Find a
+ * target …". Every target shows its number of tabs after its name, "(whole window)" not: its
+ * window's line above has it.
  */
 export function linkMenu(nodes: Nodes, options: MenuOptions): MenuEntry {
   const { texts } = options;
-  const root = MENU_ROOTS[options.menu ?? 'link'];
   const warn = options.fromPrivate ? '⚠ ' : '';
   /** A name cut to `MENU_LABEL_MAX` with the count after it: the name is cut, not the count. */
   const shown = (text: string, count?: number) => {
@@ -386,21 +357,21 @@ export function linkMenu(nodes: Nodes, options: MenuOptions): MenuEntry {
     const label = targetLabel(nodes, target, texts.unnamedGroup);
     const title = `${warn}${prefix}${shown(label, counted(target))}`;
     if (groups.length === 0) {
-      return { kind: 'target', id: targetId(root, section, target.id), title };
+      return { kind: 'target', id: targetId(section, target.id), title };
     }
     return {
       kind: 'submenu',
-      id: windowMenuId(root, section, target.id),
+      id: windowMenuId(section, target.id),
       title,
       children: [
         {
           kind: 'target',
-          id: targetId(root, section, target.id, true),
+          id: targetId(section, target.id, true),
           title: `${warn}${texts.wholeWindow}`,
         },
         ...groups.map((group): MenuEntry => ({
           kind: 'target',
-          id: targetId(root, section, group.id, true),
+          id: targetId(section, group.id, true),
           title: `${warn}${shown(group.title || texts.unnamedGroup, counted(group))}`,
         })),
       ],
@@ -416,19 +387,19 @@ export function linkMenu(nodes: Nodes, options: MenuOptions): MenuEntry {
     shownSections.push([
       {
         kind: 'submenu',
-        id: `${root}:open`,
+        id: `${MENU_ROOT}:open`,
         title: shown(texts.openWindows),
         children: sections.open.map((item) => entry('open', item)),
       },
     ]);
   }
-  shownSections.push([{ kind: 'target', id: `${root}:find`, title: shown(texts.find) }]);
+  shownSections.push([{ kind: 'target', id: `${MENU_ROOT}:find`, title: shown(texts.find) }]);
   const children: MenuEntry[] = [];
   shownSections.forEach((section, i) => {
-    if (i > 0) children.push({ kind: 'separator', id: `${root}:sep:${i}` });
+    if (i > 0) children.push({ kind: 'separator', id: `${MENU_ROOT}:sep:${i}` });
     children.push(...section);
   });
-  return { kind: 'submenu', id: root, title: shown(texts.root), children };
+  return { kind: 'submenu', id: MENU_ROOT, title: shown(texts.root), children };
 }
 
 /** The window in front, as the browser says: its id, and whether it is a private window. */

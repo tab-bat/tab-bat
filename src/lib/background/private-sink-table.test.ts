@@ -476,7 +476,10 @@ const messages: Record<FromViewMessage['type'], Row> = {
     await send(w, { type: 'set-pinned', nodeId: w.one, pinned: true });
   },
   'set-favorite': (w) => send(w, { type: 'set-favorite', nodeIds: [w.window], favorite: true }),
-  'show-in-tree': (w) => send(w, { type: 'show-in-tree', nodeId: w.one }),
+  'show-in-tree': async (w) => {
+    await send(w, { type: 'show-in-tree', nodeId: w.one });
+    await send(w, { type: 'show-in-tree', nodeId: w.window, tabId: TAB_ONE });
+  },
   'get-diagnostics': (w) => send(w, { type: 'get-diagnostics' }),
   'set-collapsed': (w) => send(w, { type: 'set-collapsed', nodeId: w.window, collapsed: true }),
   'keep-tabs': (w) => send(w, { type: 'keep-tabs', nodeIds: [w.one] }),
@@ -560,6 +563,18 @@ const messages: Record<FromViewMessage['type'], Row> = {
   // nothing of it may reach the targets used last either.
   'move-to-target': (w) =>
     send(w, { type: 'move-to-target', nodeIds: [w.one], targetId: w.normalWindow }),
+  // The popup on a private tab, without the yes: moving it and a copy of its page are asked
+  // about in the popup; nothing of it may reach the targets used last either.
+  'tab-to-target': async (w) => {
+    for (const copy of [false, true]) {
+      const token = `popup-${copy}`;
+      const targetId = w.normalWindow;
+      await send(w, { type: 'tab-to-target', token, tabId: TAB_ONE, targetId, copy });
+      expect(w.t.views.at(-1)).toMatchObject({ type: 'link', token, link: { ask: { targetId } } });
+      await send(w, { type: 'link-add', token, targetId });
+      expect(w.t.views.at(-1)).toMatchObject({ type: 'link', token, link: { ask: { targetId } } });
+    }
+  },
   'new-window-in-list': (w) => send(w, { type: 'new-window-in-list', listId: PRIVATE_LIST }),
   // Without `reopen` or `copy`: both are the user's explicit wish (decision 0002).
   'move-to-list': (w) => send(w, { type: 'move-to-list', nodeIds: [w.window], listId: MAIN_LIST }),
@@ -687,39 +702,6 @@ const shortcuts: Record<string, Row> = {
   },
   'the link menu: a private link to a target found': async (w) => {
     await linkWaiting(w);
-  },
-  // The browser's menu on a private page: the page itself, likewise.
-  'the page menu: a private page to a normal window': async (w) => {
-    w.t.links.clicked(
-      { menuItemId: `tb-page:open:t:${w.normalWindow}` },
-      {
-        id: TAB_ONE,
-        incognito: true,
-        url: `https://${w.secret}.example/p`,
-        title: titleSecret(w.secret),
-      },
-    );
-    await w.t.settle();
-    expect(w.t.linkWindows).toHaveLength(1);
-  },
-  'the page menu: a private page to a target found': async (w) => {
-    w.t.links.clicked(
-      { menuItemId: 'tb-page:find', pageUrl: `https://${w.secret}.example/f` },
-      {
-        id: TAB_ONE,
-        incognito: true,
-        url: `https://${w.secret}.example/f`,
-        title: titleSecret(w.secret),
-      },
-    );
-    await w.t.settle();
-    const token = w.t.linkWindows.at(-1)!;
-    await send(w, { type: 'link-add', token, targetId: w.normalWindow });
-    expect(w.t.views).toContainEqual({
-      type: 'link',
-      token,
-      link: expect.objectContaining({ ask: expect.objectContaining({ targetId: w.normalWindow }) }),
-    });
   },
   // Firefox: the menu shown on a private page marks its targets; it offers none private.
   'the link menu shown on a private page': async (w) => {
