@@ -171,6 +171,22 @@ test('a tab that is in the target already', { timeout: 180000 }, async (t) => {
     assert.ok(await node(ids.algarve));
   });
 
+  await t.test('the last tab of its window: its window closes with it; one undo', async () => {
+    await s.send({ type: 'save-close', nodeId: ids.stay });
+    assert.ok(await isOpen('Here', 'algarve'));
+    const popup = await asked();
+    await choose(popup, 'dialog[open]', OLDER);
+    assert.ok(await waitFor(async () => (await openIn('Here')) === undefined));
+    assert.ok(await waitFor(async () => (await node(ids.algarve)) === undefined));
+    // Nothing is to follow: past the time after which a window that closed is a step of its own.
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    assert.deepEqual(await settled(s, 15000), []);
+    await s.send({ type: 'undo' });
+    assert.ok(await isOpen('Here', 'algarve'), 'one undo opens it again');
+    await s.send({ type: 'restore', nodeId: ids.stay });
+    assert.ok(await isOpen('Here', 'algarve', 'stay'));
+  });
+
   await t.test('in the tree: moved, then said; keep only the older one, then undo', async () => {
     const tree = await movedInTree();
     assert.match(await noticeIn(tree), /^“.+” is now twice in “Reading”\./);

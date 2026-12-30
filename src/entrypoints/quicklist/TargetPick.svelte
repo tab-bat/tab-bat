@@ -101,6 +101,18 @@
     });
   });
 
+  /** A no to the question about many tabs: the tab no longer waits, another target can be picked. */
+  export function declined(): void {
+    if (!picked) return;
+    if (picked.askedOn !== undefined) client.send({ type: 'link-cancel', token: picked.token });
+    picked = undefined;
+  }
+
+  /** The question about many tabs is about the tab here. */
+  const asksMany = () =>
+    client.confirmOpen?.request.type === 'tab-to-target' ||
+    client.confirmOpen?.request.type === 'link-add';
+
   // A new connection: the background forgot what waited over the old one. Its question goes
   // without an answer; the targets are still here to pick again.
   $effect(() => {
@@ -109,6 +121,7 @@
     picked = undefined;
     untrack(() => {
       asking.current?.answer(undefined);
+      if (asksMany()) client.answerConfirmOpen(false);
       if (!client.confirmAcross) return;
       client.confirmAcross = undefined;
     });
@@ -117,7 +130,10 @@
 
   // The tab closed, or the way back was taken, with a question open: that is a no.
   onDestroy(() => {
-    if (client.confirmOpen?.request.type === 'tab-to-target') client.answerConfirmOpen(false);
+    if (asksMany()) {
+      client.answerConfirmOpen(false);
+      return declined();
+    }
     if (picked?.askedOn === undefined) return;
     asking.current?.answer(undefined);
     const across = client.confirmAcross;

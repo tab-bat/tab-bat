@@ -278,7 +278,7 @@ export function questionView<P>(
 export function createLinkMenu(
   bg: Pick<Background, 'state' | 'commit' | 'lists' | 'log' | 'notify'>,
   actions: Pick<OpeningActions, 'openAddedTabs'> &
-    Pick<MoveActions, 'moveEntry'> &
+    Pick<MoveActions, 'moveEntry' | 'keepBrowserOpen' | 'emptiedByClosing'> &
     Pick<ClosingActions, 'saveAndClose'> &
     Pick<TabActions, 'naming' | 'namingBut' | 'settleHeldBack' | 'activate'>,
   deps: LinkMenuDeps,
@@ -615,6 +615,48 @@ export function createLinkMenu(
   }
 
   /**
+   * Whether "Move to ›" is asked about in the popup first: only the answer says whether the tab
+   * moves at all, and so whether anything opens along with it.
+   */
+  async function asksFirst({ tabId, targetId, copy }: TabToTarget): Promise<boolean> {
+    if (copy) return false;
+    const node = await entryOf(tabId);
+    const target = node && linkTarget(state.sync.tree.map, targetId);
+    if (!target) return false;
+    const { map } = state.sync.tree;
+    const link = { url: node.url, title: node.title };
+    const entry: Waiting = {
+      menu: 'move',
+      link,
+      source: listOf(map, node.id),
+      from: undefined,
+      nodeId: node.id,
+    };
+    return (
+      asksMove(node.id, target.id, { leave: false }) || alreadyThere(entry, target) !== undefined
+    );
+  }
+
+  /**
+   * The browser's id of the tab that moves with this answer; undefined when there is still
+   * something to ask, or when nothing moves (only the older one stays).
+   */
+  function movesWith(token: string, targetId: NodeId, given: LinkAnswer): number | undefined {
+    const entry = waiting.get(token);
+    const map = loaded()?.tree.map;
+    const target = map && linkTarget(map, targetId);
+    const node = entry?.nodeId === undefined ? undefined : map?.get(entry.nodeId);
+    if (!entry || !target || node?.type !== 'tab') return undefined;
+    if (asksMove(node.id, target.id, given)) return undefined;
+    if (!given.already && alreadyThere(entry, target)) return undefined;
+    if (given.already === 'older') {
+      const { tabs, twice } = wouldBeTwice(map!, node.id, windowOf(map!, target.id)!.id);
+      if (twice.length === 0 || twice.length === tabs.length) return undefined;
+    }
+    return node.chromeTabId ?? undefined;
+  }
+
+  /**
    * How many saved tabs "Move to ›" would open along with the tab: those of a closed window
    * that opens with all its tabs then (the setting "Open tabs moved into a closed window").
    * The tree's question about many tabs goes by this, as the popup shows no window opening.
@@ -682,10 +724,15 @@ export function createLinkMenu(
       const now = state.sync.tree.map;
       there = twice.filter(({ added }) => windowOf(now, added)?.id === windowId);
       if (!moved || there.length === 0) return moved;
+      // Stored before anything closes; one step with what follows.
+      moved = { ...moved, joins: crypto.randomUUID() };
+      await commit.flush(moved);
+      const { crossing } = commit.latest('undo') ?? {};
+      if (crossing) commit.allowCrossing(crossing);
     }
     const kept = await older.keepOlder(there, { agreed, before: { ...(moved ?? {}), previous } });
     notify(kept.said, kept.all ? { transient: true } : { outcome: 'failed' });
-    return kept.step ?? moved;
+    return kept.step;
   }
 
   /** What a move of an entry to a target needs said, now that it is agreed or needs nothing. */
@@ -1054,6 +1101,8 @@ export function createLinkMenu(
     clicked,
     entryOf,
     tabToTarget,
+    asksFirst,
+    movesWith,
     opensAlong,
     view,
     answer,

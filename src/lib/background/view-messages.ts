@@ -47,7 +47,7 @@ import type { StepNames } from './browser-actions/tabs';
 import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
 import type { createPrivateWindowsController } from './private-windows-controller';
-import type { LinkMenu } from './link-menu';
+import type { LinkAnswer, LinkMenu } from './link-menu';
 import { createOlderOne } from './older-one';
 import { TITLES_ASK, type TitleRun } from './title-run';
 
@@ -69,7 +69,15 @@ export interface ViewMessageDeps {
   /** "Add link to" in the browser's menu with its small window, and the popup's current tab. */
   links: Pick<
     LinkMenu,
-    'view' | 'answer' | 'cancel' | 'moveTo' | 'entryOf' | 'tabToTarget' | 'opensAlong'
+    | 'view'
+    | 'answer'
+    | 'cancel'
+    | 'moveTo'
+    | 'entryOf'
+    | 'tabToTarget'
+    | 'opensAlong'
+    | 'asksFirst'
+    | 'movesWith'
   >;
   /** Getting titles of saved tabs from their pages. */
   titles: Pick<TitleRun, 'start' | 'stop' | 'stopForUndo' | 'count' | 'fillsClosedList'>;
@@ -197,6 +205,17 @@ export function createViewMessages(
     return 0;
   }
 
+  /** What a view agreed to, checked again here. */
+  function linkAnswerOf(message: Extract<FromViewMessage, { type: 'link-add' }>): LinkAnswer {
+    const { already } = message;
+    return {
+      leave: message.leave === true,
+      reopen: message.reopen === true,
+      confirmed: message.confirmed === true,
+      ...(already === 'anyway' || already === 'older' ? { already } : {}),
+    };
+  }
+
   /**
    * Whether a request would open more tabs at once than the setting allows without asking.
    * Then the view asks the user and sends it again, confirmed.
@@ -215,8 +234,17 @@ export function createViewMessages(
       tellView(port, { type: 'confirm-open', count, request: message });
       return true;
     }
-    if (state.openWarning === 0 || message.confirmed) return false;
-    const count = tabsOpenedBy(message);
+    if (state.openWarning === 0) return false;
+    let asked: FromViewMessage = message;
+    if (message.type === 'link-add') {
+      // The popup's tab, whose other questions are answered now; `confirmed` is about those.
+      const { token, targetId } = message;
+      const tabId = links.movesWith(token, targetId, linkAnswerOf(message));
+      if (message.openMany || tabId === undefined) return false;
+      asked = { type: 'tab-to-target', token, tabId, targetId };
+    } else if (message.confirmed) return false;
+    else if (message.type === 'tab-to-target' && (await links.asksFirst(message))) return false;
+    const count = tabsOpenedBy(asked);
     if (count <= state.openWarning) return false;
     log('confirm-open', { count });
     tellView(port, { type: 'confirm-open', count, request: message });
@@ -511,19 +539,7 @@ export function createViewMessages(
       tellView(port, links.view(message.token));
     },
     'link-add': async (message, port) =>
-      links.answer(
-        message.token,
-        message.targetId,
-        {
-          leave: message.leave === true,
-          reopen: message.reopen === true,
-          confirmed: message.confirmed === true,
-          ...(message.already === 'anyway' || message.already === 'older'
-            ? { already: message.already }
-            : {}),
-        },
-        port,
-      ),
+      links.answer(message.token, message.targetId, linkAnswerOf(message), port),
     'link-cancel': (message) => {
       links.cancel(message.token);
     },

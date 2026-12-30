@@ -40,7 +40,7 @@
 
 {#if step}
   <div class="step-on" role="group" aria-labelledby="step-on-lead">
-    <p id="step-on-lead" title={next?.url}>
+    <p id="step-on-lead" title={next && [next.title, next.url].filter(Boolean).join('\n')}>
       {#if step.next === undefined}
         {t.quickList.stepOnNone}
       {:else}

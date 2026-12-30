@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '@/lib/i18n';
+  import { onlyFirstClick } from '@/lib/ui/first-click';
   import type { TreeClient } from './tree-client.svelte';
 
   /**
@@ -7,7 +8,7 @@
    * with `confirm-open`; the tree window and the quick list popup both use it. The same before
    * the titles of many tabs are fetched.
    */
-  let { client, onDone }: { client: TreeClient; onDone?: () => void } = $props();
+  let { client, onDone }: { client: TreeClient; onDone?: (open: boolean) => void } = $props();
 
   let dialog = $state<HTMLDialogElement>();
 
@@ -22,11 +23,16 @@
   function answer(open: boolean) {
     client.answerConfirmOpen(open);
     dialog?.close();
-    onDone?.();
+    onDone?.(open);
   }
 </script>
 
-<dialog aria-labelledby="confirmopen-title" bind:this={dialog} oncancel={() => answer(false)}>
+<dialog
+  {@attach onlyFirstClick}
+  aria-labelledby="confirmopen-title"
+  bind:this={dialog}
+  oncancel={() => answer(false)}
+>
   {#if client.confirmOpen}
     {@const { count } = client.confirmOpen}
     <h2 id="confirmopen-title">

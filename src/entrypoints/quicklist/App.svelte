@@ -104,6 +104,7 @@
   /** Came back from picking: the focus is on the entry it was opened from, not in the search. */
   let cameBack = $state(false);
   let thisTab = $state<ThisTab>();
+  let targetPick = $state<TargetPick>();
 
   function pick(what: 'move' | 'copy'): void {
     cameBack = false;
@@ -226,6 +227,7 @@
   {#if picking && currentTab}
     {#key picking}
       <TargetPick
+        bind:this={targetPick}
         {client}
         {currentWindowId}
         tab={currentTab}
@@ -308,8 +310,9 @@
 <!-- Asked while a target is picked, the answer decides: see TargetPick. -->
 <ConfirmOpen
   {client}
-  onDone={() => {
+  onDone={(open) => {
     if (!picking) closeSoon();
+    else if (!open) targetPick?.declined();
   }}
 />
 <ConfirmAcross {client} />

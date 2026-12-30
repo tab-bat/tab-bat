@@ -54,7 +54,7 @@ export interface OlderKept {
 
 export function createOlderOne(
   bg: Pick<Background, 'state' | 'lists' | 'log'>,
-  actions: Pick<MoveActions, 'moveEntry'> &
+  actions: Pick<MoveActions, 'moveEntry' | 'keepBrowserOpen' | 'emptiedByClosing'> &
     Pick<TabActions, 'namingBut'> &
     Pick<ClosingActions, 'saveAndClose'>,
 ) {
@@ -108,7 +108,9 @@ export function createOlderOne(
   /**
    * Closes a tab that goes; whether it is gone. The last open one of the older one's window
    * takes that window along, which came open with it: that closes as "Close and keep" does, so
-   * that it stays where it is in the list.
+   * that it stays where it is in the list. Any other window a tab takes along closes without a
+   * step of its own, as one a move emptied. Where it is all the browser has open, the Tab-Bat
+   * window opens first: the browser would quit in the middle of the step.
    */
   async function closed(tab: TabNode, older: TabNode): Promise<boolean> {
     const window = windowOf(map(), tab.id);
@@ -118,12 +120,25 @@ export function createOlderOne(
       windowOf(map(), older.id)?.id === window.id &&
       !tabsInOrder(map(), window.id).some((one) => one.chromeTabId !== null && one.id !== tab.id);
     const tabId = tab.chromeTabId!;
+    // ignore: gone already: it takes no window along.
+    const windowId = (await gone(browser.tabs.get(tabId)))?.windowId;
+    await actions.keepBrowserOpen({ tabIds: [tabId], windowIds: [] });
     if (last) await actions.saveAndClose(window.id);
-    else await closeTabs(tabId);
+    else {
+      if (windowId !== undefined) actions.emptiedByClosing([windowId], [tabId]);
+      await closeTabs(tabId);
+    }
     // Chrome answers for a window before its tabs are gone, and also while a page still asks.
     for (let waited = 0; ; waited += CLOSED_CHECK_MS) {
       if ((await gone(browser.tabs.get(tabId))) === undefined) return true;
-      if (!last || waited >= CLOSE_WAIT_MS) return false;
+      if (!last) {
+        // Its page asks: a "Leave" that comes later closes and keeps it, and is not the user
+        // being done with it. Its window is not empty after all.
+        state.sync.noteAskedTab(tab.id);
+        if (windowId !== undefined) state.movedAway.delete(windowId);
+        return false;
+      }
+      if (waited >= CLOSE_WAIT_MS) return false;
       await new Promise((resolve) => setTimeout(resolve, CLOSED_CHECK_MS));
     }
   }
@@ -203,7 +218,13 @@ export function createOlderOne(
             : texts.olderKept(twice.length);
     const all = removed.length === twice.length;
     if (removed.length === 0) return { said, all };
-    const close = (before.close ?? []).filter((id) => !removed.includes(id));
+    // A window the step opened that closed again with the tab stays out: redo would open it,
+    // with all its tabs.
+    const close = (before.close ?? []).filter((id) => {
+      const node = map().get(id);
+      const closedAgain = node?.type === 'window' && node.chromeWindowId === null;
+      return !closedAgain && !removed.includes(id);
+    });
     const back = [...moveBack].filter((id) => !removed.includes(id));
     return {
       said,

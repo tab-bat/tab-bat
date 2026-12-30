@@ -105,6 +105,32 @@ describe('"Close and keep, open the next"', () => {
     expect(t.commit.undoState().undo).toHaveLength(1);
   });
 
+  it('undo of a step that opens a tab in another window: no window is kept open for it', async () => {
+    const { t, current, press } = await reading();
+    await press(true, 'next-1');
+    const other = await openWindow(t, 2);
+    const [reopened] = other.tabs as [NodeId];
+    t.browserModel.removeTab(tab(t, reopened)!.chromeTabId!);
+    t.commit.enqueue(() => {
+      t.state.sync.saveTab(reopened);
+      return { label: 'x', close: ['next-1'], reopen: [reopened] };
+    });
+    await t.settle();
+    const order: string[] = [];
+    for (const name of ['create', 'remove'] as const) {
+      const mock = vi.mocked(browser.tabs[name] as (...args: unknown[]) => Promise<unknown>);
+      const real = mock.getMockImplementation()!;
+      mock.mockImplementation((...args) => {
+        order.push(name);
+        return real(...args);
+      });
+    }
+    await t.fromView({ type: 'undo' });
+    expect(order).toEqual(['remove', 'create']);
+    expect(isOpen(t, 'next-1')).toBe(false);
+    expect(isOpen(t, current)).toBe(false);
+  });
+
   it('the tab named opens, also when the queue changed since; one deleted meanwhile does not', async () => {
     const { t, press } = await reading();
     await t.fromView({ type: 'queue', nodeIds: ['next-3'], move: 'next' });

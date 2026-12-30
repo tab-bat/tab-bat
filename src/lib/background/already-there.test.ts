@@ -9,7 +9,7 @@ import 'fake-indexeddb/auto';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { t as texts } from '../i18n';
-import type { FromViewMessage, ToViewMessage } from '../messages';
+import { confirmed, type FromViewMessage, type ToViewMessage } from '../messages';
 import type { ListInfo } from '../tree/lists';
 import { cleanItems } from '../tree/markdown';
 import { windowOf } from '../tree/rules';
@@ -22,6 +22,7 @@ import {
   type TabNode,
   type WindowNode,
 } from '../tree/types';
+import { WINDOW_CLOSE_GRACE_MS } from './context';
 import { testBackground } from './test-background';
 import { closesEmptied, fakeChrome, openWindow } from './test-chrome';
 
@@ -95,7 +96,10 @@ async function keepOlder(t: Background) {
   await t.fromView({ type: 'keep-older', pairs, key });
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 describe('in the tree: done, then said', () => {
   it('every way in tells the view, with the step to undo', async () => {
@@ -197,6 +201,14 @@ describe('"Keep only the older one"', () => {
     expect(tab(t, one)).toBeUndefined();
     expect(tab(t, 'r2')).toMatchObject({ note: 'Read it' });
     expect(t.browserModel.windows.get(1)!.tabs.map((x) => x.id)).toEqual([12, 13]);
+    // Closed as it was, none of its saved tabs opened; the same in another round.
+    for (const kind of ['undo', 'redo'] as const) {
+      expect(tree(t).get('r')).toMatchObject({ chromeWindowId: null });
+      expect(['r1', 'r2', 'r3'].filter((id) => isOpen(t, id))).toEqual([]);
+      await t.fromView({ type: kind });
+    }
+    expect(tree(t).get('r')).toMatchObject({ chromeWindowId: null });
+    expect(['r1', 'r2', 'r3'].filter((id) => isOpen(t, id))).toEqual([]);
   });
 
   it('each with its own note: both stay, and it says why', async () => {
@@ -358,6 +370,104 @@ describe('from the popup: asked first', () => {
     expect(children(t, one)).toEqual([tabs[1]]);
     expect(isOpen(t, one)).toBe(true);
     expect(isOpen(t, tabs[1]!)).toBe(true);
+  });
+
+  /** The only tab of window 1 has the address of r2; its window named or not. */
+  async function onlyTab(named: boolean) {
+    const showTreeWindow = vi.fn(() => Promise.resolve());
+    const t = await testBackground({ lists: LISTS, showTreeWindow });
+    const a = await openWindow(t, 1, { tabs: 1 });
+    await reading(t);
+    fakeChrome(t);
+    closesEmptied(t);
+    const [one] = a.tabs as [NodeId];
+    t.commit.enqueue(() => {
+      if (named) tree(t).update<WindowNode>(a.window, { name: 'Here' });
+      tree(t).update<TabNode>('r2', { url: tab(t, one)!.url });
+    });
+    await t.settle();
+    return { t, one, window: a.window, showTreeWindow };
+  }
+  /** Past the time after which a window that closed is a step "Window closed". */
+  const pastGrace = async (t: Background) => {
+    await vi.advanceTimersByTimeAsync(WINDOW_CLOSE_GRACE_MS + 200);
+    await t.settle();
+  };
+
+  it('the last tab of its window: one step, one undo brings both back', async () => {
+    for (const named of [true, false]) {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+      const { t, one, window } = await onlyTab(named);
+      await move(t);
+      await answer(t, { already: 'older' });
+      await pastGrace(t);
+      expect(t.commit.undoState().undo).toHaveLength(1);
+      await t.fromView({ type: 'undo' });
+      expect(isOpen(t, one)).toBe(true);
+      expect(inWindow(t, one)).toBe(window);
+    }
+  });
+
+  it('the browser’s last tab: the Tab-Bat window is there before it closes', async () => {
+    const { t, showTreeWindow } = await onlyTab(true);
+    await move(t);
+    const order: string[] = [];
+    showTreeWindow.mockImplementation(() => Promise.resolve(void order.push('shown')));
+    const remove = vi.mocked(browser.tabs.remove).getMockImplementation()!;
+    vi.mocked(browser.tabs.remove).mockImplementation(((id: number[], done: () => void) => {
+      order.push('closed');
+      return remove(id, done);
+    }) as never);
+    await answer(t, { already: 'older' });
+    expect(order).toEqual(['shown', 'closed']);
+  });
+
+  it('its page asks, and "Leave" comes later: saved, not done with; no next one opens', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { t, one, window } = await onlyTab(true);
+    t.commit.enqueue(() => {
+      const saved = { chromeTabId: null, pinned: false, active: false } as const;
+      const url = 'https://example.com/next';
+      tree(t).insert({ id: 'next', type: 'tab', url, title: 'next', ...saved }, window);
+      tree(t).update<WindowNode>(window, { nextOnClose: 'order' });
+    });
+    await t.settle();
+    await move(t);
+    vi.mocked(browser.tabs.remove).mockResolvedValueOnce(undefined as never);
+    await answer(t, { already: 'older' });
+    expect(isOpen(t, one)).toBe(true);
+    // As browsers do: they do not always say that the window closes with it.
+    t.browserModel.windows.delete(1);
+    t.events.tabRemoved(11, { isWindowClosing: false, windowId: 1 });
+    t.events.windowRemoved(1);
+    await pastGrace(t);
+    expect(tab(t, one)).toMatchObject({ chromeTabId: null });
+    expect(isOpen(t, 'next')).toBe(false);
+  });
+
+  it('asked before the question about many tabs, which only comes if the tab moves', async () => {
+    const { t, one } = await world();
+    t.state.moveIntoSaved = 'open-all';
+    t.state.openWarning = 1;
+    const last = () => t.views.findLast((m) => m.type !== 'patch' && m.type !== 'done');
+    await move(t);
+    expect(ask(t)?.link?.ask?.already).toBeDefined();
+    expect(t.views.some((m) => m.type === 'confirm-open')).toBe(false);
+    // "Move anyway" opens the window with all its tabs: asked now, and nothing moved yet.
+    await answer(t, { already: 'anyway' });
+    const many = last() as Extract<ToViewMessage, { type: 'confirm-open' }>;
+    expect(many).toMatchObject({ type: 'confirm-open', count: 3 });
+    expect(inWindow(t, one)).not.toBe('r');
+    await t.fromView(confirmed(many.request));
+    expect(inWindow(t, one)).toBe('r');
+
+    const { t: u, one: other } = await world();
+    u.state.moveIntoSaved = 'open-all';
+    u.state.openWarning = 1;
+    await move(u);
+    await answer(u, { already: 'older' });
+    expect(u.views.some((m) => m.type === 'confirm-open')).toBe(false);
+    expect(tab(u, other)).toBeUndefined();
   });
 
   it('the last tab of a window worked tab by tab: no next one opens', async () => {

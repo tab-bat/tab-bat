@@ -413,6 +413,8 @@ export type FromViewMessage =
       leave?: boolean;
       reopen?: boolean;
       confirmed?: boolean;
+      /** A tab moved: the user agreed to open many tabs at once (see `confirm-open`). */
+      openMany?: boolean;
       /**
        * It is in the target's window already: goes there all the same, or (a tab) closes here
        * and only the older one stays. Without it the background asks.
@@ -659,6 +661,7 @@ export const CONFIRMABLE = [
   'open-private',
   'get-titles',
   'tab-to-target',
+  'link-add',
   'batch',
 ] as const;
 export type ConfirmableMessage = Extract<FromViewMessage, { type: (typeof CONFIRMABLE)[number] }>;
@@ -667,6 +670,8 @@ export function isConfirmable(message: FromViewMessage): message is ConfirmableM
 }
 /** The request again, after the user agreed. */
 export function confirmed(request: ConfirmableMessage): ConfirmableMessage {
+  // Its `confirmed` is the yes to another question.
+  if (request.type === 'link-add') return { ...request, openMany: true };
   return { ...request, confirmed: true };
 }
 

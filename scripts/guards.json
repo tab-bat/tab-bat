@@ -5993,7 +5993,7 @@
     "id": "undo-last-tab-closes-last",
     "what": "undo closes a window's last tab only after the one it opens again there, so the window stays",
     "file": "src/lib/background/browser-actions/undo.ts",
-    "pattern": "const later = movesOn || !step.reopen?.length ? [] : closesLast(close);",
+    "pattern": "const later = movesOn ? [] : closesLast(close, step);",
     "mutation": "const later: NodeId[] = [];",
     "tests": ["src/lib/background/step-on.test.ts"]
   },
@@ -6038,11 +6038,51 @@
     "tests": ["src/lib/background/already-there.test.ts"]
   },
   {
+    "id": "already-redo-keeps-closed",
+    "what": "redo of keeping the older one opens no window that was closed at the end of it",
+    "file": "src/lib/background/older-one.ts",
+    "pattern": "return !closedAgain && !removed.includes(id);",
+    "mutation": "return !removed.includes(id);",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-late-leave-saved",
+    "what": "a tab whose page asked is saved when it closes later, not done with",
+    "file": "src/lib/background/older-one.ts",
+    "pattern": "state.sync.noteAskedTab(tab.id);",
+    "mutation": "void 0;",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-last-tab-one-step",
+    "what": "the last tab of its window takes it along without a step of its own",
+    "file": "src/lib/background/older-one.ts",
+    "pattern": "if (windowId !== undefined) actions.emptiedByClosing([windowId], [tabId]);",
+    "mutation": "",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-browser-stays-open",
+    "what": "the Tab-Bat window opens before the last tab of the browser closes",
+    "file": "src/lib/background/older-one.ts",
+    "pattern": "await actions.keepBrowserOpen({ tabIds: [tabId], windowIds: [] });",
+    "mutation": "",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-many-asked-after",
+    "what": "many tabs that open with a move are asked about also after another question",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "if (message.openMany || tabId === undefined) return false;",
+    "mutation": "return false;",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
     "id": "already-window-stays",
     "what": "a window whose last open tab goes for its older one stays in the list",
     "file": "src/lib/background/older-one.ts",
-    "pattern": "if (last) await actions.saveAndClose(window.id);\n    else await closeTabs",
-    "mutation": "await closeTabs",
+    "pattern": "if (last) await actions.saveAndClose(window.id);\n    else {",
+    "mutation": "{",
     "tests": ["src/lib/background/already-there.test.ts"]
   },
   {

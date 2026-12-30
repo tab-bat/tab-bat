@@ -117,6 +117,8 @@ function setup(start: Faults = {}) {
     activate: vi.fn(async () => undefined),
     settleHeldBack: () => Promise.resolve(),
     saveAndClose: () => Promise.resolve(),
+    keepBrowserOpen: () => Promise.resolve(),
+    emptiedByClosing: () => undefined,
     naming: (_ids: readonly NodeId[], _text: unknown, plain: string) => ({ label: plain }),
     namingBut: (_ids: readonly NodeId[], _text: unknown, plain: string) => () => ({
       label: plain,

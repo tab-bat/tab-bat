@@ -82,7 +82,7 @@ export function createUndoActions(
     const movesOn = step.crossing !== undefined;
     // The last open tabs of a window that others open in again below close after those, so that
     // the window stays, and with it the browser.
-    const later = movesOn || !step.reopen?.length ? [] : closesLast(close);
+    const later = movesOn ? [] : closesLast(close, step);
     const laterTabs = openOf(later).tabIds;
     await closingTogether(async () => {
       for (const nodeId of close) {
@@ -217,19 +217,29 @@ export function createUndoActions(
   }
 
   /**
-   * Those of the entries to close that are the last open tabs of their window; not of a private
-   * window, whose entries go with their tabs.
+   * Those of the entries to close that are the last open tabs of a window in which `step` opens
+   * others again; not of a private window, whose entries go with their tabs.
    */
-  function closesLast(close: readonly NodeId[]): NodeId[] {
+  function closesLast(close: readonly NodeId[], step: UndoStep): NodeId[] {
+    const opensIn = new Set((step.reopen ?? []).map((id) => windowThen(step, id)));
     return close.filter((id) => {
       const node = state.sync.tree.get(id);
       if (node?.type !== 'tab' || node.chromeTabId === null) return false;
       const window = windowOf(state.sync.tree.map, id);
-      if (!window || neverStored(window.listId)) return false;
+      if (!window || neverStored(window.listId) || !opensIn.has(window.id)) return false;
       return !tabsInOrder(state.sync.tree.map, window.id).some(
         (tab) => tab.chromeTabId !== null && !close.includes(tab.id),
       );
     });
+  }
+
+  /** The window an entry is in (or is) once the step is taken back. */
+  function windowThen({ previous }: UndoStep, id: NodeId): NodeId | undefined {
+    const at = (one: NodeId) => previous.get(one) ?? state.sync.tree.get(one);
+    for (let node = at(id); node; node = node.parentId ? at(node.parentId) : undefined) {
+      if (node.type === 'window') return node.id;
+    }
+    return undefined;
   }
 
   /** The browser's windows without tabs that are about to close, which are in no entry any more. */
