@@ -81,6 +81,13 @@ const entryOf = (t: Background, windowId: number) =>
 const said = (t: Background) =>
   t.views.flatMap((m) => (m.type === 'notice' && /did not close/.test(m.message) ? [m] : []));
 
+/** The entries Tab-Bat set out to open in a new window. */
+const openedAnew = (t: Background) =>
+  t.logged.flatMap((entry) => {
+    const data = entry.data as { node?: NodeId; plan?: string } | undefined;
+    return entry.kind === 'restore' && data?.plan === 'window' ? [data.node] : [];
+  });
+
 const view = (t: Background, message: FromViewMessage) => {
   void t.fromView(message);
   return passes(0);
@@ -160,17 +167,49 @@ describe.each([
   it('undo afterwards opens nothing a second time', async () => {
     const t = await testBackground({ lists: LISTS });
     const id = await openWindow(t, 1);
-    const create = vi.spyOn(browser.windows, 'create');
     closing(t, { answers }).asking.add(1);
     await view(t, { type: 'delete', nodeId: id });
     await passes(CLOSE_LOOK_MS + 200);
     await view(t, { type: 'undo' });
     await passes(CLOSE_WAIT_MS);
-    expect(create).not.toHaveBeenCalled();
+    expect(openedAnew(t)).toEqual([]);
     expect(entryOf(t, 1)?.id).toBe(id);
     expect((t.state.sync.tree.childrenOf(id) as TabNode[]).map((n) => n.chromeTabId)).toEqual([
       11, 12,
     ]);
+  });
+
+  it.each([500, 1500])('undo while it still is open, %i ms after: the same window', async (ms) => {
+    const t = await testBackground({ lists: LISTS });
+    const id = await openWindow(t, 1);
+    closing(t, { answers }).asking.add(1);
+    await view(t, { type: 'delete', nodeId: id });
+    await passes(ms);
+    await view(t, { type: 'undo' });
+    await passes(CLOSE_LOOK_MS + 2000);
+    expect(openedAnew(t)).toEqual([]);
+    expect(entryOf(t, 1)?.id).toBe(id);
+    expect(t.state.sync.tree.childrenOf(ROOT_ID)).toHaveLength(1);
+    // The user took it back: nothing to say.
+    expect(said(t)).toEqual([]);
+  });
+
+  it('several selected windows: asked together, one notice, the queue held up once', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const ids = [await openWindow(t, 1), await openWindow(t, 2), await openWindow(t, 3)];
+    const { asking, asked } = closing(t, { answers });
+    asking.add(1).add(2).add(3);
+    await view(t, {
+      type: 'batch',
+      label: 'Closed',
+      messages: ids.map((nodeId, i) =>
+        i === 1 ? { type: 'delete', nodeId } : { type: 'save-close', nodeId },
+      ),
+    });
+    expect(asked).toEqual([1, 2, 3]);
+    await passes(CLOSE_LOOK_MS + 200);
+    expect(said(t).map((m) => m.message)).toEqual([expect.stringMatching(/^3 windows/)]);
+    expect([1, 2, 3].map((windowId) => entryOf(t, windowId)?.id)).toEqual(ids);
   });
 
   it('answered "Leave" later: it is gone as it was to be', async () => {
@@ -187,6 +226,57 @@ describe.each([
     expect(node.archivedAt).toBeUndefined();
     expect(t.state.sync.tree.childrenOf(id)).toHaveLength(2);
   });
+});
+
+it('a window back later than the look counts in no later notice', async () => {
+  const t = await testBackground({ lists: LISTS });
+  const one = await openWindow(t, 1);
+  const two = await openWindow(t, 2);
+  closing(t, { answers: true }).asking.add(1).add(2);
+  // Not readable at the look: nothing is told then.
+  const model = t.browserModel.windows.get(1)!;
+  t.browserModel.windows.delete(1);
+  await view(t, { type: 'save-close', nodeId: one });
+  await passes(CLOSE_LOOK_MS + 200);
+  t.browserModel.windows.set(1, model);
+  t.events.tabCreated(t.browserModel.addTab(1, 13, 'https://example.com/13'));
+  await passes(100);
+  expect(entryOf(t, 1)?.id).toBe(one);
+  await view(t, { type: 'save-close', nodeId: two });
+  await passes(CLOSE_LOOK_MS + 200);
+  expect(said(t).map((m) => m.message)).toEqual([expect.stringMatching(/^The window/)]);
+});
+
+it('undo of a tab closed and kept that is still open: the same tab', async () => {
+  const t = await testBackground({ lists: LISTS });
+  await openWindow(t, 1);
+  const { id } = t.state.sync.nodeOfTab(11)!;
+  vi.spyOn(browser.tabs, 'remove').mockImplementation(
+    (() => new Promise(() => undefined)) as never,
+  );
+  vi.spyOn(browser.tabs, 'get').mockImplementation(((tabId: number) =>
+    Promise.resolve(t.browserModel.tab(tabId))) as never);
+  const create = vi.spyOn(browser.tabs, 'create');
+  await view(t, { type: 'save-close', nodeId: id });
+  await passes(CLOSE_WAIT_MS + 500);
+  await view(t, { type: 'undo' });
+  await passes(1000);
+  expect(create).not.toHaveBeenCalled();
+  expect(t.state.sync.nodeOfTab(11)?.id).toBe(id);
+});
+
+it('undo right after a close without a question opens the window anew', async () => {
+  const t = await testBackground({ lists: LISTS });
+  const id = await openWindow(t, 1);
+  const { asking, close } = closing(t, { answers: true });
+  asking.add(1);
+  await view(t, { type: 'save-close', nodeId: id });
+  await view(t, { type: 'undo' });
+  // The browser takes a moment to close it.
+  await passes(200);
+  close(1);
+  await passes(2000);
+  expect(openedAnew(t)).toEqual([id]);
 });
 
 it('a timer that fires a little before its time by the clock: looked at all the same', async () => {

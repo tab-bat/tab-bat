@@ -188,6 +188,31 @@ describe('a window that works through its tabs', () => {
     expect(t.state.nextOpening.size).toBe(0);
   });
 
+  it('its last open tab closed and kept, "Leave" on its page only later: it stays, no next tab', async () => {
+    const t = await testBackground();
+    const { createdTabs, createdWindows } = fakeChrome(t);
+    await openWindow(t, 2, { 20: 'https://example.com/other' });
+    const w = await openWindow(t, 1, { 10: 'https://example.com/a' });
+    await nextOnClose(t, w, 'next');
+    const kept = t.state.sync.nodeOfTab(10)!.id;
+    // The page asks: the browser closes nothing yet.
+    vi.spyOn(browser.tabs, 'remove').mockResolvedValue(undefined as never);
+    await t.fromView({ type: 'save-close', nodeId: kept });
+    expect(t.state.sync.nodeOfTab(10)).toBeUndefined();
+    // An event of the tab links it again.
+    t.events.tabUpdated(10, { title: 'A' }, t.browserModel.tab(10)!);
+    await t.settle();
+    expect(t.state.sync.nodeOfTab(10)?.id).toBe(kept);
+    closeTab(t, 1, 10, false);
+    t.browserModel.windows.delete(1);
+    t.events.windowRemoved(1);
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    await t.settle();
+    expect(createdWindows).toEqual([]);
+    expect(createdTabs).toEqual([]);
+    expect(t.state.sync.tree.get(kept)).toMatchObject({ type: 'tab', chromeTabId: null });
+  });
+
   it('a tab opened for a title keeps the window open a while: it opens again once it closed', async () => {
     const t = await testBackground();
     const { createdWindows } = fakeChrome(t);

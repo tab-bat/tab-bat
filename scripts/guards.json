@@ -5065,8 +5065,8 @@
     "id": "closed-tab-names-its-list",
     "what": "the step of a tab the browser closed tells the list of the title it names, so that a private one stays out of the session's memory",
     "file": "src/lib/background/browser-events.ts",
-    "pattern": "      if (node && !isWindowClosing) return { ...named!, reopen: [node.id] };",
-    "mutation": "      if (node && !isWindowClosing) return { label: named!.label, reopen: [node.id] };",
+    "pattern": "      if (node && !isWindowClosing && !kept) return { ...named!, reopen: [node.id] };",
+    "mutation": "      if (node && !isWindowClosing && !kept) return { label: named!.label, reopen: [node.id] };",
     "tests": ["src/lib/background/private-steps.test.ts"]
   },
   {
@@ -5193,7 +5193,7 @@
     "id": "stayed-open-not-while-closing",
     "what": "a late event of a window that is closing brings no entry back",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "if (this.now() - asked.at < CLOSE_LOOK_MS) return false;",
+    "pattern": "if (!atOnce && this.now() - asked.at < CLOSE_LOOK_MS) return false;",
     "mutation": "",
     "tests": ["src/lib/tree/still-open.test.ts"]
   },
@@ -5214,11 +5214,11 @@
     "tests": ["src/lib/tree/still-open.test.ts"]
   },
   {
-    "id": "stayed-open-deletes-nothing-changed",
-    "what": "a window deleted, stayed open and changed since is not deleted when its page is left later",
+    "id": "stayed-open-not-deleted-at-quit",
+    "what": "a window that was to be deleted and stayed open is not deleted when it closes, as the browser may be quitting",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "if (contentOf(nodes) !== stayed.content) return false;",
-    "mutation": "",
+    "pattern": "this.noteLateAnswer(windowId, nodeId);",
+    "mutation": "if (nodeId) return void this.removeNode(nodeId);",
     "tests": ["src/lib/tree/still-open.test.ts"]
   },
   {
@@ -5228,6 +5228,38 @@
     "pattern": "await inTime(all, CLOSE_WAIT_MS, { timer: realTimer, late: () => undefined });",
     "mutation": "await all;",
     "tests": ["src/lib/background/still-open.test.ts"]
+  },
+  {
+    "id": "stayed-open-undo-opens-no-second",
+    "what": "undo of a close opens no second window while the first is still open",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "if (window) state.sync.takeCloseBack(window);",
+    "mutation": "",
+    "tests": ["src/lib/background/still-open.test.ts"]
+  },
+  {
+    "id": "closed-kept-tab-stays",
+    "what": "a tab closed and kept whose page asked first is not deleted for the next tab when it closes later",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "!quiet && !strayed && !kept ? actions.nextFor(node.id)",
+    "mutation": "!quiet && !strayed ? actions.nextFor(node.id)",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "private-asked-tabs-forgotten",
+    "what": "the address of a private tab whose page asked does not stay in memory after its window",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (!this.tree.get(asked.nodeId)) this.askedTabs.delete(tabId);",
+    "mutation": "",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "start-closes-only-the-tree-window",
+    "what": "the start closes no tab with Tab-Bat's page in a window of the user",
+    "file": "src/lib/tree-window.ts",
+    "pattern": "if (stopped || window === undefined || !isTreeWindow(window)) return;",
+    "mutation": "if (stopped || window === undefined) return;",
+    "tests": ["src/lib/tree-window.test.ts"]
   },
   {
     "id": "key-with-its-check",

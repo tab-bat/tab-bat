@@ -40,7 +40,7 @@ import { canOpenAtStart } from '../tree/start-windows';
 import { canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
 import { nextOnCloseKnownSetting } from '../settings';
 import { canOpenWithWindow } from '../tree/start-tabs';
-import { closeTabs, closeWindows, tellView } from './browser-io';
+import { closeTabs, tellView } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
 import type { StepNames } from './browser-actions/tabs';
 import { acrossUndo, type AcrossUndo } from './browser-actions/move';
@@ -103,6 +103,8 @@ export function createViewMessages(
     activate,
     openTabIdsOf,
     openNextFirst,
+    closeAsked,
+    closingTogether,
     saveAndClose,
     settledEntry,
     saveCloseOthers,
@@ -228,7 +230,7 @@ export function createViewMessages(
     const moved = state.sync.moveToArchive(ids);
     const { archived, full, others, dropped } = moved;
     // First the windows: what is said comes last, when nothing can be left half done any more.
-    await closeWindows(moved.windowIds);
+    await closeAsked(moved.windowIds);
     if (archived.length + full.length > 0) {
       // Counts only: nothing of the windows.
       log('move-to-archive', {
@@ -308,7 +310,7 @@ export function createViewMessages(
       }
       const result = state.sync.deleteNode(message.nodeId, { withChildren });
       if (!result) return;
-      await closeWindows(result.windowIds);
+      await closeAsked(result.windowIds);
       await closeTabs(result.tabIds);
       // A dissolved group lets go of its tabs in the browser, too.
       if (windowNodeId !== undefined) await applyGroups(windowNodeId);
@@ -919,7 +921,9 @@ export function createViewMessages(
       (message) => message.type !== 'batch' && message.type !== 'undo' && message.type !== 'redo',
     );
     const steps: (Undoable | void)[] = [];
-    for (const message of parts) steps.push(await handleViewMessage(message, port));
+    await closingTogether(async () => {
+      for (const message of parts) steps.push(await handleViewMessage(message, port));
+    });
     // A part that could not be undone keeps the batch from being a step; a delete of an
     // entry that is gone by now (elsewhere, another view) and a refused move do not.
     const blocking = steps.some((step, i) => !step && parts[i]?.type !== 'delete');

@@ -347,7 +347,10 @@ export function createBrowserEvents(
       // else the tab takes the window along (the browser does not always say so), which then
       // opens again with the next.
       const quiet = node !== undefined && state.quietTabs.delete(tabId);
-      const plan = node && !quiet && !strayed ? actions.nextFor(node.id) : undefined;
+      // Closed and kept in Tab-Bat a while ago, its page's question answered only now: saved,
+      // not done with, and its close is a step already.
+      const kept = sync.isClosedKept(tabId);
+      const plan = node && !quiet && !strayed && !kept ? actions.nextFor(node.id) : undefined;
       if (plan?.stays) {
         closing?.drop();
         if (!isWindowClosing) enqueue(() => actions.openNext(plan));
@@ -363,7 +366,7 @@ export function createBrowserEvents(
       // The tab in front closed beside several other open tabs: the window's rule, not the
       // browser, picks the one that comes to the front, right after the browser's own choice.
       const front =
-        node && !quiet && !strayed && !plan && wasInFront && !isWindowClosing
+        node && !quiet && !strayed && !kept && !plan && wasInFront && !isWindowClosing
           ? actions.frontFor(node.id)
           : undefined;
       if (front !== undefined) {
@@ -374,7 +377,7 @@ export function createBrowserEvents(
       const named =
         node && actions.naming([node.id], t.background.tabClosed, t.background.tabClosedPlain);
       sync.tabRemoved(tabId, { isWindowClosing: isWindowClosing && !strayed });
-      if (node && !isWindowClosing) return { ...named!, reopen: [node.id] };
+      if (node && !isWindowClosing && !kept) return { ...named!, reopen: [node.id] };
     });
   }
 

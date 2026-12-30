@@ -30,7 +30,6 @@ import { pairSplit } from './split';
 import {
   CLOSE_ANSWER_MS,
   CLOSE_LOOK_MS,
-  contentOf,
   openShape,
   type AskedTab,
   type AskedToClose,
@@ -579,10 +578,12 @@ export class TreeSync {
    * `CLOSE_LOOK_MS` stays open: it comes back (`takeBackStaying`).
    */
   private readonly closingByUs = new Map<number, AskedToClose>();
-  /** Windows that stayed open, for an answer that comes later (`answeredLate`). */
+  /** Windows that stayed open, for an answer that comes later (`noteLateAnswer`). */
   private readonly stayed = new Map<number, StayedOpen>();
-  /** The entries of the windows that stayed open since the last `takeStayedOpen`. */
-  private stayedOpen: NodeId[] = [];
+  /** What windows closing now become, by their entry, with their `closingSince` (`lateWish`). */
+  private readonly lateWishes = new Map<NodeId, { wish: StayedOpen['wish']; since: number }>();
+  /** The entries of the windows that stayed open, until told (`takeStayedOpen`). */
+  private readonly stayedOpen = new Map<number, NodeId>();
   /** Browser tabs closed and kept a moment ago: their pages may ask as well. */
   private readonly askedTabs = new Map<number, AskedTab>();
   private readonly newId: () => NodeId;
@@ -787,6 +788,7 @@ export class TreeSync {
     for (const [windowId, { nodeIds }] of this.stayed) {
       if ([...previous.keys()].some((id) => nodeIds.has(id))) this.stayed.delete(windowId);
     }
+    for (const id of previous.keys()) this.lateWishes.delete(id);
     /** What the step put into the archive, not opened from there before it. */
     const archived = new Set(
       [...previous].flatMap(([id, before]) =>
@@ -1069,6 +1071,8 @@ export class TreeSync {
       this.ours.clear();
       this.closingByUs.clear();
       this.stayed.clear();
+      this.stayedOpen.clear();
+      this.lateWishes.clear();
       this.askedTabs.clear();
       this.savedAtQuit = new Set(savedAtQuit);
     }
@@ -2451,6 +2455,30 @@ export class TreeSync {
     return this.windowOf(node.id) === windowNodeId ? node : undefined;
   }
 
+  /**
+   * Whether an open tab is one that was closed and kept a moment ago (up to `until`), its page
+   * asking first: when it closes, it is saved, and not done with as a tab the user closes.
+   */
+  isClosedKept(tabId: number, until = this.now()): boolean {
+    const asked = this.askedTabs.get(tabId);
+    const node = this.nodeOfTab(tabId);
+    return (
+      asked !== undefined &&
+      node?.id === asked.nodeId &&
+      node.url === asked.url &&
+      until - asked.at <= CLOSE_ANSWER_MS
+    );
+  }
+
+  /** The close of a window is finished: the tabs of it closed and kept before are saved. */
+  private keepAskedTabs(windowNodeId: NodeId, closedAt: number): void {
+    for (const { id, chromeTabId } of this.openTabsOf(windowNodeId)) {
+      if (chromeTabId === null) continue;
+      if (this.isClosedKept(chromeTabId, closedAt)) this.unlinkTab(id);
+      this.askedTabs.delete(chromeTabId);
+    }
+  }
+
   /** An open tab is closed and kept: what it was, should its page ask (`stillAsked`). */
   private noteAskedTab(nodeId: NodeId): void {
     const node = this.tree.get(nodeId);
@@ -2554,15 +2582,14 @@ export class TreeSync {
     this.followWindow(read);
     const nodeId = this.windowNodes.get(read.id);
     if (nodeId === undefined) return;
-    this.stayedOpen.push(nodeId);
-    if (nodeId !== asked.nodeId) return;
+    this.stayedOpen.set(read.id, nodeId);
+    if (nodeId !== asked.nodeId || asked.wish === 'delete') return;
     const nodes = [this.tree.require(nodeId), ...this.tree.descendantsOf(nodeId)];
     this.stayed.set(read.id, {
       nodeId,
       at: asked.at,
       wish: asked.wish,
       shape: openShape(nodes),
-      content: contentOf(nodes),
       nodeIds: new Set(nodes.map((n) => n.id)),
     });
   }
@@ -2572,11 +2599,13 @@ export class TreeSync {
     return this.closingByUs.has(windowId);
   }
 
-  /** The entries of the windows that stayed open though Tab-Bat closed them, each told once. */
-  takeStayedOpen(): NodeId[] {
-    const entries = this.stayedOpen.filter((id) => this.tree.get(id));
-    this.stayedOpen = [];
-    return entries;
+  /** The entries of those of these windows that stayed open though Tab-Bat closed them. */
+  takeStayedOpen(windowIds: readonly number[]): NodeId[] {
+    return windowIds.flatMap((windowId) => {
+      const nodeId = this.stayedOpen.get(windowId);
+      this.stayedOpen.delete(windowId);
+      return nodeId !== undefined && this.tree.get(nodeId) ? [nodeId] : [];
+    });
   }
 
   /** A window is about to be closed by Tab-Bat: how its entries are now, before that. */
@@ -2594,6 +2623,7 @@ export class TreeSync {
       topAfter: [],
     };
     this.stayed.delete(windowId);
+    this.stayedOpen.delete(windowId);
     this.closingByUs.set(windowId, asked);
     return asked;
   }
@@ -2619,8 +2649,12 @@ export class TreeSync {
    * as a window of its own; but never across the border of a private list, in either direction:
    * then it stays out of the tree, as its pages would get into a list stored differently.
    */
-  private takeBackStaying(read: BrowserWindow, asked: AskedToClose): boolean {
-    if (this.now() - asked.at < CLOSE_LOOK_MS) return false;
+  private takeBackStaying(
+    read: BrowserWindow,
+    asked: AskedToClose,
+    { atOnce = false }: { atOnce?: boolean } = {},
+  ): boolean {
+    if (!atOnce && this.now() - asked.at < CLOSE_LOOK_MS) return false;
     const entry = this.tree.get(asked.nodeId);
     const listId = entry ? listOf(this.tree.map, asked.nodeId) : asked.listId;
     const active = this.activeLists?.();
@@ -2690,25 +2724,59 @@ export class TreeSync {
 
   /**
    * A window that stayed open closes after all, its question answered with "Leave" only now:
-   * it becomes what the user wanted when closing it. Only while nothing changed in it: other
-   * tabs or addresses, or for one to be deleted anything at all, make it a window that closes
-   * as any other. Returns whether it is dealt with.
+   * once the close is finished, it becomes what the user wanted when closing it (`lateWish`).
+   * Only marked here, as the browser may be quitting: the next session then finds the window
+   * as it was. Only while its tabs are the same; and never deleted, as nobody can tell this
+   * from a window the user stayed in and closes now: it goes as any other then.
    */
-  private answeredLate(windowId: number, nodeId: NodeId): boolean {
+  private noteLateAnswer(windowId: number, nodeId: NodeId): void {
     const stayed = this.stayed.get(windowId);
     this.stayed.delete(windowId);
-    if (stayed?.nodeId !== nodeId || this.now() - stayed.at > CLOSE_ANSWER_MS) return false;
-    const nodes = [...this.withDescendants(nodeId).values()];
-    if (openShape(nodes) !== stayed.shape) return false;
-    if (stayed.wish === 'delete') {
-      if (contentOf(nodes) !== stayed.content) return false;
-      this.noteClosing(nodeId);
-      this.removeNode(nodeId);
-      return true;
+    if (stayed?.nodeId !== nodeId || this.now() - stayed.at > CLOSE_ANSWER_MS) return;
+    if (openShape(this.withDescendants(nodeId).values()) !== stayed.shape) return;
+    this.lateWishes.set(nodeId, { wish: stayed.wish, since: this.now() });
+  }
+
+  /** What a window whose close is finished now is to become (`noteLateAnswer`), once. */
+  private lateWish({ id, closingSince }: WindowNode): StayedOpen['wish'] | undefined {
+    const late = this.lateWishes.get(id);
+    this.lateWishes.delete(id);
+    // Open again since and closed anew: another close.
+    return late?.since === closingSince ? late?.wish : undefined;
+  }
+
+  /**
+   * An undo is about to open entries again (`nodeIds`): the browser windows Tab-Bat asked to
+   * close for them, which may still be open, with the time they were asked.
+   */
+  closingFor(nodeIds: Iterable<NodeId>): { windowId: number; at: number }[] {
+    const wanted = new Set(nodeIds);
+    return [...this.closingByUs].flatMap(([windowId, { nodeId, at }]) =>
+      wanted.has(nodeId) ? [{ windowId, at }] : [],
+    );
+  }
+
+  /** The same for the tabs closed and kept: they come back with the next read of their window. */
+  keptTabsFor(nodeIds: Iterable<NodeId>): { tabId: number; at: number }[] {
+    const wanted = new Set(nodeIds);
+    return [...this.askedTabs].flatMap(([tabId, { nodeId, at }]) => {
+      const node = wanted.has(nodeId) ? this.tree.get(nodeId) : undefined;
+      return node?.type === 'tab' && node.chromeTabId === null ? [{ tabId, at }] : [];
+    });
+  }
+
+  /** The user takes the close back while the window is still open: it is at once as before. */
+  takeCloseBack(read: BrowserWindow): void {
+    const asked = this.closingByUs.get(read.id);
+    if (asked && this.takeBackStaying(read, asked, { atOnce: true })) this.followWindow(read);
+  }
+
+  /** The browser is asked to close these windows only now (several at once): the time counts anew. */
+  closingNow(windowIds: readonly number[]): void {
+    for (const id of windowIds) {
+      const asked = this.closingByUs.get(id);
+      if (asked) asked.at = this.now();
     }
-    this.letGoOfWindow(nodeId);
-    if (stayed.wish === 'archive') this.moveToArchive([nodeId]);
-    return true;
   }
 
   /** Brings a window that is not being closed in line with the browser (see `syncWindow`). */
@@ -3143,6 +3211,7 @@ export class TreeSync {
    */
   tabRemoved(tabId: number, { isWindowClosing = false }: { isWindowClosing?: boolean } = {}): void {
     remember(this.closedTabs, tabId, { at: this.now() }, TreeSync.FRESH_MS);
+    // One closed and kept with its window: saved once that close is finished (`keepAskedTabs`).
     if (isWindowClosing) return;
     // The last open tab takes the window along: what was in it is known only now.
     const nodeId = this.tabNodes.get(tabId);
@@ -3151,17 +3220,11 @@ export class TreeSync {
       this.noteClosing(windowNodeId);
     }
     // Closed and kept a while ago, its page's question answered only now: it stays saved.
-    const asked = this.askedTabs.get(tabId);
+    const kept = nodeId !== undefined && this.isClosedKept(tabId);
     this.askedTabs.delete(tabId);
-    const node = nodeId === undefined ? undefined : this.tree.get(nodeId);
-    if (
-      node?.type === 'tab' &&
-      asked?.nodeId === node.id &&
-      asked.url === node.url &&
-      this.now() - asked.at <= CLOSE_ANSWER_MS
-    ) {
+    if (kept) {
       this.leftHeldBack([tabId]);
-      this.unlinkTab(node.id);
+      this.unlinkTab(nodeId);
       return;
     }
     this.dropTab(tabId);
@@ -3223,12 +3286,17 @@ export class TreeSync {
    */
   windowRemoved(windowId: number): void {
     this.closingByUs.delete(windowId);
+    this.stayedOpen.delete(windowId);
     this.ownWindows.delete(windowId);
     this.heldBack.delete(windowId);
     this.decided.delete(windowId);
     this.ours.delete(windowId);
     const nodeId = this.windowNodes.get(windowId);
-    if (nodeId === undefined || this.answeredLate(windowId, nodeId)) return;
+    if (nodeId === undefined) {
+      this.stayed.delete(windowId);
+      return;
+    }
+    this.noteLateAnswer(windowId, nodeId);
     // The window ends: a mark that follows the tab in front and was not written yet (the
     // background writes it a moment after a switch) is set now, so that the tab in front
     // opens first next time; also when the browser is ending.
@@ -3245,7 +3313,14 @@ export class TreeSync {
     const nodeId = this.windowNodes.get(windowId);
     if (nodeId === undefined || !this.privacy.neverStored(listOf(this.tree.map, nodeId)))
       return undefined;
+    // Nor of what it was when Tab-Bat closed it before (it stayed open).
+    this.closingByUs.delete(windowId);
+    this.stayed.delete(windowId);
+    this.stayedOpen.delete(windowId);
     this.removeNode(nodeId);
+    for (const [tabId, asked] of this.askedTabs) {
+      if (!this.tree.get(asked.nodeId)) this.askedTabs.delete(tabId);
+    }
     return nodeId;
   }
 
@@ -3321,7 +3396,15 @@ export class TreeSync {
       this.removeNode(nodeId);
       return;
     }
+    const closing = this.tree.require(nodeId) as WindowNode;
+    const wish = this.lateWish(closing);
+    this.keepAskedTabs(nodeId, closing.closingSince ?? this.now());
     this.tree.update<WindowNode>(nodeId, { closingSince: undefined });
+    if (wish !== undefined) {
+      this.letGoOfWindow(nodeId);
+      if (wish === 'archive') this.moveToArchive([nodeId]);
+      return;
+    }
     if (this.closeGhost(nodeId)) return;
     const node = this.tree.require(nodeId) as WindowNode;
     const follows = this.marksFollowFront();

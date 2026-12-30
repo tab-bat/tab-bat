@@ -18,7 +18,7 @@ const openIn = async (s, id) =>
     .sort();
 
 /** A window with two pages; the first asks before it is left, once a user was in it. */
-async function askingWindow(s, pages, name) {
+export async function askingWindow(s, pages, name) {
   const urls = [pages.url(`${name}-asks`), pages.url(`${name}-other`)];
   const windowId = await s.run(async (url) => (await chrome.windows.create({ url })).id, urls);
   const page = await waitFor(async () => {
@@ -53,7 +53,7 @@ const isOpen = (s, windowId) =>
   );
 
 /** The window is in the tree again under its entry, with its pages. */
-const backAgain = (s, { windowId, entry, urls }) =>
+export const backAgain = (s, { windowId, entry, urls }) =>
   waitFor(async () => {
     const node = await windowEntry(s, windowId);
     if (!node) return false;
@@ -97,6 +97,23 @@ export async function staysOpen(t, s, pages) {
       assert.equal(node.archivedAt, undefined);
     });
   }
+
+  await t.test(
+    'undo while the question is open, then "Stay": the same window, no second',
+    async () => {
+      const window = await askingWindow(s, pages, 'undo');
+      await s.send({ type: 'delete', nodeId: window.entry });
+      const dialog = await window.asked;
+      await s.send({ type: 'undo' });
+      await backAgain(s, window);
+      await dialog.dismiss();
+      const copies = await s.run(
+        async (url) => (await chrome.tabs.query({})).filter((tab) => tab.url === url).length,
+        window.urls[1],
+      );
+      assert.equal(copies, 1);
+    },
+  );
 
   await t.test('closed and kept, "Leave" only after it came back: saved, no archive', async () => {
     const window = await askingWindow(s, pages, 'leave');

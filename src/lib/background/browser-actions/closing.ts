@@ -45,10 +45,11 @@ export function createClosingActions(
     settledEntry,
     adoptedStep,
     syncWindowById,
+    closeAsked,
   }: Pick<OpeningActions, 'restore' | 'openAddedTabs'> &
     Pick<
       TabActions,
-      'naming' | 'settleHeldBack' | 'settledEntry' | 'adoptedStep' | 'syncWindowById'
+      'naming' | 'settleHeldBack' | 'settledEntry' | 'adoptedStep' | 'syncWindowById' | 'closeAsked'
     >,
 ) {
   const { state, commit, log, notify } = bg;
@@ -271,7 +272,7 @@ export function createClosingActions(
       if (node.type === 'tab' && node.chromeTabId !== null) {
         await closeTabs(node.chromeTabId);
       } else if (node.type === 'window' && node.chromeWindowId !== null) {
-        await closeWindows([node.chromeWindowId]);
+        await closeAsked([node.chromeWindowId]);
       } else if (node.type === 'group') {
         const tabIds = state.sync.tree
           .descendantsOf(nodeId)
@@ -287,7 +288,7 @@ export function createClosingActions(
     } else if (node?.type === 'window' && node.chromeWindowId !== null) {
       const windowId = node.chromeWindowId;
       state.sync.saveWindow(nodeId);
-      await closeWindows([windowId]);
+      await closeAsked([windowId]);
     }
   }
 

@@ -15,7 +15,7 @@ export const CLOSE_LOOK_MS = 3000;
 
 /**
  * How long after it was asked to close a window or tab still closes as the user wanted it then
- * (kept, in the archive, deleted), if its question is answered with "Leave" only then.
+ * (kept, in the archive), if its question is answered with "Leave" only then.
  */
 export const CLOSE_ANSWER_MS = 60_000;
 
@@ -42,11 +42,10 @@ export interface AskedToClose {
 export interface StayedOpen {
   nodeId: NodeId;
   at: number;
-  wish: CloseWish;
+  /** One to be deleted is not among them: closed later, it goes as any window. */
+  wish: Exclude<CloseWish, 'delete'>;
   /** Its open tabs with their addresses (`openShape`). */
   shape: string;
-  /** Everything in it that the user can change (`contentOf`). */
-  content: string;
   nodeIds: ReadonlySet<NodeId>;
 }
 
@@ -63,27 +62,5 @@ export function openShape(nodes: Iterable<TreeNode>): string {
   return JSON.stringify(open.map((n) => [n.chromeTabId, n.url]).sort());
 }
 
-/** What the browser changes by itself while nobody touches a window. */
-const BY_ITSELF = new Set([
-  'title',
-  'favIconUrl',
-  'active',
-  'lastAccessed',
-  'lastFocusedAt',
-  'audible',
-  'discarded',
-  'state',
-  'bounds',
-  'maximizedBounds',
-]);
-
-/** What the entries of a window hold, without what the browser changes by itself. */
-export function contentOf(nodes: Iterable<TreeNode>): string {
-  return JSON.stringify(
-    [...nodes].map((node) =>
-      Object.entries(node)
-        .filter(([key, value]) => value !== undefined && !BY_ITSELF.has(key))
-        .sort(([a], [b]) => (a < b ? -1 : 1)),
-    ),
-  );
-}
+/** After this long, a window that closes without a question is gone (`undo.ts`). */
+export const CLOSE_GONE_MS = 1000;

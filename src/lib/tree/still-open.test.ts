@@ -74,6 +74,10 @@ const windowOfId = (sync: TreeSync, id: number) =>
   sync.tree.childrenOf(ROOT_ID).find((n) => (n as WindowNode).chromeWindowId === id) as
     WindowNode | undefined;
 
+/** Everything in a map as text, maps and sets inside it too. */
+const dump = (value: unknown): string =>
+  JSON.stringify(value, (_, v: unknown) => (v instanceof Map || v instanceof Set ? [...v] : v));
+
 const ways = [
   ['closed and kept', (sync: TreeSync, id: NodeId) => sync.saveWindow(id)],
   ['moved to the archive', (sync: TreeSync, id: NodeId) => void sync.moveToArchive([id])],
@@ -95,8 +99,8 @@ describe.each(ways)('a window %s that stays open', (way, close) => {
     passes(1);
     sync.syncWindow(win(1, [10, 11]));
     expect(state(sync)).toEqual(before);
-    expect(sync.takeStayedOpen()).toEqual([id]);
-    expect(sync.takeStayedOpen()).toEqual([]);
+    expect(sync.takeStayedOpen([1])).toEqual([id]);
+    expect(sync.takeStayedOpen([1])).toEqual([]);
   });
 
   it('is followed again: a tab opened, closed and moved meanwhile, and after', () => {
@@ -123,7 +127,7 @@ describe.each(ways)('a window %s that stays open', (way, close) => {
     expect(sync.nodeOfTab(13)).toBeDefined();
   });
 
-  it('answered "Leave" after all: closed as the user wanted, not as any window', () => {
+  it('answered "Leave" after all: as the user wanted, once it is sure the browser goes on', () => {
     const { sync, id, passes } = setup();
     close(sync, id);
     const wanted = state(sync);
@@ -133,16 +137,46 @@ describe.each(ways)('a window %s that stays open', (way, close) => {
     sync.tabRemoved(10, { isWindowClosing: true });
     sync.tabRemoved(11, { isWindowClosing: true });
     sync.windowRemoved(1);
+    // The browser may be quitting: it is only marked, as any window that closes.
+    expect(sync.tree.get(id)).toMatchObject({ chromeWindowId: 1, closingSince: 24_000 });
+    expect(sync.finishPendingClosings()).toEqual([id]);
 
-    // At once, no window left that counts as closing.
     const now = state(sync);
+    if (way === 'deleted') {
+      // Closed later is no "delete" any more: the user stayed. Kept as any window is.
+      const urls = [...sync.tree.all()].flatMap((n) => (n.type === 'tab' ? [n.url] : []));
+      for (const one of [10, 11]) expect(urls).toContain(`https://example.com/${one}`);
+      return;
+    }
     if (way === 'moved to the archive') {
-      expect(now.get(id)).toMatchObject({ chromeWindowId: null });
       expect((now.get(id) as WindowNode).archivedAt).toBeDefined();
       (now.get(id) as WindowNode).archivedAt = (wanted.get(id) as WindowNode).archivedAt;
     }
     expect(now).toEqual(wanted);
-    expect(sync.finishPendingClosings()).toEqual([]);
+  });
+
+  it('stayed on, and the browser quits soon after: the next session finds it as it was', () => {
+    const { sync, id, noted, passes } = setup({ name: 'Taxes' });
+    close(sync, id);
+    passes(CLOSE_LOOK_MS);
+    sync.syncWindow(win(1, [10, 11]));
+    passes(10_000);
+    for (const [windowId, tabIds] of [
+      [1, [10, 11]],
+      [2, [20]],
+      [3, [30]],
+    ] as const) {
+      for (const tabId of tabIds) sync.tabRemoved(tabId, { isWindowClosing: true });
+      sync.windowRemoved(windowId);
+    }
+
+    const next = new TreeSync(Tree.fromNodes([...state(sync).values()]), { now: () => 90_000 });
+    const back = win(51, [10, 11]);
+    back.tabs = back.tabs.map((one) => ({ ...one, id: one.id + 500 }));
+    next.reconcile([back], { newSession: true });
+    expect(windowOfId(next, 51)).toMatchObject({ id, name: 'Taxes' });
+    expect(next.tree.get(noted)).toMatchObject({ chromeTabId: 510, note: 'keep me' });
+    expect((next.tree.get(id) as WindowNode).archivedAt).toBeUndefined();
   });
 
   it.each([
@@ -174,8 +208,9 @@ describe.each(ways)('a window %s that stays open', (way, close) => {
       nodes: new Map([[id, after.get(id) ?? null]]),
     });
     sync.windowRemoved(1);
-    expect(sync.tree.get(id)).toMatchObject({ chromeWindowId: 1 });
-    expect((sync.tree.get(id) as WindowNode).closingSince).toBeDefined();
+    sync.finishPendingClosings();
+    // As any window: its tab without a note goes to the archive.
+    expect([...sync.tree.all()].filter((n) => n.type === 'window')).toHaveLength(4);
   });
 
   it('changed by the user after it came back, a later "Leave" deletes nothing', () => {
@@ -198,7 +233,7 @@ describe.each(ways)('a window %s that stays open', (way, close) => {
     passes(CLOSE_LOOK_MS);
     expect(sync.isClosing(1)).toBe(false);
     expect(state(sync)).toEqual(wanted);
-    expect(sync.takeStayedOpen()).toEqual([]);
+    expect(sync.takeStayedOpen([1])).toEqual([]);
   });
 
   it('is noted as closed no more: the browser has nothing to bring back', () => {
@@ -236,7 +271,7 @@ describe('a window that stays open, its saved entry changed meanwhile', () => {
     sync.syncWindow(win(1, [10, 11]));
     expect(sync.tree.get(id)).toMatchObject({ chromeWindowId: 7 });
     expect(windowOfId(sync, 1)?.id).not.toBe(id);
-    expect(sync.takeStayedOpen()).toEqual([windowOfId(sync, 1)!.id]);
+    expect(sync.takeStayedOpen([1])).toEqual([windowOfId(sync, 1)!.id]);
   });
 
   it('its saved entry deleted meanwhile: a new entry, the deleted one stays gone', () => {
@@ -375,6 +410,26 @@ describe('a window of a private list or of the private windows that stays open',
   });
 });
 
+describe('what is remembered of a private window that stayed open', () => {
+  it('goes with it at once', () => {
+    const t = setup();
+    const { sync, id, passes } = t;
+    sync.tree.update(id, { listId: PRIVATE_LIST } as Partial<TreeNode>);
+    const priv = { incognito: true };
+    sync.deleteNode(id);
+    passes(CLOSE_LOOK_MS);
+    sync.syncWindow(win(1, [10, 11], priv));
+    sync.saveTab(sync.nodeOfTab(11)!.id);
+    sync.syncWindow(win(1, [10, 11], priv));
+    expect(sync.privateWindowClosed(1)).toBe(id);
+    const held = Object.entries(sync).filter(
+      ([name, value]) => name !== 'tree' && value instanceof Map && dump(value).includes('.com/1'),
+    );
+    expect(held.map(([name]) => name)).toEqual([]);
+    expect(sync.isClosing(1)).toBe(false);
+  });
+});
+
 describe('a tab closed and kept whose page asks before leaving', () => {
   /** Tab 11 saved, then linked again by a read of its window while the question is open. */
   function askedTab() {
@@ -391,6 +446,18 @@ describe('a tab closed and kept whose page asks before leaving', () => {
     passes(5000);
     sync.tabRemoved(11);
     expect(sync.tree.get(tabId)).toMatchObject({ chromeTabId: null });
+  });
+
+  it('its window goes with it, "Leave" on its last tab: saved in its place, not in the archive', () => {
+    const { sync, id, tabId, passes } = askedTab();
+    sync.tabRemoved(10);
+    passes(5000);
+    sync.tabRemoved(11, { isWindowClosing: true });
+    sync.windowRemoved(1);
+    expect(sync.tree.get(tabId)).toMatchObject({ chromeTabId: 11 });
+    sync.finishPendingClosings();
+    expect(sync.tree.get(tabId)).toMatchObject({ chromeTabId: null, parentId: id });
+    expect((sync.tree.get(id) as WindowNode).archivedAt).toBeUndefined();
   });
 
   it('gone to another page, or closed long after: it goes as any tab', () => {
