@@ -56,6 +56,7 @@ import {
   type TestBackground,
 } from './test-background';
 import { serverPlace, webdavPlace, type NetworkPlace } from './test-places';
+import { cleanItems } from '../tree/markdown';
 import { listId } from '../tree/test-tree';
 
 const MAIN: ListInfo = { id: MAIN_LIST, name: 'Main', archiveSize: 50 };
@@ -380,6 +381,13 @@ const messages: Record<FromViewMessage['type'], Row> = {
   'panel-window': { noNode: 'answered on arrival, before the queue; it names no entry' },
   activate: (w) => send(w, { type: 'activate', nodeId: w.one }),
   'save-close': (w) => send(w, { type: 'save-close', nodeId: w.one }),
+  // Worked tab by tab, with a saved tab to open next: once beside the current one, once asked to
+  // close and keep it, which a private window does not do.
+  'step-on': async (w) => {
+    await send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'order' });
+    await send(w, { type: 'step-on', nodeId: w.one, close: false, next: w.saved });
+    await send(w, { type: 'step-on', nodeId: w.one, close: true });
+  },
   'save-close-others': (w) => send(w, { type: 'save-close-others', nodeIds: [w.one] }),
   'save-close-all': (w) => send(w, { type: 'save-close-all' }),
   'save-close-quit': (w) => send(w, { type: 'save-close-quit' }),
@@ -585,6 +593,20 @@ const messages: Record<FromViewMessage['type'], Row> = {
       await send(w, { type: 'link-add', token, targetId });
       expect(w.t.views.at(-1)).toMatchObject({ type: 'link', token, link: { ask: { targetId } } });
     }
+  },
+  // The same page twice in the private window, then only the older one: open, then saved.
+  'keep-older': async (w) => {
+    const one = w.t.state.sync.tree.get(w.one)!;
+    const items = [
+      { kind: 'tab', url: one.type === 'tab' ? one.url : '', text: 'Again', children: [] },
+    ];
+    const before = new Set(w.t.state.sync.tree.map.keys());
+    await send(w, { type: 'paste', items: cleanItems(items), rowId: w.two });
+    const added = [...w.t.state.sync.tree.map.keys()].find((id) => !before.has(id))!;
+    const said = w.t.views.find((m) => m.type === 'notice' && m.twice);
+    expect(said).toMatchObject({ twice: { pairs: [{ added, older: w.one }] } });
+    await send(w, { type: 'keep-older', pairs: [{ added, older: w.one }], key: 'none' });
+    expect(w.t.state.sync.tree.get(added)).toBeUndefined();
   },
   'new-window-in-list': (w) => send(w, { type: 'new-window-in-list', listId: PRIVATE_LIST }),
   // Without `reopen` or `copy`: both are the user's explicit wish (decision 0002).

@@ -30,8 +30,13 @@ export default defineMessages({
           help: 'quick-list',
         },
         {
-          title: 'Duplicate tabs in one window',
-          text: 'Right-click a window in the tree and choose “Find duplicate tabs …”: you see which pages are open or saved there more than once, and pick the copy that stays. Select several windows to compare them together.',
+          title: 'On to the next tab, and keep this one',
+          text: 'In a window worked tab by tab, the quick list at the toolbar icon names the tab that opens next. “Close and keep, open the next” keeps the current one as a saved tab. “Open the next, leave this one open” opens the next beside it.',
+          help: 'tab-by-tab',
+        },
+        {
+          title: 'No more doubled tabs',
+          text: 'Tab-Bat says when a tab you move, copy or add is already in the target window (Settings → New and moved tabs). To clean up, right-click a window and choose “Find duplicate tabs …”: you see what is there more than once and pick the copy that stays.',
           help: 'states',
         },
         {
@@ -314,8 +319,13 @@ export default defineMessages({
           help: 'quick-list',
         },
         {
-          title: 'Doppelte Tabs in einem Fenster',
-          text: 'Wähle per Rechtsklick auf ein Fenster im Baum „Doppelte Tabs finden …“: Du siehst, welche Seiten dort mehrfach offen oder gespeichert sind, und wählst, welche Kopie bleibt. Wähle mehrere Fenster aus, um sie zusammen zu vergleichen.',
+          title: 'Weiter zum nächsten Tab, diesen behalten',
+          text: 'In einem Fenster, das du Tab für Tab abarbeitest, nennt die Schnellwahl am Symbol in der Symbolleiste den Tab, der als Nächstes aufgeht. „Schließen und behalten, nächsten öffnen“ behält den aktuellen als gespeicherten Tab. „Nächsten öffnen, diesen offen lassen“ öffnet den nächsten daneben.',
+          help: 'tab-by-tab',
+        },
+        {
+          title: 'Keine doppelten Tabs mehr',
+          text: 'Tab-Bat sagt, wenn ein Tab, den du verschiebst, kopierst oder hinzufügst, schon im Zielfenster ist (Einstellungen → Neue und verschobene Tabs). Zum Aufräumen wähle per Rechtsklick auf ein Fenster „Doppelte Tabs finden …“: Du siehst, was dort mehrfach ist, und wählst, welche Kopie bleibt.',
           help: 'states',
         },
         {

@@ -143,6 +143,16 @@ export default defineMessages({
       `Copied from “${machine}”: ${windows === 1 ? '1 window' : `${windows} windows`}, ${tabs === 1 ? '1 tab' : `${tabs} tabs`}`,
     privateWindowsClosed: (list: string) =>
       `“${list}” no longer opens in private windows. Its private windows were closed and are kept as saved windows in the list.`,
+    privateWindowsLeft: (list: string) =>
+      `“${list}” no longer opens in private windows. Its private windows were saved in the list. A window with a page that is not saved there stays open. Close it when you no longer need it.`,
+    openedInsteadPrivately:
+      'Your browser opens every window as a private window, so this one is private too. Its entry stays saved as it is, and Tab-Bat does not save what you do in the private window.',
+    openedInsteadAtStart:
+      'Your browser opens every window as a private window, so the windows that open at start are private too. Their entries stay saved as they are, and Tab-Bat does not save what you do in the private windows.',
+    newWindowPrivate:
+      'Your browser opens every window as a private window. The new window is therefore with the private windows, and Tab-Bat does not save it.',
+    openPrivatelyAlready:
+      'This entry is already open in a private window, because your browser opens every window as a private window.',
     remoteCopyPrivate:
       'Entries of a private list are not copied into another list. To work with them, set the list to Active in the settings under Lists.',
     windowClosed: 'Window closed',
@@ -245,6 +255,8 @@ export default defineMessages({
       namedEn('Deleted with child tabs', name, more),
     closedOrDeletedNamed: (name: string, more: number) => namedEn('Closed or deleted', name, more),
     opened: (name: string, more: number) => namedEn('Opened', name, more),
+    keptOlder: (name: string, more: number) => namedEn('Kept only the older one', name, more),
+    keptOlderPlain: 'Kept only the older one',
     mergedInto: (name: string) => namedEn('Windows merged into', name, 0),
     flattened: (name: string) => namedEn('Hierarchy flattened', name, 0),
     movedToNewWindow: (name: string, more: number) => namedEn('Moved to a new window', name, more),
@@ -374,6 +386,7 @@ export default defineMessages({
     nextOnCloseStep: 'Tab by tab',
     /** Undo: a tab moved to another place in the queue. */
     queueStep: 'Move in the queue',
+    notTabByTab: 'This window is no longer worked tab by tab, so no next tab opened.',
     nextTabNone: 'No saved tab left in this window.',
     splitRefused:
       'Chrome could not show these tabs side by side (both pinned or both not, in the same group?).',
@@ -531,6 +544,16 @@ export default defineMessages({
       `Von „${machine}“ übernommen: ${windows === 1 ? '1 Fenster' : `${windows} Fenster`}, ${tabs === 1 ? '1 Tab' : `${tabs} Tabs`}`,
     privateWindowsClosed: (list: string) =>
       `„${list}“ öffnet sich nicht mehr in privaten Fenstern. Die privaten Fenster der Liste wurden geschlossen und bleiben in ihr gespeichert.`,
+    privateWindowsLeft: (list: string) =>
+      `„${list}“ öffnet sich nicht mehr in privaten Fenstern. Die privaten Fenster der Liste wurden in ihr gespeichert. Ein Fenster mit einer Seite, die dort nicht gespeichert ist, bleibt offen. Schließ es, wenn du es nicht mehr brauchst.`,
+    openedInsteadPrivately:
+      'Dein Browser öffnet jedes Fenster als privates Fenster, also auch dieses. Der Eintrag bleibt gespeichert, wie er ist. Was du im privaten Fenster machst, speichert Tab-Bat nicht.',
+    openedInsteadAtStart:
+      'Dein Browser öffnet jedes Fenster als privates Fenster, also auch die Fenster, die beim Start aufgehen. Die Einträge bleiben gespeichert, wie sie sind. Was du in den privaten Fenstern machst, speichert Tab-Bat nicht.',
+    newWindowPrivate:
+      'Dein Browser öffnet jedes Fenster als privates Fenster. Das neue Fenster steht deshalb bei den privaten Fenstern, und Tab-Bat speichert es nicht.',
+    openPrivatelyAlready:
+      'Dieser Eintrag ist schon in einem privaten Fenster offen, weil dein Browser jedes Fenster als privates Fenster öffnet.',
     remoteCopyPrivate:
       'Einträge einer privaten Liste werden nicht in eine andere Liste übernommen. Um mit ihnen zu arbeiten, stell die Liste in den Einstellungen unter Listen auf Aktiv.',
     windowClosed: 'Fenster geschlossen',
@@ -627,6 +650,8 @@ export default defineMessages({
     closedOrDeletedNamed: (name: string, more: number) =>
       namedDe('Geschlossen oder gelöscht', name, more),
     opened: (name: string, more: number) => namedDe('Geöffnet', name, more),
+    keptOlder: (name: string, more: number) => namedDe('Nur den älteren behalten', name, more),
+    keptOlderPlain: 'Nur den älteren behalten',
     mergedInto: (name: string) => namedDe('Fenster zusammengeführt in', name, 0),
     flattened: (name: string) => namedDe('Hierarchie aufgelöst', name, 0),
     movedToNewWindow: (name: string, more: number) =>
@@ -762,6 +787,8 @@ export default defineMessages({
       'Der Schlüssel der Liste lässt sich nur ändern, solange sie auf diesem Gerät geladen ist. Stell sie auf „Aktiv“ oder „Nur lesen“, warte den nächsten Abgleich ab und versuch es noch einmal.',
     nextOnCloseStep: 'Tab für Tab',
     queueStep: 'In der Warteschlange verschieben',
+    notTabByTab:
+      'Dieses Fenster wird nicht mehr Tab für Tab abgearbeitet, darum ging kein nächster Tab auf.',
     nextTabNone: 'Kein gespeicherter Tab mehr in diesem Fenster.',
     splitRefused:
       'Chrome konnte die Tabs nicht nebeneinander zeigen (beide angeheftet oder beide nicht, in derselben Gruppe?).',

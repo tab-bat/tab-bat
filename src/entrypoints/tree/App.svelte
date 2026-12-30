@@ -689,6 +689,19 @@
             {action.label}
           </button>
         {/if}
+        {#if client.noticeMore}
+          {@const more = client.noticeMore}
+          <button
+            type="button"
+            class="notice-action"
+            onclick={() => {
+              client.notice = undefined;
+              more.run();
+            }}
+          >
+            {more.label}
+          </button>
+        {/if}
         <button type="button" aria-label={t.tree.closeNotice} onclick={() => client.closeNotice()}>
           ×
         </button>
@@ -1074,6 +1087,23 @@
 
   .notice span {
     flex: 1;
+  }
+
+  /* Two buttons go below the text where they do not fit beside it. */
+  .notice:has(.notice-action + .notice-action) {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+
+  .notice:has(.notice-action + .notice-action) span {
+    flex: 1 1 14rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .notice:has(.notice-action + .notice-action) .notice-action {
+    flex: 0 1 auto;
+    white-space: normal;
   }
 
   .notice button {

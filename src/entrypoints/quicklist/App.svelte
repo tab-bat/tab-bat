@@ -11,6 +11,7 @@
   import Icon from '../tree/Icon.svelte';
   import ConfirmOpen from '../tree/ConfirmOpen.svelte';
   import ConfirmAcross from '../tree/ConfirmAcross.svelte';
+  import NextTab from './NextTab.svelte';
   import ShowIn from './ShowIn.svelte';
   import TargetPick from './TargetPick.svelte';
   import ThisTab from './ThisTab.svelte';
@@ -103,6 +104,7 @@
   /** Came back from picking: the focus is on the entry it was opened from, not in the search. */
   let cameBack = $state(false);
   let thisTab = $state<ThisTab>();
+  let targetPick = $state<TargetPick>();
 
   function pick(what: 'move' | 'copy'): void {
     cameBack = false;
@@ -225,6 +227,7 @@
   {#if picking && currentTab}
     {#key picking}
       <TargetPick
+        bind:this={targetPick}
         {client}
         {currentWindowId}
         tab={currentTab}
@@ -235,6 +238,21 @@
     {/key}
   {:else}
     {#if currentTab}
+      <NextTab
+        nodes={client.nodes}
+        tab={currentTab}
+        onStep={(close, next) =>
+          andClose(
+            () =>
+              currentTab &&
+              client.send({
+                type: 'step-on',
+                nodeId: currentTab.id,
+                close,
+                ...(next === undefined ? {} : { next }),
+              }),
+          )}
+      />
       <ThisTab
         bind:this={thisTab}
         bind:open={tabOpen}
@@ -292,8 +310,9 @@
 <!-- Asked while a target is picked, the answer decides: see TargetPick. -->
 <ConfirmOpen
   {client}
-  onDone={() => {
+  onDone={(open) => {
     if (!picking) closeSoon();
+    else if (!open) targetPick?.declined();
   }}
 />
 <ConfirmAcross {client} />
@@ -309,6 +328,16 @@
     flex-direction: column;
     width: 360px;
     max-height: 560px;
+  }
+
+  /* With few targets the popup is lower than its question, which would have to scroll. */
+  :global(:root:has(dialog[open])) .popup {
+    min-height: 440px;
+  }
+
+  /* Two questions in one. */
+  :global(:root:has(dialog[open] .already)) .popup {
+    min-height: 520px;
   }
 
   .popup > :global(.quick) {

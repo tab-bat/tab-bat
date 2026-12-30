@@ -4,7 +4,9 @@
 // to" adds the page there in the background, a private page only after the yes in the popup,
 // a popup closed before its answer adds nothing, and the X closes the window and keeps it. Its
 // page is read and clicked through `extension.getViews`, as BiDi does not reach it.
+// The buttons of a window worked tab by tab open the next tab and keep this one.
 // covers: src/entrypoints/quicklist/App.svelte, src/entrypoints/quicklist/ThisTab.svelte
+// covers: src/entrypoints/quicklist/NextTab.svelte
 // covers: src/entrypoints/quicklist/TargetPick.svelte, src/lib/background/link-menu.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -158,6 +160,8 @@ test('Firefox: the popup', { timeout: 180000, skip }, async (t) => {
   await t.test('the tab itself moves to the end; undo moves it back', async () => {
     await s.openPopup(sourceId);
     await pick('move', 'Move target');
+    // The copy from before is there: the popup asks about that first.
+    await press('dialog[open] .btn:nth-of-type(2)');
     assert.ok(
       await waitFor(async () => (await tabsOf(targetId)).at(-1)?.id === before.chromeTabId),
       'at the end of Move target in the browser',
@@ -225,6 +229,78 @@ test('Firefox: the popup', { timeout: 180000, skip }, async (t) => {
       (await tabsOf(opened.chromeWindowId)).some((x) => x.id === keep.chromeTabId),
       'with the tab, the same one',
     );
+  });
+
+  await t.test('tab by tab: the next opens, this one closes and stays saved', async () => {
+    const urls = [pages.url('step-1'), pages.url('step-2')];
+    const windowId = await namedWindow('Step by step', urls);
+    const window = await windowOf(windowId);
+    const entry = async (at) => (await withUrl(urls[at]))[0];
+    const isOpen = async (at) => (await entry(at)).chromeTabId !== null;
+    await s.send({ type: 'save-close', nodeId: (await entry(1)).id });
+    assert.ok(await waitFor(async () => !(await isOpen(1))));
+    await s.send({ type: 'set-next-on-close', nodeId: window.id, mode: 'order' });
+    await s.openPopup(windowId);
+    const line = () =>
+      s.inPopup((v) => v?.document.querySelector('.step-on p')?.textContent.replace(/\s+/g, ' '));
+    assert.ok(await waitFor(async () => /next: step-2/.test((await line()) ?? '')), 'named');
+    await press('.step-on button');
+    assert.ok(await waitFor(async () => (await isOpen(1)) && !(await isOpen(0))));
+    assert.ok(await popupGone());
+    assert.deepEqual(
+      (await tabsOf(windowId)).map((x) => x.url),
+      [urls[1]],
+      'in the same window',
+    );
+    await s.send({ type: 'undo' });
+    assert.ok(await waitFor(async () => (await isOpen(0)) && (await isOpen(1))), 'undone');
+    assert.deepEqual(
+      (await tabsOf(windowId)).map((x) => x.url),
+      [urls[0], urls[1]],
+      'beside the next one, which stays open',
+    );
+    await s.send({ type: 'save-close', nodeId: (await withUrl(urls[1]))[0].id });
+    assert.ok(await waitFor(async () => !(await isOpen(1))));
+    await s.openPopup(windowId);
+    await press('.step-on button:nth-of-type(2)');
+    assert.ok(await waitFor(async () => (await isOpen(0)) && (await isOpen(1))), 'beside');
+    const front = (await tabsOf(windowId)).find((x) => x.active);
+    assert.equal(front.url, urls[1], 'in front');
+    assert.ok(await popupGone());
+  });
+
+  await t.test('there already: asked first; only this one closes, one undo opens it', async () => {
+    const shared = pages.url('shared');
+    const hereId = await namedWindow('Has it too', [shared, pages.url('beside')]);
+    const thereId = await namedWindow('Shared shelf', [pages.url('shelf'), shared]);
+    const [here, there] = [await windowOf(hereId), await windowOf(thereId)];
+    // A favorite: a closed window is among the targets without a search then.
+    await s.send({ type: 'set-favorite', nodeIds: [there.id], favorite: true });
+    await s.send({ type: 'save-close', nodeId: there.id });
+    const closed = async () =>
+      (await s.nodes()).find((n) => n.id === there.id)?.chromeWindowId === null;
+    assert.ok(await waitFor(closed));
+    const [tab] = (await withUrl(shared)).filter((n) => n.parentId === here.id);
+    await s.run((id) => chrome.tabs.update(id, { active: true }), tab.chromeTabId);
+    await s.openPopup(hereId);
+    await pick('move', 'Shared shelf');
+    const question = () => s.inPopup((v) => v.document.querySelector('dialog[open]')?.innerText);
+    assert.ok(
+      await waitFor(async () => /Already in “Shared shelf”/.test((await question()) ?? '')),
+    );
+    assert.equal(await s.inPopup((v) => v.document.activeElement.textContent.trim()), 'Cancel');
+    await press('dialog[open] .btn-primary');
+    const inHere = async () => (await tabsOf(hereId)).map((x) => x.url);
+    assert.ok(await waitFor(async () => (await inHere()).join() === pages.url('beside')));
+    assert.ok(await popupGone());
+    assert.deepEqual(
+      (await withUrl(shared)).map((n) => n.parentId),
+      [there.id],
+    );
+    assert.ok(await closed(), 'the target stays closed');
+    await s.send({ type: 'undo' });
+    assert.ok(await waitFor(async () => (await inHere()).includes(shared)), 'open again');
+    assert.equal((await withUrl(shared)).length, 2);
   });
 
   await t.test('a private page only after the yes in the popup', async () => {

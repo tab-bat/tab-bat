@@ -13,8 +13,26 @@ import type { NodeId, TabNode, TreeNode, WindowNode } from '../../tree/types';
 
 type Nodes = ReadonlyMap<NodeId, TreeNode>;
 
-/** Tabs closed within this time of each other open only one next tab. */
-export const NEXT_TOGETHER_MS = 600;
+/** A next tab that closes sooner than this after it opened was hardly read: it counts as quick. */
+export const NEXT_QUICK_MS = 600;
+
+/**
+ * How many next tabs open in a row while each closes quickly. More than a user closes in one
+ * go: pages that close themselves at once (a download, a link to an app) would otherwise take
+ * the whole window along, one tab after the other.
+ */
+export const NEXT_IN_A_ROW = 5;
+
+/** The next tabs a window opened in a row: when the last one did, and how many. */
+export interface NextRun {
+  openedAt: number;
+  count: number;
+}
+
+/** Whether the tab that closes now is the last next tab opened, hardly read. */
+export function closedQuickly(run: NextRun | undefined, now: number): run is NextRun {
+  return run !== undefined && now - run.openedAt < NEXT_QUICK_MS;
+}
 
 /** Windows closing within this time of each other close together (the browser ending). */
 const CLOSING_TOGETHER_MS = 1500;
@@ -28,6 +46,11 @@ export interface NextPlan {
   windowId: NodeId;
   next?: NodeId;
   stays?: boolean;
+  /**
+   * A tab of the window closed just before, and its next one had not opened in it yet. Going
+   * with the whole window now, this tab was closed with it, not read: nothing opens.
+   */
+  overtakes?: boolean;
   /** In order, no saved tab followed: the next is the first from the top, which is said. */
   wrapped?: boolean;
   /** How the next was chosen: by the reading mark, from the queue, in order or at random (for the log). */
@@ -42,20 +65,16 @@ function openOthers(nodes: Nodes, windowId: NodeId, going: readonly NodeId[]): T
 }
 
 /**
- * The window of the tabs that go, if it works through its tabs, is open in the browser, keeps
- * no other tab open but start tabs (in a group or below another tab too), and did not open a
- * next tab just now (`openedAt`: when each window opened its last one). Start tabs going while
- * other start tabs stay bring nothing: only the last of all takes the window along.
+ * The window of the open tabs that go, if it works through its tabs, is open in the browser and
+ * keeps no other tab open but start tabs (in a group or below another tab too). Start tabs
+ * going while other start tabs stay bring nothing: only the last of all takes the window along.
  */
 function workingWindow(
   nodes: Nodes,
   going: readonly NodeId[],
-  openedAt: ReadonlyMap<NodeId, number>,
-  now: number,
 ): { id: NodeId; mode: NextOnClose; stays: boolean } | undefined {
   const window = going[0] === undefined ? undefined : windowOf(nodes, going[0]);
   if (!window?.nextOnClose || window.chromeWindowId === null) return undefined;
-  if (now - (openedAt.get(window.id) ?? 0) < NEXT_TOGETHER_MS) return undefined;
   const others = openOthers(nodes, window.id, going);
   if (others.some((tab) => !isStartTab(tab, window))) return undefined;
   const stays = others.length > 0;
@@ -76,23 +95,52 @@ function planned(next: NextChoice | undefined): Pick<NextPlan, 'next' | 'wrapped
 }
 
 /**
- * Tabs the user deletes in Tab-Bat: the next tab of their window, worked out before they go
- * (after the last of them, none of them). Undefined when the window does not work through
- * its tabs, keeps another tab open that is no start tab, or opened one just now.
+ * Tabs of one window the user deletes in Tab-Bat, open and saved ones: the next tab of the
+ * window, worked out before they go (after the last open one of them, none of them). Undefined
+ * when none of them is open, or when the window does not work through its tabs or keeps another
+ * tab open that is no start tab.
  */
 export function nextBeforeDeleting(
   nodes: Nodes,
   tabIds: readonly NodeId[],
-  openedAt: ReadonlyMap<NodeId, number>,
-  now: number,
 ): (NextPlan & { mode: NextOnClose }) | undefined {
-  const window = workingWindow(nodes, tabIds, openedAt, now);
-  if (!window) return undefined;
-  const next = nextTab(nodes, window.id, window.mode, {
-    after: tabIds.at(-1),
-    exclude: new Set(tabIds),
+  const going = new Set(tabIds);
+  const open = tabIds.filter((id) => {
+    const tab = nodes.get(id);
+    return tab?.type === 'tab' && tab.chromeTabId !== null;
   });
+  const window = workingWindow(nodes, open);
+  if (!window) return undefined;
+  const last = tabsInOrder(nodes, window.id).findLast((tab) => open.includes(tab.id));
+  const next = nextTab(nodes, window.id, window.mode, { after: last?.id, exclude: going });
   return { windowId: window.id, mode: window.mode, ...planned(next) };
+}
+
+/** An entry the user deletes in Tab-Bat, alone or with everything below it. */
+export interface Deletion {
+  id: NodeId;
+  withChildren?: boolean;
+}
+
+/**
+ * Entries deleted together: one next tab for each window whose last open tabs go with them
+ * (`nextBeforeDeleting`), never a tab that goes too. None for a window that is deleted itself.
+ */
+export function nextsBeforeDeleting(
+  nodes: Nodes,
+  deletions: readonly Deletion[],
+): (NextPlan & { mode: NextOnClose })[] {
+  const deleted = new Set(deletions.map((deletion) => deletion.id));
+  const going = new Map<NodeId, NodeId[]>();
+  for (const { id, withChildren } of deletions) {
+    const window = windowOf(nodes, id);
+    if (!window || deleted.has(window.id)) continue;
+    const tabs = going.get(window.id) ?? [];
+    going.set(window.id, tabs);
+    if (nodes.get(id)?.type === 'tab') tabs.push(id);
+    if (withChildren) tabs.push(...tabsInOrder(nodes, id).map((tab) => tab.id));
+  }
+  return [...going.values()].flatMap((tabs) => nextBeforeDeleting(nodes, tabs) ?? []);
 }
 
 /**
@@ -101,13 +149,8 @@ export function nextBeforeDeleting(
  * the window's last open one, start tabs aside: with those left the window stays (`stays`),
  * else it goes along.
  */
-export function nextAfterClosing(
-  nodes: Nodes,
-  tabId: NodeId,
-  openedAt: ReadonlyMap<NodeId, number>,
-  now: number,
-): NextPlan | undefined {
-  const window = workingWindow(nodes, [tabId], openedAt, now);
+export function nextAfterClosing(nodes: Nodes, tabId: NodeId): NextPlan | undefined {
+  const window = workingWindow(nodes, [tabId]);
   if (!window) return undefined;
   const next = nextTab(nodes, window.id, window.mode, { after: tabId, exclude: new Set([tabId]) });
   return { windowId: window.id, ...planned(next), ...(window.stays ? { stays: true } : {}) };

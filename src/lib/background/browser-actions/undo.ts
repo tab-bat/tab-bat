@@ -110,6 +110,7 @@ export function createUndoActions(
       lists: step.listsAfter,
       nodes: step.nodesAfter,
       goesBack: new Set(step.moveBack),
+      staysOpen: new Set(step.opened),
       closed: new Set(close.filter((id) => !step.reopen?.includes(id))),
     });
     // The copies of a restored list went with it, or are back.
@@ -140,7 +141,8 @@ export function createUndoActions(
     for (const nodeId of [...(step.reopen ?? []), ...refused]) {
       await restore(nodeId, { asItWas });
     }
-    const front = step.front === undefined ? undefined : state.sync.tree.get(step.front);
+    const inFront = step.front ?? (kind === 'undo' ? step.back : step.opened?.at(-1));
+    const front = inFront === undefined ? undefined : state.sync.tree.get(inFront);
     if (front?.type === 'tab' && front.chromeTabId !== null) {
       await ignoreGone(browser.tabs.update(front.chromeTabId, { active: true }));
     }
@@ -152,7 +154,9 @@ export function createUndoActions(
       reopen: across.length > 0 ? close : step.close,
       close: step.reopen,
       ...(step.moveBack ? { moveBack: step.moveBack } : {}),
+      ...(step.opened ? { opened: step.opened } : {}),
       ...(step.front ? { front: step.front } : {}),
+      ...(step.back ? { back: step.back } : {}),
       kind,
     };
   }

@@ -61,10 +61,22 @@ export interface Undoable {
    */
   moveBack?: string[];
   /**
+   * Next tabs opened before others went, so that their window stays (`openNextFirst`, `goOn`):
+   * undo leaves them open, each with its entry, and redo brings the last one to the front.
+   * Closed instead, the only one would take the window along, and what was typed in it since
+   * would be gone.
+   */
+  opened?: string[];
+  /**
    * A tab the step brought to the front and that was the active one where it came from: undo
    * (and redo) makes it the active tab of the window it is in then, without the focus.
    */
   front?: string;
+  /**
+   * The tab that was active before the step opened another beside it: undo makes it the active
+   * tab again, redo leaves the one it opens in front.
+   */
+  back?: string;
   /** A part that did not move (refused, taken back): the label of a step of several leaves it out. */
   refused?: boolean;
   /**
@@ -180,6 +192,11 @@ export interface CommitDeps {
   /** How many backups to keep, and how often to make one (from the settings). */
   backupsKept: () => number;
   backupIntervalMs: () => number;
+  /**
+   * Before what a task changed is saved: private windows leave the lists that do not open
+   * privately (`ListsController.leaveOtherKind`).
+   */
+  beforeSave?: () => void;
   /** Changes were saved: for the sync. */
   saved?: () => void;
   /** The nodes of the private list, for the session's memory; never throws. */
@@ -748,6 +765,7 @@ export class Commit {
     revert: () => void = () => undefined,
   ): Promise<void> {
     const sync = this.sync;
+    this.deps.beforeSave?.();
     sync.normalizeLists();
     this.guardCrossings(sync.tree, 'parked');
     const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
@@ -918,6 +936,7 @@ export class Commit {
     { fromElsewhere = false, answers }: { fromElsewhere?: boolean; answers?: string } = {},
   ): Promise<void> {
     const sync = this.sync;
+    this.deps.beforeSave?.();
     // Tab by tab: a reading mark this step took away moves on, in the same step. Not for
     // what came from elsewhere, nor for undo and redo, which put the marks back themselves.
     const kind = undoable?.kind ?? 'step';

@@ -11,6 +11,7 @@ import {
   type NamedStep,
   type NamedText,
 } from '../undo-label';
+import { bringsTabsIn, cameTwice, meantTwice, windowsOfTabs } from '../tree/already-there';
 import { nextTab } from '../tree/next-tab';
 import { markOnSwitchOn } from '../tree/reading-mark';
 import { clearQueueChanges, queueChanges, queueWindowOf, type QueueMove } from '../tree/queue';
@@ -24,9 +25,11 @@ import { isNodeId } from '../guards';
 import { holdsJust } from '../tree/cleanup';
 import { duplicateRequestOf, duplicatesStillGoing } from '../tree/duplicates';
 import { tabsToUnload } from '../tree/discard';
-import { windowOf } from '../tree/rules';
+import { canMove, windowOf } from '../tree/rules';
+import { targetMoves } from '../tree/link-targets';
+import { openedAlong, windowMovedInto, type MoveInto } from '../tree/opened-along';
 import { listAt, listOf } from '../tree/lists';
-import { looseIntoList, movesIntoList, neverStored } from '../tree/private-list';
+import { looseIntoList, movesIntoList, neverStored, windowFits } from '../tree/private-list';
 import {
   isListId,
   MAIN_LIST,
@@ -37,17 +40,20 @@ import {
   type TabNode,
   type WindowNode,
 } from '../tree/types';
+import type { BrowserWindow } from '../tree/sync';
 import { canOpenAtStart } from '../tree/start-windows';
 import { KEEP_ORDER, canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
 import { nextOnCloseKnownSetting } from '../settings';
 import { canOpenWithWindow } from '../tree/start-tabs';
 import { closeTabs, tellView } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
+import type { Deletion } from './browser-actions/next-plan';
 import type { StepNames } from './browser-actions/tabs';
 import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
 import type { createPrivateWindowsController } from './private-windows-controller';
-import type { LinkMenu } from './link-menu';
+import type { LinkAnswer, LinkMenu } from './link-menu';
+import { createOlderOne } from './older-one';
 import { TITLES_ASK, type TitleRun } from './title-run';
 
 type ViewHandler<M extends FromViewMessage> = (
@@ -68,7 +74,7 @@ export interface ViewMessageDeps {
   /** "Add link to" in the browser's menu with its small window, and the popup's current tab. */
   links: Pick<
     LinkMenu,
-    'view' | 'answer' | 'cancel' | 'moveTo' | 'entryOf' | 'tabToTarget' | 'opensAlong'
+    'view' | 'answer' | 'cancel' | 'moveTo' | 'entryOf' | 'tabToTarget' | 'asksFirst' | 'movesWith'
   >;
   /** Getting titles of saved tabs from their pages. */
   titles: Pick<TitleRun, 'start' | 'stop' | 'stopForUndo' | 'count' | 'fillsClosedList'>;
@@ -105,11 +111,11 @@ export function createViewMessages(
     naming,
     namingBut,
     activate,
-    openTabIdsOf,
     openNextFirst,
     closeAsked,
     closingTogether,
     saveAndClose,
+    goOn,
     settledEntry,
     saveCloseOthers,
     saveCloseQuit,
@@ -121,12 +127,23 @@ export function createViewMessages(
     clearAllStep,
     copyFromRemote,
     openFromRemote,
+    remoteTabsToOpen,
     addFromBackup,
     linkOpenWindows,
   } = actions;
+  const older = createOlderOne(bg, actions);
   const { closePrivate, adoptPrivate, privateWindowsNow, openPrivate, privateTabsOf } =
     privateWindows;
   const privately = (id: ListId) => bg.lists.privately(id);
+  /**
+   * Whether a new window goes into a list: only one of its kind. The browser may have made a
+   * private one all the same: that stays with the private windows, and it is said.
+   */
+  const fitsList = (window: BrowserWindow, id: ListId) => {
+    const fits = windowFits({ opensPrivately: privately }, id, window);
+    if (!fits) notify(t.background.newWindowPrivate);
+    return fits;
+  };
   /** Whether a list is one of this device's lists (the private windows among them). */
   const listKnown = (id: ListId) =>
     id === MAIN_LIST || neverStored(id) || bg.lists.lists.some((list) => list.id === id);
@@ -178,8 +195,47 @@ export function createViewMessages(
     return texts[step];
   }
 
-  /** How many tabs a request from a view would open at once. */
+  /**
+   * How many tabs a request from a view would open at once. A request that opens tabs is
+   * counted here and is one of `CONFIRMABLE` (each kind: `many-tabs.test.ts`).
+   */
   function tabsOpenedBy(message: FromViewMessage): number {
+    const parts = message.type === 'batch' ? message.messages : [message];
+    // Together: several entries moved into one window open its tabs once.
+    const along =
+      state.moveIntoSaved === 'open-all'
+        ? openedAlong(state.sync.tree.map, parts.flatMap(movesInto)).size
+        : 0;
+    return parts.reduce((count, part) => count + tabsAskedFor(part), along);
+  }
+
+  /** What a request moves into a window, as far as it can go there. */
+  function movesInto(message: FromViewMessage): MoveInto[] {
+    const { map } = state.sync.tree;
+    if (message.type === 'move') {
+      const { nodeId, targetId, position, alone } = message;
+      if (!canMove(map, nodeId, targetId, position, { alone })) return [];
+      const windowId = windowMovedInto(map, targetId, position);
+      return windowId === undefined ? [] : [{ ids: [nodeId], windowId }];
+    }
+    if (message.type === 'move-to-target' || (message.type === 'tab-to-target' && !message.copy)) {
+      const windowId = windowOf(map, message.targetId)?.id;
+      const moving =
+        message.type === 'move-to-target'
+          ? message.nodeIds
+          : (state.sync.nodeOfTab(message.tabId)?.id ?? []);
+      const ids = targetMoves(map, [moving].flat(), message.targetId);
+      return windowId === undefined ? [] : [{ ids, windowId }];
+    }
+    if (message.type === 'move-to-list' && !message.copy) {
+      const loose = looseIntoList(map, message.nodeIds, message.listId, privately);
+      return [{ ids: loose.map((entry) => entry.id) }];
+    }
+    return [];
+  }
+
+  /** The tabs a request opens by itself, besides those that open along with moved ones. */
+  function tabsAskedFor(message: FromViewMessage): number {
     if (message.type === 'restore') {
       return state.sync.tabsToOpen(message.nodeId);
     }
@@ -189,9 +245,21 @@ export function createViewMessages(
         : state.sync.tabsToOpen(message.nodeId, { all: true });
     }
     if (message.type === 'open-private') return privateTabsOf(message.nodeIds).length;
-    if (message.type === 'tab-to-target') return links.opensAlong(message);
-    if (message.type === 'batch') return message.messages.reduce((n, m) => n + tabsOpenedBy(m), 0);
+    if (message.type === 'remote-open') {
+      return remoteTabsToOpen(message.machineId, message.tabs).length;
+    }
     return 0;
+  }
+
+  /** What a view agreed to, checked again here. */
+  function linkAnswerOf(message: Extract<FromViewMessage, { type: 'link-add' }>): LinkAnswer {
+    const { already } = message;
+    return {
+      leave: message.leave === true,
+      reopen: message.reopen === true,
+      confirmed: message.confirmed === true,
+      ...(already === 'anyway' || already === 'older' ? { already } : {}),
+    };
   }
 
   /**
@@ -212,8 +280,17 @@ export function createViewMessages(
       tellView(port, { type: 'confirm-open', count, request: message });
       return true;
     }
-    if (state.openWarning === 0 || message.confirmed) return false;
-    const count = tabsOpenedBy(message);
+    if (state.openWarning === 0) return false;
+    let asked: FromViewMessage = message;
+    if (message.type === 'link-add') {
+      // The popup's tab, whose other questions are answered now; `confirmed` is about those.
+      const { token, targetId } = message;
+      const tabId = links.movesWith(token, targetId, linkAnswerOf(message));
+      if (message.openMany || tabId === undefined) return false;
+      asked = { type: 'tab-to-target', token, tabId, targetId };
+    } else if (message.confirmed) return false;
+    else if (message.type === 'tab-to-target' && (await links.asksFirst(message))) return false;
+    const count = tabsOpenedBy(asked);
     if (count <= state.openWarning) return false;
     log('confirm-open', { count });
     tellView(port, { type: 'confirm-open', count, request: message });
@@ -252,6 +329,54 @@ export function createViewMessages(
     return { ...entriesStep(archived, t.contextMenu.moveToArchive), reopen: moved.reopen };
   }
 
+  type DeleteMessage = Extract<FromViewMessage, { type: 'delete' }>;
+
+  /**
+   * The deletes of the batch that runs, until the first of them opened the next tabs for all,
+   * and those tabs.
+   */
+  let together: { deletes: DeleteMessage[]; opened: NodeId[] } | undefined;
+
+  /**
+   * Runs a batch whose deletes go together: the first of them opens one next tab for each window
+   * worked tab by tab, which none of them deletes. Each on its own would open one that the
+   * following deletes again.
+   */
+  async function deletingTogether(
+    messages: readonly FromViewMessage[],
+    run: () => Promise<Undoable | void>,
+  ): Promise<Undoable | void> {
+    const all = { deletes: messages.filter((message) => message.type === 'delete'), opened: [] };
+    together = all;
+    try {
+      return withOpened(await run(), all.opened);
+    } finally {
+      together = undefined;
+    }
+  }
+
+  /** A step with the next tabs it opened, which undo leaves open. */
+  const withOpened = (step: Undoable | void, opened: NodeId[]): Undoable | void =>
+    step && opened.length > 0 ? { ...step, opened } : step;
+
+  /** The next tabs for a delete, or for all of its batch, on the tree as it is now. */
+  async function nextBeforeDeletes(message: DeleteMessage): Promise<NodeId[]> {
+    if (!together) return openNextFirst(deletionsOf(message));
+    const { deletes } = together;
+    together.deletes = [];
+    together.opened.push(...(await openNextFirst(deletes.flatMap(deletionsOf))));
+    return [];
+  }
+
+  /** What a delete takes away, for the next tab; nothing where none is wanted. */
+  function deletionsOf(message: DeleteMessage): Deletion[] {
+    if (message.skipNext) return [];
+    const just = message.onlyIfJust;
+    return just && !holdsJust(state.sync.tree.map, message.nodeId, just)
+      ? just.map((id) => ({ id }))
+      : [{ id: message.nodeId, withChildren: message.withChildren }];
+  }
+
   /** The entry the popup's "Show in Tab-Bat" is about: its tab, else the entry it names. */
   async function shownEntry(message: {
     tabId?: number;
@@ -282,6 +407,11 @@ export function createViewMessages(
       await saveAndClose(nodeId);
       return { ...named, reopen: [nodeId] };
     },
+    'step-on': async (message) =>
+      goOn(await settledEntry(message.nodeId), {
+        close: message.close === true,
+        ...(isNodeId(message.next) ? { shown: message.next } : {}),
+      }),
     'save-close-others': async (message) => saveCloseOthers(message.nodeIds),
     'save-close-all': async () => ({
       label: t.background.allWindowsClosed,
@@ -292,13 +422,15 @@ export function createViewMessages(
       restore(message.nodeId, { unloaded: message.unloaded, together: message.together }),
     'open-all-tabs': async (message) => openAllTabs(message.nodeId, { unloaded: message.unloaded }),
     delete: async (message, port) => {
+      // Before anything is gone: the next tab opens first, so that its window stays.
+      const opened = await nextBeforeDeletes(message);
       const just = message.onlyIfJust;
       if (just && !holdsJust(state.sync.tree.map, message.nodeId, just)) {
         // Something came into the window since the clean-up looked: only its tabs go.
         let named: Pick<Undoable, 'label' | 'labelLists' | 'labelPrivate'> | undefined;
         const reopen: string[] = [];
         for (const nodeId of just) {
-          const part = await handlers.delete({ type: 'delete', nodeId }, port);
+          const part = await handlers.delete({ type: 'delete', nodeId, skipNext: true }, port);
           if (!part) continue;
           named ??= {
             label: part.label,
@@ -307,7 +439,7 @@ export function createViewMessages(
           };
           reopen.push(...(part.reopen ?? []));
         }
-        return named === undefined ? undefined : { ...named, reopen };
+        return named === undefined ? undefined : withOpened({ ...named, reopen }, opened);
       }
       const withChildren = message.withChildren ?? false;
       // Named before it is gone.
@@ -318,17 +450,13 @@ export function createViewMessages(
       );
       // Deleted from the tree first, so that the close events find nothing to change.
       const windowNodeId = windowOf(state.sync.tree.map, message.nodeId)?.id;
-      // Before it is gone: the next tab opens first, so that its window stays.
-      if (state.sync.tree.get(message.nodeId)?.type !== 'window' && !message.skipNext) {
-        await openNextFirst(openTabIdsOf(message.nodeId, withChildren));
-      }
       const result = state.sync.deleteNode(message.nodeId, { withChildren });
       if (!result) return;
       await closeAsked(result.windowIds);
       await closeTabs(result.tabIds);
       // A dissolved group lets go of its tabs in the browser, too.
       if (windowNodeId !== undefined) await applyGroups(windowNodeId);
-      return { ...named, reopen: result.reopen };
+      return withOpened({ ...named, reopen: result.reopen }, opened);
     },
     rename: async (message) => {
       const type = state.sync.tree.get(message.nodeId)?.type;
@@ -489,7 +617,9 @@ export function createViewMessages(
       const nodeId = state.sync.tree
         .childrenOf(ROOT_ID)
         .find((n) => n.type === 'window' && n.chromeWindowId === created.id)?.id;
-      if (nodeId !== undefined) state.sync.move(nodeId, message.afterId, 'after', { alone: true });
+      if (nodeId === undefined) return;
+      if (!fitsList(window, listAt(state.sync.tree.map, message.afterId))) return;
+      state.sync.move(nodeId, message.afterId, 'after', { alone: true });
       return;
     },
     paste: async (message) => {
@@ -512,10 +642,7 @@ export function createViewMessages(
           )
         : [];
       // Lines left out of OneTab's list are said with it, and the notice stays until closed.
-      const skipped =
-        typeof message.skipped === 'number' && message.skipped > 0
-          ? Math.floor(message.skipped)
-          : 0;
+      const skipped = skippedLines(message.skipped);
       if (skipped > 0) {
         notify(`${t.background.itemsPasted(added)} ${t.dialogs.importSkippedLines(skipped)}`);
       } else notify(t.background.itemsPasted(added), { transient: true });
@@ -536,16 +663,7 @@ export function createViewMessages(
       tellView(port, links.view(message.token));
     },
     'link-add': async (message, port) =>
-      links.answer(
-        message.token,
-        message.targetId,
-        {
-          leave: message.leave === true,
-          reopen: message.reopen === true,
-          confirmed: message.confirmed === true,
-        },
-        port,
-      ),
+      links.answer(message.token, message.targetId, linkAnswerOf(message), port),
     'link-cancel': (message) => {
       links.cancel(message.token);
     },
@@ -867,7 +985,8 @@ export function createViewMessages(
       const nodeId = state.sync.tree
         .childrenOf(ROOT_ID)
         .find((n) => n.type === 'window' && n.chromeWindowId === created.id)?.id;
-      if (nodeId !== undefined) state.sync.tree.update(nodeId, { listId: message.listId });
+      if (nodeId === undefined || !fitsList(window, message.listId)) return;
+      state.sync.tree.update(nodeId, { listId: message.listId });
       return;
     },
     'move-to-list': async (message) => {
@@ -930,10 +1049,27 @@ export function createViewMessages(
       return named;
     },
     batch: async (message, port) => {
-      const run = () => batch(message.label, message.messages, port, named(message));
+      const run = () =>
+        deletingTogether(message.messages, () =>
+          batch(message.label, message.messages, port, named(message)),
+        );
       return message.backupFirst ? commit.afterPinnedBackup(run) : run();
     },
     'new-window': async (message) => newWindow(message.nodeIds),
+    'keep-older': async (message, port) => {
+      const pairs = message.pairs.filter((pair) => isNodeId(pair?.added) && isNodeId(pair?.older));
+      if (pairs.length === 0) return;
+      // Part of the step the tabs came with, if nothing came after it.
+      const latest = commit.latest('undo');
+      const before = latest?.joins === message.key ? latest : undefined;
+      if (before?.crossing) commit.allowCrossing(before.crossing);
+      const kept = await older.keepOlder(pairs, {
+        sameWindow: true,
+        ...(before ? { before } : {}),
+      });
+      tellView(port, notice(kept.said, { transient: kept.all }));
+      return kept.step;
+    },
   };
 
   /**
@@ -959,7 +1095,46 @@ export function createViewMessages(
     return namingBut(ids, text, message.label);
   }
 
+  /**
+   * What a view asked for, and after what can bring tabs into a window, whether they were there
+   * already: said to that view by what came of it, whatever the way in, once for all of them and
+   * after the save, with the step to take back or to go on with.
+   */
   async function handleViewMessage(
+    message: FromViewMessage,
+    port: Browser.runtime.Port,
+  ): Promise<Undoable | void> {
+    if (!state.sayAlreadyThere || !bringsTabsIn(message)) return handle(message, port);
+    const before = windowsOfTabs(state.sync.tree.map);
+    const meant = meantTwice(state.sync.tree.map, message);
+    const step = await handle(message, port);
+    const came = cameTwice(state.sync.tree.map, before, meant);
+    if (!came) return step;
+    const skipped = message.type === 'paste' ? skippedLines(message.skipped) : 0;
+    const said = [
+      ...(skipped > 0 ? [t.dialogs.importSkippedLines(skipped)] : []),
+      older.sayTwice(came),
+    ].join(' ');
+    const key = crypto.randomUUID();
+    commit.enqueue(() => {
+      const latest = commit.latest('undo');
+      tellView(port, {
+        ...notice(said),
+        twice: {
+          pairs: came.twice,
+          key,
+          ...(latest?.joins === key ? { stepId: latest.id } : {}),
+        },
+      });
+    });
+    return step && { ...step, joins: key };
+  }
+
+  /** Lines of OneTab's list a paste left out. */
+  const skippedLines = (skipped: unknown): number =>
+    typeof skipped === 'number' && skipped > 0 ? Math.floor(skipped) : 0;
+
+  async function handle(
     message: FromViewMessage,
     port: Browser.runtime.Port,
   ): Promise<Undoable | void> {
@@ -984,7 +1159,7 @@ export function createViewMessages(
     );
     const steps: (Undoable | void)[] = [];
     await closingTogether(async () => {
-      for (const message of parts) steps.push(await handleViewMessage(message, port));
+      for (const message of parts) steps.push(await handle(message, port));
     });
     // A part that could not be undone keeps the batch from being a step; a delete of an
     // entry that is gone by now (elsewhere, another view) and a refused move do not.

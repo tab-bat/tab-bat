@@ -12,6 +12,7 @@
   import NewTab from '../parts/NewTab.svelte';
   import ArrangeTabStrip from '../parts/ArrangeTabStrip.svelte';
   import MoveIntoSaved from '../parts/MoveIntoSaved.svelte';
+  import SayAlreadyThere from '../parts/SayAlreadyThere.svelte';
   import LinkMenu from '../parts/LinkMenu.svelte';
   import Autostart from '../parts/Autostart.svelte';
   import BrowserStart from '../parts/BrowserStart.svelte';
@@ -55,6 +56,7 @@
   <NewTab />
   <ArrangeTabStrip />
   <MoveIntoSaved />
+  <SayAlreadyThere />
   <LinkMenu />
 </Section>
 

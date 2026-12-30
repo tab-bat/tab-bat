@@ -6,8 +6,15 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- "Ask before opening many tabs at once" now also asks before a window of another device or of a read-only list opens with more tabs than the limit, and before you move an open tab into a closed window that opens with all its tabs then. For a move, the question says that nothing moves until you answer. Before, these opened without a question.
+- Tab by tab: when you delete several tabs at once, with the last open one among them, the next tab that stays now opens. Before, a tab could load that was deleted right after, or the window closed without a next tab. In the browser, closing the next tab right after it opened now brings the one after it too, however quick you are. Only after five in a row that close at once no other opens, so that downloads do not use up the window.
+- Fixed: when you undo deleting the last open tab of a window worked tab by tab, the next tab, which opened for it, stays open and is in the tree once. Before, it was there twice: saved at its place, and open at the end of the window.
+- The tooltips and the help for "Close all windows and keep them" and "Close all windows, keep them and quit" now say that windows under "Private windows" close too and are not kept. What the two do has not changed.
+- Keyboard: Enter on a button of the quick list (the sort button and its menu, "Close") or on a button among the tabs of other devices and read-only lists now presses that button. Before, it opened the marked or selected window instead, or moved entries into it.
 - The quick list at the toolbar icon now acts on the tab you are on. "This tab ›" has "Move to ›", "Add a copy to ›", "Close and keep" and, in a window worked tab by tab, "Delete without opening the next". Moving and copying show the same targets as "Move ›" in the tree, with a search.
 - After "Move to ›" in the quick list you go along: the tab is active in its new window, which comes to the front. Undo brings it back and makes it active again. "Move ›" in the tree leaves the window you are in at the front, as before.
+- In a window worked tab by tab, the quick list at the toolbar icon names the tab that opens next and has two new buttons. "Close and keep, open the next" keeps the current tab as a saved one, and "Open the next, leave this one open" opens the next beside it. Undo takes each back in one step; after the first button it opens the kept tab again and leaves the next one open.
+- Tab-Bat says when a tab you move, copy or add is already in the target window. In the Tab-Bat window it does what you asked, and a notice offers "Keep only the older one": the older tab stays at its place and gets the note and the favorite mark of the other. The quick list at the toolbar icon and "Add link to" ask first. Settings → New and moved tabs → "Say when a tab is already in the target window" switches it off.
 - The button that closes the current window and keeps it is now at the top right of the quick list, an X in a window symbol.
 - "Show in Tab-Bat" in the quick list shows the tab you are on, not only its window, also when the window is collapsed in the tree.
 - The right-click menu of web pages has only "Tab-Bat: Add link to ›" on links. "Add this page to" and "Move this tab to" are gone; both are in the quick list now. One setting under Settings → New and moved tabs, "Add entries to the right-click menu of web pages", switches the entry off; if you had switched "Add link to" off, it stays off.
@@ -27,6 +34,8 @@ Patch versions that only polished the preceding release are grouped under one he
 - WebDAV: a folder listing that the server sends broken no longer keeps Tab-Bat busy for minutes. If one folder there holds more files than Tab-Bat can read (at least 70,000), it now says so and what helps, instead of calling the data damaged.
 - WebDAV: Tab-Bat now uses a folder listing only when it is complete. Any other answer, such as a login page or a listing cut off, counts as not read, and Tab-Bat tries again later.
 - Firefox: an update of Tab-Bat no longer closes Firefox when the Tab-Bat window is the only one open. The update now waits until you open another window and its tabs have loaded. If you close Firefox before that, Firefox installs the update the next time it starts.
+- If your browser opens every window as a private window (Chrome with Incognito forced, for example by an organization), a saved window opens as one of the private windows. Its entry stays saved, and what you do in the private window is not saved. Opening the entry again brings that window to the front.
+- When a private list no longer opens in private windows, its private windows close only after they are saved in the list. A window with a page that is not saved there stays open under "Private windows", and Tab-Bat says so.
 
 ## 1.6.1 – 2026-12-30
 

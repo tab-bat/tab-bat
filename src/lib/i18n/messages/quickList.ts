@@ -68,6 +68,17 @@ export default defineMessages({
     copyTab: 'Add a copy to',
     closeKeepTab: 'Close and keep',
     deleteSkipNext: 'Delete without opening the next',
+    /** In a window worked tab by tab: a line with the tab that opens next, and two buttons. */
+    stepOnNext: 'Tab by tab, next:',
+    stepOnRandom: 'at random',
+    stepOnNone: 'Tab by tab: no other saved tab',
+    stepOnKeep: 'Close and keep, open the next',
+    /** On an empty new tab page, which is not kept. */
+    stepOnDiscard: 'Close, open the next',
+    stepOnStay: 'Open the next, leave this one open',
+    /** Why the first one is gray. */
+    stepOnPinned: 'Pinned tabs stay open',
+    stepOnWithWindow: 'Tabs marked “Open with the window” stay open',
     /** From the targets to the popup's start. */
     back: 'Back',
     findTarget: 'Find a target',
@@ -141,6 +152,14 @@ export default defineMessages({
     copyTab: 'Kopie hinzufügen zu',
     closeKeepTab: 'Schließen und behalten',
     deleteSkipNext: 'Löschen, ohne nächsten zu öffnen',
+    stepOnNext: 'Tab für Tab, als Nächstes:',
+    stepOnRandom: 'zufällig',
+    stepOnNone: 'Tab für Tab: kein weiterer gespeicherter Tab',
+    stepOnKeep: 'Schließen und behalten, nächsten öffnen',
+    stepOnDiscard: 'Schließen, nächsten öffnen',
+    stepOnStay: 'Nächsten öffnen, diesen offen lassen',
+    stepOnPinned: 'Angeheftete Tabs bleiben offen',
+    stepOnWithWindow: 'Tabs mit „Mit dem Fenster öffnen“ bleiben offen',
     back: 'Zurück',
     findTarget: 'Ziel suchen',
     usedLast: 'Zuletzt benutzt',

@@ -10,6 +10,7 @@ import type { WaitingPick } from './settings-waiting';
 import type { BackupInfo } from './storage/db';
 import type { ForgetPlace } from './sync/forget';
 import type { LocationKind } from './sync/location-backups';
+import type { Twice } from './tree/already-there';
 import type { DuplicateRequest } from './tree/duplicates';
 import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
@@ -42,7 +43,13 @@ export type ToViewMessage =
   /** In place of `snapshot`: there is no tree (the database did not open), and why. */
   | { type: 'no-tree'; message: string }
   /** A message for the user; a `transient` one only confirms something and may close itself. */
-  | { type: 'notice'; message: string; transient?: boolean }
+  | {
+      type: 'notice';
+      message: string;
+      transient?: boolean;
+      /** Tabs that came into a window and were there already: the notice offers to change it. */
+      twice?: CameTwiceNotice;
+    }
   | { type: 'backups'; backups: BackupInfo[] }
   /**
    * The steps undo and redo can take back, the next one first; empty if none. With the
@@ -118,7 +125,39 @@ export interface LinkWaiting {
   /** From a page kept private: a private window, or the private list of this name. */
   fromPrivate?: { list?: string };
   /** The target to confirm before the link leaves the private page's list. */
-  ask?: { targetId: NodeId; label: string };
+  ask?: {
+    targetId: NodeId;
+    label: string;
+    /** A link or page: whether it would leave the private page's list, which is asked about. */
+    leaves?: boolean;
+    /** It is in the target's window already, which is asked about (too). */
+    already?: AlreadyThere;
+  };
+}
+
+/** What a tab that goes to a target finds there, for the question; only in memory. */
+export interface AlreadyThere {
+  window: string;
+  /** The one that is there (the first of several), and its place among the window's tabs. */
+  title: string;
+  at: number;
+  of: number;
+  open: boolean;
+  /** How many tabs would go there (one with the tabs below it), and how many are there already. */
+  tabs: number;
+  twice: number;
+  /** The two addresses, where they differ after the #. */
+  differ?: { here: string; there: string };
+}
+
+/** What "Keep only the older one" and "Undo" in a notice are about. */
+export interface CameTwiceNotice {
+  /** Sent back with `keep-older`. */
+  pairs: Twice[];
+  /** The step the tabs came with, to go on with it. */
+  key: string;
+  /** Its id; missing if it cannot be undone. The notice goes when another step is the latest. */
+  stepId?: string;
 }
 
 /** What the views show as a notice; a `transient` one only confirms something. */
@@ -134,6 +173,12 @@ export type FromViewMessage =
   | { type: 'activate'; nodeId: NodeId }
   /** Closes an open tab or window in the browser but keeps it in the tree. */
   | { type: 'save-close'; nodeId: NodeId }
+  /**
+   * Tab by tab, from the popup: opens the next tab beside the open one it shows (`nodeId`), and
+   * with `close` closes that one after it and keeps it saved (`stepOn`). `next`: the tab the
+   * popup named, missing when chance decides.
+   */
+  | { type: 'step-on'; nodeId: NodeId; close: boolean; next?: NodeId }
   /**
    * Keeps the open tabs among the nodes open and closes the other open tabs of their
    * windows, which stay in the tree (see `othersClosedKept`). One step to undo.
@@ -238,6 +283,7 @@ export type FromViewMessage =
       asWindow: boolean;
       /** As a new window: the tab (its place in `tabs`) to bring to the front. */
       front?: number;
+      confirmed?: boolean;
     }
   /** Locks windows, or unlocks them. */
   | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }
@@ -357,6 +403,8 @@ export type FromViewMessage =
       listId?: ListId;
       /** Dropped links: tabs that land in a window open in the browser open there. */
       open?: boolean;
+      /** The windows the text was copied from here: a copy back into one is meant. */
+      from?: NodeId[];
       /** Lines of OneTab's list left out, to say so with what was pasted. */
       skipped?: number;
     }
@@ -375,6 +423,13 @@ export type FromViewMessage =
       leave?: boolean;
       reopen?: boolean;
       confirmed?: boolean;
+      /** A tab moved: the user agreed to open many tabs at once (see `confirm-open`). */
+      openMany?: boolean;
+      /**
+       * It is in the target's window already: goes there all the same, or (a tab) closes here
+       * and only the older one stays. Without it the background asks.
+       */
+      already?: 'anyway' | 'older';
     }
   /** The small window closed without adding, or the answer was no: the link waits no longer. */
   | { type: 'link-cancel'; token: string }
@@ -426,6 +481,11 @@ export type FromViewMessage =
       confirmed?: boolean;
       backupFirst?: boolean;
     }
+  /**
+   * "Keep only the older one" in the notice about tabs that were in the window already: the ones
+   * that came go, as one step with the one they came with (`key`).
+   */
+  | { type: 'keep-older'; pairs: Twice[]; key: string }
   /** Moves tabs into a new window, which opens if any of the tabs are open. */
   | { type: 'new-window'; nodeIds: NodeId[] }
   /** Moves a node before, after or into another node (drag and drop). */
@@ -443,6 +503,8 @@ export type FromViewMessage =
       reopen?: boolean;
       /** Out of a private list into another: the user agreed (see privateListsLeft). */
       leave?: boolean;
+      /** The user agreed that many saved tabs open along (see `openedAlong`). */
+      confirmed?: boolean;
     }
   /**
    * Moves tabs and tab groups to the end of a target of "Move ›" (a window or a group in one,
@@ -457,6 +519,7 @@ export type FromViewMessage =
       reopen?: boolean;
       /** Out of a private list into another: the user agreed (see privateListsLeft). */
       leave?: boolean;
+      confirmed?: boolean;
     }
   /** A new browser window whose entry goes into a list. */
   | { type: 'new-window-in-list'; listId: ListId }
@@ -470,6 +533,7 @@ export type FromViewMessage =
       reopen?: boolean;
       /** Out of a private list into another: the user agreed (see privateListsLeft). */
       leave?: boolean;
+      confirmed?: boolean;
     }
   /** Copies a node with everything below it to a place, as saved entries. */
   | {
@@ -610,15 +674,38 @@ export const CONFIRMABLE = [
   'open-all-tabs',
   'open-private',
   'get-titles',
+  'remote-open',
+  'move',
+  'move-to-target',
+  'move-to-list',
   'tab-to-target',
+  'link-add',
   'batch',
 ] as const;
 export type ConfirmableMessage = Extract<FromViewMessage, { type: (typeof CONFIRMABLE)[number] }>;
 export function isConfirmable(message: FromViewMessage): message is ConfirmableMessage {
   return (CONFIRMABLE as readonly string[]).includes(message.type);
 }
+/** Whether a request moves entries, so that they wait for the answer too. */
+export function waitsToMove(request: FromViewMessage): boolean {
+  switch (request.type) {
+    case 'move':
+    case 'move-to-target':
+    case 'move-to-list':
+    case 'link-add': // Asked about only for the popup's tab.
+      return true;
+    case 'tab-to-target':
+      return request.copy !== true;
+    case 'batch':
+      return request.messages.some(waitsToMove);
+    default:
+      return false;
+  }
+}
 /** The request again, after the user agreed. */
 export function confirmed(request: ConfirmableMessage): ConfirmableMessage {
+  // Its `confirmed` is the yes to another question.
+  if (request.type === 'link-add') return { ...request, openMany: true };
   return { ...request, confirmed: true };
 }
 

@@ -23,7 +23,15 @@ import { linkTarget } from './link-targets';
 import { isWebUrl } from './openable';
 import { matchOpened, type OpenedPrivately } from './opened-privately';
 import { isAddressTitle } from './address-title';
-import { listPrivacy, notInList, putBack, type ListPrivacy } from './private-list';
+import {
+  listPrivacy,
+  notInList,
+  privateInNormalList,
+  putBack,
+  windowFits,
+  type ListPrivacy,
+  type WindowInList,
+} from './private-list';
 import { pairReopened, Reopened, type ClosedWindow } from './reopened';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
@@ -226,6 +234,8 @@ export interface SyncOptions {
   privacy?: ListPrivacy;
   /** Where new private windows go. */
   listForPrivateWindow?: () => ListId;
+  /** Whether a window is known to be private from before the background slept. */
+  isPrivateWindow?: (windowId: number) => boolean;
   /**
    * A new browser window is held back (see `TreeSync.holdsBack`): the caller reads it again
    * with `syncWindow` after `HOLD_SETTLE_MS`, so that it is decided.
@@ -586,6 +596,12 @@ export class TreeSync {
   private readonly stayedOpen = new Map<number, NodeId>();
   /** Browser tabs closed and kept a moment ago: their pages may ask as well. */
   private readonly askedTabs = new Map<number, AskedTab>();
+  /** What the browser said of each window last: private or not (`windowSeen`). */
+  private readonly kinds = new Map<number, boolean>();
+  /** Windows that go to the private windows if they are private (`keepApart`). */
+  private readonly apart = new Set<number>();
+  /** Private windows let go of (`checkKinds`), until told (`takeLetGo`). */
+  private letGo: WindowInList[] = [];
   private readonly newId: () => NodeId;
   private readonly now: () => number;
 
@@ -602,6 +618,7 @@ export class TreeSync {
     this.archiveSizeOf = options.archiveSizeOf ?? (() => undefined);
     this.privacy = options.privacy ?? listPrivacy(() => []);
     this.listForPrivateWindow = options.listForPrivateWindow ?? (() => PRIVATE_LIST);
+    this.isPrivateWindow = options.isPrivateWindow ?? (() => false);
     this.onHeldBack = options.onHeldBack;
     this.onDecided = options.onDecided;
     this.onClosing = options.onClosing;
@@ -618,7 +635,97 @@ export class TreeSync {
   private readonly onReopenedClosing: ((nodeId: NodeId, windowId: number) => void) | undefined;
   private readonly privacy: ListPrivacy;
   private readonly listForPrivateWindow: () => ListId;
+  private readonly isPrivateWindow: (windowId: number) => boolean;
   private readonly marksFollowFront: () => boolean;
+
+  /**
+   * The browser said whether a window is private, with a read of it or with an event of a tab in
+   * it: before anything of that is taken into the tree.
+   */
+  windowSeen(windowId: number, incognito: boolean): void {
+    this.kinds.set(windowId, incognito);
+    const nodeId = this.windowNodes.get(windowId);
+    if (nodeId !== undefined && incognito) this.checkKinds([this.tree.require(nodeId)]);
+  }
+
+  /**
+   * If this window is private, it goes to the private windows, whichever list new ones go into
+   * (`listForPrivateWindow`): the user asked for a normal one, or it stays open as its page is not
+   * saved, and is told that nothing of it is stored.
+   */
+  keepApart(windowId: number): void {
+    this.apart.add(windowId);
+  }
+
+  /**
+   * A tab said whether it is private, before anything of it is taken in: its window, and its own
+   * entry, which may be in another window, by the rule of `checkKinds`.
+   */
+  tabSeen(tabId: number, windowId: number, incognito: boolean): void {
+    this.windowSeen(windowId, incognito);
+    const nodeId = this.tabNodes.get(tabId);
+    if (nodeId !== undefined && incognito && !this.isPrivateNode(nodeId)) this.unlinkTab(nodeId);
+  }
+
+  /**
+   * A private window is never followed as a window of a list that does not open privately
+   * (decision 0002): its entry becomes a saved window as it is now, and the window counts as
+   * closed by Tab-Bat (`takeLetGo`: the caller closes it once the entry is stored). Looks at the
+   * tree as it is, not at what changed, so it holds however the link or the list came about: for
+   * one window whenever it is read (on waking, all are), and before every save for all.
+   */
+  checkKinds(nodes: readonly TreeNode[] = this.tree.childrenOf(ROOT_ID)): void {
+    const links = nodes.flatMap((n) =>
+      n.type === 'window' && n.chromeWindowId !== null && n.closingSince === undefined
+        ? [{ nodeId: n.id, windowId: n.chromeWindowId, listId: listOf(this.tree.map, n.id) }]
+        : [],
+    );
+    const kind = (id: number) => this.kinds.get(id) ?? (this.isPrivateWindow(id) || undefined);
+    const found = privateInNormalList(links, kind, this.privacy);
+    if (found.length === 0) return;
+    for (const link of found) {
+      const elsewhere = this.tree
+        .childrenOf(ROOT_ID)
+        .some(
+          (n) => n.type === 'window' && n.id !== link.nodeId && n.chromeWindowId === link.windowId,
+        );
+      // In the tree by its own kind already (an undo linked the entry again): it stays open.
+      if (elsewhere) this.letGoOfWindow(link.nodeId);
+      else {
+        this.keepApart(link.windowId);
+        this.saveWindow(link.nodeId);
+        this.letGo.push(link);
+      }
+    }
+    this.rebuildIndexes();
+  }
+
+  /** The windows `checkKinds` let go of since the last call. */
+  takeLetGo(): WindowInList[] {
+    return this.letGo.splice(0);
+  }
+
+  /**
+   * Whether everything open in a window that is being closed is in its saved entries: a page it
+   * went on to that the tree did not take in would be gone with it.
+   */
+  savedAsOpen(read: BrowserWindow): boolean {
+    const before = this.closingByUs.get(read.id)?.before;
+    if (!before) return false;
+    const pages = new Map(
+      [...before.values()].flatMap((n) => (n.type === 'tab' ? [[n.chromeTabId, n.url]] : [])),
+    );
+    return read.tabs.every((tab) => {
+      const url = pages.get(tab.id);
+      return (url !== undefined && showsEntry(url, tab)) || isBlankPage(tab.url);
+    });
+  }
+
+  /** A window that was to close stays open after all: it is followed again, by its own kind. */
+  leaveOpen(read: BrowserWindow): void {
+    const asked = this.closingByUs.get(read.id);
+    if (asked && this.takeBackStaying(read, asked, { atOnce: true })) this.followWindow(read);
+  }
 
   /** Whether a node's windows are private windows. */
   private isPrivateNode(nodeId: NodeId): boolean {
@@ -779,6 +886,8 @@ export class TreeSync {
       nodes?: ReadonlyMap<NodeId, TreeNode | null>;
       /** Tabs that go back to their earlier window also when they were opened anew since. */
       goesBack?: ReadonlySet<NodeId>;
+      /** Tabs the step opened that stay open where they are (`Undoable.opened`). */
+      staysOpen?: ReadonlySet<NodeId>;
       /** What was open and is closed for this undo or redo, without what it opens again. */
       closed?: ReadonlySet<NodeId>;
     } = {},
@@ -868,7 +977,9 @@ export class TreeSync {
       // and would else come in below a second heading.
       if (now.type === 'group' && key === undefined) return now;
       const lost = key !== undefined && !mayKeep(id, key);
-      const since = after.nodes?.has(id) && browserKey(after.nodes.get(id)) !== current;
+      const since =
+        after.staysOpen?.has(id) ||
+        (after.nodes?.has(id) && browserKey(after.nodes.get(id)) !== current);
       return lost || (since && key !== current) ? now : undefined;
     };
 
@@ -1074,6 +1185,8 @@ export class TreeSync {
       this.stayedOpen.clear();
       this.lateWishes.clear();
       this.askedTabs.clear();
+      this.kinds.clear();
+      this.apart.clear();
       this.savedAtQuit = new Set(savedAtQuit);
     }
     for (const id of [...this.heldBack.keys()]) {
@@ -2480,7 +2593,7 @@ export class TreeSync {
   }
 
   /** An open tab is closed and kept: what it was, should its page ask (`stillAsked`). */
-  private noteAskedTab(nodeId: NodeId): void {
+  noteAskedTab(nodeId: NodeId): void {
     const node = this.tree.get(nodeId);
     if (node?.type !== 'tab' || node.chromeTabId === null) return;
     const asked = { nodeId, at: this.now(), url: node.url };
@@ -2522,7 +2635,7 @@ export class TreeSync {
       })),
       {
         mayPair: (browserWindow, candidate) =>
-          Boolean(browserWindow.incognito) === this.isPrivateNode(candidate.windowNodeId),
+          windowFits(this.privacy, listOf(this.tree.map, candidate.windowNodeId), browserWindow),
         blankPairs,
         lastOpenRule,
       },
@@ -2576,6 +2689,7 @@ export class TreeSync {
    */
   syncWindow(read: BrowserWindow): void {
     if (this.ownWindows.has(read.id)) return;
+    this.windowSeen(read.id, read.incognito === true);
     const asked = this.closingByUs.get(read.id);
     if (asked === undefined) return this.followWindow(read);
     if (!this.takeBackStaying(read, asked)) return;
@@ -2592,6 +2706,11 @@ export class TreeSync {
       shape: openShape(nodes),
       nodeIds: new Set(nodes.map((n) => n.id)),
     });
+  }
+
+  /** A window that is closing could not be read: it is looked at again a moment later. */
+  lookAgain(windowId: number): void {
+    this.onClosing?.(windowId);
   }
 
   /** Whether Tab-Bat asked the browser to close this window, and it is not known to be gone. */
@@ -2686,7 +2805,7 @@ export class TreeSync {
     const back =
       !this.windowNodes.has(read.id) &&
       (saved || (wasDeleted && (active === undefined || active.includes(listId)))) &&
-      this.privacy.opensPrivately(listId) === Boolean(read.incognito);
+      windowFits(this.privacy, listId, read);
     if (!back && asked.keptPrivate && !read.incognito) return false;
     this.closingByUs.delete(read.id);
     this.reopened.forgetClosing(read.id);
@@ -2789,7 +2908,7 @@ export class TreeSync {
    * entry that is stored, or a normal one to an entry of the private windows.
    */
   takeCloseBack(read: BrowserWindow, listId: ListId): void {
-    if (this.privacy.opensPrivately(listId) !== Boolean(read.incognito)) return;
+    if (!windowFits(this.privacy, listId, read)) return;
     const asked = this.closingByUs.get(read.id);
     if (!asked) return this.syncWindow(read);
     if (this.takeBackStaying(read, asked, { atOnce: true })) this.followWindow(read);
@@ -2829,13 +2948,15 @@ export class TreeSync {
         .flatMap((tab) => [tab.id, tab.openerTabId])
         .map((id) => (id === undefined ? undefined : this.tabNodes.get(id)))
         .find((id) => id !== undefined);
-      const incognito = Boolean(browserWindow.incognito);
+      const openerList = openerId === undefined ? undefined : listOf(this.tree.map, openerId);
       const listId =
-        openerId !== undefined && this.isPrivateNode(openerId) === incognito
-          ? listOf(this.tree.map, openerId)
-          : incognito
-            ? this.listForPrivateWindow()
-            : (heldUntilNow?.listId ?? this.listForNewWindow(browserWindow.id));
+        browserWindow.incognito && this.apart.has(browserWindow.id)
+          ? PRIVATE_LIST
+          : openerList !== undefined && windowFits(this.privacy, openerList, browserWindow)
+            ? openerList
+            : browserWindow.incognito
+              ? this.listForPrivateWindow()
+              : (heldUntilNow?.listId ?? this.listForNewWindow(browserWindow.id));
       this.tree.insert(
         {
           id: windowNodeId,
@@ -3309,6 +3430,8 @@ export class TreeSync {
    * first, the next session's `reconcile` finds the window still marked and keeps it.
    */
   windowRemoved(windowId: number): void {
+    this.kinds.delete(windowId);
+    this.apart.delete(windowId);
     this.closingByUs.delete(windowId);
     this.stayedOpen.delete(windowId);
     this.ownWindows.delete(windowId);
@@ -3337,6 +3460,8 @@ export class TreeSync {
     const nodeId = this.windowNodes.get(windowId);
     if (nodeId === undefined || !this.privacy.neverStored(listOf(this.tree.map, nodeId)))
       return undefined;
+    this.kinds.delete(windowId);
+    this.apart.delete(windowId);
     // Nor of what it was when Tab-Bat closed it before (it stayed open).
     this.closingByUs.delete(windowId);
     this.stayed.delete(windowId);

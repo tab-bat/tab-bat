@@ -8,6 +8,7 @@ import type { ToViewMessage } from '../messages';
 import type { PrivateCloseMode } from '../private-windows';
 import type { MoveIntoSavedMode } from '../settings';
 import type { TreeStore } from '../storage/db';
+import type { OpenedPrivately } from '../tree/opened-privately';
 import { Reopened } from '../tree/reopened';
 import type { BrowserWindow, TreeSync } from '../tree/sync';
 import type { NodeId } from '../tree/types';
@@ -16,6 +17,15 @@ import type { ListsController } from './lists-controller';
 import type { WindowLink } from './log-context';
 import type { RemoteTree, SyncEngine } from './sync-engine';
 import type { Timer } from './time-limit';
+
+/**
+ * The private windows that opened for saved windows of normal ones, as the browser opens every
+ * window privately: kept with the private windows (`private-windows-controller.ts`).
+ */
+export interface OpenedInstead {
+  of(nodeId: NodeId): Promise<{ windowId: number; opened: OpenedPrivately[] } | undefined>;
+  note(nodeId: NodeId, windowId: number, opened: OpenedPrivately[]): Promise<void>;
+}
 
 export interface BackgroundState {
   /** The tree with its sync, and its database: there once the start loaded them. */
@@ -55,10 +65,14 @@ export interface BackgroundState {
   reportedActiveTab?: string;
   /** What tells a window of one page the browser brings back (see `reopened.ts`). */
   reopened: Reopened;
+  /** Saved windows the browser opened in private windows of its own accord; set at the start. */
+  openedInstead?: OpenedInstead;
   /** Members of a room: windows open on the others, as last read. */
   openOnOthers: Map<NodeId, string[]>;
   /** From the settings. */
   moveIntoSaved: MoveIntoSavedMode;
+  /** Whether to say that a tab is in the target window already (`older-one.ts`). */
+  sayAlreadyThere: boolean;
   arrangeTabStrip: boolean;
   newTabBelow: boolean;
   /** Open windows of a room follow the tab in front elsewhere. */
@@ -86,6 +100,7 @@ export function newState(
     movedAway: new Map(),
     mergedAway: new Set(),
     openOnOthers: new Map(),
+    sayAlreadyThere: true,
     arrangeTabStrip: false,
     newTabBelow: false,
     mirrorActive: false,

@@ -78,6 +78,42 @@ export function listPrivacy(lists: () => readonly ListInfo[]): ListPrivacy {
 }
 
 /**
+ * Whether a browser window is of the kind the windows of a list are: a private window for a list
+ * that opens privately, a normal one for any other. Asked before a window is linked to an entry
+ * of the list, or put into it.
+ */
+export function windowFits(
+  privacy: Pick<ListPrivacy, 'opensPrivately'>,
+  listId: ListId,
+  { incognito }: { incognito?: boolean },
+): boolean {
+  return privacy.opensPrivately(listId) === Boolean(incognito);
+}
+
+/** An entry linked to an open browser window. */
+export interface WindowInList {
+  nodeId: NodeId;
+  windowId: number;
+  listId: ListId;
+}
+
+/**
+ * The linked windows that are private while their list does not open privately: a private window
+ * is never followed as a window of such a list, or what is opened in it would be stored there.
+ * `isPrivate`: undefined where the browser did not say yet; such a window is left as it is. A
+ * normal window in a list that opens privately may stay: it is from before that was switched on.
+ */
+export function privateInNormalList(
+  links: Iterable<WindowInList>,
+  isPrivate: (windowId: number) => boolean | undefined,
+  privacy: Pick<ListPrivacy, 'opensPrivately'>,
+): WindowInList[] {
+  return [...links].filter(
+    ({ windowId, listId }) => isPrivate(windowId) === true && !privacy.opensPrivately(listId),
+  );
+}
+
+/**
  * The private lists (`keptPrivate`) that entries leave by going, moved or copied, into the
  * list `to`: the lists they are in (`from`) that are kept private and are not `to`, each once.
  * Out of such a list, entries are stored and synced with the list they go to, without the
