@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- The privacy policy and the help now say it exactly: when you switch on "Also search the text of pages", Tab-Bat reads the pages that are open at that moment, and then each page as it loads. Before, they named only the pages loaded later. What Tab-Bat does has not changed.
+
 ## 1.6.1 – 2026-12-30
 
 - Settings → Data and devices → "Also sync these settings": the first checkbox, "Through Tab-Bat’s sync", is now saved when you click it. Before, it looked changed until the page was loaded again, but nothing was stored. Tab-Bat does not switch anything on or off for you, so please look at the checkbox once: it shows what really applies, also if you had switched the sync of the settings off here.

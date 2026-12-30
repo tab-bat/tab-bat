@@ -366,7 +366,7 @@ export default defineMessages({
     searchWordsText:
       '“Search in your own words” (Settings → Search, on at first): filler words like “the tab where I read …” drop out, and small typos count in words of five letters or more. Not every word has to match, and the best matches come first, exact ones before those with a typo. When it is switched off, every word has to match as you typed it.',
     searchPageTextText:
-      '“Also search the text of pages” (Settings → Search, off at first): Tab-Bat reads web pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. It never does this in private windows, and never for tabs of private lists. Only pages opened since then are found, and pages are never fetched. It needs access to all pages and the permission to read them, which the browser asks for when you switch it on. When you switch it off, the text is deleted and the access given back.',
+      '“Also search the text of pages” (Settings → Search, off at first): Tab-Bat reads the web pages open when you switch it on, and then each page as it loads. It keeps on this device what they say about themselves (description, headings), or else their beginning. It never does this in private windows, and never for tabs of private lists. Only the pages open when you switch it on and those loaded since then are found, and pages are never fetched. It needs access to all pages and the permission to read them, which the browser asks for when you switch it on. When you switch it off, the text is deleted and the access given back.',
 
     quickListHeading: 'Quick list',
     quickListIconText:
@@ -747,7 +747,7 @@ export default defineMessages({
     searchWordsText:
       '„Suche in eigenen Worten“ (Einstellungen → Suche, anfangs an): Füllwörter wie „der Tab, wo ich … gelesen habe“ fallen weg, und kleine Tippfehler zählen in Wörtern ab fünf Buchstaben. Nicht jedes Wort muss passen, und die besten Treffer kommen zuerst, genaue vor solchen mit Tippfehler. Ist sie ausgeschaltet, muss jedes Wort so passen, wie du es getippt hast.',
     searchPageTextText:
-      '„Auch im Text der Seiten suchen“ (Einstellungen → Suche, anfangs aus): Tab-Bat liest Webseiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. In privaten Fenstern tut es das nie, und nie für Tabs privater Listen. Gefunden werden nur Seiten, die seitdem offen waren, und Seiten werden nie abgerufen. Dafür braucht Tab-Bat Zugriff auf alle Seiten und die Erlaubnis, sie zu lesen, die der Browser beim Einschalten erfragt. Schaltest du es aus, wird der Text gelöscht und der Zugriff zurückgegeben.',
+      '„Auch im Text der Seiten suchen“ (Einstellungen → Suche, anfangs aus): Tab-Bat liest die Webseiten, die beim Einschalten offen sind, und danach jede Seite beim Laden. Es behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. In privaten Fenstern tut es das nie, und nie für Tabs privater Listen. Gefunden werden nur die Seiten, die beim Einschalten offen sind, und die seitdem geladenen. Seiten werden nie abgerufen. Dafür braucht Tab-Bat Zugriff auf alle Seiten und die Erlaubnis, sie zu lesen, die der Browser beim Einschalten erfragt. Schaltest du es aus, wird der Text gelöscht und der Zugriff zurückgegeben.',
 
     quickListHeading: 'Schnellwahl',
     quickListIconText:
