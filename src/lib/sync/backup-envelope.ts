@@ -130,9 +130,11 @@ function readable(reason: SyncError['reason']): string {
 
 /**
  * A storage location's backup opened, or why it stays closed: no key that could open it
- * (`missing`: none on this device and none typed), or none that fits (`wrong`).
+ * (`missing`: none on this device and none typed), or none that fits (`wrong`). `encrypted`:
+ * whether the file was; one that was not opens whatever key is there.
  */
-export type OpenedEnvelope = { data: BackupData } | { needsKey: 'missing' | 'wrong' };
+export type OpenedEnvelope =
+  { data: BackupData; encrypted: boolean } | { needsKey: 'missing' | 'wrong' };
 
 /**
  * Opens a storage location's backup with the key typed in (`code`, a key as shown to write
@@ -168,7 +170,8 @@ export async function openBackupEnvelope(
   if (keys.length === 0) keys.push(undefined);
   for (const key of keys) {
     try {
-      return { data: (await decodeEnvelope(text, key)).backup };
+      const { backup, encrypted } = await decodeEnvelope(text, key);
+      return { data: backup, encrypted };
     } catch (error) {
       if (!(error instanceof SyncError)) throw error;
       if (error.reason === 'needs-key') return { needsKey: 'missing' };

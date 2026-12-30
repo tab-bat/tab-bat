@@ -419,7 +419,7 @@ export default defineMessages({
       'Filler words like “the tab where I read …” drop out, small typos count (in words of five letters or more), and not every word has to match. The best matches come first, and Enter goes through them.',
     searchPageText: 'Also search the text of pages',
     searchPageTextHint:
-      'Tab-Bat reads pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. This needs access to all pages, which the browser asks for now. Only pages that were open since then are found. When you switch it off, the text is deleted and the access given back.',
+      'Tab-Bat reads the pages open when you switch it on, and then each page as it loads. It keeps on this device what they say about themselves (description, headings), or else their beginning. This needs access to all pages, which the browser asks for now. Only these pages are found. When you switch it off, the text is deleted and the access given back.',
     searchPageTextUse: (pages: number, megabytes: number) =>
       `Now: ${plural(pages, 'page', 'pages')}, about ${megabytes} MB.`,
     searchPageTextBlocked:
@@ -1348,7 +1348,7 @@ export default defineMessages({
       'Füllwörter wie „der Tab, wo ich … gelesen habe“ fallen weg, kleine Tippfehler zählen (in Wörtern ab fünf Buchstaben), und nicht jedes Wort muss passen. Die besten Treffer kommen zuerst, und Enter geht sie durch.',
     searchPageText: 'Auch im Text der Seiten suchen',
     searchPageTextHint:
-      'Tab-Bat liest Seiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. Dafür braucht es Zugriff auf alle Seiten, und der Browser fragt jetzt danach. Gefunden werden nur Seiten, die seitdem offen waren. Schaltest du es aus, wird der Text gelöscht und der Zugriff zurückgegeben.',
+      'Tab-Bat liest die Seiten, die beim Einschalten offen sind, und danach jede Seite beim Laden. Es behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. Dafür braucht es Zugriff auf alle Seiten, und der Browser fragt jetzt danach. Gefunden werden nur diese Seiten. Schaltest du es aus, wird der Text gelöscht und der Zugriff zurückgegeben.',
     searchPageTextUse: (pages: number, megabytes: number) =>
       `Derzeit: ${plural(pages, 'Seite', 'Seiten')}, etwa ${megabytes} MB.`,
     searchPageTextBlocked:

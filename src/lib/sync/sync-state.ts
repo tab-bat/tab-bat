@@ -42,6 +42,7 @@ const NEEDS_THE_USER = new Set([
   'no-folder',
   'key-changed',
   'place-encrypted',
+  'listing-too-large',
   LIST_LOCKED,
 ]);
 

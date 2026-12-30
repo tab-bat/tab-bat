@@ -11,6 +11,11 @@ Patch versions that only polished the preceding release are grouped under one he
 - The button that closes the current window and keeps it is now at the top right of the quick list, an X in a window symbol.
 - "Show in Tab-Bat" in the quick list shows the tab you are on, not only its window, also when the window is collapsed in the tree.
 - The right-click menu of web pages has only "Tab-Bat: Add link to ›" on links. "Add this page to" and "Move this tab to" are gone; both are in the quick list now. One setting under Settings → New and moved tabs, "Add entries to the right-click menu of web pages", switches the entry off; if you had switched "Add link to" off, it stays off.
+- Entries can only be dragged within one Tab-Bat view. Before, an entry dragged from the Tab-Bat window over the side panel, or the other way round, was added there a second time as if it were a link from a web page. Now the other view refuses it, and the label at the pointer says why. Links from web pages and other programs can be dragged in as before.
+- "Backup from a storage location …": when a backup is not encrypted although its storage location is, Tab-Bat now says so and asks before it adds it. This is normal for a backup from before the storage location got its key. Otherwise, someone without the key may have put it there. "Make private and remove from older backups" no longer encrypts such a backup when it takes the list out of it.
+- The privacy policy and the help now say it exactly: when you switch on "Also search the text of pages", Tab-Bat reads the pages that are open at that moment, and then each page as it loads. Before, they named only the pages loaded later. What Tab-Bat does has not changed.
+- WebDAV: a folder listing that the server sends broken no longer keeps Tab-Bat busy for minutes. If one folder there holds more files than Tab-Bat can read (at least 70,000), it now says so and what helps, instead of calling the data damaged.
+- WebDAV: Tab-Bat now uses a folder listing only when it is complete. Any other answer, such as a login page or a listing cut off, counts as not read, and Tab-Bat tries again later.
 
 ## 1.6.1 – 2026-12-30
 

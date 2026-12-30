@@ -487,6 +487,7 @@ const NOT_GUARDS: Record<string, Record<string, string>> = {
     readLocationBackup:
       'checks the request by isDeviceId and isBackupFileName (location-backups.test.ts)',
     openLocationBackup: 'reads through readLocationBackup and openBackupEnvelope',
+    openBackupToAdd: 'reads through openLocationBackup; a key check by keyCheckThere',
   },
 };
 

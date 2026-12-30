@@ -1774,6 +1774,14 @@ export async function syntheticDrag(page) {
         source = rowOf(id);
         fire(source, 'dragstart', ...at(source, 0.5, 60));
       },
+      /** What the drag carries, for `enter` in another page. */
+      carried: () => [...data.types].map((type) => [type, data.getData(type)]),
+      /** A drag that started in another page comes over, with what it carries. */
+      enter(items) {
+        source = undefined;
+        data = new DataTransfer();
+        for (const [type, value] of items) data.setData(type, value);
+      },
       over(id, ratio, dx = 60) {
         const row = rowOf(id);
         fire(row, 'dragover', ...at(row, ratio, dx));
