@@ -12,7 +12,7 @@ import {
   type SyncStatus,
   type SyncTarget,
 } from '../settings';
-import { LIST_LOCKED, syncErrorText } from './badge';
+import { KEY_INCOMPLETE, LIST_LOCKED, syncErrorText } from './badge';
 
 /** A storage location as the status keeps it. */
 export type PlaceKey = SyncTarget | 'server';
@@ -43,6 +43,7 @@ const NEEDS_THE_USER = new Set([
   'key-changed',
   'place-encrypted',
   'listing-too-large',
+  KEY_INCOMPLETE,
   LIST_LOCKED,
 ]);
 
@@ -68,9 +69,11 @@ function latest(times: (number | undefined)[]): number | undefined {
 
 /**
  * What a state is asked for: a storage location, the lists in all of them (a list locked
- * here, or their other problems), or everything.
+ * here, or their other problems), the key on this device, or everything.
  */
-export type StateOf = PlaceKey | 'lists' | 'locked' | 'all';
+export type StateOf = PlaceKey | NoPlace | 'all';
+type NoPlace = 'lists' | 'locked' | 'key';
+const isNoPlace = (of: StateOf): of is NoPlace => of === 'lists' || of === 'locked' || of === 'key';
 
 /** Whether a round runs now that goes to `place` (any place for the lists and for all). */
 function running(status: SyncStatus, place: StateOf, now: number): boolean {
@@ -78,7 +81,7 @@ function running(status: SyncStatus, place: StateOf, now: number): boolean {
   if (!syncing || now - syncing.since >= SYNCING_STALE_MS || now < syncing.since - 60_000) {
     return false;
   }
-  return place === 'all' || place === 'lists' || place === 'locked'
+  return place === 'all' || isNoPlace(place)
     ? syncing.places.length > 0
     : syncing.places.includes(place);
 }
@@ -91,7 +94,7 @@ function running(status: SyncStatus, place: StateOf, now: number): boolean {
 export function syncState(status: SyncStatus, place: StateOf, now: number): SyncState {
   const places = status.places ?? {};
   const all = place === 'all';
-  const own = all || place === 'lists' || place === 'locked' ? undefined : places[place];
+  const own = all || isNoPlace(place) ? undefined : places[place];
   const error = all
     ? (status.error ?? Object.values(status.errors ?? {}).find(Boolean))
     : status.errors?.[place];
@@ -137,9 +140,9 @@ export function syncNeedsAttention(
 
 /**
  * Where a problem of the sync can be: a storage location, or the lists in all of them, where
- * a list locked here is a problem of its own beside the others.
+ * a list locked here is a problem of its own beside the others, or the key on this device.
  */
-export type ProblemPlace = PlaceKey | 'lists' | 'locked';
+export type ProblemPlace = PlaceKey | NoPlace;
 
 /**
  * The storage locations set up that have a problem now, and the lists if they have one of
@@ -154,13 +157,11 @@ export function syncProblemPlaces(
   const errors = status.errors ?? {};
   const targets = syncTargets(settings);
   const serverOn = server.server !== undefined && server.server.enabled !== false;
-  const order: ProblemPlace[] = ['webdav', 'local', 'server', 'locked', 'lists'];
+  const order: ProblemPlace[] = ['webdav', 'local', 'server', 'key', 'locked', 'lists'];
   return order.filter(
     (place) =>
       Boolean(errors[place]) &&
-      (place === 'lists' ||
-        place === 'locked' ||
-        (place === 'server' ? serverOn : targets.includes(place))),
+      (isNoPlace(place) || (place === 'server' ? serverOn : targets.includes(place))),
   );
 }
 
@@ -183,11 +184,14 @@ function failedLine(
 
 /**
  * The state as a line: "Last synced 10:45", "Syncing …", the problem with its time. A locked
- * list is no attempt that failed and is not tried again: its words alone, also while a round
- * runs.
+ * list, or a key here without its key information, is no attempt that failed and is not tried
+ * again: its words alone, also while a round runs.
  */
 export function syncStateLine(state: SyncState, now: number, locale: string): string {
-  if ((state.kind === 'failed' || state.kind === 'retrying') && state.error === LIST_LOCKED) {
+  if (
+    (state.kind === 'failed' || state.kind === 'retrying') &&
+    (state.error === LIST_LOCKED || state.error === KEY_INCOMPLETE)
+  ) {
     return sentence(syncErrorText(state.error) ?? state.error);
   }
   switch (state.kind) {
@@ -216,6 +220,8 @@ export function problemPlaceName(place: ProblemPlace): string {
     case 'lists':
     case 'locked':
       return t.options.storageListsShort;
+    case 'key':
+      return t.options.serverKeyLabel;
   }
 }
 

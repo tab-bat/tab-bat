@@ -2,7 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { createBackup } from '../backup';
 import { MemoryStore } from '../lists/event-log';
 import type { SyncSettings, SyncStatus } from '../settings';
-import { decodeEnvelope, generateKey, makeKeyCheck, type OwnMachine } from '../sync/format';
+import {
+  decodeEnvelope,
+  generateKey,
+  makeKeyCheck,
+  sealText,
+  type OwnMachine,
+} from '../sync/format';
 import { ROOT_ID, type TreeNode } from '../tree/types';
 import type { ListPlace, ListSync } from './list-sync';
 import {
@@ -15,7 +21,7 @@ import {
 } from './sync-round';
 import { BACKUPS_KEPT } from '../limits';
 import { t as tr } from '../i18n';
-import { LIST_LOCKED } from '../sync/badge';
+import { KEY_INCOMPLETE, LIST_LOCKED, PLACE_UNKNOWN } from '../sync/badge';
 import { deviceId, placeId } from '../tree/test-tree';
 
 const DAY = BACKUP_EVERY_MS;
@@ -108,6 +114,7 @@ function setup({ server = false } = {}) {
         return Promise.resolve();
       },
     },
+    followKey: () => Promise.resolve(),
     openStore: (_settings, target) =>
       Promise.resolve(
         unreachable.has(target)
@@ -276,6 +283,71 @@ describe('sync round: places, backups and status', () => {
     expect(t.status().errors?.webdav).toBe('key-changed');
     expect(t.lists.rounds[0]?.places).toEqual(['local']);
     expect(t.backupFiles(t.stores.webdav)).toHaveLength(0);
+  });
+
+  it('encrypted files of another key whose key check is missing: nothing goes there, and says so', async () => {
+    const t = setup({ server: true });
+    const { key } = await generateKey();
+    t.setKey(key);
+    t.setCheck(JSON.stringify(await makeKeyCheck(key, 'code')));
+    const other = (await generateKey()).key;
+    const settingsFile = await sealText(other, '{}', 'settings');
+    t.stores.webdav.files.set('Tab-Bat/settings.json', settingsFile);
+    t.stores.server.files.set('settings.json', settingsFile);
+    await syncRound(t.deps, settings({ encryption: 'key' }));
+    expect(t.status().errors).toEqual({ webdav: PLACE_UNKNOWN, server: PLACE_UNKNOWN });
+    expect(t.lists.rounds[0]?.places).toEqual(['local']);
+    expect([...t.stores.webdav.files.keys()]).toEqual(['Tab-Bat/settings.json']);
+    expect([...t.stores.server.files.keys()]).toEqual(['settings.json']);
+  });
+
+  it('the same with files of the key here: it is this one, and the round goes on', async () => {
+    const t = setup();
+    const { key } = await generateKey();
+    t.setKey(key);
+    t.setCheck(JSON.stringify(await makeKeyCheck(key, 'code')));
+    t.stores.webdav.files.set('Tab-Bat/settings.json', await sealText(key, '{}', 'settings'));
+    await syncRound(t.deps, settings({ encryption: 'key' }));
+    expect(t.status().errors).toEqual({});
+    expect(t.lists.rounds[0]?.places).toEqual(['local', 'webdav']);
+  });
+
+  it('a key here without its key check: said once every place was asked, gone with the check', async () => {
+    const t = setup();
+    const { key } = await generateKey();
+    t.setKey(key);
+    // One not reached may have the check.
+    t.unreachable.add('webdav');
+    await syncRound(t.deps, settings({ encryption: 'key' }));
+    expect(t.status().errors).toEqual({ webdav: 'no-access' });
+    t.unreachable.clear();
+    await syncRound(t.deps, settings({ encryption: 'key' }));
+    expect(t.status().errors).toEqual({ key: KEY_INCOMPLETE });
+    // It stays said while a place is away, and nothing is made up for it.
+    t.unreachable.add('webdav');
+    await syncRound(t.deps, settings({ encryption: 'key' }));
+    expect(t.status().errors).toEqual({ webdav: 'no-access', key: KEY_INCOMPLETE });
+    t.unreachable.clear();
+    const check = JSON.stringify(await makeKeyCheck(key, 'code'));
+    t.stores.webdav.files.set('Tab-Bat/keycheck.json', check);
+    await syncRound(t.deps, settings({ encryption: 'key' }));
+    expect(t.status().errors).toEqual({});
+  });
+
+  it('a storage location that still has to follow the key does so before its key is checked', async () => {
+    const t = setup({ server: true });
+    const { key } = await generateKey();
+    t.setKey(key);
+    const check = JSON.stringify(await makeKeyCheck(key, 'code'));
+    t.setCheck(check);
+    const old = JSON.stringify(await makeKeyCheck((await generateKey()).key, 'code'));
+    t.stores.webdav.files.set('Tab-Bat/keycheck.json', old);
+    t.stores.server.files.set('keycheck.json', old);
+    t.deps.followKey = (_place, store, folder) =>
+      store.put(folder ? `${folder}/keycheck.json` : 'keycheck.json', check);
+    await syncRound(t.deps, settings({ encryption: 'key' }));
+    expect(t.status().errors).toEqual({});
+    expect(t.lists.rounds[0]?.places).toEqual(['local', 'webdav', 'server']);
   });
 
   it('a key changed elsewhere: said ready for what waits for it alone, a place encrypted by others is not', async () => {

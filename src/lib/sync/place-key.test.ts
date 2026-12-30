@@ -10,6 +10,7 @@ const facts = (more: Partial<PlaceKeyFacts> = {}): PlaceKeyFacts => ({
   keyHere: false,
   fits: false,
   onlyOwn: false,
+  sealedOther: false,
   ...more,
 });
 
@@ -22,6 +23,14 @@ describe('placeKeyState', () => {
 
   it('a place without a key check takes the key here', () => {
     expect(placeKeyState(facts({ keyHere: true }))).toBe('fits');
+  });
+
+  it('encrypted files but no key check: unknown, with and without a key here, never empty', () => {
+    expect(placeKeyState(facts({ sealedOther: true }))).toBe('unknown');
+    expect(placeKeyState(facts({ sealedOther: true, keyHere: true }))).toBe('unknown');
+    // Only this device's own: they go aside, as with another key.
+    expect(placeKeyState(facts({ sealedOther: true, onlyOwn: true }))).toBe('empty');
+    expect(placeKeyState(facts({ sealedOther: true, onlyOwn: true, keyHere: true }))).toBe('own');
   });
 
   it('in use: a key check there and no key here, whatever else is known', () => {

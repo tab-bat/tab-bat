@@ -5231,17 +5231,17 @@
   },
   {
     "id": "key-with-its-check",
-    "what": "a key of the storage locations is stored together with its key check",
+    "what": "a key of the storage locations never stays with the key check of the key before",
     "file": "src/lib/sync/keystore.ts",
-    "pattern": "return checkText ? store.put(checkText, CHECK) : saved;",
-    "mutation": "return saved;",
+    "pattern": "else store.delete(CHECK);",
+    "mutation": "",
     "tests": ["src/lib/sync/keystore.test.ts"]
   },
   {
     "id": "connected-said-once-stored",
     "what": "a storage location counts as connected on the screen only once its key and settings are stored",
     "file": "src/entrypoints/options/SyncSettings.svelte",
-    "pattern": "if (result.made && !result.newCode) said = { text: t.options.placeEmptyPassphrase };",
+    "pattern": "if (result.made && !result.newCode) done = t.options.placeEmptyPassphrase;",
     "mutation": "if (result.made && !result.newCode) message = { text: t.options.placeEmptyPassphrase };",
     "tests": ["src/entrypoints/options/SyncSettings.component.test.ts"]
   },
@@ -5249,8 +5249,8 @@
     "id": "typed-key-with-a-check",
     "what": "a key typed for a server without a key check is stored with a check of its own",
     "file": "src/entrypoints/options/ServerSettings.svelte",
-    "pattern": "await saveSyncKey(key, own ?? JSON.stringify(await makeKeyCheck(key, 'code')));",
-    "mutation": "await saveSyncKey(key, own);",
+    "pattern": "const check = own ?? JSON.stringify(await makeKeyCheck(key, 'code'));",
+    "mutation": "const check = own ?? '';",
     "tests": ["src/entrypoints/options/SyncSettings.component.test.ts"]
   },
   {
@@ -5612,5 +5612,85 @@
     "pattern": "if (marks.includes(UNKNOWN)) {",
     "mutation": "if (marks.length < 0) {",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "sealed-without-check-unknown",
+    "what": "encrypted files without a key check are unknown, never an empty storage location",
+    "file": "src/lib/sync/place-key.ts",
+    "pattern": "if (facts.sealedOther && !facts.onlyOwn) return 'unknown';",
+    "mutation": "",
+    "tests": ["src/lib/sync/place-key.test.ts", "src/lib/sync/connect.test.ts"]
+  },
+  {
+    "id": "sealed-without-check-none",
+    "what": "a device without encryption writes no plain text beside encrypted files whose key check is missing",
+    "file": "src/lib/sync/connect.ts",
+    "pattern": "if (!(await onlyOwnFiles(store, folder, options.machineId))) return unknown();",
+    "mutation": "return { status: 'plain' };",
+    "tests": ["src/lib/sync/connect.test.ts"]
+  },
+  {
+    "id": "sealed-unread-not-none",
+    "what": "files that cannot be read are no sign of an empty storage location",
+    "file": "src/lib/sync/place-sealed.ts",
+    "pattern": "return seen.has('unreadable') && !seen.has('plain') ? 'other' : 'none';",
+    "mutation": "return 'none';",
+    "tests": ["src/lib/sync/place-sealed.test.ts"]
+  },
+  {
+    "id": "round-stops-at-unknown-key",
+    "what": "a round writes nothing beside encrypted files of another key whose key check is missing",
+    "file": "src/lib/background/sync-round.ts",
+    "pattern": "return (await sealedThere(store, folder, key)) === 'other' ? PLACE_UNKNOWN : undefined;",
+    "mutation": "return undefined;",
+    "tests": ["src/lib/background/sync-round.test.ts"]
+  },
+  {
+    "id": "server-check-not-beside-others",
+    "what": "the background puts no key check beside encrypted files of another key",
+    "file": "src/lib/background/sync-engine.ts",
+    "pattern": "(await sealedThere(api, '', key)) !== 'other' &&",
+    "mutation": "",
+    "tests": ["src/lib/background/sync-engine.test.ts"]
+  },
+  {
+    "id": "key-kept-before-place",
+    "what": "a key is kept on this device before a storage location gets its key check",
+    "file": "src/lib/sync/connect.ts",
+    "pattern": "await options.keep(entry.key, checkText, made);",
+    "mutation": "await store.put(path, checkText); await options.keep(entry.key, checkText, made);",
+    "tests": ["src/lib/sync/connect.test.ts"]
+  },
+  {
+    "id": "new-key-kept-before-places",
+    "what": "a new key for all devices is kept before any storage location has it",
+    "file": "src/lib/sync/new-key.ts",
+    "pattern": "await keep({ key, code, checkText, follow });",
+    "mutation": "for (const { store, folder: at } of ready) await store.put(inFolder(at, KEY_CHECK), checkText); await keep({ key, code, checkText, follow });",
+    "tests": ["src/lib/sync/new-key.test.ts"]
+  },
+  {
+    "id": "new-key-stops-first",
+    "what": "a new key is made only when every storage location can be written",
+    "file": "src/lib/sync/new-key.ts",
+    "pattern": "return { status: 'stopped', target: place.target, error };",
+    "mutation": "continue;",
+    "tests": ["src/lib/sync/new-key.test.ts"]
+  },
+  {
+    "id": "new-key-not-over-newer",
+    "what": "a new key replaces only the key check the user knew of, never one another device wrote since",
+    "file": "src/lib/sync/connect.ts",
+    "pattern": "if ((text ?? null) !== how.was) return 'newer';",
+    "mutation": "",
+    "tests": ["src/lib/sync/connect.test.ts", "src/lib/sync/new-key.test.ts"]
+  },
+  {
+    "id": "check-written-meanwhile-stays",
+    "what": "a key check another device wrote while this one looked around is not written over",
+    "file": "src/lib/sync/connect.ts",
+    "pattern": "!justSetUp &&",
+    "mutation": "",
+    "tests": ["src/lib/sync/connect.test.ts"]
   }
 ]

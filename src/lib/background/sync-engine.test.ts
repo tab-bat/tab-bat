@@ -7,7 +7,7 @@ import { isDeviceId } from '../guards';
 import { serverSetting, syncSetting, syncStatusSetting, machineIdSetting } from '../settings';
 import type { SyncSettings } from '../settings';
 import { TabBatServer } from '../shared/server-client';
-import { saveKeyCheck } from '../sync/keystore';
+import { clearSyncKey, loadKeptKey, saveSyncKey } from '../sync/keystore';
 import { JOIN_FOLDER } from '../sync/join';
 import type { ListSync } from './list-sync';
 import { settingsTimes } from './settings-sync';
@@ -20,7 +20,7 @@ import {
   openBackupHere,
   type RemoteTree,
 } from './sync-engine';
-import { encodeEnvelope } from '../sync/format';
+import { encodeEnvelope, generateKey, makeKeyCheck, sealText } from '../sync/format';
 import { createBackup } from '../backup';
 import { WebDav } from '../sync/webdav';
 import type { CleanupJobs } from '../lists/backup-cleanups';
@@ -180,6 +180,7 @@ beforeEach(() => {
   );
   vi.spyOn(TabBatServer.prototype, 'get').mockResolvedValue('{"check":1}');
   vi.spyOn(TabBatServer.prototype, 'put').mockResolvedValue();
+  vi.spyOn(TabBatServer.prototype, 'list').mockResolvedValue([]);
   syncRound.mockReset();
   // As the real round: the server place first, and the live connection follows it.
   syncRound.mockImplementation(async (deps) => {
@@ -439,6 +440,16 @@ describe('this device as the others see it', () => {
 });
 
 describe('the Tab-Bat server as a place', () => {
+  afterEach(() => clearSyncKey());
+
+  /** A key on this device with the check that belongs to it. */
+  async function keyHere() {
+    const { key } = await generateKey();
+    const check = JSON.stringify(await makeKeyCheck(key, 'code'));
+    await saveSyncKey(key, check);
+    return { key, check };
+  }
+
   it('none set up or switched off: no place; not allowed: said', async () => {
     start();
     await settle();
@@ -463,7 +474,7 @@ describe('the Tab-Bat server as a place', () => {
     await withServer();
     consent = false;
     const put = vi.mocked(TabBatServer.prototype.put);
-    await saveKeyCheck('{"check":"here"}');
+    await keyHere();
     vi.mocked(TabBatServer.prototype.get).mockResolvedValue(undefined);
     await expect(lastDeps().serverPlace()).rejects.toThrow('no-consent');
     expect(put).not.toHaveBeenCalled();
@@ -483,13 +494,53 @@ describe('the Tab-Bat server as a place', () => {
     start();
     await settle();
     await withServer();
-    await saveKeyCheck('{"check":"here"}');
+    const { key, check } = await keyHere();
     const put = vi.mocked(TabBatServer.prototype.put);
     await lastDeps().serverPlace();
     expect(put).not.toHaveBeenCalled();
     vi.mocked(TabBatServer.prototype.get).mockResolvedValue(undefined);
     await lastDeps().serverPlace();
-    expect(put).toHaveBeenCalledWith('keycheck.json', '{"check":"here"}');
+    expect(put).toHaveBeenCalledWith('keycheck.json', check);
+    // One that belongs to another key says nothing true about this one.
+    put.mockClear();
+    await saveSyncKey((await generateKey()).key, check);
+    await lastDeps().serverPlace();
+    expect(put).not.toHaveBeenCalled();
+    await saveSyncKey(key, check);
+  });
+
+  it('the key check does not go beside encrypted files this key does not open', async () => {
+    start();
+    await settle();
+    await withServer();
+    const { key, check } = await keyHere();
+    const put = vi.mocked(TabBatServer.prototype.put);
+    put.mockClear();
+    const other = (await generateKey()).key;
+    const files = new Map([['settings.json', await sealText(other, '{}', 'settings')]]);
+    vi.mocked(TabBatServer.prototype.get).mockImplementation((path) =>
+      Promise.resolve(files.get(path)),
+    );
+    await lastDeps().serverPlace();
+    expect(put).not.toHaveBeenCalled();
+    // Of the key here: it is this server's, only the file was lost.
+    files.set('settings.json', await sealText(key, '{}', 'settings'));
+    await lastDeps().serverPlace();
+    expect(put).toHaveBeenCalledWith('keycheck.json', check);
+  });
+
+  it('a new key a storage location has not got yet: it follows, once, and is done with', async () => {
+    start();
+    await settle();
+    const { key, check } = await keyHere();
+    const store = new MemoryStore();
+    await store.put('T/keycheck.json', 'old');
+    await lastDeps().followKey('webdav', store, 'T');
+    expect(store.files.get('T/keycheck.json')).toBe('old');
+    await saveSyncKey(key, check, { follow: { webdav: { was: 'old' } } });
+    await lastDeps().followKey('webdav', store, 'T');
+    expect(store.files.get('T/keycheck.json')).toBe(check);
+    expect((await loadKeptKey()).follow).toEqual({});
   });
 
   // Was a bug (#197): an empty key check on the server counted as none and was written over.
@@ -497,7 +548,7 @@ describe('the Tab-Bat server as a place', () => {
     start();
     await settle();
     await withServer();
-    await saveKeyCheck('{"check":"here"}');
+    await keyHere();
     const put = vi.mocked(TabBatServer.prototype.put);
     put.mockClear();
     vi.mocked(TabBatServer.prototype.get).mockResolvedValue('');
@@ -510,7 +561,7 @@ describe('the Tab-Bat server as a place', () => {
     await settle();
     await withServer();
     await syncSetting.setValue({ ...(await syncSetting.getValue()), encryption: 'none' });
-    await saveKeyCheck('{"check":"here"}');
+    await keyHere();
     const put = vi.mocked(TabBatServer.prototype.put);
     put.mockClear();
     vi.mocked(TabBatServer.prototype.get).mockResolvedValue(undefined);
@@ -522,7 +573,7 @@ describe('the Tab-Bat server as a place', () => {
     start();
     await settle();
     await withServer();
-    await saveKeyCheck('{"check":"here"}');
+    await keyHere();
     const put = vi.mocked(TabBatServer.prototype.put);
     put.mockClear();
     // Unknown is not "none": the check there may be another key's.

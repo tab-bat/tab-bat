@@ -32,7 +32,9 @@
     placeKeyFromEntry,
     setKeyCheckAside,
   } from '@/lib/sync/connect';
-  import { loadKeyCheck, loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
+  import { keySeen, loadKeptKey, loadKeyCheck, loadSyncKey } from '@/lib/sync/keystore';
+  import { PLACE_UNKNOWN } from '@/lib/sync/badge';
+  import { sealedThere } from '@/lib/sync/place-sealed';
   import { placeKeyState, placeKeyText, type PlaceKeyState } from '@/lib/sync/place-key';
   import { syncState, syncStateLine, syncStateShort } from '@/lib/sync/sync-state';
   import Section from './Section.svelte';
@@ -50,12 +52,14 @@
     /**
      * Keeps the server's key on this device, checked against its key check, with the kind it
      * is made of; the other storage locations follow (the storage section, #167). Returns
-     * what to say about one that keeps its own key, if any.
+     * what to say about one that keeps its own key, if any. `show`: this section made the key
+     * and shows it, called once it is kept.
      */
     takeKey: (
       key: CryptoKey,
       checkText: string,
       encryption: 'key' | 'passphrase',
+      show?: () => Promise<void>,
     ) => Promise<string | undefined>;
   } = $props();
 
@@ -168,34 +172,50 @@
         const text = isFirefox ? t.options.syncNoAccessFirefox : t.options.syncNoAccess;
         return void (message = { text, error: true });
       }
-      busy = true;
-      try {
-        const features = await new TabBatServer(url, token).check();
-        // Empty, in use by other devices, or with this device's key: decided before the first
-        // round, so that the key is asked for (or made) right here.
-        keyState = await readKeyState(url, token);
-        const made = keyState?.state === 'empty' && encryption === 'key' && !hasKey;
-        if (made) await makeKey(true);
-        await serverSetting.setValue({ server: { url, token, enabled: true } });
-        // An older server works, but without what came since.
-        const connected = features.includes('auth-message')
-          ? t.options.serverConnected
-          : `${t.options.serverConnected} ${t.options.serverOlder}`;
-        const asks = unusedKeyFits ? undefined : askedFor(keyState);
-        message = checkUnreadable
-          ? { text: `${connected} ${t.options.placeCheckUnreadable}`, error: true }
-          : {
-              text: asks ? `${connected} ${placeKeyText(asks.state, asks.kind, false)}` : connected,
-              setUp: true,
-            };
-        // ignore: the background syncs on its own schedule anyway.
-        void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
-      } catch (error) {
-        message = { text: t.options.serverFailed(explainError(error)), error: true };
-      } finally {
-        busy = false;
-      }
+      await connectNow();
     })();
+  }
+
+  /** Connects with the access given: what the server holds decides whether and with which key. */
+  async function connectNow() {
+    busy = true;
+    try {
+      const features = await new TabBatServer(url, token).check();
+      // Empty, in use by other devices, or with this device's key: decided before the first
+      // round, so that the key is asked for (or made) right here.
+      // Not readable now: not connected, as what is there is not known.
+      keyState = await readKeyState(url, token, true);
+      if (keyState?.state === 'unknown') {
+        // Kept, but switched off: nothing goes there until the user decided.
+        await serverSetting.setValue({ server: { url, token, enabled: false } });
+        message = { text: t.options.placeCheckMissing, error: true };
+        return;
+      }
+      const made = keyState?.state === 'empty' && encryption === 'key' && !hasKey;
+      const said = made ? await makeKey(true) : undefined;
+      await serverSetting.setValue({ server: { url, token, enabled: true } });
+      // An older server works, but without what came since.
+      const connected = features.includes('auth-message')
+        ? t.options.serverConnected
+        : `${t.options.serverConnected} ${t.options.serverOlder}`;
+      const asks = unusedKeyFits ? undefined : askedFor(keyState);
+      message = checkUnreadable
+        ? { text: `${connected} ${t.options.placeCheckUnreadable}`, error: true }
+        : {
+            text: [
+              connected,
+              ...(asks ? [placeKeyText(asks.state, asks.kind, false)] : []),
+              ...(said ? [said] : []),
+            ].join(' '),
+            setUp: true,
+          };
+      // ignore: the background syncs on its own schedule anyway.
+      void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
+    } catch (error) {
+      message = { text: t.options.serverFailed(explainError(error)), error: true };
+    } finally {
+      busy = false;
+    }
   }
 
   /**
@@ -238,6 +258,7 @@
   async function readKeyState(
     serverUrl: string,
     serverToken: string,
+    strict = false,
   ): Promise<{ state: PlaceKeyState; kind: KeyCheck['kind'] } | undefined> {
     try {
       const api = new TabBatServer(serverUrl, serverToken);
@@ -267,9 +288,11 @@
         keyHere: key !== undefined,
         fits,
         onlyOwn: false,
+        sealedOther: check === undefined && (await sealedThere(api, '', key)) === 'other',
       });
       return { state, kind: check?.kind ?? 'code' };
-    } catch {
+    } catch (error) {
+      if (strict) throw error;
       // ignore: not readable now: unknown, the key box stays as it was.
       return undefined;
     }
@@ -279,6 +302,11 @@
     known && (known.state === 'in-use' || known.state === 'other-key')
       ? { state: known.state, kind: known.kind }
       : undefined;
+  /**
+   * The server holds encrypted files without what says which key: nothing goes there until the
+   * user decided. On a device set to "None" with the server switched on, that was decided.
+   */
+  const unknown = $derived(keyState?.state === 'unknown' && !(on && encryption === 'none'));
   /** Also without encryption here: the round sends nothing to a server encrypted by others. */
   const asking = $derived(askedFor(keyState));
   /** Read once the page knows the server is on, so that a reload asks the same. */
@@ -295,16 +323,122 @@
    * The first device: a new key for all places; it goes to the other devices. `connecting`:
    * made for an empty server while connecting, which syncs right after.
    */
-  async function makeKey(connecting = false) {
+  async function makeKey(connecting = false): Promise<string | undefined> {
+    // Asked now: another settings page may have made or taken one, which stays.
+    hasKey = (await loadSyncKey()) !== undefined;
+    if (hasKey) return undefined;
     const made = await generateKey();
     const check = JSON.stringify(await makeKeyCheck(made.key, 'code'));
-    await saveSyncKey(made.key, check);
+    const text = connecting ? t.options.placeEmptyMade : t.options.serverKeyText;
+    const said = await takeKey(made.key, check, 'key', () => showMade(made.code, text));
     hasKey = true;
-    newCode = made.code;
-    newCodeText = connecting ? t.options.placeEmptyMade : t.options.serverKeyText;
     if (keyState?.state === 'empty') keyState = { ...keyState, state: 'fits' };
+    if (said && !connecting) message = { text: said, error: true };
+    return said;
+  }
+
+  /** Shows a key made here, and notes that it was: until then the next start shows it. */
+  async function showMade(made: string, text: string) {
+    newCode = made;
+    newCodeText = text;
+    await tick();
+    await keySeen();
+  }
+
+  /** The server switched on, once it is known with which key. */
+  async function switchOn(server: { url: string; token: string }) {
+    await serverSetting.setValue({ server: { ...server, enabled: true } });
     // ignore: the background syncs on its own schedule anyway.
-    if (!connecting) void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
+    void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
+  }
+
+  /**
+   * Trying again at a server whose key information is missing: with the key typed, if there is
+   * one, which has to open what is there; else as connecting does.
+   */
+  async function tryUnknown() {
+    const typed = encryption === 'key' ? code.trim() : '';
+    if (!typed || !settings.server) return connect();
+    message = undefined;
+    busy = true;
+    try {
+      const { url: serverUrl, token: serverToken } = settings.server;
+      const known = await readKeyState(serverUrl, serverToken, true);
+      // The file is back meanwhile: as when connecting.
+      if (known?.state !== 'unknown') return await connectNow();
+      const key = await keyFromCode(typed);
+      const api = new TabBatServer(serverUrl, serverToken);
+      if (!key || (await sealedThere(api, '', key)) !== 'fits') {
+        const text = `${t.options.syncWrongKey} ${t.options.placeCheckMissing}`;
+        return void (message = { text, error: true });
+      }
+      await useKey(settings.server, key, JSON.stringify(await makeKeyCheck(key, 'code')), 'key');
+    } catch (error) {
+      fail(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  /**
+   * Going on without the missing key information, after a red question: with this device's
+   * key, or a new one made now. The server gets its key check, and is switched on.
+   */
+  async function takeUnknown() {
+    message = undefined;
+    const yes = await confirmAction({
+      title: t.options.placeTakeTitle,
+      text: t.options.placeTakeText(hasKey),
+      action: t.options.placeTakeAction,
+      danger: true,
+    });
+    if (!yes || !settings.server) return;
+    busy = true;
+    try {
+      const kept = await loadKeptKey();
+      if (!kept.key) {
+        const { key, code: made } = await generateKey();
+        const text = JSON.stringify(await makeKeyCheck(key, 'code'));
+        await useKey(settings.server, key, text, 'key', () =>
+          showMade(made, t.options.syncNewCode),
+        );
+        return;
+      }
+      const check = parseKeyCheck(kept.check);
+      if (!kept.check || !check || !(await keyMatches(kept.key, check))) {
+        return void (message = { text: t.options.syncKeyIncomplete, error: true });
+      }
+      await useKey(settings.server, kept.key, kept.check, encryptionOf(check.kind));
+    } catch (error) {
+      fail(error);
+    } finally {
+      busy = false;
+    }
+  }
+
+  /** The key is kept here first, then the server gets its key check, unless it has one again. */
+  async function useKey(
+    server: { url: string; token: string },
+    key: CryptoKey,
+    checkText: string,
+    kind: 'key' | 'passphrase',
+    show?: () => Promise<void>,
+  ) {
+    const said = await takeKey(key, checkText, kind, show);
+    hasKey = true;
+    code = '';
+    const api = new TabBatServer(server.url, server.token);
+    if ((await api.get('keycheck.json')) === undefined) await api.put('keycheck.json', checkText);
+    // Read again: another device may have been faster, with another key.
+    keyState = await readKeyState(server.url, server.token, true);
+    await switchOn(server);
+    const asks = askedFor(keyState);
+    const text = [
+      t.options.serverConnected,
+      ...(asks ? [placeKeyText(asks.state, asks.kind, false)] : []),
+      ...(said ? [said] : []),
+    ].join(' ');
+    message = asks || said ? { text, error: true } : { text, setUp: true };
   }
 
   /**
@@ -338,7 +472,7 @@
         hasKey = true;
         keyState = { state: 'fits', kind: check.kind };
         code = passphrase = '';
-        message = said ? { text: said, error: true } : { text: t.options.syncKeySaved };
+        message = keySaved(said);
         return;
       }
       // A server without a key check: the key typed, checked against the one kept here.
@@ -349,14 +483,15 @@
       if (own && !(parsed && (await keyMatches(key, parsed)))) {
         throw new Error(wrongKey());
       }
+      // Encrypted files there without a key check: the key typed has to open them.
+      if ((await sealedThere(api, '', key)) === 'other') throw new Error(wrongKey());
       // None here either: made now, as for a new key (one typed here is always a code).
-      await saveSyncKey(key, own ?? JSON.stringify(await makeKeyCheck(key, 'code')));
+      const check = own ?? JSON.stringify(await makeKeyCheck(key, 'code'));
+      const said = await takeKey(key, check, encryptionOf(parsed?.kind ?? 'code'));
       hasKey = true;
       if (keyState) keyState = { ...keyState, state: 'fits' };
       code = '';
-      message = { text: t.options.syncKeySaved, setUp: true };
-      // ignore: the background syncs on its own schedule anyway.
-      void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
+      message = said ? keySaved(said) : { text: t.options.syncKeySaved, setUp: true };
     } catch (error) {
       fail(error);
     }
@@ -366,7 +501,9 @@
    * has no key, and the server has a key check (as 1.0.0 left it when "None" was chosen).
    * Never offered or done without the user: a key check binds the devices without encryption.
    */
-  const offerPlain = $derived(encryption === 'none' && !hasKey && asking !== undefined);
+  const offerPlain = $derived(
+    encryption === 'none' && !hasKey && (asking !== undefined || unknown),
+  );
   async function useWithoutEncryption() {
     message = undefined;
     const yes = await confirmAction({
@@ -380,17 +517,21 @@
     try {
       const { url: serverUrl, token: serverToken } = settings.server;
       const api = new TabBatServer(serverUrl, serverToken);
+      const wasUnknown = unknown;
       // An older server cannot remove a file at its root: said before anything is copied.
-      if (!(await api.features(true)).includes('root-files')) {
+      // Without that file there is nothing to remove.
+      if (!wasUnknown && !(await api.features(true)).includes('root-files')) {
         message = { text: t.options.plainAgainServerOld, error: true };
         return;
       }
       await setKeyCheckAside(api, '', await machineIdSetting.getValue(), Date.now());
-      keyState = await readKeyState(serverUrl, serverToken);
+      // Decided: what other devices encrypted there before says nothing any more.
+      keyState = { state: 'empty', kind: 'code' };
       code = passphrase = '';
       message = { text: t.options.plainAgainDone };
+      if (wasUnknown) await switchOn({ url: serverUrl, token: serverToken });
       // ignore: the background syncs on its own schedule anyway.
-      void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
+      else void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
     } catch (error) {
       fail(error);
     } finally {
@@ -416,11 +557,17 @@
       hasKey = true;
       unusedKeyFits = false;
       keyState = { state: 'fits', kind: there.kind };
-      message = said ? { text: said, error: true } : { text: t.options.syncKeySaved };
+      message = keySaved(said);
     } catch (error) {
       fail(error);
     }
   }
+
+  /** The key is saved, and which other storage locations keep theirs, if any. */
+  const keySaved = (elsewhere: string | undefined) =>
+    elsewhere
+      ? { text: `${t.options.syncKeySaved} ${elsewhere}`, error: true }
+      : { text: t.options.syncKeySaved };
 
   /** A key that does not fit, and where the right one is found. */
   const wrongKey = () => `${t.options.syncWrongKey} ${t.options.keyWhere}`;
@@ -544,7 +691,7 @@
       )}
     </p>
   {/if}
-  {#if on && status.errors?.server && !(asking && ['key-changed', 'place-encrypted'].includes(status.errors.server))}
+  {#if on && status.errors?.server && !(asking && ['key-changed', 'place-encrypted'].includes(status.errors.server)) && !(unknown && message && status.errors.server === PLACE_UNKNOWN)}
     <p class="message error">{syncStateLine(serverState, now, intlLocale())}</p>
   {/if}
   {#if on && status.places?.server?.liveRefused}
@@ -557,7 +704,41 @@
   {#if message?.setUp}
     <ListsArriveHint />
   {/if}
-  {#if on && localRead && asking && unusedKeyFits}
+  {#if localRead && unknown}
+    {#if encryption === 'key'}
+      <label class="field">
+        {t.options.syncCode}
+        <input
+          type="text"
+          placeholder="TBK-…"
+          aria-describedby={message ? 'server-message' : undefined}
+          bind:value={code}
+        />
+        <span class="hint">{t.options.placeUnknownKeyHint}</span>
+      </label>
+    {/if}
+    <p class="hint">{t.options.placeUnknownHint}</p>
+    <div class="buttons">
+      <button
+        class="btn btn-primary"
+        type="button"
+        disabled={busy}
+        onclick={() => void tryUnknown()}
+      >
+        {t.options.placeTryAgain}
+      </button>
+      {#if encryption !== 'none'}
+        <button
+          class="btn btn-danger"
+          type="button"
+          disabled={busy}
+          onclick={() => void takeUnknown()}
+        >
+          {hasKey ? t.options.placeTakeOwn : t.options.placeTakeNew}
+        </button>
+      {/if}
+    </div>
+  {:else if on && localRead && asking && unusedKeyFits}
     <h4>{t.options.serverKey}</h4>
     <p class="hint">{t.options.serverKeyHereUnused}</p>
     <div class="buttons">
@@ -607,7 +788,7 @@
       {/if}
     </div>
   {/if}
-  {#if on && localRead && offerPlain}
+  {#if (on || unknown) && localRead && offerPlain}
     <p class="hint">{t.options.plainAgainHint}</p>
     <div class="buttons">
       <button

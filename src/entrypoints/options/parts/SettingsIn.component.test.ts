@@ -9,8 +9,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { makeSettingsFile, toSetupCode, type SyncAccess } from '@/lib/portable-settings';
 import { serverSetting, syncSetting } from '@/lib/settings';
-import { exportRaw, generateKey, toBase64 } from '@/lib/sync/format';
-import { loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
+import { exportRaw, generateKey, makeKeyCheck, toBase64 } from '@/lib/sync/format';
+import { clearSyncKey, loadKeyCheck, loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
 import { expectAnnounced, liveRegions } from '@/test/live-region';
 import { t } from '@/lib/i18n';
 import { searchedTexts } from '@/test/searched-texts';
@@ -337,6 +337,32 @@ describe('taking the Tab-Bat server over from a setup code', () => {
       key: await keyText(key),
     });
     expect(screen.queryByText(/Staying here as they are/)).toBeNull();
+  });
+
+  // Was a bug: the key check of the key before stayed with the new key.
+  it('a key replaces the one here with its check; one that does not fit is not kept', async () => {
+    const [before, after] = [(await generateKey()).key, (await generateKey()).key];
+    const checkOf = async (key: CryptoKey) => JSON.stringify(await makeKeyCheck(key, 'code'));
+    const own = await checkOf(after);
+    for (const [given, kept] of [
+      [own, own],
+      [undefined, undefined],
+      [await checkOf(before), undefined],
+    ]) {
+      await saveSyncKey(before, await checkOf(before));
+      const { unmount } = render(SettingsIn);
+      await unlockCode({
+        ...davAndServer,
+        sync: { ...davAndServer.sync, encryption: 'key' },
+        key: await keyText(after),
+        ...(given ? { keyCheck: given } : {}),
+      });
+      await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+      await screen.findByText(/Taken over, storage locations included/);
+      expect(await loadKeyCheck()).toBe(kept);
+      unmount();
+    }
+    await clearSyncKey();
   });
 
   it('nothing is set up when the browser answers granted but does not hold the addresses', async () => {

@@ -25,7 +25,8 @@
     syncSetting,
   } from '@/lib/settings';
   import { exportRaw, fromBase64, importRaw, toBase64 } from '@/lib/sync/format';
-  import { loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
+  import { fittingCheck } from '@/lib/sync/connect';
+  import { loadKeyCheck, loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
   import { insecureUrl } from '@/lib/sync/insecure';
   import {
     accessOriginOf,
@@ -343,7 +344,11 @@
       }
       if (access) {
         if (access.key) {
-          await saveSyncKey(await importRaw(fromBase64(access.key)), access.keyCheck);
+          // With the key check that fits it, from the access or the one here (the same key);
+          // one of the key before never stays with a new one.
+          const key = await importRaw(fromBase64(access.key));
+          const check = await fittingCheck(key, [access.keyCheck, await loadKeyCheck()]);
+          await saveSyncKey(key, check);
         }
         // A local folder has to be chosen again here; everything else comes along. Only a
         // server in the access: WebDAV and the folder here stay as they are.

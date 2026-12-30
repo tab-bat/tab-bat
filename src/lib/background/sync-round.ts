@@ -16,8 +16,9 @@ import {
   type SyncStatus,
   type SyncTarget,
 } from '../settings';
-import { LIST_LOCKED } from '../sync/badge';
-import { keyCheckThere } from '../sync/connect';
+import { KEY_INCOMPLETE, LIST_LOCKED, PLACE_UNKNOWN } from '../sync/badge';
+import { inFolder, KEY_CHECK, keyCheckThere, parseKeyCheck } from '../sync/connect';
+import { sealedThere } from '../sync/place-sealed';
 import { backupOfPart, backupPartName } from '../sync/backup-envelope';
 import {
   encodeEnvelope,
@@ -52,7 +53,15 @@ export async function keyStillFits(
   key: CryptoKey,
   checks: KeyChecks,
 ): Promise<boolean> {
-  const text = await store.get(folder ? `${folder}/keycheck.json` : 'keycheck.json');
+  return fitsCheck(await store.get(inFolder(folder, KEY_CHECK)), key, checks);
+}
+
+/** The same from what the target's key check file says (`undefined`: no such file). */
+async function fitsCheck(
+  text: string | undefined,
+  key: CryptoKey,
+  checks: KeyChecks,
+): Promise<boolean> {
   const there = keyCheckThere(text);
   if (there === 'none') return true;
   // One there but not readable (an empty file too) is not this key's: nothing is written.
@@ -66,17 +75,35 @@ export async function keyStillFits(
 /**
  * What keeps the round from writing into a place, if anything: with a key, a key check there
  * it does not fit ('key-changed'); without one (no encryption here), any key check there: the
- * place is encrypted for the other devices and gets no plain text ('place-encrypted').
+ * place is encrypted for the other devices and gets no plain text ('place-encrypted'). With a
+ * key and no key check there, encrypted files that this key does not open (`PLACE_UNKNOWN`):
+ * the check is missing, and a file sealed with this key would go among those of another.
  */
 export async function placeKeyProblem(
   store: SyncStore,
   folder: string,
   key: CryptoKey | undefined,
   checks: KeyChecks,
-): Promise<'key-changed' | 'place-encrypted' | undefined> {
-  if (key) return (await keyStillFits(store, folder, key, checks)) ? undefined : 'key-changed';
-  const text = await store.get(folder ? `${folder}/keycheck.json` : 'keycheck.json');
-  return keyCheckThere(text) === 'none' ? undefined : 'place-encrypted';
+): Promise<'key-changed' | 'place-encrypted' | typeof PLACE_UNKNOWN | undefined> {
+  const text = await store.get(inFolder(folder, KEY_CHECK));
+  if (key && !(await fitsCheck(text, key, checks))) return 'key-changed';
+  if (!key) return keyCheckThere(text) === 'none' ? undefined : 'place-encrypted';
+  if (keyCheckThere(text) !== 'none') return undefined;
+  return (await sealedThere(store, folder, key)) === 'other' ? PLACE_UNKNOWN : undefined;
+}
+
+/**
+ * Whether the key on this device lacks a key check that fits it. Looked at after the places,
+ * as one of them may have given it (`keyStillFits`); the key and its check as they are now, as
+ * both may have been replaced since the round began.
+ */
+export async function keyIncomplete(
+  loadKey: () => Promise<CryptoKey | undefined>,
+  checks: KeyChecks,
+): Promise<boolean> {
+  const check = parseKeyCheck(await checks.load());
+  const key = await loadKey();
+  return key !== undefined && !(check && (await keyMatches(key, check)));
 }
 
 /**
@@ -129,6 +156,11 @@ export interface RoundDeps {
   /** The sync key on this device. */
   loadKey(): Promise<CryptoKey | undefined>;
   checks: KeyChecks;
+  /**
+   * A place that has not followed the key here yet does so now (`followPlace`): the settings
+   * were closed, or it was away, when the key was changed. Nothing to do for any other.
+   */
+  followKey(place: SyncTarget | 'server', store: SyncStore, folder: string): Promise<void>;
   /** A target as set in the settings, or why it cannot be used right now. */
   openStore(
     settings: SyncSettings,
@@ -286,6 +318,7 @@ export async function syncRound(
       // The key was changed elsewhere: nothing more with the old one; encrypted there and
       // none here: no plain text. Not known (the check cannot be read): the place is left
       // out of this round.
+      if (key) await deps.followKey(target, store, folder);
       const problem = await placeKeyProblem(store, folder, key, deps.checks);
       if (problem) {
         errors[target] = problem;
@@ -317,6 +350,7 @@ export async function syncRound(
   if (server) {
     let fits = false;
     try {
+      if (key) await deps.followKey('server', server.store, '');
       const problem = await placeKeyProblem(server.store, '', key, deps.checks);
       fits = problem === undefined;
       if (problem) errors.server = problem;
@@ -336,6 +370,15 @@ export async function syncRound(
       places.push(server);
       await ready('server');
     }
+  }
+  // Said only once every place was asked: one not reached may have what is missing here.
+  const allAsked =
+    !quick &&
+    serverError.message === undefined &&
+    places.length === targets.length + (server ? 1 : 0);
+  if (key && (await keyIncomplete(deps.loadKey, deps.checks))) {
+    const said = allAsked ? KEY_INCOMPLETE : current.errors?.key;
+    if (said !== undefined) errors.key = said;
   }
   let read = false;
   progress.stage = 'lists';
@@ -382,7 +425,7 @@ export async function syncRound(
   const failed = Object.keys(errors).length > 0;
   // Each problem of this round with its time, for "Last attempt failed at …".
   for (const place of Object.keys(errors)) {
-    if (place === 'lists' || place === 'locked') continue;
+    if (place === 'lists' || place === 'locked' || place === 'key') continue;
     const placeId = place as SyncTarget | 'server';
     placeStatus[placeId] = { ...placeStatus[placeId], failedAt: endedAt };
   }

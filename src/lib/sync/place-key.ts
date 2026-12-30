@@ -20,7 +20,12 @@ export type PlaceKeyState =
   /** A key check there and no key here: other devices use it encrypted. Its key is needed. */
   | 'in-use'
   /** A key check there that the key here does not fit, with other devices' files in it. */
-  | 'other-key';
+  | 'other-key'
+  /**
+   * No key check there, but encrypted files that the key here does not open: the check is
+   * missing (not arrived yet, deleted), and which key it needs is not known. Never 'empty'.
+   */
+  | 'unknown';
 
 export interface PlaceKeyFacts {
   /** Whether the storage location has a key check. */
@@ -31,16 +36,25 @@ export interface PlaceKeyFacts {
   fits: boolean;
   /** Whether the storage location holds only this device's own files (`onlyOwnFiles`). */
   onlyOwn: boolean;
+  /**
+   * Without a key check: whether there are encrypted files all the same that the key here does
+   * not open (`sealedThere`: 'other').
+   */
+  sealedOther: boolean;
 }
 
 /**
  * The state of a storage location for this device's key. Only 'empty', 'fits' and 'own'
- * let this device write there; the other two need the key of the storage location first,
+ * let this device write there; the others need the key of the storage location first,
  * so that no key check is written over another one and nothing is sealed with a key the
  * other devices do not have.
  */
 export function placeKeyState(facts: PlaceKeyFacts): PlaceKeyState {
-  if (!facts.check) return facts.keyHere ? 'fits' : 'empty';
+  if (!facts.check) {
+    if (facts.sealedOther && !facts.onlyOwn) return 'unknown';
+    if (!facts.keyHere) return 'empty';
+    return facts.sealedOther ? 'own' : 'fits';
+  }
   if (!facts.keyHere) return 'in-use';
   if (facts.fits) return 'fits';
   return facts.onlyOwn ? 'own' : 'other-key';

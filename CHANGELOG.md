@@ -11,6 +11,9 @@ Patch versions that only polished the preceding release are grouped under one he
 - The privacy policy and the help now say it exactly: when you switch on "Also search the text of pages", Tab-Bat reads the pages that are open at that moment, and then each page as it loads. Before, they named only the pages loaded later. What Tab-Bat does has not changed.
 - WebDAV: a folder listing that the server sends broken no longer keeps Tab-Bat busy for minutes. If one folder there holds more files than Tab-Bat can read (at least 70,000), it now says so and what helps, instead of calling the data damaged.
 - WebDAV: Tab-Bat now uses a folder listing only when it is complete. Any other answer, such as a login page or a listing cut off, counts as not read, and Tab-Bat tries again later.
+- Fixed: a storage location with encrypted files whose key file (`keycheck.json`) is missing no longer counts as empty, for example while a cloud program is still copying the folder. Tab-Bat says so, writes nothing there and offers to try again. It makes a new key there only when you choose it.
+- "Create a new key for all devices …" first checks that every storage location can be reached and written. If one cannot, nothing changes, and the settings say which one. If one fails later, the new key stays on this device and is shown, and that storage location gets it with the next sync that reaches it.
+- Fixed: closing the settings while a key is being made no longer leaves you with a key you never saw. The settings show it the next time you open them.
 
 ## 1.6.1 – 2026-12-30
 
