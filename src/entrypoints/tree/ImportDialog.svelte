@@ -163,7 +163,7 @@
    */
   async function openStorageFile(text: string, others: File[]): Promise<ImportFile | undefined> {
     const parts = envelopeParts(text) ? await Promise.all(others.map(readPickedFile)) : [];
-    const backup = await openAskingKey((code) =>
+    const opened = await openAskingKey((code) =>
       browser.runtime.sendMessage({
         type: 'import-envelope',
         text,
@@ -171,7 +171,7 @@
         ...(parts.length > 0 ? { parts } : {}),
       }),
     );
-    return backup && { backup, source: 'tab-bat', skipped: 0 };
+    return opened && { backup: opened.data, source: 'tab-bat', skipped: 0 };
   }
 
   /**

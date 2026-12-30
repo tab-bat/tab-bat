@@ -6,6 +6,12 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Entries can only be dragged within one Tab-Bat view. Before, an entry dragged from the Tab-Bat window over the side panel, or the other way round, was added there a second time as if it were a link from a web page. Now the other view refuses it, and the label at the pointer says why. Links from web pages and other programs can be dragged in as before.
+- "Backup from a storage location …": when a backup is not encrypted although its storage location is, Tab-Bat now says so and asks before it adds it. This is normal for a backup from before the storage location got its key. Otherwise, someone without the key may have put it there. "Make private and remove from older backups" no longer encrypts such a backup when it takes the list out of it.
+- The privacy policy and the help now say it exactly: when you switch on "Also search the text of pages", Tab-Bat reads the pages that are open at that moment, and then each page as it loads. Before, they named only the pages loaded later. What Tab-Bat does has not changed.
+- WebDAV: a folder listing that the server sends broken no longer keeps Tab-Bat busy for minutes. If one folder there holds more files than Tab-Bat can read (at least 70,000), it now says so and what helps, instead of calling the data damaged.
+- WebDAV: Tab-Bat now uses a folder listing only when it is complete. Any other answer, such as a login page or a listing cut off, counts as not read, and Tab-Bat tries again later.
+
 ## 1.6.1 – 2026-12-30
 
 - Settings → Data and devices → "Also sync these settings": the first checkbox, "Through Tab-Bat’s sync", is now saved when you click it. Before, it looked changed until the page was loaded again, but nothing was stored. Tab-Bat does not switch anything on or off for you, so please look at the checkbox once: it shows what really applies, also if you had switched the sync of the settings off here.

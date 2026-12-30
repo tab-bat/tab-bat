@@ -13,7 +13,7 @@ import { MAX_BACKUP_DEVICES, MAX_BACKUPS_LISTED, MAX_STAMP } from '../limits';
 import type { SyncTarget } from '../settings';
 import { t } from '../i18n';
 import { backupPartName, openBackupEnvelope, type OpenedEnvelope } from './backup-envelope';
-import { KEY_CHECK, parseKeyCheck } from './connect';
+import { KEY_CHECK, keyCheckThere, parseKeyCheck } from './connect';
 import { fromBase64, keyFromCode, keyFromPassphrase } from './format';
 import type { SyncStore } from './store';
 
@@ -203,4 +203,36 @@ export async function openLocationBackup(
     unreadable: t.background.backupPartsMissing,
   };
   return openBackupEnvelope(text, code, loadKey, typedKey, parts);
+}
+
+/**
+ * A backup opened to be added. `notEncrypted`: it is not encrypted, although its storage
+ * location is: written before the storage location got its key, or put there by someone who
+ * can write to it and does not have the key. Nothing tells the two apart, so the user is
+ * asked before it is added.
+ */
+export type BackupToAdd = OpenedEnvelope & { notEncrypted?: true };
+
+/**
+ * One backup of a storage location opened to be added (`openLocationBackup`), saying when it
+ * is not encrypted although its storage location is: this device uses encryption
+ * (`encryptedHere`), or a key check lies there (also one that cannot be read). Not by the key
+ * check alone: who can write there can take it away. Nor by a key kept on this device: it
+ * stays when encryption is switched off here. Rejects when the key check cannot be asked for.
+ */
+export async function openBackupToAdd(
+  locations: readonly OpenedLocation[],
+  request: BackupRequest,
+  code: unknown,
+  loadKey: () => Promise<CryptoKey | undefined>,
+  encryptedHere: boolean,
+): Promise<BackupToAdd> {
+  const opened = await openLocationBackup(locations, request, code, loadKey);
+  if (!('data' in opened) || opened.encrypted) return opened;
+  const location = locations.find((each) => each.place === request.place);
+  const encryptedThere = async () =>
+    location !== undefined &&
+    'store' in location &&
+    keyCheckThere(await location.store.get(KEY_CHECK)) !== 'none';
+  return encryptedHere || (await encryptedThere()) ? { ...opened, notEncrypted: true } : opened;
 }

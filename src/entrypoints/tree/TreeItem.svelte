@@ -476,6 +476,8 @@
     if (event.dataTransfer) {
       // Moving, or copying with Ctrl (⌥ on a Mac).
       event.dataTransfer.effectAllowed = 'copyMove';
+      // For Tab-Bat's other views, which refuse it: the text below looks like a link to them.
+      event.dataTransfer.setData(client.drag.entriesType, '1');
       event.dataTransfer.setData(
         'text/plain',
         node.type === 'tab'

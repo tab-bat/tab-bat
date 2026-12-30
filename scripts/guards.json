@@ -78,6 +78,30 @@
     "tests": ["src/lib/backup-check.test.ts"]
   },
   {
+    "id": "webdav-listing-bound",
+    "what": "a folder listing above its bound is refused as not read, before its entries are looked at",
+    "file": "src/lib/sync/webdav.ts",
+    "pattern": "const xml = await boundedText(response, MAX_DOWNLOAD_BYTES, 'listing-too-large');",
+    "mutation": "const xml = await response.text();",
+    "tests": ["src/lib/sync/webdav.test.ts"]
+  },
+  {
+    "id": "webdav-listing-207",
+    "what": "only an answer 207 counts as a folder listing, never a login page as an empty folder",
+    "file": "src/lib/sync/webdav.ts",
+    "pattern": "if (response.status !== 207) throw incomplete();",
+    "mutation": "",
+    "tests": ["src/lib/sync/webdav.test.ts"]
+  },
+  {
+    "id": "webdav-listing-whole",
+    "what": "a listing without its end is refused, never read as far as it goes",
+    "file": "src/lib/sync/webdav.ts",
+    "pattern": "if (!closing) throw incomplete();",
+    "mutation": "if (!closing) return undefined;",
+    "tests": ["src/lib/sync/webdav.test.ts"]
+  },
+  {
     "id": "backup-rounds-bounds",
     "what": "the passphrase rounds of a backup file are bounded",
     "file": "src/lib/backup.ts",
@@ -1483,6 +1507,70 @@
     "pattern": "inBrowser !== undefined && inBrowser.failed === 0",
     "mutation": "inBrowser !== undefined",
     "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "drag-other-view-refused",
+    "what": "entries dragged over from another Tab-Bat view are refused, never taken for links from outside (a private tab would come into a normal list without a question)",
+    "file": "src/entrypoints/tree/drag-aids.svelte.ts",
+    "pattern": "if (from === undefined || (from === 'here' && known)) return false;",
+    "mutation": "if (from !== 'here' || known) return false;",
+    "tests": ["src/entrypoints/tree/view-drag.component.test.ts"]
+  },
+  {
+    "id": "drag-other-view-drop-refused",
+    "what": "a drop of entries from another view is taken before any place of the view gets it",
+    "file": "src/entrypoints/tree/drag-aids.svelte.ts",
+    "pattern": "this.#refuseStray(event, holds());\n      this.reset();",
+    "mutation": "this.reset();",
+    "tests": ["src/entrypoints/tree/drag-aids.svelte.component.test.ts"]
+  },
+  {
+    "id": "drag-gone-entry-refused",
+    "what": "an entry that goes while it is dragged (its private window closed) is not dropped as a link",
+    "file": "src/entrypoints/tree/drag-aids.svelte.ts",
+    "pattern": "(from === 'here' && known)",
+    "mutation": "from === 'here'",
+    "tests": ["src/entrypoints/tree/view-drag.component.test.ts"]
+  },
+  {
+    "id": "drag-carries-mark",
+    "what": "a drag of entries carries the mark other views refuse it by",
+    "file": "src/entrypoints/tree/TreeItem.svelte",
+    "pattern": "event.dataTransfer.setData(client.drag.entriesType, '1');",
+    "mutation": "",
+    "tests": ["src/entrypoints/tree/view-drag.component.test.ts"]
+  },
+  {
+    "id": "cleanup-plain-stays-plain",
+    "what": "a backup that was not encrypted is never written back encrypted, where it would look like a real one",
+    "file": "src/lib/background/backup-cleanup.ts",
+    "pattern": "const seal = opened.encrypted ? key : undefined;",
+    "mutation": "const seal = key;",
+    "tests": ["src/lib/background/backup-cleanup.test.ts"]
+  },
+  {
+    "id": "plain-backup-said",
+    "what": "a backup that is not encrypted is said to be so also when the key check was taken away",
+    "file": "src/lib/sync/location-backups.ts",
+    "pattern": "return encryptedHere || (await encryptedThere())",
+    "mutation": "return (await encryptedThere())",
+    "tests": ["src/lib/sync/location-backups.test.ts"]
+  },
+  {
+    "id": "plain-backup-by-setting",
+    "what": "with encryption set on this device, a backup that is not encrypted is said to be so",
+    "file": "src/lib/background/sync-engine.ts",
+    "pattern": "const encryptedHere = (await syncSetting.getValue()).encryption !== 'none';",
+    "mutation": "const encryptedHere = false;",
+    "tests": ["src/lib/background/sync-engine.test.ts"]
+  },
+  {
+    "id": "plain-backup-asked",
+    "what": "a backup not encrypted in an encrypted storage location is added only after a yes",
+    "file": "src/entrypoints/tree/LocationBackups.svelte",
+    "pattern": "opened.notEncrypted &&",
+    "mutation": "false &&",
+    "tests": ["src/entrypoints/tree/LocationBackups.component.test.ts"]
   },
   {
     "id": "cleanup-name-time-mismatch",
