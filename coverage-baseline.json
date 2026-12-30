@@ -16,7 +16,7 @@
     "branches": 80.04
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 88.55,
+    "lines": 89.19,
     "branches": 78.48
   },
   "src/lib/background/browser-io.ts": {
