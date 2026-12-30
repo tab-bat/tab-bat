@@ -2647,7 +2647,8 @@ export class TreeSync {
    * is left: its entries are again as they were, with what the user changed in them since, and
    * linked to it. Where they went their own way meanwhile (opened anew, deleted), it comes in
    * as a window of its own; but never across the border of a private list, in either direction:
-   * then it stays out of the tree, as its pages would get into a list stored differently.
+   * then it stays out of the tree, as its pages would get into a list stored differently. A
+   * private window comes in then as any private window does: never into a normal list.
    */
   private takeBackStaying(
     read: BrowserWindow,
@@ -2662,7 +2663,10 @@ export class TreeSync {
       this.privacy.keptPrivate(listId) !== asked.keptPrivate ||
       (asked.keptPrivate && listId !== asked.listId)
     ) {
-      return false;
+      if (!read.incognito) return false;
+      this.closingByUs.delete(read.id);
+      this.reopened.forgetClosing(read.id);
+      return true;
     }
     const saved = entry?.type === 'window' && entry.chromeWindowId === null;
     const wasDeleted = asked.wish === 'delete' && entry === undefined;
@@ -2670,7 +2674,7 @@ export class TreeSync {
       !this.windowNodes.has(read.id) &&
       (saved || (wasDeleted && (active === undefined || active.includes(listId)))) &&
       this.privacy.opensPrivately(listId) === Boolean(read.incognito);
-    if (!back && asked.keptPrivate) return false;
+    if (!back && asked.keptPrivate && !read.incognito) return false;
     this.closingByUs.delete(read.id);
     this.reopened.forgetClosing(read.id);
     if (!back) return true;
@@ -2749,26 +2753,33 @@ export class TreeSync {
    * An undo is about to open entries again (`nodeIds`): the browser windows Tab-Bat asked to
    * close for them, which may still be open, with the time they were asked.
    */
-  closingFor(nodeIds: Iterable<NodeId>): { windowId: number; at: number }[] {
+  closingFor(nodeIds: Iterable<NodeId>): { nodeId: NodeId; windowId: number; at: number }[] {
     const wanted = new Set(nodeIds);
     return [...this.closingByUs].flatMap(([windowId, { nodeId, at }]) =>
-      wanted.has(nodeId) ? [{ windowId, at }] : [],
+      wanted.has(nodeId) ? [{ nodeId, windowId, at }] : [],
     );
   }
 
   /** The same for the tabs closed and kept: they come back with the next read of their window. */
-  keptTabsFor(nodeIds: Iterable<NodeId>): { tabId: number; at: number }[] {
+  keptTabsFor(nodeIds: Iterable<NodeId>): { nodeId: NodeId; tabId: number; at: number }[] {
     const wanted = new Set(nodeIds);
     return [...this.askedTabs].flatMap(([tabId, { nodeId, at }]) => {
       const node = wanted.has(nodeId) ? this.tree.get(nodeId) : undefined;
-      return node?.type === 'tab' && node.chromeTabId === null ? [{ tabId, at }] : [];
+      return node?.type === 'tab' && node.chromeTabId === null ? [{ nodeId, tabId, at }] : [];
     });
   }
 
-  /** The user takes the close back while the window is still open: it is at once as before. */
-  takeCloseBack(read: BrowserWindow): void {
+  /**
+   * The user takes the close back while the window is still open: it is at once as before, its
+   * window or the tab closed in it. `listId`: the list the entry is in once that is done. Never
+   * where that list opens in the other kind of window: a private window would be linked to an
+   * entry that is stored, or a normal one to an entry of the private windows.
+   */
+  takeCloseBack(read: BrowserWindow, listId: ListId): void {
+    if (this.privacy.opensPrivately(listId) !== Boolean(read.incognito)) return;
     const asked = this.closingByUs.get(read.id);
-    if (asked && this.takeBackStaying(read, asked, { atOnce: true })) this.followWindow(read);
+    if (!asked) return this.syncWindow(read);
+    if (this.takeBackStaying(read, asked, { atOnce: true })) this.followWindow(read);
   }
 
   /** The browser is asked to close these windows only now (several at once): the time counts anew. */

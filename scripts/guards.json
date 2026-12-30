@@ -5289,7 +5289,7 @@
     "id": "stayed-open-private-stays-out",
     "what": "a window of a private list that stays open never comes in as a new window of a normal list",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "if (!back && asked.keptPrivate) return false;",
+    "pattern": "if (!back && asked.keptPrivate && !read.incognito) return false;",
     "mutation": "",
     "tests": ["src/lib/tree/still-open.test.ts"]
   },
@@ -5321,9 +5321,33 @@
     "id": "stayed-open-undo-opens-no-second",
     "what": "undo of a close opens no second window while the first is still open",
     "file": "src/lib/background/browser-actions/undo.ts",
-    "pattern": "if (window) state.sync.takeCloseBack(window);",
-    "mutation": "",
+    "pattern": "      if (window) state.sync.takeCloseBack(window, listThen(nodeId));\n    }\n    for (",
+    "mutation": "    }\n    for (",
     "tests": ["src/lib/background/still-open.test.ts"]
+  },
+  {
+    "id": "undo-takes-back-only-earlier-closes",
+    "what": "undo looks for windows still open before it closes any, so that the one it closes itself is not taken back",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "      for (const nodeId of close) await saveAndClose(nodeId, { movesOn });\n    });\n",
+    "mutation": "      for (const nodeId of close) await saveAndClose(nodeId, { movesOn });\n    });\n    await stillOpenFor(step);\n",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "close-taken-back-keeps-the-kind",
+    "what": "a close taken back never links a private window to an entry that is stored, nor a normal one to an entry of the private windows",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (this.privacy.opensPrivately(listId) !== Boolean(read.incognito)) return;",
+    "mutation": "",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "private-window-stays-comes-in-private",
+    "what": "a private window that stays open after its entry went to a normal list comes in, and only a private one",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      if (!read.incognito) return false;\n      this.closingByUs.delete(read.id);",
+    "mutation": "      this.closingByUs.delete(read.id);",
+    "tests": ["src/lib/tree/still-open.test.ts"]
   },
   {
     "id": "closed-kept-tab-stays",

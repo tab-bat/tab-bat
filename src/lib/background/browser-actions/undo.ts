@@ -29,13 +29,12 @@ export function createUndoActions(
   bg: Background,
   {
     closingTogether,
-    syncWindowById,
     saveAndClose,
     applyGroups,
     restore,
     moveBack,
     keepBrowserOpen,
-  }: Pick<TabActions, 'closingTogether' | 'syncWindowById'> &
+  }: Pick<TabActions, 'closingTogether'> &
     Pick<ClosingActions, 'saveAndClose'> &
     Pick<GroupActions, 'applyGroups'> &
     Pick<OpeningActions, 'restore'> &
@@ -69,6 +68,9 @@ export function createUndoActions(
       broadcast(commit.undoState());
       return 'refused';
     }
+    // Before anything closes below: a move between private and normal windows names the same
+    // entries to close and to open, and what closes now is not to come back.
+    await stillOpenFor(step);
     // Close what the step opened first; otherwise the tabs would be found again as new ones.
     // Between private and normal windows the entries then open in another window: until it is
     // there, the browser must not be left without one.
@@ -79,7 +81,6 @@ export function createUndoActions(
     await closingTogether(async () => {
       for (const nodeId of close) await saveAndClose(nodeId, { movesOn });
     });
-    await stillOpenFor(step.reopen ?? []);
     // Without the label, which names tabs and windows. The entries of private windows by the
     // list the step remembers: one deleted then is not in the tree to tell when logging.
     const shown = (id: NodeId) =>
@@ -155,22 +156,25 @@ export function createUndoActions(
    * left: then its window or tab is in the tree again at once, instead of a second one opening.
    * One that is only slow to close gets the time to go first (`CLOSE_GONE_MS`).
    */
-  async function stillOpenFor(reopen: readonly NodeId[]): Promise<void> {
-    for (const { windowId, at } of state.sync.closingFor(reopen)) {
+  async function stillOpenFor({ reopen = [], lists }: UndoStep): Promise<void> {
+    /** The list the entry is in once the step is taken back. */
+    const listThen = (id: NodeId) => lists.get(id) ?? listOf(state.sync.tree.map, id);
+    for (const { nodeId, windowId, at } of state.sync.closingFor(reopen)) {
       let window = await bg.read.window(windowId);
       while (window && Date.now() - at < CLOSE_GONE_MS) {
         await new Promise((resolve) => setTimeout(resolve, 100));
         window = await bg.read.window(windowId);
       }
-      if (window) state.sync.takeCloseBack(window);
+      if (window) state.sync.takeCloseBack(window, listThen(nodeId));
     }
-    for (const { tabId, at } of state.sync.keptTabsFor(reopen)) {
+    for (const { nodeId, tabId, at } of state.sync.keptTabsFor(reopen)) {
       let tab = await gone(browser.tabs.get(tabId));
       while (tab && Date.now() - at < CLOSE_GONE_MS) {
         await new Promise((resolve) => setTimeout(resolve, 100));
         tab = await gone(browser.tabs.get(tabId));
       }
-      if (tab) await syncWindowById(tab.windowId);
+      const window = tab && (await bg.read.window(tab.windowId));
+      if (window) state.sync.takeCloseBack(window, listThen(nodeId));
     }
   }
 

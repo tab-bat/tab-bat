@@ -4,7 +4,7 @@
  * browser never is without a window (it would quit) and a stop on the way loses no page.
  */
 import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import type { FromViewMessage } from '../messages';
 import { listOf, type ListInfo } from '../tree/lists';
@@ -19,6 +19,7 @@ import {
   type NodeId,
   type TreeNode,
 } from '../tree/types';
+import { CLOSE_LOOK_MS } from '../tree/still-open';
 import { testBackground } from './test-background';
 
 type Background = Awaited<ReturnType<typeof testBackground>>;
@@ -56,6 +57,8 @@ async function setup({ refuse = false } = {}) {
     close();
     closes.push({ left: model.windows.size, stored, treeWindow: treeWindow.mock.calls.length > 0 });
   };
+  /** Windows whose page asks before it is left: the browser closes none of their tabs yet. */
+  const asking = new Set<number>();
   const update = vi.fn(async () => ({}));
   vi.spyOn(browser.system.display, 'getInfo').mockImplementation((async () => []) as never);
   vi.spyOn(browser.runtime, 'getPlatformInfo').mockResolvedValue({ os: 'linux' } as never);
@@ -69,21 +72,24 @@ async function setup({ refuse = false } = {}) {
     const url = typeof data?.url === 'string' ? data.url : 'chrome://newtab/';
     return { id, incognito: Boolean(data?.incognito), tabs: [model.addTab(id, nextTab++, url)] };
   }) as never);
-  vi.spyOn(browser.windows, 'remove').mockImplementation(((id: number) =>
-    closing(() => {
-      const tabs = model.windows.get(id)?.tabs ?? [];
-      model.windows.delete(id);
-      for (const tab of tabs) t.events.tabRemoved(tab.id, { windowId: id, isWindowClosing: true });
-      t.events.windowRemoved(id);
-    })) as never);
+  const closeWindow = (id: number) => {
+    const tabs = model.windows.get(id)?.tabs ?? [];
+    model.windows.delete(id);
+    for (const tab of tabs) t.events.tabRemoved(tab.id, { windowId: id, isWindowClosing: true });
+    t.events.windowRemoved(id);
+  };
+  vi.spyOn(browser.windows, 'remove').mockImplementation((async (id: number) =>
+    asking.has(id) ? undefined : closing(() => closeWindow(id))) as never);
   vi.spyOn(browser.windows, 'get').mockImplementation((async (id: number) => ({ id })) as never);
   const focus = vi.spyOn(browser.windows, 'update').mockImplementation(update as never);
   vi.spyOn(browser.tabs, 'create').mockImplementation((async (
     props: Browser.tabs.CreateProperties,
   ) => model.addTab(props.windowId!, nextTab++, props.url ?? 'chrome://newtab/')) as never);
-  vi.spyOn(browser.tabs, 'remove').mockImplementation(((ids: number | number[]) =>
-    closing(() => {
-      for (const id of [ids].flat()) {
+  vi.spyOn(browser.tabs, 'remove').mockImplementation(((given: number | number[]) => {
+    const ids = [given].flat().filter((id) => !asking.has(model.tab(id)?.windowId ?? 0));
+    if (ids.length === 0) return Promise.resolve();
+    return closing(() => {
+      for (const id of ids) {
         const windowId = model.tab(id)!.windowId;
         model.removeTab(id);
         const last = model.windows.get(windowId)!.tabs.length === 0;
@@ -92,12 +98,13 @@ async function setup({ refuse = false } = {}) {
         model.windows.delete(windowId);
         t.events.windowRemoved(windowId);
       }
-    })) as never);
+    });
+  }) as never);
   const activate = vi.spyOn(browser.tabs, 'update').mockImplementation(update as never);
   vi.spyOn(browser.tabs, 'query').mockImplementation((async (query: { windowId?: number }) =>
     (model.windows.get(query.windowId!)?.tabs ?? []).map((tab) => model.tab(tab.id)!)) as never);
   vi.spyOn(browser.tabs, 'get').mockImplementation((async (id: number) => model.tab(id)) as never);
-  return { t, errors, closes, treeWindow, focus, activate };
+  return { t, errors, closes, treeWindow, focus, activate, asking, closeWindow };
 }
 
 /** An open window; `urls`: the addresses of its first tabs instead of ordinary pages. */
@@ -492,4 +499,136 @@ describe('undo and redo of a move out of or into the private windows', () => {
     await t.fromView({ type: 'undo' });
     expect(t.state.sync.tree.get(other.window)).not.toMatchObject({ name: 'Older step' });
   });
+});
+
+describe('undo and redo of a move between private and normal windows whose page asks', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** Time passes, in steps: what is stored meanwhile takes real turns, not the test's clock. */
+  const passes = async (ms: number) => {
+    for (let left = ms; left > 0; left -= 100) {
+      await vi.advanceTimersByTimeAsync(Math.min(left, 100));
+      for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+  /** Sends a message and lets the time go on that handling it may wait for. */
+  const send = async (t: Background, message: FromViewMessage) => {
+    void t.fromView(message);
+    await passes(4000);
+  };
+  const windowIdOf = (t: Background, id: NodeId) => {
+    const window = windowOf(t.state.sync.tree.map, id);
+    return window?.chromeWindowId ?? null;
+  };
+  const kindOf = (t: Background, id: NodeId) =>
+    t.browserModel.windows.get(windowIdOf(t, id)!)?.incognito === true;
+  /** No open window's entry is in a list of the other kind, and none says open that is not. */
+  const allFit = (t: Background) => {
+    for (const n of t.state.sync.tree.childrenOf(ROOT_ID)) {
+      if (n.type !== 'window' || n.chromeWindowId === null) continue;
+      const window = t.browserModel.windows.get(n.chromeWindowId);
+      expect(window, 'open in the browser').toBeDefined();
+      const opensPrivately = [PRIVATE_LIST, DIARY].includes(n.listId!);
+      expect(opensPrivately, `list of window ${n.chromeWindowId}`).toBe(window!.incognito === true);
+    }
+  };
+  /** A page opened in the browser window that stayed. */
+  const openPage = async (t: Background, windowId: number, name: string) => {
+    t.events.tabCreated(t.browserModel.addTab(windowId, 900, `https://example.com/${name}`));
+    await passes(500);
+  };
+  const stored = async (t: Background) => JSON.stringify(await t.store.loadNodes());
+
+  it.each([
+    ['a window', 'private', PRIVATE_LIST],
+    ['a window', 'normal', PRIVATE_LIST],
+    ['a tab', 'private', PRIVATE_LIST],
+    ['a tab', 'normal', PRIVATE_LIST],
+    ['a window', 'private', DIARY],
+    ['a window', 'normal', DIARY],
+  ] as const)(
+    '%s moved into a %s window (%s), undone, "Stay": back in its kind of window, what stays keeps to its own',
+    async (what, into, privateList) => {
+      const { t, asking, errors } = await setup();
+      const out = into === 'normal';
+      await openWindow(t, 2, false);
+      const { window, tabs } = await openWindow(t, 1, out);
+      if (out && privateList === DIARY) {
+        t.commit.enqueue(() => void t.state.sync.tree.update(window, { listId: DIARY }));
+        await passes(200);
+      }
+      const from = listOf(t.state.sync.tree.map, window);
+      const id = what === 'a tab' ? tabs[0]! : window;
+      const target = out ? MAIN_LIST : privateList;
+      await send(t, { type: 'move-to-list', nodeIds: [id], listId: target, ...AGREED });
+      const stays = windowIdOf(t, id)!;
+      expect(stays).not.toBe(1);
+      expect(kindOf(t, id)).toBe(!out);
+
+      asking.add(stays);
+      await send(t, { type: 'undo', leave: [privateList] });
+      await passes(CLOSE_LOOK_MS + 1000);
+      expect(t.browserModel.windows.has(stays), 'the user stays').toBe(true);
+      expect(listOf(t.state.sync.tree.map, id)).toBe(from);
+      expect(windowIdOf(t, id)).not.toBe(stays);
+      expect(kindOf(t, id)).toBe(out);
+      allFit(t);
+
+      await openPage(t, stays, 'opened-after');
+      allFit(t);
+      const page = t.state.sync.nodeOfTab(900);
+      if (!out) {
+        // It stays a private window: among the private windows, and nowhere stored.
+        expect(page && listOf(t.state.sync.tree.map, page.id)).toBe(PRIVATE_LIST);
+        expect(await stored(t)).not.toContain('opened-after');
+      } else if (page) {
+        expect(listOf(t.state.sync.tree.map, page.id)).toBe(MAIN_LIST);
+      }
+      expect(errors).toEqual([]);
+
+      // Redo, its page asking as well.
+      const again = windowIdOf(t, id)!;
+      asking.add(again);
+      await send(t, { type: 'redo', leave: [privateList] });
+      await passes(CLOSE_LOOK_MS + 1000);
+      expect(listOf(t.state.sync.tree.map, id)).toBe(target);
+      expect(windowIdOf(t, id)).not.toBe(again);
+      expect(kindOf(t, id)).toBe(!out);
+      allFit(t);
+      expect(errors).toEqual([]);
+    },
+  );
+
+  it.each(['private', 'normal'] as const)(
+    'undone, the %s window slow to close without a question: nothing of it stays',
+    async (into) => {
+      const { t, asking, closeWindow, errors } = await setup();
+      const out = into === 'normal';
+      await openWindow(t, 2, false);
+      const { window } = await openWindow(t, 1, out);
+      const listId = out ? MAIN_LIST : PRIVATE_LIST;
+      await send(t, { type: 'move-to-list', nodeIds: [window], listId, ...AGREED });
+      const slow = windowIdOf(t, window)!;
+      asking.add(slow);
+      void t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+      // It is not waited for: the entry opens again in its kind of window right away.
+      await passes(500);
+      expect(windowIdOf(t, window)).not.toBeNull();
+      expect(windowIdOf(t, window)).not.toBe(slow);
+      await passes(1000);
+      closeWindow(slow);
+      await passes(6000);
+      expect(kindOf(t, window)).toBe(out);
+      expect(t.state.sync.tree.childrenOf(ROOT_ID).filter((n) => n.type === 'window')).toHaveLength(
+        2,
+      );
+      allFit(t);
+      expect(errors).toEqual([]);
+    },
+  );
 });

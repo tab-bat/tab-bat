@@ -410,6 +410,41 @@ describe('a window of a private list or of the private windows that stays open',
   });
 });
 
+describe('a close taken back while the window is still open', () => {
+  it.each([
+    ['a private window', PRIVATE_LIST, true, MAIN_LIST],
+    ['a normal window', MAIN_LIST, false, PRIVATE_LIST],
+  ] as const)('%s: not for an entry that goes to the other kind', (_, from, incognito, to) => {
+    for (const way of ['window', 'tab']) {
+      const { sync, id } = setup();
+      sync.tree.update(id, { listId: from } as Partial<TreeNode>);
+      const tab = sync.nodeOfTab(11)!.id;
+      if (way === 'window') sync.saveWindow(id);
+      else sync.saveTab(tab);
+      const read = win(1, [10, 11], { incognito });
+      const before = state(sync);
+      sync.takeCloseBack(read, to);
+      expect(state(sync)).toEqual(before);
+      // In its own list it is as before.
+      sync.takeCloseBack(read, from);
+      expect(windowOfId(sync, 1)?.id).toBe(id);
+      expect(sync.nodeOfTab(11)?.id).toBe(tab);
+    }
+  });
+});
+
+it('a private window that stays open, its entry in a normal list meanwhile: among the private windows', () => {
+  const { sync, id, passes } = setup();
+  sync.tree.update(id, { listId: PRIVATE_LIST } as Partial<TreeNode>);
+  sync.saveWindow(id);
+  sync.tree.update(id, { listId: MAIN_LIST } as Partial<TreeNode>);
+  const entry = sync.tree.get(id);
+  passes(CLOSE_LOOK_MS);
+  sync.syncWindow(win(1, [10, 11], { incognito: true }));
+  expect(sync.tree.get(id)).toEqual(entry);
+  expect(listOf(sync.tree.map, windowOfId(sync, 1)!.id)).toBe(PRIVATE_LIST);
+});
+
 describe('what is remembered of a private window that stayed open', () => {
   it('goes with it at once', () => {
     const t = setup();
