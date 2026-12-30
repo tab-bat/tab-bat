@@ -3,6 +3,7 @@
  * locale.ts). Usage: `t.tree.search`, or `t.common.tabs(3)` for texts with values.
  * Each part of the interface keeps its texts in messages/<part>.ts.
  */
+import alreadyThere from './messages/alreadyThere';
 import background from './messages/background';
 import common from './messages/common';
 import contextMenu from './messages/contextMenu';
@@ -27,6 +28,7 @@ import { LOCALES } from './locale';
 export { intlLocale, locale, setLocale } from './locale';
 
 const parts = {
+  alreadyThere,
   background,
   common,
   contextMenu,

@@ -116,7 +116,7 @@ test('the popup', { timeout: 180000 }, async (t) => {
   await t.test('a double click adds one copy; Enter held down picks nothing', async () => {
     const copies = async () => (await withUrl(pages.url('reading-2'))).length;
     const before = await copies();
-    let popup = await openPopup(s, readingId);
+    const popup = await openPopup(s, readingId);
     await popup.focus('.this-tab .lead');
     await popup.keyboard.press('Enter');
     await popup.focus('.this-tab .entries button:nth-of-type(2)');
@@ -127,16 +127,29 @@ test('the popup', { timeout: 180000 }, async (t) => {
     await popup.keyboard.up('Enter');
     await sleep(1000);
     assert.equal(await copies(), before, 'nothing picked');
-    const target = await popup.waitForSelector('section [role="option"]');
-    const box = await target.boundingBox();
-    const [x, y] = [box.x + 40, box.y + 10];
-    await popup.mouse.click(x, y);
-    await sleep(120);
-    // The popup may close under the second click.
-    await popup.mouse.click(x, y, { clickCount: 2 }).catch(() => undefined);
+    const twice = async () => {
+      const target = await popup.waitForSelector('section [role="option"]');
+      const box = await target.boundingBox();
+      const [x, y] = [box.x + 40, box.y + 10];
+      await popup.mouse.click(x, y);
+      await sleep(120);
+      // The popup may close under the second click.
+      await popup.mouse.click(x, y, { clickCount: 2 }).catch(() => undefined);
+    };
+    // The page is in Office since the copy above: asked, and the second click is no answer.
+    await twice();
+    await popup.waitForSelector('dialog[open]');
+    await sleep(500);
+    assert.ok(await popup.$('dialog[open]'), 'still asks');
+    await popup.keyboard.press('Escape');
+    await popup.waitForFunction(() => !document.querySelector('dialog[open]'));
+    assert.equal(await copies(), before, 'nothing added yet');
+    await s.setStorage({ sayAlreadyThere: false });
+    await twice();
     assert.ok(await popupGone(s), 'closed');
     await sleep(1500);
     assert.equal(await copies(), before + 1, 'added once');
+    await s.setStorage({ sayAlreadyThere: true });
   });
 
   await t.test('with several lists and large text the X stays inside', async () => {

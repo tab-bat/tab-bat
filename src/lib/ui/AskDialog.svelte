@@ -1,6 +1,7 @@
 <script lang="ts">
   import { t } from '@/lib/i18n';
   import { asking } from './ask.svelte';
+  import { onlyFirstClick } from './first-click';
 
   /** The page's one dialog for questions; see `ask.svelte.ts`. */
   let dialog = $state<HTMLDialogElement>();
@@ -20,7 +21,7 @@
       dialog.showModal();
       queueMicrotask(() => {
         if (question.value !== undefined) field?.select();
-        else (question.danger ? cancelButton : actionButton)?.focus();
+        else (question.danger || question.careful ? cancelButton : actionButton)?.focus();
       });
     } else if (!question && dialog.open) {
       dialog.close();
@@ -40,11 +41,13 @@
 </script>
 
 <dialog
+  {@attach onlyFirstClick}
   bind:this={dialog}
   aria-labelledby="ask-title"
   aria-describedby={[
     asking.current?.subject ? 'ask-subject' : '',
     asking.current?.text ? 'ask-text' : '',
+    asking.current?.details ? 'ask-details' : '',
   ]
     .filter(Boolean)
     .join(' ') || undefined}
@@ -61,6 +64,9 @@
       {/if}
       {#if asking.current.text}
         <p id="ask-text">{asking.current.text}</p>
+      {/if}
+      {#if asking.current.details}
+        <p id="ask-details" class="details">{asking.current.details.join('\n')}</p>
       {/if}
       {#if asking.current.value !== undefined}
         <label class="field">
@@ -112,6 +118,7 @@
   h2 {
     margin: 0 0 0.5rem;
     font-size: 1.05rem;
+    overflow-wrap: anywhere;
   }
 
   p {
@@ -122,6 +129,11 @@
   /* A long title or address wraps anywhere instead of widening the dialog. */
   .subject {
     font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .details {
+    color: var(--text-muted);
     overflow-wrap: anywhere;
   }
 

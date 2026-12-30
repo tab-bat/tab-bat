@@ -13,7 +13,9 @@ import { isBlankPage } from '../../tree/new-tab';
 import { nextOpenings } from '../../tree/next-tab';
 import { isKeptIn } from '../../tree/archive';
 import { openInPlaceOfBlank } from '../../tree/open-window';
+import { markOnly } from '../../tree/reading-mark';
 import { windowOf } from '../../tree/rules';
+import { nextForStep, stepOn } from '../../tree/step-on';
 import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { neverStored } from '../../tree/private-list';
 import { ROOT_ID, type NodeId } from '../../tree/types';
@@ -111,6 +113,18 @@ export function createClosingActions(
     nextRuns.set(windowId, { openedAt: Date.now(), count });
   }
 
+  /**
+   * Another next tab takes the place of the one planned for a window, which opens no more; what
+   * the views show of it goes. Gives the plan with the browser window it was made for.
+   */
+  function overtake(windowId: NodeId) {
+    if (state.nextOpening.delete(windowId)) tellNextOpening();
+    const planned = nextPlanned.get(windowId);
+    if (planned) overtaken.add(planned.plan);
+    nextPlanned.delete(windowId);
+    return planned;
+  }
+
   /** Whether a planned next tab still opens: no other tab of its window closed since. */
   function nextDue(plan: NextPlan): boolean {
     if (nextPlanned.get(plan.windowId)?.plan === plan) nextPlanned.delete(plan.windowId);
@@ -145,14 +159,10 @@ export function createClosingActions(
   function nextFor(tabId: NodeId): NextPlan | undefined {
     const plan = nextAfterClosing(state.sync.tree.map, tabId);
     if (!plan) return undefined;
-    // What the views show of an earlier plan goes with it.
-    if (state.nextOpening.delete(plan.windowId)) tellNextOpening();
     const window = state.sync.tree.get(plan.windowId);
     const windowId = window?.type === 'window' ? window.chromeWindowId : null;
-    const planned = nextPlanned.get(plan.windowId);
+    const planned = overtake(plan.windowId);
     const before = planned?.windowId === windowId ? planned.plan : undefined;
-    if (planned) overtaken.add(planned.plan);
-    nextPlanned.delete(plan.windowId);
     const run = nextRuns.get(plan.windowId);
     if (!closedQuickly(run, Date.now())) nextRuns.delete(plan.windowId);
     else if (run.count >= NEXT_IN_A_ROW) {
@@ -353,6 +363,79 @@ export function createClosingActions(
       state.sync.saveWindow(nodeId);
       await closeAsked([windowId]);
     }
+  }
+
+  /**
+   * The two buttons of the popup in a window worked tab by tab: the next tab opens in its window
+   * and comes to the front, whatever else is open there, and takes the reading mark; then, with
+   * `close`, the tab the popup showed (`nodeId`) closes and stays saved, out of the queue. The
+   * next is the one the popup named (`shown`). One that does not open leaves everything as it
+   * is. Each part is saved before the next begins, so that a stop in between loses no tab; both
+   * are one step to undo.
+   */
+  async function goOn(
+    nodeId: NodeId,
+    { close, shown }: { close: boolean; shown?: NodeId },
+  ): Promise<Undoable | void> {
+    const { tree } = state.sync;
+    const at = stepOn(tree.map, nodeId);
+    if (!at) return notify(t.background.notTabByTab, { outcome: 'failed' });
+    const next = nextForStep(tree.map, at.windowId, shown);
+    if (!next) return notify(t.background.nextTabNone, { outcome: 'failed' });
+    log('step-on', { node: at.windowId, close, source: next.source });
+    // Open since the popup named it (another tab closed): shown, and not opened by this step.
+    const wasOpen = openTabIdsOf(next.id, false).length > 0;
+    if (wasOpen) await bringToFront(next.id);
+    else await restore(next.id);
+    // Refused, which is said already.
+    if (openTabIdsOf(next.id, false).length === 0) return;
+    // A tab of the window closed just before: this is the next one for it too.
+    overtake(at.windowId);
+    if (!wasOpen) {
+      nextRuns.delete(at.windowId);
+      nextOpened(at.windowId);
+    }
+    if (windowOf(tree.map, next.id)?.id === at.windowId) {
+      state.sync.setReadingMarks(markOnly(tree.map, at.windowId, next.id));
+    }
+    if (next.wrapped) notify(t.background.nextTabWrapped, { transient: true });
+    const joins = crypto.randomUUID();
+    const first: Undoable = {
+      ...naming([next.id], t.background.opened, t.background.tabsOpened(1)),
+      close: [next.id],
+      joins,
+    };
+    if (wasOpen && !close) return;
+    if (!close) return { ...first, back: nodeId };
+    if (!wasOpen) await commit.flush(first);
+    // The tab as it is now: gone, pinned or in another window meanwhile, it stays as it is.
+    const now = stepOn(tree.map, nodeId);
+    const tab = tree.get(nodeId);
+    if (now?.windowId !== at.windowId || tab?.type !== 'tab' || tab.chromeTabId === null) return;
+    if (now.close !== 'keep' && now.close !== 'discard') return;
+    const tabId = tab.chromeTabId;
+    const step: Undoable = {
+      ...naming([nodeId], t.background.closedNamed, t.background.closeStep),
+      reopen: [nodeId],
+      // Undo leaves the next one open, as after a delete.
+      opened: [next.id],
+      joins,
+    };
+    if (now.close === 'discard' && (await showsBlank(tabId))) {
+      state.sync.deleteNode(nodeId);
+    } else {
+      state.sync.doneReading(nodeId);
+      state.sync.saveTab(nodeId);
+    }
+    await commit.flush(step);
+    await closeTabs(tabId);
+  }
+
+  /** Whether the browser's tab shows an empty page also now; unknown counts as a page. */
+  async function showsBlank(tabId: number): Promise<boolean> {
+    // ignore: the tab is gone or unknown: its entry stays saved.
+    const tab = await browser.tabs.get(tabId).catch(() => undefined);
+    return tab !== undefined && isBlankPage(tab.pendingUrl || tab.url || '');
   }
 
   /**
@@ -649,6 +732,7 @@ export function createClosingActions(
     nextInPlaceOfBlankPages,
     awaitReopen,
     reopenWithNext,
+    goOn,
     saveAndClose,
     saveCloseCurrent,
     saveCloseOthers,

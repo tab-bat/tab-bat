@@ -11,6 +11,7 @@ import {
   type NamedStep,
   type NamedText,
 } from '../undo-label';
+import { bringsTabsIn, cameTwice, meantTwice, windowsOfTabs } from '../tree/already-there';
 import { nextTab } from '../tree/next-tab';
 import { markOnSwitchOn } from '../tree/reading-mark';
 import { clearQueueChanges, queueChanges, queueWindowOf, type QueueMove } from '../tree/queue';
@@ -50,7 +51,8 @@ import type { StepNames } from './browser-actions/tabs';
 import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
 import type { createPrivateWindowsController } from './private-windows-controller';
-import type { LinkMenu } from './link-menu';
+import type { LinkAnswer, LinkMenu } from './link-menu';
+import { createOlderOne } from './older-one';
 import { TITLES_ASK, type TitleRun } from './title-run';
 
 type ViewHandler<M extends FromViewMessage> = (
@@ -69,7 +71,10 @@ export interface ViewMessageDeps {
   /** The diagnostic log with the tree as it is now. */
   diagnosticsFile: () => DiagnosticsFile;
   /** "Add link to" in the browser's menu with its small window, and the popup's current tab. */
-  links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo' | 'entryOf' | 'tabToTarget'>;
+  links: Pick<
+    LinkMenu,
+    'view' | 'answer' | 'cancel' | 'moveTo' | 'entryOf' | 'tabToTarget' | 'asksFirst' | 'movesWith'
+  >;
   /** Getting titles of saved tabs from their pages. */
   titles: Pick<TitleRun, 'start' | 'stop' | 'stopForUndo' | 'count' | 'fillsClosedList'>;
 }
@@ -109,6 +114,7 @@ export function createViewMessages(
     closeAsked,
     closingTogether,
     saveAndClose,
+    goOn,
     settledEntry,
     saveCloseOthers,
     saveCloseQuit,
@@ -124,6 +130,7 @@ export function createViewMessages(
     addFromBackup,
     linkOpenWindows,
   } = actions;
+  const older = createOlderOne(bg, actions);
   const { closePrivate, adoptPrivate, privateWindowsNow, openPrivate, privateTabsOf } =
     privateWindows;
   const privately = (id: ListId) => bg.lists.privately(id);
@@ -243,6 +250,17 @@ export function createViewMessages(
     return 0;
   }
 
+  /** What a view agreed to, checked again here. */
+  function linkAnswerOf(message: Extract<FromViewMessage, { type: 'link-add' }>): LinkAnswer {
+    const { already } = message;
+    return {
+      leave: message.leave === true,
+      reopen: message.reopen === true,
+      confirmed: message.confirmed === true,
+      ...(already === 'anyway' || already === 'older' ? { already } : {}),
+    };
+  }
+
   /**
    * Whether a request would open more tabs at once than the setting allows without asking.
    * Then the view asks the user and sends it again, confirmed.
@@ -261,10 +279,17 @@ export function createViewMessages(
       tellView(port, { type: 'confirm-open', count, request: message });
       return true;
     }
-    if (state.openWarning === 0 || message.confirmed) return false;
-    // The popup names the tab by the browser's id: its entry, also in a window held back.
-    if (message.type === 'tab-to-target') await links.entryOf(message.tabId);
-    const count = tabsOpenedBy(message);
+    if (state.openWarning === 0) return false;
+    let asked: FromViewMessage = message;
+    if (message.type === 'link-add') {
+      // The popup's tab, whose other questions are answered now; `confirmed` is about those.
+      const { token, targetId } = message;
+      const tabId = links.movesWith(token, targetId, linkAnswerOf(message));
+      if (message.openMany || tabId === undefined) return false;
+      asked = { type: 'tab-to-target', token, tabId, targetId };
+    } else if (message.confirmed) return false;
+    else if (message.type === 'tab-to-target' && (await links.asksFirst(message))) return false;
+    const count = tabsOpenedBy(asked);
     if (count <= state.openWarning) return false;
     log('confirm-open', { count });
     tellView(port, { type: 'confirm-open', count, request: message });
@@ -381,6 +406,11 @@ export function createViewMessages(
       await saveAndClose(nodeId);
       return { ...named, reopen: [nodeId] };
     },
+    'step-on': async (message) =>
+      goOn(await settledEntry(message.nodeId), {
+        close: message.close === true,
+        ...(isNodeId(message.next) ? { shown: message.next } : {}),
+      }),
     'save-close-others': async (message) => saveCloseOthers(message.nodeIds),
     'save-close-all': async () => ({
       label: t.background.allWindowsClosed,
@@ -581,10 +611,7 @@ export function createViewMessages(
           )
         : [];
       // Lines left out of OneTab's list are said with it, and the notice stays until closed.
-      const skipped =
-        typeof message.skipped === 'number' && message.skipped > 0
-          ? Math.floor(message.skipped)
-          : 0;
+      const skipped = skippedLines(message.skipped);
       if (skipped > 0) {
         notify(`${t.background.itemsPasted(added)} ${t.dialogs.importSkippedLines(skipped)}`);
       } else notify(t.background.itemsPasted(added), { transient: true });
@@ -605,16 +632,7 @@ export function createViewMessages(
       tellView(port, links.view(message.token));
     },
     'link-add': async (message, port) =>
-      links.answer(
-        message.token,
-        message.targetId,
-        {
-          leave: message.leave === true,
-          reopen: message.reopen === true,
-          confirmed: message.confirmed === true,
-        },
-        port,
-      ),
+      links.answer(message.token, message.targetId, linkAnswerOf(message), port),
     'link-cancel': (message) => {
       links.cancel(message.token);
     },
@@ -1007,6 +1025,20 @@ export function createViewMessages(
       return message.backupFirst ? commit.afterPinnedBackup(run) : run();
     },
     'new-window': async (message) => newWindow(message.nodeIds),
+    'keep-older': async (message, port) => {
+      const pairs = message.pairs.filter((pair) => isNodeId(pair?.added) && isNodeId(pair?.older));
+      if (pairs.length === 0) return;
+      // Part of the step the tabs came with, if nothing came after it.
+      const latest = commit.latest('undo');
+      const before = latest?.joins === message.key ? latest : undefined;
+      if (before?.crossing) commit.allowCrossing(before.crossing);
+      const kept = await older.keepOlder(pairs, {
+        sameWindow: true,
+        ...(before ? { before } : {}),
+      });
+      tellView(port, notice(kept.said, { transient: kept.all }));
+      return kept.step;
+    },
   };
 
   /**
@@ -1032,7 +1064,46 @@ export function createViewMessages(
     return namingBut(ids, text, message.label);
   }
 
+  /**
+   * What a view asked for, and after what can bring tabs into a window, whether they were there
+   * already: said to that view by what came of it, whatever the way in, once for all of them and
+   * after the save, with the step to take back or to go on with.
+   */
   async function handleViewMessage(
+    message: FromViewMessage,
+    port: Browser.runtime.Port,
+  ): Promise<Undoable | void> {
+    if (!state.sayAlreadyThere || !bringsTabsIn(message)) return handle(message, port);
+    const before = windowsOfTabs(state.sync.tree.map);
+    const meant = meantTwice(state.sync.tree.map, message);
+    const step = await handle(message, port);
+    const came = cameTwice(state.sync.tree.map, before, meant);
+    if (!came) return step;
+    const skipped = message.type === 'paste' ? skippedLines(message.skipped) : 0;
+    const said = [
+      ...(skipped > 0 ? [t.dialogs.importSkippedLines(skipped)] : []),
+      older.sayTwice(came),
+    ].join(' ');
+    const key = crypto.randomUUID();
+    commit.enqueue(() => {
+      const latest = commit.latest('undo');
+      tellView(port, {
+        ...notice(said),
+        twice: {
+          pairs: came.twice,
+          key,
+          ...(latest?.joins === key ? { stepId: latest.id } : {}),
+        },
+      });
+    });
+    return step && { ...step, joins: key };
+  }
+
+  /** Lines of OneTab's list a paste left out. */
+  const skippedLines = (skipped: unknown): number =>
+    typeof skipped === 'number' && skipped > 0 ? Math.floor(skipped) : 0;
+
+  async function handle(
     message: FromViewMessage,
     port: Browser.runtime.Port,
   ): Promise<Undoable | void> {
@@ -1057,7 +1128,7 @@ export function createViewMessages(
     );
     const steps: (Undoable | void)[] = [];
     await closingTogether(async () => {
-      for (const message of parts) steps.push(await handleViewMessage(message, port));
+      for (const message of parts) steps.push(await handle(message, port));
     });
     // A part that could not be undone keeps the batch from being a step; a delete of an
     // entry that is gone by now (elsewhere, another view) and a refused move do not.

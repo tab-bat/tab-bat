@@ -97,7 +97,11 @@ const rows: Record<FromViewMessage['type'], Row> = {
   'new-window-after': one,
   'new-window-in-list': one,
   'new-window': { why: 'takes open tabs along as they are; saved ones stay saved' },
-  'link-add': { why: 'adds one link, page or tab' },
+  'link-add': {
+    why: 'adds one link or page; a tab moved with it is asked about last (`already-there.test.ts`)',
+  },
+  'step-on': { why: 'opens the next tab of a window worked tab by tab' },
+  'keep-older': none,
   'private-update': none,
   'private-adopt': none,
   'private-close': none,

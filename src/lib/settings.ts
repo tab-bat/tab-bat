@@ -322,6 +322,14 @@ export const moveIntoSavedSetting = storage.defineItem<MoveIntoSavedMode>('local
   fallback: 'open-moved',
 });
 
+/**
+ * Whether Tab-Bat says when a tab that is moved, copied or added is in the target window
+ * already (`already-there.ts`): afterwards in the tree, before in the popup and for links.
+ */
+export const sayAlreadyThereSetting = storage.defineItem<boolean>('local:sayAlreadyThere', {
+  fallback: true,
+});
+
 /** How often (in minutes) Tab-Bat saves an automatic backup; also on every browser start. */
 export const BACKUP_INTERVALS = [15, 60, 360, 1440] as const;
 
@@ -618,6 +626,7 @@ const PORTABLE_ITEMS = {
   privateMoveNoAsk: privateMoveNoAskSetting,
   privateLeaveNoAsk: privateLeaveNoAskSetting,
   moveIntoSaved: moveIntoSavedSetting,
+  sayAlreadyThere: sayAlreadyThereSetting,
   cleanupInterval: cleanupIntervalSetting,
   cleanupAge: cleanupAgeSetting,
 } as const;

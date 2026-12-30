@@ -2593,7 +2593,7 @@ export class TreeSync {
   }
 
   /** An open tab is closed and kept: what it was, should its page ask (`stillAsked`). */
-  private noteAskedTab(nodeId: NodeId): void {
+  noteAskedTab(nodeId: NodeId): void {
     const node = this.tree.get(nodeId);
     if (node?.type !== 'tab' || node.chromeTabId === null) return;
     const asked = { nodeId, at: this.now(), url: node.url };

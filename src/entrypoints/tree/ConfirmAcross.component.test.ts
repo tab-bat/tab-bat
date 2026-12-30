@@ -3,7 +3,7 @@
  * list, rendered as the user sees it: which reasons it names, and which "do not ask again"
  * it switches off.
  */
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { cleanup, fireEvent, render, screen } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
@@ -80,6 +80,42 @@ describe('the question before a move between private and normal', () => {
     expect(run).toHaveBeenCalledOnce();
     expect(await privateLeaveNoAskSetting.getValue()).toBe(true);
     expect(await privateMoveNoAskSetting.getValue()).toBe(false);
+  });
+
+  it('with a tab that is there already: both in one, three ways out, the focus on Cancel', async () => {
+    const already = {
+      title: 'Already in “Reading”',
+      text: 'It is saved there.',
+      details: ['Here: a#1', 'There: a#2'],
+      anyway: 'Move anyway',
+      older: 'Close this tab',
+    };
+    for (const [name, choice] of [
+      ['Move anyway', 'anyway'],
+      ['Close this tab', 'older'],
+    ] as const) {
+      const { ask, run } = question({ leavingPrivateWindows: true, already });
+      const client = show(ask);
+      await tick();
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' }));
+      expect(screen.getByText(/It is saved there/)).toBeDefined();
+      expect(screen.getByText(/There: a#2/)).toBeDefined();
+      expect(screen.queryByRole('button', { name: 'Move' })).toBeNull();
+      await fireEvent.click(screen.getByRole('button', { name }));
+      expect(run).toHaveBeenCalledExactlyOnceWith(choice);
+      expect(client.confirmAcross).toBeUndefined();
+      cleanup();
+    }
+  });
+
+  it('the second click of a double-click that opened it answers nothing', async () => {
+    const { ask, run } = question({ leavingPrivateWindows: true });
+    show(ask);
+    const yes = screen.getByRole('button', { name: 'Move' });
+    await fireEvent.click(yes, { detail: 2 });
+    expect(run).not.toHaveBeenCalled();
+    await fireEvent.click(yes, { detail: 1 });
+    expect(run).toHaveBeenCalledOnce();
   });
 
   it('several reasons at once: each is said, and "do not ask again" ends both', async () => {
