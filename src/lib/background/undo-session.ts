@@ -37,6 +37,7 @@ interface StoredStep {
   reopen?: string[];
   close?: string[];
   moveBack?: string[];
+  front?: string;
   labelLists?: ListId[];
   restored?: ListId[];
   previous: [NodeId, TreeNode | null][];
@@ -72,6 +73,7 @@ function toStored(step: UndoStep): StoredStep {
     ...(step.reopen ? { reopen: step.reopen } : {}),
     ...(step.close ? { close: step.close } : {}),
     ...(step.moveBack ? { moveBack: step.moveBack } : {}),
+    ...(step.front ? { front: step.front } : {}),
     ...(step.labelLists ? { labelLists: step.labelLists } : {}),
     ...(step.restored ? { restored: step.restored } : {}),
     previous: [...step.previous],
@@ -167,6 +169,7 @@ function isStoredStep(value: unknown): value is StoredStep {
     (value.reopen === undefined || isIds(value.reopen)) &&
     (value.close === undefined || isIds(value.close)) &&
     (value.moveBack === undefined || isIds(value.moveBack)) &&
+    (value.front === undefined || isNodeId(value.front)) &&
     (value.labelLists === undefined || isListIds(value.labelLists)) &&
     (value.restored === undefined || isListIds(value.restored)) &&
     pairs(value.previous, isNodeOrNull) &&
@@ -199,6 +202,7 @@ function readStack(
       ...(stored.reopen ? { reopen: stored.reopen } : {}),
       ...(stored.close ? { close: stored.close } : {}),
       ...(stored.moveBack ? { moveBack: stored.moveBack } : {}),
+      ...(stored.front ? { front: stored.front } : {}),
       ...(stored.labelLists ? { labelLists: stored.labelLists } : {}),
       ...(stored.restored ? { restored: stored.restored } : {}),
       previous: new Map(stored.previous),

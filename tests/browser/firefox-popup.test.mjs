@@ -87,6 +87,13 @@ async function pick(what, name) {
     `${name} among the targets`,
   );
 }
+/** Whether a tab is the active one of a window, which has the focus unless `focus` is false. */
+const inFront = (tabId, windowId, { focus = true } = {}) =>
+  waitFor(async () => {
+    const tab = (await tabsOf(windowId)).find((x) => x.id === tabId);
+    if (!tab?.active) return false;
+    return !focus || (await s.run((id) => chrome.windows.get(id), windowId)).focused;
+  });
 const popupGone = () => waitFor(() => s.inPopup((v) => v === undefined), { soft: true });
 
 test('Firefox: the popup', { timeout: 180000, skip }, async (t) => {
@@ -148,6 +155,7 @@ test('Firefox: the popup', { timeout: 180000, skip }, async (t) => {
       await waitFor(async () => (await tabsOf(targetId)).at(-1)?.id === before.chromeTabId),
       'at the end of Move target in the browser',
     );
+    assert.ok(await inFront(before.chromeTabId, targetId), 'followed: its window, with the tab');
     assert.deepEqual(
       (await tabsOf(sourceId)).map((x) => x.url),
       [keepUrl],
@@ -171,6 +179,7 @@ test('Firefox: the popup', { timeout: 180000, skip }, async (t) => {
       'at its place again',
     );
     assert.equal(await history.evaluate(() => window.history.length), 2, 'with its history');
+    assert.ok(await inFront(before.chromeTabId, sourceId, { focus: false }), 'active there again');
   });
 
   await t.test('"Move ›" in the tree into a closed window: it opens with the tab', async () => {

@@ -110,7 +110,11 @@ function setup(start: Faults = {}) {
   const logged: string[] = [];
   const opened: NodeId[][] = [];
   const actions = {
-    moveEntry: vi.fn(async () => undefined),
+    moveEntry: vi.fn(async (id: NodeId) => ({
+      step: undefined,
+      landing: { id, how: 'refused' as const, wereOpen: [], open: [] },
+    })),
+    activate: vi.fn(async () => undefined),
     settleHeldBack: () => Promise.resolve(),
     naming: (_ids: readonly NodeId[], _text: unknown, plain: string) => ({ label: plain }),
     namingBut: (_ids: readonly NodeId[], _text: unknown, plain: string) => () => ({

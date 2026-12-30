@@ -797,12 +797,14 @@ export function createViewMessages(
         through: message.through,
       });
     },
-    move: async (message) =>
-      moveEntry(message.nodeId, message.targetId, message.position, {
+    move: async (message) => {
+      const { step } = await moveEntry(message.nodeId, message.targetId, message.position, {
         alone: message.alone,
         reopen: message.reopen,
         leave: message.leave,
-      }),
+      });
+      return step;
+    },
     // Said to the view that asked: where the entries went is no sign for a screen reader, and
     // their rows are gone from where the user was.
     'move-to-target': async (message, port) =>

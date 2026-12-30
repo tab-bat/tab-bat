@@ -941,6 +941,131 @@ describe('"Move to ›" in the popup', () => {
   });
 });
 
+describe('"Move to ›" in the popup is followed', () => {
+  const pick = (t: Background, tabId: number, targetId: NodeId, copy = false) =>
+    t.fromView({ type: 'tab-to-target', token: 'popup-3', tabId, targetId, copy });
+  /** What came to the front since: tabs made active, windows given the focus. */
+  const front = () => ({
+    tabs: vi
+      .mocked(browser.tabs.update)
+      .mock.calls.flatMap(([id, props]) => ((props as { active?: boolean }).active ? [id] : [])),
+    windows: vi
+      .mocked(browser.windows.update)
+      .mock.calls.flatMap(([id, props]) => (props.focused ? [id] : [])),
+  });
+  /** `fakeChrome`, whose `tabs.update` gives the tab, as browsers do. */
+  function chromeWithTabs(t: Background): void {
+    fakeChrome(t);
+    vi.mocked(browser.tabs.update).mockImplementation(((id: number) =>
+      Promise.resolve(t.browserModel.tab(id))) as never);
+  }
+  /** Window 1 with the tab 11 in front, window 2, and the saved window s. */
+  async function windows(t: Background) {
+    const a = await openWindow(t, 1);
+    const b = await openWindow(t, 2);
+    await savedWindow(t, 's');
+    t.events.tabActivated({ tabId: 11, windowId: 1 });
+    await t.settle();
+    chromeWithTabs(t);
+    return { a, b };
+  }
+
+  it('the tab is active in its new window, which gets the focus; undo makes it active again', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { a, b } = await windows(t);
+    await pick(t, 11, b.window);
+    expect(front()).toEqual({ tabs: [11], windows: [2] });
+
+    vi.mocked(browser.tabs.update).mockClear();
+    vi.mocked(browser.windows.update).mockClear();
+    await t.fromView({ type: 'undo' });
+    expect(windowOf(tree(t).map, a.tabs[0]!)?.id).toBe(a.window);
+    // Active in its old window, without taking the focus from where undo was asked for.
+    expect(front()).toEqual({ tabs: [11], windows: [] });
+    await t.fromView({ type: 'redo' });
+    expect(front()).toEqual({ tabs: [11, 11], windows: [] });
+  });
+
+  it('a tab that was not active there is not made active by undo', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { b } = await windows(t);
+    await pick(t, 12, b.window);
+    expect(front()).toEqual({ tabs: [12], windows: [2] });
+    vi.mocked(browser.tabs.update).mockClear();
+    await t.fromView({ type: 'undo' });
+    expect(front().tabs).toEqual([]);
+  });
+
+  it('into a closed window that opens: that window, with the tab', async () => {
+    const t = await testBackground({ lists: LISTS });
+    await windows(t);
+    await pick(t, 11, 's');
+    const window = tree(t).get('s');
+    const opened = window?.type === 'window' ? window.chromeWindowId : null;
+    expect(opened).not.toBeNull();
+    expect(front().tabs).toEqual([11]);
+    expect(front().windows.at(-1)).toBe(opened);
+  });
+
+  it('saved in a closed window: nothing comes to the front, and it is said', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { a } = await windows(t);
+    t.state.moveIntoSaved = 'close';
+    await pick(t, 11, 's');
+    expect(tabIdOf(t, a.tabs[0]!)).toBeNull();
+    expect(front()).toEqual({ tabs: [], windows: [] });
+    expect(notices(t).at(-1)).toMatch(/^Tab saved in “.*” and closed\.$/);
+  });
+
+  it('refused by the browser: nothing changes in front', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { a, b } = await windows(t);
+    vi.mocked(browser.tabs.move).mockRejectedValue(new Error('refused'));
+    await pick(t, 11, b.window);
+    expect(windowOf(tree(t).map, a.tabs[0]!)?.id).toBe(a.window);
+    expect(front()).toEqual({ tabs: [], windows: [] });
+  });
+
+  it('from a private window after the yes: the tab opened anew', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { b } = await windows(t);
+    const p = await openWindow(t, 7, { incognito: true });
+    await pick(t, 71, b.window);
+    expect(front()).toEqual({ tabs: [], windows: [] });
+    await t.fromView({
+      type: 'link-add',
+      token: 'popup-3',
+      targetId: b.window,
+      reopen: true,
+      leave: true,
+      confirmed: true,
+    });
+    const now = tabIdOf(t, p.tabs[0]!);
+    expect(now).not.toBe(71);
+    expect(now).toEqual(expect.any(Number));
+    expect(front().tabs.at(-1)).toBe(now);
+    expect(front().windows.at(-1)).toBe(2);
+  });
+
+  it('a tab closed before it comes to the front: the move is a step all the same', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { a, b } = await windows(t);
+    vi.mocked(browser.tabs.update).mockRejectedValue(new Error('No tab with id: 11.'));
+    await pick(t, 11, b.window);
+    expect(t.commit.latest('undo')).toMatchObject({ moveBack: [a.tabs[0]], front: a.tabs[0] });
+  });
+
+  it('"Add a copy to ›" and "Move ›" in the tree leave the front as it is', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { a, b } = await windows(t);
+    await pick(t, 11, b.window, true);
+    await t.fromView({ type: 'move-to-target', nodeIds: [a.tabs[0]!], targetId: b.window });
+    expect(windowOf(tree(t).map, a.tabs[0]!)?.id).toBe(b.window);
+    expect(front()).toEqual({ tabs: [], windows: [] });
+    expect(t.commit.latest('undo')?.front).toBeUndefined();
+  });
+});
+
 describe('"Add a copy to ›" in the popup', () => {
   const TOKEN = 'popup-2';
   const copy = (t: Background, tabId: number, targetId: NodeId) =>

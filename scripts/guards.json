@@ -2564,6 +2564,14 @@
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },
   {
+    "id": "popup-move-follow-open-only",
+    "what": "a tab the browser refused to move, or saved in a closed window, brings nothing to the front",
+    "file": "src/lib/tree/landing.ts",
+    "pattern": "if (!first || first.how === 'refused' || first.how === 'saved') return undefined;",
+    "mutation": "if (!first) return undefined;",
+    "tests": ["src/lib/tree/landing.test.ts", "src/lib/background/move-to-target.test.ts"]
+  },
+  {
     "id": "popup-many-tabs-asks-first",
     "what": "moving a tab from the popup into a closed window that opens many tabs along asks first",
     "file": "src/lib/background/view-messages.ts",

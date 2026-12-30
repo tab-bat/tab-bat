@@ -20,7 +20,7 @@ import { addTexts, t } from '../i18n';
 import { errorForLog } from '../diagnostics';
 import type { LinkWaiting, ToViewMessage } from '../messages';
 import { editValue, type StoredValue } from '../settings';
-import { tellView } from './browser-io';
+import { ignoreGone, tellView } from './browser-io';
 import {
   MENU_ROOT,
   OLD_MENU_ROOTS,
@@ -43,6 +43,7 @@ import {
   type MenuLink,
 } from '../tree/link-targets';
 import { tabsOf } from '../tree/labels';
+import { toFollow, type Landing } from '../tree/landing';
 import { listOf } from '../tree/lists';
 import { moveCrossing, neverStored, privateListsLeft } from '../tree/private-list';
 import { windowOf } from '../tree/rules';
@@ -271,7 +272,7 @@ export function createLinkMenu(
   bg: Pick<Background, 'state' | 'commit' | 'lists' | 'log' | 'notify'>,
   actions: Pick<OpeningActions, 'openAddedTabs'> &
     Pick<MoveActions, 'moveEntry'> &
-    Pick<TabActions, 'naming' | 'namingBut' | 'settleHeldBack'>,
+    Pick<TabActions, 'naming' | 'namingBut' | 'settleHeldBack' | 'activate'>,
   deps: LinkMenuDeps,
 ) {
   const { state, commit, log, notify } = bg;
@@ -595,7 +596,9 @@ export function createLinkMenu(
     return copy
       ? settled(token, port, t.linkMenu.notAdded, () => add('page', link, target))
       : settled(token, port, t.background.movingRefused, () =>
-          moveTo([node.id], target.id, agreedFor(node.id, target.id), sayMoved),
+          moveTo([node.id], target.id, agreedFor(node.id, target.id), sayMoved, {
+            follow: true,
+          }),
         );
   }
 
@@ -762,13 +765,17 @@ export function createLinkMenu(
    * undo if every part can be undone. A target the entries reached becomes one of the targets
    * used last, unless its list is kept private; `say` gets the notice that names it (for the
    * popup in every view, for the tree in the one that asked), again only if it is not
-   * kept private.
+   * kept private. With `follow` (the popup, whose user goes on with that tab) the first entry
+   * comes to the front where it arrived, if it is open there; undo makes it the active tab of
+   * its old window again if it was that. Here in the background, as the popup is gone as soon
+   * as another window has the focus.
    */
   async function moveTo(
     ids: readonly NodeId[],
     targetId: NodeId,
     agreed: MoveAgreed,
     say: (text: string) => void,
+    { follow = false }: { follow?: boolean } = {},
   ): Promise<Undoable | void> {
     const before = linkTarget(state.sync.tree.map, targetId);
     if (!before) return notify(t.linkMenu.move.targetGone, { outcome: 'failed' });
@@ -779,38 +786,41 @@ export function createLinkMenu(
     const within = moving.every((id) => windowOf(state.sync.tree.map, id)?.id === targetWindow);
     // Named before the moves, by the same rule as a move in the tree.
     const names = actions.namingBut(moving, t.background.moved, t.background.move);
-    const { tree } = state.sync;
-    const openOf = (id: NodeId) =>
-      [tree.get(id), ...tree.descendantsOf(id)].flatMap((n) =>
-        n?.type === 'tab' && n.chromeTabId !== null ? [n.id] : [],
-      );
-    const wereOpen = moving.filter((id) => tree.get(id)).flatMap(openOf);
+    const first = follow ? state.sync.tree.get(moving[0] ?? '') : undefined;
+    const wasActive = first?.type === 'tab' && first.chromeTabId !== null && first.active;
     const steps: (Undoable | void)[] = [];
-    for (const id of moving) steps.push(await actions.moveEntry(id, targetId, 'inside', agreed));
+    const landings: Landing[] = [];
+    for (const id of moving) {
+      const { step, landing } = await actions.moveEntry(id, targetId, 'inside', agreed);
+      steps.push(step);
+      landings.push(landing);
+    }
     // After the moves: the tree as it is now.
     const map = state.sync.tree.map;
     const target = linkTarget(map, targetId);
     if (!target || !moving.some((id) => isAtTarget(map, id, targetId))) return;
     // A tab that was open and is not open there was refused, which is said already: "moved"
     // would hide that. Closed on purpose (the setting), it has moved as asked.
-    const intoClosed = windowOf(map, targetId)?.chromeWindowId === null;
-    const arrived = wereOpen.filter((id) => {
-      const tab = map.get(id);
-      return isAtTarget(map, id, targetId) && tab?.type === 'tab' && tab.chromeTabId !== null;
-    });
-    const asSet = intoClosed && state.moveIntoSaved === 'close';
+    const wereOpen = landings.flatMap((landing) => landing.wereOpen);
+    const arrived = landings
+      .flatMap((landing) => landing.open)
+      .filter((id) => isAtTarget(map, id, targetId));
+    const asSet = landings.some(({ how, wereOpen }) => how === 'saved' && wereOpen.length > 0);
     if (asSet || wereOpen.length === 0 || arrived.length > 0) remember(targetId);
     if (!within && (asSet || arrived.length === wereOpen.length)) {
       const named = !bg.lists.keptPrivate(listOf(map, targetId));
       const text = t.linkMenu.move;
       const there = moving.filter((id) => isAtTarget(map, id, targetId));
       const what = text.movedWhat(there.length, map.get(there[0]!)?.type === 'group');
-      say(
-        named
-          ? text.moved(what, targetLabel(map, target, t.treeItem.unnamedGroup))
-          : text.movedHere(what),
-      );
+      const label = named ? targetLabel(map, target, t.treeItem.unnamedGroup) : undefined;
+      // Nothing comes to the front then: said that it is closed.
+      if (follow && asSet)
+        say(label === undefined ? text.savedClosedHere(what) : text.savedClosed(what, label));
+      else say(label === undefined ? text.movedHere(what) : text.moved(what, label));
     }
+    const followed = follow ? toFollow(landings) : undefined;
+    // ignore: closed meanwhile: the move stays done, and a step.
+    if (followed !== undefined) await ignoreGone(actions.activate(followed));
     // A part that cannot be undone keeps the move from being a step, as in a batch.
     if (steps.length === 0 || steps.some((step) => !step)) return;
     const done = steps.filter((step): step is Undoable => Boolean(step));
@@ -822,6 +832,7 @@ export function createLinkMenu(
       ...(close.length > 0 ? { close } : {}),
       ...(reopen.length > 0 ? { reopen } : {}),
       ...(moveBack.length > 0 ? { moveBack } : {}),
+      ...(wasActive && first ? { front: first.id } : {}),
       ...(done.every((step) => step.onlyInOthers) ? { onlyInOthers: true } : {}),
     };
   }
@@ -948,7 +959,7 @@ export function createLinkMenu(
       return tellView(port, view(token));
     }
     return settled(token, port, t.background.movingRefused, () =>
-      moveTo([nodeId], target.id, agreedFor(nodeId, target.id), sayMoved),
+      moveTo([nodeId], target.id, agreedFor(nodeId, target.id), sayMoved, { follow: true }),
     );
   }
 

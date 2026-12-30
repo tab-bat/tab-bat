@@ -51,6 +51,9 @@ export default defineMessages({
         count === 1 ? (group ? 'Tab group' : 'Tab') : `${count} entries`,
       moved: (what: string, target: string) => `${what} moved to “${target}”.`,
       movedHere: (what: string) => `${what} moved.`,
+      /** Moved into a closed window that stays closed ("Close the moved tabs"). */
+      savedClosed: (what: string, target: string) => `${what} saved in “${target}” and closed.`,
+      savedClosedHere: (what: string) => `${what} saved there and closed.`,
       notInTree: 'Tab-Bat does not know this tab yet. Try again in a moment.',
       tabGone: 'This tab is no longer open.',
       targetGone: 'That target is no longer there. Pick another one.',
@@ -114,6 +117,9 @@ export default defineMessages({
         count === 1 ? (group ? 'Tabgruppe' : 'Tab') : `${count} Einträge`,
       moved: (what: string, target: string) => `${what} nach „${target}“ verschoben.`,
       movedHere: (what: string) => `${what} verschoben.`,
+      savedClosed: (what: string, target: string) =>
+        `${what} in „${target}“ gespeichert und geschlossen.`,
+      savedClosedHere: (what: string) => `${what} dort gespeichert und geschlossen.`,
       notInTree: 'Tab-Bat kennt diesen Tab noch nicht. Versuche es gleich noch einmal.',
       tabGone: 'Dieser Tab ist nicht mehr offen.',
       targetGone: 'Dieses Ziel gibt es nicht mehr. Wähle ein anderes.',

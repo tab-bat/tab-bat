@@ -8,6 +8,7 @@ import { errorForLog } from '../../diagnostics';
 import { t } from '../../i18n';
 import { placeForOpening, workAreas, type WindowBounds } from '../../screen';
 import { listAt, listOf } from '../../tree/lists';
+import { landingOf, openTabsIn, type Landing } from '../../tree/landing';
 import { openBefore } from '../../tree/open-window';
 import { neverStored, privateListsLeft, type MoveIntoList } from '../../tree/private-list';
 import { canMove, windowOf } from '../../tree/rules';
@@ -875,8 +876,31 @@ export function createMoveActions(
    * answered. A move that is refused, or that the browser refused and that was taken back, is
    * no step, but costs the others it was asked with none either (`onlyInOthers`): a normal tab
    * that went into a private window with them would be lost with that window.
+   * Gives the step and where the entry arrived (`landingOf`).
    */
   async function moveEntry(
+    nodeId: NodeId,
+    targetId: NodeId,
+    position: DropPosition,
+    agreed: MoveAgreed = {},
+  ): Promise<{ step: Undoable | void; landing: Landing }> {
+    const { map } = state.sync.tree;
+    const windowId = windowOf(map, nodeId)?.id;
+    const before = { ...(windowId ? { windowId } : {}), open: openTabsIn(map, nodeId) };
+    const across = crossesPrivate([nodeId], listAt(map, targetId));
+    const keepsClosed = state.moveIntoSaved === 'close';
+    const step = await moveAgreed(nodeId, targetId, position, agreed);
+    const refused = !step || step.refused === true;
+    const landing = landingOf(state.sync.tree.map, nodeId, before, {
+      refused,
+      across,
+      keepsClosed,
+    });
+    return { step, landing };
+  }
+
+  /** The move of `moveEntry`. */
+  async function moveAgreed(
     nodeId: NodeId,
     targetId: NodeId,
     position: DropPosition,

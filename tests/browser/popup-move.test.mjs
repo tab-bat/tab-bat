@@ -4,6 +4,7 @@
 // there does, and undo brings it back; a tab from a private window moves only after the yes in
 // the popup. The request goes from an extension page as the popup sends it, where only what the
 // background does is looked at; the popup itself is in popup.test.mjs, and here for a question.
+// The tab moved from the popup is followed: active in its new window, which gets the focus.
 // covers: src/lib/background/link-menu.ts, src/lib/tree/link-targets.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -42,6 +43,22 @@ const tabsOf = (windowId) =>
   s.run(
     (id) => chrome.tabs.query({ windowId: id }).then((tabs) => tabs.map((x) => x.id)),
     windowId,
+  );
+/** Whether a tab is the active one of a window, which has the focus unless `focus` is false. */
+const inFront = (tabId, windowId, { focus = true } = {}) =>
+  waitFor(
+    () =>
+      s.run(
+        async (tab, id, focused) => {
+          const window = await chrome.windows.get(id, { populate: true });
+          const active = window.tabs.some((x) => x.id === tab && x.active);
+          return active && (!focused || window.focused);
+        },
+        tabId,
+        windowId,
+        focus,
+      ),
+    { soft: true },
   );
 const nodeOfTab = async (tabId) =>
   (await s.nodes()).find((n) => n.type === 'tab' && n.chromeTabId === tabId);
@@ -83,6 +100,8 @@ test('move the current tab to', { timeout: 180000 }, async (t) => {
         const node = await nodeOfTab(first);
         return node?.url === pages.url('more-next') ? node : undefined;
       });
+      await s.run((id) => chrome.tabs.update(id, { active: true }), first);
+      await waitFor(async () => (await nodeOfTab(first))?.active);
       await moveTo(office.id, first);
       assert.ok(
         await waitFor(async () => (await tabsOf(officeId)).includes(first)),
@@ -95,6 +114,7 @@ test('move the current tab to', { timeout: 180000 }, async (t) => {
       assert.equal(moved.id, before.id, 'the same entry, not a copy');
       const strip = await tabsOf(officeId);
       assert.equal(strip.at(-1), first, 'at the end');
+      assert.ok(await inFront(first, officeId), 'followed: its window, with the tab');
       assert.equal((await tabsOf(readingId)).includes(first), false, 'gone where it was');
 
       await s.send({ type: 'undo' });
@@ -106,6 +126,7 @@ test('move the current tab to', { timeout: 180000 }, async (t) => {
       assert.equal(back.chromeTabId, first, 'the same tab, moved back, not opened anew');
       assert.ok((await tabsOf(readingId)).includes(first), 'in its window again');
       assert.equal((await tabsOf(officeId)).includes(first), false);
+      assert.ok(await inFront(first, readingId, { focus: false }), 'active there again');
       // Its history is still there: the same page in the browser, and back goes where it was.
       assert.equal(page.url(), pages.url('more-next'));
       assert.equal(await page.evaluate(() => history.length), 2);
@@ -211,6 +232,7 @@ test('move the current tab to', { timeout: 180000 }, async (t) => {
     assert.ok(opened, 'Kept opened');
     assert.ok((await tabsOf(opened.chromeWindowId)).includes(one), 'with the tab, the same one');
     assert.equal((await s.nodes()).find((n) => n.id === first.id)?.parentId, saved.id);
+    assert.ok(await inFront(one, opened.chromeWindowId), 'followed into the window opened');
     await s.run((id) => chrome.windows.remove(id), opened.chromeWindowId);
     assert.ok(
       await waitFor(
@@ -222,6 +244,13 @@ test('move the current tab to', { timeout: 180000 }, async (t) => {
     // "Close the moved tabs": saved there first, then closed here.
     await s.setStorage({ moveIntoSaved: 'close' });
     const second = await waitFor(() => nodeOfTab(two));
+    await s.run((id) => chrome.windows.update(id, { focused: true }), officeId);
+    const focused = () =>
+      s.run(() =>
+        chrome.windows.getAll().then((all) => all.flatMap((w) => (w.focused ? [w.id] : []))),
+      );
+    await waitFor(async () => (await focused()).includes(officeId));
+    const inFrontBefore = await focused();
     await moveTo(saved.id, two);
     const kept = await waitFor(async () => {
       const now = (await s.nodes()).find((n) => n.id === second.id);
@@ -233,6 +262,7 @@ test('move the current tab to', { timeout: 180000 }, async (t) => {
       await waitFor(async () => !(await tabsOf(sourceId)).includes(two)),
       'closed where it was',
     );
+    assert.deepEqual(await focused(), inFrontBefore, 'nothing came to the front');
     await s.setStorage({ moveIntoSaved: 'open-moved' });
   });
 
@@ -240,6 +270,7 @@ test('move the current tab to', { timeout: 180000 }, async (t) => {
     const [tabId] = await tabsOf(readingId);
     assert.equal((await tabsOf(officeId)).includes(tabId), false, 'starts in the reading window');
     const node = await nodeOfTab(tabId);
+    await s.run((id) => chrome.windows.update(id, { focused: true }), readingId);
     await s.send({ type: 'move-to-target', nodeIds: [node.id], targetId: office.id });
     assert.ok(await waitFor(async () => (await tabsOf(officeId)).includes(tabId)), 'moved');
     assert.ok(
@@ -248,6 +279,8 @@ test('move the current tab to', { timeout: 180000 }, async (t) => {
       ),
       'in Office in the tree too',
     );
+    const stripNow = await s.run((id) => chrome.tabs.get(id), tabId);
+    assert.equal(stripNow.active, false, 'not followed from the tree');
   });
 
   await t.test(
@@ -333,6 +366,7 @@ test('move the current tab to', { timeout: 180000 }, async (t) => {
     );
     assert.ok(opened, 'open in Office');
     assert.equal(opened.incognito, false, 'as a normal tab');
+    assert.ok(await inFront(opened.id, officeId), 'followed, opened anew');
   });
 
   /** The browser's `windows.create` for a moved tab, held until `self.letGo`, or refused. */
