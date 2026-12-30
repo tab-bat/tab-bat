@@ -169,7 +169,16 @@ export async function syncSettingsFile(
   if (remote === undefined) return;
   const local = await browser.storage.local.get(keys);
   const times = { ...(await settingsTimes.getValue()) };
-  const { toLocal, toSync } = reconcileSettings(keys, local, times, remote);
+  const { toLocal, toSync, times: right } = reconcileSettings(keys, local, times, remote);
+  if (Object.keys(right).length > 0) {
+    // Only where it is still the time compared: a setting changed here since keeps its new one.
+    await editValue(settingsTimes, (now) => ({
+      ...now,
+      ...Object.fromEntries(
+        Object.entries(right).filter(([key]) => own(now, key) === own(times, key)),
+      ),
+    }));
+  }
   // What a settings file would be shown with a warning for is not taken in unasked: it waits
   // for the user.
   const { taken, held } = splitIncoming(await effectivePortableSettings(), toLocal);
@@ -180,11 +189,13 @@ export async function syncSettingsFile(
   // setting changed there later than here is not written over.
   const now = await readSettingsFile(store, path, key);
   if (now === undefined) return;
-  // The name of this device goes along with what changed here, to say where a change came from.
+  // The name of this device goes along with what changed here, to say where a change came from
+  // (one whose time is only set right keeps the name it has).
   const named = device
-    ? Object.fromEntries(Object.entries(toSync).map(([k, entry]) => [k, { ...entry, d: device }]))
+    ? Object.fromEntries(Object.entries(toSync).map(([k, entry]) => [k, { d: device, ...entry }]))
     : toSync;
-  await store.put(path, await sealText(key, JSON.stringify(withNewer(now, named)), 'settings'));
+  const merged = withNewer(now, named, remote);
+  await store.put(path, await sealText(key, JSON.stringify(merged), 'settings'));
 }
 
 /**

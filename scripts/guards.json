@@ -5222,6 +5222,22 @@
     "tests": ["src/lib/background/private-windows-controller.test.ts"]
   },
   {
+    "id": "settings-time-ahead-replaced",
+    "what": "a time from a clock ahead leaves the settings file, so that it does not undo later changes",
+    "file": "src/lib/portable-settings.ts",
+    "pattern": "const decided = same(there, own(compared, key));",
+    "mutation": "const decided = false;",
+    "tests": ["src/lib/portable-settings.test.ts", "src/lib/background/settings-sync.test.ts"]
+  },
+  {
+    "id": "settings-time-set-right-here",
+    "what": "a device whose clock is ahead takes over the time the others set right, so that its value does not go out over their later changes",
+    "file": "src/lib/portable-settings.ts",
+    "pattern": "if (remote.t < changedAt) rightTimes[key] = remote.t;",
+    "mutation": "",
+    "tests": ["src/lib/portable-settings.test.ts", "src/lib/background/settings-sync.test.ts"]
+  },
+  {
     "id": "settings-sync-switch-stored",
     "what": "switching the sync of the settings on or off is stored: the box's value is read in its event",
     "file": "src/entrypoints/options/parts/SettingsSync.svelte",

@@ -554,16 +554,20 @@ export interface SyncedSetting {
 
 /**
  * The settings of a synced copy with those of `changes` that are not older than the copy's
- * own: a setting changed elsewhere later stays as it is there.
+ * own: a setting changed elsewhere later stays as it is there. One still as it was `compared`
+ * with here (`reconcileSettings`) has been decided on: its time, if from a clock ahead, would
+ * else win over the one that sets it right.
  */
 export function withNewer(
   copy: Record<string, SyncedSetting>,
   changes: Record<string, SyncedSetting>,
+  compared: Record<string, SyncedSetting> = {},
 ): Record<string, SyncedSetting> {
   const next = { ...copy };
   for (const [key, entry] of Object.entries(changes)) {
     const there = own(copy, key);
-    if (there === undefined || !(there.t > entry.t)) setOwn(next, key, entry);
+    const decided = same(there, own(compared, key));
+    if (there === undefined || decided || !(there.t > entry.t)) setOwn(next, key, entry);
   }
   return next;
 }
@@ -577,7 +581,7 @@ export const syncedKey = (key: string) => `tb:${key}`;
 /**
  * What to do to bring this browser and a synced copy together: per setting, the one
  * changed last wins. A setting this browser never changed (`times` has no entry) takes the
- * synced one; one only this browser has goes up.
+ * synced one; one only this browser has goes up. `times`: the times of here to set right.
  */
 export function reconcileSettings(
   keys: readonly PortableKey[],
@@ -585,19 +589,29 @@ export function reconcileSettings(
   times: Record<string, number>,
   synced: Record<string, SyncedSetting | undefined>,
   now = Date.now(),
-): { toLocal: Record<string, SyncedSetting>; toSync: Record<string, SyncedSetting> } {
+): {
+  toLocal: Record<string, SyncedSetting>;
+  toSync: Record<string, SyncedSetting>;
+  times: Record<string, number>;
+} {
   const toLocal: Record<string, SyncedSetting> = {};
   const toSync: Record<string, SyncedSetting> = {};
+  const rightTimes: Record<string, number> = {};
   for (const key of keys) {
     const remote = syncedValue(key, synced[key], now);
     const value = local[key];
-    const changedAt = times[key] ?? 0;
+    // Changed here while this clock was ahead: as one of now.
+    const changedAt = Math.min(times[key] ?? 0, now);
+    if ((times[key] ?? 0) > now) rightTimes[key] = now;
     // A stamp from a clock that is ahead: counted as now, and written back as now, so that
     // it leaves the synced copy. Left there, it would count as now again in every round and
     // win over each later change here until real time caught up with it.
     const ahead = remote !== undefined && (synced[key]?.t ?? 0) > now;
     if (remote && same(remote.v, value)) {
       if (ahead) toSync[key] = remote;
+      // This clock is ahead of the others, and one of them set the time right: taken over, or
+      // this value would go out again over each later change made there.
+      if (remote.t < changedAt) rightTimes[key] = remote.t;
       continue;
     }
     if (remote && remote.t > changedAt) {
@@ -605,5 +619,5 @@ export function reconcileSettings(
       if (ahead) toSync[key] = remote;
     } else if (value !== undefined) toSync[key] = { v: value, t: changedAt || now };
   }
-  return { toLocal, toSync };
+  return { toLocal, toSync, times: rightTimes };
 }

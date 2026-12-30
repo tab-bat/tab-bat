@@ -704,3 +704,115 @@ describe('taking over or keeping, interrupted at every write', () => {
     );
   });
 });
+
+describe('a device whose clock is ahead', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+  /** Two devices on one file, each with its own settings and a clock `ahead` of the real time. */
+  function devices(ahead: number) {
+    let real = NOW;
+    const store = new MemoryStore();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const device = (name: string, offset: number) => {
+      let local: Record<string, unknown> = {
+        settingsSync: { own: true, groups: ['appearance'] },
+        motion: 'short',
+        settingsTimes: { motion: 1 },
+      };
+      const self = {
+        offset,
+        async as(step: () => Promise<unknown>) {
+          vi.setSystemTime(real + self.offset);
+          await fakeBrowser.storage.local.clear();
+          await fakeBrowser.storage.local.set(local);
+          await step();
+          local = await fakeBrowser.storage.local.get();
+          real += 1000;
+        },
+        round: () => self.as(() => syncSettingsFile(store, PATH, undefined, name)),
+        change: (motion: string) =>
+          self.as(async () => {
+            await fakeBrowser.storage.local.set({ motion });
+            await settingsTimes.setValue({ motion: Date.now() });
+          }),
+        motion: () => local.motion,
+      };
+      return self;
+    };
+    return { a: device('a', ahead), b: device('b', 0), store, now: () => real };
+  }
+
+  afterEach(() => vi.useRealTimers());
+
+  for (const [how, ahead] of [
+    ['a day', DAY],
+    ['ten minutes', 600_000],
+  ] as const) {
+    it(`${how}: its change comes in once, and a later change here holds on both`, async () => {
+      const { a, b, store, now } = devices(ahead);
+      await a.change('off');
+      await a.round();
+      await b.round();
+      expect(b.motion()).toBe('off');
+      const corrected = (await fileIn(store))!.motion!;
+      expect(corrected.t).toBeLessThanOrEqual(now());
+      // Still a change of the device that made it.
+      expect(corrected).toMatchObject({ v: 'off', d: 'a' });
+      await a.round();
+      expect((await fileIn(store))!.motion).toEqual(corrected);
+      await b.change('short');
+      for (let i = 0; i < 3; i++) {
+        await b.round();
+        await a.round();
+      }
+      expect([a.motion(), b.motion()]).toEqual(['short', 'short']);
+      expect((await fileIn(store))!.motion).toMatchObject({ v: 'short', d: 'b' });
+    });
+  }
+
+  it('the same value here already: its time is set right, and a later change here holds', async () => {
+    const { a, b, store, now } = devices(DAY);
+    await a.change('short');
+    await b.change('short');
+    await a.round();
+    await b.round();
+    expect((await fileIn(store))!.motion!.t).toBeLessThanOrEqual(now());
+    await b.change('off');
+    await b.round();
+    await b.round();
+    expect(b.motion()).toBe('off');
+  });
+
+  it('its clock set right again: its old change does not win over later ones', async () => {
+    const { a, b } = devices(DAY);
+    await a.change('off');
+    a.offset = 0;
+    // Its change goes out as one of now, once.
+    await a.round();
+    await b.round();
+    expect(b.motion()).toBe('off');
+    await b.change('short');
+    await b.round();
+    await a.round();
+    await b.round();
+    expect([a.motion(), b.motion()]).toEqual(['short', 'short']);
+  });
+
+  it('what another device writes while the time is set right stays', async () => {
+    const { a, b, store } = devices(DAY);
+    await a.change('off');
+    await a.round();
+    // Between the first look at the file and the write.
+    const get = store.get.bind(store);
+    let reads = 0;
+    vi.spyOn(store, 'get').mockImplementation(async (path) => {
+      if (++reads === 2) {
+        const later = { motion: { v: 'short', t: Date.now() + 5, d: 'c' } };
+        store.files.set(PATH, await sealText(undefined, JSON.stringify(later), 'settings'));
+      }
+      return get(path);
+    });
+    await b.round();
+    expect(reads).toBe(2);
+    expect((await fileIn(store))!.motion).toMatchObject({ v: 'short', d: 'c' });
+  });
+});
