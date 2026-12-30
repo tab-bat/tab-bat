@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Keyboard: Enter on a button of the quick list (the sort button and its menu, "Close") or on a button among the tabs of other devices and read-only lists now presses that button. Before, it opened the marked or selected window instead, or moved entries into it.
 - Entries can only be dragged within one Tab-Bat view. Before, an entry dragged from the Tab-Bat window over the side panel, or the other way round, was added there a second time as if it were a link from a web page. Now the other view refuses it, and the label at the pointer says why. Links from web pages and other programs can be dragged in as before.
 - "Backup from a storage location …": when a backup is not encrypted although its storage location is, Tab-Bat now says so and asks before it adds it. This is normal for a backup from before the storage location got its key. Otherwise, someone without the key may have put it there. "Make private and remove from older backups" no longer encrypts such a backup when it takes the list out of it.
 - The privacy policy and the help now say it exactly: when you switch on "Also search the text of pages", Tab-Bat reads the pages that are open at that moment, and then each page as it loads. Before, they named only the pages loaded later. What Tab-Bat does has not changed.

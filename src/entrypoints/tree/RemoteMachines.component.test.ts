@@ -117,6 +117,44 @@ describe('the other devices’ trees', () => {
   });
 });
 
+describe('Enter among the other devices’ rows', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    vi.stubGlobal('requestAnimationFrame', (run: FrameRequestCallback) => setTimeout(run));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('opens the selected rows from a row, and presses any other button', async () => {
+    const { client, sent } = connectedView(new TestTree().nodes);
+    client.remotes = [remote()];
+    const view = render(RemoteMachines, { client });
+    const device = view.getByRole('button', { name: /Laptop/ });
+    await fireEvent.click(device);
+    const [first, second] = [...view.container.querySelectorAll<HTMLElement>('li.flat-window')];
+    const row = first!.querySelector<HTMLElement>('.main')!;
+    await fireEvent.click(row, { ctrlKey: true });
+    const others = [
+      device,
+      ...second!.querySelectorAll<HTMLElement>('.chevron, .action'),
+      first!.querySelector<HTMLElement>('.chevron')!,
+    ];
+    expect(others.length).toBe(5);
+    for (const button of others) {
+      expect(await fireEvent.keyDown(button, { key: 'Enter' })).toBe(true);
+    }
+    expect(sent).toEqual([]);
+
+    expect(await fireEvent.keyDown(row, { key: 'Enter' })).toBe(false);
+    expect(sent).toMatchObject([{ type: 'remote-open', asWindow: true }]);
+    // Escape lets go of the selection from any of them.
+    await fireEvent.keyDown(device, { key: 'Escape' });
+    expect(view.container.querySelector('.row.selected')).toBeNull();
+  });
+});
+
 describe('a window set to one by one only in a read-only list', () => {
   beforeEach(() => {
     fakeBrowser.reset();

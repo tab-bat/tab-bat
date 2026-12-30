@@ -13,6 +13,7 @@
   import { flushSync } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { composing } from '@/lib/ui/composing';
+  import { onControl } from '@/lib/ui/controls';
   import type { RemoteTree } from '@/lib/background/sync-engine';
   import { machineLabel } from '@/lib/sync/machine-label';
   import { own } from '@/lib/guards';
@@ -382,6 +383,9 @@
   function onKeydown(event: KeyboardEvent) {
     if (selected.size === 0 || composing(event)) return;
     if (event.key === 'Enter') {
+      // A row is a button, too; any other one (an arrow, a device, an icon) is pressed.
+      const target = event.target as Element;
+      if (onControl(target) && !target.closest('.main')) return;
       event.preventDefault();
       event.stopPropagation();
       openRows(selectedRows());

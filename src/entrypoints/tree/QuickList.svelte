@@ -2,6 +2,7 @@
   import { onDestroy } from 'svelte';
   import { menuKeys } from '@/lib/ui/menu-keys';
   import { composing } from '@/lib/ui/composing';
+  import { onControl } from '@/lib/ui/controls';
   import { isGenericFavicon, loadableFavicon, storedFavicon } from '@/lib/favicon';
   import { SvelteSet } from 'svelte/reactivity';
   import { listOf } from '@/lib/tree/lists';
@@ -184,6 +185,10 @@
   function onKeydown(event: KeyboardEvent) {
     // A key of the input method (the search is being typed): not a choice.
     if (done || composing(event)) return;
+    // On the sort button, in its menu or on the close button, only Escape is the list's. The
+    // star of an entry takes the focus with a click only: the keys go on in the list.
+    const target = event.target as Element;
+    if (event.key !== 'Escape' && onControl(target) && !listElement?.contains(target)) return;
     if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
       event.preventDefault();
       if (order.length === 0) return;

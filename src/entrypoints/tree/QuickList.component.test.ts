@@ -52,6 +52,63 @@ describe('the quick list while an input method composes the search', () => {
   });
 });
 
+describe('keys on a button of the quick list', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  /** Presses a key on a button; whether the browser may still do what the key does there. */
+  const press = (button: HTMLElement, key: string) => {
+    button.focus();
+    return fireEvent.keyDown(button, { key });
+  };
+
+  it('Enter presses the sort button, a sort entry or the close button, and chooses nothing', async () => {
+    const { sent, field } = shown();
+    const sort = screen.getByRole('button', { name: t.quickList.sortTitle });
+    expect(await press(sort, 'Enter')).toBe(true);
+    await fireEvent.click(sort);
+    expect(await press(screen.getAllByRole('menuitemradio')[0]!, 'Enter')).toBe(true);
+    expect(await press(screen.getByRole('button', { name: t.common.close }), 'Enter')).toBe(true);
+    expect(sent).toEqual([]);
+    // In the field it still chooses.
+    expect(await press(field, 'Enter')).toBe(false);
+    expect(sent).not.toEqual([]);
+  });
+
+  it('as the picker of a target, Enter on the close button picks nothing', async () => {
+    const tree = new TestTree();
+    tree.window('w1', { chromeWindowId: 1, name: 'Work' });
+    tree.tab('a', 'w1', { chromeTabId: 10 });
+    const { client } = connectedView(tree.nodes);
+    const onPick = vi.fn();
+    render(QuickList, { client, onClose: vi.fn(), onReveal: vi.fn(), onPick });
+    await press(screen.getByRole('button', { name: t.common.close }), 'Enter');
+    expect(onPick).not.toHaveBeenCalled();
+    await press(screen.getByRole('combobox'), 'Enter');
+    expect(onPick).toHaveBeenCalledOnce();
+  });
+
+  it('the arrow keys on a button leave the mark; Escape there still closes', async () => {
+    const { onClose, field } = shown();
+    const marked = field.getAttribute('aria-activedescendant');
+    const sort = screen.getByRole('button', { name: t.quickList.sortTitle });
+    expect(await press(sort, 'ArrowDown')).toBe(true);
+    expect(field.getAttribute('aria-activedescendant')).toBe(marked);
+    await press(sort, 'Escape');
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('after a click on the star of an entry, the keys go on in the list', async () => {
+    const { sent, field } = shown();
+    const marked = field.getAttribute('aria-activedescendant');
+    const star = screen.getAllByRole('button', { name: t.quickList.markFavorite })[0]!;
+    await press(star, 'ArrowDown');
+    expect(field.getAttribute('aria-activedescendant')).not.toBe(marked);
+    expect(await press(star, 'Enter')).toBe(false);
+    expect(sent).not.toEqual([]);
+  });
+});
+
 describe('the quick list closing after a choice', () => {
   beforeEach(() => fakeBrowser.reset());
   afterEach(() => {
