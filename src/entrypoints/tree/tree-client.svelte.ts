@@ -344,7 +344,7 @@ export class TreeClient {
   openLoad = $state<OpenLoadMode>(openLoadSetting.fallback);
   /**
    * The targets used last as stored (read through `usedTargetsOf`), and how many "Move ›"
-   * shows: those of the browser's menus, one history for both.
+   * shows: those of the browser's menu and the popup, one history for all.
    */
   usedTargets = $state<unknown>([]);
   recentTargets = $state<number>(linkMenuRecentSetting.fallback);
@@ -833,10 +833,7 @@ export class TreeClient {
     void searchModeSetting.getValue().then((mode) => (this.searchMode = mode));
     searchModeSetting.watch((mode) => (this.searchMode = mode));
     // The targets used last of "Move ›", shared with the browser's menus (read only here).
-    void linkTargetsUsedSetting.getValue().then((value) => (this.usedTargets = value));
-    linkTargetsUsedSetting.watch((value) => (this.usedTargets = value));
-    void linkMenuRecentSetting.getValue().then((count) => (this.recentTargets = count));
-    linkMenuRecentSetting.watch((count) => (this.recentTargets = count));
+    this.watchTargets();
     for (const [setting, option] of [
       [searchWordsSetting, 'words'],
       [searchPageTextSetting, 'pageText'],
@@ -852,6 +849,14 @@ export class TreeClient {
   private reconnecting: ReturnType<typeof setTimeout> | undefined;
   /** What was asked of the background and has no word yet, also while it is away. */
   private readonly requests = new ViewRequests();
+  /** The targets used last and how many to show; the popup reads only these. */
+  watchTargets(): void {
+    void linkTargetsUsedSetting.getValue().then((value) => (this.usedTargets = value));
+    linkTargetsUsedSetting.watch((value) => (this.usedTargets = value));
+    void linkMenuRecentSetting.getValue().then((count) => (this.recentTargets = count));
+    linkMenuRecentSetting.watch((count) => (this.recentTargets = count));
+  }
+
   /**
    * Why the tree does not come: the background has not sent it for `NO_ANSWER_MS`, or said
    * itself that it has none. Shown until it comes; nothing but text is taken meanwhile.

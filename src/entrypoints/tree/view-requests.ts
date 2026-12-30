@@ -15,6 +15,7 @@ const CHANGES_NOTHING: ReadonlySet<FromViewMessage['type']> = new Set([
   'get-diagnostics',
   'list-backups',
   'reveal-active',
+  'show-in-panel',
   'show-in-tree',
   'sync-now',
 ] as const);

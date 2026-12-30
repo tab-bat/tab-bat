@@ -86,7 +86,7 @@ export function createViewMessages(
   bg: Background,
   { actions, privateWindows, diagnosticsFile, links, titles }: ViewMessageDeps,
 ) {
-  const { state, commit, log, notify, toTreeWindow } = bg;
+  const { state, commit, log, notify, toTreeWindow, toPanel } = bg;
   const {
     openTabBelow,
     reportActiveTab,
@@ -247,6 +247,15 @@ export function createViewMessages(
     }
     if (archived.length === 0) return;
     return { ...entriesStep(archived, t.contextMenu.moveToArchive), reopen: moved.reopen };
+  }
+
+  /** The entry the popup's "Show in Tab-Bat" is about: its tab, else the entry it names. */
+  async function shownEntry(message: {
+    tabId?: number;
+    nodeId?: NodeId;
+  }): Promise<NodeId | undefined> {
+    const tab = message.tabId === undefined ? undefined : await links.entryOf(message.tabId);
+    return tab?.id ?? message.nodeId;
   }
 
   const handlers: ViewHandlers = {
@@ -732,9 +741,13 @@ export function createViewMessages(
     'show-in-tree': async (message) => {
       // Not waited for forever (see `windowInTime`); the reveal waits for the window itself.
       await windowInTime(showTreeWindow());
-      const tab = message.tabId === undefined ? undefined : await links.entryOf(message.tabId);
-      const nodeId = tab?.id ?? message.nodeId;
+      const nodeId = await shownEntry(message);
       if (nodeId !== undefined) toTreeWindow({ type: 'reveal', nodeId });
+      return;
+    },
+    'show-in-panel': async (message) => {
+      const nodeId = await shownEntry(message);
+      if (nodeId !== undefined) toPanel(message.windowId, { type: 'reveal', nodeId });
       return;
     },
     'group-tabs': async (message) => groupTabs(message.nodeIds, message.groupId),

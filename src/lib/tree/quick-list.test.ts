@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { quickList, quickOrder, quickSection, revealTarget, type QuickSort } from './quick-list';
+import { targetSections } from './link-targets';
+import {
+  quickList,
+  quickOrder,
+  quickSection,
+  revealTarget,
+  targetQuickSections,
+  type QuickSort,
+} from './quick-list';
+import { TestTree } from './test-tree';
 import { ROOT_ID, type NodeId, type TreeNode } from './types';
 
 function tab(id: string, parentId: string, title: string, active = false): TreeNode {
@@ -304,5 +313,55 @@ describe('tab groups in the quick list', () => {
       leaveOut: new Set(['w1', 'w2']),
     });
     expect(quickOrder(list).map((e) => e.id)).toEqual(['w4', 'w6', 'w3', 'gu']);
+  });
+});
+
+describe('targetQuickSections', () => {
+  /** Trip (favourite) with Baking (a favourite too) and an unnamed group, Queue (one by one). */
+  function targets() {
+    const tree = new TestTree();
+    tree.window('office', { name: 'Office', chromeWindowId: 1 });
+    tree.tab('a', 'office', { title: 'A', chromeTabId: 11 });
+    tree.window('trip', { name: 'Trip', favoriteAt: 1 });
+    tree.group('bake', 'trip', { title: 'Baking', color: 'red', favoriteAt: 2 });
+    tree.tab('cake', 'bake', { title: 'Cake' });
+    tree.group('rest', 'trip', { title: '' });
+    tree.tab('nap', 'rest', { title: 'Nap' });
+    tree.window('queue', { name: 'Queue', locked: true });
+    return tree.nodes;
+  }
+  const shown = (used: NodeId[], recentCount = 3) => {
+    const nodes = targets();
+    const sections = targetSections(nodes, { offered: () => true, used, recentCount });
+    return targetQuickSections(nodes, sections, { unnamedGroup: 'Tab group' }).map((s) => ({
+      key: s.key,
+      entries: s.entries.map((e) => (e.below === undefined ? e.label : `${e.below} > ${e.label}`)),
+    }));
+  };
+
+  it('keeps the sections and their order, each window’s groups right below it', () => {
+    expect(shown(['bake', 'office'])).toEqual([
+      { key: 'recent', entries: [expect.stringContaining('Baking'), 'Office'] },
+      // The favourite group stands below its favourite window, not once more on its own.
+      { key: 'favorites', entries: ['Trip', 'Trip > Baking', 'Trip > Tab group'] },
+      { key: 'locked', entries: ['Queue'] },
+      { key: 'open', entries: ['Office'] },
+    ]);
+  });
+
+  it('leaves out empty sections', () => {
+    expect(shown([]).map((s) => s.key)).toEqual(['favorites', 'locked', 'open']);
+  });
+
+  it('gives every entry a key of its own, a group its color, and the id to go to', () => {
+    const nodes = targets();
+    const sections = targetSections(nodes, {
+      offered: () => true,
+      used: ['bake', 'trip', 'office'],
+      recentCount: 3,
+    });
+    const entries = targetQuickSections(nodes, sections).flatMap((s) => s.entries);
+    expect(new Set(entries.map((e) => e.key)).size).toBe(entries.length);
+    expect(entries.filter((e) => e.id === 'bake').map((e) => e.color)).toEqual(['red', 'red']);
   });
 });

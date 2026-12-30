@@ -80,6 +80,7 @@ async function setup(initial: ListInfo[] = [{ id: MAIN_LIST, name: 'Main', archi
     notify: (message) => views.push({ type: 'notice', message }),
     broadcast: (message) => views.push(message),
     toTreeWindow: (message) => views.push(message),
+    toPanel: () => undefined,
     showTreeWindow: () => Promise.resolve(),
     allRemotes: () => [],
     windowLinks: () => [],

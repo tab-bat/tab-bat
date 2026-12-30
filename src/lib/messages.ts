@@ -290,6 +290,11 @@ export type FromViewMessage =
    * that of the browser's tab `tabId`, else, or while Tab-Bat does not know that tab, `nodeId`.
    */
   | { type: 'show-in-tree'; nodeId?: NodeId; tabId?: number }
+  /**
+   * Shows an entry in the side panel of a browser window, which the popup has just asked the
+   * browser to open: that of `tabId`, else `nodeId`, as `show-in-tree` does in the tree window.
+   */
+  | { type: 'show-in-panel'; windowId: number; nodeId?: NodeId; tabId?: number }
   /** Asks for the diagnostic log, to save it for a bug report. */
   | { type: 'get-diagnostics' }
   /** Hides or shows the children of a node. */

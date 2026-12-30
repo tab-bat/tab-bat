@@ -66,7 +66,7 @@ import {
   syncTargets,
 } from '../settings';
 import { labsOf } from '../labs';
-import { PanelWindows, SIDE_PANEL_QUERY, toggleSidePanel } from '../side-panel';
+import { PanelWaiting, PanelWindows, SIDE_PANEL_QUERY, toggleSidePanel } from '../side-panel';
 import { TreeStore } from '../storage/db';
 import { settleLists, topLevelIn } from '../tree/lists';
 import type { TitleTabRecord } from '../tree/page-title';
@@ -440,6 +440,15 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   /** The browser window of each open side panel, by its view. */
   const panelWindows = new PanelWindows<Browser.runtime.Port>();
 
+  /** What a side panel that is only opening shows first, by its browser window. */
+  const forPanel = new PanelWaiting<ToViewMessage>();
+
+  function toPanel(windowId: number, message: ToViewMessage): void {
+    const ports = panelWindows.portsIn(windowId);
+    if (ports.length === 0) forPanel.keep(windowId, message, Date.now());
+    for (const port of ports) tellView(port, message);
+  }
+
   /** The tree window's view; not the list in a side panel. */
   function isTreeView(port: Browser.runtime.Port): boolean {
     return isTreePageUrl(port.sender?.url) && !port.sender?.url?.includes(SIDE_PANEL_QUERY);
@@ -541,6 +550,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     notify,
     broadcast,
     toTreeWindow,
+    toPanel,
     showTreeWindow,
     allRemotes,
     windowLinks,
@@ -1402,6 +1412,12 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       const message = sent as FromViewMessage;
       if (message.type === 'panel-window') {
         panelWindows.announce(port, message.windowId, port.sender?.tab !== undefined);
+        // After the tree, which goes out in the queue: the panel knows the entry then.
+        enqueue(() => {
+          if (!panelWindows.portsIn(message.windowId).includes(port)) return;
+          const waiting = forPanel.take(message.windowId, Date.now());
+          if (waiting) tellView(port, waiting);
+        });
         return;
       }
       // Receiving the message is all a ping is for.

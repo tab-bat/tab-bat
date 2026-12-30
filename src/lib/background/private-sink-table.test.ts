@@ -480,6 +480,7 @@ const messages: Record<FromViewMessage['type'], Row> = {
     await send(w, { type: 'show-in-tree', nodeId: w.one });
     await send(w, { type: 'show-in-tree', nodeId: w.window, tabId: TAB_ONE });
   },
+  'show-in-panel': (w) => send(w, { type: 'show-in-panel', windowId: 1, tabId: TAB_ONE }),
   'get-diagnostics': (w) => send(w, { type: 'get-diagnostics' }),
   'set-collapsed': (w) => send(w, { type: 'set-collapsed', nodeId: w.window, collapsed: true }),
   'keep-tabs': (w) => send(w, { type: 'keep-tabs', nodeIds: [w.one] }),

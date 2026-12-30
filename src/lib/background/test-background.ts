@@ -470,6 +470,7 @@ export async function testBackground({
     },
     broadcast: (message) => views.push(message),
     toTreeWindow: (message) => views.push(message),
+    toPanel: (_windowId, message) => views.push(message),
     showTreeWindow,
     // The lists read only here (no sync in tests).
     allRemotes: () => listsCtl.passiveRemotes(),
