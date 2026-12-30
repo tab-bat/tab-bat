@@ -40,6 +40,8 @@ Patch versions that only polished the preceding release are grouped under one he
 - Fixed: "Start over" said "Deleted." even when the backup before it had failed and nothing was deleted. Now the settings give the reason.
 - Fixed: if reading the browser’s windows fails during "Start over" or an import that replaces everything, your windows and tabs stay as they were. Before, the tree could stay empty with nothing to undo.
 - The privacy policy and the settings now say how long automatic backups stay after "Start over".
+- If your browser opens every window as a private window (Chrome with Incognito forced, for example by an organization), a saved window opens as one of the private windows. Its entry stays saved, and what you do in the private window is not saved. Opening the entry again brings that window to the front.
+- When a private list no longer opens in private windows, its private windows close only after they are saved in the list. A window with a page that is not saved there stays open under "Private windows", and Tab-Bat says so.
 
 ## 1.6.1 – 2026-12-30
 

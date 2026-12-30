@@ -143,6 +143,16 @@ export default defineMessages({
       `Copied from “${machine}”: ${windows === 1 ? '1 window' : `${windows} windows`}, ${tabs === 1 ? '1 tab' : `${tabs} tabs`}`,
     privateWindowsClosed: (list: string) =>
       `“${list}” no longer opens in private windows. Its private windows were closed and are kept as saved windows in the list.`,
+    privateWindowsLeft: (list: string) =>
+      `“${list}” no longer opens in private windows. Its private windows were saved in the list. A window with a page that is not saved there stays open. Close it when you no longer need it.`,
+    openedInsteadPrivately:
+      'Your browser opens every window as a private window, so this one is private too. Its entry stays saved as it is, and Tab-Bat does not save what you do in the private window.',
+    openedInsteadAtStart:
+      'Your browser opens every window as a private window, so the windows that open at start are private too. Their entries stay saved as they are, and Tab-Bat does not save what you do in the private windows.',
+    newWindowPrivate:
+      'Your browser opens every window as a private window. The new window is therefore with the private windows, and Tab-Bat does not save it.',
+    openPrivatelyAlready:
+      'This entry is already open in a private window, because your browser opens every window as a private window.',
     remoteCopyPrivate:
       'Entries of a private list are not copied into another list. To work with them, set the list to Active in the settings under Lists.',
     windowClosed: 'Window closed',
@@ -536,6 +546,16 @@ export default defineMessages({
       `Von „${machine}“ übernommen: ${windows === 1 ? '1 Fenster' : `${windows} Fenster`}, ${tabs === 1 ? '1 Tab' : `${tabs} Tabs`}`,
     privateWindowsClosed: (list: string) =>
       `„${list}“ öffnet sich nicht mehr in privaten Fenstern. Die privaten Fenster der Liste wurden geschlossen und bleiben in ihr gespeichert.`,
+    privateWindowsLeft: (list: string) =>
+      `„${list}“ öffnet sich nicht mehr in privaten Fenstern. Die privaten Fenster der Liste wurden in ihr gespeichert. Ein Fenster mit einer Seite, die dort nicht gespeichert ist, bleibt offen. Schließ es, wenn du es nicht mehr brauchst.`,
+    openedInsteadPrivately:
+      'Dein Browser öffnet jedes Fenster als privates Fenster, also auch dieses. Der Eintrag bleibt gespeichert, wie er ist. Was du im privaten Fenster machst, speichert Tab-Bat nicht.',
+    openedInsteadAtStart:
+      'Dein Browser öffnet jedes Fenster als privates Fenster, also auch die Fenster, die beim Start aufgehen. Die Einträge bleiben gespeichert, wie sie sind. Was du in den privaten Fenstern machst, speichert Tab-Bat nicht.',
+    newWindowPrivate:
+      'Dein Browser öffnet jedes Fenster als privates Fenster. Das neue Fenster steht deshalb bei den privaten Fenstern, und Tab-Bat speichert es nicht.',
+    openPrivatelyAlready:
+      'Dieser Eintrag ist schon in einem privaten Fenster offen, weil dein Browser jedes Fenster als privates Fenster öffnet.',
     remoteCopyPrivate:
       'Einträge einer privaten Liste werden nicht in eine andere Liste übernommen. Um mit ihnen zu arbeiten, stell die Liste in den Einstellungen unter Listen auf Aktiv.',
     windowClosed: 'Fenster geschlossen',

@@ -12,15 +12,24 @@ import {
   neverStored,
   opensPrivately,
   PrivateFilter,
+  privateInNormalList,
   privateCopyOf,
   privateListsLeft,
   privateListsPasteLeaves,
   privateListsUndoLeaves,
   putBack,
   stoppedOpeningPrivately,
+  windowFits,
 } from './private-list';
 import { Tree } from './tree';
-import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type TabNode, type WindowNode } from './types';
+import {
+  MAIN_LIST,
+  PRIVATE_LIST,
+  ROOT_ID,
+  type ListId,
+  type TabNode,
+  type WindowNode,
+} from './types';
 import { listId } from './test-tree';
 
 describe('one place decides what is never stored', () => {
@@ -220,6 +229,33 @@ describe('lists that stop opening privately', () => {
     expect(
       stoppedOpeningPrivately(before, [...before, { id: listId('private'), name: '' }]),
     ).toEqual([]);
+  });
+});
+
+describe('the kind of a window and its list', () => {
+  const vault = { id: listId('vault'), name: 'Vault', private: true, openPrivately: true };
+  const plain = { id: listId('plain'), name: 'Plain', private: true };
+  const privacy = listPrivacy(() => [{ id: MAIN_LIST, name: 'Main' }, vault, plain]);
+
+  it('a private window fits only a list that opens privately, a normal one any other', () => {
+    const fits = (id: ListId) => [
+      windowFits(privacy, id, { incognito: true }),
+      windowFits(privacy, id, {}),
+    ];
+    expect(fits(vault.id)).toEqual([true, false]);
+    expect(fits(PRIVATE_LIST)).toEqual([true, false]);
+    expect(fits(plain.id)).toEqual([false, true]);
+    expect(fits(MAIN_LIST)).toEqual([false, true]);
+  });
+
+  it('names private windows in other lists, not normal ones nor those of an unknown kind', () => {
+    const lists = [vault.id, PRIVATE_LIST, plain.id, MAIN_LIST];
+    const links = lists.map((id, i) => ({ nodeId: `n${i}`, windowId: i, listId: id }));
+    const named = (kind: boolean | undefined) =>
+      privateInNormalList(links, () => kind, privacy).map((link) => link.listId);
+    expect(named(true)).toEqual([plain.id, MAIN_LIST]);
+    expect(named(false)).toEqual([]);
+    expect(named(undefined)).toEqual([]);
   });
 });
 

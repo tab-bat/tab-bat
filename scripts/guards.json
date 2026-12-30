@@ -57,7 +57,7 @@
     "id": "new-window-opener-kind",
     "what": "a new window takes its list from an opener of the same kind only",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "this.isPrivateNode(openerId) === incognito",
+    "pattern": "windowFits(this.privacy, openerList, browserWindow)",
     "mutation": "true",
     "tests": ["src/lib/tree/sync.test.ts"]
   },
@@ -2719,8 +2719,8 @@
     "id": "small-window-not-in-tree",
     "what": "Tab-Bat's small window never becomes a window of the tree (stored, synced, a step to undo)",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "    if (this.ownWindows.has(read.id)) return;\n    const asked = this.closingByUs.get(read.id);\n",
-    "mutation": "    const asked = this.closingByUs.get(read.id);\n",
+    "pattern": "    if (this.ownWindows.has(read.id)) return;\n    this.windowSeen(read.id, read.incognito === true);\n",
+    "mutation": "    this.windowSeen(read.id, read.incognito === true);\n",
     "tests": ["src/lib/tree/sync.test.ts", "src/lib/background/browser-events.test.ts"]
   },
   {
@@ -5561,7 +5561,7 @@
     "id": "close-taken-back-keeps-the-kind",
     "what": "a close taken back never links a private window to an entry that is stored, nor a normal one to an entry of the private windows",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "if (this.privacy.opensPrivately(listId) !== Boolean(read.incognito)) return;",
+    "pattern": "if (!windowFits(this.privacy, listId, read)) return;",
     "mutation": "",
     "tests": ["src/lib/tree/still-open.test.ts"]
   },
@@ -6276,5 +6276,141 @@
     "pattern": "picked.set(store, handle);",
     "mutation": "picked.set(store, handle); await saveSyncFolder(handle);",
     "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "private-window-in-normal-list",
+    "what": "a private window is never followed as a window of a list that does not open privately",
+    "file": "src/lib/tree/private-list.ts",
+    "pattern": "isPrivate(windowId) === true && !privacy.opensPrivately(listId)",
+    "mutation": "isPrivate(windowId) === true && listId === ''",
+    "tests": ["src/lib/tree/private-list.test.ts", "src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-when-read",
+    "what": "that is asked whenever a window is read, on waking too, before anything of it is taken in",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (nodeId !== undefined && incognito) this.checkKinds([this.tree.require(nodeId)]);",
+    "mutation": "",
+    "tests": ["src/lib/tree/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-before-save",
+    "what": "and before every save, however the lists changed",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "    this.sync.checkKinds();\n",
+    "mutation": "",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-tab-event",
+    "what": "and with every event of a tab, before its page is taken in",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "      state.sync.tabSeen(tabId, tab.windowId, tab.incognito);\n      const browserTab",
+    "mutation": "      const browserTab",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-close-once-stored",
+    "what": "a window that leaves its list closes only once its entries are in the database",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "commit.whenSaved(() => commit.enqueue(() => this.closeSaved(windows, say)))",
+    "mutation": "this.closeSaved(windows, say)",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-unsaved-page-stays",
+    "what": "a window that shows a page its entries do not have stays open",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (read && this.sync.savedAsOpen(read)) closing.push(windowId);",
+    "mutation": "if (read) closing.push(windowId);",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-unread-stays",
+    "what": "a window that cannot be read is not closed: it may show a page that is not saved",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (read && this.sync.savedAsOpen(read)) closing.push(windowId);",
+    "mutation": "if (!read || this.sync.savedAsOpen(read)) closing.push(windowId);",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-unread-looked-at",
+    "what": "and it is looked at again later",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "else this.sync.lookAgain(windowId);",
+    "mutation": "",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-stays-looked-at",
+    "what": "so is one asked to close, from then on",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "for (const windowId of closing) this.sync.lookAgain(windowId);",
+    "mutation": "",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-apart",
+    "what": "a private window said not to be stored goes to the private windows, whatever list is chosen for new ones",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "this.apart.has(browserWindow.id)",
+    "mutation": "false",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-apart-let-go",
+    "what": "that holds for one that leaves its list",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        this.keepApart(link.windowId);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-apart-stopped",
+    "what": "and for the windows of a list that stops opening privately",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "      this.sync.keepApart(node.chromeWindowId);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-apart-made-private",
+    "what": "and for one the browser made private though a normal one was asked for",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "if (!extra.incognito) state.sync.keepApart(created.id);",
+    "mutation": "",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "window-kind-tab-entry",
+    "what": "an entry in a normal list lets go of a private tab before its page is taken in",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (nodeId !== undefined && incognito && !this.isPrivateNode(nodeId)) this.unlinkTab(nodeId);",
+    "mutation": "",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "forced-private-not-linked",
+    "what": "a saved window of normal windows is never linked to a private window the browser made",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "if (created.incognito && !incognito) {",
+    "mutation": "if (created.id < 0) {",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "forced-private-no-second-window",
+    "what": "opened again, it brings up that private window instead of another one",
+    "file": "src/lib/background/browser-actions/opening.ts",
+    "pattern": "if (!incognito && (await showPrivatelyOpen(plan, opening))) return false;",
+    "mutation": "",
+    "tests": ["src/lib/background/window-kind.test.ts"]
+  },
+  {
+    "id": "new-window-fits-list",
+    "what": "a new window goes only into a list of its kind",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "const fits = windowFits({ opensPrivately: privately }, id, window);",
+    "mutation": "const fits = true;",
+    "tests": ["src/lib/background/window-kind.test.ts"]
   }
 ]

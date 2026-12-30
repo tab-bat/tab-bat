@@ -65,17 +65,22 @@ export function createPrivateWindowsController(
   /**
    * Saved windows opened privately, by their private window, with the entries that opened
    * there: kept in memory only, so that closing it can offer to update the entry instead of
-   * adding a second one.
+   * adding a second one. `instead`: not asked for by the user, but by the browser, which opens
+   * every window privately (`state.openedInstead`).
    */
-  const privateSources = new Map<number, { nodeId: NodeId; opened: OpenedPrivately[] }>();
+  const privateSources = new Map<
+    number,
+    { nodeId: NodeId; opened: OpenedPrivately[]; instead?: boolean }
+  >();
   // Kept in the session's memory, so that waking up does not lose it. By ids, no address.
   const keepPrivateSources = () =>
     void session
       ?.set({
-        privateSources: [...privateSources].map(([windowId, { nodeId, opened }]) => [
+        privateSources: [...privateSources].map(([windowId, { nodeId, opened, instead }]) => [
           windowId,
           nodeId,
           opened,
+          ...(instead ? [true] : []),
         ]),
       })
       // ignore: in memory only: after a sleep, closing the window adds a new entry instead.
@@ -89,12 +94,13 @@ export function createPrivateWindowsController(
     if (!Array.isArray(stored)) return;
     for (const source of stored as unknown[]) {
       if (!Array.isArray(source)) continue;
-      const [windowId, nodeId, opened] = source as unknown[];
+      const [windowId, nodeId, opened, instead] = source as unknown[];
       if (!Number.isSafeInteger(windowId) || !isNodeId(nodeId)) continue;
       if (privateSources.has(windowId as number)) continue;
       privateSources.set(windowId as number, {
         nodeId,
         opened: Array.isArray(opened) ? opened.filter(isOpenedPrivately) : [],
+        ...(instead === true ? { instead } : {}),
       });
     }
   }
@@ -127,6 +133,20 @@ export function createPrivateWindowsController(
     privateWindowIds.add(windowId);
     keepPrivateIds();
   }
+
+  state.openedInstead = {
+    async of(nodeId) {
+      await idsLoaded;
+      const found = [...privateSources].find(([, of]) => of.instead && of.nodeId === nodeId);
+      return found && { windowId: found[0], opened: found[1].opened };
+    },
+    async note(nodeId, windowId, opened) {
+      await idsLoaded;
+      notePrivate(windowId);
+      privateSources.set(windowId, { nodeId, opened, instead: true });
+      keepPrivateSources();
+    },
+  };
 
   /** A window opened: private ones are noted. */
   function windowCreated(window: { id?: number; incognito: boolean }): void {
