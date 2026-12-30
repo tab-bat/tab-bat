@@ -9,8 +9,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { makeSettingsFile, toSetupCode, type SyncAccess } from '@/lib/portable-settings';
 import { serverSetting, syncSetting } from '@/lib/settings';
-import { exportRaw, generateKey, toBase64 } from '@/lib/sync/format';
-import { loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
+import { exportRaw, generateKey, makeKeyCheck, toBase64 } from '@/lib/sync/format';
+import {
+  clearSyncKey,
+  loadKeptKey,
+  loadKeyCheck,
+  loadSyncKey,
+  saveSyncKey,
+} from '@/lib/sync/keystore';
 import { expectAnnounced, liveRegions } from '@/test/live-region';
 import { t } from '@/lib/i18n';
 import { searchedTexts } from '@/test/searched-texts';
@@ -337,6 +343,77 @@ describe('taking the Tab-Bat server over from a setup code', () => {
       key: await keyText(key),
     });
     expect(screen.queryByText(/Staying here as they are/)).toBeNull();
+  });
+
+  it('the same key again: what is still to be done for it stays', async () => {
+    const { key } = await generateKey();
+    const check = JSON.stringify(await makeKeyCheck(key, 'code'));
+    await saveSyncKey(key, check, { follow: { webdav: { was: 'old' } }, unseen: true });
+    render(SettingsIn);
+    await unlockCode({
+      ...davAndServer,
+      sync: { ...davAndServer.sync, encryption: 'key' },
+      key: await keyText(key),
+      keyCheck: JSON.stringify(await makeKeyCheck(key, 'code')),
+    });
+    await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+    await screen.findByText(/Taken over, storage locations included/);
+    expect(await loadKeptKey()).toMatchObject({
+      check,
+      follow: { webdav: { was: 'old' } },
+      unseen: true,
+    });
+    await clearSyncKey();
+  });
+
+  it('names every location replaced, and that files there still need the key here', async () => {
+    await saveSyncKey((await generateKey()).key, 'c');
+    const sync = await syncSetting.getValue();
+    await syncSetting.setValue({
+      ...sync,
+      url: 'https://mine.example/',
+      connected: ['webdav', 'local'],
+      target: 'webdav',
+      encryption: 'key',
+    });
+    await serverSetting.setValue({ server: { url: 'https://old.example/', token: 'old' } });
+    render(SettingsIn);
+    await unlockCode({
+      ...davAndServer,
+      sync: { ...davAndServer.sync, encryption: 'key' },
+      key: await keyText((await generateKey()).key),
+    });
+    const both = `https://mine.example/, ${t.options.syncLocalShort}`;
+    expect(await screen.findByText(t.options.transferReplacesAccess(both))).toBeTruthy();
+    const all = `${both}, ${t.options.transferServerPlace('https://old.example/', true)}`;
+    expect(await screen.findByText(t.options.transferNeedOldKey(all))).toBeTruthy();
+    await clearSyncKey();
+  });
+
+  // Was a bug: the key check of the key before stayed with the new key.
+  it('a key replaces the one here with its check; one that does not fit is not kept', async () => {
+    const [before, after] = [(await generateKey()).key, (await generateKey()).key];
+    const checkOf = async (key: CryptoKey) => JSON.stringify(await makeKeyCheck(key, 'code'));
+    const own = await checkOf(after);
+    for (const [given, kept] of [
+      [own, own],
+      [undefined, undefined],
+      [await checkOf(before), undefined],
+    ]) {
+      await saveSyncKey(before, await checkOf(before));
+      const { unmount } = render(SettingsIn);
+      await unlockCode({
+        ...davAndServer,
+        sync: { ...davAndServer.sync, encryption: 'key' },
+        key: await keyText(after),
+        ...(given ? { keyCheck: given } : {}),
+      });
+      await fireEvent.click(screen.getByRole('button', { name: 'Take over' }));
+      await screen.findByText(/Taken over, storage locations included/);
+      expect(await loadKeyCheck()).toBe(kept);
+      unmount();
+    }
+    await clearSyncKey();
   });
 
   it('nothing is set up when the browser answers granted but does not hold the addresses', async () => {

@@ -463,6 +463,98 @@ describe('importing with "replace"', () => {
   });
 });
 
+describe('starting over and "replace" when something fails', () => {
+  /** The tree here, and a file to replace it with. */
+  async function setup() {
+    const t = await testBackground();
+    await savedWindow(t, 'w1', ['a']);
+    const other = await testBackground();
+    await savedWindow(other, 'x', ['y']);
+    const replace = () =>
+      t.fromView({
+        type: 'import',
+        data: createBackup(other.state.sync.tree.all()),
+        replace: true,
+      });
+    const storedIds = async () => (await t.store.loadNodes()).map((node) => node.id).sort();
+    const notices = () => t.views.flatMap((m) => (m.type === 'notice' ? [m.message] : []));
+    return { t, replace, storedIds, notices };
+  }
+  const before = ['a', ROOT_ID, 'w1'].sort();
+
+  // Was a bug: "Deleted." was said on the settings page all the same.
+  it('the backup before fails: nothing is deleted, and the settings page gets the reason', async () => {
+    const { t, replace, storedIds, notices } = await setup();
+    vi.spyOn(t.store, 'addBackup').mockRejectedValue(new Error('disk full'));
+    const answer = await t.actions.clearAllAsked();
+    expect(answer).toEqual({
+      ok: false,
+      error: texts.background.backupFailedNothingDeleted('disk full'),
+    });
+    await replace();
+    expect(ids(t)).toEqual(before);
+    expect(await storedIds()).toEqual(before);
+    expect(notices().slice(-2)).toEqual(
+      Array(2).fill(texts.background.backupFailedNothingDeleted('disk full')),
+    );
+    expect(t.commit.latest('undo')).toBeUndefined();
+  });
+
+  // Was a bug: the tree was cleared, then the windows could not be read, and it stayed empty
+  // with no step to take back.
+  it('the browser’s windows cannot be read: the tree stays as it was', async () => {
+    const { t, replace, storedIds } = await setup();
+    const read = vi.spyOn(t.read, 'allWindows');
+    read.mockRejectedValueOnce(new Error('no windows'));
+    const answer = await t.actions.clearAllAsked();
+    expect(answer).toEqual({
+      ok: false,
+      error: texts.background.clearFailed(texts.errors.unexpected('no windows')),
+    });
+    expect(ids(t)).toEqual(before);
+    read.mockRejectedValueOnce(new Error('no windows'));
+    await replace();
+    expect(ids(t)).toEqual(before);
+    expect(await storedIds()).toEqual(before);
+    expect(t.commit.latest('undo')).toBeUndefined();
+  });
+
+  it('putting the open windows back into the tree fails: everything is put back', async () => {
+    const { t, replace, storedIds } = await setup();
+    const reconcile = vi.spyOn(t.state.sync, 'reconcile');
+    for (const run of [() => t.actions.clearAllAsked(), replace]) {
+      reconcile.mockImplementationOnce(() => {
+        throw new Error('broken');
+      });
+      await run();
+      expect(ids(t)).toEqual(before);
+      expect(await storedIds()).toEqual(before);
+    }
+  });
+
+  it('a step after the import fails: said as imported, with a step to undo', async () => {
+    const { t, replace, notices } = await setup();
+    vi.spyOn(t.state.sync, 'adoptOpenWindows').mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+    vi.spyOn(t.lists, 'giveFirstListPlace').mockRejectedValueOnce(new Error('broken'));
+    await replace();
+    expect(notices().at(-1)).toContain('1 window');
+    expect(t.commit.latest('undo')).toBeDefined();
+    await t.fromView({ type: 'undo' });
+    expect(ids(t)).toEqual(before);
+  });
+
+  it('starting over: answered once it is done, and undo brings everything back', async () => {
+    const { t } = await setup();
+    expect(await t.actions.clearAllAsked()).toEqual({ ok: true, value: null });
+    await t.settle();
+    expect(ids(t)).toEqual([ROOT_ID]);
+    await t.fromView({ type: 'undo' });
+    expect(ids(t)).toEqual(before);
+  });
+});
+
 describe('back up now', () => {
   it('says "saved" only when something was stored', async () => {
     const t = await testBackground();

@@ -745,6 +745,8 @@ export async function testBackground({
     state,
     commit,
     lists: listsCtl,
+    /** What reads the browser's windows, to let a read fail. */
+    read: bg.read,
     syncNow,
     get listSync() {
       return listSync;

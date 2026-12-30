@@ -25,7 +25,8 @@
     syncSetting,
   } from '@/lib/settings';
   import { exportRaw, fromBase64, importRaw, toBase64 } from '@/lib/sync/format';
-  import { loadSyncKey, saveSyncKey } from '@/lib/sync/keystore';
+  import { fittingCheck } from '@/lib/sync/connect';
+  import { loadKeyCheck, loadSyncKey, saveSameKey, saveSyncKey } from '@/lib/sync/keystore';
   import { insecureUrl } from '@/lib/sync/insecure';
   import {
     accessOriginOf,
@@ -163,6 +164,8 @@
   let noneMeetsServer = $state<string | undefined>();
   /** The address of the Tab-Bat server set up here that the one of the access replaces. */
   let replacingServer = $state<string | undefined>();
+  /** The places replaced whose files still need the key here, which another one replaces. */
+  let needOldKey = $state<string | undefined>();
   /** The address of the same Tab-Bat server, switched off here, that taking over switches on. */
   let switchingOnServer = $state<string | undefined>();
 
@@ -198,7 +201,9 @@
       const keyHere = await loadSyncKey();
       const fileLocation = namesFileLocation(access);
       replacing =
-        fileLocation && (ownPlaces.length > 0 || keyHere) ? { where: ownPlaces[0] } : undefined;
+        fileLocation && (ownPlaces.length > 0 || keyHere)
+          ? { where: ownPlaces.join(', ') || undefined }
+          : undefined;
       const server = serverTakeover(ownServer, access.server);
       replacingServer = server.kind === 'replace' ? server.from : undefined;
       switchingOnServer = server.kind === 'switch-on' ? server.server.url : undefined;
@@ -210,6 +215,21 @@
           (raw) => !raw || toBase64(raw) !== access.key,
           () => true,
         ));
+      // The same address stays the same place; one used without encryption needs no key.
+      const replaced = [
+        ...(fileLocation && own.encryption !== 'none'
+          ? ownPlaces.filter((place) => place !== access.sync.url)
+          : []),
+        ...(server.kind === 'replace' && ownServer.server && server.from !== access.server?.url
+          ? [
+              t.options.transferServerPlace(
+                ownServer.server.url,
+                ownServer.server.enabled !== false,
+              ),
+            ]
+          : []),
+      ];
+      needOldKey = otherKey && replaced.length > 0 ? replaced.join(', ') : undefined;
       // From "None" to the access's key: the places that stay are plain, not "encrypted with
       // the old key"; they get sealed files their devices without encryption cannot read.
       const fromNone = own.encryption === 'none' && access.key !== undefined;
@@ -343,7 +363,14 @@
       }
       if (access) {
         if (access.key) {
-          await saveSyncKey(await importRaw(fromBase64(access.key)), access.keyCheck);
+          // With the key check that fits it, from the access or the one here (the same key);
+          // one of the key before never stays with a new one.
+          const key = await importRaw(fromBase64(access.key));
+          // The same key keeps what belongs to it here, also what is still to be done for it.
+          if (!(await saveSameKey(key))) {
+            const check = await fittingCheck(key, [access.keyCheck, await loadKeyCheck()]);
+            await saveSyncKey(key, check);
+          }
         }
         // A local folder has to be chosen again here; everything else comes along. Only a
         // server in the access: WebDAV and the folder here stay as they are.
@@ -450,6 +477,9 @@
       {/if}
       {#if replacingServer}
         <p><strong>{t.options.transferReplacesServer(replacingServer)}</strong></p>
+      {/if}
+      {#if needOldKey}
+        <p><strong>{t.options.transferNeedOldKey(needOldKey)}</strong></p>
       {/if}
       {#if switchingOnServer}
         <p>{t.options.transferSwitchesOnServer(switchingOnServer)}</p>

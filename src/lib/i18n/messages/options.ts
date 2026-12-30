@@ -279,6 +279,42 @@ export default defineMessages({
       'You find the key on a device that has it: Settings → Data and devices → Storage location → Key that encrypts the storage location → “Show key”.',
     placeCheckUnreadable:
       'This storage location is in use, but this version of Tab-Bat cannot read the file that says which key encrypts it (keycheck.json), so nothing was written there. If your other devices have a newer Tab-Bat, update it on this device first. Otherwise the file may be damaged. On a device that syncs there, “Create a new key for all devices …” writes it anew.',
+    placeCheckMissing:
+      'This storage location holds files of other devices, but the file that says which key encrypts them (keycheck.json) is missing. This device does not know which key that is, so nothing was written there. The file may still be on its way, for example while a cloud program is copying the folder. Wait until it has finished, then try again.',
+    placeUnknownKeyHint:
+      'If you have the key, enter it before you try again. If it opens the files there, this device uses it for every storage location.',
+    placeUnknownHint:
+      'If the file does not come back by itself, connect this storage location once more on a device that has its key. That device writes the file again.',
+    placeTryAgain: 'Try again',
+    placeTakeNew: 'Use it with a new key …',
+    placeTakePassphrase: 'Use it with a new passphrase …',
+    placeTakeOwn: 'Use it with this device’s key …',
+    placeTakeTitle: 'Use this storage location with another key?',
+    placeTakeText: (wanted: 'own' | 'new' | 'passphrase') =>
+      `${{ own: 'This device’s key then encrypts this storage location, for all devices.', new: 'This device makes a new key. It then encrypts this storage location, for all devices.', passphrase: 'The passphrase you entered under “Key that encrypts the storage location” then encrypts this storage location, for all devices.' }[wanted]} Your other devices stop syncing there until you enter this key on them. Nothing is deleted, but what they encrypted there before cannot be opened with this key. Do this only if the missing file does not come back and you cannot find the old key.`,
+    placeTakeAction: 'Use this key',
+    replaceKeyTitle: 'Replace this device’s key?',
+    replaceKeyText: (places: string) =>
+      `A device has one key for all its storage locations. These use the key this device has now: ${places}. If only files of this device are there, they change to the other key. If your other devices have files there, those still need the key this device has now, and this device stops syncing there. If you have not kept that key anywhere else, cancel and keep it first (“Show key”).`,
+    replaceKeyOff:
+      'The one that is switched off does not change. It keeps the key this device has now.',
+    replaceKeyAction: 'Replace key',
+    placeOff: (name: string) => `${name} (switched off)`,
+    otherServerTitle: 'Use another Tab-Bat server?',
+    otherServerText: (old: string) =>
+      `This device then stops syncing with ${old} and forgets its address and access token. The key this device has now does not fit the new server. When you enter the key of the new server, it replaces the one this device has now, but the files on ${old} still need that one. If you have not kept it anywhere else, cancel and keep it first (“Show key”).`,
+    otherServerAction: 'Use the new server',
+    syncKeyIncomplete:
+      'This device has a key, but the information your other devices recognize it by is missing or does not fit. New devices can then not be set up from here. Choose “Create a new key for all devices …” under “Key that encrypts the storage location”, note the new key and enter it on your other devices. Nothing was deleted.',
+    keyUnseen:
+      'This device made a new key, but you may not have seen it, because the settings were closed or connecting failed. Keep it safe now (password manager). Your other devices need it:',
+    keyNoted: 'I have noted it',
+    newKeyStopped: (place: string, reason: string) =>
+      `No new key was made and nothing has changed, because this storage location cannot be used right now: ${place}. ${reason} Every storage location has to be reachable for a new key. Make sure of that, or forget this one here, then try again.`,
+    newKeyLater: (places: string) =>
+      `Not reached any more: ${places}. This device puts the new key there with the next sync that gets through. Until then the old key counts there.`,
+    newKeyNewer: (places: string) =>
+      `Another device changed the key at the same moment, and its key counts here: ${places}. Enter that key there, or create a new key for all devices once more.`,
     syncShowKey: 'Show key',
     syncShownKey:
       'The key of the storage location. Enter it on your other devices when they connect:',
@@ -346,7 +382,7 @@ export default defineMessages({
     plainAgain: 'Use this storage location unencrypted again …',
     plainAgainTitle: 'Use this storage location without encryption again?',
     plainAgainText:
-      'This removes the file that says which key encrypts this storage location (keycheck.json), for all devices. The file is kept aside there for 30 days. Lists, backups and everything else in it stay as they are. Then this device and your other devices set to “None” sync with it without encryption, as plain text readable by whoever can open it. Do this only if no device encrypts it any more. Devices that still encrypt with its key no longer sync with the others there until they are set to “None” too. On a Tab-Bat server they write the file back, which stops the devices without encryption again. If you still have the key, cancel and enter it instead.',
+      'This removes the file that says which key encrypts this storage location (keycheck.json), for all devices. The file and the encrypted settings your devices share there are kept aside there for 30 days. Lists, backups and everything else in it stay as they are. Then this device and your other devices set to “None” sync with it without encryption, as plain text readable by whoever can open it. Do this only if no device encrypts it any more. Devices that still encrypt with its key no longer sync with the others there until they are set to “None” too. On a Tab-Bat server they write the file back, which stops the devices without encryption again. If you still have the key, cancel and enter it instead.',
     plainAgainAction: 'Use without encryption',
     plainAgainDone:
       'The storage location is used without encryption again. The first sync runs now.',
@@ -357,6 +393,8 @@ export default defineMessages({
     syncChangeKey: 'Create a new key for all devices …',
     syncChangeKeyConfirm:
       'Make a new key for all devices? Your other devices can then no longer read or write until they get it (enter the new key, or join with a confirmation). Use it after removing a device that should not read along any more.',
+    changeKeyLeaves: (name: string) =>
+      `${name} is switched off and does not get the new key. Its files still need the key this device has now, which is then no longer on this device. If the server should get the new key too, cancel and switch it on first.`,
     joinAsk: 'Let another device confirm this one instead',
     joinAskHint:
       'Then open the Tab-Bat settings on a device that has the key. It shows a request, both devices show the same comparison code, and you confirm on both.',
@@ -377,9 +415,9 @@ export default defineMessages({
     joinKeyOld:
       'The key here cannot be handed on. Enter it here once more (“Enter the key of your other devices”), then confirm again.',
     syncOtherKeyElsewhere: (target: string) =>
-      `Connected. ${target} holds other devices’ files with another key. Set those devices to this key, or connect ${target} again with its key.`,
+      `Other devices’ files with another key are here: ${target}. This device does not sync there for now. Set those devices to this key, or connect there again with the other key.`,
     syncOtherKeyServer:
-      'Connected. The Tab-Bat server keeps its other key, because it holds lists or other devices’ files written with it. To use one key everywhere, choose “Create a new key for all devices …” here. Your other devices then need that key.',
+      'The Tab-Bat server keeps its other key, because it holds lists or other devices’ files written with it. To use one key everywhere, choose “Create a new key for all devices …” here. Your other devices then need that key.',
     syncKeyOther: 'Enter the key of your other devices',
     syncKeySave: 'Save key',
     syncKeySaved: 'Key saved. The sync uses it from now on.',
@@ -865,6 +903,8 @@ export default defineMessages({
       `The key of this device is then replaced by the one from the file. Staying here as they are: ${places}. One encrypted with the old key gets nothing more from this device and says the key was changed, until it is connected again with that key.`,
     transferReplacesServer: (url: string) =>
       `This device then stops using the Tab-Bat server ${url} and uses the one from the file instead.`,
+    transferNeedOldKey: (places: string) =>
+      `The key from the file replaces the one this device has now. Files in the storage locations it no longer uses still need the old key: ${places}. If you have not kept that key anywhere else, cancel and keep it first (“Show key”).`,
     transferEncryptsStaying: (places: string) =>
       `This device is set to “None”. It then encrypts with the key from the file. Staying here as they are, without encryption: ${places}. This device then writes encrypted files there that your devices without encryption cannot read, and no longer reads their files there. To use the key there too, connect each again in its section (your devices without encryption are then asked for the key). To keep them without encryption, cancel.`,
     transferNoneMeetsServer: (url: string) =>
@@ -897,20 +937,25 @@ export default defineMessages({
     everyHours: (hours: number) => `every ${hours} hours`,
     keepBackupsLabel: 'Backups to keep',
     keepBackupsHint:
-      'The newest ones, and besides them one a day for the last 14 days and one a week for the last 8 weeks. Backups made before deleting (a list, everything) stay a month.',
+      'The newest ones, and besides them one a day for the last 14 days and one a week for the last 8 weeks. Backups made before deleting (a list, everything) stay a month. If the newest backup has less than half as many entries as the biggest, the biggest stays too.',
     shortcuts: 'Keyboard shortcuts',
 
     startOver: 'Start over',
     startOverIntro:
-      'Deletes all windows, tabs, notes and sections from Tab-Bat, for example to import again from Tabs Outliner. Settings and automatic backups stay.',
+      'Deletes all windows, tabs, notes and sections from Tab-Bat, for example to import again from Tabs Outliner. With a storage location, they go on your other devices too. Settings and automatic backups stay.',
     exportFirst: 'Export first …',
     deleteAll: 'Delete all windows and tabs …',
-    confirmClear: (windows: number, tabs: number) =>
+    confirmClear: (windows: number, tabs: number, shared: readonly string[]) =>
       `Delete ${windows === 1 ? 'the window' : `all ${windows} windows`} with ${plural(tabs, 'tab', 'tabs')}, plus notes, sections and the archive, from Tab-Bat?\n\n` +
+      (shared.length > 0
+        ? `They also go on your other devices, in ${shared.length === 1 ? 'the list' : 'these lists'}: ${shared.map((name) => `“${name}”`).join(', ')}.\n\n`
+        : '') +
       'Open windows stay open in the browser and then appear as new entries. ' +
       'Tab-Bat first creates an automatic backup. Undo in the Tab-Bat window brings everything back.',
     deleting: 'Deleting …',
     deleted: 'Deleted. Undo in the Tab-Bat window (Ctrl+Z).',
+    clearNoAnswer:
+      'Tab-Bat’s background does not answer. Look in the Tab-Bat window whether your windows are still there. If they are, try again in a moment.',
 
     labs: 'Labs',
     labsIntro:
@@ -1207,6 +1252,42 @@ export default defineMessages({
       'Du findest den Schlüssel auf einem Gerät, das ihn hat: Einstellungen → Daten und Geräte → Speicherort → Schlüssel, der den Speicherort verschlüsselt → „Schlüssel zeigen“.',
     placeCheckUnreadable:
       'Dieser Speicherort wird genutzt, aber diese Version von Tab-Bat kann die Datei nicht lesen, die sagt, mit welchem Schlüssel er verschlüsselt ist (keycheck.json). Deshalb wurde dort nichts geschrieben. Haben deine anderen Geräte ein neueres Tab-Bat, aktualisiere es zuerst auf diesem Gerät. Sonst ist die Datei vielleicht beschädigt. Auf einem Gerät, das dort abgleicht, schreibt „Neuen Schlüssel für alle Geräte erzeugen …“ sie neu.',
+    placeCheckMissing:
+      'In diesem Speicherort liegen Dateien anderer Geräte, aber die Datei fehlt, die sagt, mit welchem Schlüssel sie verschlüsselt sind (keycheck.json). Dieses Gerät weiß nicht, welcher das ist, und hat dort nichts geschrieben. Vielleicht ist die Datei noch unterwegs, etwa während ein Cloud-Programm den Ordner kopiert. Warte, bis es fertig ist, und versuch es dann erneut.',
+    placeUnknownKeyHint:
+      'Hast du den Schlüssel, gib ihn ein, bevor du es erneut versuchst. Öffnet er die Dateien dort, nutzt dieses Gerät ihn für alle Speicherorte.',
+    placeUnknownHint:
+      'Kommt die Datei nicht von selbst zurück, verbinde diesen Speicherort auf einem Gerät, das seinen Schlüssel hat, noch einmal. Dieses Gerät schreibt die Datei dann neu.',
+    placeTryAgain: 'Erneut versuchen',
+    placeTakeNew: 'Mit neuem Schlüssel nutzen …',
+    placeTakePassphrase: 'Mit neuer Passphrase nutzen …',
+    placeTakeOwn: 'Mit dem Schlüssel dieses Geräts nutzen …',
+    placeTakeTitle: 'Diesen Speicherort mit einem anderen Schlüssel nutzen?',
+    placeTakeText: (wanted: 'own' | 'new' | 'passphrase') =>
+      `${{ own: 'Der Schlüssel dieses Geräts verschlüsselt dann diesen Speicherort, für alle Geräte.', new: 'Dieses Gerät erzeugt einen neuen Schlüssel. Er verschlüsselt dann diesen Speicherort, für alle Geräte.', passphrase: 'Die Passphrase, die du unter „Schlüssel, der den Speicherort verschlüsselt“ eingegeben hast, verschlüsselt dann diesen Speicherort, für alle Geräte.' }[wanted]} Deine anderen Geräte gleichen dort nicht mehr ab, bis du diesen Schlüssel auf ihnen eingibst. Gelöscht wird nichts, aber was sie dort vorher verschlüsselt haben, lässt sich mit diesem Schlüssel nicht öffnen. Tu das nur, wenn die fehlende Datei nicht zurückkommt und du den alten Schlüssel nicht findest.`,
+    placeTakeAction: 'Diesen Schlüssel nutzen',
+    replaceKeyTitle: 'Schlüssel dieses Geräts ersetzen?',
+    replaceKeyText: (places: string) =>
+      `Ein Gerät hat einen Schlüssel für alle seine Speicherorte. Diese nutzen den Schlüssel, den dieses Gerät jetzt hat: ${places}. Liegen dort nur Dateien dieses Geräts, wechseln sie zum anderen Schlüssel. Liegen dort Dateien deiner anderen Geräte, brauchen diese den jetzigen Schlüssel weiter, und dieses Gerät gleicht dort nicht mehr ab. Hast du ihn nirgends sonst aufgehoben, brich ab und heb ihn zuerst auf („Schlüssel zeigen“).`,
+    replaceKeyOff:
+      'Der ausgeschaltete wechselt nicht. Er behält den Schlüssel, den dieses Gerät jetzt hat.',
+    replaceKeyAction: 'Schlüssel ersetzen',
+    placeOff: (name: string) => `${name} (ausgeschaltet)`,
+    otherServerTitle: 'Anderen Tab-Bat-Server nutzen?',
+    otherServerText: (old: string) =>
+      `Dieses Gerät gleicht dann nicht mehr mit ${old} ab und vergisst seine Adresse und sein Zugangstoken. Der Schlüssel, den dieses Gerät jetzt hat, passt nicht zum neuen Server. Gibst du den Schlüssel des neuen Servers ein, ersetzt er den jetzigen, aber die Dateien auf ${old} brauchen den jetzigen weiter. Hast du ihn nirgends sonst aufgehoben, brich ab und heb ihn zuerst auf („Schlüssel zeigen“).`,
+    otherServerAction: 'Neuen Server nutzen',
+    syncKeyIncomplete:
+      'Dieses Gerät hat einen Schlüssel, aber die Angaben, an denen ihn deine anderen Geräte erkennen, fehlen oder passen nicht. Neue Geräte lassen sich von hier aus dann nicht einrichten. Wähle „Neuen Schlüssel für alle Geräte erzeugen …“ unter „Schlüssel, der den Speicherort verschlüsselt“, schreib dir den neuen Schlüssel auf und gib ihn auf deinen anderen Geräten ein. Gelöscht wurde nichts.',
+    keyUnseen:
+      'Dieses Gerät hat einen neuen Schlüssel erzeugt, aber vielleicht hast du ihn nicht gesehen, weil die Einstellungen geschlossen wurden oder das Verbinden fehlschlug. Heb ihn jetzt sicher auf (Passwortmanager). Deine anderen Geräte brauchen ihn:',
+    keyNoted: 'Ich habe ihn aufgeschrieben',
+    newKeyStopped: (place: string, reason: string) =>
+      `Es wurde kein neuer Schlüssel erzeugt und nichts geändert, denn dieser Speicherort lässt sich gerade nicht nutzen: ${place}. ${reason} Für einen neuen Schlüssel müssen alle Speicherorte erreichbar sein. Sorg dafür oder vergiss diesen hier, dann versuch es erneut.`,
+    newKeyLater: (places: string) =>
+      `Nicht mehr erreicht: ${places}. Dieses Gerät bringt den neuen Schlüssel beim nächsten Abgleich dorthin, der durchkommt. Bis dahin gilt dort der alte Schlüssel.`,
+    newKeyNewer: (places: string) =>
+      `Ein anderes Gerät hat den Schlüssel im selben Moment gewechselt, und sein Schlüssel gilt hier: ${places}. Gib ihn dort ein oder erzeuge noch einmal einen neuen Schlüssel für alle Geräte.`,
     syncShowKey: 'Schlüssel zeigen',
     syncShownKey:
       'Der Schlüssel des Speicherorts. Gib ihn auf deinen anderen Geräten ein, wenn sie sich verbinden:',
@@ -1275,7 +1356,7 @@ export default defineMessages({
     plainAgain: 'Speicherort wieder ohne Verschlüsselung nutzen …',
     plainAgainTitle: 'Diesen Speicherort wieder ohne Verschlüsselung nutzen?',
     plainAgainText:
-      'Damit wird die Datei, die sagt, mit welchem Schlüssel dieser Speicherort verschlüsselt ist (keycheck.json), für alle Geräte entfernt. Sie bleibt dort 30 Tage beiseitegelegt. Listen, Backups und alles andere darin bleiben, wie sie sind. Danach gleichen dieses Gerät und deine anderen Geräte mit „Keine“ ohne Verschlüsselung mit ihm ab, als Klartext, lesbar für jeden, der ihn öffnen kann. Tu das nur, wenn kein Gerät ihn mehr verschlüsselt. Geräte, die noch mit seinem Schlüssel verschlüsseln, gleichen dort nicht mehr mit den anderen ab, bis sie auch auf „Keine“ stehen. Auf einem Tab-Bat-Server legen sie die Datei wieder an, sodass die Geräte ohne Verschlüsselung wieder anhalten. Hast du den Schlüssel noch, brich ab und gib ihn stattdessen ein.',
+      'Damit wird die Datei, die sagt, mit welchem Schlüssel dieser Speicherort verschlüsselt ist (keycheck.json), für alle Geräte entfernt. Sie und die verschlüsselten Einstellungen, die deine Geräte dort teilen, bleiben dort 30 Tage beiseitegelegt. Listen, Backups und alles andere darin bleiben, wie sie sind. Danach gleichen dieses Gerät und deine anderen Geräte mit „Keine“ ohne Verschlüsselung mit ihm ab, als Klartext, lesbar für jeden, der ihn öffnen kann. Tu das nur, wenn kein Gerät ihn mehr verschlüsselt. Geräte, die noch mit seinem Schlüssel verschlüsseln, gleichen dort nicht mehr mit den anderen ab, bis sie auch auf „Keine“ stehen. Auf einem Tab-Bat-Server legen sie die Datei wieder an, sodass die Geräte ohne Verschlüsselung wieder anhalten. Hast du den Schlüssel noch, brich ab und gib ihn stattdessen ein.',
     plainAgainAction: 'Ohne Verschlüsselung nutzen',
     plainAgainDone:
       'Der Speicherort wird wieder ohne Verschlüsselung genutzt. Der erste Abgleich läuft.',
@@ -1286,6 +1367,8 @@ export default defineMessages({
     syncChangeKey: 'Neuen Schlüssel für alle Geräte erzeugen …',
     syncChangeKeyConfirm:
       'Einen neuen Schlüssel für alle Geräte erzeugen? Deine anderen Geräte können dann nicht mehr lesen oder schreiben, bis sie ihn bekommen (neuen Schlüssel eingeben oder mit Bestätigung beitreten). Das ist für den Fall gedacht, dass du ein Gerät entfernt hast, das nicht mehr mitlesen soll.',
+    changeKeyLeaves: (name: string) =>
+      `${name} ist ausgeschaltet und bekommt den neuen Schlüssel nicht. Seine Dateien brauchen weiter den Schlüssel, den dieses Gerät jetzt hat und danach nicht mehr hat. Soll der Server den neuen Schlüssel auch bekommen, brich ab und schalte ihn zuerst ein.`,
     joinAsk: 'Stattdessen von einem anderen Gerät bestätigen lassen',
     joinAskHint:
       'Öffne dann die Tab-Bat-Einstellungen auf einem Gerät, das den Schlüssel hat. Dort erscheint eine Anfrage, beide Geräte zeigen denselben Vergleichscode, und du bestätigst auf beiden.',
@@ -1309,9 +1392,9 @@ export default defineMessages({
     joinKeyOld:
       'Der Schlüssel lässt sich hier nicht weitergeben. Gib ihn hier einmal neu ein („Schlüssel deiner anderen Geräte eingeben“) und bestätige dann erneut.',
     syncOtherKeyElsewhere: (target: string) =>
-      `Verbunden. ${target} enthält Dateien anderer Geräte mit einem anderen Schlüssel. Stelle diese Geräte auf diesen Schlüssel um oder verbinde ${target} erneut mit seinem Schlüssel.`,
+      `Hier liegen Dateien anderer Geräte mit einem anderen Schlüssel: ${target}. Dieses Gerät gleicht dort vorerst nicht ab. Stelle diese Geräte auf diesen Schlüssel um oder verbinde dort erneut mit dem anderen Schlüssel.`,
     syncOtherKeyServer:
-      'Verbunden. Der Tab-Bat-Server behält seinen anderen Schlüssel, denn er enthält Listen oder Dateien anderer Geräte, die damit geschrieben sind. Willst du überall einen Schlüssel nutzen, wähle hier „Neuen Schlüssel für alle Geräte erzeugen …“. Deine anderen Geräte brauchen dann diesen Schlüssel.',
+      'Der Tab-Bat-Server behält seinen anderen Schlüssel, denn er enthält Listen oder Dateien anderer Geräte, die damit geschrieben sind. Willst du überall einen Schlüssel nutzen, wähle hier „Neuen Schlüssel für alle Geräte erzeugen …“. Deine anderen Geräte brauchen dann diesen Schlüssel.',
     syncKeyOther: 'Schlüssel deiner anderen Geräte eingeben',
     syncKeySave: 'Schlüssel speichern',
     syncKeySaved: 'Schlüssel gespeichert. Der Abgleich nutzt ihn ab jetzt.',
@@ -1796,6 +1879,8 @@ export default defineMessages({
       `Der Schlüssel dieses Geräts wird dann durch den aus der Datei ersetzt. Hier bleiben, wie sie sind: ${places}. Ein Speicherort, der mit dem alten Schlüssel verschlüsselt ist, bekommt von diesem Gerät nichts mehr und meldet einen gewechselten Schlüssel, bis er wieder mit diesem Schlüssel verbunden wird.`,
     transferReplacesServer: (url: string) =>
       `Dieses Gerät nutzt dann nicht mehr den Tab-Bat-Server ${url}, sondern den aus der Datei.`,
+    transferNeedOldKey: (places: string) =>
+      `Der Schlüssel aus der Datei ersetzt den, den dieses Gerät jetzt hat. Dateien in den Speicherorten, die es dann nicht mehr nutzt, brauchen den alten Schlüssel weiter: ${places}. Hast du ihn nirgends sonst aufgehoben, brich ab und heb ihn zuerst auf („Schlüssel zeigen“).`,
     transferEncryptsStaying: (places: string) =>
       `Dieses Gerät ist auf „Keine“ eingestellt. Es verschlüsselt dann mit dem Schlüssel aus der Datei. Hier bleiben, wie sie sind, ohne Verschlüsselung: ${places}. Dieses Gerät schreibt dann verschlüsselte Dateien dorthin, die deine Geräte ohne Verschlüsselung nicht lesen können, und liest ihre Dateien dort nicht mehr. Um den Schlüssel auch dort zu nutzen, verbinde jeden in seinem Abschnitt neu (deine Geräte ohne Verschlüsselung werden dann nach dem Schlüssel gefragt). Um sie ohne Verschlüsselung zu lassen, brich ab.`,
     transferNoneMeetsServer: (url: string) =>
@@ -1827,20 +1912,25 @@ export default defineMessages({
     everyHours: (hours: number) => `alle ${hours} Stunden`,
     keepBackupsLabel: 'Backups behalten',
     keepBackupsHint:
-      'Die neuesten, dazu je eines pro Tag der letzten 14 Tage und je eines pro Woche der letzten 8 Wochen. Backups vor dem Löschen (einer Liste, von allem) bleiben einen Monat.',
+      'Die neuesten, dazu je eines pro Tag der letzten 14 Tage und je eines pro Woche der letzten 8 Wochen. Backups vor dem Löschen (einer Liste, von allem) bleiben einen Monat. Hat das neueste Backup weniger als halb so viele Einträge wie das größte, bleibt auch das größte.',
     shortcuts: 'Tastenkürzel',
 
     startOver: 'Neu anfangen',
     startOverIntro:
-      'Löscht alle Fenster, Tabs, Notizen und Abschnitte aus Tab-Bat, zum Beispiel um danach neu aus Tabs Outliner zu importieren. Einstellungen und automatische Backups bleiben.',
+      'Löscht alle Fenster, Tabs, Notizen und Abschnitte aus Tab-Bat, zum Beispiel um danach neu aus Tabs Outliner zu importieren. Mit einem Speicherort verschwinden sie auch auf deinen anderen Geräten. Einstellungen und automatische Backups bleiben.',
     exportFirst: 'Vorher exportieren …',
     deleteAll: 'Alle Fenster und Tabs löschen …',
-    confirmClear: (windows: number, tabs: number) =>
+    confirmClear: (windows: number, tabs: number, shared: readonly string[]) =>
       `${windows === 1 ? 'Das Fenster' : `Alle ${windows} Fenster`} mit ${plural(tabs, 'Tab', 'Tabs')}, dazu Notizen, Abschnitte und das Archiv aus Tab-Bat löschen?\n\n` +
+      (shared.length > 0
+        ? `Sie verschwinden auch auf deinen anderen Geräten, in ${shared.length === 1 ? 'der Liste' : 'diesen Listen'}: ${shared.map((name) => `„${name}“`).join(', ')}.\n\n`
+        : '') +
       'Offene Fenster bleiben im Browser offen und erscheinen danach als neue Einträge. ' +
       'Vorher legt Tab-Bat ein automatisches Backup an. Rückgängig im Tab-Bat-Fenster holt alles zurück.',
     deleting: 'Lösche …',
     deleted: 'Gelöscht. Rückgängig geht im Tab-Bat-Fenster (Strg+Z).',
+    clearNoAnswer:
+      'Der Hintergrund von Tab-Bat antwortet nicht. Sieh im Tab-Bat-Fenster nach, ob deine Fenster noch da sind. Wenn ja, versuch es gleich noch einmal.',
 
     labs: 'Labor',
     labsIntro:

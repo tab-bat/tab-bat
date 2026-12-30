@@ -102,9 +102,9 @@ describe('the lists’ problems', () => {
 describe('connecting the Tab-Bat server', () => {
   /** A server whose `keycheck.json` holds `keycheck` (none: undefined). */
   function serverWith(keycheck: string | undefined) {
-    vi.stubGlobal('fetch', (url: string) => {
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
       const path = new URL(url).pathname;
-      if (path.startsWith('/v1/files/')) {
+      if (path.startsWith('/v1/files/') && (init?.method ?? 'GET') === 'GET') {
         return Promise.resolve(
           keycheck === undefined ? new Response('', { status: 404 }) : new Response(keycheck),
         );
