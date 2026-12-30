@@ -1160,10 +1160,7 @@ describe('the same field changed on both devices', () => {
     }
   });
 
-  // Known, not fixed yet: the other device takes the entries in one after the other. Where the
-  // upper one comes first, its new parent is still below it, its move is left out (a ring), and
-  // that device then sends it back where it was, as a change of its own (`applyShared`).
-  it.fails('a tab put below the one that was below it: both moves arrive elsewhere', async () => {
+  it('a tab put below the one that was below it: both moves arrive elsewhere', async () => {
     const { a, b } = await shared();
     a.tree.move('t2', 't1');
     await a.round();
@@ -1176,6 +1173,102 @@ describe('the same field changed on both devices', () => {
     await a.round();
     for (const device of [a, b]) {
       expect(shape(listView(device.tree, listId('s')), 'w')).toEqual([['t2:Train', ['t1:Hotel']]]);
+    }
+  });
+
+  /** Rounds in turns; gives how many events each device sent of its own in the last turn. */
+  async function settle(devices: readonly Device[], turns = 3): Promise<number[]> {
+    let sent: number[] = [];
+    for (let turn = 0; turn < turns; turn++) {
+      sent = [];
+      for (const device of devices) {
+        const before = device.record.seq;
+        await device.round();
+        sent.push(device.record.seq - before);
+      }
+    }
+    return sent;
+  }
+
+  it('a chain turned around arrives elsewhere, and nothing is sent back', async () => {
+    const { a, b } = await shared();
+    for (const id of ['t3', 't4', 't5']) a.tree.insert(tab(id), 'w');
+    const chain = ['t1', 't2', 't3', 't4', 't5'];
+    for (const [i, id] of chain.entries()) if (i > 0) a.tree.move(id, chain[i - 1]!);
+    await a.round();
+    await b.round();
+    // The last one first, each of the others below the one that was below it.
+    a.tree.move('t5', 'w');
+    for (let i = chain.length - 2; i >= 0; i--) a.tree.move(chain[i]!, chain[i + 1]!);
+    const here = shape(listView(a.tree, listId('s')));
+    await a.round();
+    const before = b.record.seq;
+    await b.round();
+    expect(b.record.seq).toBe(before);
+    await a.round();
+    for (const device of [a, b]) {
+      expect(shape(listView(device.tree, listId('s')))).toEqual(here);
+    }
+  });
+
+  it('each put below the other on two devices at once: both end the same, and it ends', async () => {
+    for (const first of ['a', 'b']) {
+      const { a, b } = await shared();
+      const c = new Device('c', a.places);
+      await c.round();
+      a.tree.move('t1', 't2');
+      b.tree.move('t2', 't1');
+      const sent = await settle(first === 'a' ? [a, b, c] : [b, a, c]);
+      expect(sent).toEqual([0, 0, 0]);
+      const [one, ...others] = [a, b, c].map((d) => shape(listView(d.tree, listId('s'))));
+      for (const other of others) expect(other).toEqual(one);
+      for (const id of ['t1', 't2']) expect(listView(c.tree, listId('s')).has(id)).toBe(true);
+      // One of the two moves holds; the entry moved last is on the top level.
+      const nested = [a.tree.get('t1')!.parentId, a.tree.get('t2')!.parentId];
+      expect(nested.sort()).toEqual([ROOT_ID, nested.includes('t1') ? 't1' : 't2'].sort());
+    }
+  });
+
+  it('three moves that run in a circle over three devices end the same everywhere', async () => {
+    const { a, b } = await shared();
+    const c = new Device('c', a.places);
+    a.tree.insert(tab('t3'), 'w');
+    await settle([a, b, c]);
+    a.tree.move('t1', 't2');
+    b.tree.move('t2', 't3');
+    c.tree.move('t3', 't1');
+    expect(await settle([a, b, c], 4)).toEqual([0, 0, 0]);
+    const [one, ...others] = [a, b, c].map((d) => shape(listView(d.tree, listId('s'))));
+    for (const other of others) expect(other).toEqual(one);
+    for (const id of ['t1', 't2', 't3']) expect(listView(a.tree, listId('s')).has(id)).toBe(true);
+  });
+
+  it('two turned around while the upper one is deleted elsewhere: the move counts', async () => {
+    const { a, b } = await shared();
+    a.tree.move('t2', 't1');
+    await settle([a, b]);
+    b.tree.remove('t1');
+    await b.round();
+    a.tree.move('t2', 'w');
+    a.tree.move('t1', 't2');
+    expect(await settle([a, b])).toEqual([0, 0]);
+    expect(shape(listView(b.tree, listId('s')))).toEqual(shape(listView(a.tree, listId('s'))));
+    expect(listView(a.tree, listId('s')).has('t2')).toBe(true);
+  });
+
+  it('an older version that puts the entry back is followed, and it ends there', async () => {
+    const { a, b } = await shared();
+    a.tree.move('t2', 't1');
+    await settle([a, b]);
+    a.tree.move('t2', 'w');
+    a.tree.move('t1', 't2');
+    await a.round();
+    await b.round();
+    // What 1.6 does on B: the move of t1 not taken in, its old place sent as newer.
+    b.tree.move('t1', 'w', 0);
+    expect(await settle([b, a])).toEqual([0, 0]);
+    for (const device of [a, b]) {
+      expect(shape(listView(device.tree, listId('s')), 'w')).toEqual(['t1:Hotel', 't2:Train']);
     }
   });
 });
@@ -1325,23 +1418,13 @@ const records: Layer = {
   openPack: (data) => plain.open(data),
 };
 
-/**
- * Seeds of the long run that meet the known fault of "a tab put below the one that was below
- * it" (above), with exactly what they report: anything else fails, and so does the fix, until
- * the seed is taken out here.
- */
-const KNOWN_FAULT: ReadonlyMap<number, string[]> = new Map([
-  [428626, ['parent of a45: a0 is back, replaced on a']],
-  [468221, ['parent of a11: a1 is back, replaced on b']],
-]);
-
 describe('nothing lost', () => {
   for (const seed of seeds([1, 7, 42, 99, 123, 512, 2026, 31337])) {
     it(
       `devices agree and lack nothing, whatever the places do (seed ${seed})`,
       async () => {
         const outcome = await runNothingLost(records, { seed });
-        expect(outcome.problems, report(outcome)).toEqual(KNOWN_FAULT.get(seed) ?? []);
+        expect(outcome.problems, report(outcome)).toEqual([]);
       },
       TIMEOUT,
     );

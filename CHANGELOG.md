@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Fixed: when you turn two entries around (the lower one goes above, with the other below it), another device no longer puts them back at the next sync. Update Tab-Bat on all your devices: one on an older version can still put them back.
+
 ## 1.6.1 – 2026-12-30
 
 - Settings → Data and devices → "Also sync these settings": the first checkbox, "Through Tab-Bat’s sync", is now saved when you click it. Before, it looked changed until the page was loaded again, but nothing was stored. Tab-Bat does not switch anything on or off for you, so please look at the checkbox once: it shows what really applies, also if you had switched the sync of the settings off here.

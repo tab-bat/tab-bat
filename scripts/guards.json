@@ -222,6 +222,14 @@
     "tests": ["src/lib/guards.test.ts"]
   },
   {
+    "id": "shared-moves-parents-first",
+    "what": "what came in is applied parents first, so that no move is left out and sent back as a change made here",
+    "file": "src/lib/shared/apply.ts",
+    "pattern": "for (const id of parentsFirst) {",
+    "mutation": "for (const id of [...shared.keys()].filter((key) => parentsFirst.includes(key))) {",
+    "tests": ["src/lib/shared/apply.test.ts", "src/lib/lists/replica.test.ts"]
+  },
+  {
     "id": "deleted-keeps-place",
     "what": "a deleted entry keeps its place in the order, so that the entry after it needs no new place (which would bring it back)",
     "file": "src/lib/shared/crdt.ts",
