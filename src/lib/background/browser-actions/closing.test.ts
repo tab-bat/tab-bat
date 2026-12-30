@@ -84,17 +84,15 @@ describe('open tabs of an entry', () => {
 });
 
 describe('the next tab when tabs are deleted in Tab-Bat', () => {
-  it('opens before they go; tabs deleted together open only one', async () => {
+  it('opens before they go', async () => {
     const t = await withTree(working);
     opensTabs();
-    await t.actions.openNextFirst(['a']);
+    await t.actions.openNextFirst([{ id: 'a' }]);
     expect(restored(t)).toEqual(['b']);
     expect(t.logged).toContainEqual({
       kind: 'next-tab',
       data: { node: 'w', mode: 'order', source: 'order' },
     });
-    await t.actions.openNextFirst(['a']);
-    expect(restored(t)).toEqual(['b']);
   });
 
   it('the tab being read deleted: the tab that opens takes the mark, as after a close in the browser', async () => {
@@ -105,7 +103,7 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
       tree.tab('c', 'w');
     });
     opensTabs();
-    await t.actions.openNextFirst(['a']);
+    await t.actions.openNextFirst([{ id: 'a' }]);
     t.state.sync.deleteNode('a');
     t.state.sync.settleReadingMarks();
     const sync = t.state.sync;
@@ -120,10 +118,10 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
       tree.tab('beside', 'w', { chromeTabId: 2 });
     });
     opensTabs();
-    await t.actions.openNextFirst(['beside']);
+    await t.actions.openNextFirst([{ id: 'beside' }]);
     expect(restored(t)).toEqual([]);
     // No saved tab after the last of them: the first from the top, said as such.
-    await t.actions.openNextFirst(['a', 'beside']);
+    await t.actions.openNextFirst([{ id: 'a' }, { id: 'beside' }]);
     expect(restored(t)).toEqual(['b']);
     expect(t.logged).toContainEqual({
       kind: 'next-tab',
@@ -141,9 +139,9 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
       tree.window('plain', { chromeWindowId: 2 });
       tree.tab('p', 'plain', { chromeTabId: 2 });
     });
-    await t.actions.openNextFirst(['p']);
+    await t.actions.openNextFirst([{ id: 'p' }]);
     expect(t.views).toEqual([]);
-    await t.actions.openNextFirst(['a']);
+    await t.actions.openNextFirst([{ id: 'a' }]);
     expect(t.views).toContainEqual({
       type: 'notice',
       message: texts.background.nextTabDone,
@@ -152,10 +150,44 @@ describe('the next tab when tabs are deleted in Tab-Bat', () => {
 });
 
 describe('the next tab when a tab is closed in the browser', () => {
-  it('is worked out at once for the last open tab; tabs closed together plan only one', async () => {
+  it('is worked out at once for the last open tab; a later plan takes the place of the first', async () => {
     const t = await withTree(working);
-    expect(t.actions.nextFor('a')).toEqual({ windowId: 'w', next: 'b', source: 'order' });
-    expect(t.actions.nextFor('a')).toBeUndefined();
+    opensTabs();
+    const first = t.actions.nextFor('a')!;
+    expect(first).toEqual({ windowId: 'w', next: 'b', source: 'order' });
+    const second = t.actions.nextFor('a')!;
+    await t.actions.openNext(first);
+    expect(restored(t)).toEqual([]);
+    await t.actions.openNext(second);
+    expect(restored(t)).toEqual(['b']);
+  });
+
+  it('a window about to open again, another tab of it closed: only the later plan counts and shows', async () => {
+    const t = await withTree(working);
+    vi.spyOn(browser.windows, 'getAll').mockResolvedValue([{ id: 3 }] as never);
+    const first = t.actions.nextFor('a')!;
+    t.actions.awaitReopen(first);
+    expect(t.state.nextOpening.size).toBe(1);
+    const second = t.actions.nextFor('a')!;
+    expect(t.state.nextOpening.size).toBe(0);
+    t.actions.awaitReopen(second);
+    await t.actions.reopenWithNext(first, 'a');
+    expect(t.state.nextOpening.size).toBe(1);
+    expect(t.logged.filter((entry) => entry.kind.startsWith('next-tab'))).toEqual([]);
+    await t.actions.reopenWithNext(second, 'a');
+    expect(t.state.nextOpening.size).toBe(0);
+  });
+
+  it('the window closed meanwhile: the next tab does not open in it', async () => {
+    const t = await withTree((tree) => {
+      working(tree);
+      tree.tab('p', 'w', { chromeTabId: 2, pinned: true });
+    });
+    opensTabs();
+    const plan = t.actions.nextFor('a')!;
+    t.state.sync.windowRemoved(1);
+    await t.actions.openNext(plan);
+    expect(restored(t)).toEqual([]);
   });
 
   it('with only pinned tabs left: the next opens in the window, which stays', async () => {
@@ -511,7 +543,7 @@ describe('closing saved', () => {
         },
       );
       const remove = vi.spyOn(browser.windows, 'remove').mockResolvedValue();
-      vi.spyOn(browser.windows, 'getAll').mockResolvedValue([]);
+      vi.spyOn(browser.windows, 'getAll').mockResolvedValue([] as never);
       await t.fromView({ type });
       expect(remove.mock.calls.map(([id]) => id).sort()).toEqual([1, 3, 4]);
       expect(t.commit.latest('undo')?.reopen).toEqual(['w', 'v']);

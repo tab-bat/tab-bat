@@ -837,7 +837,7 @@ describe('the reading mark of a window worked through tab by tab', () => {
     await t.fromView({ type: 'set-favorite', nodeIds: ['g'], favorite: true });
     await t.fromView({ type: 'queue', nodeIds: ['g'], move: 'end' });
     await t.fromView({ type: 'queue', nodeIds: ['f'], move: 'end' });
-    // Each read for a while: tabs closed within a moment belong together.
+    // Each read for a while.
     let now = Date.now();
     vi.spyOn(Date, 'now').mockImplementation(() => now);
     const read = async () => {

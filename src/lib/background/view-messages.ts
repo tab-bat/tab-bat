@@ -42,6 +42,7 @@ import { nextOnCloseKnownSetting } from '../settings';
 import { canOpenWithWindow } from '../tree/start-tabs';
 import { ignoreGone, tellView } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
+import type { Deletion } from './browser-actions/next-plan';
 import type { StepNames } from './browser-actions/tabs';
 import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
@@ -101,7 +102,6 @@ export function createViewMessages(
     naming,
     namingBut,
     activate,
-    openTabIdsOf,
     openNextFirst,
     saveAndClose,
     settledEntry,
@@ -245,6 +245,44 @@ export function createViewMessages(
     return { ...entriesStep(archived, t.contextMenu.moveToArchive), reopen: moved.reopen };
   }
 
+  type DeleteMessage = Extract<FromViewMessage, { type: 'delete' }>;
+
+  /** The deletes of the batch that runs, until the first of them opened the next tabs for all. */
+  let deletes: DeleteMessage[] | undefined;
+
+  /**
+   * Runs a batch whose deletes go together: the first of them opens one next tab for each window
+   * worked tab by tab, which none of them deletes. Each on its own would open one that the
+   * following deletes again.
+   */
+  async function deletingTogether<T>(
+    messages: readonly FromViewMessage[],
+    run: () => Promise<T>,
+  ): Promise<T> {
+    deletes = messages.filter((message) => message.type === 'delete');
+    try {
+      return await run();
+    } finally {
+      deletes = undefined;
+    }
+  }
+
+  /** The next tabs for a delete, or for all of its batch, on the tree as it is now. */
+  async function nextBeforeDeletes(message: DeleteMessage): Promise<void> {
+    const together = deletes ?? [message];
+    if (deletes) deletes = [];
+    await openNextFirst(together.flatMap(deletionsOf));
+  }
+
+  /** What a delete takes away, for the next tab; nothing where none is wanted. */
+  function deletionsOf(message: DeleteMessage): Deletion[] {
+    if (message.skipNext) return [];
+    const just = message.onlyIfJust;
+    return just && !holdsJust(state.sync.tree.map, message.nodeId, just)
+      ? just.map((id) => ({ id }))
+      : [{ id: message.nodeId, withChildren: message.withChildren }];
+  }
+
   const handlers: ViewHandlers = {
     // Answered by its arrival alone, before the queue (see the port's listener).
     ping: () => undefined,
@@ -276,13 +314,15 @@ export function createViewMessages(
       restore(message.nodeId, { unloaded: message.unloaded, together: message.together }),
     'open-all-tabs': async (message) => openAllTabs(message.nodeId, { unloaded: message.unloaded }),
     delete: async (message, port) => {
+      // Before anything is gone: the next tab opens first, so that its window stays.
+      await nextBeforeDeletes(message);
       const just = message.onlyIfJust;
       if (just && !holdsJust(state.sync.tree.map, message.nodeId, just)) {
         // Something came into the window since the clean-up looked: only its tabs go.
         let named: Pick<Undoable, 'label' | 'labelLists' | 'labelPrivate'> | undefined;
         const reopen: string[] = [];
         for (const nodeId of just) {
-          const part = await handlers.delete({ type: 'delete', nodeId }, port);
+          const part = await handlers.delete({ type: 'delete', nodeId, skipNext: true }, port);
           if (!part) continue;
           named ??= {
             label: part.label,
@@ -302,10 +342,6 @@ export function createViewMessages(
       );
       // Deleted from the tree first, so that the close events find nothing to change.
       const windowNodeId = windowOf(state.sync.tree.map, message.nodeId)?.id;
-      // Before it is gone: the next tab opens first, so that its window stays.
-      if (state.sync.tree.get(message.nodeId)?.type !== 'window' && !message.skipNext) {
-        await openNextFirst(openTabIdsOf(message.nodeId, withChildren));
-      }
       const result = state.sync.deleteNode(message.nodeId, { withChildren });
       if (!result) return;
       await Promise.all(result.windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
@@ -866,7 +902,10 @@ export function createViewMessages(
       return named;
     },
     batch: async (message, port) => {
-      const run = () => batch(message.label, message.messages, port, named(message));
+      const run = () =>
+        deletingTogether(message.messages, () =>
+          batch(message.label, message.messages, port, named(message)),
+        );
       return message.backupFirst ? commit.afterPinnedBackup(run) : run();
     },
     'new-window': async (message) => newWindow(message.nodeIds),

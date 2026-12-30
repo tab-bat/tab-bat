@@ -11,7 +11,6 @@ import {
   launch,
   pageServer,
   removeTempDirs,
-  pastTogether,
   sleep,
   tabEventDone,
   tempDir,
@@ -458,6 +457,8 @@ test('one by one, tab by tab: a tab closed beside a pinned tab does not come bac
           { id: 'ga', url: pages.url('ghost-a') },
           { id: 'gb', url: pages.url('ghost-b') },
           { id: 'gc', url: pages.url('ghost-c') },
+          { id: 'gd', url: pages.url('ghost-d') },
+          { id: 'ge', url: pages.url('ghost-e') },
         ],
       },
     ]),
@@ -465,8 +466,8 @@ test('one by one, tab by tab: a tab closed beside a pinned tab does not come bac
   await waitFor(async () => (await s.nodes()).some((n) => n.name === 'Closed stays closed'));
   const nodes = await s.nodes();
   const windowId = nodes.find((n) => n.name === 'Closed stays closed').id;
-  const [a, b, c] = ['ghost-a', 'ghost-b', 'ghost-c'].map(
-    (name) => nodes.find((n) => n.url === pages.url(name)).id,
+  const [a, b, c, d, e] = ['a', 'b', 'c', 'd', 'e'].map(
+    (name) => nodes.find((n) => n.url === pages.url(`ghost-${name}`)).id,
   );
   await s.send({ type: 'restore', nodeId: windowId });
   assert.ok(await waitFor(async () => (await node(a))?.chromeTabId != null), 'A opened');
@@ -479,14 +480,29 @@ test('one by one, tab by tab: a tab closed beside a pinned tab does not come bac
   assert.ok(await waitFor(async () => (await node(a)) === undefined), 'the step is over');
   await tabEventDone(s, (await node(b)).chromeTabId);
   assert.deepEqual(await withUrl('ghost-a'), [], 'A is not back');
-  // Past the moment after a next tab opened in which closed tabs count as closed together
-  // and open only one (600 ms): B's close is one of its own.
-  await pastTogether(s);
 
+  // At once: B's close is one of its own, however soon it comes.
   await s.run(async (id) => chrome.tabs.remove(id), (await node(b)).chromeTabId);
   assert.ok(await waitFor(async () => (await node(c))?.chromeTabId != null), 'C opened');
   assert.deepEqual(await withUrl('ghost-a'), []);
   assert.deepEqual(await withUrl('ghost-b'), []);
+
+  // C and D deleted together in Tab-Bat: E opens before they go, and D never does.
+  const opened = [];
+  s.browser.on('targetcreated', (target) => opened.push(target.url()));
+  s.browser.on('targetchanged', (target) => opened.push(target.url()));
+  await s.send({
+    type: 'batch',
+    label: 'Delete',
+    messages: [
+      { type: 'delete', nodeId: c },
+      { type: 'delete', nodeId: d },
+    ],
+  });
+  assert.ok(await waitFor(async () => (await node(e))?.chromeTabId != null), 'E opened');
+  assert.ok(await waitFor(async () => (await node(d)) === undefined), 'D is deleted');
+  assert.ok(await waitFor(async () => opened.includes(pages.url('ghost-e'))), 'E loaded');
+  assert.equal(opened.includes(pages.url('ghost-d')), false, 'D was not loaded for nothing');
   assert.deepEqual(s.errors, []);
 });
 

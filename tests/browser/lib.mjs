@@ -518,11 +518,6 @@ function numberIn(file, name) {
   return Number(found[1].replaceAll('_', ''));
 }
 
-/** The moment after a next tab opened in which tabs closed count as closed together and open only one. */
-const NEXT_TOGETHER_MS = numberIn(
-  'src/lib/background/browser-actions/next-plan.ts',
-  'NEXT_TOGETHER_MS',
-);
 /** The grace after which a window closed in the browser becomes a step ("Window closed"). */
 const WINDOW_CLOSE_GRACE_MS = numberIn('src/lib/background/context.ts', 'WINDOW_CLOSE_GRACE_MS');
 /** How long an unpin is held back, in case the tab closes. */
@@ -594,17 +589,6 @@ export async function activeTold(page, nodeId) {
   await page.evaluate(
     () => new Promise((drawn) => requestAnimationFrame(() => setTimeout(drawn, 50))),
   );
-}
-
-/**
- * Waits until the moment after the last next tab opened (`next-tab` in the log) is over in
- * which tabs closed count as closed together (`NEXT_TOGETHER_MS`, with room): a close after
- * it is one of its own.
- */
-export async function pastTogether(session) {
-  const last = (await session.diagnostics()).filter((entry) => entry.kind === 'next-tab').at(-1);
-  if (!last) throw new Error('pastTogether: no next tab opened');
-  await sleep(Math.max(0, last.t + NEXT_TOGETHER_MS + 400 - Date.now()));
 }
 
 /**

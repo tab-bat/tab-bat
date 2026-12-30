@@ -1953,6 +1953,38 @@
     "tests": ["src/lib/background/browser-actions/next-plan.test.ts"]
   },
   {
+    "id": "next-tabs-once-for-a-batch",
+    "what": "several deletes in one step open one next tab for each window, never a tab that is deleted too",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "    const together = deletes ?? [message];",
+    "mutation": "    const together = [message];",
+    "tests": ["src/lib/background/next-together.test.ts"]
+  },
+  {
+    "id": "next-tab-planned-once",
+    "what": "tabs of a window worked tab by tab closed together bring one next tab",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "    return !overtaken.has(plan);",
+    "mutation": "    return true;",
+    "tests": ["src/lib/background/browser-actions/closing.test.ts"]
+  },
+  {
+    "id": "next-tab-not-in-closing-window",
+    "what": "a window closed right after its last tab beside a start tab does not open again",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": " && !(isWindowClosing && plan.overtakes)",
+    "mutation": "",
+    "tests": ["src/lib/background/next-together.test.ts"]
+  },
+  {
+    "id": "next-tabs-in-a-row-bound",
+    "what": "pages that close themselves at once do not take all tabs of a window worked tab by tab along",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "    else if (run.count >= NEXT_IN_A_ROW) {",
+    "mutation": "    else if (false) {",
+    "tests": ["src/lib/background/next-together.test.ts"]
+  },
+  {
     "id": "next-closing-together-bound",
     "what": "windows closing less than 1.5 seconds apart count as closing together, those further apart do not",
     "file": "src/lib/background/browser-actions/next-plan.ts",

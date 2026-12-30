@@ -350,7 +350,7 @@ export function createBrowserEvents(
       if (plan?.stays) {
         closing?.drop();
         if (!isWindowClosing) enqueue(() => actions.openNext(plan));
-      } else if (plan && node) {
+      } else if (plan && node && !(isWindowClosing && plan.overtakes)) {
         const closedId = node.id;
         actions.awaitReopen(plan);
         const reopen = () => enqueue(() => actions.reopenWithNext(plan, closedId));

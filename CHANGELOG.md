@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Tab by tab: when you delete several tabs at once, with the last open one among them, the next tab that stays now opens. Before, a tab could load that was deleted right after, or the window closed without a next tab. In the browser, closing the next tab right after it opened now brings the one after it too, however quick you are. Only after five in a row that close at once no other opens, so that downloads do not use up the window.
 - The tooltips and the help for "Close all windows and keep them" and "Close all windows, keep them and quit" now say that windows under "Private windows" close too and are not kept. What the two do has not changed.
 - Keyboard: Enter on a button of the quick list (the sort button and its menu, "Close") or on a button among the tabs of other devices and read-only lists now presses that button. Before, it opened the marked or selected window instead, or moved entries into it.
 - Entries can only be dragged within one Tab-Bat view. Before, an entry dragged from the Tab-Bat window over the side panel, or the other way round, was added there a second time as if it were a link from a web page. Now the other view refuses it, and the label at the pointer says why. Links from web pages and other programs can be dragged in as before.
