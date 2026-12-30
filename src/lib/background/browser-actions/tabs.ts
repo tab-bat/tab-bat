@@ -13,6 +13,7 @@ import { ROOT_ID, type NodeId } from '../../tree/types';
 import { neverStored } from '../../tree/private-list';
 import { labelListsOf, namedLabel, type NamedText } from '../../undo-label';
 import { getTreeWindowId } from '../../tree-window';
+import { focusWindow } from '../browser-io';
 import { fitAfterAction } from '../attach';
 import type { Undoable } from '../commit';
 import { closeWindows } from '../browser-io';
@@ -455,12 +456,12 @@ export function createTabActions(bg: Background) {
   async function activate(nodeId: string): Promise<void> {
     const node = state.sync.tree.get(nodeId);
     if (node?.type === 'window' && node.chromeWindowId !== null) {
-      await browser.windows.update(node.chromeWindowId, { focused: true });
+      await focusWindow(node.chromeWindowId);
       fitAfterAction(node.chromeWindowId);
     } else if (node?.type === 'tab' && node.chromeTabId !== null) {
       const tab = await browser.tabs.update(node.chromeTabId, { active: true });
       if (tab?.windowId !== undefined) {
-        await browser.windows.update(tab.windowId, { focused: true });
+        await focusWindow(tab.windowId);
         fitAfterAction(tab.windowId);
       }
     }

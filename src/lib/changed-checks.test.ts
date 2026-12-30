@@ -442,7 +442,7 @@ describe('browserTestPlan', () => {
         expect.arrayContaining(['events', 'pinned-close', 'firefox-pinned-close']),
       );
       expect(runs('src/lib/background/link-menu.ts')).toEqual(
-        expect.arrayContaining(['link-menu', 'page-menu', 'firefox-menus']),
+        expect.arrayContaining(['link-menu', 'popup', 'firefox-menus']),
       );
       expect(runs('src/lib/background/time-limit.ts')).toContain('opening');
       expect(runs('src/lib/tree/overview.ts')).toContain('tree-head');

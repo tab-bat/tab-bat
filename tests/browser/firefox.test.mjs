@@ -882,9 +882,9 @@ test(
         // Each waited for: the menu may be built again between two of them (removed, then
         // created anew), as after any change of the tree.
         assert.ok(await waitFor(() => has('tb-link:find')), 'and "Find a target …"');
-        assert.ok(await waitFor(() => has(`tb-page:open:t:${window.id}`)), 'on pages too');
-        assert.ok(await waitFor(() => has('tb-page:find')), 'with "Find a target …"');
-        assert.ok(await waitFor(() => has(`tb-move:open:t:${window.id}`)), 'and to move the tab');
+        for (const old of ['tb-pages', 'tb-page', 'tb-move']) {
+          assert.equal(await has(old), false, `${old} of earlier versions is not there`);
+        }
       },
     );
 

@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { browserFeatures } from './platform';
 import {
+  PANEL_OPENS_MS,
+  PanelWaiting,
   openSidePanel,
   PanelWindows,
   panelToggle,
@@ -116,5 +118,25 @@ describe('the windows that show a side panel', () => {
     const panels = new PanelWindows<string>();
     panels.announce('tab', 1, true);
     expect(panels.windows()).toEqual([]);
+  });
+});
+
+describe('what a side panel that is opening shows first', () => {
+  it('goes to the panel of its window, once, the latest of several', () => {
+    const waiting = new PanelWaiting<string>();
+    waiting.keep(1, 'old', 0);
+    waiting.keep(1, 'new', 5);
+    waiting.keep(2, 'other', 5);
+    expect(waiting.take(3, 6)).toBe(undefined);
+    expect(waiting.take(1, 6)).toBe('new');
+    expect(waiting.take(1, 6)).toBe(undefined);
+    expect(waiting.take(2, 6)).toBe('other');
+  });
+
+  it('is forgotten when the browser did not open the panel', () => {
+    const waiting = new PanelWaiting<string>();
+    waiting.keep(1, 'late', 0);
+    expect(waiting.take(1, PANEL_OPENS_MS + 1)).toBe(undefined);
+    expect(waiting.take(1, 1)).toBe(undefined);
   });
 });
