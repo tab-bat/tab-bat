@@ -161,7 +161,7 @@ import {
   beforeUpdate,
   upgradeCopiesOf,
 } from './update-backup';
-import { onWindowsChange, RecentTabs, updateHold } from './update-wait';
+import { onWindowsChange, ownWorkOf, RecentTabs, updateHold } from './update-wait';
 import { createUnseenNotices } from './unseen-notices';
 import { createTitleRun, type TitleWay } from './title-run';
 import { createTitleTabs } from './title-tabs';
@@ -960,12 +960,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   const recentTabs = new RecentTabs();
   const lookAgain = () => void updates.lookAgain();
   const hold = updateHold({
-    ownWork: async () =>
-      state.openingSaved > 0 ||
-      state.nextOpening.size > 0 ||
-      // Not there before the start loaded it: nothing was closed by then.
-      (state.sync as TreeSync | undefined)?.mayBeAsked() === true ||
-      (await actions.opensWindow()),
+    ownWork: ownWorkOf(state, () => actions.opensWindow()),
     recent: recentTabs,
     look: lookAgain,
   });

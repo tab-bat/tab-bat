@@ -6468,5 +6468,13 @@
     "pattern": "const favoritesFirst = message.favoritesFirst === true;",
     "mutation": "const favoritesFirst = Boolean(message.favoritesFirst);",
     "tests": ["src/lib/background/sort-windows.test.ts"]
+  },
+  {
+    "id": "update-waits-for-own-closings",
+    "what": "an update waits for a tab Tab-Bat closed and kept whose page may still ask",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "tabIds.some((id) => lately(this.askedTabs.get(id)))",
+    "mutation": "false",
+    "tests": ["src/lib/background/update-own-work.test.ts"]
   }
 ]

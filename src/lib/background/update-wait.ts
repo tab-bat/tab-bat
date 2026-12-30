@@ -1,6 +1,8 @@
 import { browser } from 'wxt/browser';
 import { own } from '../guards';
 import { isFirefox } from '../platform';
+import type { TreeSync } from '../tree/sync';
+import type { BackgroundState } from './context';
 
 /** A browser window as far as the questions below look at it. */
 interface WindowLook {
@@ -128,14 +130,31 @@ const updateHeldItem = storage.defineItem<HeldSince>('session:updateHeld', { fal
 
 export interface HoldDeps {
   /**
-   * Whether Tab-Bat is opening a window or tab right now, or a page may still ask whether it
-   * may be left.
+   * Whether Tab-Bat is opening a window or tab right now, or one of these it closes is still
+   * there, as its page may ask first.
    */
-  ownWork: () => Promise<boolean>;
+  ownWork: (windowIds: number[], tabIds: number[]) => Promise<boolean>;
   recent: RecentTabs;
   /** Looks again whether the update can come in. */
   look: () => void;
   now?: () => number;
+}
+
+/**
+ * What Tab-Bat itself has going on (`HoldDeps.ownWork`), whatever asked for it: a saved window
+ * or tab opening, the next tab of a window worked tab by tab, a window or tab closing.
+ * `opensWindow`: whether the session has the record of a window being opened.
+ */
+export function ownWorkOf(
+  state: Pick<BackgroundState, 'openingSaved' | 'nextOpening' | 'sync'>,
+  opensWindow: () => Promise<boolean>,
+): HoldDeps['ownWork'] {
+  return async (windowIds, tabIds) =>
+    (await opensWindow()) ||
+    state.openingSaved > 0 ||
+    state.nextOpening.size > 0 ||
+    // Not there before the start loaded it: nothing was closed by then.
+    (state.sync as TreeSync | undefined)?.mayBeAsked(windowIds, tabIds) === true;
 }
 
 /** The hold as the background gives it: only in Firefox, as Chrome keeps the window. */
@@ -152,9 +171,11 @@ export function updateHold(
       const ownPages = browser.runtime.getURL('/');
       // ignore: not readable: the times begin anew.
       held ??= await updateHeldItem.getValue().catch(() => ({}));
-      const working = await ownWork();
       const windows = await browser.windows.getAll({ populate: true });
       if (!aWindowStays(windows, ownPages)) return 'no-window-would-stay';
+      const ids = (of: { id?: number }[]) => of.flatMap(({ id }) => (id === undefined ? [] : [id]));
+      const tabs = windows.flatMap((window) => window.tabs ?? []);
+      const working = await ownWork(ids(windows), ids(tabs));
       const before = JSON.stringify(held);
       held = heldSince(windows, ownPages, working, held, now());
       if (JSON.stringify(held) !== before) {

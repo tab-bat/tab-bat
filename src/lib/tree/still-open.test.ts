@@ -465,35 +465,42 @@ describe('what is remembered of a private window that stayed open', () => {
   });
 });
 
-describe('whether a page may still be asking', () => {
+describe('whether an open window or tab is one Tab-Bat closes', () => {
+  const asks = (sync: TreeSync) => sync.mayBeAsked([1, 2, 3], [10, 11, 20, 30]);
+
   it('a window closed and kept: until its time for an answer is over, also when it is back', () => {
     const { sync, id, passes } = setup();
-    expect(sync.mayBeAsked()).toBe(false);
+    expect(asks(sync)).toBe(false);
     sync.saveWindow(id);
-    expect(sync.mayBeAsked()).toBe(true);
+    expect(asks(sync)).toBe(true);
+    // The others are not asked about, and one the browser has no more is no reason to wait.
+    expect(sync.mayBeAsked([2, 3], [20, 30])).toBe(false);
     passes(CLOSE_LOOK_MS);
     sync.syncWindow(win(1, [10, 11]));
     expect(sync.nodeOfTab(10)).toBeDefined();
-    expect(sync.mayBeAsked()).toBe(true);
+    expect(asks(sync)).toBe(true);
     passes(CLOSE_ANSWER_MS);
-    expect(sync.mayBeAsked()).toBe(false);
+    expect(asks(sync)).toBe(false);
   });
 
-  it('a window deleted: until the browser reports it gone', () => {
-    const { sync, id } = setup();
-    sync.deleteNode(id);
-    expect(sync.mayBeAsked()).toBe(true);
+  it('a window still closing, however long that takes: its entries are saved ones by then', () => {
+    const { sync, id, passes } = setup();
+    sync.saveWindow(id);
+    passes(CLOSE_ANSWER_MS * 2);
+    expect(asks(sync)).toBe(true);
     sync.windowRemoved(1);
-    expect(sync.mayBeAsked()).toBe(false);
+    expect(asks(sync)).toBe(false);
   });
 
-  it('a tab closed and kept that is still there', () => {
+  it('a tab closed and kept that is still there, read again or not', () => {
     const { sync, passes } = setup();
     sync.saveTab(sync.nodeOfTab(11)!.id);
+    expect(asks(sync)).toBe(true);
+    expect(sync.mayBeAsked([1], [10])).toBe(false);
     sync.syncWindow(win(1, [10, 11]));
-    expect(sync.mayBeAsked()).toBe(true);
+    expect(asks(sync)).toBe(true);
     passes(CLOSE_ANSWER_MS + 1);
-    expect(sync.mayBeAsked()).toBe(false);
+    expect(asks(sync)).toBe(false);
   });
 });
 
