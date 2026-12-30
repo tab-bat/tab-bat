@@ -58,7 +58,7 @@ export default defineMessages({
     rightClickItem: [b('Right-click'), ': context menu with all actions.'] as HelpPart[],
     dragItem: [
       b('Drag'),
-      ': reorder tabs and windows. A tab dropped on the middle of a tab becomes its child tab, and a window dropped on the middle of a window merges the two. Links from a web page, the address bar or another program can be dragged in too. They become tabs at the mark, open in a window that is open, otherwise saved for later.',
+      ': reorder tabs and windows. A tab dropped on the middle of a tab becomes its child tab, and a window dropped on the middle of a window merges the two. Links from a web page, the address bar or another program can be dragged in too. They become tabs at the mark, open in a window that is open, otherwise saved for later. Entries of Tab-Bat can only be dragged within one view, for example not from the Tab-Bat window into the side panel (Firefox: sidebar).',
     ] as HelpPart[],
     dragAidsItem: [
       b('While dragging'),
@@ -441,7 +441,7 @@ export default defineMessages({
     rightClickItem: [b('Rechtsklick'), ': Kontextmenü mit allen Aktionen.'],
     dragItem: [
       b('Ziehen'),
-      ': Tabs und Fenster umsortieren. Ziehst du einen Tab auf die Mitte eines Tabs, wird er zum Unter-Tab. Ziehst du ein Fenster auf die Mitte eines Fensters, führt Tab-Bat beide zusammen. Auch Links aus einer Webseite, der Adressleiste oder einem anderen Programm kannst du hineinziehen. Sie werden an der Marke zu Tabs, offen in einem offenen Fenster, sonst gespeichert für später.',
+      ': Tabs und Fenster umsortieren. Ziehst du einen Tab auf die Mitte eines Tabs, wird er zum Unter-Tab. Ziehst du ein Fenster auf die Mitte eines Fensters, führt Tab-Bat beide zusammen. Auch Links aus einer Webseite, der Adressleiste oder einem anderen Programm kannst du hineinziehen. Sie werden an der Marke zu Tabs, offen in einem offenen Fenster, sonst gespeichert für später. Einträge von Tab-Bat lassen sich nur innerhalb einer Ansicht ziehen, zum Beispiel nicht aus dem Tab-Bat-Fenster in die Seitenleiste.',
     ],
     dragAidsItem: [
       b('Beim Ziehen'),

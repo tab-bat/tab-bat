@@ -33,6 +33,8 @@
   }
 
   const label = $derived.by((): { text: string; refused: boolean } | undefined => {
+    const { stray } = client.drag;
+    if (stray !== undefined) return { text: t.tree.dropRefused[stray], refused: true };
     if (!on) return undefined;
     const refusal = client.drag.refusal;
     if (client.drag.overArchive) {

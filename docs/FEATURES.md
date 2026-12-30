@@ -157,7 +157,7 @@ Active lists each show under their own head ("My list" is the first list); read-
 
 ### Dropping links from outside
 
-Links from a web page, the address bar or another program can be dragged into the tree. They become tabs at the drop mark, in one undo step: in a window that is open in the browser they open there, in the background and at that place in the tab strip; elsewhere (a saved window, a section) they become saved tabs to open later. Above the limit of "Ask before opening" they stay saved. Only web addresses (http, https) and files are taken.
+Links from a web page, the address bar or another program can be dragged into the tree. They become tabs at the drop mark, in one undo step: in a window that is open in the browser they open there, in the background and at that place in the tab strip; elsewhere (a saved window, a section) they become saved tabs to open later. Above the limit of "Ask before opening" they stay saved. Only web addresses (http, https) and files are taken. Entries of Tab-Bat itself are dragged within one view: another Tab-Bat view (the side panel, another window, another browser profile) does not take them, and the label at the pointer says so.
 
 ### Add link to and Add this page to (the browser's right-click menu)
 

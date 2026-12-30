@@ -195,6 +195,7 @@ export default defineMessages({
       here: 'Not here',
       archive: 'Not into the archive',
       readOnly: 'Not into a read-only list',
+      otherView: 'Drag within one Tab-Bat view only',
     },
     diagnosticsSaved:
       'Diagnostic log saved. It contains no page titles or addresses, only identifiers.',
@@ -389,6 +390,7 @@ export default defineMessages({
       here: 'Nicht hier',
       archive: 'Nicht ins Archiv',
       readOnly: 'Nicht in eine lesende Liste',
+      otherView: 'Nur innerhalb einer Tab-Bat-Ansicht',
     },
     codeDamaged:
       'Dieser kopierte Text lässt sich nicht lesen: Er ist unvollständig oder von einem neueren Tab-Bat.',

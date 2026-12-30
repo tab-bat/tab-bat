@@ -1493,6 +1493,30 @@
     "tests": ["src/lib/background/backup-cleanup.test.ts"]
   },
   {
+    "id": "drag-other-view-refused",
+    "what": "entries dragged over from another Tab-Bat view are refused, never taken for links from outside (a private tab would come into a normal list without a question)",
+    "file": "src/entrypoints/tree/drag-aids.svelte.ts",
+    "pattern": "if (from === undefined || (from === 'here' && known)) return false;",
+    "mutation": "if (from !== 'here' || known) return false;",
+    "tests": ["src/entrypoints/tree/view-drag.component.test.ts"]
+  },
+  {
+    "id": "drag-gone-entry-refused",
+    "what": "an entry that goes while it is dragged (its private window closed) is not dropped as a link",
+    "file": "src/entrypoints/tree/drag-aids.svelte.ts",
+    "pattern": "(from === 'here' && known)",
+    "mutation": "from === 'here'",
+    "tests": ["src/entrypoints/tree/view-drag.component.test.ts"]
+  },
+  {
+    "id": "drag-carries-mark",
+    "what": "a drag of entries carries the mark other views refuse it by",
+    "file": "src/entrypoints/tree/TreeItem.svelte",
+    "pattern": "event.dataTransfer.setData(client.drag.entriesType, '1');",
+    "mutation": "",
+    "tests": ["src/entrypoints/tree/view-drag.component.test.ts"]
+  },
+  {
     "id": "cleanup-plain-stays-plain",
     "what": "a backup that was not encrypted is never written back encrypted, where it would look like a real one",
     "file": "src/lib/background/backup-cleanup.ts",

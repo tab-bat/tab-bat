@@ -120,7 +120,11 @@ describe('dragging in the view', () => {
     const aids = new DragAids();
     const win = fakeWindow();
     let dragging = false;
-    const stop = aids.follow(win.target, { dragging: () => dragging, edges });
+    const stop = aids.follow(win.target, {
+      dragging: () => dragging,
+      holds: () => dragging,
+      edges,
+    });
     win.fire('dragover', 100);
     expect(aids.point).toBeUndefined();
     dragging = true;
@@ -145,7 +149,7 @@ describe('dragging in the view', () => {
     const aids = new DragAids();
     const win = fakeWindow();
     let dragging = true;
-    aids.follow(win.target, { dragging: () => dragging, edges });
+    aids.follow(win.target, { dragging: () => dragging, holds: () => dragging, edges });
     // In the middle: nothing.
     win.fire('dragover', 250);
     expect(win.frames).toHaveLength(0);
@@ -188,7 +192,7 @@ describe('dragging in the view', () => {
   it('keeps the pointer of the last dragover, for the check before opening on rest', () => {
     const aids = new DragAids();
     const win = fakeWindow();
-    aids.follow(win.target, { dragging: () => true, edges });
+    aids.follow(win.target, { dragging: () => true, holds: () => true, edges });
     win.fire('dragover', 120, 30);
     expect(aids.pointer()).toEqual({ x: 30, y: 120 });
   });

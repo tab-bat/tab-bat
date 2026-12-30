@@ -16,10 +16,11 @@ import {
   type DropPreviewMode,
 } from '@/lib/settings';
 import { BLOCK_SETTLE_MS, edgeScrollStep, OPEN_ON_REST_MS } from '@/lib/tree/drop-place';
+import { entriesIn, newEntriesType } from '@/lib/tree/entry-drag';
 import type { ListId, NodeId } from '@/lib/tree/types';
 
 /** Why nothing may land where the pointer is (said by the label). */
-export type Refusal = 'here' | 'archive' | 'readOnly';
+export type Refusal = 'here' | 'archive' | 'readOnly' | 'otherView';
 
 /**
  * How long without a "dragover" before the scrolling at the edge stops (the pointer left the
@@ -40,6 +41,13 @@ export class DragAids {
   point = $state<{ x: number; y: number } | undefined>();
   /** Over something that takes nothing, and what it is. */
   refusal = $state<Refusal | undefined>();
+  /** The mark of the drags that start in this view (`entry-drag.ts`). */
+  readonly entriesType = newEntriesType();
+  /**
+   * Entries over this view that it does not take, and why: dragged over from another Tab-Bat
+   * view, or this view's own that are gone meanwhile.
+   */
+  stray = $state<Refusal | undefined>();
   /** Over a list's head: the entries would go to the end of that list. */
   overList = $state<ListId | undefined>();
   /** Over the archive with windows that go there. */
@@ -56,6 +64,7 @@ export class DragAids {
   }
 
   #restTimer: ReturnType<typeof setTimeout> | undefined;
+  #strayTimer: ReturnType<typeof setTimeout> | undefined;
   #blockTimer: ReturnType<typeof setTimeout> | undefined;
   /** The block the target is in now, waiting to be shown. */
   #blockNext: NodeId | undefined;
@@ -149,8 +158,40 @@ export class DragAids {
     }, BLOCK_SETTLE_MS);
   }
 
+  /**
+   * Refuses entries this view does not know (`entry-drag.ts`): for the rows they would be a
+   * link from outside. For the whole view at once, before any row, list head or field sees
+   * the event. `known`: entries of this view are being dragged, and by its own mark these are
+   * they; entries that only wait to be moved with Ctrl+X do not count. Gives whether the
+   * event was refused.
+   */
+  #refuseStray(event: DragEvent, known: boolean): boolean {
+    const from = entriesIn(event.dataTransfer?.types, this.entriesType);
+    if (from === undefined || (from === 'here' && known)) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.dataTransfer) event.dataTransfer.dropEffect = 'none';
+    if (event.type === 'dragover') {
+      this.stray = from;
+      this.point = { x: event.clientX, y: event.clientY };
+      // The end of a drag is said only to the view it started in.
+      clearTimeout(this.#strayTimer);
+      this.#strayTimer = setTimeout(() => this.#strayGone(), QUIET_MS);
+    }
+    return true;
+  }
+
+  #strayGone(): void {
+    clearTimeout(this.#strayTimer);
+    this.#strayTimer = undefined;
+    if (this.stray === undefined) return;
+    this.stray = undefined;
+    this.point = undefined;
+  }
+
   /** The drag ended: nothing of it is left. */
   reset(): void {
+    this.#strayGone();
     clearTimeout(this.#restTimer);
     this.#restTimer = undefined;
     clearTimeout(this.#blockTimer);
@@ -168,13 +209,25 @@ export class DragAids {
   /**
    * Follows the pointer during a drag of entries of the tree, for the label and for the
    * scrolling at the edge, which runs once per frame at an even pace while the pointer is
-   * near the top or bottom of the visible part of the list (`edges`). Returns the stop.
+   * near the top or bottom of the visible part of the list (`edges`). Refuses entries of
+   * another view. `holds`: whether entries are picked here, dragged or to be moved with
+   * Ctrl+X. Returns the stop.
    */
   follow(
     target: Window,
-    { dragging, edges }: { dragging: () => boolean; edges: () => { top: number; bottom: number } },
+    {
+      dragging,
+      holds,
+      edges,
+    }: {
+      dragging: () => boolean;
+      holds: () => boolean;
+      edges: () => { top: number; bottom: number };
+    },
   ): () => void {
     const onOver = (event: DragEvent) => {
+      if (this.#refuseStray(event, holds())) return;
+      this.#strayGone();
       if (!dragging()) return;
       this.#lastOver = performance.now();
       const point = this.point;
@@ -190,12 +243,22 @@ export class DragAids {
       this.#y = event.clientY;
     };
     const onEnd = () => this.reset();
+    const onDrop = (event: DragEvent) => {
+      this.#refuseStray(event, holds());
+      this.reset();
+    };
+    // Out of the page: no element is entered.
+    const onLeave = (event: DragEvent) => {
+      if (event.relatedTarget === null) this.#strayGone();
+    };
     target.addEventListener('dragover', onOver, true);
-    target.addEventListener('drop', onEnd, true);
+    target.addEventListener('drop', onDrop, true);
+    target.addEventListener('dragleave', onLeave, true);
     target.addEventListener('dragend', onEnd, true);
     return () => {
       target.removeEventListener('dragover', onOver, true);
-      target.removeEventListener('drop', onEnd, true);
+      target.removeEventListener('drop', onDrop, true);
+      target.removeEventListener('dragleave', onLeave, true);
       target.removeEventListener('dragend', onEnd, true);
       this.reset();
     };
