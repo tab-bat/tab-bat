@@ -464,8 +464,7 @@ export default defineMessages({
       `Tab-Bat could not read its tree (${reason}), so there is nothing to show. Nothing was changed. Restart the browser.`,
     backupFailed: (reason: string) =>
       `The automatic backup failed (${reason}). Tab-Bat tries again in 10 minutes.`,
-    clearFailed: (reason: string) =>
-      `Nothing was deleted (${reason}), and everything is as it was. Try again in a moment.`,
+    clearFailed: (reason: string) => `Nothing was deleted, and everything is as it was. ${reason}`,
     backupFailedNothingDeleted: (reason: string) =>
       `The backup before deleting failed (${reason}). Nothing was deleted.`,
     backupMissing: (count: number) =>
@@ -861,8 +860,7 @@ export default defineMessages({
       `Tab-Bat konnte seinen Baum nicht lesen (${reason}), deshalb gibt es nichts zu zeigen. Es wurde nichts geändert. Starte den Browser neu.`,
     backupFailed: (reason: string) =>
       `Das automatische Backup ist fehlgeschlagen (${reason}). Tab-Bat versucht es in 10 Minuten wieder.`,
-    clearFailed: (reason: string) =>
-      `Nichts gelöscht (${reason}), alles ist wie vorher. Versuch es gleich noch einmal.`,
+    clearFailed: (reason: string) => `Nichts wurde gelöscht, alles ist wie vorher. ${reason}`,
     backupFailedNothingDeleted: (reason: string) =>
       `Das Backup vor dem Löschen ist fehlgeschlagen (${reason}). Es wurde nichts gelöscht.`,
     backupMissing: (count: number) =>

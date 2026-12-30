@@ -4,6 +4,7 @@
  */
 import { browser } from 'wxt/browser';
 import { errorForLog, errorKind } from '../../diagnostics';
+import { explainError } from '../../errors';
 import { t } from '../../i18n';
 import type { SettingsAnswer } from '../../messages';
 import type { BrowserWindow } from '../../tree/sync';
@@ -17,7 +18,7 @@ import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { neverStored } from '../../tree/private-list';
 import { ROOT_ID, type NodeId } from '../../tree/types';
 import { closeTabs, closeWindows, ignoreGone } from '../browser-io';
-import { errorText, type Undoable } from '../commit';
+import type { Undoable } from '../commit';
 import { WINDOW_CLOSE_GRACE_MS, type Background } from '../context';
 import { inTime, realTimer } from '../time-limit';
 import {
@@ -511,7 +512,7 @@ export function createClosingActions(
     } catch (error) {
       log('clear-all-undone', { message: errorKind(error) });
       putBack();
-      const reason = t.background.clearFailed(errorText(error));
+      const reason = t.background.clearFailed(explainError(error));
       failed(reason);
       notify(reason);
       return undefined;
@@ -528,7 +529,7 @@ export function createClosingActions(
         try {
           return await clearAllStep((error) => (answer = { ok: false, error }));
         } catch (error) {
-          answer = { ok: false, error: errorText(error) };
+          answer = { ok: false, error: explainError(error) };
           throw error;
         } finally {
           resolve(answer);
@@ -549,7 +550,7 @@ export function createClosingActions(
         return await bg.read.allWindows();
       } catch (error) {
         log('clear-all-stopped', { message: errorForLog(error) });
-        const reason = t.background.clearFailed(errorText(error));
+        const reason = t.background.clearFailed(explainError(error));
         failed(reason);
         notify(reason);
         return undefined;

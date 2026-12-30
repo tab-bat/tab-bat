@@ -507,7 +507,10 @@ describe('starting over and "replace" when something fails', () => {
     const read = vi.spyOn(t.read, 'allWindows');
     read.mockRejectedValueOnce(new Error('no windows'));
     const answer = await t.actions.clearAllAsked();
-    expect(answer).toEqual({ ok: false, error: texts.background.clearFailed('no windows') });
+    expect(answer).toEqual({
+      ok: false,
+      error: texts.background.clearFailed(texts.errors.unexpected('no windows')),
+    });
     expect(ids(t)).toEqual(before);
     read.mockRejectedValueOnce(new Error('no windows'));
     await replace();
