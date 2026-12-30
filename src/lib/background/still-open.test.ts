@@ -189,6 +189,17 @@ describe.each([
   });
 });
 
+it('a timer that fires a little before its time by the clock: looked at all the same', async () => {
+  const t = await testBackground({ lists: LISTS });
+  const id = await openWindow(t, 1);
+  closing(t, { answers: true }).asking.add(1);
+  await view(t, { type: 'save-close', nodeId: id });
+  vi.setSystemTime(Date.now() - 5);
+  await passes(CLOSE_LOOK_MS + 200);
+  expect(entryOf(t, 1)?.id).toBe(id);
+  expect(said(t)).toHaveLength(1);
+});
+
 it('a window that closes slowly but without a question is not said to be open', async () => {
   const t = await testBackground({ lists: LISTS });
   const id = await openWindow(t, 1);

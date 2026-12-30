@@ -169,8 +169,8 @@ export function createTabActions(bg: Background) {
     );
   }
 
-  /** Browser windows Tab-Bat closed, with the time to look whether they are gone. */
-  const lookDue = new Map<number, number>();
+  /** Browser windows Tab-Bat closes in the running step, to look at together later. */
+  let closedNow: number[] | undefined;
 
   /**
    * Tab-Bat closes this browser window, and its entry says so already. A page can ask before it
@@ -179,17 +179,16 @@ export function createTabActions(bg: Background) {
    * windows closed together.
    */
   function lookWhetherClosed(windowId: number): void {
-    const wait = CLOSE_LOOK_MS + 100;
-    lookDue.set(windowId, Date.now() + wait);
-    setTimeout(() => {
-      if (lookDue.has(windowId)) commit.enqueue(followStillOpen);
-    }, wait);
+    if (closedNow) return void closedNow.push(windowId);
+    const together = (closedNow = [windowId]);
+    queueMicrotask(() => (closedNow = undefined));
+    // By the timer alone: it can fire a little before its time by the clock, and a window
+    // passed over then would never be looked at again.
+    setTimeout(() => commit.enqueue(() => followStillOpen(together)), CLOSE_LOOK_MS + 100);
   }
 
-  async function followStillOpen(): Promise<Undoable | undefined> {
-    for (const [windowId, due] of [...lookDue]) {
-      if (due > Date.now()) continue;
-      lookDue.delete(windowId);
+  async function followStillOpen(windowIds: readonly number[]): Promise<Undoable | undefined> {
+    for (const windowId of windowIds) {
       if (state.sync.isClosing(windowId)) await syncWindowById(windowId);
     }
     const open = state.sync.takeStayedOpen();

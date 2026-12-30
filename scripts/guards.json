@@ -5182,6 +5182,14 @@
     "tests": ["src/lib/tree/still-open.test.ts"]
   },
   {
+    "id": "stayed-open-always-looked-at",
+    "what": "of several windows closed at once, each one that stays open is looked at",
+    "file": "src/lib/background/browser-actions/tabs.ts",
+    "pattern": "if (closedNow) return void closedNow.push(windowId);",
+    "mutation": "if (closedNow) return;",
+    "tests": ["src/lib/background/still-open.test.ts"]
+  },
+  {
     "id": "stayed-open-not-while-closing",
     "what": "a late event of a window that is closing brings no entry back",
     "file": "src/lib/tree/sync.ts",
