@@ -41,6 +41,7 @@ Tab-Bat was planned in private ticket files, whose history is personal and Germa
 - A newer push to the same branch or pull request cancels the older run, never on `main` and never for tags or releases.
 - Documentation is decided by name (`docs/`, `*.md`), not by what reads a file, and a rename counts as its old and its new name. A test holds that what the documentation scope leaves out (the browser tests, the server image) reads no such file. The macOS checks are run once by hand before the tag, so that the release is not their first run. (2026-12-03, #179, #193)
 - 2026-12-04 (#140): the website's checks are a scope of their own, run when something they read changed (when else: [0022](0022-website.md)); a change of the website alone after a checked commit runs only them and the publish check ([0022](0022-website.md)).
+- 2026-12-30: the browser tests run in two jobs at the same time, each with its part of the files (`--shard`, split by time), because one job had grown to over half an hour. A commit counts as checked only when both succeeded.
 
 ### Publishing
 

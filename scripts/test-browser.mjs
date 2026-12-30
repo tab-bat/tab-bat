@@ -12,10 +12,21 @@
 //   npm run test:browser -- --concurrency 1       one after another (CI: the default there)
 //   npm run test:browser -- --no-build            against the builds in .output/
 //   npm run test:browser -- tests/browser/undo.test.mjs   only these files
+//   npm run test:browser -- --shard 1/2           the first of two parts of about the same
+//                                                 time (CI runs them in two jobs); its report
+//                                                 is .stats/browser-tests.part-1-of-2.xml
+//   npm run test:browser -- --shard 1/2 --list    only says which files would run
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { relative } from 'node:path';
-import { groupFiles, mergeJunit } from '../src/lib/browser-tests.ts';
+import {
+  expectedSeconds,
+  groupFiles,
+  mergeJunit,
+  reportName,
+  shardFiles,
+  shardFrom,
+} from '../src/lib/browser-tests.ts';
 
 /**
  * Files at once, chosen by measurement on an 8-core Windows machine: one after another 930 s,
@@ -23,7 +34,6 @@ import { groupFiles, mergeJunit } from '../src/lib/browser-tests.ts';
  * stay at one, as before.
  */
 const CONCURRENCY = 4;
-const REPORT = '.stats/browser-tests.xml';
 
 const args = process.argv.slice(2);
 const at = args.indexOf('--concurrency');
@@ -33,8 +43,18 @@ if (!Number.isInteger(concurrency) || concurrency < 1) {
   console.error('--concurrency needs a whole number from 1 up.');
   process.exit(1);
 }
-const named = args.filter((arg, i) => !arg.startsWith('--') && args[i - 1] !== '--concurrency');
-const files = (
+let shard;
+try {
+  shard = shardFrom(args);
+} catch (error) {
+  console.error(error.message);
+  process.exit(1);
+}
+const REPORT = `.stats/${reportName(shard)}`;
+const named = args.filter(
+  (arg, i) => !arg.startsWith('--') && !['--concurrency', '--shard'].includes(args[i - 1]),
+);
+const wanted = (
   named.length > 0
     ? named
     : readdirSync('tests/browser')
@@ -43,6 +63,22 @@ const files = (
 )
   .map((f) => relative('.', f).replaceAll('\\', '/'))
   .sort();
+const files = shard ? shardFiles(wanted, shard) : wanted;
+if (shard) {
+  if (files.length === 0) {
+    console.error(`Part ${shard.index} of ${shard.total} has no files.`);
+    process.exit(1);
+  }
+  const minutes = files.reduce((sum, file) => sum + expectedSeconds(file), 0) / 60;
+  console.log(
+    `# Part ${shard.index} of ${shard.total}: ${files.length} of ${wanted.length} files, ` +
+      `about ${Math.round(minutes)} minutes one after another in CI`,
+  );
+}
+if (args.includes('--list')) {
+  console.log(files.join('\n'));
+  process.exit(0);
+}
 
 const npx = process.platform === 'win32' ? 'npx.cmd' : 'npx';
 function step(command, commandArgs, env = process.env) {
@@ -81,7 +117,7 @@ let failed = false;
 const parts = [];
 const started = Date.now();
 for (const group of groups) {
-  const part = `.stats/browser-tests.${group.name}.xml`;
+  const part = REPORT.replace(/xml$/, `${group.name}.xml`);
   parts.push(part);
   console.log(`\n# ${group.files.length} file(s), ${group.concurrency} at once`);
   const status = step(
