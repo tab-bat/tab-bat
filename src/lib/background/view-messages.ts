@@ -23,7 +23,9 @@ import { type DiagnosticsFile } from '../diagnostics';
 import { isNodeId } from '../guards';
 import { holdsJust } from '../tree/cleanup';
 import { tabsToUnload } from '../tree/discard';
-import { windowOf } from '../tree/rules';
+import { canMove, windowOf } from '../tree/rules';
+import { targetMoves } from '../tree/link-targets';
+import { openedAlong, windowMovedInto, type MoveInto } from '../tree/opened-along';
 import { listAt, listOf } from '../tree/lists';
 import { looseIntoList, movesIntoList, neverStored } from '../tree/private-list';
 import {
@@ -115,6 +117,7 @@ export function createViewMessages(
     clearAllStep,
     copyFromRemote,
     openFromRemote,
+    remoteTabsToOpen,
     addFromBackup,
     linkOpenWindows,
   } = actions;
@@ -172,8 +175,43 @@ export function createViewMessages(
     return texts[step];
   }
 
-  /** How many tabs a request from a view would open at once. */
+  /**
+   * How many tabs a request from a view would open at once. A request that opens tabs is
+   * counted here and is one of `CONFIRMABLE` (each kind: `many-tabs.test.ts`).
+   */
   function tabsOpenedBy(message: FromViewMessage): number {
+    const parts = message.type === 'batch' ? message.messages : [message];
+    // Together: several entries moved into one window open its tabs once.
+    const along =
+      state.moveIntoSaved === 'open-all'
+        ? openedAlong(state.sync.tree.map, parts.flatMap(movesInto)).size
+        : 0;
+    return parts.reduce((count, part) => count + tabsAskedFor(part), along);
+  }
+
+  /** What a request moves into a window, as far as it can go there. */
+  function movesInto(message: FromViewMessage): MoveInto[] {
+    const { map } = state.sync.tree;
+    if (message.type === 'move') {
+      const { nodeId, targetId, position, alone } = message;
+      if (!canMove(map, nodeId, targetId, position, { alone })) return [];
+      const windowId = windowMovedInto(map, targetId, position);
+      return windowId === undefined ? [] : [{ ids: [nodeId], windowId }];
+    }
+    if (message.type === 'move-to-target') {
+      const windowId = windowOf(map, message.targetId)?.id;
+      const ids = targetMoves(map, message.nodeIds, message.targetId);
+      return windowId === undefined ? [] : [{ ids, windowId }];
+    }
+    if (message.type === 'move-to-list' && !message.copy) {
+      const loose = looseIntoList(map, message.nodeIds, message.listId, privately);
+      return [{ ids: loose.map((entry) => entry.id) }];
+    }
+    return [];
+  }
+
+  /** The tabs a request opens by itself, besides those that open along with moved ones. */
+  function tabsAskedFor(message: FromViewMessage): number {
     if (message.type === 'restore') {
       return state.sync.tabsToOpen(message.nodeId);
     }
@@ -183,7 +221,9 @@ export function createViewMessages(
         : state.sync.tabsToOpen(message.nodeId, { all: true });
     }
     if (message.type === 'open-private') return privateTabsOf(message.nodeIds).length;
-    if (message.type === 'batch') return message.messages.reduce((n, m) => n + tabsOpenedBy(m), 0);
+    if (message.type === 'remote-open') {
+      return remoteTabsToOpen(message.machineId, message.tabs).length;
+    }
     return 0;
   }
 

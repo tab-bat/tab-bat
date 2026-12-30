@@ -301,7 +301,7 @@ When a window closes, each tab records whether it was open. For a saved window, 
 
 ### Many tabs at once
 
-Before more tabs than a limit open at once (default 50; Settings → Clicking and opening → "Ask before opening many tabs at once"; 0 never asks), Tab-Bat asks for confirmation. Very large windows can be set to "Open tabs one by one only" instead.
+Before more tabs than a limit open at once (default 50; Settings → Clicking and opening → "Ask before opening many tabs at once"; 0 never asks), Tab-Bat asks for confirmation. This also covers windows and tabs of other devices and read-only lists, and a move of open tabs into a closed window that opens with all its tabs ("Open tabs moved into a closed window"): with "Cancel", nothing moves. Very large windows can be set to "Open tabs one by one only" instead.
 
 ### At browser start
 

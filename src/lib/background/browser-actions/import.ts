@@ -54,6 +54,18 @@ export function createImportActions(
   }
 
   /**
+   * The tabs of another computer or of a list read only here that open when asked for: those of
+   * a private list only the web pages, each address once.
+   */
+  function remoteTabsToOpen(machineId: string, tabs: readonly RemoteTab[]): readonly RemoteTab[] {
+    if (!privateRemote(machineId)) return tabs;
+    return tabs.filter(
+      (tab, index) =>
+        canOpenPrivately(tab.url) && tabs.findIndex((other) => other.url === tab.url) === index,
+    );
+  }
+
+  /**
    * Opens tabs of another computer or of a list read only here: as a new window, or each
    * as a tab in the last used normal window that is not private (else a new normal window),
    * saying so for those that could not open. Those of a private list open only in a new private
@@ -71,11 +83,7 @@ export function createImportActions(
     if (tabs.length === 0) return;
     const frontTab = front === undefined ? undefined : tabs[front];
     if (privateRemote(machineId)) {
-      // Each address once.
-      const opening = tabs.filter(
-        (tab, index) =>
-          canOpenPrivately(tab.url) && tabs.findIndex((other) => other.url === tab.url) === index,
-      );
+      const opening = remoteTabsToOpen(machineId, tabs);
       if (opening.length === 0) return notify(t.background.privateNothing);
       let created: Browser.windows.Window | undefined;
       try {
@@ -285,6 +293,7 @@ export function createImportActions(
 
   return {
     openFromRemote,
+    remoteTabsToOpen,
     copyFromRemote,
     addFromBackup,
     openPrivateLists,

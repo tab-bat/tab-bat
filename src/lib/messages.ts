@@ -238,6 +238,7 @@ export type FromViewMessage =
       asWindow: boolean;
       /** As a new window: the tab (its place in `tabs`) to bring to the front. */
       front?: number;
+      confirmed?: boolean;
     }
   /** Locks windows, or unlocks them. */
   | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }
@@ -414,6 +415,8 @@ export type FromViewMessage =
       reopen?: boolean;
       /** Out of a private list into another: the user agreed (see privateListsLeft). */
       leave?: boolean;
+      /** The user agreed that many saved tabs open along (see `openedAlong`). */
+      confirmed?: boolean;
     }
   /**
    * Moves tabs and tab groups to the end of a target of "Move ›" (a window or a group in one,
@@ -428,6 +431,7 @@ export type FromViewMessage =
       reopen?: boolean;
       /** Out of a private list into another: the user agreed (see privateListsLeft). */
       leave?: boolean;
+      confirmed?: boolean;
     }
   /** A new browser window whose entry goes into a list. */
   | { type: 'new-window-in-list'; listId: ListId }
@@ -441,6 +445,7 @@ export type FromViewMessage =
       reopen?: boolean;
       /** Out of a private list into another: the user agreed (see privateListsLeft). */
       leave?: boolean;
+      confirmed?: boolean;
     }
   /** Copies a node with everything below it to a place, as saved entries. */
   | {
@@ -581,6 +586,10 @@ export const CONFIRMABLE = [
   'open-all-tabs',
   'open-private',
   'get-titles',
+  'remote-open',
+  'move',
+  'move-to-target',
+  'move-to-list',
   'batch',
 ] as const;
 export type ConfirmableMessage = Extract<FromViewMessage, { type: (typeof CONFIRMABLE)[number] }>;

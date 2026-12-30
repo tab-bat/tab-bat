@@ -153,6 +153,26 @@ describe('Enter among the other devices’ rows', () => {
     await fireEvent.keyDown(device, { key: 'Escape' });
     expect(view.container.querySelector('.row.selected')).toBeNull();
   });
+
+  it('several selected windows open as one request, so that many tabs are asked about once', async () => {
+    const { client, sent } = connectedView(new TestTree().nodes);
+    client.remotes = [remote()];
+    const view = render(RemoteMachines, { client });
+    await fireEvent.click(view.getByRole('button', { name: /Laptop/ }));
+    const windows = [...view.container.querySelectorAll<HTMLElement>('li.flat-window')];
+    const [first, second] = windows.map((row) => row.querySelector<HTMLElement>('.main')!);
+    await fireEvent.click(first!, { ctrlKey: true });
+    await fireEvent.click(second!, { ctrlKey: true });
+    await fireEvent.keyDown(second!, { key: 'Enter' });
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({
+      type: 'batch',
+      messages: [
+        { type: 'remote-open', asWindow: true },
+        { type: 'remote-open', asWindow: true },
+      ],
+    });
+  });
 });
 
 describe('a window set to one by one only in a read-only list', () => {

@@ -1985,6 +1985,22 @@
     "tests": ["src/lib/background/next-together.test.ts"]
   },
   {
+    "id": "many-tabs-along-asked",
+    "what": "a move that opens a closed window with all its tabs asks before many open",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "    return parts.reduce((count, part) => count + tabsAskedFor(part), along);",
+    "mutation": "    return parts.reduce((count, part) => count + tabsAskedFor(part), 0 * along);",
+    "tests": ["src/lib/background/many-tabs.test.ts"]
+  },
+  {
+    "id": "many-tabs-remote-asked",
+    "what": "many tabs of another device or a read-only list open only after a question",
+    "file": "src/lib/messages.ts",
+    "pattern": "  'remote-open',\n  'move',\n",
+    "mutation": "  'move',\n",
+    "tests": ["src/lib/background/many-tabs.test.ts"]
+  },
+  {
     "id": "next-closing-together-bound",
     "what": "windows closing less than 1.5 seconds apart count as closing together, those further apart do not",
     "file": "src/lib/background/browser-actions/next-plan.ts",
