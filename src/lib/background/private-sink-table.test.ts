@@ -34,6 +34,7 @@ import {
   ROOT_ID,
   type ListId,
   type NodeId,
+  type TabNode,
   type TreeNode,
 } from '../tree/types';
 import type { createBrowserEvents } from './browser-events';
@@ -47,7 +48,7 @@ import {
 } from './update-backup';
 import {
   countedPlace,
-  expectNoSink,
+  expectNoSink as expectNoneIn,
   type CountedStore,
   persisted,
   testBackground,
@@ -185,10 +186,26 @@ function fakeChrome(t: TestBackground): void {
 
 let worlds = 0;
 
-/** A secret that no other test has: in addresses only (notices may name titles, decision 0002). */
+/** A secret that no other test has, for addresses; titles get another one (`titleSecret`). */
 function newSecret(): string {
   return `secret${++worlds}x`;
 }
+
+/**
+ * The secret in the titles of the entries whose addresses hold `secret`. Another one, as
+ * notices may name titles (decision 0002).
+ */
+const titleSecret = (secret: string) => secret.replace('secret', 'hushed');
+
+/** The title of a page at an address: with the titles' secret where the address has one. */
+function titleFor(url: string, title: string): string {
+  const secret = /secret\d+x/.exec(url)?.[0];
+  return secret ? `${title} ${titleSecret(secret)}` : title;
+}
+
+/** Every sink, for the secret in addresses and the one in titles. */
+const expectNoSink: typeof expectNoneIn = (t, secret, options = {}) =>
+  expectNoneIn(t, secret, { title: titleSecret(secret), ...options });
 
 /** The storage location the next background syncs with: a folder, unless a block says so. */
 let newPlace: () => ListPlace = countedPlace;
@@ -219,7 +236,7 @@ async function savedWindow(t: TestBackground, id: NodeId, listId: ListId, url: s
         type: 'tab',
         chromeTabId: null,
         url,
-        title: 'A saved page',
+        title: titleFor(url, 'A saved page'),
         pinned: false,
         active: false,
       },
@@ -240,7 +257,7 @@ async function openWindow(
   t.events.windowCreated({ id: windowId, incognito });
   for (const [tabId, url] of tabs) {
     const tab = t.browserModel.addTab(windowId, tabId, url, {
-      title: `Page ${tabId}`,
+      title: titleFor(url, `Page ${tabId}`),
       favIconUrl: `${new URL(url).origin}/icon.png`,
     });
     t.events.tabCreated(tab);
@@ -305,7 +322,7 @@ async function privateWorld(): Promise<PrivateWorld> {
         type: 'tab',
         chromeTabId: null,
         url: `https://${secret}.example/saved`,
-        title: 'Saved in the private window',
+        title: `Saved in the private window ${titleSecret(secret)}`,
         pinned: false,
         active: false,
       },
@@ -675,7 +692,12 @@ const shortcuts: Record<string, Row> = {
   'the page menu: a private page to a normal window': async (w) => {
     w.t.links.clicked(
       { menuItemId: `tb-page:open:t:${w.normalWindow}` },
-      { id: TAB_ONE, incognito: true, url: `https://${w.secret}.example/p`, title: w.secret },
+      {
+        id: TAB_ONE,
+        incognito: true,
+        url: `https://${w.secret}.example/p`,
+        title: titleSecret(w.secret),
+      },
     );
     await w.t.settle();
     expect(w.t.linkWindows).toHaveLength(1);
@@ -683,7 +705,12 @@ const shortcuts: Record<string, Row> = {
   'the page menu: a private page to a target found': async (w) => {
     w.t.links.clicked(
       { menuItemId: 'tb-page:find', pageUrl: `https://${w.secret}.example/f` },
-      { id: TAB_ONE, incognito: true, url: `https://${w.secret}.example/f`, title: w.secret },
+      {
+        id: TAB_ONE,
+        incognito: true,
+        url: `https://${w.secret}.example/f`,
+        title: titleSecret(w.secret),
+      },
     );
     await w.t.settle();
     const token = w.t.linkWindows.at(-1)!;
@@ -732,6 +759,28 @@ describe('the check itself', () => {
     await expect(expectNoSink(w.t, w.secret)).rejects.toThrow(
       /database.*backup.*download folder.*export.*place lists\/.*console\.warn/s,
     );
+  });
+
+  it('finds a private title that went into the log, the settings or a normal list', async () => {
+    const w = await privateWorld();
+    const title = `Page ${titleSecret(w.secret)}`;
+    w.t.logged.push({ kind: 'made-up', data: { title } });
+    await fakeBrowser.storage.local.set({ madeUp: title });
+    await fakeBrowser.storage.session.set({ madeUpToo: title });
+    await savedWindow(w.t, 'leak', MAIN_LIST, 'https://example.com/leaked');
+    await w.t.commit.inQueue((tree) => void tree.update<TabNode>('leak-tab', { title }));
+    await w.t.settle();
+    await expect(expectNoSink(w.t, w.secret)).rejects.toThrow(
+      /database: leak-tab.*backup.*log made-up.*session madeUpToo.*storage\.local madeUp.*place /s,
+    );
+  });
+
+  it('leaves a private title in a notice out, but not a private address there', async () => {
+    const w = await privateWorld();
+    w.t.said(`Restored ${titleSecret(w.secret)}`);
+    await expectNoSink(w.t, w.secret, { ids: w.ids });
+    w.t.said(`Restored https://${w.secret}.example/one`);
+    await expect(expectNoSink(w.t, w.secret)).rejects.toThrow(/notice /);
   });
 
   it('finds the id of a private entry in the log', async () => {
@@ -1022,7 +1071,7 @@ const paths: Record<string, Path> = {
       children: [],
       chromeTabId: null,
       url: `https://${k.secret}.example/older`,
-      title: 'Older',
+      title: `Older ${titleSecret(k.secret)}`,
       pinned: false,
       active: false,
     };

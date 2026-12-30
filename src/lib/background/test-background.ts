@@ -867,9 +867,10 @@ export interface PrivateIds {
 }
 
 /**
- * Every sink, checked for a private secret (put it into addresses: a notice may name an
- * entry by its title, decision 0002) and for the private entries' ids. Sync rounds run first if the
- * background has a storage location. `keptIn`: the stored private list the secret belongs
+ * Every sink, checked for a private secret (put it into addresses), for the private entries'
+ * ids and for `title`, a second secret put into titles: a notice may name an entry by its
+ * title (decision 0002), so that one is looked for everywhere but in notices. Sync rounds run
+ * first if the background has a storage location. `keptIn`: the stored private list the secret belongs
  * to; it may be in this device's own stores of that list in the clear (its database rows,
  * parked entries and page texts, decision 0011), and nowhere else either.
  *
@@ -882,7 +883,7 @@ export interface PrivateIds {
 export async function expectNoSink(
   t: TestBackground,
   secret: string,
-  { keptIn, ids = {} }: { keptIn?: ListId; ids?: PrivateIds } = {},
+  { keptIn, ids = {}, title }: { keptIn?: ListId; ids?: PrivateIds; title?: string } = {},
 ): Promise<void> {
   // Two rounds: a device's first one may only give its first list an id of its own.
   if (t.place) {
@@ -893,16 +894,17 @@ export async function expectNoSink(
   const nodeIds = [...(ids.nodes ?? [])];
   const numbers = new Set(ids.numbers ?? []);
   /** Where in a value the secret or an id is, with a little around it; empty if nowhere. */
-  const hit = (value: unknown) => {
+  const inTitles = title === undefined ? [] : [title];
+  const hit = (value: unknown, titles = inTitles) => {
     const text = typeof value === 'string' ? value : asText(value);
-    const at = [secret, ...nodeIds.map((id) => `"${id}"`)]
+    const at = [secret, ...titles, ...nodeIds.map((id) => `"${id}"`)]
       .map((needle) => text.indexOf(needle))
       .find((index) => index >= 0);
     return at === undefined ? '' : text.slice(Math.max(0, at - 40), at + 60);
   };
   const holds = (value: unknown) => hit(value) !== '';
-  const check = (where: string, value: unknown) => {
-    const found = hit(value);
+  const check = (where: string, value: unknown, titles = inTitles) => {
+    const found = hit(value, titles);
     if (found) reached.push(`${where} (…${found}…)`);
   };
   const mayKeep = (listId: ListId) => keptIn !== undefined && listId === keptIn;
@@ -938,7 +940,7 @@ export async function expectNoSink(
   check('diagnostic file', t.diagnostics());
   for (const view of t.views) {
     if (view.type === 'diagnostics') check('diagnostic file sent', view.data);
-    if (view.type === 'notice') check(`notice "${view.message}"`, view.message);
+    if (view.type === 'notice') check(`notice "${view.message}"`, view.message, []);
   }
   for (const entry of t.logged) {
     check(`log ${entry.kind}`, entry);
@@ -954,7 +956,9 @@ export async function expectNoSink(
   const session = [...t.session, await fakeBrowser.storage.session.get()];
   for (const items of session) {
     for (const [key, value] of Object.entries(items)) {
-      if (key !== 'privateList' && asText(value).includes(secret)) reached.push(`session ${key}`);
+      if (key === 'privateList') continue;
+      const text = asText(value);
+      if ([secret, ...inTitles].some((s) => text.includes(s))) reached.push(`session ${key}`);
     }
   }
   for (const [name, area] of Object.entries({

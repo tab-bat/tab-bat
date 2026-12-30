@@ -7,6 +7,9 @@
  * - the devices agree on the shared list;
  * - every entry a user made and no user deleted is there, on every device that should have it;
  * - no entry changed its list;
+ * - no change is lost: a tab's title, a window's name and the parent an entry was moved to are
+ *   not what a user had replaced, what was set last went out, and the newest time holds
+ *   (`Changes`);
  * - no read position (cursor) claims a pack whose events are not in the record.
  *
  * What a run does (fixed seeds, so that a failing run can be repeated with its seed):
@@ -88,10 +91,93 @@ export function seeded(seed: number): Random {
 
 // --- What the users did ----------------------------------------------------------------------
 
-/** Every entry a user made (with its list) and every one a user deleted. */
+/** What of an entry is followed through a run: a tab's title, a window's name, the parent. */
+type Followed = 'title' | 'name' | 'parent';
+
+/** One value of a followed part of an entry. */
+interface Value {
+  /** How often it was set: made with the entry, set by a user, or set again by an old copy. */
+  set: number;
+  /** The device of the user who set it last. */
+  by: string;
+  /** A user saw it and put another one in its place, on this device. */
+  replacedOn?: string;
+}
+
+/**
+ * What users set, and what they saw when they did. Which of two changes made at once wins is
+ * decided by times this does not know; but what a user saw and replaced was older on every
+ * clock, so it can never be what holds at the end. If it is, the change that replaced it is
+ * lost, also when all devices agree. Titles and names are given out once each; a parent can be
+ * set again (moved away and back), and then either of the two may hold: it is not judged.
+ */
+export class Changes {
+  private readonly values = new Map<string, Map<string, Value>>();
+
+  private of(what: Followed, id: NodeId): Map<string, Value> {
+    const key = `${what} ${id}`;
+    let values = this.values.get(key);
+    if (!values) this.values.set(key, (values = new Map()));
+    return values;
+  }
+
+  /** A value was set on a device: with the entry, by a user, or again by an old copy. */
+  set(what: Followed, id: NodeId, value: string, by: string): void {
+    const values = this.of(what, id);
+    values.set(value, { set: (values.get(value)?.set ?? 0) + 1, by });
+  }
+
+  /** A user replaced the value the device showed by another one. */
+  replace(what: Followed, id: NodeId, from: string, to: string, by: string): void {
+    const seen = this.of(what, id).get(from);
+    if (seen) seen.replacedOn ??= by;
+    this.set(what, id, to, by);
+  }
+
+  /**
+   * A user deleted the entry: what that user changed in it before may not have gone out any
+   * more, so that a change made elsewhere can bring it back without it.
+   */
+  deleted(id: NodeId, by: string): void {
+    for (const what of ['title', 'name', 'parent'] as const) {
+      for (const value of this.of(what, id).values()) {
+        if (value.replacedOn === by) delete value.replacedOn;
+      }
+    }
+  }
+
+  /** What a user set and nobody replaced since: it has to have gone out. */
+  *standing(): Generator<{ what: Followed; id: NodeId; value: string; by: string }> {
+    for (const [key, values] of this.values) {
+      const [what, id] = key.split(' ') as [Followed, NodeId];
+      for (const [value, { by, replacedOn }] of values) {
+        if (replacedOn === undefined) yield { what, id, value, by };
+      }
+    }
+  }
+
+  /** The device where a user replaced the value for good, if one did. */
+  replaced(what: Followed, id: NodeId, value: string): string | undefined {
+    const known = this.of(what, id).get(value);
+    return known?.set === 1 ? known.replacedOn : undefined;
+  }
+}
+
+/** A followed part of an entry as text (a window without a name: empty). */
+function followed(node: TreeNode, what: Followed): string {
+  if (what === 'parent') return node.parentId ?? '';
+  return String((node as unknown as Record<string, unknown>)[what] ?? '');
+}
+
+/** What is followed of an entry of the shared list. */
+const followedOf = (node: TreeNode): Followed[] =>
+  node.type === 'window' ? ['name'] : ['title', 'parent'];
+
+/** Every entry a user made (with its list), every one a user deleted, and what users changed. */
 export class Ledger {
   readonly made = new Map<NodeId, { list: ListId; by: string }>();
   readonly deleted = new Set<NodeId>();
+  readonly changes = new Changes();
 }
 
 // --- The world ------------------------------------------------------------------------------
@@ -208,6 +294,7 @@ export class World {
   /** The end of the run: everything still on its way arrives. */
   settling = false;
   private made = 0;
+  private renamed = 0;
   private chromeIds = 1;
 
   constructor(
@@ -302,11 +389,59 @@ export class World {
     else if (before !== text) this.problem(`pack ${key} written twice with different events`);
   }
 
+  /** Every event that went out so far (into a place, or handed over). */
+  async sent(): Promise<RoomEvent[]> {
+    const open = this.layer.openPack;
+    if (!open) return this.bus.sent.flat();
+    const events: RoomEvent[] = [];
+    for (const data of this.archive.values()) events.push(...(await open(data)));
+    return events;
+  }
+
   problem(text: string): void {
     if (!this.problems.includes(text)) this.problems.push(text);
   }
 
   // --- Users ----------------------------------------------------------------------------------
+
+  /** A new entry of the shared list, with what is followed of it. */
+  private noteMade(device: Device, id: NodeId): void {
+    this.ledger.made.set(id, { list: this.layer.list, by: device.name });
+    const node = device.tree.require(id);
+    for (const what of followedOf(node)) {
+      this.ledger.changes.set(what, id, followed(node, what), device.name);
+    }
+  }
+
+  /** A title or name no other change gives, so that the end tells which one holds. */
+  private rename(device: Device, node: TreeNode, what: 'title' | 'name', text: string): string {
+    const to = `${text}@${this.step}.${this.renamed++}`;
+    this.ledger.changes.replace(what, node.id, followed(node, what), to, device.name);
+    return to;
+  }
+
+  /**
+   * What a copy of a device holds that never went out: sent when the copy comes back, with a
+   * time of then, it may win over what replaced it elsewhere meanwhile.
+   */
+  async unsent(device: Device): Promise<{ what: Followed; id: NodeId; value: string }[]> {
+    const state = (await device.record?.())?.state;
+    const out: { what: Followed; id: NodeId; value: string }[] = [];
+    for (const node of listNodes(device.tree, this.layer.list)) {
+      const known = state?.get(node.id);
+      // New in the copy: all of it goes out again, also a name it does not have.
+      const isNew = known === undefined;
+      for (const what of followedOf(node)) {
+        const value = followed(node, what);
+        // On the top level as its parent is gone: no one moved it there.
+        if (value === ROOT_ID) continue;
+        const there =
+          what === 'parent' ? known?.place?.value.parent : own(known?.fields ?? {}, what)?.value;
+        if (isNew || value !== String(there ?? '')) out.push({ what, id: node.id, value });
+      }
+    }
+    return out;
+  }
 
   private newId(by: string): NodeId {
     return `${by}${this.made++}`;
@@ -352,7 +487,7 @@ export class World {
         },
         ROOT_ID,
       );
-      this.ledger.made.set(id, { list, by: device.name });
+      this.noteMade(device, id);
       say(`window ${id}${open ? ' (open)' : ''}`);
     } else if (r < 0.4) {
       const id = this.newId(device.name);
@@ -372,18 +507,20 @@ export class World {
         },
         parent?.id ?? window.id,
       );
-      this.ledger.made.set(id, { list, by: device.name });
+      this.noteMade(device, id);
       say(`tab ${id} in ${parent?.id ?? window.id}${open ? ' (open)' : ''}`);
     } else if (r < 0.55 && tabs.length > 0) {
       const tab = this.rng.pick(tabs);
       // Its place in the queue as well, which several devices change at once.
       const queueOrder = this.step % 3 === 0 ? undefined : (this.step % 7) / 2;
-      tree.update(tab.id, { title: `${tab.id}@${this.step}`, queueOrder } as never);
-      say(`rename ${tab.id}`);
+      const title = this.rename(device, tab, 'title', tab.id);
+      tree.update(tab.id, { title, queueOrder } as never);
+      say(`rename ${tab.id} to ${title}`);
     } else if (r < 0.6) {
       const window = this.rng.pick(windows);
-      tree.update(window.id, { name: `w@${this.step}` } as never);
-      say(`name ${window.id}`);
+      const name = this.rename(device, window, 'name', 'w');
+      tree.update(window.id, { name } as never);
+      say(`name ${window.id} ${name}`);
     } else if (r < 0.72 && tabs.length > 0) {
       const tab = this.rng.pick(tabs);
       const targets = [...windows, ...tabs].filter(
@@ -391,6 +528,9 @@ export class World {
       );
       if (targets.length === 0) return;
       const target = this.rng.pick(targets);
+      if (target.id !== tab.parentId) {
+        this.ledger.changes.replace('parent', tab.id, tab.parentId!, target.id, device.name);
+      }
       tree.move(tab.id, target.id, this.rng.int(target.children.length + 1));
       say(`move ${tab.id} to ${target.id}`);
     } else if (r < 0.8 && this.layer.open) {
@@ -407,7 +547,10 @@ export class World {
       // Deleted by the user: with what is below it here.
       const node = this.rng.chance(0.7) && tabs.length > 0 ? this.rng.pick(tabs) : null;
       const gone = node ?? this.rng.pick(windows);
-      for (const n of [gone, ...tree.descendantsOf(gone.id)]) this.ledger.deleted.add(n.id);
+      for (const n of [gone, ...tree.descendantsOf(gone.id)]) {
+        this.ledger.deleted.add(n.id);
+        this.ledger.changes.deleted(n.id, device.name);
+      }
       tree.remove(gone.id);
       say(`delete ${gone.id}`);
     } else if (this.layer.ownLists) {
@@ -654,7 +797,8 @@ export class Bus<T> {
 
   constructor(private readonly world: World) {}
 
-  private readonly sent: T[] = [];
+  /** Everything handed over so far. */
+  readonly sent: T[] = [];
 
   /** A device joins; one joining late gets everything sent before. */
   join(member: string): void {
@@ -788,6 +932,71 @@ export class SharedPlace extends MemoryStore {
   }
 }
 
+// --- Mistakes, to test the harness itself -----------------------------------------------------
+
+/**
+ * The layer with a mistake in it: what users changed since a device's last round is taken back
+ * before its next one, so that it never goes out. All devices agree, and no entry is missing.
+ */
+export function takingBack(layer: Layer, what: Followed): Layer {
+  return {
+    ...layer,
+    async create(name, world) {
+      const device = await layer.create(name, world);
+      const last = new Map<NodeId, string>();
+      const note = () => {
+        last.clear();
+        for (const node of listNodes(device.tree, layer.list)) {
+          if (followedOf(node).includes(what)) last.set(node.id, followed(node, what));
+        }
+      };
+      return {
+        ...device,
+        get tree() {
+          return device.tree;
+        },
+        async round() {
+          const { tree } = device;
+          for (const [id, value] of last) {
+            const node = tree.get(id);
+            if (!node || followed(node, what) === value) continue;
+            if (what !== 'parent') tree.update(id, { [what]: value || undefined } as never);
+            else if (tree.get(value) && !tree.descendantsOf(id).some((d) => d.id === value)) {
+              tree.move(id, value);
+            }
+          }
+          await device.round();
+          note();
+        },
+        async restore(saved) {
+          await device.restore?.(saved);
+          note();
+        },
+      };
+    },
+  };
+}
+
+/** The layer with another mistake: at the end every tab shows the title it was made with. */
+export function showingFirstTitles(layer: Layer): Layer {
+  return {
+    ...layer,
+    async create(name, world) {
+      const device = await layer.create(name, world);
+      return {
+        ...device,
+        get tree() {
+          if (!world.settling) return device.tree;
+          const nodes = [...device.tree.all()];
+          return Tree.fromNodes(
+            nodes.map((node) => (node.type === 'tab' ? { ...node, title: node.id } : node)),
+          );
+        },
+      };
+    },
+  };
+}
+
 // --- The run ---------------------------------------------------------------------------------
 
 /** What happened in a run, as the message of a failing check. */
@@ -834,6 +1043,7 @@ async function run(world: World, layer: Layer, steps: number): Promise<void> {
   const saveAt = Math.floor(steps * 0.2);
   const backAt = Math.floor(steps * 0.65);
   let saved: unknown;
+  let unsent: Awaited<ReturnType<World['unsent']>> = [];
   const settleOne = async (device: Device) => {
     // Its last round with every place there, so that what it made is out.
     const { downUntil, fullUntil } = world.dav;
@@ -861,6 +1071,7 @@ async function run(world: World, layer: Layer, steps: number): Promise<void> {
     if (world.step === saveAt && old?.save) {
       world.at(old.name);
       saved = await old.save();
+      unsent = await world.unsent(old);
       world.trace.push(`${old.name} saved`);
     }
     if (world.step === backAt && old?.restore && saved !== undefined) {
@@ -872,6 +1083,9 @@ async function run(world: World, layer: Layer, steps: number): Promise<void> {
         if (made.by === old.name && made.list !== layer.list && !old.tree.get(id)) {
           world.ledger.deleted.add(id);
         }
+      }
+      for (const { what, id, value } of unsent) {
+        world.ledger.changes.set(what, id, value, old.name);
       }
       world.trace.push(`${old.name} comes back old`);
     }
@@ -925,6 +1139,46 @@ async function run(world: World, layer: Layer, steps: number): Promise<void> {
     await world.round(late);
   }
   check(world, [...live(), late]);
+  await checkChanges(world, live()[0]!);
+}
+
+/**
+ * No change of a user is lost, on the first device (they agree, `check`):
+ * - what holds is not something a user had replaced;
+ * - what was set last on a device went out, whether it won or not;
+ * - of the titles and names that went out, the one with the newest time holds.
+ */
+async function checkChanges(world: World, device: Device): Promise<void> {
+  const { changes, deleted } = world.ledger;
+  const newest = new Map<string, { hlc: string; value: string }>();
+  const out = new Set<string>();
+  for (const { node, hlc, fields, place } of await world.sent()) {
+    if (place) out.add(`parent ${node} ${place.parent}`);
+    for (const what of ['title', 'name'] as const) {
+      if (!fields || !Object.hasOwn(fields, what)) continue;
+      const value = String(fields[what] ?? '');
+      out.add(`${what} ${node} ${value}`);
+      const key = `${what} ${node}`;
+      if (hlc > (newest.get(key)?.hlc ?? '')) newest.set(key, { hlc, value });
+    }
+  }
+  for (const node of listNodes(device.tree, world.layer.list)) {
+    for (const what of followedOf(node)) {
+      const value = followed(node, what);
+      const by = changes.replaced(what, node.id, value);
+      if (by !== undefined) {
+        world.problem(`${what} of ${node.id}: ${value || 'none'} is back, replaced on ${by}`);
+      }
+      const last = newest.get(`${what} ${node.id}`)?.value;
+      if (last !== undefined && last !== value) {
+        world.problem(`${what} of ${node.id}: ${value || 'none'} holds, the newest is ${last}`);
+      }
+    }
+  }
+  for (const { what, id, value, by } of changes.standing()) {
+    if (deleted.has(id) || out.has(`${what} ${id} ${value}`)) continue;
+    world.problem(`${what} of ${id}: ${value || 'none'}, set on ${by}, never went out`);
+  }
 }
 
 /** The checks of a run's end. */

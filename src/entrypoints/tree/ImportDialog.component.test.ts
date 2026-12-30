@@ -4,7 +4,13 @@
  * that fits, and the windows then show for choosing as with any backup, grouped by the list
  * they come from.
  */
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/svelte';
+import {
+  fireEvent,
+  render,
+  screen,
+  waitFor as waitForASecond,
+  within,
+} from '@testing-library/svelte';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser } from 'wxt/browser';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
@@ -22,6 +28,13 @@ import { deviceId, listId, TestTree } from '@/lib/tree/test-tree';
 import { asking } from '@/lib/ui/ask.svelte';
 import { connectedView } from '@/test/view';
 import ImportDialog from './ImportDialog.svelte';
+
+/**
+ * Opening a backup derives keys, for real: on a busy machine that takes longer than the usual
+ * second a wait gets.
+ */
+const SLOW = 10_000;
+const waitFor = <T>(check: () => T) => waitForASecond(check, { timeout: SLOW });
 
 /** The file a storage location holds for a device and day, sealed with `key` if given. */
 async function dailyBackup(key?: CryptoKey): Promise<File> {
@@ -101,7 +114,7 @@ describe('importing the daily backup of a storage location', () => {
     expect(asked).toEqual([{ type: 'import-envelope' }]);
     expect(asking.current).toBeUndefined();
     expect(client.notice).toBeUndefined();
-    expect(await screen.findByText('Work')).toBeTruthy();
+    expect(await screen.findByText('Work', undefined, { timeout: SLOW })).toBeTruthy();
   });
 
   it('no key here: asked for; a wrong one is asked again, the right one opens it', async () => {
@@ -121,7 +134,7 @@ describe('importing the daily backup of a storage location', () => {
       { type: 'import-envelope', code: other },
       { type: 'import-envelope', code },
     ]);
-    expect(await screen.findByText('Work')).toBeTruthy();
+    expect(await screen.findByText('Work', undefined, { timeout: SLOW })).toBeTruthy();
   });
 
   it('another key here: said; giving up opens nothing and sends nothing', async () => {
@@ -149,7 +162,7 @@ describe('importing the daily backup of a storage location', () => {
     client.notice = undefined;
     await open(backup!, parts);
     expect(client.notice).toBeUndefined();
-    expect(await screen.findByText('Work')).toBeTruthy();
+    expect(await screen.findByText('Work', undefined, { timeout: SLOW })).toBeTruthy();
   });
 
   it('a damaged file from a storage location: a notice that says so, no dialog', async () => {

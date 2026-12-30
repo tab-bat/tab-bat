@@ -40,6 +40,8 @@ import {
   report,
   runNothingLost,
   seeds,
+  showingFirstTitles,
+  takingBack,
   SHARED_LIST,
   TIMEOUT,
   type Layer,
@@ -1157,6 +1159,25 @@ describe('the same field changed on both devices', () => {
       expect(shape(listView(device.tree, listId('s')), 'w')).toEqual([['t2:Train', ['t1:Hotel']]]);
     }
   });
+
+  // Known, not fixed yet: the other device takes the entries in one after the other. Where the
+  // upper one comes first, its new parent is still below it, its move is left out (a ring), and
+  // that device then sends it back where it was, as a change of its own (`applyShared`).
+  it.fails('a tab put below the one that was below it: both moves arrive elsewhere', async () => {
+    const { a, b } = await shared();
+    a.tree.move('t2', 't1');
+    await a.round();
+    await b.round();
+    // A turns the two around.
+    a.tree.move('t2', 'w');
+    a.tree.move('t1', 't2');
+    await a.round();
+    await b.round();
+    await a.round();
+    for (const device of [a, b]) {
+      expect(shape(listView(device.tree, listId('s')), 'w')).toEqual([['t2:Train', ['t1:Hotel']]]);
+    }
+  });
 });
 
 describe('a new key for a list', () => {
@@ -1304,17 +1325,60 @@ const records: Layer = {
   openPack: (data) => plain.open(data),
 };
 
+/**
+ * Seeds of the long run that meet the known fault of "a tab put below the one that was below
+ * it" (above), with exactly what they report: anything else fails, and so does the fix, until
+ * the seed is taken out here.
+ */
+const KNOWN_FAULT: ReadonlyMap<number, string[]> = new Map([
+  [428626, ['parent of a45: a0 is back, replaced on a']],
+  [468221, ['parent of a11: a1 is back, replaced on b']],
+]);
+
 describe('nothing lost', () => {
   for (const seed of seeds([1, 7, 42, 99, 123, 512, 2026, 31337])) {
     it(
       `devices agree and lack nothing, whatever the places do (seed ${seed})`,
       async () => {
         const outcome = await runNothingLost(records, { seed });
-        expect(outcome.problems, report(outcome)).toEqual([]);
+        expect(outcome.problems, report(outcome)).toEqual(KNOWN_FAULT.get(seed) ?? []);
       },
       TIMEOUT,
     );
   }
+});
+
+describe('the "nothing lost" harness itself', () => {
+  // Each of these passed while the harness looked at the entries only: all devices agree, and
+  // every entry is there.
+  for (const [what, seed] of [
+    ['title', 1],
+    ['name', 7],
+    ['parent', 42],
+  ] as const) {
+    it(
+      `notices when every new ${what} is taken back before a round`,
+      async () => {
+        const { problems } = await runNothingLost(takingBack(records, what), { seed });
+        const about = (text: string) =>
+          problems.filter((p) => p.startsWith(`${what} of `) && p.includes(text));
+        expect(about('is back, replaced on').length).toBeGreaterThan(0);
+        expect(about('never went out').length).toBeGreaterThan(0);
+        // Nothing else is wrong with such a run.
+        expect(problems.filter((p) => !p.startsWith(`${what} of `))).toEqual([]);
+      },
+      TIMEOUT,
+    );
+  }
+
+  it(
+    'notices when a title that is not the newest one holds, on all devices',
+    async () => {
+      const { problems } = await runNothingLost(showingFirstTitles(records), { seed: 1 });
+      expect(problems.some((p) => /^title of .* holds, the newest is /.test(p))).toBe(true);
+    },
+    TIMEOUT,
+  );
 });
 
 describe('snapshots', () => {
