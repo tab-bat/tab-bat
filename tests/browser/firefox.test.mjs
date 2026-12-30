@@ -1064,6 +1064,9 @@ test(
         };
         const label = (view) =>
           view.evaluate(() => document.querySelector('[data-drop-label]')?.textContent.trim());
+        for (const view of [tree, panel]) {
+          assert.ok(await waitFor(async () => (await saved(view)).length > 1), 'saved tabs shown');
+        }
         for (const [from, to] of [
           [tree, panel],
           [panel, tree],
