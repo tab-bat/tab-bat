@@ -4696,6 +4696,54 @@
     "tests": ["src/entrypoints/tree/TreeItem.component.test.ts"]
   },
   {
+    "id": "private-icon-tree-row",
+    "what": "the row of a private tab never loads its icon from a web address",
+    "file": "src/entrypoints/tree/TreeItem.svelte",
+    "pattern": "loadableFavicon(node.favIconUrl, offlineIcon(node))",
+    "mutation": "loadableFavicon(node.favIconUrl)",
+    "tests": ["src/entrypoints/tree/private-icons.component.test.ts"]
+  },
+  {
+    "id": "private-icon-window-name",
+    "what": "the name of a window made of its sites' icons loads none of a private tab from a web address",
+    "file": "src/entrypoints/tree/TreeItem.svelte",
+    "pattern": "loadableFavicon(tab.favIconUrl, offlineIcon(tab))",
+    "mutation": "loadableFavicon(tab.favIconUrl)",
+    "tests": ["src/entrypoints/tree/private-icons.component.test.ts"]
+  },
+  {
+    "id": "private-icon-tree-list",
+    "what": "which icons of the tree stay off the network is asked of the tab's list",
+    "file": "src/entrypoints/tree/TreeItem.svelte",
+    "pattern": "!client.iconFromSite(listOf(client.nodes, id), tab.chromeTabId !== null)",
+    "mutation": "false && tab",
+    "tests": ["src/entrypoints/tree/private-icons.component.test.ts"]
+  },
+  {
+    "id": "private-icon-quick-list",
+    "what": "the quick list never loads a private tab's icon from a web address",
+    "file": "src/entrypoints/tree/QuickList.svelte",
+    "pattern": "loadableFavicon(tab.favIconUrl, offline)",
+    "mutation": "loadableFavicon(tab.favIconUrl)",
+    "tests": ["src/entrypoints/tree/private-icons.component.test.ts"]
+  },
+  {
+    "id": "private-icon-drag-preview",
+    "what": "the preview at the landing spot never loads a private tab's icon from a web address",
+    "file": "src/entrypoints/tree/DropGhost.svelte",
+    "pattern": "loadableFavicon(node.favIconUrl, !fromSite)",
+    "mutation": "loadableFavicon(node.favIconUrl)",
+    "tests": ["src/entrypoints/tree/private-icons.component.test.ts"]
+  },
+  {
+    "id": "private-icon-read-only",
+    "what": "a private list shown read-only never loads its tabs' icons from a web address",
+    "file": "src/entrypoints/tree/RemoteMachines.svelte",
+    "pattern": "isListId(listId) && !client.iconFromSite(listId, false)",
+    "mutation": "false",
+    "tests": ["src/entrypoints/tree/private-icons.component.test.ts"]
+  },
+  {
     "id": "drop-label-clear-of-cursor",
     "what": "the label while dragging starts far enough right of the pointer to stay clear of the system cursor's move/copy box",
     "file": "src/lib/tree/drop-place.ts",
