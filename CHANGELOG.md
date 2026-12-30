@@ -8,6 +8,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 - The quick list at the toolbar icon now acts on the tab you are on. "This tab ›" has "Move to ›", "Add a copy to ›", "Close and keep" and, in a window worked tab by tab, "Delete without opening the next". Moving and copying show the same targets as "Move ›" in the tree, with a search.
 - After "Move to ›" in the quick list you go along: the tab is active in its new window, which comes to the front. Undo brings it back and makes it active again. "Move ›" in the tree leaves the window you are in at the front, as before.
+- In a window worked tab by tab, the quick list at the toolbar icon names the tab that opens next and has two new buttons. "Close and keep, open the next" keeps the current tab as a saved one, and "Open the next, leave this one open" opens the next beside it. Undo takes each back in one step.
+- When undo or redo closes the only open tab of a window and opens another one there, the window now stays open. Before, it closed and opened again.
 - The button that closes the current window and keeps it is now at the top right of the quick list, an X in a window symbol.
 - "Show in Tab-Bat" in the quick list shows the tab you are on, not only its window, also when the window is collapsed in the tree.
 - The right-click menu of web pages has only "Tab-Bat: Add link to ›" on links. "Add this page to" and "Move this tab to" are gone; both are in the quick list now. One setting under Settings → New and moved tabs, "Add entries to the right-click menu of web pages", switches the entry off; if you had switched "Add link to" off, it stays off.

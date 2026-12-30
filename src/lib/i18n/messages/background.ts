@@ -378,6 +378,7 @@ export default defineMessages({
     nextOnCloseStep: 'Tab by tab',
     /** Undo: a tab moved to another place in the queue. */
     queueStep: 'Move in the queue',
+    notTabByTab: 'This window is no longer worked tab by tab, so no next tab opened.',
     nextTabNone: 'No saved tab left in this window.',
     splitRefused:
       'Chrome could not show these tabs side by side (both pinned or both not, in the same group?).',
@@ -754,6 +755,8 @@ export default defineMessages({
       'Der Schlüssel der Liste lässt sich nur ändern, solange sie auf diesem Gerät geladen ist. Stell sie auf „Aktiv“ oder „Nur lesen“, warte den nächsten Abgleich ab und versuch es noch einmal.',
     nextOnCloseStep: 'Tab für Tab',
     queueStep: 'In der Warteschlange verschieben',
+    notTabByTab:
+      'Dieses Fenster wird nicht mehr Tab für Tab abgearbeitet, darum ging kein nächster Tab auf.',
     nextTabNone: 'Kein gespeicherter Tab mehr in diesem Fenster.',
     splitRefused:
       'Chrome konnte die Tabs nicht nebeneinander zeigen (beide angeheftet oder beide nicht, in derselben Gruppe?).',

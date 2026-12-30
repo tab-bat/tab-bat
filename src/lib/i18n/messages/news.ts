@@ -23,11 +23,18 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
-      '1.7': news({
-        title: 'This tab and this window, from the toolbar',
-        text: 'The Tab-Bat icon in the toolbar now acts on the tab you are on: “This tab ›” moves it to another window or tab group and takes you there, adds a copy there, or closes and keeps it. The X in a window symbol at the top right closes the whole window and keeps it. This replaces “Add this page to” and “Move this tab to” in the right-click menu of web pages; “Add link to” stays. “This tab ›” and the X are there while “Show the quick list at the toolbar icon” (Settings → The Tab-Bat window) is on.',
-        help: 'quick-list',
-      }),
+      '1.7': news(
+        {
+          title: 'This tab and this window, from the toolbar',
+          text: 'The Tab-Bat icon in the toolbar now acts on the tab you are on: “This tab ›” moves it to another window or tab group and takes you there, adds a copy there, or closes and keeps it. The X in a window symbol at the top right closes the whole window and keeps it. This replaces “Add this page to” and “Move this tab to” in the right-click menu of web pages; “Add link to” stays. “This tab ›” and the X are there while “Show the quick list at the toolbar icon” (Settings → The Tab-Bat window) is on.',
+          help: 'quick-list',
+        },
+        {
+          title: 'On to the next tab, and keep this one',
+          text: 'In a window worked tab by tab, the quick list at the toolbar icon names the tab that opens next. “Close and keep, open the next” keeps the current one as a saved tab. “Open the next, leave this one open” opens the next beside it.',
+          help: 'tab-by-tab',
+        },
+      ),
       '1.6': news(
         {
           title: 'A queue, tab by tab',
@@ -295,11 +302,18 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
-      '1.7': news({
-        title: 'Dieser Tab und dieses Fenster, an der Symbolleiste',
-        text: 'Das Symbol von Tab-Bat in der Symbolleiste kümmert sich jetzt auch um den Tab, in dem du gerade bist: „Dieser Tab ›“ verschiebt ihn in ein anderes Fenster oder eine Tabgruppe und nimmt dich dorthin mit, fügt dort eine Kopie hinzu oder schließt und behält ihn. Das X in einem Fenstersymbol oben rechts schließt das ganze Fenster und behält es. Das ersetzt „Diese Seite hinzufügen zu“ und „Diesen Tab verschieben nach“ im Rechtsklick-Menü von Webseiten. „Link hinzufügen zu“ bleibt. „Dieser Tab ›“ und das X gibt es, solange „Schnellwahl am Symbol in der Symbolleiste zeigen“ (Einstellungen → Das Tab-Bat-Fenster) an ist.',
-        help: 'quick-list',
-      }),
+      '1.7': news(
+        {
+          title: 'Dieser Tab und dieses Fenster, an der Symbolleiste',
+          text: 'Das Symbol von Tab-Bat in der Symbolleiste kümmert sich jetzt auch um den Tab, in dem du gerade bist: „Dieser Tab ›“ verschiebt ihn in ein anderes Fenster oder eine Tabgruppe und nimmt dich dorthin mit, fügt dort eine Kopie hinzu oder schließt und behält ihn. Das X in einem Fenstersymbol oben rechts schließt das ganze Fenster und behält es. Das ersetzt „Diese Seite hinzufügen zu“ und „Diesen Tab verschieben nach“ im Rechtsklick-Menü von Webseiten. „Link hinzufügen zu“ bleibt. „Dieser Tab ›“ und das X gibt es, solange „Schnellwahl am Symbol in der Symbolleiste zeigen“ (Einstellungen → Das Tab-Bat-Fenster) an ist.',
+          help: 'quick-list',
+        },
+        {
+          title: 'Weiter zum nächsten Tab, diesen behalten',
+          text: 'In einem Fenster, das du Tab für Tab abarbeitest, nennt die Schnellwahl am Symbol in der Symbolleiste den Tab, der als Nächstes aufgeht. „Schließen und behalten, nächsten öffnen“ behält den aktuellen als gespeicherten Tab. „Nächsten öffnen, diesen offen lassen“ öffnet den nächsten daneben.',
+          help: 'tab-by-tab',
+        },
+      ),
       '1.6': news(
         {
           title: 'Eine Warteschlange, Tab für Tab',

@@ -65,6 +65,11 @@ export interface Undoable {
    * (and redo) makes it the active tab of the window it is in then, without the focus.
    */
   front?: string;
+  /**
+   * The tab that was active before the step opened another beside it: undo makes it the active
+   * tab again, redo leaves the one it opens in front.
+   */
+  back?: string;
   /** A part that did not move (refused, taken back): the label of a step of several leaves it out. */
   refused?: boolean;
   /**

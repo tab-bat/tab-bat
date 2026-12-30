@@ -134,6 +134,12 @@ export type FromViewMessage =
   /** Closes an open tab or window in the browser but keeps it in the tree. */
   | { type: 'save-close'; nodeId: NodeId }
   /**
+   * Tab by tab, from the popup: opens the next tab beside the open one it shows (`nodeId`), and
+   * with `close` closes that one after it and keeps it saved (`stepOn`). `next`: the tab the
+   * popup named, missing when chance decides.
+   */
+  | { type: 'step-on'; nodeId: NodeId; close: boolean; next?: NodeId }
+  /**
    * Keeps the open tabs among the nodes open and closes the other open tabs of their
    * windows, which stay in the tree (see `othersClosedKept`). One step to undo.
    */

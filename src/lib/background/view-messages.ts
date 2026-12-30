@@ -109,6 +109,7 @@ export function createViewMessages(
     closeAsked,
     closingTogether,
     saveAndClose,
+    goOn,
     settledEntry,
     saveCloseOthers,
     saveCloseQuit,
@@ -281,6 +282,11 @@ export function createViewMessages(
       await saveAndClose(nodeId);
       return { ...named, reopen: [nodeId] };
     },
+    'step-on': async (message) =>
+      goOn(await settledEntry(message.nodeId), {
+        close: message.close === true,
+        ...(isNodeId(message.next) ? { shown: message.next } : {}),
+      }),
     'save-close-others': async (message) => saveCloseOthers(message.nodeIds),
     'save-close-all': async () => ({
       label: t.background.allWindowsClosed,

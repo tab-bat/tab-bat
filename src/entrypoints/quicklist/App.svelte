@@ -11,6 +11,7 @@
   import Icon from '../tree/Icon.svelte';
   import ConfirmOpen from '../tree/ConfirmOpen.svelte';
   import ConfirmAcross from '../tree/ConfirmAcross.svelte';
+  import NextTab from './NextTab.svelte';
   import ShowIn from './ShowIn.svelte';
   import TargetPick from './TargetPick.svelte';
   import ThisTab from './ThisTab.svelte';
@@ -235,6 +236,21 @@
     {/key}
   {:else}
     {#if currentTab}
+      <NextTab
+        nodes={client.nodes}
+        tab={currentTab}
+        onStep={(close, next) =>
+          andClose(
+            () =>
+              currentTab &&
+              client.send({
+                type: 'step-on',
+                nodeId: currentTab.id,
+                close,
+                ...(next === undefined ? {} : { next }),
+              }),
+          )}
+      />
       <ThisTab
         bind:this={thisTab}
         bind:open={tabOpen}

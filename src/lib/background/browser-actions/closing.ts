@@ -9,7 +9,9 @@ import { isBlankPage } from '../../tree/new-tab';
 import { nextOpenings } from '../../tree/next-tab';
 import { isKeptIn } from '../../tree/archive';
 import { openInPlaceOfBlank } from '../../tree/open-window';
+import { markOnly } from '../../tree/reading-mark';
 import { windowOf } from '../../tree/rules';
+import { nextForStep, stepOn } from '../../tree/step-on';
 import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { neverStored } from '../../tree/private-list';
 import { ROOT_ID, type NodeId } from '../../tree/types';
@@ -293,6 +295,69 @@ export function createClosingActions(
   }
 
   /**
+   * The two buttons of the popup in a window worked tab by tab: the next tab opens in its window
+   * and comes to the front, whatever else is open there, and takes the reading mark; then, with
+   * `close`, the tab the popup showed (`nodeId`) closes and stays saved, out of the queue. The
+   * next is the one the popup named (`shown`). One that does not open leaves everything as it
+   * is. Each part is saved before the next begins, so that a stop in between loses no tab; both
+   * are one step to undo.
+   */
+  async function goOn(
+    nodeId: NodeId,
+    { close, shown }: { close: boolean; shown?: NodeId },
+  ): Promise<Undoable | void> {
+    const { tree } = state.sync;
+    const at = stepOn(tree.map, nodeId);
+    if (!at) return notify(t.background.notTabByTab, { outcome: 'failed' });
+    const next = nextForStep(tree.map, at.windowId, shown);
+    if (!next) return notify(t.background.nextTabNone, { outcome: 'failed' });
+    log('step-on', { node: at.windowId, close, source: next.source });
+    await restore(next.id);
+    const opened = tree.get(next.id);
+    // Refused, which is said already.
+    if (opened?.type !== 'tab' || opened.chromeTabId === null) return;
+    if (windowOf(tree.map, next.id)?.id === at.windowId) {
+      state.sync.setReadingMarks(markOnly(tree.map, at.windowId, next.id));
+    }
+    if (next.wrapped) notify(t.background.nextTabWrapped, { transient: true });
+    const joins = crypto.randomUUID();
+    const first: Undoable = {
+      ...naming([next.id], t.background.opened, t.background.tabsOpened(1)),
+      close: [next.id],
+      joins,
+    };
+    if (!close) return { ...first, back: nodeId };
+    await commit.flush(first);
+    // The tab as it is now: gone, pinned or in another window meanwhile, it stays as it is.
+    const now = stepOn(tree.map, nodeId);
+    const tab = tree.get(nodeId);
+    if (now?.windowId !== at.windowId || tab?.type !== 'tab' || tab.chromeTabId === null) return;
+    if (now.close !== 'keep' && now.close !== 'discard') return;
+    const tabId = tab.chromeTabId;
+    const step: Undoable = {
+      ...naming([nodeId], t.background.closedNamed, t.background.closeStep),
+      reopen: [nodeId],
+      close: [next.id],
+      joins,
+    };
+    if (now.close === 'discard' && (await showsBlank(tabId))) {
+      state.sync.deleteNode(nodeId);
+    } else {
+      state.sync.doneReading(nodeId);
+      state.sync.saveTab(nodeId);
+    }
+    await commit.flush(step);
+    await closeTabs(tabId);
+  }
+
+  /** Whether the browser's tab shows an empty page also now; unknown counts as a page. */
+  async function showsBlank(tabId: number): Promise<boolean> {
+    // ignore: the tab is gone or unknown: its entry stays saved.
+    const tab = await browser.tabs.get(tabId).catch(() => undefined);
+    return tab !== undefined && isBlankPage(tab.pendingUrl || tab.url || '');
+  }
+
+  /**
    * "Close the other tabs and keep them": decided on the tree as it is now (`othersClosedKept`),
    * each tab closed by `saveAndClose` like "Close and keep", as one step to undo. A kept tab
    * comes to the front first where the tab in front closes.
@@ -523,6 +588,7 @@ export function createClosingActions(
     nextInPlaceOfBlankPages,
     awaitReopen,
     reopenWithNext,
+    goOn,
     saveAndClose,
     saveCloseCurrent,
     saveCloseOthers,

@@ -380,6 +380,13 @@ const messages: Record<FromViewMessage['type'], Row> = {
   'panel-window': { noNode: 'answered on arrival, before the queue; it names no entry' },
   activate: (w) => send(w, { type: 'activate', nodeId: w.one }),
   'save-close': (w) => send(w, { type: 'save-close', nodeId: w.one }),
+  // Worked tab by tab, with a saved tab to open next: once beside the current one, once asked to
+  // close and keep it, which a private window does not do.
+  'step-on': async (w) => {
+    await send(w, { type: 'set-next-on-close', nodeId: w.window, mode: 'order' });
+    await send(w, { type: 'step-on', nodeId: w.one, close: false, next: w.saved });
+    await send(w, { type: 'step-on', nodeId: w.one, close: true });
+  },
   'save-close-others': (w) => send(w, { type: 'save-close-others', nodeIds: [w.one] }),
   'save-close-all': (w) => send(w, { type: 'save-close-all' }),
   'save-close-quit': (w) => send(w, { type: 'save-close-quit' }),

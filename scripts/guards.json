@@ -5409,8 +5409,8 @@
     "id": "undo-takes-back-only-earlier-closes",
     "what": "undo looks for windows still open before it closes any, so that the one it closes itself is not taken back",
     "file": "src/lib/background/browser-actions/undo.ts",
-    "pattern": "      for (const nodeId of close) await saveAndClose(nodeId, { movesOn });\n    });\n",
-    "mutation": "      for (const nodeId of close) await saveAndClose(nodeId, { movesOn });\n    });\n    await stillOpenFor(step);\n",
+    "pattern": "        else await saveAndClose(nodeId, { movesOn });\n      }\n    });\n",
+    "mutation": "        else await saveAndClose(nodeId, { movesOn });\n      }\n    });\n    await stillOpenFor(step);\n",
     "tests": ["src/lib/background/move-across-order.test.ts"]
   },
   {
@@ -5836,5 +5836,61 @@
     "pattern": "if (marks.includes(UNKNOWN)) {",
     "mutation": "if (marks.length < 0) {",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "step-on-only-once-the-next-is-open",
+    "what": "going on tab by tab: a next tab that did not open leaves the current one open",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "if (opened?.type !== 'tab' || opened.chromeTabId === null) return;",
+    "mutation": "if (opened?.type !== 'tab') return;",
+    "tests": ["src/lib/background/step-on.test.ts"]
+  },
+  {
+    "id": "step-on-opened-saved-first",
+    "what": "the next tab is saved as open before the current one closes, so a stop in between loses neither",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "    await commit.flush(first);\n    // The tab as it is now",
+    "mutation": "    // The tab as it is now",
+    "tests": ["src/lib/background/step-on.test.ts"]
+  },
+  {
+    "id": "step-on-current-as-it-is-now",
+    "what": "a tab pinned or moved while the next one opened stays open",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "if (now.close !== 'keep' && now.close !== 'discard') return;",
+    "mutation": "",
+    "tests": ["src/lib/background/step-on.test.ts"]
+  },
+  {
+    "id": "step-on-blank-asked-again",
+    "what": "an entry goes only when the browser still shows an empty page in its tab",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "if (now.close === 'discard' && (await showsBlank(tabId))) {",
+    "mutation": "if (now.close === 'discard') {",
+    "tests": ["src/lib/background/step-on.test.ts"]
+  },
+  {
+    "id": "step-on-private-keeps-nothing",
+    "what": "a private window's tab is not closed as if it could be kept",
+    "file": "src/lib/tree/step-on.ts",
+    "pattern": "if (neverStored(listOf(nodes, tabId))) return 'private';",
+    "mutation": "",
+    "tests": ["src/lib/tree/step-on.test.ts"]
+  },
+  {
+    "id": "step-on-marked-blank-kept",
+    "what": "an empty page with a note or a star is kept like any other tab",
+    "file": "src/lib/tree/step-on.ts",
+    "pattern": "isBlankPage(tab.url) && !isKeptIn(tab, window) ? 'discard' : 'keep'",
+    "mutation": "isBlankPage(tab.url) ? 'discard' : 'keep'",
+    "tests": ["src/lib/tree/step-on.test.ts"]
+  },
+  {
+    "id": "undo-last-tab-closes-last",
+    "what": "undo closes a window's last tab only after the one it opens again there, so the window stays",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "const later = movesOn || !step.reopen?.length ? [] : closesLast(close);",
+    "mutation": "const later: NodeId[] = [];",
+    "tests": ["src/lib/background/step-on.test.ts"]
   }
 ]

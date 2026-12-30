@@ -4,7 +4,9 @@
 // to" adds the page there in the background, a private page only after the yes in the popup,
 // a popup closed before its answer adds nothing, and the X closes the window and keeps it. Its
 // page is read and clicked through `extension.getViews`, as BiDi does not reach it.
+// The buttons of a window worked tab by tab open the next tab and keep this one.
 // covers: src/entrypoints/quicklist/App.svelte, src/entrypoints/quicklist/ThisTab.svelte
+// covers: src/entrypoints/quicklist/NextTab.svelte
 // covers: src/entrypoints/quicklist/TargetPick.svelte, src/lib/background/link-menu.ts
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -225,6 +227,42 @@ test('Firefox: the popup', { timeout: 180000, skip }, async (t) => {
       (await tabsOf(opened.chromeWindowId)).some((x) => x.id === keep.chromeTabId),
       'with the tab, the same one',
     );
+  });
+
+  await t.test('tab by tab: the next opens, this one closes and stays saved', async () => {
+    const urls = [pages.url('step-1'), pages.url('step-2')];
+    const windowId = await namedWindow('Step by step', urls);
+    const window = await windowOf(windowId);
+    const entry = async (at) => (await withUrl(urls[at]))[0];
+    const isOpen = async (at) => (await entry(at)).chromeTabId !== null;
+    await s.send({ type: 'save-close', nodeId: (await entry(1)).id });
+    assert.ok(await waitFor(async () => !(await isOpen(1))));
+    await s.send({ type: 'set-next-on-close', nodeId: window.id, mode: 'order' });
+    await s.openPopup(windowId);
+    const line = () =>
+      s.inPopup((v) => v?.document.querySelector('.step-on p')?.textContent.replace(/\s+/g, ' '));
+    assert.ok(await waitFor(async () => /next: step-2/.test((await line()) ?? '')), 'named');
+    await press('.step-on button');
+    assert.ok(await waitFor(async () => (await isOpen(1)) && !(await isOpen(0))));
+    assert.ok(await popupGone());
+    assert.deepEqual(
+      (await tabsOf(windowId)).map((x) => x.url),
+      [urls[1]],
+      'in the same window',
+    );
+    await s.send({ type: 'undo' });
+    assert.ok(await waitFor(async () => (await isOpen(0)) && !(await isOpen(1))), 'undone');
+    assert.deepEqual(
+      (await tabsOf(windowId)).map((x) => x.url),
+      [urls[0]],
+      'the window stayed',
+    );
+    await s.openPopup(windowId);
+    await press('.step-on button:nth-of-type(2)');
+    assert.ok(await waitFor(async () => (await isOpen(0)) && (await isOpen(1))), 'beside');
+    const front = (await tabsOf(windowId)).find((x) => x.active);
+    assert.equal(front.url, urls[1], 'in front');
+    assert.ok(await popupGone());
   });
 
   await t.test('a private page only after the yes in the popup', async () => {

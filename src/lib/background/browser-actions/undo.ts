@@ -4,13 +4,14 @@ import { PRIVATE_MARK } from '../../diagnostics';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { openBefore } from '../../tree/open-window';
+import { tabsInOrder } from '../../tree/next-tab';
 import { neverStored } from '../../tree/private-list';
+import { windowOf } from '../../tree/rules';
 import { CLOSE_GONE_MS } from '../../tree/still-open';
 import type { BrowserWindow } from '../../tree/sync';
 import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
-import { ignoreGone } from '../browser-io';
 import type { Undoable, UndoStep } from '../commit';
-import { gone } from '../browser-io';
+import { closeTabs, gone, ignoreGone } from '../browser-io';
 import type { Background } from '../context';
 import { heldToBring, leaveBehind, openedAcross } from '../private-steps';
 import type { ClosingActions } from './closing';
@@ -79,8 +80,15 @@ export function createUndoActions(
     const close = [...(step.close ?? []), ...across];
     if (step.crossing) await keepBrowserOpen(openOf(close));
     const movesOn = step.crossing !== undefined;
+    // The last open tabs of a window that others open in again below close after those, so that
+    // the window stays, and with it the browser.
+    const later = movesOn || !step.reopen?.length ? [] : closesLast(close);
+    const laterTabs = openOf(later).tabIds;
     await closingTogether(async () => {
-      for (const nodeId of close) await saveAndClose(nodeId, { movesOn });
+      for (const nodeId of close) {
+        if (later.includes(nodeId)) state.sync.saveTab(nodeId);
+        else await saveAndClose(nodeId, { movesOn });
+      }
     });
     // Without the label, which names tabs and windows. The entries of private windows by the
     // list the step remembers: one deleted then is not in the tree to tell when logging.
@@ -126,7 +134,7 @@ export function createUndoActions(
       if (node.type === 'window' && node.chromeWindowId !== null) await applyGroups(node.id);
     }
     // Bring order and links in line with the browser again after the restore.
-    const windows = await bg.read.allWindows();
+    const windows = withoutTabs(await bg.read.allWindows(), laterTabs);
     dropClosed(windows, new Set([...(step.reopen ?? []), ...refused]));
     state.sync.reconcile(windows, { linkedHere: true });
     // Back in the archive, but its entries stay in the window they were opened in since; or
@@ -140,7 +148,9 @@ export function createUndoActions(
     for (const nodeId of [...(step.reopen ?? []), ...refused]) {
       await restore(nodeId, { asItWas });
     }
-    const front = step.front === undefined ? undefined : state.sync.tree.get(step.front);
+    await closeTabs(laterTabs);
+    const inFront = step.front ?? (kind === 'undo' ? step.back : undefined);
+    const front = inFront === undefined ? undefined : state.sync.tree.get(inFront);
     if (front?.type === 'tab' && front.chromeTabId !== null) {
       await ignoreGone(browser.tabs.update(front.chromeTabId, { active: true }));
     }
@@ -153,6 +163,7 @@ export function createUndoActions(
       close: step.reopen,
       ...(step.moveBack ? { moveBack: step.moveBack } : {}),
       ...(step.front ? { front: step.front } : {}),
+      ...(step.back ? { back: step.back } : {}),
       kind,
     };
   }
@@ -203,6 +214,31 @@ export function createUndoActions(
       state.sync.windowRemoved(node.chromeWindowId);
       state.sync.finishClosingOf(node.id);
     }
+  }
+
+  /**
+   * Those of the entries to close that are the last open tabs of their window; not of a private
+   * window, whose entries go with their tabs.
+   */
+  function closesLast(close: readonly NodeId[]): NodeId[] {
+    return close.filter((id) => {
+      const node = state.sync.tree.get(id);
+      if (node?.type !== 'tab' || node.chromeTabId === null) return false;
+      const window = windowOf(state.sync.tree.map, id);
+      if (!window || neverStored(window.listId)) return false;
+      return !tabsInOrder(state.sync.tree.map, window.id).some(
+        (tab) => tab.chromeTabId !== null && !close.includes(tab.id),
+      );
+    });
+  }
+
+  /** The browser's windows without tabs that are about to close, which are in no entry any more. */
+  function withoutTabs(windows: BrowserWindow[], tabIds: readonly number[]): BrowserWindow[] {
+    if (tabIds.length === 0) return windows;
+    return windows.map((window) => ({
+      ...window,
+      tabs: window.tabs.filter((tab) => !tabIds.includes(tab.id)),
+    }));
   }
 
   /** The browser's tabs and windows entries are open as. */
