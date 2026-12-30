@@ -34,6 +34,11 @@ export default defineMessages({
           text: 'Right-click a window in the tree and choose “Find duplicate tabs …”: you see which pages are open or saved there more than once, and pick the copy that stays. Select several windows to compare them together.',
           help: 'states',
         },
+        {
+          title: 'Sort windows with the favorites first',
+          text: 'In the context menu of a list head or a section, “Sort windows ›” has a new switch, “Favorites first, then named”. While it is on, every order brings your favorites to the top and the windows with a name below them. It is off until you switch it on.',
+          help: 'lists',
+        },
       ),
       '1.6': news(
         {
@@ -312,6 +317,11 @@ export default defineMessages({
           title: 'Doppelte Tabs in einem Fenster',
           text: 'Wähle per Rechtsklick auf ein Fenster im Baum „Doppelte Tabs finden …“: Du siehst, welche Seiten dort mehrfach offen oder gespeichert sind, und wählst, welche Kopie bleibt. Wähle mehrere Fenster aus, um sie zusammen zu vergleichen.',
           help: 'states',
+        },
+        {
+          title: 'Fenster sortieren, Favoriten zuerst',
+          text: 'Im Kontextmenü eines Listenkopfs oder Abschnitts hat „Fenster sortieren ›“ einen neuen Schalter: „Favoriten zuerst, dann benannte“. Ist er an, holt jede Reihenfolge deine Favoriten nach oben und darunter die Fenster mit Namen. Er ist aus, bis du ihn einschaltest.',
+          help: 'lists',
         },
       ),
       '1.6': news(

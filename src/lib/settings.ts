@@ -123,6 +123,14 @@ export const quickSortSetting = storage.defineItem<QuickSort>('local:quickSort',
   fallback: DEFAULT_QUICK_SORT,
 });
 
+/**
+ * "Favorites first, then named" in "Sort windows ›": as it was last used on this device. Not
+ * among the settings that travel.
+ */
+export const sortFavoritesFirstSetting = storage.defineItem<boolean>('local:sortFavoritesFirst', {
+  fallback: false,
+});
+
 /** What happens when a private window closes: it goes, or Tab-Bat offers to keep it. */
 export const privateCloseSetting = storage.defineItem<PrivateCloseMode>('local:privateClose', {
   fallback: 'discard',

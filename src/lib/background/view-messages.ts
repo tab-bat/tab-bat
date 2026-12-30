@@ -38,7 +38,7 @@ import {
   type WindowNode,
 } from '../tree/types';
 import { canOpenAtStart } from '../tree/start-windows';
-import { canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
+import { KEEP_ORDER, canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
 import { nextOnCloseKnownSetting } from '../settings';
 import { canOpenWithWindow } from '../tree/start-tabs';
 import { closeTabs, tellView } from './browser-io';
@@ -399,7 +399,11 @@ export function createViewMessages(
     'sort-windows': (message, port) => {
       // Not the private windows (no list id), as "Move all windows to ›" is not offered
       // there.
-      if (!isListId(message.listId) || !isSortWindowsBy(message.by)) return;
+      // Only a real `true` groups the windows; without groups there is no order to keep.
+      const favoritesFirst = message.favoritesFirst === true;
+      const { by } = message;
+      if (!isListId(message.listId)) return;
+      if (!isSortWindowsBy(by) && !(by === KEEP_ORDER && favoritesFirst)) return;
       const { sectionId } = message;
       // A section only in the list the view named; anything else as a section names no
       // heading of the tree (`sortedTopLevel`).
@@ -412,7 +416,8 @@ export function createViewMessages(
       if (!canSortWindows(state.sync.tree.map, scope)) return;
       // Only a real `true` turns the order around.
       const reversed = message.reversed === true;
-      const next = sortedTopLevel(state.sync.tree.map, scope, message.by, intlLocale(), reversed);
+      const way = { by, reversed, favoritesFirst };
+      const next = sortedTopLevel(state.sync.tree.map, scope, way, intlLocale());
       // Said to the view that asked, also when nothing moves: the rows moving are no sign for
       // a screen reader, and an order that is already right would look like an entry that
       // does nothing.
@@ -422,10 +427,14 @@ export function createViewMessages(
         return;
       }
       state.sync.tree.reorderChildren(ROOT_ID, next);
-      say((reversed ? t.background.windowsSortedReversed : t.background.windowsSorted)[message.by]);
-      return {
-        label: (reversed ? t.background.sortedByReversed : t.background.sortedBy)[message.by],
-      };
+      const text = t.background;
+      let label: string = text.sortedInGroups;
+      if (by !== KEEP_ORDER) {
+        label = (reversed ? text.sortedByReversed : text.sortedBy)[by];
+        if (favoritesFirst) label = text.sortedFavoritesFirst(label);
+      }
+      say(`${label}.`);
+      return { label };
     },
     'link-open-windows': async () => {
       const saved = state.sync.tree

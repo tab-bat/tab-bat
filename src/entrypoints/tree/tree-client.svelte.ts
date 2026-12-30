@@ -94,6 +94,7 @@ import {
 } from '@/lib/tree/private-list';
 import {
   collapsedListsSetting,
+  sortFavoritesFirstSetting,
   privateMoveNoAskSetting,
   privateLeaveNoAskSetting,
   nextOnCloseKnownSetting,
@@ -350,6 +351,8 @@ export class TreeClient {
   recentTargets = $state<number>(linkMenuRecentSetting.fallback);
   /** The entries "Find a target …" of "Move ›" picks a target for, in the quick list. */
   movePicking = $state<NodeId[] | undefined>();
+  /** Whether "Sort windows ›" puts the favorites first, then the named windows. */
+  sortFavoritesFirst = $state(sortFavoritesFirstSetting.fallback);
   /** The windows whose duplicate tabs are asked for, until the clean-up takes them. */
   duplicatesAsked = $state.raw<readonly NodeId[] | undefined>();
 
@@ -817,6 +820,8 @@ export class TreeClient {
     nextOnCloseKnownSetting.watch((value) => (this.nextOnCloseKnown = value));
     listStatusSetting.watch((value) => (this.listStatus = value));
     collapsedListsSetting.watch((value) => (this.collapsedLists = value));
+    void sortFavoritesFirstSetting.getValue().then((on) => (this.sortFavoritesFirst = on));
+    sortFavoritesFirstSetting.watch((on) => (this.sortFavoritesFirst = on));
     void clickModeSetting.getValue().then((mode) => (this.clickMode = mode));
     void windowLabelSetting.getValue().then((mode) => (this.windowLabel = mode));
     clickModeSetting.watch((mode) => (this.clickMode = mode));
@@ -1498,6 +1503,12 @@ export class TreeClient {
       n = n.parentId === null ? undefined : this.nodes.get(n.parentId);
     }
     return undefined;
+  }
+
+  /** "Favorites first, then named" in "Sort windows ›": kept for the next time, on this device. */
+  setSortFavoritesFirst(on: boolean): void {
+    this.sortFavoritesFirst = on;
+    void sortFavoritesFirstSetting.setValue(on);
   }
 
   setFollowActive(follow: boolean): void {

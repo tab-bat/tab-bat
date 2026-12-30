@@ -210,7 +210,7 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'Each device chooses how it shows a list: active in the tree, read only at the bottom, or not loaded',
           'Move windows between lists by dragging them onto a list’s head, in the quick list, or with “Move ›” and “Copy into list ›”. A list’s head moves or copies all its windows at once',
-          '“Sort windows ›” on a list’s head or a section heading puts its windows in order once, by name, tab count or last used. Undo takes it back',
+          '“Sort windows ›” on a list’s head or a section heading puts its windows in order once, by name, tab count or last used, if you like with the favorites first. Undo takes it back',
           'Tabs and windows dropped on a list’s head, or moved there with Ctrl+X, go to the end of that list, also of an empty one. The arrow keys stop on the heads',
           'Windows opened from a window of a list stay in that list',
           'With a storage location, the lists of your other devices arrive as not loaded, and you choose which ones to load. From a list loaded read only, you can open a window or copy it into your own list',
@@ -589,7 +589,7 @@ export const features: Record<Language, FeaturesText> = {
         points: [
           'Jedes Gerät wählt, wie es eine Liste zeigt: aktiv im Baum, nur lesend unten oder nicht geladen',
           'Fenster wechseln die Liste, wenn du sie auf den Kopf einer Liste ziehst, in der Schnellwahl oder mit „Verschieben ›“ und „In Liste kopieren ›“. Der Kopf einer Liste verschiebt oder kopiert alle ihre Fenster auf einmal',
-          '„Fenster sortieren ›“ am Kopf einer Liste oder an einer Abschnittsüberschrift ordnet ihre Fenster einmal, nach Name, Anzahl der Tabs oder letzter Nutzung. Rückgängig nimmt es zurück',
+          '„Fenster sortieren ›“ am Kopf einer Liste oder an einer Abschnittsüberschrift ordnet ihre Fenster einmal, nach Name, Anzahl der Tabs oder letzter Nutzung, auf Wunsch mit den Favoriten zuerst. Rückgängig nimmt es zurück',
           'Tabs und Fenster, die du auf den Kopf einer Liste ziehst oder mit Strg+X dorthin verschiebst, kommen ans Ende dieser Liste, auch einer leeren. Die Pfeiltasten halten auf den Köpfen',
           'Fenster, die aus einem Fenster einer Liste geöffnet werden, bleiben in dieser Liste',
           'Mit einem Speicherort kommen die Listen deiner anderen Geräte als nicht geladen an, und du wählst, welche du lädst. Nur lesend öffnest du ein Fenster von dort oder übernimmst es in deine eigene Liste',

@@ -15,7 +15,7 @@ import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
 import type { CollapseScope, FoldedAway } from './tree/navigation';
-import type { SortWindowsBy } from './tree/sort-windows';
+import type { SortOrder } from './tree/sort-windows';
 import type { NextOpening } from './tree/next-tab';
 import type { OpenedPrivately } from './tree/opened-privately';
 import type { QueueMove } from './tree/queue';
@@ -311,14 +311,17 @@ export type FromViewMessage =
   | { type: 'collapse-all'; scope: CollapseScope; collapsed: boolean }
   /**
    * Sorts the windows of a list (each section on its own), or with `sectionId` of one
-   * section, once: one undo step, one save. `reversed` sorts the other way round.
+   * section, once: one undo step, one save. `reversed` sorts the other way round;
+   * `favoritesFirst` puts the favorites at the top, then the named windows, each group in the
+   * order asked for, or as it is (`kept`, only with the groups).
    */
   | {
       type: 'sort-windows';
       listId: ListId;
       sectionId?: NodeId;
-      by: SortWindowsBy;
+      by: SortOrder;
       reversed?: boolean;
+      favoritesFirst?: boolean;
     }
   /** Adds the windows of an import file (already read and filtered) as saved windows. */
   /** With `replace`, everything in the tree goes first (after a backup). */

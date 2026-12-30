@@ -497,6 +497,7 @@ const messages: Record<FromViewMessage['type'], Row> = {
   // The private windows are not sorted; sorting the list beside them takes nothing of theirs.
   'sort-windows': async (w) => {
     await send(w, { type: 'sort-windows', listId: PRIVATE_LIST, by: 'name' });
+    await send(w, { type: 'sort-windows', listId: PRIVATE_LIST, by: 'kept', favoritesFirst: true });
     await send(w, { type: 'sort-windows', listId: MAIN_LIST, by: 'used' });
   },
   import: {

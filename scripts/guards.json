@@ -6068,5 +6068,13 @@
     "pattern": "({ type: 'delete' as const, nodeId, skipNext: true })",
     "mutation": "({ type: 'delete' as const, nodeId })",
     "tests": ["src/lib/background/remove-duplicates.test.ts"]
+  },
+  {
+    "id": "sort-groups-need-true",
+    "what": "only a real true sorts in groups, and without groups there is no order to keep",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "const favoritesFirst = message.favoritesFirst === true;",
+    "mutation": "const favoritesFirst = Boolean(message.favoritesFirst);",
+    "tests": ["src/lib/background/sort-windows.test.ts"]
   }
 ]

@@ -31,6 +31,7 @@ function stubClient(
     listLabel: (list) => list.name,
     windowLabel: 'domains',
     collapsedLists: [],
+    sortFavoritesFirst: false,
     isOpen: countsAsOpen,
     selectedFor: (id) => (selected.includes(id) && selected.length > 1 ? selected : [id]),
     targetsFor: (id) => (selected.includes(id) && selected.length > 1 ? selected : [id]),
@@ -914,6 +915,7 @@ describe('menuFor', () => {
         [text.sortByName, text.sortByNameReversed],
         [text.sortByTabs, text.sortByTabsReversed],
         [text.sortByUsed, text.sortByUsedReversed],
+        [text.sortFavoritesFirst, text.sortKeepOrder],
         [text.back],
       ]);
       for (const item of choices.slice(0, 3).flat()) item.run();
@@ -924,6 +926,41 @@ describe('menuFor', () => {
         { type: 'sort-windows', listId: MAIN_LIST, by: 'tabs', reversed: true },
         { type: 'sort-windows', listId: MAIN_LIST, by: 'used' },
         { type: 'sort-windows', listId: MAIN_LIST, by: 'used', reversed: true },
+      ]);
+    });
+
+    it('"Favorites first" goes along with every order, and offers the groups alone', () => {
+      const { client, sent } = sorting();
+      const turned: boolean[] = [];
+      const set = { setSortFavoritesFirst: (on: boolean) => turned.push(on) };
+      const choices = () => menuFor(client, { nodeId: '', listId: MAIN_LIST }, options('sort'));
+      Object.assign(client, set, { sortFavoritesFirst: false });
+      // The groups alone need the switch: greyed without it, at the same place and size.
+      const hint = text.sortKeepOrderHint;
+      expect(choices()[3]).toMatchObject([
+        { checked: false, stay: true },
+        { label: text.sortKeepOrder, disabled: true, hint },
+      ]);
+      choices()[3]![0]!.run();
+      Object.assign(client, { sortFavoritesFirst: true });
+      expect(choices()[3]!.map((item) => [item.label, item.checked])).toEqual([
+        [text.sortFavoritesFirst, true],
+        [text.sortKeepOrder, undefined],
+      ]);
+      expect(choices()[3]![1]).toMatchObject({ disabled: false, hint });
+      choices()[3]![0]!.run();
+      expect(turned).toEqual([true, false]);
+      choices()[2]![1]!.run();
+      choices()[3]![1]!.run();
+      expect(sent).toEqual([
+        {
+          type: 'sort-windows',
+          listId: MAIN_LIST,
+          by: 'used',
+          reversed: true,
+          favoritesFirst: true,
+        },
+        { type: 'sort-windows', listId: MAIN_LIST, by: 'kept', favoritesFirst: true },
       ]);
     });
 

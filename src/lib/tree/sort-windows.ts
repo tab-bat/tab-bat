@@ -1,7 +1,8 @@
 /**
  * "Sort windows ›" at a list's head and at a section heading: the windows of a list (or of one
  * section) put in order once, by name, by tab count or by when they were used last, each in
- * either direction. Nothing keeps them sorted: the order then stays as the user leaves it.
+ * either direction, and if wanted in groups: the favorites first, then the named windows.
+ * Nothing keeps them sorted: the order then stays as the user leaves it.
  */
 import { tabsOf } from './labels';
 import {
@@ -22,6 +23,36 @@ export type SortWindowsBy = (typeof SORT_WINDOWS_BYS)[number];
 
 export function isSortWindowsBy(value: unknown): value is SortWindowsBy {
   return (SORT_WINDOWS_BYS as readonly unknown[]).includes(value);
+}
+
+/** The order within the groups when only they are wanted: as it is. */
+export const KEEP_ORDER = 'kept';
+export type SortOrder = SortWindowsBy | typeof KEEP_ORDER;
+
+/** The groups of "favorites first", from the top. */
+const WINDOW_GROUPS = ['favorite', 'named', 'unnamed'] as const;
+export type WindowGroup = (typeof WINDOW_GROUPS)[number];
+
+/** The group of a window: a favorite is one with or without a name of its own. */
+export function windowGroup(window: WindowNode): WindowGroup {
+  if (window.favoriteAt !== undefined) return 'favorite';
+  return nameOf(window) === undefined ? 'unnamed' : 'named';
+}
+
+/** The entries in the groups of their windows, in each group in the order they come in. */
+export function inWindowGroups<T>(entries: readonly T[], windowOf: (entry: T) => WindowNode): T[] {
+  return WINDOW_GROUPS.flatMap((group) =>
+    entries.filter((entry) => windowGroup(windowOf(entry)) === group),
+  );
+}
+
+/** How the windows are put in order. */
+export interface SortWay {
+  by: SortOrder;
+  /** The other way round (see `sortUnits`); within the groups only, which keep their places. */
+  reversed?: boolean;
+  /** The favorites at the top, then the named windows, then the others. */
+  favoritesFirst?: boolean;
 }
 
 /**
@@ -111,13 +142,7 @@ function sortUnits(
  * One stretch of the top level between section headings (`ids` without the heading), sorted:
  * entries before its first window stay at its start, each window takes what follows it.
  */
-function sortStretch(
-  nodes: Nodes,
-  ids: NodeId[],
-  by: SortWindowsBy,
-  reversed: boolean,
-  locale: string,
-): NodeId[] {
+function sortStretch(nodes: Nodes, ids: NodeId[], way: SortWay, locale: string): NodeId[] {
   const lead: NodeId[] = [];
   const units: Unit[] = [];
   for (const id of ids) {
@@ -126,7 +151,10 @@ function sortStretch(
     else if (units.length > 0) units.at(-1)!.ids.push(id);
     else lead.push(id);
   }
-  return [...lead, ...sortUnits(nodes, units, by, reversed, locale).flatMap((unit) => unit.ids)];
+  const { by, reversed = false, favoritesFirst = false } = way;
+  const ordered = by === KEEP_ORDER ? units : sortUnits(nodes, units, by, reversed, locale);
+  const grouped = favoritesFirst ? inWindowGroups(ordered, (unit) => unit.window) : ordered;
+  return [...lead, ...grouped.flatMap((unit) => unit.ids)];
 }
 
 /**
@@ -134,15 +162,13 @@ function sortStretch(
  * sort). Only the entries of the list move, and only among the places they hold: section
  * headings stay where they are and each section is sorted on its own (from a heading, only
  * that section), the windows before the first section among themselves; archived windows
- * keep their places; a note on the top level goes with the window above it. `reversed` sorts
- * the other way round (see `sortUnits`).
+ * keep their places; a note on the top level goes with the window above it.
  */
 export function sortedTopLevel(
   nodes: Nodes,
   scope: SortScope,
-  by: SortWindowsBy,
+  way: SortWay,
   locale: string,
-  reversed = false,
 ): NodeId[] | undefined {
   const where = resolve(nodes, scope);
   if (!where) return undefined;
@@ -162,7 +188,7 @@ export function sortedTopLevel(
   const flush = () => {
     const wanted = sectionId === undefined || heading === sectionId;
     if (heading !== undefined) sorted.push(heading);
-    sorted.push(...(wanted ? sortStretch(nodes, stretch, by, reversed, locale) : stretch));
+    sorted.push(...(wanted ? sortStretch(nodes, stretch, way, locale) : stretch));
   };
   for (const id of entries) {
     if (nodes.get(id)?.type === 'separator') {

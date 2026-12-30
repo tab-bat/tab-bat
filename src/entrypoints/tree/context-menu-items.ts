@@ -19,7 +19,13 @@ import {
   type TargetItem,
 } from '@/lib/tree/link-targets';
 import { listOf, listTargets, wholeList } from '@/lib/tree/lists';
-import { canSortWindows, SORT_WINDOWS_BYS, type SortScope } from '@/lib/tree/sort-windows';
+import {
+  canSortWindows,
+  KEEP_ORDER,
+  SORT_WINDOWS_BYS,
+  type SortOrder,
+  type SortScope,
+} from '@/lib/tree/sort-windows';
 import { titleTargets } from '@/lib/tree/page-title';
 import { keptPrivate, neverStored } from '@/lib/tree/private-list';
 import { oneByOneOpens } from '@/lib/tree/open-window';
@@ -50,14 +56,17 @@ export interface MenuItem {
   label: string;
   run: () => void;
   danger?: boolean;
-  /** Keeps the menu open, for items that switch to another list. */
+  /** Keeps the menu open, for items that switch to another list, and for a switch. */
   stay?: boolean;
+  /** A switch, and whether it is on: shown with a check mark, choosing it turns it. */
+  checked?: boolean;
   /** A colour sample in front of the label. */
   color?: SectionColor;
   /** The key that does the same, shown on the right. */
   key?: string;
   /**
-   * Shown but not usable; `hint` says why, under the label. The keys still reach it, so that
+   * Shown but not usable; `hint` says why, under the label (it may also stand under an entry
+   * that can be chosen). The keys still reach it, so that
    * the reason is read out, too; choosing it does nothing.
    */
   disabled?: boolean;
@@ -148,6 +157,8 @@ export type MenuClient = Omit<
     | 'moveToTarget'
     | 'findMoveTarget'
     | 'findDuplicates'
+    | 'sortFavoritesFirst'
+    | 'setSortFavoritesFirst'
     | 'usedTargets'
     | 'recentTargets'
   >,
@@ -1153,7 +1164,11 @@ function canSortIn(client: MenuClient, listId: ListId, scope: SortScope): boolea
 /**
  * The orders "Sort windows ›" offers, each in both directions as entries of their own (a
  * modifier key on the click would be reached by neither the keys nor a screen reader); each
- * sorts once. One group per order, so the two directions stand together.
+ * sorts once. One group per order, so the two directions stand together. Below them the
+ * switch that puts the favorites first with every order, and the groups alone, which need it.
+ * That entry is there while the switch is off too, greyed, and says the same under its label
+ * then as later: were the menu to grow or shrink with the switch, one that opens upwards would
+ * move, and a second click would sort instead of turning the switch back.
  */
 function sortItems(client: MenuClient, listId: ListId, sectionId?: NodeId): Groups {
   const text = t.contextMenu;
@@ -1162,19 +1177,37 @@ function sortItems(client: MenuClient, listId: ListId, sectionId?: NodeId): Grou
     tabs: [text.sortByTabs, text.sortByTabsReversed],
     used: [text.sortByUsed, text.sortByUsedReversed],
   };
-  return SORT_WINDOWS_BYS.map((by) =>
+  const favoritesFirst = client.sortFavoritesFirst;
+  const sort = (by: SortOrder, reversed = false) =>
+    client.send({
+      type: 'sort-windows',
+      listId,
+      by,
+      ...(reversed ? { reversed } : {}),
+      ...(favoritesFirst ? { favoritesFirst } : {}),
+      ...(sectionId !== undefined ? { sectionId } : {}),
+    });
+  const orders: Groups = SORT_WINDOWS_BYS.map((by) =>
     [false, true].map((reversed) => ({
       label: labels[by][reversed ? 1 : 0]!,
-      run: () =>
-        client.send({
-          type: 'sort-windows',
-          listId,
-          by,
-          ...(reversed ? { reversed } : {}),
-          ...(sectionId !== undefined ? { sectionId } : {}),
-        }),
+      run: () => sort(by, reversed),
     })),
   );
+  const groups: Item[] = [
+    {
+      label: text.sortFavoritesFirst,
+      checked: favoritesFirst,
+      stay: true,
+      run: () => client.setSortFavoritesFirst(!favoritesFirst),
+    },
+    {
+      label: text.sortKeepOrder,
+      disabled: !favoritesFirst,
+      hint: text.sortKeepOrderHint,
+      run: () => sort(KEEP_ORDER),
+    },
+  ];
+  return [...orders, groups];
 }
 
 /** The menu of a list's head. */
