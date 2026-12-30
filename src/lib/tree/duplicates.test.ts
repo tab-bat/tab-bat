@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
+  KEEP_NONE,
   canHoldDuplicates,
+  countedKey,
   duplicateRequestOf,
   duplicatesStillGoing,
   duplicatesToRemove,
   findDuplicates,
-  KEEP_NONE,
   sameAddressKey,
   suggestKeep,
   windowsWithDuplicates,
@@ -54,6 +55,18 @@ describe('finding duplicates', () => {
     const groups = findDuplicates(sample(), WITH);
     expect(groups.map((g) => g.tabs.map((tab) => tab.id))).toEqual([['a', 'a2']]);
     expect(groups[0]!.tabs[0]).toMatchObject({ windowLabel: 'Work', open: true });
+  });
+
+  it('new tabs and blank pages are no duplicates of each other', () => {
+    const blank = ['', 'about:blank', 'about:newtab', 'about:home', 'chrome://newtab/'];
+    const t = new TestTree();
+    t.window('w', {});
+    for (const [i, url] of [...blank, ...blank].entries()) t.tab(`t${i}`, 'w', { url });
+    expect(findDuplicates(t.nodes, WITH)).toEqual([]);
+    expect(findDuplicates(t.nodes, WITHOUT)).toEqual([]);
+    expect(windowsWithDuplicates(t.nodes, WITH)).toEqual([]);
+    for (const url of blank) expect(countedKey(url)).toBeUndefined();
+    expect(countedKey('https://x.example/a?b#c')).toBe('https://x.example/a?b');
   });
 
   it('a tab marked "Open with the window" stays, where the mark counts', () => {

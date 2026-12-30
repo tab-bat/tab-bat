@@ -6476,5 +6476,13 @@
     "pattern": "tabIds.some((id) => lately(this.askedTabs.get(id)))",
     "mutation": "false",
     "tests": ["src/lib/background/update-own-work.test.ts"]
+  },
+  {
+    "id": "blank-pages-no-duplicates",
+    "what": "new tab and blank pages are never offered as duplicates, nor said to be there twice",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "isBlankPage(url) ? undefined : ",
+    "mutation": "",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
   }
 ]

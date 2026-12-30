@@ -5,6 +5,7 @@
 import { isNodeId, isRecord } from '../guards';
 import { isKeptIn } from './archive';
 import { windowLabel } from './labels';
+import { isBlankPage } from './new-tab';
 import { neverStored } from './private-list';
 import { staysWhenClosed } from './start-windows';
 import {
@@ -52,6 +53,17 @@ export function sameAddressKey(
   parsed.hash = '';
   if (!withQuery) parsed.search = '';
   return parsed.href;
+}
+
+/**
+ * What an address is found by, here and for a tab that is in a window already
+ * (`already-there.ts`); none for a new tab or blank page, of which any window may have several.
+ */
+export function countedKey(
+  url: string,
+  options: Pick<DuplicateOptions, 'withQuery'> = { withQuery: true },
+): string | undefined {
+  return isBlankPage(url) ? undefined : sameAddressKey(url, options);
 }
 
 /** One entry of a group of duplicates. */
@@ -159,10 +171,11 @@ function comparedTabs(
       stack.push(...[...node.children].reverse());
       if (node.type !== 'tab') continue;
       place++;
-      if (node.url === '') continue;
+      const key = countedKey(node.url, options);
+      if (key === undefined) continue;
       const below = placedBelow(nodes, node);
       found.push({
-        key: `${listId}|${sameAddressKey(node.url, options)}`,
+        key: `${listId}|${key}`,
         tab: {
           id: node.id,
           title: node.title,
