@@ -6,9 +6,11 @@
   import { keepInView } from '@/lib/ui/keep-in-view';
   import { menuKeys } from '@/lib/ui/menu-keys';
   import {
+    HISTORY_AREAS,
     historyRows,
-    PRIVATE_STEPS_KEPT,
+    stepCount,
     UNDO_STEPS_KEPT,
+    type HistoryArea,
     type HistoryRow,
     type StepRow,
   } from '@/lib/undo-history';
@@ -23,43 +25,91 @@
   let { client, onEmptied }: Props = $props();
 
   let root = $state<HTMLElement>();
+  let historyButton = $state<HTMLElement>();
 
   /** Whether the history is open, and the time its "how long ago" counts from. */
   let open = $state(false);
   let now = $state(0);
 
-  const rows = $derived(historyRows(client.history));
+  /** Two tabs only while there are private steps: else the history is the one it always was. */
+  const both = $derived(stepCount(client.histories.private) > 0);
+  /** The tab chosen since the history was opened. */
+  let tab = $state<HistoryArea>('normal');
+  const area = $derived(both ? tab : 'normal');
+  const rows = $derived(historyRows(client.histories[area]));
   const side =
     (kind: StepRow['kind']) =>
     (row: HistoryRow): row is StepRow =>
       row.kind === kind;
   const undoRows = $derived(rows.filter(side('undo')));
   const redoRows = $derived(rows.filter(side('redo')));
-  const empty = $derived(undoRows.length + redoRows.length === 0);
+  const none = $derived(undoRows.length + redoRows.length === 0);
+  /** Neither history has a step. */
+  const empty = $derived(HISTORY_AREAS.every((one) => stepCount(client.histories[one]) === 0));
 
   function toggle() {
     now = Date.now();
+    // It opens with the history in use.
+    if (!open) tab = client.historyArea;
     open = !open;
+  }
+
+  /** The other history; the focus goes to the same place there: a tab, or the next step. */
+  async function show(next: HistoryArea, focus: 'tab' | 'menu') {
+    tab = next;
+    await tick();
+    if (focus === 'tab') tabOf(next)?.focus();
+    else focusNext();
+  }
+  const tabOf = (one: HistoryArea) => document.getElementById(`undo-history-tab-${one}`);
+  const other = $derived<HistoryArea>(area === 'normal' ? 'private' : 'normal');
+
+  /** ← and → change the history, on the tabs and in the menu; Shift+Tab and ↑ reach the tabs. */
+  function onItemsKeydown(event: KeyboardEvent) {
+    if (!both) return;
+    const onTab = (event.target as Element).closest('[role="tab"]') !== null;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      void show(other, onTab ? 'tab' : 'menu');
+    } else if (onTab && (event.key === 'Home' || event.key === 'End')) {
+      void show(event.key === 'Home' ? 'normal' : 'private', 'tab');
+    } else if (onTab && (event.key === 'ArrowDown' || (event.key === 'Tab' && !event.shiftKey))) {
+      focusNext();
+    } else if (!onTab && event.key === 'Tab' && event.shiftKey) {
+      tabOf(area)?.focus();
+    } else if (onTab && (event.key === 'Escape' || event.key === 'Tab')) {
+      open = false;
+      historyButton?.focus();
+    } else return;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   /** Takes back every step of its side up to and including the one chosen, as one action. */
   function choose(kind: 'undo' | 'redo', through: string) {
+    const of = area;
     open = false;
-    client.takeBack(kind, through);
+    client.takeBack(kind, { through, area: of });
   }
 
-  /** Forgets every step, after asking: the one thing here that cannot be undone. */
+  /** Forgets the steps shown, after asking: the one thing here that cannot be undone. */
   async function clear() {
+    const of = area;
+    const question =
+      of === 'private'
+        ? { title: t.dialogs.clearPrivateHistoryConfirm, text: t.dialogs.clearPrivateHistoryText }
+        : {
+            title: t.dialogs.clearHistoryConfirm,
+            text: both ? t.dialogs.clearNormalHistoryText : t.dialogs.clearHistoryText,
+          };
     open = false;
     // The focus is back on the button first: the question gives it back to what has it now.
     await tick();
     const yes = await confirmAction({
-      title: t.dialogs.clearHistoryConfirm,
-      text: t.dialogs.clearHistoryText,
+      ...question,
       action: t.dialogs.clearHistory,
       danger: true,
     });
-    if (yes) client.send({ type: 'clear-history' });
+    if (yes) client.send({ type: 'clear-history', ...(of === 'private' ? { area: of } : {}) });
     // Emptied while the question was open: the button it gives the focus back to is disabled.
     await tick();
     if (empty && document.activeElement === document.body) onEmptied?.();
@@ -73,9 +123,20 @@
    * Opened, the focus goes to the step Undo takes next (right above "Now"), else to the one
    * Redo takes next: where one is, not the oldest step at the top.
    */
-  function focusNow(menu: HTMLElement) {
-    queueMicrotask(() => menu.querySelector<HTMLElement>('[data-next]')?.focus());
+  function focusNow(node: HTMLElement) {
+    queueMicrotask(() => node.isConnected && focusNext());
   }
+  function focusNext() {
+    const items = root?.querySelector('[role="menu"]');
+    const next = items?.querySelector<HTMLElement>('[data-next]');
+    (next ?? items?.querySelector<HTMLElement>('[role="menuitem"]'))?.focus();
+  }
+
+  // The step with the focus went meanwhile (its private window closed): on with the next one.
+  $effect(() => {
+    void rows;
+    if (untrack(() => open) && document.activeElement === document.body) focusNext();
+  });
 
   // Nothing left to show (cleared, or the steps were forgotten meanwhile): closed. Before the
   // button is disabled, as the page would have the focus after that.
@@ -93,6 +154,7 @@
 
 <div class="history" bind:this={root}>
   <button
+    bind:this={historyButton}
     type="button"
     class="history-button"
     title={t.tree.historyTitle}
@@ -105,64 +167,105 @@
     <Icon name="history" />
   </button>
   {#if open}
-    <div class="history-items" use:keepInView={{ min: '16rem', max: '24rem' }}>
-      <div
-        role="menu"
-        aria-label={t.tree.history}
-        aria-describedby="undo-history-kept"
-        use:menuKeys={{ onClose: () => (open = false), focusFirst: false }}
-        use:focusNow
-      >
-        {#if undoRows.length > 0}
-          <div role="group" aria-label={t.tree.historyUndo}>
-            <!-- The time runs down: the oldest step at the top, an arrow down to "Now". -->
-            <div class="older" aria-hidden="true">{t.tree.historyOlder}</div>
-            <div class="steps past">
-              {#each undoRows as row (row.step.id)}
-                <button
-                  type="button"
-                  role="menuitem"
-                  data-next={row.count === 1 ? '' : undefined}
-                  title={t.tree.historyUndoTo(row.step.label, row.count)}
-                  onclick={() => choose('undo', row.step.id)}
-                >
-                  <span class="label">{row.step.label}</span>
-                  <span class="ago">{agoText(row.step.at, now, intlLocale())}</span>
-                </button>
-              {/each}
-            </div>
-          </div>
-        {/if}
-        <div class="now" role="separator" aria-label={t.tree.historyNow}>
-          <span aria-hidden="true">{t.tree.historyNow}</span>
+    <div
+      class="history-items"
+      use:keepInView={{ min: '16rem', max: '24rem' }}
+      onkeydowncapture={onItemsKeydown}
+    >
+      {#if both}
+        <div class="tabs" role="tablist" aria-label={t.tree.history}>
+          {#each HISTORY_AREAS as one (one)}
+            <button
+              type="button"
+              role="tab"
+              id="undo-history-tab-{one}"
+              aria-selected={area === one}
+              aria-controls="undo-history-panel"
+              tabindex={area === one ? 0 : -1}
+              onclick={() => void show(one, 'tab')}
+            >
+              {#if one === 'private'}
+                <Icon name="private" />
+                {t.tree.historyPrivate(stepCount(client.histories.private))}
+              {:else}
+                {t.tree.historyNormal}
+              {/if}
+            </button>
+          {/each}
         </div>
-        {#if redoRows.length > 0}
-          <div role="group" aria-label={t.tree.historyRedo}>
-            <div class="steps undone">
-              {#each redoRows as row (row.step.id)}
-                <button
-                  type="button"
-                  role="menuitem"
-                  class="redo"
-                  data-next={row.count === 1 && undoRows.length === 0 ? '' : undefined}
-                  title={t.tree.historyRedoTo(row.step.label, row.count)}
-                  onclick={() => choose('redo', row.step.id)}
-                >
-                  <span class="label">{row.step.label}</span>
-                  <span class="ago">{agoText(row.step.at, now, intlLocale())}</span>
-                </button>
-              {/each}
+      {/if}
+      <div
+        id="undo-history-panel"
+        role={both ? 'tabpanel' : undefined}
+        aria-labelledby={both ? `undo-history-tab-${area}` : undefined}
+      >
+        <div
+          role="menu"
+          aria-label={t.tree.history}
+          aria-describedby="undo-history-kept"
+          use:menuKeys={{ onClose: () => (open = false), focusFirst: false }}
+          use:focusNow
+        >
+          {#if undoRows.length > 0}
+            <div role="group" aria-label={t.tree.historyUndo}>
+              <!-- The time runs down: the oldest step at the top, an arrow down to "Now". -->
+              <div class="older" aria-hidden="true">{t.tree.historyOlder}</div>
+              <div class="steps past">
+                {#each undoRows as row (row.step.id)}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-next={row.count === 1 ? '' : undefined}
+                    title={t.tree.historyUndoTo(row.step.label, row.count)}
+                    onclick={() => choose('undo', row.step.id)}
+                  >
+                    <span class="label">{row.step.label}</span>
+                    <span class="ago">{agoText(row.step.at, now, intlLocale())}</span>
+                  </button>
+                {/each}
+              </div>
             </div>
+          {/if}
+          <div class="now" role="separator" aria-label={t.tree.historyNow}>
+            <span aria-hidden="true">{t.tree.historyNow}</span>
           </div>
-        {/if}
-        <div class="line" role="separator"></div>
-        <button type="button" role="menuitem" class="clear" onclick={() => void clear()}>
-          {t.dialogs.clearHistory}
-        </button>
+          {#if redoRows.length > 0}
+            <div role="group" aria-label={t.tree.historyRedo}>
+              <div class="steps undone">
+                {#each redoRows as row (row.step.id)}
+                  <button
+                    type="button"
+                    role="menuitem"
+                    class="redo"
+                    data-next={row.count === 1 && undoRows.length === 0 ? '' : undefined}
+                    title={t.tree.historyRedoTo(row.step.label, row.count)}
+                    onclick={() => choose('redo', row.step.id)}
+                  >
+                    <span class="label">{row.step.label}</span>
+                    <span class="ago">{agoText(row.step.at, now, intlLocale())}</span>
+                  </button>
+                {/each}
+              </div>
+            </div>
+          {/if}
+          {#if none}
+            <!-- An entry all the same: the keys and a screen reader need one to be on. -->
+            <button type="button" role="menuitem" class="none" aria-disabled="true">
+              {t.tree.historyNone}
+            </button>
+          {:else}
+            <div class="line" role="separator"></div>
+            <button type="button" role="menuitem" class="clear" onclick={() => void clear()}>
+              {both ? t.dialogs.clearThisHistory : t.dialogs.clearHistory}
+            </button>
+          {/if}
+        </div>
+        <p id="undo-history-kept" class="kept">
+          {area === 'private'
+            ? t.tree.historyKeptPrivate(UNDO_STEPS_KEPT)
+            : t.tree.historyKept(UNDO_STEPS_KEPT)}
+        </p>
       </div>
-      <p id="undo-history-kept" class="kept">
-        {t.tree.historyKept(UNDO_STEPS_KEPT, PRIVATE_STEPS_KEPT)}
-      </p>
     </div>
   {/if}
 </div>
@@ -216,6 +319,58 @@
     border-radius: 6px;
     background: var(--bg-raised);
     box-shadow: 0 4px 16px rgb(0 0 0 / 25%);
+  }
+
+  /* Outside the menu: tabs are no entries of one. */
+  .tabs {
+    display: flex;
+    gap: 2px;
+    margin-bottom: 0.3rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  [role='tab'] {
+    display: inline-flex;
+    flex: 1;
+    gap: 0.35rem;
+    align-items: center;
+    justify-content: center;
+    min-height: 30px;
+    padding: 0.2rem 0.6rem;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 4px 4px 0 0;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+
+  [role='tab']:hover {
+    background: var(--row-hover);
+  }
+
+  [role='tab']:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  [role='tab'][aria-selected='true'] {
+    border-bottom-color: var(--accent);
+    color: var(--text);
+    font-weight: 650;
+  }
+
+  /* Forced colours show every border: only the chosen tab has its line. */
+  @media (forced-colors: active) {
+    [role='tab'] {
+      border-bottom-color: Canvas;
+    }
+
+    [role='tab'][aria-selected='true'] {
+      border-bottom-color: Highlight;
+    }
   }
 
   [role='group'] {
@@ -395,6 +550,16 @@
   .line {
     margin: 0.35rem 0;
     border-top: 1px solid var(--border);
+  }
+
+  .none {
+    width: 100%;
+    color: var(--text-muted);
+    cursor: default;
+  }
+
+  .none:hover {
+    background: none;
   }
 
   .clear {

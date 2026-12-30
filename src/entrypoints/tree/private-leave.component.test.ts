@@ -279,6 +279,8 @@ describe('undo and redo that take entries out of a private list', () => {
     await tick();
     expect(dialogTitle()).toBeUndefined();
     expect(sent.filter((m) => m.type === 'undo')).toEqual([{ type: 'undo' }]);
+    // The background is through with it: only then it is known which history is next.
+    tell({ type: 'done' });
     document.body.dispatchEvent(
       new KeyboardEvent('keydown', { key: 'y', ctrlKey: true, bubbles: true, cancelable: true }),
     );

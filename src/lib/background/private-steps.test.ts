@@ -23,7 +23,7 @@ import {
 } from '../tree/types';
 import { HISTORY_AREAS, NO_HISTORY, UNDO_STEPS_KEPT, type HistoryArea } from '../undo-history';
 import { WINDOW_CLOSE_GRACE_MS } from './context';
-import { listsNoted, privatePartsOf } from './private-steps';
+import { areaOf, listsNoted, privatePartsOf } from './private-steps';
 import { testBackground, type TestBackground } from './test-background';
 import { closesEmptied, fakeChrome, openWindow } from './test-chrome';
 
@@ -768,6 +768,58 @@ describe('two histories', () => {
     expect(labels(t).undo).toEqual([texts.background.renamed('normal')]);
   });
 
+  it('what the private history holds of a note beside the windows goes then too', async () => {
+    const { t, p } = await both();
+    await closed(t, 8);
+    await t.fromView({
+      type: 'insert',
+      node: { id: 'note', type: 'note' },
+      parentId: p.window,
+      index: 0,
+    });
+    await t.fromView({ type: 'move', nodeId: 'note', targetId: p.window, position: 'after' });
+    expect(t.state.sync.tree.get('note')?.parentId).toBe(ROOT_ID);
+    expect(listOf(t.state.sync.tree.map, 'note')).toBe(PRIVATE_LIST);
+    for (const text of ['secret', 'secret two']) await rename(t, 'note', text);
+    expect(labels(t, 'private').undo.length).toBeGreaterThan(1);
+    await closed(t, 7);
+    expect(t.commit.undoState().private).toBeUndefined();
+  });
+
+  it.each([true, false])(
+    'its last tab deleted closes a private window: nothing of it stays, though one moved on (at once: %s)',
+    async (atOnce) => {
+      const { t, p, q } = await both();
+      const [first, last] = p.tabs as [NodeId, NodeId];
+      const messages: FromViewMessage[] = [
+        { type: 'move', nodeId: first, targetId: q.window, position: 'inside' },
+        { type: 'delete', nodeId: last },
+      ];
+      if (atOnce) await t.fromView({ type: 'batch', label: 'Both', messages } as FromViewMessage);
+      else for (const message of messages) await t.fromView(message);
+      await grace(t);
+      expect(t.state.sync.tree.get(p.window)).toBeUndefined();
+      expect(held(t)).not.toContain('example.com/72');
+    },
+  );
+
+  it('a whole window moved to a list: the step keeps nothing it had only privately', async () => {
+    const { t, p } = await both();
+    await rename(t, p.window, 'secret');
+    t.commit.enqueue(() => {
+      t.commit.allowCrossing('user-move');
+      const { tree } = t.state.sync;
+      const window = { listId: MAIN_LIST, name: undefined, chromeWindowId: null };
+      tree.update<WindowNode>(p.window, window);
+      return { label: 'Moved' };
+    });
+    await t.settle();
+    expect(labels(t).undo).toHaveLength(1);
+    await closed(t, 7);
+    expect(held(t)).not.toContain('secret');
+    expect(labels(t).undo.at(-1)).toBe('Moved');
+  });
+
   it('a list that leaves takes only the normal history along', async () => {
     const { t, n, p } = await both();
     await rename(t, n.window, 'normal');
@@ -1411,6 +1463,56 @@ it('a private window moved out and open as a normal one: that one is not the pri
   const lists = new Map([['x', PRIVATE_LIST]]);
   const parts = privatePartsOf({ previous: new Map([['x', tab]]), lists }, now);
   expect([...parts!.windows]).toEqual([['w', null]]);
+});
+
+describe('the history a step goes to', () => {
+  const window = (id: NodeId, listId: ListId) =>
+    ({ id, type: 'window', parentId: ROOT_ID, children: [], createdAt: 0, listId }) as never;
+  const top = (children: NodeId[]) =>
+    ({ id: ROOT_ID, type: 'root', parentId: null, children }) as TreeNode;
+  const now = new Map<NodeId, TreeNode>([
+    ['n', window('n', MAIN_LIST)],
+    ['v', window('v', VAULT)],
+    ['p', window('p', PRIVATE_LIST)],
+    ['q', window('q', PRIVATE_LIST)],
+  ]);
+  /** A step that changed these entries, or the order of the windows, and whose label names these. */
+  const area = (
+    changed: Record<NodeId, ListId>,
+    { order, labelLists }: { order?: [NodeId[], NodeId[]]; labelLists?: ListId[] } = {},
+  ) => {
+    const lists = new Map(Object.entries(changed)) as Map<NodeId, ListId>;
+    const previous = new Map<NodeId, TreeNode | null>(
+      [...lists.keys()].map((id) => [id, now.get(id) ?? null]),
+    );
+    if (order) previous.set(ROOT_ID, top(order[0]));
+    const nodesAfter = new Map<NodeId, TreeNode | null>(order ? [[ROOT_ID, top(order[1])]] : []);
+    return areaOf({ previous, nodesAfter, lists, listsAfter: lists, labelLists }, now);
+  };
+
+  it('is the private one only for private windows alone', () => {
+    expect(area({ p: PRIVATE_LIST })).toBe('private');
+    expect(area({ p: PRIVATE_LIST, q: PRIVATE_LIST })).toBe('private');
+    expect(area({ n: MAIN_LIST })).toBe('normal');
+    expect(area({ p: PRIVATE_LIST, n: MAIN_LIST })).toBe('normal');
+    // A private list is no private window.
+    expect(area({ v: VAULT })).toBe('normal');
+    // Also by what its label names.
+    expect(area({ p: PRIVATE_LIST }, { labelLists: [MAIN_LIST] })).toBe('normal');
+  });
+
+  it('for the order of the windows, by which of them changed places', () => {
+    const order = (before: string, after: string): [NodeId[], NodeId[]] => [
+      before.split(' '),
+      after.split(' '),
+    ];
+    expect(area({}, { order: order('n v p q', 'n v q p') })).toBe('private');
+    expect(area({}, { order: order('n v p q', 'v n p q') })).toBe('normal');
+    expect(area({}, { order: order('n v p', 'n v p') })).toBe('normal');
+    // A private one gone from there, and one that nothing is known of.
+    expect(area({ gone: PRIVATE_LIST }, { order: order('n gone p', 'n p') })).toBe('private');
+    expect(area({ p: PRIVATE_LIST }, { order: order('n x p', 'n p') })).toBe('normal');
+  });
 });
 
 describe('an entry whose list cannot be told', () => {
