@@ -275,51 +275,63 @@ test('Firefox: a click on "Add link to"', { timeout: 180000, skip }, async (t) =
   );
   const withUrl = async (url) => (await s.nodes()).filter((n) => n.type === 'tab' && n.url === url);
 
-  await t.test('a link of a private page: only after the yes in the small window', async () => {
-    // With the Tab-Bat window open, that would ask (the test at the end).
-    await closeTabBatWindow(s.base);
-    const page = await linkPage(privateUrl);
-    const marked = (labels) => labels.find((l) => /^⚠ Page target \(\d+\)$/.test(l));
-    const shown = await menuOnLink(page, marked);
-    assert.equal(await clickPageMenu('Tab-Bat: Add link to', marked(shown.labels)), true);
-    const asked = await waitFor(async () =>
-      (await s.run(() => chrome.tabs.query({}))).find((x) =>
-        x.url.includes('quicklist.html?link='),
-      ),
-    );
-    assert.ok(asked, "Tab-Bat's small window opens");
-    // Firefox does not tell BiDi where an extension page went (see firefox.mjs): the page is
-    // found by its own address.
-    const small = await waitFor(async () => {
-      for (const p of await s.browser.pages()) {
-        // ignore: a page that is closing or loading answers later or never.
-        const href = await p.evaluate(() => location.href).catch(() => '');
-        if (href === asked.url) return p;
-      }
-      return undefined;
-    });
-    assert.ok(small, 'the small window as puppeteer drives it');
-    // The question shown is the sign that the click was handled: nothing may be added by then.
-    const question = await waitFor(() =>
-      small
-        .evaluate(() => {
-          const add = document.querySelector('dialog[open] button[type="submit"]');
-          return add
-            ? { add: add.textContent.trim(), h1: document.querySelector('h1')?.textContent.trim() }
-            : undefined;
-        })
-        // ignore: the page may not have loaded yet; asked again.
-        .catch(() => undefined),
-    );
-    assert.ok(question, 'the small window asks');
-    assert.deepEqual(await withUrl(linkUrl), [], 'nothing added before the yes');
-    assert.equal(question.add, 'Add link');
-    assert.equal(question.h1, 'Where should the link go?');
-    await small.click('dialog[open] button[type="submit"]');
-    assert.ok(await waitFor(async () => (await withUrl(linkUrl)).length === 1), 'added');
-    const [added] = await withUrl(linkUrl);
-    assert.equal(added.parentId, target.id, 'in Page target');
-  });
+  await t.test(
+    'a link of a private page: only after the yes in the small window, no window of the tree',
+    async () => {
+      // With the Tab-Bat window open, that would ask (the test at the end).
+      await closeTabBatWindow(s.base);
+      const page = await linkPage(privateUrl);
+      const marked = (labels) => labels.find((l) => /^⚠ Page target \(\d+\)$/.test(l));
+      const shown = await menuOnLink(page, marked);
+      assert.equal(await clickPageMenu('Tab-Bat: Add link to', marked(shown.labels)), true);
+      const asked = await waitFor(async () =>
+        (await s.run(() => chrome.tabs.query({}))).find((x) =>
+          x.url.includes('quicklist.html?link='),
+        ),
+      );
+      assert.ok(asked, "Tab-Bat's small window opens");
+      // Firefox does not tell BiDi where an extension page went (see firefox.mjs): the page is
+      // found by its own address.
+      const small = await waitFor(async () => {
+        for (const p of await s.browser.pages()) {
+          // ignore: a page that is closing or loading answers later or never.
+          const href = await p.evaluate(() => location.href).catch(() => '');
+          if (href === asked.url) return p;
+        }
+        return undefined;
+      });
+      assert.ok(small, 'the small window as puppeteer drives it');
+      // The question shown is the sign that the click was handled: nothing may be added by then.
+      const question = await waitFor(() =>
+        small
+          .evaluate(() => {
+            const add = document.querySelector('dialog[open] button[type="submit"]');
+            return add
+              ? {
+                  add: add.textContent.trim(),
+                  h1: document.querySelector('h1')?.textContent.trim(),
+                }
+              : undefined;
+          })
+          // ignore: the page may not have loaded yet; asked again.
+          .catch(() => undefined),
+      );
+      assert.ok(question, 'the small window asks');
+      assert.deepEqual(await withUrl(linkUrl), [], 'nothing added before the yes');
+      assert.equal(question.add, 'Add link');
+      assert.equal(question.h1, 'Where should the link go?');
+      const ownWindow = async () =>
+        (await s.nodes()).some((n) => n.type === 'window' && n.chromeWindowId === asked.windowId);
+      assert.equal(await ownWindow(), false, 'the small window is not in the tree');
+      await small.click('dialog[open] button[type="submit"]');
+      assert.ok(await waitFor(async () => (await withUrl(linkUrl)).length === 1), 'added');
+      const [added] = await withUrl(linkUrl);
+      assert.equal(added.parentId, target.id, 'in Page target');
+      // The small window closing is no step of its own: undo takes back the link.
+      await s.send({ type: 'undo' });
+      assert.ok(await waitFor(async () => (await withUrl(linkUrl)).length === 0), 'undone');
+    },
+  );
 
   assert.deepEqual(await s.pageErrors(), [], 'no errors in the pages');
 });

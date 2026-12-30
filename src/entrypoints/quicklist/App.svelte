@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { tick } from 'svelte';
+  import { onDestroy, tick } from 'svelte';
   import { composing } from '@/lib/ui/composing';
   import { t } from '@/lib/i18n';
   import { autoWindowLabel, tabsOf } from '@/lib/tree/labels';
@@ -59,12 +59,15 @@
     client.send({ type: 'rename', nodeId: current.id, name });
   }
 
+  let closing: ReturnType<typeof setTimeout> | undefined;
+  onDestroy(() => clearTimeout(closing));
   /**
    * Closes the popup a moment later, once what was asked has gone to the background: the popup
    * opens without it, and closing takes along what still waits. Stays when it says something.
    */
   function closeSoon(): void {
-    setTimeout(() => {
+    clearTimeout(closing);
+    closing = setTimeout(() => {
       if (client.holdsRequests) closeSoon();
       else if (client.noAnswer === undefined && client.requestNotices.length === 0) window.close();
     }, 300);
