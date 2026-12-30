@@ -86,6 +86,18 @@ export async function ignoreGone(promise: Promise<unknown>): Promise<void> {
 }
 
 /**
+ * Gives a window the focus, also a minimized one: most systems open it with the focus; where
+ * the browser leaves it minimized, it is opened first. Not asked for beforehand, as "normal"
+ * could take a maximized window its size.
+ */
+export async function focusWindow(windowId: number): Promise<void> {
+  const window = await browser.windows.update(windowId, { focused: true });
+  if (window?.state !== 'minimized') return;
+  await browser.windows.update(windowId, { state: 'normal' });
+  await browser.windows.update(windowId, { focused: true });
+}
+
+/**
  * Brings a window the user came from to the front again. One minimized meanwhile stays so, as
  * the focus would open it; one that is gone is left.
  */

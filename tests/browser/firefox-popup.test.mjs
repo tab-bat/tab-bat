@@ -114,7 +114,13 @@ test('Firefox: the popup', { timeout: 180000, skip }, async (t) => {
   await t.test('the search has the focus; Esc leads back a step at a time', async () => {
     await s.openPopup(sourceId);
     const inSearch = () => s.inPopup((v) => v?.document.activeElement?.type === 'search');
-    assert.ok(await waitFor(inSearch), 'the search has the focus once the popup is drawn');
+    if (!(await waitFor(inSearch, { soft: true }))) {
+      // Failed now and then without a cause found: what has the focus instead.
+      const state = await s.inPopup(
+        (v) => v && [v.document.activeElement?.outerHTML.slice(0, 200), v.document.hasFocus()],
+      );
+      assert.fail(`the search has no focus: ${JSON.stringify(state)}`);
+    }
     await press('.this-tab .lead');
     await press('.this-tab .entries button');
     const label = () => s.inPopup((v) => v.document.activeElement.getAttribute('aria-label'));
@@ -181,6 +187,19 @@ test('Firefox: the popup', { timeout: 180000, skip }, async (t) => {
     );
     assert.equal(await history.evaluate(() => window.history.length), 2, 'with its history');
     assert.ok(await inFront(before.chromeTabId, sourceId, { focus: false }), 'active there again');
+  });
+
+  await t.test('a minimized window opens for the tab that is followed', async () => {
+    const miniId = await namedWindow('Move small', [pages.url('move-small')]);
+    const fromId = await namedWindow('Move from', [pages.url('from-1'), pages.url('from-2')]);
+    const stateOf = () => s.run((id) => chrome.windows.get(id).then((w) => w.state), miniId);
+    await s.run((id) => chrome.windows.update(id, { state: 'minimized' }), miniId);
+    assert.ok(await waitFor(async () => (await stateOf()) === 'minimized'), 'minimized');
+    const tab = (await tabsOf(fromId)).at(-1).id;
+    const targetId = (await windowOf(miniId)).id;
+    await s.send({ type: 'tab-to-target', token: 'small', tabId: tab, targetId });
+    assert.ok(await inFront(tab, miniId, { focus: false }), 'active in its new window');
+    assert.ok(await waitFor(async () => (await stateOf()) !== 'minimized'), 'not minimized');
   });
 
   await t.test('"Move ›" in the tree into a closed window: it opens with the tab', async () => {

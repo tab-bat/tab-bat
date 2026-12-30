@@ -1007,6 +1007,19 @@ describe('"Move to ›" in the popup is followed', () => {
     expect(front().windows.at(-1)).toBe(opened);
   });
 
+  it('a window the browser leaves minimized with the focus is opened for the tab', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { b } = await windows(t);
+    vi.mocked(browser.windows.update).mockResolvedValueOnce({ state: 'minimized' } as never);
+    await pick(t, 11, b.window);
+    const calls = vi.mocked(browser.windows.update).mock.calls;
+    expect(calls).toEqual([
+      [2, { focused: true }],
+      [2, { state: 'normal' }],
+      [2, { focused: true }],
+    ]);
+  });
+
   it('saved in a closed window: nothing comes to the front, and it is said', async () => {
     const t = await testBackground({ lists: LISTS });
     const { a } = await windows(t);

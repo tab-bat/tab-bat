@@ -340,6 +340,69 @@ test('move the current tab to', { timeout: 180000 }, async (t) => {
     },
   );
 
+  await t.test('a minimized window opens for the tab that is followed', async () => {
+    const [from, to] = await Promise.all(
+      [['mini-1', 'mini-2'], ['mini-target']].map((names) =>
+        s.run(
+          (url) => chrome.windows.create({ url, focused: false }).then((w) => w.id),
+          names.map((name) => pages.url(name)),
+        ),
+      ),
+    );
+    assert.deepEqual(await settled(s, 15000), []);
+    const stateOf = () => s.run((id) => chrome.windows.get(id).then((w) => w.state), to);
+    await s.run((id) => chrome.windows.update(id, { state: 'minimized' }), to);
+    assert.ok(await waitFor(async () => (await stateOf()) === 'minimized'), 'minimized');
+    const [tabId] = await tabsOf(from);
+    await moveTo((await windowNode(to)).id, tabId);
+    assert.ok(await inFront(tabId, to), 'active, its window with the focus');
+    assert.ok(await waitFor(async () => (await stateOf()) !== 'minimized'), 'not minimized');
+  });
+
+  await t.test('Labs: the reading mark follows the tab to its new window', async () => {
+    await s.setStorage({ labs: { markFollowsFront: true } });
+    const [from, to] = await Promise.all(
+      [
+        ['mark-1', 'mark-2'],
+        ['mark-3', 'mark-4'],
+      ].map((names) =>
+        s.run(
+          (url) => chrome.windows.create({ url, focused: false }).then((w) => w.id),
+          names.map((name) => pages.url(name)),
+        ),
+      ),
+    );
+    assert.deepEqual(await settled(s, 15000), []);
+    // By the browser's tabs, as a tab may hang below another one in the tree.
+    const marked = async (windowId) => {
+      const ids = await tabsOf(windowId);
+      return (await s.nodes())
+        .filter((n) => n.type === 'tab' && n.readingMark === true && ids.includes(n.chromeTabId))
+        .map((n) => n.chromeTabId);
+    };
+    for (const id of [from, to]) {
+      await s.send({ type: 'set-next-on-close', nodeId: (await windowNode(id)).id, mode: 'order' });
+    }
+    // The last one, which has no tabs below it that would come along.
+    const [left, first] = await tabsOf(from);
+    const [there] = await tabsOf(to);
+    for (const [id, tab] of [
+      [from, first],
+      [to, there],
+    ]) {
+      await s.run((tabId) => chrome.tabs.update(tabId, { active: true }), tab);
+      assert.ok(await waitFor(async () => (await marked(id)).join() === String(tab)), 'marked');
+    }
+    await moveTo((await windowNode(to)).id, first);
+    assert.ok(await inFront(first, to), 'followed');
+    assert.ok(await waitFor(async () => (await marked(to)).join() === String(first)), 'with it');
+    assert.ok(
+      await waitFor(async () => (await marked(from)).join() === String(left)),
+      'its old window marks the tab in front there',
+    );
+    await s.setStorage({ labs: {} });
+  });
+
   await t.test('from a private window only after the yes, as a normal tab', async () => {
     const privateId = await s.run(
       (url) => chrome.windows.create({ url, incognito: true, focused: false }).then((w) => w.id),
