@@ -598,6 +598,8 @@ export class TreeSync {
   private readonly askedTabs = new Map<number, AskedTab>();
   /** What the browser said of each window last: private or not (`windowSeen`). */
   private readonly kinds = new Map<number, boolean>();
+  /** Windows that go to the private windows if they are private (`keepApart`). */
+  private readonly apart = new Set<number>();
   /** Private windows let go of (`checkKinds`), until told (`takeLetGo`). */
   private letGo: WindowInList[] = [];
   private readonly newId: () => NodeId;
@@ -647,6 +649,25 @@ export class TreeSync {
   }
 
   /**
+   * If this window is private, it goes to the private windows, whichever list new ones go into
+   * (`listForPrivateWindow`): the user asked for a normal one, or it stays open as its page is not
+   * saved, and is told that nothing of it is stored.
+   */
+  keepApart(windowId: number): void {
+    this.apart.add(windowId);
+  }
+
+  /**
+   * A tab said whether it is private, before anything of it is taken in: its window, and its own
+   * entry, which may be in another window, by the rule of `checkKinds`.
+   */
+  tabSeen(tabId: number, windowId: number, incognito: boolean): void {
+    this.windowSeen(windowId, incognito);
+    const nodeId = this.tabNodes.get(tabId);
+    if (nodeId !== undefined && incognito && !this.isPrivateNode(nodeId)) this.unlinkTab(nodeId);
+  }
+
+  /**
    * A private window is never followed as a window of a list that does not open privately
    * (decision 0002): its entry becomes a saved window as it is now, and the window counts as
    * closed by Tab-Bat (`takeLetGo`: the caller closes it once the entry is stored). Looks at the
@@ -671,6 +692,7 @@ export class TreeSync {
       // In the tree by its own kind already (an undo linked the entry again): it stays open.
       if (elsewhere) this.letGoOfWindow(link.nodeId);
       else {
+        this.keepApart(link.windowId);
         this.saveWindow(link.nodeId);
         this.letGo.push(link);
       }
@@ -1160,6 +1182,7 @@ export class TreeSync {
       this.lateWishes.clear();
       this.askedTabs.clear();
       this.kinds.clear();
+      this.apart.clear();
       this.savedAtQuit = new Set(savedAtQuit);
     }
     for (const id of [...this.heldBack.keys()]) {
@@ -2681,6 +2704,11 @@ export class TreeSync {
     });
   }
 
+  /** A window that is closing could not be read: it is looked at again a moment later. */
+  lookAgain(windowId: number): void {
+    this.onClosing?.(windowId);
+  }
+
   /** Whether Tab-Bat asked the browser to close this window, and it is not known to be gone. */
   isClosing(windowId: number): boolean {
     return this.closingByUs.has(windowId);
@@ -2905,11 +2933,13 @@ export class TreeSync {
         .find((id) => id !== undefined);
       const openerList = openerId === undefined ? undefined : listOf(this.tree.map, openerId);
       const listId =
-        openerList !== undefined && windowFits(this.privacy, openerList, browserWindow)
-          ? openerList
-          : browserWindow.incognito
-            ? this.listForPrivateWindow()
-            : (heldUntilNow?.listId ?? this.listForNewWindow(browserWindow.id));
+        browserWindow.incognito && this.apart.has(browserWindow.id)
+          ? PRIVATE_LIST
+          : openerList !== undefined && windowFits(this.privacy, openerList, browserWindow)
+            ? openerList
+            : browserWindow.incognito
+              ? this.listForPrivateWindow()
+              : (heldUntilNow?.listId ?? this.listForNewWindow(browserWindow.id));
       this.tree.insert(
         {
           id: windowNodeId,
@@ -3384,6 +3414,7 @@ export class TreeSync {
    */
   windowRemoved(windowId: number): void {
     this.kinds.delete(windowId);
+    this.apart.delete(windowId);
     this.closingByUs.delete(windowId);
     this.stayedOpen.delete(windowId);
     this.ownWindows.delete(windowId);
@@ -3413,6 +3444,7 @@ export class TreeSync {
     if (nodeId === undefined || !this.privacy.neverStored(listOf(this.tree.map, nodeId)))
       return undefined;
     this.kinds.delete(windowId);
+    this.apart.delete(windowId);
     // Nor of what it was when Tab-Bat closed it before (it stayed open).
     this.closingByUs.delete(windowId);
     this.stayed.delete(windowId);

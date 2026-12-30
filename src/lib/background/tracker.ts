@@ -1087,7 +1087,11 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       },
       matchFailed: () => startNotices.push(t.background.startNotMatched),
     });
-    listsCtl.leaveOtherKind((message) => startNotices.push(message));
+    // Said once the windows are closed: a view may have taken the start's notices by then.
+    listsCtl.leaveOtherKind((message) => {
+      if (views.size > 0) notify(message);
+      else startNotices.push(message);
+    });
     if (matched && !newSession) {
       // Woken in the same browser session: the undo steps from before it slept.
       const steps = await unknownOnError(

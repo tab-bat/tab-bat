@@ -1948,8 +1948,9 @@ export class ListsController {
   }
 
   /**
-   * A private window that went on to a page its saved entries do not have stays open, as one of
-   * the private windows: that page is not stored, and closed, it would be gone.
+   * A window that went on to a page its saved entries do not have stays open: closed, that page
+   * would be gone. A private one is then one of the private windows, a normal one its entry's
+   * again. One that cannot be read may have such a page: it is looked at again later.
    */
   private async closeSaved(
     windows: readonly WindowInList[],
@@ -1964,13 +1965,17 @@ export class ListsController {
         if (read) open.add(listId);
         continue;
       }
-      if (read?.incognito && !this.sync.savedAsOpen(read)) {
-        this.sync.leaveOpen(read);
+      if (read && this.sync.savedAsOpen(read)) closing.push(windowId);
+      else {
         open.add(listId);
-      } else closing.push(windowId);
+        if (read) this.sync.leaveOpen(read);
+        else this.sync.lookAgain(windowId);
+      }
     }
     this.sync.closingNow(closing);
     this.closeWindows(closing);
+    // The look that came with saving them may be too early by now.
+    for (const windowId of closing) this.sync.lookAgain(windowId);
     for (const listId of new Set(windows.map((window) => window.listId))) {
       const name = this.listName(listId);
       // Said also where the closing itself was agreed to before: this one did not close.
@@ -1986,6 +1991,7 @@ export class ListsController {
       const node = this.sync.tree.require(id);
       if (node.type !== 'window' || node.chromeWindowId === null) continue;
       closing.push({ nodeId: id, windowId: node.chromeWindowId, listId });
+      this.sync.keepApart(node.chromeWindowId);
       this.sync.saveWindow(id);
     }
     this.closeOnceSaved(closing, say);

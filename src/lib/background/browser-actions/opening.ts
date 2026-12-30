@@ -470,8 +470,18 @@ export function createOpeningActions(
     // (undo, a confirmed move) leaves the mark where it is.
     const reading =
       !asItWas && !together && !atStart && state.sync.tree.get(nodeId)?.type === 'tab';
-    return restoreEntry(nodeId, { unloaded, asItWas, atStart, reading });
+    openingAtStart = atStart;
+    try {
+      return await restoreEntry(nodeId, { unloaded, asItWas, atStart, reading });
+    } finally {
+      openingAtStart = false;
+    }
   }
+
+  /** Whether the browser start opens the entry opening now: one at a time, in the queue. */
+  let openingAtStart = false;
+  /** Whether it was said that the start's windows are private ones: once for all of them. */
+  let saidAtStart = false;
 
   async function restoreEntry(
     nodeId: string,
@@ -754,7 +764,9 @@ export function createOpeningActions(
     await state.openedInstead?.note(plan.windowNodeId, windowId, entriesOpen(plan, open));
     // In the tree by its own kind, before the browser's events.
     await syncWindowById(windowId);
-    notify(t.background.openedInsteadPrivately);
+    if (!openingAtStart) notify(t.background.openedInsteadPrivately);
+    else if (!saidAtStart) notify(t.background.openedInsteadAtStart);
+    saidAtStart ||= openingAtStart;
     tellStaySaved(staySaved, open.size > 0);
   }
 
@@ -1078,6 +1090,7 @@ export function createOpeningActions(
               timer,
               late: (window) => {
                 log('window-create-late', { window: window?.id });
+                if (window?.id !== undefined && !extra.incognito) state.sync.keepApart(window.id);
                 late?.answered(window);
               },
             });
@@ -1098,6 +1111,8 @@ export function createOpeningActions(
     // Not one that comes back: in the tree at once, whatever it shows.
     if (created?.id !== undefined) {
       state.sync.openedByUs(created.id);
+      // Private all the same, as the browser makes every window: with the private windows.
+      if (!extra.incognito) state.sync.keepApart(created.id);
       // Not always the kind asked for (`openInsteadPrivately`); without it, not known yet.
       const { incognito } = created as { incognito?: boolean };
       if (incognito !== undefined) state.sync.windowSeen(created.id, incognito);

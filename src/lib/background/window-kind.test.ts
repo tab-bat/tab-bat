@@ -4,10 +4,11 @@
  * waking, after every change of the lists, and where the browser makes every window private.
  */
 import 'fake-indexeddb/auto';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import { t as i18n } from '../i18n';
 import { listOf, type ListInfo } from '../tree/lists';
+import { CLOSE_LOOK_MS } from '../tree/still-open';
 import { listId } from '../tree/test-tree';
 import { MAIN_LIST, PRIVATE_LIST, ROOT_ID, type ListId, type WindowNode } from '../tree/types';
 import { persisted, testBackground, type Persisted } from './test-background';
@@ -86,6 +87,15 @@ const windowsOf = (t: Background) =>
 const linkedTo = (t: Background, id: number) => windowsOf(t).find((w) => w.chromeWindowId === id);
 const notices = (t: Background) =>
   t.views.flatMap((view) => (view.type === 'notice' ? [view.message] : []));
+const topLevelOf = (t: Background, list: ListId) =>
+  t.state.sync.tree.childrenOf(ROOT_ID).filter((n) => listOf(t.state.sync.tree.map, n.id) === list);
+/** Time passes, in steps: what is stored meanwhile takes real turns, not the test's clock. */
+const passes = async (ms: number) => {
+  for (let left = ms; left >= 0; left -= 500) {
+    await vi.advanceTimersByTimeAsync(Math.min(left, 500));
+    for (let i = 0; i < 10; i++) await new Promise((resolve) => setImmediate(resolve));
+  }
+};
 const stored = async (t: Background) => JSON.stringify(await t.store.loadNodes());
 
 /** A saved window with tabs. */
@@ -211,17 +221,215 @@ describe.each(CHANGES)('a list with open private windows that %s', (_, change) =
   });
 });
 
+describe('with a private list chosen for new private windows', () => {
+  const OTHER: ListId = listId('other');
+  const DIARY: ListId = listId('diary');
+  const MORE: ListInfo[] = [
+    ...LISTS,
+    { id: OTHER, name: 'Other', private: true, openPrivately: true, archiveSize: 50 },
+    { id: DIARY, name: 'Diary', private: true, archiveSize: 50 },
+  ];
+  const stopped = (lists: ListInfo[]) =>
+    lists.map((l) => (l.id === VAULT ? { ...l, openPrivately: undefined } : l));
+
+  async function started(forced: boolean) {
+    const t = await testBackground({ lists: MORE });
+    t.lists.defaultPrivateList = OTHER;
+    return { t, ...fakeBrowser(t, { forced }) };
+  }
+  /** Whose pages are said not to be stored: with the private windows, and nowhere stored. */
+  async function staysApart(t: Background, id: number) {
+    await pageIn(t, id);
+    expect(linkedTo(t, id)?.listId).toBe(PRIVATE_LIST);
+    expect(await stored(t)).not.toContain('secret.example');
+  }
+
+  it.each([
+    ['of a normal list', MAIN_LIST],
+    ['of a private list with normal windows', DIARY],
+  ])('a saved window %s made private by the browser stays out of it', async (_, list) => {
+    const { t } = await started(true);
+    await savedWindow(t, 'w', list, ['https://a.example/', 'https://b.example/']);
+    await t.fromView({ type: 'restore', nodeId: 'w' });
+    const [id] = [...t.browserModel.windows.keys()];
+    await staysApart(t, id!);
+    expect(topLevelOf(t, OTHER)).toEqual([]);
+    expect(notices(t)).toContain(i18n.background.openedInsteadPrivately);
+  });
+
+  it.each([
+    ['new-window-in-list', { type: 'new-window-in-list', listId: MAIN_LIST }],
+    ['new-window-after', { type: 'new-window-after', afterId: 'w' }],
+  ] as const)('a new window (%s) made private by the browser, too', async (_, message) => {
+    const { t } = await started(true);
+    await savedWindow(t, 'w', MAIN_LIST, ['https://a.example/']);
+    await t.fromView(message);
+    const [id] = [...t.browserModel.windows.keys()];
+    await staysApart(t, id!);
+    expect(notices(t)).toContain(i18n.background.newWindowPrivate);
+  });
+
+  it('a window that stays open with a page that is not saved, too', async () => {
+    const { t, removed } = await started(false);
+    const id = await openVault(t);
+    t.browserModel.windows.get(id)!.tabs[0]!.url = SECRET;
+    await t.lists.editLists(stopped);
+    await t.settle();
+    expect(removed).not.toHaveBeenCalled();
+    await staysApart(t, id);
+    expect(notices(t)).toContain(i18n.background.privateWindowsLeft('Vault'));
+  });
+
+  it('it does so also when one of its tabs came from a window of that list', async () => {
+    const { t } = await started(false);
+    t.browserModel.open(700, true);
+    t.events.windowCreated({ id: 700, incognito: true });
+    t.events.tabCreated(t.browserModel.addTab(700, 701, 'https://a.example/'));
+    await t.settle();
+    expect(linkedTo(t, 700)?.listId).toBe(OTHER);
+    const id = await openVault(t);
+    const [tab] = t.browserModel.windows.get(id)!.tabs;
+    Object.assign(tab!, { url: SECRET, openerTabId: 701 });
+    await t.lists.editLists(stopped);
+    await t.settle();
+    await staysApart(t, id);
+  });
+
+  it('one let go of before a save, too', async () => {
+    const { t, removed } = await started(false);
+    await savedWindow(t, 'w', MAIN_LIST, ['https://a.example/']);
+    t.browserModel.open(50, true);
+    t.browserModel.addTab(50, 51, SECRET);
+    t.state.sync.windowSeen(50, true);
+    t.commit.enqueue(() => t.state.sync.linkWindow('w', 50));
+    await t.settle();
+    expect(removed).not.toHaveBeenCalled();
+    await staysApart(t, 50);
+  });
+
+  it('a private window the user opens goes into that list as before', async () => {
+    const { t } = await started(false);
+    t.browserModel.open(700, true);
+    t.events.windowCreated({ id: 700, incognito: true });
+    t.events.tabCreated(t.browserModel.addTab(700, 701, 'https://a.example/'));
+    await t.settle();
+    expect(linkedTo(t, 700)?.listId).toBe(OTHER);
+  });
+
+  describe('a window the browser does not close', () => {
+    beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
+    afterEach(() => void vi.useRealTimers());
+
+    it('comes back with the private windows', async () => {
+      const { t, removed } = await started(false);
+      const id = await openVault(t);
+      removed.mockResolvedValue(undefined as never);
+      await t.lists.editLists(stopped);
+      // It is asked to close only once its entries are stored, and looked at from then on.
+      await passes(CLOSE_LOOK_MS + 1000);
+      // Without waiting for an event of it.
+      expect(linkedTo(t, id)?.listId).toBe(PRIVATE_LIST);
+      await staysApart(t, id);
+    });
+  });
+});
+
+describe('a window whose list no longer opens privately', () => {
+  beforeEach(() => void vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] }));
+  afterEach(() => void vi.useRealTimers());
+
+  it('is not closed when it cannot be read, and is followed again once it can', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const { removed } = fakeBrowser(t);
+    const id = await openVault(t);
+    const window = t.browserModel.windows.get(id)!;
+    window.tabs[0]!.url = SECRET;
+    t.browserModel.windows.delete(id);
+    await t.lists.editLists(closedOf);
+    await passes(500);
+    expect(removed).not.toHaveBeenCalled();
+    expect(notices(t)).not.toContain(i18n.background.privateWindowsClosed('Vault'));
+    t.browserModel.windows.set(id, window);
+    await passes(CLOSE_LOOK_MS + 200);
+    expect(removed).not.toHaveBeenCalled();
+    expect(linkedTo(t, id)?.listId).toBe(PRIVATE_LIST);
+    expect(await stored(t)).not.toContain('secret.example');
+  });
+
+  it('is looked at again when it could not be read long after it was to close', async () => {
+    const t = await testBackground({ lists: LISTS, onError: () => undefined });
+    const { removed } = fakeBrowser(t);
+    const id = await openVault(t);
+    const save = vi.spyOn(t.store, 'save').mockRejectedValue(new Error('disk full'));
+    await t.lists.editLists(closedOf);
+    // The first look finds nothing to say: the window waits for the save.
+    const window = t.browserModel.windows.get(id)!;
+    t.browserModel.windows.delete(id);
+    await passes(CLOSE_LOOK_MS + 200);
+    save.mockRestore();
+    t.commit.enqueue(() => undefined);
+    await passes(500);
+    t.browserModel.windows.set(id, window);
+    await passes(CLOSE_LOOK_MS + 200);
+    expect(removed).not.toHaveBeenCalled();
+    expect(linkedTo(t, id)?.listId).toBe(PRIVATE_LIST);
+  });
+
+  it('a normal one with a page that is not saved stays open, too', async () => {
+    // Open since before the list opened privately.
+    const t = await testBackground({ lists: closedOf(LISTS) });
+    const { removed } = fakeBrowser(t);
+    await savedWindow(t, 'v', VAULT, ['https://a.example/']);
+    await t.fromView({ type: 'restore', nodeId: 'v' });
+    await t.lists.editLists(() => LISTS);
+    await passes(500);
+    const { chromeWindowId } = t.state.sync.tree.get('v') as WindowNode;
+    const window = t.browserModel.windows.get(chromeWindowId!)!;
+    expect(window.incognito).toBeFalsy();
+    window.tabs[0]!.url = 'https://later.example/';
+    await t.lists.editLists(closedOf);
+    await passes(500);
+    expect(removed).not.toHaveBeenCalled();
+    expect(t.state.sync.tree.get('v')).toMatchObject({ chromeWindowId, listId: VAULT });
+    expect(await stored(t)).toContain('later.example');
+  });
+});
+
 describe('an entry linked to a private window by any other way', () => {
   it('is saved and let go of before the next save, and nothing of the window is stored', async () => {
     const t = await testBackground({ lists: LISTS });
     const { removed } = fakeBrowser(t);
     await savedWindow(t, 'w', MAIN_LIST, ['https://a.example/']);
+    t.browserModel.open(50, true);
     t.state.sync.windowSeen(50, true);
     t.commit.enqueue(() => t.state.sync.linkWindow('w', 50));
     await t.settle();
     expect(t.state.sync.tree.get('w')).toMatchObject({ chromeWindowId: null });
     expect(await stored(t)).not.toContain('"chromeWindowId":50');
     expect(removed).toHaveBeenCalledWith(50);
+  });
+});
+
+describe('a private tab whose entry is in a normal window', () => {
+  it('is let go of with its next event, before its page is taken in', async () => {
+    const t = await testBackground({ lists: LISTS });
+    fakeBrowser(t);
+    t.browserModel.open(1, false);
+    t.events.tabCreated(t.browserModel.addTab(1, 10, 'https://normal.example/'));
+    t.events.tabCreated(t.browserModel.addTab(1, 11, 'https://other.example/'));
+    await t.settle();
+    const entry = t.state.sync.nodeOfTab(10)!.id;
+    t.browserModel.removeTab(10);
+    t.browserModel.open(2, true);
+    const now = { ...t.browserModel.addTab(2, 10, SECRET), incognito: true };
+    t.events.tabUpdated(10, { url: SECRET }, now);
+    await t.settle();
+    expect(t.state.sync.tree.get(entry)).toMatchObject({
+      chromeTabId: null,
+      url: 'https://normal.example/',
+    });
+    expect(linkedTo(t, 2)?.listId).toBe(PRIVATE_LIST);
+    expect(await stored(t)).not.toContain('secret.example');
   });
 });
 
@@ -349,6 +557,21 @@ describe('a saved window opened where the browser makes every window private', (
     const [window] = [...t.browserModel.windows.values()];
     expect(window!.tabs.map((tab) => tab.url)).toEqual(['https://a.example/']);
     expect(notices(t)).toContain(i18n.background.notOpenedPrivately(['T1']));
+  });
+
+  it('several windows opened by the browser start say it once, for all', async () => {
+    const t = await testBackground({ lists: LISTS });
+    fakeBrowser(t, { forced: true });
+    await savedWindow(t, 'w', MAIN_LIST, URLS);
+    await savedWindow(t, 'x', MAIN_LIST, URLS);
+    for (const id of ['w', 'x']) {
+      t.commit.enqueue(() => t.actions.restore(id, { atStart: true }));
+      await t.settle();
+    }
+    expect(t.browserModel.windows.size).toBe(2);
+    const { openedInsteadAtStart, openedInsteadPrivately } = i18n.background;
+    expect(notices(t).filter((said) => said === openedInsteadAtStart)).toHaveLength(1);
+    expect(notices(t)).not.toContain(openedInsteadPrivately);
   });
 
   it('a list that opens privately is linked to its window as before', async () => {
