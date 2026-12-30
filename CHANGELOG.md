@@ -14,6 +14,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - Fixed: a storage location with encrypted files whose key file (`keycheck.json`) is missing no longer counts as empty, for example while a cloud program is still copying the folder. Tab-Bat says so, writes nothing there and offers to try again. It makes a new key there only when you choose it.
 - "Create a new key for all devices …" first checks that every storage location can be reached and written. If one cannot, nothing changes, and the settings say which one. If one fails later, the new key stays on this device and is shown, and that storage location gets it with the next sync that reaches it.
 - Fixed: closing the settings while a key is being made no longer leaves you with a key you never saw. The settings show it the next time you open them.
+- Fixed: a device that gets the key from another device with a comparison code now uses it for its other storage locations too, as when you enter the key, and switches the new storage location on. In both cases the settings now say which storage locations keep another key.
 
 ## 1.6.1 – 2026-12-30
 

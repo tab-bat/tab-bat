@@ -5692,5 +5692,13 @@
     "pattern": "!justSetUp &&",
     "mutation": "",
     "tests": ["src/lib/sync/connect.test.ts"]
+  },
+  {
+    "id": "joined-key-followed",
+    "what": "a key from another device by comparison code reaches the other storage locations, like a typed one",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "{ key: taken!, checkText, changed: true },",
+    "mutation": "{ key: taken!, checkText, changed: false },",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
   }
 ]

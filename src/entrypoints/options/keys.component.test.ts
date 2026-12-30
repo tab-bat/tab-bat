@@ -20,6 +20,7 @@ import {
   saveSyncFolder,
   saveSyncKey,
 } from '@/lib/sync/keystore';
+import { followStorageJoin, requestStorageJoin } from '@/lib/sync/storage-join';
 import { asking } from '@/lib/ui/ask.svelte';
 import SyncSettings from './SyncSettings.svelte';
 
@@ -32,6 +33,7 @@ vi.mock('@/lib/sync/local-folder', async (original) => ({
     return places.folder;
   },
 }));
+vi.mock('@/lib/sync/storage-join', { spy: true });
 
 const CHECK = 'Tab-Bat/keycheck.json';
 const OTHERS = 'Tab-Bat/devices/other.json';
@@ -263,7 +265,57 @@ describe('encrypted files whose key check is missing', () => {
   });
 });
 
+/** WebDAV holds another device's files with key B; this device joins there by comparing. */
+async function joinAtWebdav(its: { key: CryptoKey; check: string }) {
+  dav.set(CHECK, its.check);
+  dav.set(OTHERS, '{}');
+  const offer = { pub: '', name: 'Laptop' };
+  vi.mocked(requestStorageJoin).mockResolvedValue({
+    path: 'Tab-Bat/_join/1',
+    createdAt: Date.now(),
+    offer,
+    code: '123 456',
+    confirmed: true,
+  } as never);
+  vi.mocked(followStorageJoin).mockImplementation(async (_store, _join, _check, save) => {
+    await save(its.key);
+    return { state: 'done', encryption: 'key', from: 'Laptop' };
+  });
+  const section = await connectWebdav();
+  await fireEvent.click(await section.findByRole('button', { name: t.options.joinAsk }));
+  return section;
+}
+
 describe('a key taken for one storage location: the others follow, whichever way it came', () => {
+  it('joining: a folder with the key before and only own files gets the new key', async () => {
+    const [mine, its] = [await newKey(), await newKey()];
+    await saveSyncKey(mine.key, mine.check);
+    await folder.put(CHECK, mine.check);
+    await folderConnected({ encryption: 'key' });
+    await joinAtWebdav(its);
+    await waitFor(async () => expect(await fits(its.key, folder.files.get(CHECK))).toBe(true), {
+      timeout: 10_000,
+    });
+    await screen.findByText(t.options.joinDone('Laptop'));
+    expect((await loadKeptKey()).follow).toEqual({});
+  }, 20_000);
+
+  it('joining: a folder without encryption before gets the key, WebDAV switched off before is on', async () => {
+    const its = await newKey();
+    await folderConnected({ encryption: 'none', webdav: false });
+    await joinAtWebdav(its);
+    await waitFor(
+      async () =>
+        expect(await syncSetting.getValue()).toMatchObject({
+          connected: ['local', 'webdav'],
+          webdav: true,
+          encryption: 'key',
+        }),
+      { timeout: 10_000 },
+    );
+    expect(await fits(its.key, folder.files.get(CHECK))).toBe(true);
+  }, 20_000);
+
   it('a key typed, while the first location holds other devices’ files: the notice stays shown', async () => {
     const [mine, its] = [await newKey(), await newKey()];
     await saveSyncKey(mine.key, mine.check);

@@ -562,9 +562,11 @@
       // Confirmed here meanwhile: from now on an answer is taken.
       current = joining;
       try {
+        let taken: CryptoKey | undefined;
         const next = await followStorageJoin(store, current, checkText, async (key) => {
           clearInterval(joinTimer);
-          await saveSyncKey(key, checkText);
+          await saveSyncKey(key, checkText, { follow: followRule(target) });
+          taken = key;
         });
         if (next.state === 'expired') {
           await cancelJoin();
@@ -578,16 +580,17 @@
           joining = current;
           return;
         }
-        hasKey = true;
-        settings.encryption = next.encryption;
-        storedKind = kindOf(next.encryption);
-        keyEntry = false;
+        settings.encryption = encryptionOf(
+          parseKeyCheck(checkText)?.kind ?? kindOf(next.encryption),
+        );
         joining = undefined;
         joinable = undefined;
-        settings.connected = [...new Set([...connectedTargets(settings), target])];
-        settings.target = target;
-        await syncSetting.setValue($state.snapshot(settings));
-        message = { text: t.options.joinDone(next.from), setUp: true };
+        // As after a typed key.
+        await finishConnecting(
+          target,
+          { key: taken!, checkText, changed: true },
+          t.options.joinDone(next.from),
+        );
       } catch (error) {
         clearInterval(joinTimer);
         joining = undefined;
