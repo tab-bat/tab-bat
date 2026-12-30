@@ -92,6 +92,7 @@
   $effect(() =>
     client.drag.follow(window, {
       dragging: () => client.dragging,
+      holds: () => client.dragIds.length > 0,
       edges: () => ({ top: topHeight, bottom: window.innerHeight }),
     }),
   );

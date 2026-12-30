@@ -3,7 +3,7 @@
  * servers. Files only below the address the user gave; Basic auth with an app password.
  */
 
-import { REQUEST_TIMEOUT_MS } from '../limits';
+import { MAX_DOWNLOAD_BYTES, REQUEST_TIMEOUT_MS } from '../limits';
 import { boundedText, isEntryName, pathParts, type StoreEntry, type SyncStore } from './store';
 
 export type DavEntry = StoreEntry;
@@ -102,7 +102,7 @@ export class WebDav implements SyncStore {
       ok: [404],
     });
     if (response.status === 404) return [];
-    return parseMultistatus(await boundedText(response), this.url(path));
+    return readListing(response, this.url(path));
   }
 
   /** A file's date and tag, or undefined if there is none. */
@@ -115,7 +115,7 @@ export class WebDav implements SyncStore {
     if (response.status === 404) return undefined;
     // Depth 0 answers with the file itself; read it as the only entry of its folder.
     const folder = this.url(path.split('/').slice(0, -1).join('/')) + '/';
-    return parseMultistatus(await boundedText(response), folder)[0];
+    return (await readListing(response, folder))[0];
   }
 
   /** Whether the address and the login work (by listing the top folder). */
@@ -125,16 +125,78 @@ export class WebDav implements SyncStore {
 }
 
 /**
- * The entries of a PROPFIND answer, without the folder that was listed. Read with patterns
- * rather than an XML parser: the background service worker has none. Servers use any
- * namespace prefix (d:, D:, none).
+ * The entries of an answer to PROPFIND. Only a complete listing (207) says what is in a
+ * folder: anything else (a login page, an answer cut off) is refused, as the callers delete,
+ * write over or connect by what is not in it.
+ */
+async function readListing(response: Response, folderUrl: string): Promise<DavEntry[]> {
+  if (response.status !== 207) throw incomplete();
+  const xml = await boundedText(response, MAX_DOWNLOAD_BYTES, 'listing-too-large');
+  return parseMultistatus(xml, folderUrl);
+}
+
+/** An answer that is no complete listing: the folder counts as not read, never as empty. */
+const incomplete = () => new Error('listing-incomplete');
+
+/** The opening and the closing tag of an element: any namespace prefix (d:, D:, none), any case. */
+const tagsOf = (name: string) => ({
+  open: new RegExp(String.raw`<(?:[\w-]+:)?${name}(?=[\s/>])`, 'gi'),
+  close: new RegExp(String.raw`</(?:[\w-]+:)?${name}\s*>`, 'gi'),
+});
+const TAGS = {
+  multistatus: tagsOf('multistatus'),
+  response: tagsOf('response'),
+  href: tagsOf('href'),
+  collection: tagsOf('collection'),
+  getlastmodified: tagsOf('getlastmodified'),
+  getetag: tagsOf('getetag'),
+};
+
+/** Where the `>` of an opening tag is, from inside the tag on: one in a quoted value is none. */
+function tagEnd(xml: string, from: number): number {
+  for (let at = from; at < xml.length; at++) {
+    const char = xml[at];
+    if (char === '>') return at;
+    if (char === '<') break;
+    if (char === '"' || char === "'") {
+      at = xml.indexOf(char, at + 1);
+      if (at === -1) break;
+    }
+  }
+  throw incomplete();
+}
+
+/**
+ * The first element of one name from `from` on: what it holds and where it ends; undefined
+ * when none follows. Throws for one that is never closed (an answer cut off).
+ *
+ * Opening tag, its end and the closing tag are searched one after the other, and the first
+ * one missing ends the reading: a text of opening tags without an end takes one pass.
+ */
+function element(
+  xml: string,
+  name: keyof typeof TAGS,
+  from = 0,
+): { content: string; end: number } | undefined {
+  const { open, close } = TAGS[name];
+  open.lastIndex = from;
+  if (!open.test(xml)) return undefined;
+  const end = tagEnd(xml, open.lastIndex);
+  if (xml[end - 1] === '/') return { content: '', end: end + 1 };
+  close.lastIndex = end + 1;
+  const closing = close.exec(xml);
+  if (!closing) throw incomplete();
+  return { content: xml.slice(end + 1, closing.index), end: close.lastIndex };
+}
+
+/**
+ * The entries of a PROPFIND answer, without the folder that was listed. Read by searching
+ * for its tags rather than with an XML parser: the background service worker has none.
+ * Throws for a text that is no complete listing (`listing-incomplete`).
  */
 export function parseMultistatus(xml: string, folderUrl: string): DavEntry[] {
-  const tag = (name: string, text: string) =>
-    new RegExp(
-      String.raw`<(?:[\w-]+:)?${name}\b[^>]*?(?:/>|>([\s\S]*?)</(?:[\w-]+:)?${name}>)`,
-      'i',
-    ).exec(text);
+  const listing = element(xml, 'multistatus')?.content;
+  if (listing === undefined) throw incomplete();
   const unescapeXml = (text: string) =>
     text
       .replace(/&lt;/g, '<')
@@ -144,11 +206,14 @@ export function parseMultistatus(xml: string, folderUrl: string): DavEntry[] {
       .replace(/&amp;/g, '&');
   const folderPath = decodeURIComponent(new URL(folderUrl).pathname).replace(/\/$/, '');
   const entries: DavEntry[] = [];
-  const responses = xml.matchAll(
-    /<(?:[\w-]+:)?response\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?response>/gi,
-  );
-  for (const [, body = ''] of responses) {
-    const href = unescapeXml(tag('href', body)?.[1]?.trim() ?? '');
+  for (
+    let found = element(listing, 'response');
+    found;
+    found = element(listing, 'response', found.end)
+  ) {
+    const body = found.content;
+    const href = unescapeXml(element(body, 'href')?.content.trim() ?? '');
+    if (!href) continue;
     let path: string;
     try {
       path = decodeURIComponent(new URL(href, folderUrl).pathname).replace(/\/$/, '');
@@ -156,16 +221,16 @@ export function parseMultistatus(xml: string, folderUrl: string): DavEntry[] {
       // ignore: an address that cannot be read names no entry: passed over.
       continue;
     }
-    if (!href || path === folderPath) continue;
+    if (path === folderPath) continue;
     const name = path.split('/').pop() ?? '';
     // A name that is no name in a folder (`..`, with a slash once decoded) is passed over:
     // further paths are built from it.
     if (!isEntryName(name)) continue;
-    const modified = tag('getlastmodified', body)?.[1]?.trim();
-    const etag = tag('getetag', body)?.[1]?.trim();
+    const modified = element(body, 'getlastmodified')?.content.trim();
+    const etag = element(body, 'getetag')?.content.trim();
     entries.push({
       name,
-      folder: tag('collection', body) !== null,
+      folder: element(body, 'collection') !== undefined,
       ...(modified ? { modified: Date.parse(modified) } : {}),
       ...(etag ? { etag: unescapeXml(etag) } : {}),
     });

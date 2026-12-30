@@ -44,7 +44,13 @@ export const MAX_NODE_ID_LENGTH = 4 * KIB;
 /** Bytes of a file picked for import or for settings: read whole, so refused above this. */
 export const MAX_FILE_BYTES = 256 * MIB;
 
-/** Bytes of one file downloaded from a storage location or the server. */
+/**
+ * Bytes of one file downloaded from a storage location or the server, and of one folder
+ * listing of a WebDAV server. An entry of a listing takes about 350 to 900 bytes, depending on
+ * the server: at least 70,000 files in one folder. The fullest folder is that of one device's
+ * packs in a list, which grows until every device has read them; above the bound the list
+ * can no longer be read or tidied up there, so it is not set lower for listings.
+ */
 export const MAX_DOWNLOAD_BYTES = 64 * MIB;
 
 /**

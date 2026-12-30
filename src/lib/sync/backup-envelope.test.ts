@@ -72,7 +72,10 @@ describe('the daily backup of a storage location, read back by the import', () =
     // What the import said before: not a file it reads.
     expect(() => readImportFile(text)).toThrow(t.background.notAnExport);
     const opened = await openBackupEnvelope(text, undefined, noKey);
-    expect(opened).toEqual({ data: readImportFile(JSON.stringify(backup())).backup });
+    expect(opened).toEqual({
+      data: readImportFile(JSON.stringify(backup())).backup,
+      encrypted: false,
+    });
   });
 
   it('written with the storage key: opened with the key on this device', async () => {
@@ -239,7 +242,7 @@ describe('a daily backup too large for its storage location, in parts', () => {
       undefined,
       await picked([...plain.parts].reverse()),
     );
-    expect(opened).toEqual({ data: backup() });
+    expect(opened).toEqual({ data: backup(), encrypted: false });
     const { key } = await generateKey();
     const sealed = await inParts(key);
     expect(
@@ -250,7 +253,7 @@ describe('a daily backup too large for its storage location, in parts', () => {
         undefined,
         await picked(sealed.parts),
       ),
-    ).toEqual({ data: backup() });
+    ).toEqual({ data: backup(), encrypted: true });
   });
 
   it('alone, or with a part missing or another one: says to pick it with its parts', async () => {

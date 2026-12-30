@@ -1039,6 +1039,68 @@ test(
       assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
     });
 
+    await t.test('dragging from one view over another is refused, a link comes in', async () => {
+      await manyImported();
+      await s.setStorage({ language: 'en' });
+      const tree = await s.extensionPage('tree.html');
+      const panel = await s.extensionPage('tree.html?panel=1');
+      try {
+        for (const view of [tree, panel]) {
+          assert.ok(
+            await waitFor(async () => (await view.$$('.tree .row[data-id]')).length > 10),
+            'rows are drawn',
+          );
+          await syntheticDrag(view);
+        }
+        // A saved tab both views have drawn.
+        const saved = async (view) => {
+          const shown = await view.evaluate(() =>
+            [...document.querySelectorAll('.tree .row[data-id]')].map((row) => row.dataset.id),
+          );
+          const nodes = await s.nodes();
+          return nodes
+            .filter((n) => shown.includes(n.id) && /^Firefox \d+-[12]/.test(n.title ?? ''))
+            .map((n) => n.id);
+        };
+        const label = (view) =>
+          view.evaluate(() => document.querySelector('[data-drop-label]')?.textContent.trim());
+        for (const [from, to] of [
+          [tree, panel],
+          [panel, tree],
+        ]) {
+          const [dragged] = await saved(from);
+          const target = (await saved(to)).at(-1);
+          const count = (await s.nodes()).length;
+          const carried = await from.evaluate((id) => {
+            window.__drag.start(id);
+            return window.__drag.carried();
+          }, dragged);
+          await to.evaluate((items) => window.__drag.enter(items), carried);
+          await to.evaluate((id) => window.__drag.over(id, 0.9), target);
+          assert.ok(
+            await waitFor(async () => (await label(to)) === 'Drag within one Tab-Bat view only'),
+            'the label says why',
+          );
+          await to.evaluate((id) => window.__drag.drop(id, 0.9), target);
+          await from.evaluate(() => window.__drag.end());
+          // A fixed wait: what is asserted is that nothing is added.
+          await sleep(1000);
+          assert.equal((await s.nodes()).length, count, 'nothing added');
+        }
+        const url = 'https://dropped.example.com/';
+        await panel.evaluate((u) => window.__drag.enter([['text/uri-list', u]]), url);
+        await panel.evaluate((id) => window.__drag.drop(id, 0.9), (await saved(panel)).at(-1));
+        assert.ok(
+          await waitFor(async () => (await s.nodes()).some((n) => n.url === url)),
+          'a link from outside comes in',
+        );
+      } finally {
+        await tree.close();
+        await panel.close();
+      }
+      assert.deepEqual(await s.pageErrors(), [], 'no errors in the tree page');
+    });
+
     await t.test('dragging: the placeholder, the landing block, the chip', async () => {
       await manyImported();
       await s.setStorage({ language: 'en' });

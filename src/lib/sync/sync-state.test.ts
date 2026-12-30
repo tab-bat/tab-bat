@@ -115,6 +115,7 @@ describe('the states, as a function of the stored status', () => {
     }
     expect(triesAgain('key-changed')).toBe(false);
     expect(triesAgain('place-encrypted')).toBe(false);
+    expect(triesAgain('listing-too-large')).toBe(false);
     expect(triesAgain(LIST_LOCKED)).toBe(false);
     expect(triesAgain('offline')).toBe(true);
   });

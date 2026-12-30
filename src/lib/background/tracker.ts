@@ -138,9 +138,15 @@ import {
   windowAtStart,
   type BrowserStartDeps,
 } from './browser-start';
-import { locationsSetUp, openLocations, startSyncEngine, type RemoteTree } from './sync-engine';
+import {
+  locationsSetUp,
+  openBackupHere,
+  openLocations,
+  startSyncEngine,
+  type RemoteTree,
+} from './sync-engine';
 import { NOTHING_COUNTED, storedCleanups } from './backup-cleanup';
-import { listLocationBackups, openLocationBackup } from '../sync/location-backups';
+import { listLocationBackups } from '../sync/location-backups';
 import { UNDO_SESSION_KEY } from './undo-session';
 import {
   backupBeforeUpdate,
@@ -1352,9 +1358,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       });
     }
     if (message?.type === 'location-backup-open') {
-      return answer(async () =>
-        openLocationBackup(await openLocations(), message, message.code, loadSyncKey),
-      );
+      return answer(() => openBackupHere(message, message.code));
     }
     // Settings from another device that wait: neither the tree nor the sync.
     if (message?.type === 'settings-take') {

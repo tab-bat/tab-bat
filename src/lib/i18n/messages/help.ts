@@ -58,7 +58,7 @@ export default defineMessages({
     rightClickItem: [b('Right-click'), ': context menu with all actions.'] as HelpPart[],
     dragItem: [
       b('Drag'),
-      ': reorder tabs and windows. A tab dropped on the middle of a tab becomes its child tab, and a window dropped on the middle of a window merges the two. Links from a web page, the address bar or another program can be dragged in too. They become tabs at the mark, open in a window that is open, otherwise saved for later.',
+      ': reorder tabs and windows. A tab dropped on the middle of a tab becomes its child tab, and a window dropped on the middle of a window merges the two. Links from a web page, the address bar or another program can be dragged in too. They become tabs at the mark, open in a window that is open, otherwise saved for later. Entries of Tab-Bat can only be dragged within one view, for example not from the Tab-Bat window into the side panel (Firefox: sidebar).',
     ] as HelpPart[],
     dragAidsItem: [
       b('While dragging'),
@@ -366,7 +366,7 @@ export default defineMessages({
     searchWordsText:
       '“Search in your own words” (Settings → Search, on at first): filler words like “the tab where I read …” drop out, and small typos count in words of five letters or more. Not every word has to match, and the best matches come first, exact ones before those with a typo. When it is switched off, every word has to match as you typed it.',
     searchPageTextText:
-      '“Also search the text of pages” (Settings → Search, off at first): Tab-Bat reads web pages as they load and keeps on this device what they say about themselves (description, headings), or else their beginning. It never does this in private windows, and never for tabs of private lists. Only pages opened since then are found, and pages are never fetched. It needs access to all pages and the permission to read them, which the browser asks for when you switch it on. When you switch it off, the text is deleted and the access given back.',
+      '“Also search the text of pages” (Settings → Search, off at first): Tab-Bat reads the web pages open when you switch it on, and then each page as it loads. It keeps on this device what they say about themselves (description, headings), or else their beginning. It never does this in private windows, and never for tabs of private lists. Only the pages open when you switch it on and those loaded since then are found, and pages are never fetched. It needs access to all pages and the permission to read them, which the browser asks for when you switch it on. When you switch it off, the text is deleted and the access given back.',
 
     quickListHeading: 'Quick list',
     quickListIconText:
@@ -441,7 +441,7 @@ export default defineMessages({
     rightClickItem: [b('Rechtsklick'), ': Kontextmenü mit allen Aktionen.'],
     dragItem: [
       b('Ziehen'),
-      ': Tabs und Fenster umsortieren. Ziehst du einen Tab auf die Mitte eines Tabs, wird er zum Unter-Tab. Ziehst du ein Fenster auf die Mitte eines Fensters, führt Tab-Bat beide zusammen. Auch Links aus einer Webseite, der Adressleiste oder einem anderen Programm kannst du hineinziehen. Sie werden an der Marke zu Tabs, offen in einem offenen Fenster, sonst gespeichert für später.',
+      ': Tabs und Fenster umsortieren. Ziehst du einen Tab auf die Mitte eines Tabs, wird er zum Unter-Tab. Ziehst du ein Fenster auf die Mitte eines Fensters, führt Tab-Bat beide zusammen. Auch Links aus einer Webseite, der Adressleiste oder einem anderen Programm kannst du hineinziehen. Sie werden an der Marke zu Tabs, offen in einem offenen Fenster, sonst gespeichert für später. Einträge von Tab-Bat lassen sich nur innerhalb einer Ansicht ziehen, zum Beispiel nicht aus dem Tab-Bat-Fenster in die Seitenleiste.',
     ],
     dragAidsItem: [
       b('Beim Ziehen'),
@@ -747,7 +747,7 @@ export default defineMessages({
     searchWordsText:
       '„Suche in eigenen Worten“ (Einstellungen → Suche, anfangs an): Füllwörter wie „der Tab, wo ich … gelesen habe“ fallen weg, und kleine Tippfehler zählen in Wörtern ab fünf Buchstaben. Nicht jedes Wort muss passen, und die besten Treffer kommen zuerst, genaue vor solchen mit Tippfehler. Ist sie ausgeschaltet, muss jedes Wort so passen, wie du es getippt hast.',
     searchPageTextText:
-      '„Auch im Text der Seiten suchen“ (Einstellungen → Suche, anfangs aus): Tab-Bat liest Webseiten beim Laden und behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. In privaten Fenstern tut es das nie, und nie für Tabs privater Listen. Gefunden werden nur Seiten, die seitdem offen waren, und Seiten werden nie abgerufen. Dafür braucht Tab-Bat Zugriff auf alle Seiten und die Erlaubnis, sie zu lesen, die der Browser beim Einschalten erfragt. Schaltest du es aus, wird der Text gelöscht und der Zugriff zurückgegeben.',
+      '„Auch im Text der Seiten suchen“ (Einstellungen → Suche, anfangs aus): Tab-Bat liest die Webseiten, die beim Einschalten offen sind, und danach jede Seite beim Laden. Es behält auf diesem Gerät, was sie über sich selbst sagen (Beschreibung, Überschriften), sonst ihren Anfang. In privaten Fenstern tut es das nie, und nie für Tabs privater Listen. Gefunden werden nur die Seiten, die beim Einschalten offen sind, und die seitdem geladenen. Seiten werden nie abgerufen. Dafür braucht Tab-Bat Zugriff auf alle Seiten und die Erlaubnis, sie zu lesen, die der Browser beim Einschalten erfragt. Schaltest du es aus, wird der Text gelöscht und der Zugriff zurückgegeben.',
 
     quickListHeading: 'Schnellwahl',
     quickListIconText:
