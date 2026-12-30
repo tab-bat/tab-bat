@@ -60,6 +60,11 @@ export interface Undoable {
    * has them then, still open, without loading them again (`moveBack`).
    */
   moveBack?: string[];
+  /**
+   * A tab the step brought to the front and that was the active one where it came from: undo
+   * (and redo) makes it the active tab of the window it is in then, without the focus.
+   */
+  front?: string;
   /** A part that did not move (refused, taken back): the label of a step of several leaves it out. */
   refused?: boolean;
   /**

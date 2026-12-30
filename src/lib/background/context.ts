@@ -136,6 +136,8 @@ export interface Background {
   broadcast(message: ToViewMessage): void;
   /** For the tree window only; waits for it while it opens. */
   toTreeWindow(message: ToViewMessage): void;
+  /** A message for the side panel of a browser window; one that is opening gets it then. */
+  toPanel(windowId: number, message: ToViewMessage): void;
   /** Brings the tree window up (opens it if needed). */
   showTreeWindow(): Promise<unknown>;
   /** The other computers, the read-only lists. */

@@ -473,6 +473,7 @@ export async function testBackground({
     },
     broadcast: (message) => views.push(message),
     toTreeWindow: (message) => views.push(message),
+    toPanel: (_windowId, message) => views.push(message),
     showTreeWindow,
     // The lists read only here (no sync in tests).
     allRemotes: () => listsCtl.passiveRemotes(),
@@ -572,8 +573,6 @@ export async function testBackground({
     },
     ampersands: false,
     on: () => Promise.resolve(true),
-    pageOn: () => Promise.resolve(true),
-    moveOn: () => Promise.resolve(true),
     recentCount: () => Promise.resolve(3),
     used: {
       getValue: () => Promise.resolve(linkTargetsUsed),
@@ -749,6 +748,8 @@ export async function testBackground({
     privateWindows,
     viewMessages,
     fromView,
+    /** The view's port, as the background knows it. */
+    port,
     /** The view that asks closes: posting to its port throws from now on. */
     viewGone: () => {
       viewGone = true;

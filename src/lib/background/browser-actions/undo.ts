@@ -8,6 +8,7 @@ import { neverStored } from '../../tree/private-list';
 import { CLOSE_GONE_MS } from '../../tree/still-open';
 import type { BrowserWindow } from '../../tree/sync';
 import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
+import { ignoreGone } from '../browser-io';
 import type { Undoable, UndoStep } from '../commit';
 import { gone } from '../browser-io';
 import type { Background } from '../context';
@@ -139,6 +140,10 @@ export function createUndoActions(
     for (const nodeId of [...(step.reopen ?? []), ...refused]) {
       await restore(nodeId, { asItWas });
     }
+    const front = step.front === undefined ? undefined : state.sync.tree.get(step.front);
+    if (front?.type === 'tab' && front.chromeTabId !== null) {
+      await ignoreGone(browser.tabs.update(front.chromeTabId, { active: true }));
+    }
     return {
       label: step.label,
       // The names stay with the step taken back: so does the rule for the session's memory.
@@ -147,6 +152,7 @@ export function createUndoActions(
       reopen: across.length > 0 ? close : step.close,
       close: step.reopen,
       ...(step.moveBack ? { moveBack: step.moveBack } : {}),
+      ...(step.front ? { front: step.front } : {}),
       kind,
     };
   }

@@ -1,8 +1,5 @@
-import { NOTHING_TO_SHOW, type MilestoneNews, type NewsEntry } from '../../news';
+import type { MilestoneNews, NewsEntry } from '../../news';
 import { defineMessages } from '../define';
-
-/** A milestone with nothing users notice (yet). */
-const nothing: MilestoneNews = NOTHING_TO_SHOW;
 
 /** A milestone's news, typed so that every language has the same shape. */
 const news = (...entries: NewsEntry[]): MilestoneNews => entries;
@@ -26,7 +23,11 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
-      '1.7': nothing,
+      '1.7': news({
+        title: 'This tab and this window, from the toolbar',
+        text: 'The Tab-Bat icon in the toolbar now acts on the tab you are on: “This tab ›” moves it to another window or tab group and takes you there, adds a copy there, or closes and keeps it. The X in a window symbol at the top right closes the whole window and keeps it. This replaces “Add this page to” and “Move this tab to” in the right-click menu of web pages; “Add link to” stays. “This tab ›” and the X are there while “Show the quick list at the toolbar icon” (Settings → The Tab-Bat window) is on.',
+        help: 'quick-list',
+      }),
       '1.6': news(
         {
           title: 'A queue, tab by tab',
@@ -294,7 +295,11 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
-      '1.7': nothing,
+      '1.7': news({
+        title: 'Dieser Tab und dieses Fenster, an der Symbolleiste',
+        text: 'Das Symbol von Tab-Bat in der Symbolleiste kümmert sich jetzt auch um den Tab, in dem du gerade bist: „Dieser Tab ›“ verschiebt ihn in ein anderes Fenster oder eine Tabgruppe und nimmt dich dorthin mit, fügt dort eine Kopie hinzu oder schließt und behält ihn. Das X in einem Fenstersymbol oben rechts schließt das ganze Fenster und behält es. Das ersetzt „Diese Seite hinzufügen zu“ und „Diesen Tab verschieben nach“ im Rechtsklick-Menü von Webseiten. „Link hinzufügen zu“ bleibt. „Dieser Tab ›“ und das X gibt es, solange „Schnellwahl am Symbol in der Symbolleiste zeigen“ (Einstellungen → Das Tab-Bat-Fenster) an ist.',
+        help: 'quick-list',
+      }),
       '1.6': news(
         {
           title: 'Eine Warteschlange, Tab für Tab',

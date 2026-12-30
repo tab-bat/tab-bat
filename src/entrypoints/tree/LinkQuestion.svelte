@@ -1,29 +1,27 @@
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { addTexts } from '@/lib/i18n';
+  import { t } from '@/lib/i18n';
   import { asking, type Question } from '@/lib/ui/ask.svelte';
-  import { askAboutLink, type LinkMenuKind } from './link-ask';
-  import type { MoveQuestion, TreeClient } from './tree-client.svelte';
+  import { askAboutLink } from './link-ask';
+  import type { TreeClient } from './tree-client.svelte';
 
   /**
-   * The questions from the browser's menus ("Add link to", "Add this page to", "Move this tab
-   * to" used on a page kept private) that the background hands to the open Tab-Bat window
-   * instead of opening Tab-Bat's small window: the same question (`askAboutLink`) as a dialog
-   * here, one at a time in the order they came, each once no other question of this view is
-   * open. Nothing goes over without the yes; the background decides again. Esc, "Cancel" or
-   * another question taking the dialog's place is a no. When the view closes, or its
-   * connection to the background ends, the background counts every question it holds as a no;
-   * after a new connection the questions of the old one end here with the notice that they no
-   * longer wait.
+   * The questions from the browser's menu ("Add link to" on a page kept private) that the
+   * background hands to the open Tab-Bat window instead of opening Tab-Bat's small window: the same
+   * question (`askAboutLink`) as a dialog here, one at a time in the order they came, each once no
+   * other question of this view is open. Nothing goes over without the yes; the background decides
+   * again. Esc, "Cancel" or another question taking the dialog's place is a no. When the view
+   * closes, or its connection to the background ends, the background counts every question it holds
+   * as a no; after a new connection the questions of the old one end here with the notice that they
+   * no longer wait.
    */
   let { client }: { client: TreeClient } = $props();
 
   /** The question being asked now, with the connection it came over. */
-  let current = $state<{ token: string; menu: LinkMenuKind; connection: number } | undefined>();
+  let current = $state<{ token: string; connection: number } | undefined>();
   /** The background's answer asked about last: each is asked about once. */
   let handled: unknown;
-  /** The dialog shown for it, to tell when another took its place or to take it back. */
-  let across = $state.raw<MoveQuestion | undefined>();
+  /** The dialog shown for it, to take it back. */
   let question: Question | undefined;
 
   /** Done with the question now: the next one may come. What it was about is forgotten. */
@@ -32,7 +30,6 @@
     client.linkQuestions = client.linkQuestions.filter((q) => q.token !== token);
     if (token !== undefined && client.linkWaiting?.token === token) client.linkWaiting = undefined;
     current = undefined;
-    across = undefined;
     question = undefined;
   }
 
@@ -53,16 +50,13 @@
     untrack(() => {
       const was = current;
       if (was && was.connection !== now) {
-        const shown = { across, question };
+        const shown = question;
         finish();
-        if (shown.across && client.confirmAcross === shown.across) client.confirmAcross = undefined;
         // Its promise answers no, which finds nothing to cancel any more.
-        if (shown.question && asking.current === shown.question) {
-          asking.current.answer(undefined);
-        }
+        if (shown && asking.current === shown) asking.current.answer(undefined);
       }
       client.linkQuestions = client.linkQuestions.filter((q) => q.connection === now);
-      client.showNotice(addTexts(old[0]!.menu).gone);
+      client.showNotice(t.linkMenu.gone);
     });
   });
 
@@ -85,29 +79,17 @@
     const link = reply.link;
     if (reply.added) return finish();
     if (!link) {
-      // Nothing waits any more (the background started anew, or the tab is gone).
-      client.showNotice(addTexts(asked.menu).gone);
+      // Nothing waits any more (the background started anew).
+      client.showNotice(t.linkMenu.gone);
       return finish();
     }
     // Without a target: the background has the small window pick another and said so.
     if (!link.ask) return finish();
     const token = asked.token;
-    askAboutLink(client, token, asked.menu, { ...link, ask: link.ask }, () => no(token), {
-      yes: () => {
-        across = undefined;
-        question = undefined;
-      },
+    askAboutLink(client, token, 'link', { ...link, ask: link.ask }, () => no(token), {
+      yes: () => (question = undefined),
       subject: link.title,
     });
-    if (link.nodeId !== undefined) across = client.confirmAcross;
-    else question = asking.current;
-  });
-
-  // The tree's question for a tab replaced by another before it was answered: a no.
-  $effect(() => {
-    if (across && client.confirmAcross !== across) {
-      across = undefined;
-      no();
-    }
+    question = asking.current;
   });
 </script>
