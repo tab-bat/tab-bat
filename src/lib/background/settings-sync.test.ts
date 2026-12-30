@@ -797,6 +797,53 @@ describe('a device whose clock is ahead', () => {
     expect([a.motion(), b.motion()]).toEqual(['short', 'short']);
   });
 
+  it('changed and changed back here, not sent in between: the later change wins on both', async () => {
+    const { a, b } = devices(0);
+    await a.round();
+    await b.round();
+    await a.change('off');
+    await b.change('off');
+    await a.change('short');
+    for (let i = 0; i < 2; i++) {
+      await a.round();
+      await b.round();
+    }
+    expect([a.motion(), b.motion()]).toEqual(['short', 'short']);
+  });
+
+  it('changed back, sent to one storage location only: it wins in the other one too', async () => {
+    const { a, b, store } = devices(0);
+    const other = new MemoryStore();
+    const there = (device: typeof a, name: string) =>
+      device.as(() => syncSettingsFile(other, PATH, undefined, name, 'other'));
+    await a.round();
+    await there(a, 'a');
+    await a.change('off');
+    await b.change('off');
+    await a.change('short');
+    // The first location has it; the other one still holds the same value from before.
+    await a.round();
+    expect((await fileIn(store))!.motion).toMatchObject({ v: 'short', d: 'a' });
+    await there(a, 'a');
+    await there(b, 'b');
+    await there(a, 'a');
+    expect([a.motion(), b.motion()]).toEqual(['short', 'short']);
+  });
+
+  it('a write that failed does not count as sent', async () => {
+    const { a, b, store } = devices(0);
+    await a.round();
+    await a.change('off');
+    await b.change('off');
+    await a.change('short');
+    vi.spyOn(store, 'put').mockRejectedValueOnce(new Error('503'));
+    await a.as(() => expect(syncSettingsFile(store, PATH, undefined, 'a')).rejects.toThrow('503'));
+    await a.round();
+    await b.round();
+    await a.round();
+    expect([a.motion(), b.motion()]).toEqual(['short', 'short']);
+  });
+
   it('what another device writes while the time is set right stays', async () => {
     const { a, b, store } = devices(DAY);
     await a.change('off');

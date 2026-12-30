@@ -5361,8 +5361,16 @@
     "id": "settings-time-set-right-here",
     "what": "a device whose clock is ahead takes over the time the others set right, so that its value does not go out over their later changes",
     "file": "src/lib/portable-settings.ts",
-    "pattern": "if (remote.t < changedAt) rightTimes[key] = remote.t;",
-    "mutation": "",
+    "pattern": "if (own(sent, key) === times[key]) rightTimes[key] = remote.t;",
+    "mutation": "if (false) void 0;",
+    "tests": ["src/lib/portable-settings.test.ts", "src/lib/background/settings-sync.test.ts"]
+  },
+  {
+    "id": "settings-changed-back-goes-out",
+    "what": "a setting changed and changed back here goes out with its own time, so that an earlier change elsewhere does not win",
+    "file": "src/lib/portable-settings.ts",
+    "pattern": "if (own(sent, key) === times[key]) rightTimes[key] = remote.t;",
+    "mutation": "if (remote.t) rightTimes[key] = remote.t;",
     "tests": ["src/lib/portable-settings.test.ts", "src/lib/background/settings-sync.test.ts"]
   },
   {

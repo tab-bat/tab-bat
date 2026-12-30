@@ -462,12 +462,22 @@ describe('reconcileSettings', () => {
         motion: { v: 'off', t: 30 },
       },
       100,
+      { theme: 80 },
     );
     expect(plan).toEqual({
       toLocal: {},
       toSync: { clickMode: { v: 'single', t: 100 } },
       times: { theme: 40, clickMode: 100 },
     });
+  });
+
+  it('the same value with an earlier time, not sent since it changed here: it goes out', () => {
+    const synced = { theme: { v: 'dark', t: 40 } };
+    const before: Record<string, number>[] = [{}, { theme: 40 }];
+    for (const sent of before) {
+      const plan = reconcileSettings(keys, { theme: 'dark' }, { theme: 80 }, synced, 100, sent);
+      expect(plan).toEqual({ toLocal: {}, toSync: { theme: { v: 'dark', t: 80 } }, times: {} });
+    }
   });
 
   it('merging before the write: decided on as it was, or not older; what came since stays', () => {

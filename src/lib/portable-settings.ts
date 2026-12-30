@@ -589,6 +589,8 @@ export function reconcileSettings(
   times: Record<string, number>,
   synced: Record<string, SyncedSetting | undefined>,
   now = Date.now(),
+  /** The time each setting had here when this device last sent it to this copy. */
+  sent: Record<string, number> = {},
 ): {
   toLocal: Record<string, SyncedSetting>;
   toSync: Record<string, SyncedSetting>;
@@ -609,9 +611,14 @@ export function reconcileSettings(
     const ahead = remote !== undefined && (synced[key]?.t ?? 0) > now;
     if (remote && same(remote.v, value)) {
       if (ahead) toSync[key] = remote;
-      // This clock is ahead of the others, and one of them set the time right: taken over, or
-      // this value would go out again over each later change made there.
-      if (remote.t < changedAt) rightTimes[key] = remote.t;
+      if (remote.t < changedAt) {
+        // Sent with this time already: this clock is ahead, and another device set the time
+        // right. Taken over, or this value would go out again over each later change there.
+        if (own(sent, key) === times[key]) rightTimes[key] = remote.t;
+        // Not sent yet: changed here and changed back, later than what others may have done
+        // since. It goes out with its own time.
+        else toSync[key] = { v: value, t: changedAt };
+      }
       continue;
     }
     if (remote && remote.t > changedAt) {
