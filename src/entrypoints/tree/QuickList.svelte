@@ -29,7 +29,7 @@
    * the tree right away, and a double click goes to it as well; otherwise a click goes to it.
    *
    * With `onPick` it lists the targets of a link or page (`quickList` with `targets`) and a
-   * click or Enter picks one ("Find a target …" of the browser's menus and of "Move ›" in the
+   * click or Enter picks one ("Find a target …" of the browser's menu and of "Move ›" in the
    * tree); `pickHint` says so in each entry's tooltip. With `sections` it shows those until
    * something is searched for (the popup's targets), and is not sorted.
    */

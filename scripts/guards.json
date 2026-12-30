@@ -1962,7 +1962,7 @@
   },
   {
     "id": "menu-private-asks-first",
-    "what": "a link or page from a private window clicked to a normal target in the browser's menu waits for the yes (in the small window or an open view)",
+    "what": "a link from a private window clicked to a normal target in the browser's menu waits for the yes (in the small window or an open view)",
     "file": "src/lib/background/link-menu.ts",
     "pattern": "      if (leaves(source, target.id)) {\n        return wait({ menu, link, source, from, targetId: target.id });\n      }",
     "mutation": "",
@@ -2517,7 +2517,7 @@
   },
   {
     "id": "menu-move-across-asks-first",
-    "what": "a tab moved with the browser's menu between private and normal windows waits for the yes to reopen it",
+    "what": "a tab moved from the popup between private and normal windows waits for the yes to reopen it",
     "file": "src/lib/background/link-menu.ts",
     "pattern": "    if (crossing.across && !answer.reopen) return true;",
     "mutation": "",
@@ -2525,7 +2525,7 @@
   },
   {
     "id": "menu-move-leave-asks-first",
-    "what": "a tab moved with the browser's menu out of a private list or private window waits for the yes to leave it",
+    "what": "a tab moved from the popup out of a private list or private window waits for the yes to leave it",
     "file": "src/lib/background/link-menu.ts",
     "pattern": "    if (crossing.left.length > 0 && !answer.leave) return true;",
     "mutation": "",
@@ -2533,7 +2533,7 @@
   },
   {
     "id": "menu-move-kept-nowhere-asks-first",
-    "what": "a saved tab moved with the browser's menu into the private windows, which keep nothing, waits for the yes",
+    "what": "a tab moved from the popup out of a list that opens privately into the private windows, which keep nothing, waits for the yes",
     "file": "src/lib/background/link-menu.ts",
     "pattern": "    return crossing.keptNowhere && !answer.confirmed;",
     "mutation": "    return false;",
@@ -2546,6 +2546,54 @@
     "pattern": "    if (bg.lists.keptPrivate(listOf(state.sync.tree.map, targetId))) return;\n",
     "mutation": "",
     "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "popup-copy-private-asks-first",
+    "what": "a copy of a private page added from the popup to a normal target waits for the yes",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "const asks = copy ? leaves(source, target.id) :",
+    "mutation": "const asks = copy ? false :",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "popup-move-asks-first",
+    "what": "a tab moved from the popup waits for the answer to every question a drop there asks",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": ": asksMove(node.id, target.id, { leave: false });",
+    "mutation": ": false;",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "popup-many-tabs-asks-first",
+    "what": "moving a tab from the popup into a closed window that opens many tabs along asks first",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "    if (message.type === 'tab-to-target') return links.opensAlong(message);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "old-page-menus-removed",
+    "what": "the entries earlier versions had on pages are taken out of the browser's menu",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "for (const id of [MENU_ROOT, ...OLD_MENU_ROOTS])",
+    "mutation": "for (const id of [MENU_ROOT])",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "popup-close-window-kept-only",
+    "what": "the popup's X, which says it keeps the window, is there only for a window that is kept (not a private one)",
+    "file": "src/entrypoints/quicklist/App.svelte",
+    "pattern": "current !== undefined && closesKept(client.nodes, current.id)",
+    "mutation": "current !== undefined",
+    "tests": ["src/entrypoints/quicklist/App.component.test.ts"]
+  },
+  {
+    "id": "popup-question-old-connection",
+    "what": "a question of the popup whose background started anew is taken back unanswered",
+    "file": "src/entrypoints/quicklist/TargetPick.svelte",
+    "pattern": "      client.confirmAcross = undefined;\n",
+    "mutation": "",
+    "tests": ["src/entrypoints/quicklist/App.component.test.ts"]
   },
   {
     "id": "move-entry-leave-needs-yes",
@@ -2645,7 +2693,7 @@
   },
   {
     "id": "menu-view-closed-no",
-    "what": "a view that closes while it asks the browser's menu's question counts as no: nothing of it goes over later",
+    "what": "a view that closes while it asks about a link or the popup's tab (the popup too) counts as no: nothing of it goes over later",
     "file": "src/lib/background/link-menu.ts",
     "pattern": "    for (const [token, asking] of inView) if (asking === view) drop(token);",
     "mutation": "",

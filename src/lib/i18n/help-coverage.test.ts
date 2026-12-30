@@ -155,10 +155,11 @@ const SECTIONS: Record<string, Covered | { none: string }> = {
   'Sorting windows': { part: 'lists', mentioned: /Sort windows ›/ },
   'Copy and paste': { part: 'copy', mentioned: /copies the selected entries as Markdown/ },
   'Dropping links from outside': { part: 'controls', mentioned: /Links from a web page/ },
-  "Add link to and Add this page to (the browser's right-click menu)": {
+  "Add link to (the browser's right-click menu)": {
     part: 'controls',
-    mentioned: /Add this page to/,
+    mentioned: /Tab-Bat: Add link to ›/,
   },
+  'This tab (in the quick list popup)': { part: 'quick-list', mentioned: /This tab ›/ },
   'Pinned tabs and sound': { part: 'controls', mentioned: /Pinned and sound/ },
   'Unloaded tabs': { part: 'controls', mentioned: /Unloaded tabs/ },
   'Missing titles': { part: 'controls', mentioned: /Missing titles/ },

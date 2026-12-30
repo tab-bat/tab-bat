@@ -869,7 +869,7 @@ export function createMoveActions(
   }
 
   /**
-   * A move the user asked for (a drop, "Move ›", "Move this tab to"): out of a private list
+   * A move the user asked for (a drop, "Move ›", "Move to ›" in the popup): out of a private list
    * only with `leave`, between private and normal windows only with `reopen` (closed and
    * opened again in the other kind, `moveAcross`); refused otherwise, as the question was not
    * answered. A move that is refused, or that the browser refused and that was taken back, is

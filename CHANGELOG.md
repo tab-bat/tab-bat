@@ -6,6 +6,11 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- The quick list at the toolbar icon now acts on the tab you are on. "This tab ›" has "Move to ›", "Add a copy to ›", "Close and keep" and, in a window worked tab by tab, "Delete without opening the next". Moving and copying show the same targets as "Move ›" in the tree, with a search.
+- The button that closes the current window and keeps it is now at the top right of the quick list, an X in a window symbol.
+- "Show in Tab-Bat" in the quick list shows the tab you are on, not only its window, also when the window is collapsed in the tree.
+- The right-click menu of web pages has only "Tab-Bat: Add link to ›" on links. "Add this page to" and "Move this tab to" are gone; both are in the quick list now. One setting under Settings → New and moved tabs, "Add entries to the right-click menu of web pages", switches the entry off; if you had switched "Add link to" off, it stays off.
+
 ## 1.6.1 – 2026-12-30
 
 - Settings → Data and devices → "Also sync these settings": the first checkbox, "Through Tab-Bat’s sync", is now saved when you click it. Before, it looked changed until the page was loaded again, but nothing was stored. Tab-Bat does not switch anything on or off for you, so please look at the checkbox once: it shows what really applies, also if you had switched the sync of the settings off here.

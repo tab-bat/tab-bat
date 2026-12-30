@@ -611,8 +611,8 @@ export class TreeClient {
   /** A move or copy waiting for the user's yes; see `MoveQuestion`. */
   confirmAcross = $state<MoveQuestion | undefined>();
   /**
-   * A link, page or tab from the browser's menu: what waits under a token, as the background
-   * said last (Tab-Bat's small window, or the question this view asks for it).
+   * A link from the browser's menu, or the popup's page or tab: what waits under a token, as the
+   * background said last (Tab-Bat's small window, or the question this view asks for it).
    */
   linkWaiting = $state<{ token: string; link?: LinkWaiting; added?: boolean } | undefined>();
   /**
@@ -664,7 +664,7 @@ export class TreeClient {
    * list (`moveCrossing`). `run` gets whether the entries have to close and open again
    * (`reopen`) and whether they leave a private list (`leave`), as the background wants both
    * said. With `always` it asks even where "do not ask again" was chosen, and offers no such
-   * choice ("Move this tab to" in the browser's menu, which cannot ask); `cancel` runs when
+   * choice ("Move to ›" in the popup); `cancel` runs when
    * the answer is no; `subject` names what is asked about.
    */
   acrossOrNot(
@@ -832,7 +832,8 @@ export class TreeClient {
     openLoadSetting.watch((mode) => (this.openLoad = mode));
     void searchModeSetting.getValue().then((mode) => (this.searchMode = mode));
     searchModeSetting.watch((mode) => (this.searchMode = mode));
-    // The targets used last of "Move ›", shared with the browser's menus (read only here).
+    // The targets used last of "Move ›", shared with the browser's menu and the popup (read only
+    // here).
     this.watchTargets();
     for (const [setting, option] of [
       [searchWordsSetting, 'words'],

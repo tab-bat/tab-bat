@@ -8,9 +8,8 @@
    * move tabs there, so they close and open again in the other kind of window. Also asks,
    * without a reload, before saved entries move into the private windows, which keep nothing,
    * and before entries are moved, copied, pasted or taken back (undo, redo) out of a private
-   * list. One question for all the reasons a move has. Shown in the tree, and for "Move this tab
-   * to" in the browser's menu (always asked, without "do not ask again", naming the tab) in
-   * the open Tab-Bat window, else in Tab-Bat's small window.
+   * list. One question for all the reasons a move has. Shown in the tree, and in the
+   * popup for "Move to ›" (always asked, without "do not ask again").
    */
   let { client }: { client: Pick<TreeClient, 'confirmAcross'> } = $props();
 
