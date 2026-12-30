@@ -79,6 +79,8 @@ export interface ListMarks {
   lists: ListInfo[] | undefined;
   /** Lists deleted on this device whose deletion may still have to go out. */
   deleted: Set<ListId>;
+  /** Of those, the time the deletion went out with, or was about to. */
+  deletedAt: Map<ListId, number>;
   /** Restored lists whose copies the tree holds (`Commit.holdCopies`). */
   copies: Set<ListId>;
 }
@@ -107,7 +109,10 @@ interface TabBatDb extends DBSchema {
   backupInfo: { key: number; value: BackupInfo };
   /** The data before an upgrade of the database, until a backup holds it. */
   beforeUpgrade: { key: number; value: UpgradeCopy };
-  /** `ListMarks`, one record each: `lists`, `agreed:<list>`, `deleted:<list>`, `copies:<list>`. */
+  /**
+   * `ListMarks`, one record each: `lists`, `agreed:<list>`, `deleted:<list>` (`true`, or the
+   * time its deletion went out with), `copies:<list>`.
+   */
   marks: { key: string; value: unknown };
 }
 
@@ -295,6 +300,7 @@ export class TreeStore {
       agreed: new Map(),
       lists: undefined,
       deleted: new Set(),
+      deletedAt: new Map(),
       copies: new Set(),
     };
     keys.forEach((key, i) => {
@@ -302,7 +308,10 @@ export class TreeStore {
       else if (key.startsWith(AGREED_MARK)) {
         marks.agreed.set(key.slice(AGREED_MARK.length) as ListId, Number(values[i]));
       } else if (key.startsWith(DELETED_MARK)) {
-        marks.deleted.add(key.slice(DELETED_MARK.length) as ListId);
+        const id = key.slice(DELETED_MARK.length) as ListId;
+        marks.deleted.add(id);
+        const at = values[i];
+        if (typeof at === 'number' && Number.isFinite(at)) marks.deletedAt.set(id, at);
       } else if (key.startsWith(COPIES_MARK)) {
         marks.copies.add(key.slice(COPIES_MARK.length) as ListId);
       }
@@ -327,6 +336,11 @@ export class TreeStore {
     const tx = (await this.conn()).transaction('marks', 'readwrite');
     for (const id of ids) void tx.store.put(true, DELETED_MARK + id);
     await tx.done;
+  }
+
+  /** Marks a list as deleted on this device, its deletion going out with this time. */
+  async markDeletedAt(id: ListId, at: number): Promise<void> {
+    await (await this.conn()).put('marks', at, DELETED_MARK + id);
   }
 
   /**

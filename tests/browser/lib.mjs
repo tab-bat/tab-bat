@@ -533,6 +533,50 @@ export const pastGrace = () => sleep(WINDOW_CLOSE_GRACE_MS + 1000);
 export const pastUnpin = () => sleep(UNPIN_WAIT_MS + 900);
 
 /**
+ * The popup of the toolbar button, opened for a browser window as a click there does, once it
+ * shows that window. It is a real popup: it closes when it loses the focus.
+ */
+export async function openPopup(session, windowId) {
+  await session.run((id) => chrome.windows.update(id, { focused: true }), windowId);
+  // The browser opens no second one beside a popup that is only closing.
+  await popupGone(session);
+  const coming = session.browser.waitForTarget(
+    (x) => x.type() === 'page' && x.url().endsWith('/quicklist.html'),
+    { timeout: 10000 },
+  );
+  await session.inWorker((id) => chrome.action.openPopup({ windowId: id }), windowId);
+  const target = await coming;
+  // Chrome's popups are no tabs: puppeteer has no page of its own for them.
+  const page = (await target.page()) ?? (await target.asPage());
+  page.on('pageerror', (error) => session.errors.push(`popup: ${error.message}`));
+  await page.waitForSelector('.popup .quick input', { timeout: 10000 });
+  return page;
+}
+
+/** Whether the popup closes, in a few seconds. */
+export const popupGone = (session) =>
+  waitFor(async () => !session.browser.targets().some((x) => x.url().endsWith('/quicklist.html')), {
+    timeout: 5000,
+    soft: true,
+  });
+
+/** In the popup, "This tab" › "Move to" or "Add a copy to", then the target found by name. */
+export async function pickInPopup(page, what, name) {
+  await page.click('.this-tab .lead');
+  // Found by their place, as their words depend on the language.
+  await page.click(`.this-tab .entries button:nth-of-type(${what === 'move' ? 1 : 2})`);
+  const search = await page.waitForSelector('section input[role="combobox"]');
+  await search.type(name);
+  await page.waitForFunction(
+    (wanted) => document.querySelector('section [role="option"]')?.textContent.includes(wanted),
+    {},
+    name,
+  );
+  // The popup may close before the key is answered.
+  await page.keyboard.press('Enter').catch(() => undefined);
+}
+
+/**
  * Sends the background a message about a question from the browser's menu (`link-ask`,
  * `link-add`) from a connection of its own in an extension page, and returns what it answers
  * there: `link` while something waits under the token, `added` once it went in, neither when

@@ -505,6 +505,55 @@ describe('taking in the room', () => {
   });
 });
 
+describe('entries turned around elsewhere', () => {
+  /** On A and B: a window with t1 > t2 > t3; the ids in the order the state has them. */
+  function nested(ids: readonly [string, string, string]) {
+    const a = new Computer('a');
+    const b = new Computer('b');
+    a.tree.insert({ id: 'w', type: 'window', chromeWindowId: null, createdAt: 1 }, ROOT_ID);
+    ids.forEach((id, i) => a.tree.insert(tab(id), i === 0 ? 'w' : ids[i - 1]!));
+    b.receive(a.send());
+    return { a, b };
+  }
+
+  it('all moves arrive, whichever comes first, and none goes back', () => {
+    const { a, b } = nested(['t1', 't2', 't3']);
+    a.tree.move('t3', 'w');
+    a.tree.move('t2', 't3');
+    a.tree.move('t1', 't2');
+    expect(b.receive(a.send())).toEqual([]);
+    expect(b.tree.get('t3')?.parentId).toBe('w');
+    expect(b.tree.get('t2')?.parentId).toBe('t3');
+    expect(b.tree.get('t1')?.parentId).toBe('t2');
+    // And back again, so that the state has them in the other order too.
+    a.receive([]);
+    a.tree.move('t1', 'w');
+    a.tree.move('t2', 't1');
+    a.tree.move('t3', 't2');
+    expect(b.receive(a.send())).toEqual([]);
+    expect(view(b.tree)).toEqual(view(a.tree));
+  });
+
+  it('a window and the group in it, both open here, stay linked to the browser', () => {
+    const { a, b } = nested(['t1', 't2', 't3']);
+    a.tree.insert({ id: 'g', type: 'group', title: 'G', color: 'blue', chromeGroupId: null }, 'w');
+    a.tree.move('t1', 'g');
+    b.receive(a.send());
+    b.tree.update<WindowNode>('w', { chromeWindowId: 7 });
+    b.tree.update<GroupNode>('g', { chromeGroupId: 5 });
+    b.tree.update<TabNode>('t1', { chromeTabId: 70 });
+    b.tree.update<TabNode>('t2', { chromeTabId: 71 });
+    b.send();
+    a.tree.move('t2', 'g');
+    a.tree.move('t1', 't2');
+    expect(b.receive(a.send())).toEqual([]);
+    expect(b.tree.get('t2')).toMatchObject({ parentId: 'g', chromeTabId: 71 });
+    expect(b.tree.get('t1')).toMatchObject({ parentId: 't2', chromeTabId: 70 });
+    expect(b.close).toEqual({ windows: [], tabs: [] });
+    expect(view(b.tree)).toEqual(view(a.tree));
+  });
+});
+
 describe('entries deeper than the bound', () => {
   /** A window with a chain of tabs, each below the one before; `open`: the last one is open. */
   function chain(count: number, open = false): Tree {

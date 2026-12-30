@@ -70,9 +70,9 @@ export function inEveryLanguage<T>(pick: (texts: Texts) => T): T[] {
 }
 
 /**
- * The texts of "Add link to", with those of "Add this page to" (`menu: 'page'`) or "Move this
- * tab to" (`menu: 'move'`) in place of the ones that name the link: the menu, its notices and
- * Tab-Bat's small window.
+ * The texts of what goes to a target: a link from the browser's menu (`link`), or the current
+ * tab from the popup, as a copy (`page`) or by moving it (`move`), with the texts that name it
+ * in place of the ones that name the link.
  */
 export function addTexts(menu: 'link' | 'page' | 'move') {
   const texts = t.linkMenu;

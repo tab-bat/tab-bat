@@ -66,6 +66,12 @@ const rows: Record<FromViewMessage['type'], Row> = {
   }),
   move: (w) => ({ type: 'move', nodeId: w.tab, targetId: 'closed', position: 'inside' }),
   'move-to-target': (w) => ({ type: 'move-to-target', nodeIds: [w.tab], targetId: 'closed' }),
+  'tab-to-target': () => ({
+    type: 'tab-to-target',
+    token: 'popup',
+    tabId: OPEN_TAB,
+    targetId: 'closed',
+  }),
   'move-to-list': (w) => ({
     type: 'move-to-list',
     nodeIds: [w.tab, 's1', 's2'],
@@ -133,6 +139,7 @@ const rows: Record<FromViewMessage['type'], Row> = {
   activate: none,
   'reveal-active': none,
   'show-in-tree': none,
+  'show-in-panel': none,
   'link-ask': none,
   'link-cancel': none,
   'list-backups': none,

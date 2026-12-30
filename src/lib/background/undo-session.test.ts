@@ -48,7 +48,7 @@ describe('the undo steps in the session’s memory', () => {
   it('go there and come back as they were', () => {
     const steps = [
       step('a'),
-      step('b', MAIN_LIST, { reopen: ['x'], close: ['y'], moveBack: ['z'] }),
+      step('b', MAIN_LIST, { reopen: ['x'], close: ['y'], moveBack: ['z'], front: 'z' }),
       step('restore', MAIN_LIST, { restored: [WORK] }),
     ];
     const back = roundTrip(undoForSession(steps, [step('r')], isVault));

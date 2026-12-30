@@ -387,6 +387,8 @@ export async function testBackground({
       }),
   });
   let listSync: ListSync | undefined;
+  /** What a round asked for at once does; none by default. */
+  const syncNow: { run?: () => Promise<void> } = {};
   const namespace = kept?.name;
   const listsCtl: ListsController = new ListsController({
     commit,
@@ -407,6 +409,7 @@ export async function testBackground({
         }
       : {}),
     joins: () => listSync,
+    syncNow: () => syncNow.run?.(),
     closeWindow: (windowId) => gone(browser.windows.remove(windowId)),
     beforeClosing: keepOneOpen,
     isPrivateWindow: (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
@@ -470,6 +473,7 @@ export async function testBackground({
     },
     broadcast: (message) => views.push(message),
     toTreeWindow: (message) => views.push(message),
+    toPanel: (_windowId, message) => views.push(message),
     showTreeWindow,
     // The lists read only here (no sync in tests).
     allRemotes: () => listsCtl.passiveRemotes(),
@@ -569,8 +573,6 @@ export async function testBackground({
     },
     ampersands: false,
     on: () => Promise.resolve(true),
-    pageOn: () => Promise.resolve(true),
-    moveOn: () => Promise.resolve(true),
     recentCount: () => Promise.resolve(3),
     used: {
       getValue: () => Promise.resolve(linkTargetsUsed),
@@ -681,6 +683,8 @@ export async function testBackground({
       setStatus: (id, value) => listsCtl.setStatus(id, value),
       deletedHere: (id) => listsCtl.deletedHere(id),
       deletionDone: (id) => listsCtl.deletionDone(id),
+      deletionAt: (id) => listsCtl.deletionAt(id),
+      deletionGoesOut: (id, at) => listsCtl.deletionGoesOut(id, at),
       agreed: {
         of: (id) => commit.agreedOf(id),
         set: (id, count) => commit.agree(id, count),
@@ -737,6 +741,7 @@ export async function testBackground({
     state,
     commit,
     lists: listsCtl,
+    syncNow,
     get listSync() {
       return listSync;
     },
@@ -745,6 +750,8 @@ export async function testBackground({
     privateWindows,
     viewMessages,
     fromView,
+    /** The view's port, as the background knows it. */
+    port,
     /** The view that asks closes: posting to its port throws from now on. */
     viewGone: () => {
       viewGone = true;

@@ -67,8 +67,11 @@ export interface ViewMessageDeps {
   privateWindows: ReturnType<typeof createPrivateWindowsController>;
   /** The diagnostic log with the tree as it is now. */
   diagnosticsFile: () => DiagnosticsFile;
-  /** "Add link to" in the browser's menu, and its small window. */
-  links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo'>;
+  /** "Add link to" in the browser's menu with its small window, and the popup's current tab. */
+  links: Pick<
+    LinkMenu,
+    'view' | 'answer' | 'cancel' | 'moveTo' | 'entryOf' | 'tabToTarget' | 'opensAlong'
+  >;
   /** Getting titles of saved tabs from their pages. */
   titles: Pick<TitleRun, 'start' | 'stop' | 'stopForUndo' | 'count' | 'fillsClosedList'>;
 }
@@ -86,7 +89,7 @@ export function createViewMessages(
   bg: Background,
   { actions, privateWindows, diagnosticsFile, links, titles }: ViewMessageDeps,
 ) {
-  const { state, commit, log, notify, toTreeWindow } = bg;
+  const { state, commit, log, notify, toTreeWindow, toPanel } = bg;
   const {
     openTabBelow,
     reportActiveTab,
@@ -226,6 +229,7 @@ export function createViewMessages(
     if (message.type === 'remote-open') {
       return remoteTabsToOpen(message.machineId, message.tabs).length;
     }
+    if (message.type === 'tab-to-target') return links.opensAlong(message);
     return 0;
   }
 
@@ -323,6 +327,15 @@ export function createViewMessages(
     return just && !holdsJust(state.sync.tree.map, message.nodeId, just)
       ? just.map((id) => ({ id }))
       : [{ id: message.nodeId, withChildren: message.withChildren }];
+  }
+
+  /** The entry the popup's "Show in Tab-Bat" is about: its tab, else the entry it names. */
+  async function shownEntry(message: {
+    tabId?: number;
+    nodeId?: NodeId;
+  }): Promise<NodeId | undefined> {
+    const tab = message.tabId === undefined ? undefined : await links.entryOf(message.tabId);
+    return tab?.id ?? message.nodeId;
   }
 
   const handlers: ViewHandlers = {
@@ -581,6 +594,16 @@ export function createViewMessages(
     'link-cancel': (message) => {
       links.cancel(message.token);
     },
+    'tab-to-target': async (message, port) =>
+      links.tabToTarget(
+        {
+          token: message.token,
+          tabId: message.tabId,
+          targetId: message.targetId,
+          copy: message.copy === true,
+        },
+        port,
+      ),
     'backup-now': async () => {
       // An empty tree is not stored: not "saved".
       if (!(await backup())) return notify(t.background.backupNothing, { transient: true });
@@ -796,7 +819,13 @@ export function createViewMessages(
     'show-in-tree': async (message) => {
       // Not waited for forever (see `windowInTime`); the reveal waits for the window itself.
       await windowInTime(showTreeWindow());
-      if (message.nodeId !== undefined) toTreeWindow({ type: 'reveal', nodeId: message.nodeId });
+      const nodeId = await shownEntry(message);
+      if (nodeId !== undefined) toTreeWindow({ type: 'reveal', nodeId });
+      return;
+    },
+    'show-in-panel': async (message) => {
+      const nodeId = await shownEntry(message);
+      if (nodeId !== undefined) toPanel(message.windowId, { type: 'reveal', nodeId });
       return;
     },
     'group-tabs': async (message) => groupTabs(message.nodeIds, message.groupId),
@@ -846,12 +875,14 @@ export function createViewMessages(
         through: message.through,
       });
     },
-    move: async (message) =>
-      moveEntry(message.nodeId, message.targetId, message.position, {
+    move: async (message) => {
+      const { step } = await moveEntry(message.nodeId, message.targetId, message.position, {
         alone: message.alone,
         reopen: message.reopen,
         leave: message.leave,
-      }),
+      });
+      return step;
+    },
     // Said to the view that asked: where the entries went is no sign for a screen reader, and
     // their rows are gone from where the user was.
     'move-to-target': async (message, port) =>

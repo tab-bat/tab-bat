@@ -1,11 +1,18 @@
 import { autoWindowLabel, tabsOf, type WindowLabelMode } from './labels';
-import { groupsOf, linkTarget } from './link-targets';
+import {
+  groupsOf,
+  linkTarget,
+  targetWindow,
+  type TargetItem,
+  type TargetSections,
+} from './link-targets';
 import type { NextOnClose } from './next-tab';
 import { oneByOneOpens, type OneByOneOpens } from './open-window';
 import { inState } from './state-filter';
 import { countsAsNamed } from './start-windows';
 import {
   ROOT_ID,
+  type SectionColor,
   type GroupNode,
   type NodeId,
   type SeparatorNode,
@@ -21,6 +28,8 @@ export const QUICK_TITLES = 10;
 /** A window in the quick list, or a favourite tab, group or section. */
 export interface QuickEntry {
   id: NodeId;
+  /** What tells it from the others where one entry can stand in several sections; else `id`. */
+  key?: string;
   kind: 'window' | 'tab' | 'group' | 'section';
   /** The name, or the title of the active (or first) tab. */
   label: string;
@@ -44,6 +53,10 @@ export interface QuickEntry {
   moreTitles: number;
   /** While searching: the title of the first tab that matches, if the label does not. */
   matchedTab?: string;
+  /** Among the sections of targets, a group: its color. */
+  color?: SectionColor;
+  /** A group listed right below its window: that window's label, which its own leaves out. */
+  below?: string;
 }
 
 /** How the quick list is sorted. */
@@ -60,7 +73,7 @@ export interface QuickSort {
 
 export const DEFAULT_QUICK_SORT: QuickSort = { by: 'tree', reversed: false, grouped: true };
 
-export type QuickSectionKey = 'favorites' | 'open' | 'named' | 'all';
+export type QuickSectionKey = 'recent' | 'favorites' | 'locked' | 'open' | 'named' | 'all';
 
 export interface QuickSection {
   key: QuickSectionKey;
@@ -191,6 +204,46 @@ export function quickList(
       .map((key) => ({ key, entries: ranked.filter((f) => f.key === key).map((f) => f.entry) }))
       .filter((section) => section.entries.length > 0),
   };
+}
+
+/**
+ * The sections of targets (`targetSections`) as entries of the quick list: used last,
+ * favourites, windows that open tabs one by one only, open windows. A window's groups stand
+ * right below it, a favourite group whose window is a favourite too only there.
+ */
+export function targetQuickSections(
+  nodes: ReadonlyMap<NodeId, TreeNode>,
+  sections: TargetSections,
+  {
+    labelMode = 'domains',
+    unnamedGroup = '',
+  }: { labelMode?: WindowLabelMode; unnamedGroup?: string } = {},
+): QuickSection[] {
+  const windows = new Set(sections.favorites.map(({ target }) => target.id));
+  const favorites = sections.favorites.filter(({ target }) => {
+    const window = target.type === 'group' ? targetWindow(nodes, target) : undefined;
+    return window === undefined || !windows.has(window.id);
+  });
+  const entries = (key: QuickSectionKey, items: readonly TargetItem[]) =>
+    items.flatMap(({ target, groups }): QuickEntry[] => {
+      const window = targetWindow(nodes, target);
+      if (!window) return [];
+      const own = toEntry(window, tabsOf(nodes, window.id), labelMode);
+      const group = (node: GroupNode, below: boolean): QuickEntry => ({
+        ...toGroupEntry(nodes, node, own, unnamedGroup),
+        ...(node.color ? { color: node.color } : {}),
+        ...(below ? { label: node.title || unnamedGroup, below: own.label } : {}),
+        key: `${key}:${node.id}`,
+      });
+      if (target.type === 'group') return [group(target, false)];
+      return [{ ...own, key: `${key}:${own.id}` }, ...groups.map((node) => group(node, true))];
+    });
+  return [
+    { key: 'recent' as const, entries: entries('recent', sections.recent) },
+    { key: 'favorites' as const, entries: entries('favorites', favorites) },
+    { key: 'locked' as const, entries: entries('locked', sections.locked) },
+    { key: 'open' as const, entries: entries('open', sections.open) },
+  ].filter((section) => section.entries.length > 0);
 }
 
 /**

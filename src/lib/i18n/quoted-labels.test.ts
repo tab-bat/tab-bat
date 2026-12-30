@@ -65,29 +65,25 @@ const MENU_TEXTS: Record<Locale, string[]> = {
   de: ['docs/PRIVACY.de.md', 'docs/store/chrome-de.md', 'docs/store/firefox-de.md'],
 };
 
-/** The entry in quotes, of either kind: "Tab-Bat: Add link to" or “Tab-Bat › Add this page to ›”. */
+/** The entry in quotes, also of the kind earlier versions had: "Tab-Bat: Add link to ›". */
 const MENU_QUOTE = /["“„](Tab-Bat(?::| ›) [^"“”„]+?)(?: ›)?["“”]/g;
 
-describe.each(LOCALES)('the browser’s menus by their names (%s)', (language) => {
-  /**
-   * As the browser shows them with every menu on, the default: the one on links by its own
-   * title, the two on pages below "Tab-Bat" by their short ones (`link-menu.ts`).
-   */
-  const shown = () => [
-    t.linkMenu.root,
-    `Tab-Bat › ${t.linkMenu.page.windowTitle}`,
-    `Tab-Bat › ${t.linkMenu.move.windowTitle}`,
-  ];
+describe.each(LOCALES)('the browser’s menu by its name (%s)', (language) => {
+  /** As the browser shows it: one menu, on links (`link-menu.ts`). */
+  const shown = () => [t.linkMenu.root];
   const quotes = (text: string) => [...text.matchAll(MENU_QUOTE)].map((match) => match[1]!);
 
-  it.each(MENU_TEXTS[language])('%s names all three as the browser shows them', (path) => {
-    setLocale(language);
-    expect(new Set(quotes(readFileSync(path, 'utf8')))).toEqual(new Set(shown()));
-  });
+  it.each(MENU_TEXTS[language])(
+    '%s names it as the browser shows it, and none that is gone',
+    (path) => {
+      setLocale(language);
+      expect(new Set(quotes(readFileSync(path, 'utf8')))).toEqual(new Set(shown()));
+    },
+  );
 
-  it('the help, the hints and the news name them so too', () => {
+  it('the help and the hints name it so too', () => {
     setLocale(language);
-    const texts = JSON.stringify([t.help, t.linkMenu, t.news.milestones]);
+    const texts = JSON.stringify([t.help, t.linkMenu]);
     // Without JSON's own quotes: they would take the titles themselves for a mention.
     expect(new Set(quotes(texts.replaceAll('"', '\n')))).toEqual(new Set(shown()));
   });

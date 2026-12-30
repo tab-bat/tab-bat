@@ -436,6 +436,36 @@ class FirefoxSession extends Session {
     return undefined;
   }
 
+  /**
+   * The popup of the toolbar button, opened for a browser window. Puppeteer knows no page for
+   * it: what `run` is given runs in an extension page, with the popup's window as its first
+   * argument (undefined once it is closed).
+   */
+  async openPopup(windowId) {
+    await this.run(async (id) => {
+      await browser.windows.update(id, { focused: true });
+      await browser.action.openPopup({ windowId: id });
+    }, windowId);
+    const shown = await waitFor(
+      () => this.inPopup((v) => Boolean(v?.document.querySelector('.popup .quick input'))),
+      { soft: true },
+    );
+    if (!shown) throw new Error('the popup did not open');
+  }
+
+  /**
+   * Runs code with the open popup's window, in an extension page: `popupViewer`, else that of
+   * `run`. The popup of a private window is only seen from a page in a private window.
+   */
+  async inPopup(code, ...args) {
+    const given = ['view', ...args.map((arg) => JSON.stringify(arg))].join(', ');
+    const page = this.popupViewer ?? (await this.control());
+    return page.evaluate(`{
+      const [view] = browser.extension.getViews({ type: 'popup' });
+      (${code})(${given});
+    }`);
+  }
+
   /** Closes the menus open in any window of Firefox (on a page and on the tab strip). */
   async closeMenus() {
     for (const context of await this.chromeWindows()) {

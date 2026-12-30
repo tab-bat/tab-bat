@@ -13,6 +13,7 @@ describe('asking before opening many tabs', () => {
       { type: 'move', nodeId: 'a', targetId: 'b', position: 'inside' },
       { type: 'move-to-target', nodeIds: ['a'], targetId: 'b' },
       { type: 'move-to-list', nodeIds: ['a'], listId: MAIN_LIST },
+      { type: 'tab-to-target', token: 't', tabId: 1, targetId: 'a' },
       { type: 'batch', label: 'x', messages: [] },
     ];
     expect(requests.map((r) => r.type)).toEqual([...CONFIRMABLE]);

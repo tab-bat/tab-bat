@@ -957,6 +957,66 @@ describe('Commit: saving fails', () => {
     expect(commit.latest('undo')?.label).toBe('step');
   });
 
+  it('a step that cannot be built is dropped, its changes are saved and told all the same', async () => {
+    const { commit, sync, run, stored, messages, logged } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+      return { label: 'first' };
+    });
+    const first = commit.latest('undo')!;
+    await run(() => {
+      sync.undo(first.previous);
+      commit.taken('undo', first);
+      return { label: 'first', kind: 'undo' };
+    });
+    expect(commit.latest('redo')).toBeDefined();
+    messages.length = 0;
+    // Only the step takes an id from here.
+    const id = vi.spyOn(crypto, 'randomUUID').mockImplementationOnce(() => {
+      throw new Error('no step');
+    });
+    await run(() => {
+      sync.syncWindow(window(2, [20]));
+      return { label: 'second' };
+    });
+    id.mockRestore();
+    expect([...(await stored()).values()].some((n) => n.type === 'tab')).toBe(true);
+    expect([...(await stored()).keys()].sort()).toEqual(
+      [...sync.tree.all()].map((node) => node.id).sort(),
+    );
+    expect(messages.some((m) => m.type === 'patch' && m.upserts.length > 0)).toBe(true);
+    expect(logged.some((entry) => entry.kind === 'undo-step-error')).toBe(true);
+    expect(commit.latest('undo')).toBeUndefined();
+    // It stood on the state before this change.
+    expect(commit.latest('redo')).toBeUndefined();
+    await run(() => {
+      sync.syncWindow(window(3, [30]));
+      return { label: 'third' };
+    });
+    expect(commit.latest('undo')?.label).toBe('third');
+  });
+
+  it('steps that cannot forget a private window all go, the changes are saved', async () => {
+    const { commit, sync, run, stored, logged } = await setup();
+    await run(() => {
+      sync.syncWindow(window(1, [10]));
+      sync.syncWindow(window(2, [20], true));
+      return { label: 'step' };
+    });
+    expect(commit.latest('undo')?.privately).toBeDefined();
+    const inner = commit as unknown as { withoutGone: () => unknown };
+    vi.spyOn(inner, 'withoutGone').mockImplementationOnce(() => {
+      throw new Error('cannot forget');
+    });
+    await run(() => {
+      sync.syncWindow(window(3, [30]));
+    });
+    expect(logged.some((entry) => entry.kind === 'undo-step-error')).toBe(true);
+    expect(commit.latest('undo')).toBeUndefined();
+    const tabs = [...(await stored()).values()].filter((n) => n.type === 'tab');
+    expect(tabs.map((n) => n.type === 'tab' && n.chromeTabId).sort()).toEqual([10, 30]);
+  });
+
   it('a view that cannot be told loses no change: the step is saved all the same', async () => {
     const { sync, run, stored, commit } = await setup({ failBroadcasts: 1 });
     await run(() => {

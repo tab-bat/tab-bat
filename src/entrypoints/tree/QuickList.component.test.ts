@@ -42,6 +42,14 @@ describe('the quick list while an input method composes the search', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('Enter held down from opening the list chooses nothing', async () => {
+    const { sent, field } = shown();
+    await fireEvent.keyDown(field, { key: 'Enter', repeat: true });
+    expect(sent).toEqual([]);
+    await fireEvent.keyDown(field, { key: 'Enter' });
+    expect(sent).not.toEqual([]);
+  });
+
   it('the same keys without a composition move the mark and close', async () => {
     const { onClose, field } = shown();
     const marked = field.getAttribute('aria-activedescendant');
