@@ -325,7 +325,7 @@ export const features: Record<Language, FeaturesText> = {
         intro: 'For trees that grew over the years.',
         points: [
           'Old tabs: saved tabs not used for a time you choose, from three months to three years, to delete or keep',
-          'Duplicate tabs: the same address more than once in a list, and you pick the one to keep',
+          'Duplicate tabs: the same address more than once in a list or in one window, and you pick the one to keep',
           'Open tabs, tabs with a note or a favorite mark and tabs that open with their window are never suggested as old. A favorite window never goes as a whole',
           '“Show in the tree” shows an entry in its place before you decide',
           'Each clean-up makes a backup first and is one undo step',
@@ -704,7 +704,7 @@ export const features: Record<Language, FeaturesText> = {
         intro: 'Für Bäume, die über die Jahre gewachsen sind.',
         points: [
           'Alte Tabs: gespeicherte Tabs, die du eine Zeit lang nicht benutzt hast, von drei Monaten bis drei Jahren, zum Löschen oder Behalten',
-          'Doppelte Tabs: dieselbe Adresse mehrfach in einer Liste, und du wählst, welche bleibt',
+          'Doppelte Tabs: dieselbe Adresse mehrfach in einer Liste oder in einem Fenster, und du wählst, welche bleibt',
           'Offene Tabs, Tabs mit Notiz oder Favoritenmarke und Tabs, die mit ihrem Fenster aufgehen, werden nie als alt vorgeschlagen. Ein Fenster, das ein Favorit ist, geht nie als Ganzes',
           '„Im Baum zeigen“ zeigt einen Eintrag an seiner Stelle, bevor du entscheidest',
           'Jedes Aufräumen macht vorher ein Backup und ist ein Schritt für Rückgängig',

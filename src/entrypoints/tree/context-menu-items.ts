@@ -24,6 +24,7 @@ import { titleTargets } from '@/lib/tree/page-title';
 import { keptPrivate, neverStored } from '@/lib/tree/private-list';
 import { oneByOneOpens } from '@/lib/tree/open-window';
 import { canKeepInList, canOpenAtStart } from '@/lib/tree/start-windows';
+import { canHoldDuplicates } from '@/lib/tree/duplicates';
 import { closesKept } from '@/lib/tree/tree-actions';
 import { windowOf } from '@/lib/tree/rules';
 import { canOpenNext, hasQueue, queuePlace, queueWindowOf, type QueueMove } from '@/lib/tree/queue';
@@ -146,6 +147,7 @@ export type MenuClient = Omit<
     | 'moveToList'
     | 'moveToTarget'
     | 'findMoveTarget'
+    | 'findDuplicates'
     | 'usedTargets'
     | 'recentTargets'
   >,
@@ -313,6 +315,13 @@ function keepItems(client: MenuClient, ids: readonly NodeId[]): Item[] {
       run: () => client.setKeptInList(windows, on),
     },
   ];
+}
+
+/** "Find duplicate tabs …" for the windows among these entries, compared together. */
+function duplicateItems(client: MenuClient, ids: readonly NodeId[]): Item[] {
+  const windows = ids.filter((id) => canHoldDuplicates(client.nodes.get(id)));
+  if (windows.length === 0) return [];
+  return [{ label: t.contextMenu.findDuplicates, run: () => client.findDuplicates(windows) }];
 }
 
 /** "Move to the archive" for the windows among these entries that can go there. */
@@ -616,6 +625,7 @@ function selectionGroups(
       run: () => client.mergeWindows(windows.map((w) => w.id)),
     });
   }
+  arrange.push(...duplicateItems(client, outerIds));
   const markable = each.filter(canBeFavorite);
   if (markable.length > 0) {
     const allFavorites = markable.every((n) => n.favoriteAt !== undefined);
@@ -950,6 +960,7 @@ function nodeGroups(client: MenuClient, id: NodeId, o: MenuOptions, k: Keys): Gr
         run: () => o.choose('merge'),
       });
     }
+    arrange.push(...duplicateItems(client, [nodeId]));
     // Opened from the archive, closing would send it back: keeping it comes first then.
     const ghost = client.isGhost(nodeId);
     properties.push(

@@ -350,6 +350,8 @@ export class TreeClient {
   recentTargets = $state<number>(linkMenuRecentSetting.fallback);
   /** The entries "Find a target …" of "Move ›" picks a target for, in the quick list. */
   movePicking = $state<NodeId[] | undefined>();
+  /** The windows whose duplicate tabs are asked for, until the clean-up takes them. */
+  duplicatesAsked = $state.raw<readonly NodeId[] | undefined>();
 
   // --- Search (the state and its rules are in `TreeSearch`) --------------------------------
 
@@ -2201,6 +2203,11 @@ export class TreeClient {
     const [first, ...rest] = ids.map((id) => windowOf(this.nodes, id)?.id);
     if (first === undefined || rest.some((id) => id !== first)) return undefined;
     return new SvelteSet([first]);
+  }
+
+  /** "Find duplicate tabs …" of these windows: the clean-up dialog opens for them. */
+  findDuplicates(windowIds: readonly NodeId[]): void {
+    this.duplicatesAsked = [...windowIds];
   }
 
   /** "Find a target …" of "Move ›": the quick list's search picks the target. */

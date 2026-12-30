@@ -45,19 +45,36 @@ export default defineMessages({
       'Tab-Bat opens each of these pages for a moment and closes it again, so the websites are visited. The pages are in the browser’s history afterwards, and they push your own tabs out of its list of recently closed tabs, which holds 25.',
     confirmTitlesButton: 'Get titles',
     cleanupMenu: 'Clean up …',
+    duplicatesMenu: 'Duplicate tabs …',
     cleanupTitle: 'Clean up',
     cleanupOldTab: 'Old tabs',
     cleanupDuplicatesTab: 'Duplicate tabs',
     duplicatesWithQuery: 'Addresses that differ after “?” are different',
+    duplicatesIn: 'Windows',
+    duplicatesInAll: 'All windows',
+    duplicatesInOne: (window: string, count: number) => `${window} (${count})`,
+    duplicatesInSelected: (count: number) => `Selected windows (${count})`,
+    duplicatesWithOthers: 'Also compare with other windows',
     duplicatesNothing: 'No address appears twice within a list. Nothing to clean up.',
+    duplicatesNothingHere: 'No address appears twice here. Nothing to clean up.',
+    duplicatesNoneIn: (window: string) => `No duplicate tabs in “${window}”.`,
+    duplicatesNoneInSelected: (count: number) =>
+      `No duplicate tabs in the ${count} selected windows.`,
     duplicatesFound: (groups: number, remove: number) =>
       `${groups === 1 ? '1 address occurs' : `${groups} addresses occur`} more than once within a list, and ${remove === 1 ? '1 entry goes' : `${remove} entries go`}. Pick the one to keep.`,
+    duplicatesFoundHere: (groups: number, remove: number) =>
+      `${groups === 1 ? '1 address occurs' : `${groups} addresses occur`} more than once here, and ${remove === 1 ? '1 entry goes' : `${remove} entries go`}. Pick the one to keep.`,
     duplicatesTimes: (count: number) => `${count}×`,
+    duplicatesInWindow: (window: string) => `in ${window}`,
+    duplicatesPlace: (place: number) => `tab ${place}`,
+    duplicatesInGroup: (group: string) => `in the group “${group}”`,
+    duplicatesBelow: (tab: string) => `below “${tab}”`,
+    duplicatesChosen: 'chosen window',
     duplicatesOpen: 'open',
     duplicatesSaved: 'saved',
     duplicatesMarked: 'note, favorite or opens with the window: stays',
     duplicatesKeep: (copy: number, copies: number, where: string, state: string) =>
-      `Keep copy ${copy} of ${copies}, in ${where}, ${state}`,
+      `Keep copy ${copy} of ${copies}, ${where}, ${state}`,
     duplicatesKeepNone:
       'Keep none: delete all except those with a note or favorite mark and those that open with their window',
     duplicatesUndo: (count: number) =>
@@ -90,7 +107,7 @@ export default defineMessages({
     cleanupShowTitle: 'Show in the tree',
     cleanupShowIn: (name: string) => `Show “${name}” in the tree`,
     duplicatesShow: (copy: number, copies: number, where: string) =>
-      `Show copy ${copy} of ${copies}, in ${where}, in the tree`,
+      `Show copy ${copy} of ${copies}, ${where}, in the tree`,
     cleanupAway: 'Clean-up is paused. What you ticked is kept.',
     cleanupAwaySaid:
       'Clean-up is paused. What you ticked is kept. The button “Back to clean-up” in the toolbar brings it back.',
@@ -310,19 +327,36 @@ export default defineMessages({
       'Tab-Bat öffnet jede dieser Seiten kurz und schließt sie wieder, die Websites werden also besucht. Danach stehen die Seiten in der Chronik des Browsers, und sie verdrängen deine eigenen Tabs aus seiner Liste der zuletzt geschlossenen Tabs, in die 25 passen.',
     confirmTitlesButton: 'Titel holen',
     cleanupMenu: 'Aufräumen …',
+    duplicatesMenu: 'Doppelte Tabs …',
     cleanupTitle: 'Aufräumen',
     cleanupOldTab: 'Alte Tabs',
     cleanupDuplicatesTab: 'Doppelte Tabs',
     duplicatesWithQuery: 'Adressen, die sich nach „?“ unterscheiden, sind verschieden',
+    duplicatesIn: 'Fenster',
+    duplicatesInAll: 'Alle Fenster',
+    duplicatesInOne: (window: string, count: number) => `${window} (${count})`,
+    duplicatesInSelected: (count: number) => `Ausgewählte Fenster (${count})`,
+    duplicatesWithOthers: 'Auch mit anderen Fenstern vergleichen',
     duplicatesNothing: 'Keine Adresse steht doppelt in derselben Liste. Nichts aufzuräumen.',
+    duplicatesNothingHere: 'Hier steht keine Adresse doppelt. Nichts aufzuräumen.',
+    duplicatesNoneIn: (window: string) => `Keine doppelten Tabs in „${window}“.`,
+    duplicatesNoneInSelected: (count: number) =>
+      `Keine doppelten Tabs in den ${count} ausgewählten Fenstern.`,
     duplicatesFound: (groups: number, remove: number) =>
       `${groups === 1 ? '1 Adresse kommt' : `${groups} Adressen kommen`} in derselben Liste mehrfach vor, ${remove === 1 ? '1 Eintrag fällt' : `${remove} Einträge fallen`} weg. Wähle, welcher bleibt.`,
+    duplicatesFoundHere: (groups: number, remove: number) =>
+      `${groups === 1 ? '1 Adresse kommt' : `${groups} Adressen kommen`} hier mehrfach vor, ${remove === 1 ? '1 Eintrag fällt' : `${remove} Einträge fallen`} weg. Wähle, welcher bleibt.`,
     duplicatesTimes: (count: number) => `${count}×`,
+    duplicatesInWindow: (window: string) => `in ${window}`,
+    duplicatesPlace: (place: number) => `Tab ${place}`,
+    duplicatesInGroup: (group: string) => `in der Gruppe „${group}“`,
+    duplicatesBelow: (tab: string) => `unter „${tab}“`,
+    duplicatesChosen: 'gewähltes Fenster',
     duplicatesOpen: 'offen',
     duplicatesSaved: 'gespeichert',
     duplicatesMarked: 'Notiz, Favorit oder geht mit dem Fenster auf: bleibt',
     duplicatesKeep: (copy: number, copies: number, where: string, state: string) =>
-      `Kopie ${copy} von ${copies} behalten, in ${where}, ${state}`,
+      `Kopie ${copy} von ${copies} behalten, ${where}, ${state}`,
     duplicatesKeepNone:
       'Keinen behalten: alle löschen außer denen mit Notiz oder Favoritenmarke und denen, die mit ihrem Fenster aufgehen',
     duplicatesUndo: (count: number) =>
@@ -355,7 +389,7 @@ export default defineMessages({
     cleanupShowTitle: 'Im Baum zeigen',
     cleanupShowIn: (name: string) => `„${name}“ im Baum zeigen`,
     duplicatesShow: (copy: number, copies: number, where: string) =>
-      `Kopie ${copy} von ${copies}, in ${where}, im Baum zeigen`,
+      `Kopie ${copy} von ${copies}, ${where}, im Baum zeigen`,
     cleanupAway: 'Das Aufräumen ist unterbrochen. Was du angehakt hast, bleibt.',
     cleanupAwaySaid:
       'Das Aufräumen ist unterbrochen. Was du angehakt hast, bleibt. Der Knopf „Zurück zum Aufräumen“ in der Werkzeugleiste holt es zurück.',

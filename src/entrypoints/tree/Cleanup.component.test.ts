@@ -172,7 +172,7 @@ describe('clean-up: show an entry in the tree', () => {
       screen.getByRole<HTMLInputElement>('radio', { name: /^Keep copy 2 of 2/ });
     await fireEvent.click(keepSecond());
     await fireEvent.click(
-      screen.getByRole('button', { name: 'Show copy 2 of 2, in Copies, in the tree' }),
+      screen.getByRole('button', { name: 'Show copy 2 of 2, in Copies, tab 2, in the tree' }),
     );
     expect([...client.selection]).toEqual(['copy-2']);
 
@@ -219,5 +219,137 @@ describe('clean-up: show an entry in the tree', () => {
     await component.open();
     document.querySelector('details')!.open = true;
     expect(oldTwo().checked).toBe(true);
+  });
+});
+
+describe('clean-up: the duplicates of chosen windows', () => {
+  beforeEach(() => fakeBrowser.reset());
+  afterEach(() => vi.restoreAllMocks());
+
+  const A = 'https://a.example/';
+  const B = 'https://b.example/';
+
+  /** "One" with a twice, "Two" with a and b twice, "Three" with a once. */
+  function setup() {
+    const tree = new TestTree();
+    tree.window('one', { name: 'One' });
+    tree.tab('a1', 'one', { url: A });
+    tree.group('g', 'one', { title: 'Later' });
+    tree.tab('a2', 'g', { url: A });
+    tree.window('two', { name: 'Two' });
+    tree.tab('a3', 'two', { url: A });
+    tree.tab('b1', 'two', { url: B });
+    tree.tab('b2', 'two', { url: B });
+    tree.window('three', { name: 'Three' });
+    tree.tab('a4', 'three', { url: A });
+    const { client, sent, receive } = connectedView(tree.nodes);
+    const { component } = render(Cleanup, { client });
+    return { tree, client, sent, receive, component };
+  }
+  const windows = () => screen.getByRole<HTMLSelectElement>('combobox', { name: 'Windows' });
+  const options = () => [...windows().options].map((o) => o.textContent.trim());
+  const others = () => screen.queryByRole('checkbox', { name: 'Also compare with other windows' });
+  const radios = () => {
+    for (const details of document.querySelectorAll('details')) details.open = true;
+    return screen
+      .getAllByRole('radio', { name: /^Keep copy/ })
+      .map((radio) => radio.getAttribute('aria-label'));
+  };
+  const dialogOpen = () => document.querySelector('dialog')!.open;
+
+  it('asked for in the menu of a window: only its duplicates, each with its place', async () => {
+    const { client, sent } = setup();
+    client.findDuplicates(['one']);
+    await vi.waitFor(() => expect(dialogOpen()).toBe(true));
+    expect(windows().value).toBe('one');
+    expect(options()).toEqual(['All windows', 'One (1)', 'Two (1)']);
+    expect(radios()).toEqual([
+      'Keep copy 1 of 2, tab 1, saved',
+      'Keep copy 2 of 2, tab 2, in the group “Later”, saved',
+    ]);
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete (1)' }));
+    expect(sent).toEqual([
+      {
+        type: 'remove-duplicates',
+        withQuery: true,
+        within: { windowIds: ['one'], others: false },
+        keep: [['main|https://a.example/', 'a1']],
+        remove: ['a2'],
+      },
+    ]);
+  });
+
+  it('with the other windows: every copy of its pages, the chosen window named', async () => {
+    const { component } = setup();
+    await component.openDuplicates(['one']);
+    await fireEvent.click(others()!);
+    expect(radios()).toEqual([
+      'Keep copy 1 of 4, in One, chosen window, tab 1, saved',
+      'Keep copy 2 of 4, in One, chosen window, tab 2, in the group “Later”, saved',
+      'Keep copy 3 of 4, in Two, saved',
+      'Keep copy 4 of 4, in Three, saved',
+    ]);
+  });
+
+  it('nothing twice in the window: only a notice, no dialog', async () => {
+    const { client, component } = setup();
+    await component.openDuplicates(['three']);
+    expect(dialogOpen()).toBe(false);
+    expect(client.notice).toBe('No duplicate tabs in “Three”.');
+  });
+
+  it('several windows are compared together and stay to be chosen', async () => {
+    const { component } = setup();
+    await component.openDuplicates(['one', 'three']);
+    expect(options()).toEqual(['All windows', 'Selected windows (2)', 'One (1)', 'Two (1)']);
+    expect(radios()).toHaveLength(3);
+    await fireEvent.change(windows(), { target: { value: 'two' } });
+    expect(radios()).toHaveLength(2);
+    expect(options()).toContain('Selected windows (2)');
+  });
+
+  it('from the main menu: all windows, and no question about others', async () => {
+    const { component, sent } = setup();
+    await component.openDuplicates();
+    expect(windows().value).toBe('');
+    expect(others()).toBeNull();
+    await fireEvent.click(screen.getByRole('button', { name: /^Delete/ }));
+    expect(sent[0]).not.toHaveProperty('within');
+  });
+
+  it('the chosen window without duplicates by now stays chosen: never all instead', async () => {
+    const { component, receive } = setup();
+    await component.openDuplicates(['one']);
+    receive({ type: 'patch', upserts: [], deletes: ['one', 'g', 'a1', 'a2'] });
+    await screen.findByText('No address appears twice here. Nothing to clean up.');
+    expect(windows().value).toBe('one');
+    expect(options()).toContain('One (0)');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Delete (0)' }).disabled).toBe(
+      true,
+    );
+  });
+
+  it('a clean-up that waits comes back with the window asked for, the choices kept', async () => {
+    const { component } = setup();
+    await component.openDuplicates();
+    radios();
+    const keep = () => screen.getByRole<HTMLInputElement>('radio', { name: /^Keep copy 2 of 2/ });
+    await fireEvent.click(keep());
+    await fireEvent.click(screen.getByRole('button', { name: /^Show copy 1 of 2/ }));
+    expect(dialogOpen()).toBe(false);
+    await component.openDuplicates(['two']);
+    expect(dialogOpen()).toBe(true);
+    expect(windows().value).toBe('two');
+    expect(keep().checked).toBe(true);
+  });
+
+  it('"Keep none" is not carried to copies that come in with the other windows', async () => {
+    const { component, sent } = setup();
+    await component.openDuplicates(['one']);
+    radios();
+    await fireEvent.click(screen.getByRole('radio', { name: /^Keep none/ }));
+    await fireEvent.click(others()!);
+    await fireEvent.click(screen.getByRole('button', { name: 'Delete (3)' }));
+    expect(sent[0]).toMatchObject({ remove: ['a2', 'a3', 'a4'] });
   });
 });

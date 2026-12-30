@@ -22,6 +22,7 @@ import { intlLocale, t } from '../i18n';
 import { type DiagnosticsFile } from '../diagnostics';
 import { isNodeId } from '../guards';
 import { holdsJust } from '../tree/cleanup';
+import { duplicateRequestOf, duplicatesStillGoing } from '../tree/duplicates';
 import { tabsToUnload } from '../tree/discard';
 import { windowOf } from '../tree/rules';
 import { listAt, listOf } from '../tree/lists';
@@ -367,6 +368,27 @@ export function createViewMessages(
     'keep-tabs': async (message) => {
       if (state.sync.keepTabs(message.nodeIds, Date.now()) === 0) return;
       return entriesStep(message.nodeIds, t.background.keepTabs);
+    },
+    'remove-duplicates': (message, port) => {
+      const request = duplicateRequestOf(message);
+      if (!request || request.remove.length === 0) return;
+      return commit.afterPinnedBackup(async () => {
+        // Looked at now: the backup took its time, and the dialog was open longer.
+        const going = duplicatesStillGoing(state.sync.tree.map, request);
+        // Gone meanwhile (deleted elsewhere) is not one that stays.
+        const there = [...new Set(request.remove)].filter((id) => state.sync.tree.get(id));
+        const stayed = there.length - going.length;
+        // Counts only: nothing of the pages.
+        log('remove-duplicates', { count: going.length, stayed });
+        const step = await batch(
+          t.dialogs.duplicatesUndo(going.length),
+          // Cleaning up reads nothing to its end: no next tab opens for it.
+          going.map((nodeId) => ({ type: 'delete' as const, nodeId, skipNext: true })),
+          port,
+        );
+        if (stayed > 0) tellView(port, notice(t.background.duplicatesStayed(stayed)));
+        return step;
+      });
     },
     'collapse-all': async (message) => {
       const changed = state.sync.collapseAll(message.scope, message.collapsed);

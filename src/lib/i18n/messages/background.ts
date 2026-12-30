@@ -294,6 +294,10 @@ export default defineMessages({
       used: 'Windows sorted by last used (oldest first).',
     },
     windowsAlreadySorted: 'The windows are already in this order.',
+    duplicatesStayed: (count: number) =>
+      count === 1
+        ? '1 tab stays: it or the copy to keep changed in the meantime.'
+        : `${count} tabs stay: they or the copies to keep changed in the meantime.`,
     windowsLinked: (linked: number, unclear: number) => {
       const windows = (count: number) => (count === 1 ? '1 open window' : `${count} open windows`);
       const done =
@@ -679,6 +683,10 @@ export default defineMessages({
       used: 'Fenster nach letzter Nutzung sortiert (älteste zuerst).',
     },
     windowsAlreadySorted: 'Die Fenster sind schon in dieser Reihenfolge.',
+    duplicatesStayed: (count: number) =>
+      count === 1
+        ? '1 Tab bleibt: Er oder die Kopie, die du behältst, hat sich inzwischen geändert.'
+        : `${count} Tabs bleiben: Sie oder die Kopien, die du behältst, haben sich inzwischen geändert.`,
     windowsLinked: (linked: number, unclear: number) => {
       const windows = (count: number) =>
         count === 1 ? '1 offenes Fenster' : `${count} offene Fenster`;

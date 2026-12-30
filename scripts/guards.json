@@ -3464,8 +3464,8 @@
     "id": "duplicates-keep-start-tab",
     "what": "\"Duplicate tabs\" never deletes a tab marked \"Open with the window\" where that counts",
     "file": "src/lib/tree/duplicates.ts",
-    "pattern": "marked: isKeptIn(tab, window),",
-    "mutation": "marked: Boolean(tab.note) || tab.favoriteAt !== undefined,",
+    "pattern": "marked: isKeptIn(node, window),",
+    "mutation": "marked: Boolean(node.note) || node.favoriteAt !== undefined,",
     "tests": ["src/lib/tree/duplicates.test.ts"]
   },
   {
@@ -6012,5 +6012,61 @@
     "pattern": " || !recent.quiet()",
     "mutation": "",
     "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "duplicates-only-shown-go",
+    "what": "cleaning up duplicates removes nothing the dialog did not show as going",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "    shown.has(id),",
+    "mutation": "    shown.has(id) || true,",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-kept-copy-gone",
+    "what": "and nothing of an address whose kept copy is gone, or no copy would be left",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "    if (keep !== KEEP_NONE && !group.tabs.some((tab) => tab.id === keep)) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/duplicates.test.ts", "src/lib/background/remove-duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-within-chosen-windows",
+    "what": "duplicates of one window leave the copies in other windows alone",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "    if (within && !within.others && !tab.chosen) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-broken-filter-refused",
+    "what": "a request whose windows cannot be read is refused, never taken as all windows",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "  if (!isRecord(within) || typeof within.others !== 'boolean') return undefined;",
+    "mutation": "  if (!isRecord(within) || typeof within.others !== 'boolean') return { withQuery, keep, remove };",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-private-left-out",
+    "what": "duplicates are never looked for in the private windows nor in the archive",
+    "file": "src/lib/tree/duplicates.ts",
+    "pattern": "    node.archivedAt === undefined &&\n    !neverStored(node.listId ?? MAIN_LIST)",
+    "mutation": "    true",
+    "tests": ["src/lib/tree/duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-backup-first",
+    "what": "duplicates go only after a pinned backup",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "      return commit.afterPinnedBackup(async () => {\n        // Looked at now",
+    "mutation": "      return (async (run: () => Promise<Undoable | void>) => run())(async () => {\n        // Looked at now",
+    "tests": ["src/lib/background/remove-duplicates.test.ts"]
+  },
+  {
+    "id": "duplicates-open-no-next",
+    "what": "removing duplicates opens no next tab in a window worked tab by tab",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "({ type: 'delete' as const, nodeId, skipNext: true })",
+    "mutation": "({ type: 'delete' as const, nodeId })",
+    "tests": ["src/lib/background/remove-duplicates.test.ts"]
   }
 ]

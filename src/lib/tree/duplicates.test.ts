@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import {
+  canHoldDuplicates,
+  duplicateRequestOf,
+  duplicatesStillGoing,
   duplicatesToRemove,
   findDuplicates,
   KEEP_NONE,
   sameAddressKey,
   suggestKeep,
+  windowsWithDuplicates,
 } from './duplicates';
 import { TestTree, listId } from './test-tree';
 import { MAIN_LIST, PRIVATE_LIST } from './types';
@@ -102,12 +106,18 @@ describe('finding duplicates', () => {
       open: false,
       stays: true,
       marked: false,
+      upNext: false,
+      place: 1,
+      chosen: false,
       ...extra,
     });
     expect(suggestKeep([tab('s', { lastUsed: 9 }), tab('o', { open: true })])).toBe('o');
     // An entry in a window that stays before an open one in a window that goes.
     expect(suggestKeep([tab('o', { open: true, stays: false }), tab('s', {})])).toBe('s');
     expect(suggestKeep([tab('s', { lastUsed: 9 }), tab('m', { marked: true })])).toBe('m');
+    // The one read or queued in a window worked tab by tab, before the one used last.
+    expect(suggestKeep([tab('s', { lastUsed: 9 }), tab('q', { upNext: true })])).toBe('q');
+    expect(suggestKeep([tab('m', { marked: true }), tab('q', { upNext: true })])).toBe('m');
     expect(suggestKeep([tab('x', { lastUsed: 1 }), tab('y', { lastUsed: 2 })])).toBe('y');
     expect(suggestKeep([tab('x', {}), tab('y', {})])).toBe('x');
     const groups = findDuplicates(sample(), WITHOUT);
@@ -166,5 +176,198 @@ describe('finding duplicates', () => {
     t.tab('s2', 'shared', { url: 'https://x.example/a' });
     const groups = findDuplicates(t.nodes, WITH);
     expect(groups.map((g) => g.tabs.map((tab) => tab.id))).toEqual([['s1', 's2']]);
+  });
+});
+
+describe('duplicates of chosen windows', () => {
+  const A = 'https://x.example/a';
+  const B = 'https://x.example/b';
+
+  /**
+   * w1: a twice (the second in a group), b, b below it. w2: a, c twice. w3: a. A private
+   * window and an archived one with a twice, another list's window with a.
+   */
+  function sample() {
+    const t = new TestTree();
+    t.window('w1', { name: 'One' });
+    t.tab('a1', 'w1', { url: A });
+    t.group('g', 'w1', { title: 'Group' });
+    t.tab('a2', 'g', { url: `${A}?x=1` });
+    t.tab('b1', 'w1', { url: B, title: 'Parent' });
+    t.tab('b2', 'b1', { url: B });
+    t.window('w2', { name: 'Two' });
+    t.tab('a3', 'w2', { url: A });
+    t.tab('c1', 'w2', { url: 'https://x.example/c' });
+    t.tab('c2', 'w2', { url: 'https://x.example/c' });
+    t.window('w3', { name: 'Three' });
+    t.tab('a4', 'w3', { url: A });
+    t.window('p', { chromeWindowId: 9, listId: PRIVATE_LIST });
+    t.tab('p1', 'p', { url: A, chromeTabId: 90 });
+    t.tab('p2', 'p', { url: A, chromeTabId: 91 });
+    t.window('old', { archivedAt: 1 });
+    t.tab('o1', 'old', { url: A });
+    t.tab('o2', 'old', { url: A });
+    t.window('other', { listId: listId('other') });
+    t.tab('x1', 'other', { url: A });
+    return t.nodes;
+  }
+  const found = (windowIds: string[], others = false) =>
+    findDuplicates(sample(), { withQuery: false, within: { windowIds, others } }).map((g) =>
+      g.tabs.map((tab) => tab.id),
+    );
+
+  it('only what stands twice within the window', () => {
+    expect(found(['w1'])).toEqual([
+      ['a1', 'a2'],
+      ['b1', 'b2'],
+    ]);
+    expect(found(['w3'])).toEqual([]);
+  });
+
+  it('several windows are compared together', () => {
+    expect(found(['w2', 'w3'])).toEqual([
+      ['a3', 'a4'],
+      ['c1', 'c2'],
+    ]);
+  });
+
+  it('with the others: every copy of what the window holds, and nothing else', () => {
+    expect(found(['w3'], true)).toEqual([['a1', 'a2', 'a3', 'a4']]);
+    const [group] = findDuplicates(sample(), {
+      withQuery: false,
+      within: { windowIds: ['w3'], others: true },
+    });
+    expect(group!.tabs.map((tab) => tab.chosen)).toEqual([false, false, false, true]);
+  });
+
+  it('no window, a window that is gone, a private or an archived one: nothing, not everything', () => {
+    for (const others of [false, true]) {
+      for (const ids of [[], ['gone'], ['p'], ['old']]) expect(found(ids, others)).toEqual([]);
+    }
+  });
+
+  it('another list is never compared, also when both are chosen', () => {
+    expect(found(['w3', 'other'], true)).toEqual([['a1', 'a2', 'a3', 'a4']]);
+    expect(found(['w3', 'other'])).toEqual([]);
+  });
+
+  it('says which tab of the window a copy is, and what it is below', () => {
+    const groups = findDuplicates(sample(), {
+      withQuery: false,
+      within: { windowIds: ['w1'], others: false },
+    });
+    expect(groups.flatMap((g) => g.tabs.map((tab) => [tab.id, tab.place, tab.below]))).toEqual([
+      ['a1', 1, undefined],
+      ['a2', 2, { type: 'group', title: 'Group' }],
+      ['b1', 3, undefined],
+      ['b2', 4, { type: 'tab', title: 'Parent' }],
+    ]);
+  });
+
+  it('the windows to choose from, each with how many addresses it has more than once', () => {
+    expect(windowsWithDuplicates(sample(), { withQuery: false })).toEqual([
+      { id: 'w1', label: 'One', count: 2 },
+      { id: 'w2', label: 'Two', count: 1 },
+    ]);
+    // With the query, a and a?x=1 are two addresses.
+    expect(windowsWithDuplicates(sample(), { withQuery: true })[0]!.count).toBe(1);
+  });
+
+  it('which windows can be asked about', () => {
+    const nodes = sample();
+    const can = ['w1', 'other', 'p', 'old', 'a1', 'gone'].filter((id) =>
+      canHoldDuplicates(nodes.get(id)),
+    );
+    expect(can).toEqual(['w1', 'other']);
+  });
+
+  it('the reading mark and the queue count only in a window worked tab by tab', () => {
+    const t = new TestTree();
+    t.window('plain');
+    t.tab('p', 'plain', { url: A, readingMark: true });
+    t.window('next', { nextOnClose: 'order' });
+    t.tab('n', 'next', { url: A, readingMark: true });
+    t.tab('q', 'next', { url: A, queueOrder: 1 });
+    t.tab('r', 'next', { url: A });
+    const [group] = findDuplicates(t.nodes, WITH);
+    expect(group!.tabs.map((tab) => tab.upNext)).toEqual([false, true, true, false]);
+    expect(group!.keep).toBe('n');
+  });
+});
+
+describe('what of a request still goes', () => {
+  const url = 'https://x.example/a';
+  function tree() {
+    const t = new TestTree();
+    t.window('w');
+    for (const id of ['a', 'b', 'c']) t.tab(id, 'w', { url });
+    return t;
+  }
+  const key = findDuplicates(tree().nodes, WITH)[0]!.key;
+  const request = (keep: string, remove: string[]) => ({
+    ...WITH,
+    keep: [[key, keep]] as [string, string][],
+    remove,
+  });
+
+  it('only what was shown as going: a copy that came since stays', () => {
+    expect(duplicatesStillGoing(tree().nodes, request('a', ['b']))).toEqual(['b']);
+  });
+
+  it('nothing when the one to keep is gone or on another page: it would be the last copy', () => {
+    const gone = new TestTree();
+    gone.window('w');
+    for (const id of ['b', 'c']) gone.tab(id, 'w', { url });
+    expect(duplicatesStillGoing(gone.nodes, request('a', ['b', 'c']))).toEqual([]);
+    const elsewhere = new TestTree();
+    elsewhere.window('w');
+    elsewhere.tab('a', 'w', { url: 'https://x.example/other' });
+    for (const id of ['b', 'c']) elsewhere.tab(id, 'w', { url });
+    expect(duplicatesStillGoing(elsewhere.nodes, request('a', ['b', 'c']))).toEqual([]);
+  });
+
+  it('one on another page by now stays, and so does one that got a note', () => {
+    const t = new TestTree();
+    t.window('w');
+    t.tab('a', 'w', { url });
+    t.tab('b', 'w', { url: 'https://x.example/moved-on' });
+    t.tab('c', 'w', { url, note: 'keep' });
+    t.tab('d', 'w', { url });
+    expect(duplicatesStillGoing(t.nodes, request('a', ['b', 'c', 'd']))).toEqual(['d']);
+  });
+
+  it('"Keep none" takes all that were shown, while they are still duplicates', () => {
+    expect(duplicatesStillGoing(tree().nodes, request(KEEP_NONE, ['a', 'b', 'c']))).toEqual([
+      'a',
+      'b',
+      'c',
+    ]);
+    const one = new TestTree();
+    one.window('w');
+    one.tab('a', 'w', { url });
+    expect(duplicatesStillGoing(one.nodes, request(KEEP_NONE, ['a', 'b', 'c']))).toEqual([]);
+  });
+
+  it('a request that does not fit is none; a broken filter never becomes "everywhere"', () => {
+    const good = request('a', ['b']);
+    expect(duplicateRequestOf(good)).toEqual(good);
+    const within = { windowIds: ['w'], others: false };
+    expect(duplicateRequestOf({ ...good, within })).toEqual({ ...good, within });
+    expect(duplicateRequestOf(request(KEEP_NONE, ['b']))).toBeDefined();
+    for (const bad of [
+      undefined,
+      { ...good, withQuery: 1 },
+      { ...good, keep: [['x']] },
+      { ...good, keep: [[1, 'a']] },
+      { ...good, keep: 'a' },
+      { ...good, remove: [1] },
+      { ...good, remove: undefined },
+      { ...good, within: null },
+      { ...good, within: { windowIds: 'w', others: false } },
+      { ...good, within: { windowIds: [3], others: false } },
+      { ...good, within: { windowIds: ['w'] } },
+    ]) {
+      expect(duplicateRequestOf(bad)).toBeUndefined();
+    }
   });
 });

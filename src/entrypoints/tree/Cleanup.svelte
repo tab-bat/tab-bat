@@ -1,10 +1,19 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { SvelteMap, SvelteSet } from 'svelte/reactivity';
   import { intlLocale, t } from '@/lib/i18n';
   import { CLEANUP_AGES, cleanupAgeSetting } from '@/lib/settings';
   import { cleanupCandidates, cleanupPlan, tabCount, type CleanupWindow } from '@/lib/tree/cleanup';
-  import { duplicatesToRemove, findDuplicates, KEEP_NONE } from '@/lib/tree/duplicates';
-  import type { NodeId } from '@/lib/tree/types';
+  import {
+    duplicatesToRemove,
+    findDuplicates,
+    KEEP_NONE,
+    windowsWithDuplicates,
+    type DuplicateGroup,
+    type DuplicateTab,
+  } from '@/lib/tree/duplicates';
+  import { windowLabel } from '@/lib/tree/labels';
+  import type { NodeId, WindowNode } from '@/lib/tree/types';
   import Icon from './Icon.svelte';
   import type { TreeClient } from './tree-client.svelte';
 
@@ -36,18 +45,62 @@
   /** Old tabs, or the same address more than once. */
   let mode = $state<'old' | 'duplicates'>('old');
   let withQuery = $state(true);
+  /** The windows duplicates are looked for in; undefined for all. */
+  let chosen = $state.raw<readonly NodeId[]>();
+  /** The several windows the clean-up was opened for, offered as "Selected windows". */
+  let several = $state.raw<readonly NodeId[]>();
+  /** The name of the one window chosen, as it was then: it may be gone meanwhile. */
+  let chosenName = $state('');
+  /** With windows chosen: also the copies in other windows of the same list. */
+  let withOthers = $state(false);
+  const within = $derived(chosen && { windowIds: chosen, others: withOthers });
   const duplicates = $derived(
-    isOpen && mode === 'duplicates' ? findDuplicates(client.nodes, { withQuery }) : [],
+    isOpen && mode === 'duplicates' ? findDuplicates(client.nodes, { withQuery, within }) : [],
   );
+  /** The windows to choose from: those with duplicates, and the one chosen in any case. */
+  const windowChoices = $derived.by(() => {
+    if (!isOpen || mode !== 'duplicates') return [];
+    const found = windowsWithDuplicates(client.nodes, { withQuery });
+    const only = chosen !== several && chosen?.length === 1 ? chosen[0]! : undefined;
+    if (only === undefined || found.some((window) => window.id === only)) return found;
+    return [{ id: only, label: chosenName, count: 0 }, ...found];
+  });
+  /** The values of the choice that are no window's id. */
+  const ALL = '';
+  const SEVERAL = ' several';
+  const windowChoice = $derived(
+    chosen === undefined ? ALL : chosen === several ? SEVERAL : chosen[0]!,
+  );
+
+  /** Looks in these windows from now on; what was chosen for an address stays. */
+  function lookIn(windowIds: readonly NodeId[] | undefined) {
+    chosen = windowIds;
+    if (windowIds === undefined) withOthers = false;
+    const window = windowIds?.length === 1 ? client.nodes.get(windowIds[0]!) : undefined;
+    if (window?.type === 'window') chosenName = nameOf(window);
+  }
+
+  const nameOf = (window: WindowNode) => windowLabel(client.nodes, window);
+
+  function chooseWindow(value: string) {
+    lookIn(value === ALL ? undefined : value === SEVERAL ? several : [value]);
+  }
   /** Per group (by address) the entry to keep; a group not in here stays as it is. */
   const keepOf = new SvelteMap<string, NodeId>();
   /** Groups the user took out; the others start with the suggestion. */
   const skipped = new SvelteSet<string>();
+  /** The copies "Keep none" was chosen for: it does not count for one that came since. */
+  const noneOf = new SvelteMap<string, ReadonlySet<NodeId>>();
   $effect(() => {
     for (const group of duplicates) {
       const kept = keepOf.get(group.key);
       if (skipped.has(group.key)) continue;
-      if (kept === KEEP_NONE) continue;
+      if (kept === KEEP_NONE) {
+        if (group.tabs.some((tab) => !noneOf.get(group.key)?.has(tab.id))) {
+          keepOf.set(group.key, group.keep);
+        }
+        continue;
+      }
       if (kept === undefined || !group.tabs.some((tab) => tab.id === kept)) {
         keepOf.set(group.key, group.keep);
       }
@@ -65,18 +118,63 @@
     }
   }
 
+  function keepNone(group: DuplicateGroup) {
+    noneOf.set(group.key, new Set(group.tabs.map((tab) => tab.id)));
+    keepOf.set(group.key, KEEP_NONE);
+  }
+
   function selectAllGroups(on: boolean) {
     for (const group of duplicates) toggleGroup(group.key, group.keep, on);
   }
 
-  /** Deletes all but the kept entry of each chosen group, after a backup; one step. */
+  /**
+   * Deletes all but the kept entry of each group shown and chosen, after a backup; one step.
+   * The background looks again at what still goes.
+   */
   function deleteDuplicates() {
-    const ids = duplicatesGone;
-    client.sendAfterBackup(
-      t.dialogs.duplicatesUndo(ids.length),
-      ids.map((nodeId) => ({ type: 'delete' as const, nodeId })),
-    );
+    client.send({
+      type: 'remove-duplicates',
+      withQuery,
+      ...(within ? { within: { ...within, windowIds: [...within.windowIds] } } : {}),
+      keep: duplicates.flatMap(({ key }): [string, NodeId][] => {
+        const keep = keepOf.get(key);
+        return keep === undefined ? [] : [[key, keep]];
+      }),
+      remove: duplicatesGone,
+    });
     dialog.close();
+  }
+
+  /**
+   * Where a copy is, in parts: its window, unless only one is looked at; its place in the
+   * window where the window alone does not tell the copies apart.
+   */
+  function whereOf(tab: DuplicateTab, group: DuplicateGroup): string[] {
+    const oneWindow = chosen?.length === 1 && !withOthers;
+    const twice = group.tabs.some((other) => other !== tab && other.windowId === tab.windowId);
+    const text = t.dialogs;
+    return [
+      ...(oneWindow ? [] : [text.duplicatesInWindow(tab.windowLabel)]),
+      ...(tab.chosen && withOthers ? [text.duplicatesChosen] : []),
+      ...(oneWindow || twice ? [text.duplicatesPlace(tab.place)] : []),
+      ...((oneWindow || twice) && tab.below
+        ? [
+            tab.below.type === 'group'
+              ? text.duplicatesInGroup(tab.below.title || t.treeItem.unnamedGroup)
+              : text.duplicatesBelow(tab.below.title),
+          ]
+        : []),
+    ];
+  }
+
+  /** The same as the row shows it: a window by its bare name, else with a capital. */
+  function whereShown(tab: DuplicateTab, group: DuplicateGroup): string {
+    const [first = '', ...rest] = whereOf(tab, group);
+    const start =
+      first === t.dialogs.duplicatesInWindow(tab.windowLabel)
+        ? tab.windowLabel
+        : first.charAt(0).toUpperCase() + first.slice(1);
+    return [start, ...rest].join(' · ');
   }
 
   /** How a copy of a duplicate stands: open or saved, and whether it stays anyway. */
@@ -118,14 +216,55 @@
   export async function open(): Promise<void> {
     // A clean-up that waits comes back as it was, rather than starting over.
     if (away) return back();
+    several = undefined;
+    lookIn(undefined);
+    await start();
+  }
+
+  async function start(): Promise<void> {
     age = await cleanupAgeSetting.getValue();
     now = Date.now();
     isOpen = true;
     keepOf.clear();
+    noneOf.clear();
     skipped.clear();
     selectDefaults();
     dialog.showModal();
   }
+
+  /**
+   * Opens "Duplicate tabs" for all windows, or for these: with none in them only a notice. A
+   * clean-up that waits goes on with them, and with the choices made.
+   */
+  export async function openDuplicates(windowIds?: readonly NodeId[]): Promise<void> {
+    if (windowIds) {
+      const filter = { withQuery, within: { windowIds, others: false } };
+      if (findDuplicates(client.nodes, filter).length === 0) {
+        const window = windowIds.length === 1 ? client.nodes.get(windowIds[0]!) : undefined;
+        client.showNotice(
+          window?.type === 'window'
+            ? t.dialogs.duplicatesNoneIn(nameOf(window))
+            : t.dialogs.duplicatesNoneInSelected(windowIds.length),
+          { transient: true },
+        );
+        return;
+      }
+    }
+    mode = 'duplicates';
+    withOthers = false;
+    several = windowIds && windowIds.length > 1 ? windowIds : undefined;
+    lookIn(windowIds);
+    if (away) back();
+    else await start();
+  }
+
+  // Asked for in a window's context menu.
+  $effect(() => {
+    const asked = client.duplicatesAsked;
+    if (!asked) return;
+    client.duplicatesAsked = undefined;
+    untrack(() => void openDuplicates(asked));
+  });
 
   function selectDefaults() {
     selected.clear();
@@ -275,7 +414,30 @@
       </button>
     </div>
     {#if mode === 'duplicates'}
-      <p class="explain">
+      <p class="explain where">
+        <label>
+          {t.dialogs.duplicatesIn}
+          <select
+            value={windowChoice}
+            onchange={(event) => chooseWindow(event.currentTarget.value)}
+          >
+            <option value={ALL}>{t.dialogs.duplicatesInAll}</option>
+            {#if several}
+              <option value={SEVERAL}>{t.dialogs.duplicatesInSelected(several.length)}</option>
+            {/if}
+            {#each windowChoices as window (window.id)}
+              <option value={window.id}>
+                {t.dialogs.duplicatesInOne(window.label, window.count)}
+              </option>
+            {/each}
+          </select>
+        </label>
+        {#if within}
+          <label>
+            <input type="checkbox" bind:checked={withOthers} />
+            {t.dialogs.duplicatesWithOthers}
+          </label>
+        {/if}
         <label>
           <input type="checkbox" bind:checked={withQuery} />
           {t.dialogs.duplicatesWithQuery}
@@ -283,9 +445,16 @@
       </p>
       <div class="list" bind:this={list}>
         {#if duplicates.length === 0}
-          <p class="muted">{t.dialogs.duplicatesNothing}</p>
+          <p class="muted">
+            {within ? t.dialogs.duplicatesNothingHere : t.dialogs.duplicatesNothing}
+          </p>
         {:else}
-          <p class="muted">{t.dialogs.duplicatesFound(duplicates.length, duplicatesGone.length)}</p>
+          <p class="muted">
+            {(within ? t.dialogs.duplicatesFoundHere : t.dialogs.duplicatesFound)(
+              duplicates.length,
+              duplicatesGone.length,
+            )}
+          </p>
           <p class="select-buttons">
             <button class="btn" type="button" onclick={() => selectAllGroups(true)}>
               {t.dialogs.cleanupSelectAll}
@@ -311,6 +480,7 @@
               </summary>
               <ul>
                 {#each group.tabs as tab, index (tab.id)}
+                  {@const where = whereOf(tab, group).join(', ')}
                   <li>
                     <label title={tab.url}>
                       <!-- Copies in windows of the same name differ by their number. -->
@@ -320,19 +490,19 @@
                         aria-label={t.dialogs.duplicatesKeep(
                           index + 1,
                           group.tabs.length,
-                          tab.windowLabel,
+                          where,
                           copyState(tab),
                         )}
                         checked={keepOf.get(group.key) === tab.id}
                         disabled={!keepOf.has(group.key)}
                         onchange={() => keepOf.set(group.key, tab.id)}
                       />
-                      <span class="title">{tab.windowLabel}</span>
+                      <span class="title">{whereShown(tab, group)}</span>
                       <span class="muted date">{copyState(tab)}</span>
                     </label>
                     {@render showButtonFor(
                       tab.id,
-                      t.dialogs.duplicatesShow(index + 1, group.tabs.length, tab.windowLabel),
+                      t.dialogs.duplicatesShow(index + 1, group.tabs.length, where),
                     )}
                   </li>
                 {/each}
@@ -343,7 +513,7 @@
                       name="keep-{group.key}"
                       checked={keepOf.get(group.key) === KEEP_NONE}
                       disabled={!keepOf.has(group.key)}
-                      onchange={() => keepOf.set(group.key, KEEP_NONE)}
+                      onchange={() => keepNone(group)}
                     />
                     <span class="wrap">{t.dialogs.duplicatesKeepNone}</span>
                   </label>
@@ -485,6 +655,17 @@
 
   .explain {
     margin-top: 0;
+  }
+
+  .where {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    margin-bottom: 0.6rem;
+  }
+
+  .where select {
+    max-width: 100%;
   }
 
   .modes {

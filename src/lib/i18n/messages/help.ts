@@ -31,7 +31,7 @@ export default defineMessages({
     cleanupText:
       '“Clean up …” in the ⋯ menu lists saved tabs you have not used for a long time, and you delete them or keep them. Tab-Bat also suggests it now and then (see Settings). Entries with a note or a favorite mark and tabs marked “Open with the window” always stay.',
     cleanupDuplicatesText:
-      'The second tab of “Clean up …”, “Duplicate tabs”, finds the same address more than once within a list. The part after # never counts. The part after ? counts, unless you clear the checkbox at the top. Private windows are left out. It keeps one of each (“Keep none” deletes them all). First choice is one in a window that stays (saved, named or favorite), then open comes before saved, and with a note or favorite before without.',
+      '“Duplicate tabs …” in the ⋯ menu finds the same address more than once within a list. For one window, right-click it and choose “Find duplicate tabs …”; several selected windows are compared together. “Also compare with other windows” adds the copies elsewhere in the list. The part after # never counts. The part after ? counts, unless you clear the checkbox at the top. Private windows are left out. It keeps one of each (“Keep none” deletes them all). First choice is one in a window that stays (saved, named or favorite), then open comes before saved, and with a note or favorite before without.',
     cleanupShowText:
       'The “Show in the tree” button next to an entry shows it in the tree, with everything around it. “Back to clean-up” at the bottom brings the list back, with your choice.',
     head: 'The numbers at the top',
@@ -414,7 +414,7 @@ export default defineMessages({
     cleanupText:
       '„Aufräumen …“ im Menü ⋯ listet gespeicherte Tabs, die du lange nicht benutzt hast, und du löschst oder behältst sie. Tab-Bat schlägt das Aufräumen auch ab und zu vor (siehe Einstellungen). Einträge mit Notiz oder Favoritenmarke und Tabs mit „Mit dem Fenster öffnen“ bleiben immer.',
     cleanupDuplicatesText:
-      'Der zweite Reiter von „Aufräumen …“, „Doppelte Tabs“, findet dieselbe Adresse mehrfach in einer Liste. Was nach # kommt, zählt nie. Was nach ? kommt, zählt, außer du nimmst oben den Haken aus dem Kästchen. Private Fenster bleiben außen vor. Von jeder Adresse bleibt ein Tab („Keinen behalten“ löscht alle). Vorrang hat ein Tab in einem Fenster, das bleibt (gespeichert, benannt oder Favorit), danach offen vor gespeichert und mit Notiz oder Favorit vor ohne.',
+      '„Doppelte Tabs …“ im Menü ⋯ findet dieselbe Adresse mehrfach in einer Liste. Für ein einzelnes Fenster wählst du per Rechtsklick darauf „Doppelte Tabs finden …“, mehrere ausgewählte Fenster werden zusammen verglichen. „Auch mit anderen Fenstern vergleichen“ nimmt die Kopien im Rest der Liste dazu. Was nach # kommt, zählt nie. Was nach ? kommt, zählt, außer du nimmst oben den Haken aus dem Kästchen. Private Fenster bleiben außen vor. Von jeder Adresse bleibt ein Tab („Keinen behalten“ löscht alle). Vorrang hat ein Tab in einem Fenster, das bleibt (gespeichert, benannt oder Favorit), danach offen vor gespeichert und mit Notiz oder Favorit vor ohne.',
     cleanupShowText:
       'Der Knopf „Im Baum zeigen“ neben einem Eintrag zeigt ihn im Baum, mit allem, was ihn umgibt. „Zurück zum Aufräumen“ unten bringt die Liste wieder, mit deiner Auswahl.',
     head: 'Die Zahlen oben',

@@ -484,6 +484,15 @@ const messages: Record<FromViewMessage['type'], Row> = {
   'get-diagnostics': (w) => send(w, { type: 'get-diagnostics' }),
   'set-collapsed': (w) => send(w, { type: 'set-collapsed', nodeId: w.window, collapsed: true }),
   'keep-tabs': (w) => send(w, { type: 'keep-tabs', nodeIds: [w.one] }),
+  // The private windows are never cleaned up, also when a view names their entries.
+  'remove-duplicates': (w) =>
+    send(w, {
+      type: 'remove-duplicates',
+      withQuery: false,
+      within: { windowIds: [w.window, w.normalWindow], others: true },
+      keep: [[`${PRIVATE_LIST}|https://${w.secret}.example/one`, w.one]],
+      remove: [w.one, w.two, w.saved],
+    }),
   'collapse-all': (w) => send(w, { type: 'collapse-all', scope: 'windows', collapsed: true }),
   // The private windows are not sorted; sorting the list beside them takes nothing of theirs.
   'sort-windows': async (w) => {

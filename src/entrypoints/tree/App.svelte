@@ -485,7 +485,12 @@
       <!-- The sync at a glance: only when a place is set up. -->
       <SyncBadge />
       <Help bind:this={help} {client} />
-      <Menu {client} {openWindowCount} onCleanup={() => void cleanup.open()} />
+      <Menu
+        {client}
+        {openWindowCount}
+        onCleanup={() => void cleanup.open()}
+        onDuplicates={() => void cleanup.openDuplicates()}
+      />
       <Cleanup bind:this={cleanup} {client} />
     </div>
   </header>

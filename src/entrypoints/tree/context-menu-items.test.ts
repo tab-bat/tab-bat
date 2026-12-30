@@ -1239,3 +1239,31 @@ describe('"Open with the window"', () => {
     expect(labels(client, 'w')).toContain(text.openStartTabs);
   });
 });
+
+describe('finding the duplicate tabs of windows', () => {
+  function asked(nodeId: NodeId, selected: NodeId[] = []) {
+    const tree = new TestTree();
+    tree.window('w');
+    tree.tab('a', 'w');
+    tree.window('v');
+    tree.window('old', { archivedAt: 1 });
+    tree.window('p', { listId: PRIVATE_LIST, chromeWindowId: 3 });
+    const found: (readonly NodeId[])[] = [];
+    const client = stubClient(tree.nodes, selected);
+    Object.assign(client, { findDuplicates: (ids: readonly NodeId[]) => found.push(ids) });
+    menuFor(client, { nodeId }, options())
+      .flat()
+      .find((item) => item.label === text.findDuplicates)
+      ?.run();
+    return found;
+  }
+
+  it('is offered for a window, not for a tab, an archived or a private window', () => {
+    expect(asked('w')).toEqual([['w']]);
+    for (const id of ['a', 'old', 'p']) expect(asked(id)).toEqual([]);
+  });
+
+  it('takes the selected windows together, without the archived and the private ones', () => {
+    expect(asked('w', ['w', 'v', 'a', 'old', 'p'])).toEqual([['w', 'v']]);
+  });
+});

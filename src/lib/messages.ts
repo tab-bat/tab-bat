@@ -10,6 +10,7 @@ import type { WaitingPick } from './settings-waiting';
 import type { BackupInfo } from './storage/db';
 import type { ForgetPlace } from './sync/forget';
 import type { LocationKind } from './sync/location-backups';
+import type { DuplicateRequest } from './tree/duplicates';
 import type { DropPosition } from './tree/sync';
 import type { ListEdit } from './tree/lists';
 import type { PastedItem } from './tree/markdown';
@@ -301,6 +302,11 @@ export type FromViewMessage =
   | { type: 'set-collapsed'; nodeId: NodeId; collapsed: boolean }
   /** Keeps tabs in a clean-up, so that they are not suggested again for a while. */
   | { type: 'keep-tabs'; nodeIds: NodeId[] }
+  /**
+   * "Duplicate tabs" of the clean-up, after a backup, as one undo step: the background works
+   * out itself, on the tree as it is then, what of the entries shown still goes.
+   */
+  | ({ type: 'remove-duplicates' } & DuplicateRequest)
   /** Collapses or expands all windows or all sections at once, as one undo step. */
   | { type: 'collapse-all'; scope: CollapseScope; collapsed: boolean }
   /**
