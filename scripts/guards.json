@@ -246,6 +246,14 @@
     "tests": ["src/lib/guards.test.ts"]
   },
   {
+    "id": "shared-moves-parents-first",
+    "what": "what came in is applied parents first, so that no move is left out and sent back as a change made here",
+    "file": "src/lib/shared/apply.ts",
+    "pattern": "for (const id of parentsFirst) {",
+    "mutation": "for (const id of [...shared.keys()].filter((key) => parentsFirst.includes(key))) {",
+    "tests": ["src/lib/shared/apply.test.ts", "src/lib/lists/replica.test.ts"]
+  },
+  {
     "id": "deleted-keeps-place",
     "what": "a deleted entry keeps its place in the order, so that the entry after it needs no new place (which would bring it back)",
     "file": "src/lib/shared/crdt.ts",
@@ -394,6 +402,38 @@
       "src/lib/sync/local-folder.test.ts",
       "src/lib/shared/server-client.test.ts"
     ]
+  },
+  {
+    "id": "import-not-active-left-out",
+    "what": "an import never copies windows of a list that is not active here into another list",
+    "file": "src/lib/lists/import-lists.ts",
+    "pattern": "into.set(source, null);\n      notActive.push(source);",
+    "mutation": "into.set(source, fallback);",
+    "tests": ["src/lib/lists/import-lists.test.ts", "src/lib/background/import-not-loaded.test.ts"]
+  },
+  {
+    "id": "import-still-loading-left-out",
+    "what": "an import adds nothing to a list whose entries are still to come from a storage location, so that no window is there twice",
+    "file": "src/lib/lists/import-lists.ts",
+    "pattern": "} else if (target === 'keep' && awaited(source)) {",
+    "mutation": "} else if (target === 'keep' && false) {",
+    "tests": ["src/lib/background/import-not-loaded.test.ts"]
+  },
+  {
+    "id": "import-loading-in-vain-lets-in",
+    "what": "a list no round could load takes a backup all the same",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (await this.stillLoading(id)) this.triedToLoad.add(id);",
+    "mutation": "",
+    "tests": ["src/lib/background/import-not-loaded.test.ts"]
+  },
+  {
+    "id": "import-replace-needs-something",
+    "what": "a replace of which nothing can go in deletes nothing",
+    "file": "src/lib/background/browser-actions/import.ts",
+    "pattern": "if (!goesIn) throw new Error(t.background.replaceNotActive);",
+    "mutation": "void goesIn;",
+    "tests": ["src/lib/background/import-not-loaded.test.ts"]
   },
   {
     "id": "import-new-id-for-bad-list",
@@ -1381,6 +1421,30 @@
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   },
   {
+    "id": "deletion-waits-until-finished",
+    "what": "a deletion that is not finished here does not go out without its time noted",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (this.deleting.has(id)) throw new Error('deletion not finished');",
+    "mutation": "",
+    "tests": ["src/lib/background/kept-list.test.ts"]
+  },
+  {
+    "id": "kept-list-not-deleted-anew",
+    "what": "a list decided on after its deletion went out is not deleted again by the device that deleted it",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (synced.has(id) && !decidedSince(there, unopened.deletedAt?.get(id), now)) {",
+    "mutation": "if (synced.has(id)) {",
+    "tests": ["src/lib/lists/registry.test.ts", "src/lib/background/kept-list.test.ts"]
+  },
+  {
+    "id": "deletion-repeated-with-its-time",
+    "what": "a deletion still to reach a place goes out with its own time, not a newer one that would win over a decision to keep",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "const deletedAt = unopened.deletedAt?.get(id) ?? stampAfter(now, there.updatedAt);",
+    "mutation": "const deletedAt = stampAfter(now, there.updatedAt);",
+    "tests": ["src/lib/lists/registry.test.ts", "src/lib/background/kept-list.test.ts"]
+  },
+  {
     "id": "lock-held-only-for-lists-here",
     "what": "a lock held from before goes when its list is no longer here",
     "file": "src/lib/lists/registry.ts",
@@ -2036,8 +2100,8 @@
     "id": "arrived-stale-record-dropped",
     "what": "a list arriving again drops a record still in memory, so loading it does not send its entries as deleted",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "    for (const id of merged.arrived) {\n      await forget(id);",
-    "mutation": "    for (const id of merged.arrived) {",
+    "pattern": "await records.load(id) : undefined;\n      await forget(id);",
+    "mutation": "await records.load(id) : undefined;",
     "tests": ["src/lib/background/list-sync-saving.test.ts"]
   },
   {
@@ -4931,8 +4995,8 @@
     "id": "private-steps-go-with-window",
     "what": "undo and redo forget the steps about a private window once it has closed",
     "file": "src/lib/background/commit.ts",
-    "pattern": "    const forgot = this.forgetGoneWindows(taken);",
-    "mutation": "    const forgot = false;",
+    "pattern": "forgot = this.forgetGoneWindows(taken);",
+    "mutation": "forgot = false;",
     "tests": ["src/lib/background/private-steps.test.ts"]
   },
   {
@@ -5103,6 +5167,22 @@
     "what": "a cleared history leaves the session's memory also while saving fails",
     "file": "src/lib/background/commit.ts",
     "pattern": "      if (this.toForget) await this.forgetInSession();\n",
+    "mutation": "",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "undo-step-error-keeps-change",
+    "what": "an error while an undo step is built loses only the step, never the change",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "// Only the step is lost. What could be done again stood on the state before it.",
+    "mutation": "throw error;",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "undo-forgets-all-when-unsure",
+    "what": "steps that cannot forget a private window that is gone are all forgotten",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "// What a step still holds of a private window is not known: none is kept.\n      this.forgetSteps();",
     "mutation": "",
     "tests": ["src/lib/background/commit.test.ts"]
   },
@@ -5508,6 +5588,30 @@
     "pattern": "opened: notElsewhere(from!.opened, closed),",
     "mutation": "opened: from!.opened,",
     "tests": ["src/lib/background/private-windows-controller.test.ts"]
+  },
+  {
+    "id": "settings-time-ahead-replaced",
+    "what": "a time from a clock ahead leaves the settings file, so that it does not undo later changes",
+    "file": "src/lib/portable-settings.ts",
+    "pattern": "const decided = same(there, own(compared, key));",
+    "mutation": "const decided = false;",
+    "tests": ["src/lib/portable-settings.test.ts", "src/lib/background/settings-sync.test.ts"]
+  },
+  {
+    "id": "settings-time-set-right-here",
+    "what": "a device whose clock is ahead takes over the time the others set right, so that its value does not go out over their later changes",
+    "file": "src/lib/portable-settings.ts",
+    "pattern": "if (own(sent, key) === times[key]) rightTimes[key] = remote.t;",
+    "mutation": "if (false) void 0;",
+    "tests": ["src/lib/portable-settings.test.ts", "src/lib/background/settings-sync.test.ts"]
+  },
+  {
+    "id": "settings-changed-back-goes-out",
+    "what": "a setting changed and changed back here goes out with its own time, so that an earlier change elsewhere does not win",
+    "file": "src/lib/portable-settings.ts",
+    "pattern": "if (own(sent, key) === times[key]) rightTimes[key] = remote.t;",
+    "mutation": "if (remote.t) rightTimes[key] = remote.t;",
+    "tests": ["src/lib/portable-settings.test.ts", "src/lib/background/settings-sync.test.ts"]
   },
   {
     "id": "settings-sync-switch-stored",

@@ -516,7 +516,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       load: (id) => (listJoins ?? recordStore()).load(id),
       agreed: (id) => recordStore().agreed(id),
     },
-    syncNow: () => void state.syncEngine?.now(),
+    syncNow: () => state.syncEngine?.now(),
     cleanups: backupCleanups,
     runCleanups: (listId) => state.syncEngine?.cleanBackups(listId) ?? Promise.resolve(new Map()),
     cleaned: (listId) => state.syncEngine?.cleaned(listId) ?? NOTHING_COUNTED,
@@ -1163,6 +1163,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       setStatus: (id, value) => listsCtl.setStatus(id, value),
       deletedHere: (id) => listsCtl.deletedHere(id),
       deletionDone: (id) => listsCtl.deletionDone(id),
+      deletionAt: (id) => listsCtl.deletionAt(id),
+      deletionGoesOut: (id, at) => listsCtl.deletionGoesOut(id, at),
       agreed: {
         of: (id) => commit.agreedOf(id),
         set: (id, count) => commit.agree(id, count),

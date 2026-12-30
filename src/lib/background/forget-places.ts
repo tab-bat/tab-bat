@@ -16,6 +16,7 @@ import {
   knownPlaces,
   type ForgetPlace,
 } from '../sync/forget';
+import { settingsSent } from './settings-sync';
 import type { SyncEngine } from './sync-engine';
 
 export interface ForgetRequest {
@@ -83,6 +84,10 @@ export async function forgetPlaces(request: ForgetRequest, deps: ForgetDeps): Pr
   const noneLeft =
     knownPlaces(syncAfter, serverAfter, folderKept && !places.includes('local')).length === 0;
   await editValue(syncStatusSetting, (now) => forgetInStatus(now, places, noneLeft));
+  // What was sent there says nothing about a storage location set up in its place.
+  await editValue(settingsSent, (now) =>
+    Object.fromEntries(Object.entries(now).filter(([id]) => !places.some((p) => p === id))),
+  );
   if (places.includes('local')) await deps.clearFolder();
   if (request.key) await deps.clearKey();
   // What nothing needs any more goes back; the access keeper does the same for a storage
