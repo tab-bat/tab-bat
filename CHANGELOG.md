@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+## 1.6.1 – 2026-12-30
+
 - Settings → Data and devices → "Also sync these settings": the first checkbox, "Through Tab-Bat’s sync", is now saved when you click it. Before, it looked changed until the page was loaded again, but nothing was stored. Tab-Bat does not switch anything on or off for you, so please look at the checkbox once: it shows what really applies, also if you had switched the sync of the settings off here.
 - "Update the entry", offered when the private window of a saved window closes, removes only tabs that opened in that private window and were closed there. Tabs that did not open there stay with their notes and favorite marks: the waiting tabs of a window that opens tabs one by one, and pages that cannot open privately. Tabs with a note, a favorite mark or "Open with the window" stay also when you closed them there, and so do tabs you dragged into another private window. A tab that went on to another page keeps its entry.
 - Firefox: a tab you take out into a new window, by dragging it out of the tab strip or with "Move to New Window", now moves to its new window in the tree at once, also in private windows and with several tabs together. Before, it often stayed under its old window, and the new window was missing until you went to another window.

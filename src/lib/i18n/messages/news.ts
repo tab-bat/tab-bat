@@ -1,5 +1,9 @@
 import type { MilestoneNews, NewsEntry } from '../../news';
+import { NOTHING_TO_SHOW } from '../../news-nothing';
 import { defineMessages } from '../define';
+
+/** A milestone with nothing users notice (yet). */
+const nothing: MilestoneNews = NOTHING_TO_SHOW;
 
 /** A milestone's news, typed so that every language has the same shape. */
 const news = (...entries: NewsEntry[]): MilestoneNews => entries;
@@ -23,6 +27,7 @@ export default defineMessages({
     showAll: 'Show what is new',
     nothingYet: 'Nothing new to show yet.',
     milestones: {
+      '1.7': nothing,
       '1.6': news(
         {
           title: 'A queue, tab by tab',
@@ -290,6 +295,7 @@ export default defineMessages({
     showAll: 'Zeigen, was neu ist',
     nothingYet: 'Noch nichts Neues zu zeigen.',
     milestones: {
+      '1.7': nothing,
       '1.6': news(
         {
           title: 'Eine Warteschlange, Tab für Tab',
