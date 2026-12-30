@@ -497,9 +497,11 @@ export class ListsController {
   /**
    * The deletion of a list goes out now, with this time. Kept before it does, so that what
    * another device decides afterwards is not taken for older. Not for one that is not deleted
-   * here (any more).
+   * here (any more). One whose deletion here is not finished (or failed: the next start
+   * finishes it) has no mark yet to keep the time in: it waits, the caller told by the error.
    */
   async deletionGoesOut(id: ListId, at: number): Promise<void> {
+    if (this.deleting.has(id)) throw new Error('deletion not finished');
     if (!this.deleted.has(id)) return;
     await this.deps.store().markDeletedAt(id, at);
     this.deletedAt.set(id, at);

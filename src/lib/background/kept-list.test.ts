@@ -228,6 +228,34 @@ describe('a list deleted here while a storage location is away', () => {
     expect(t.y.lists()).not.toContain(HOME);
   });
 
+  it('the deletion here stops half way: it goes out only once it is finished, and with its time', async () => {
+    const t = await devices();
+    await t.use();
+    await t.roundY();
+    t.away.add(1);
+    vi.spyOn(t.x.bg.store, 'dropDeletedList').mockRejectedValueOnce(new Error('blocked'));
+    await expect(t.delete(t.x)).rejects.toThrow('blocked');
+    await t.roundX();
+    expect((await t.meta(0)).deletedAt).toBeUndefined();
+    expect(t.x.lists()).not.toContain(HOME);
+    // The next start finishes it.
+    await t.x.wake();
+    await t.roundX();
+    expect((await t.meta(0)).deletedAt).toBeDefined();
+    await t.roundY();
+    await t.keep();
+    await t.roundY();
+    const kept = await t.meta(0);
+    t.later(MONTHS);
+    for (let i = 0; i < 2; i++) {
+      await t.roundX();
+      await t.roundY();
+    }
+    expect(await t.meta(0)).toEqual(kept);
+    expect(t.x.lists()).toContain(HOME);
+    expect(t.y.in(HOME)).toEqual(['hotel', 'trip']);
+  });
+
   it('the time of the deletion cannot be stored: it waits, and goes out with the next round', async () => {
     const t = await devices();
     await t.delete(t.x);

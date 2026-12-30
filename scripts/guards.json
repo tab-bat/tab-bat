@@ -1405,6 +1405,14 @@
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   },
   {
+    "id": "deletion-waits-until-finished",
+    "what": "a deletion that is not finished here does not go out without its time noted",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (this.deleting.has(id)) throw new Error('deletion not finished');",
+    "mutation": "",
+    "tests": ["src/lib/background/kept-list.test.ts"]
+  },
+  {
     "id": "kept-list-not-deleted-anew",
     "what": "a list decided on after its deletion went out is not deleted again by the device that deleted it",
     "file": "src/lib/lists/registry.ts",
