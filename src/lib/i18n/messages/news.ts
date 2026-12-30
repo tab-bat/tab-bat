@@ -1,5 +1,4 @@
-import type { MilestoneNews, NewsEntry } from '../../news';
-import { NOTHING_TO_SHOW } from '../../news-nothing';
+import { NOTHING_TO_SHOW, type MilestoneNews, type NewsEntry } from '../../news';
 import { defineMessages } from '../define';
 
 /** A milestone with nothing users notice (yet). */
