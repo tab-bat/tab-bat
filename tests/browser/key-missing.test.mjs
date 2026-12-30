@@ -142,9 +142,11 @@ test('encrypted files without their key check', { timeout: 180000 }, async (t) =
     const page = await settingsAt('start-over');
     await (await page.waitForSelector('#start-over .btn-danger')).click();
     const confirm = await page.waitForSelector('dialog[open] button.btn-danger');
+    // The first list takes the device's name in the first round it goes out with, which can be
+    // over by now or not.
     assert.match(
       await textOf(page, 'dialog[open]'),
-      /other devices, in the list: “(My list|Meine Liste)”/,
+      /other devices, in the list: “(Device|My list|Meine Liste)”/,
     );
     await confirm.click();
     assert.ok(await says(page, '#start-over [role="status"]', 'Deleted.'), 'says it is done');
