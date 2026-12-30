@@ -17,10 +17,14 @@ import {
   openLocations,
   reconnectDelay,
   startSyncEngine,
+  openBackupHere,
   type RemoteTree,
 } from './sync-engine';
+import { encodeEnvelope } from '../sync/format';
+import { createBackup } from '../backup';
 import { WebDav } from '../sync/webdav';
 import type { CleanupJobs } from '../lists/backup-cleanups';
+import { deviceId, TestTree } from '../tree/test-tree';
 import type { ListId } from '../tree/types';
 
 /** The round itself has its own tests (sync-round.test.ts): here only when rounds run. */
@@ -949,6 +953,31 @@ describe('the storage locations, opened to read their daily backups', () => {
     // Switched off: not read.
     await withServer(false);
     expect((await openLocations()).map((location) => location.place)).toEqual(['webdav', 'local']);
+  });
+
+  it('a backup not encrypted is said to be so by the encryption set here, whatever lies there', async () => {
+    await withServer();
+    const tree = new TestTree();
+    tree.tab('a', tree.window('w').id);
+    const text = await encodeEnvelope(createBackup([...tree.nodes.values()], NOW), {
+      kind: 'backup',
+      machine: { id: deviceId('dev-a'), name: 'Laptop', browser: 'Chrome', app: '1' },
+    });
+    const file = `${new Date(NOW).toISOString().replace(/[:.]/g, '-')}.json`;
+    // No key check there: whoever can write there may have taken it away.
+    vi.spyOn(TabBatServer.prototype, 'get').mockImplementation(async (path) =>
+      path === `backups/dev-a/${file}` ? text : undefined,
+    );
+    const request = { place: 'server', device: 'dev-a', file };
+    const settings = await syncSetting.getValue();
+    for (const encryption of ['key', 'passphrase'] as const) {
+      await syncSetting.setValue({ ...settings, encryption });
+      expect(await openBackupHere(request, undefined)).toMatchObject({ notEncrypted: true });
+    }
+    await syncSetting.setValue({ ...settings, encryption: 'none' });
+    const opened = await openBackupHere(request, undefined);
+    expect('data' in opened).toBe(true);
+    expect(opened).not.toHaveProperty('notEncrypted');
   });
 
   it('a WebDAV location reads inside its folder', async () => {

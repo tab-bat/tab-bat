@@ -17,6 +17,7 @@ import {
   backupFileTime,
   isBackupFileName,
   listLocationBackups,
+  openBackupToAdd,
   openLocationBackup,
   readLocationBackup,
   type KnownDevices,
@@ -277,6 +278,74 @@ describe('one backup read back', () => {
     const plain: OpenedLocation[] = [{ place: 'webdav', store: coded }];
     expect(await openLocationBackup(plain, request, 'a long passphrase', noKey)).toEqual({
       needsKey: 'wrong',
+    });
+  });
+
+  describe('one that is not encrypted, although its storage location is', () => {
+    const request = { place: 'webdav', device: A, file: nameAt(2) };
+    const at = (store: SyncStore): OpenedLocation[] => [{ place: 'webdav', store }];
+
+    it('is said, by the key check there or by the encryption set here', async () => {
+      const { key } = await generateKey();
+      const here = async () => key;
+      const store = await location({ 'dev-a': [2] });
+      await store.put('keycheck.json', JSON.stringify(await makeKeyCheck(key, 'code')));
+      expect(await openLocationBackup(at(store), request, undefined, here)).toMatchObject({
+        encrypted: false,
+      });
+      for (const [encryptedHere, loadKey] of [
+        [true, here],
+        [false, here],
+        [false, noKey],
+      ] as const) {
+        expect(
+          await openBackupToAdd(at(store), request, undefined, loadKey, encryptedHere),
+        ).toMatchObject({ data: expect.anything(), notEncrypted: true });
+      }
+      // Who can write there can take the key check away, or leave one that cannot be read.
+      await store.put('keycheck.json', '');
+      expect(await openBackupToAdd(at(store), request, undefined, noKey, false)).toMatchObject({
+        notEncrypted: true,
+      });
+      await store.delete('keycheck.json');
+      expect(await openBackupToAdd(at(store), request, undefined, here, true)).toMatchObject({
+        notEncrypted: true,
+      });
+    });
+
+    it('also in parts', async () => {
+      const store = Object.assign(new MemoryStore(), { fileLimit: async () => 300 });
+      await uploadBackup(store, 'backups/dev-a', backupAt(2), machine('dev-a'), undefined);
+      expect([...store.files.keys()].some((path) => path.includes('.part'))).toBe(true);
+      expect(await openBackupToAdd(at(store), request, undefined, noKey, true)).toMatchObject({
+        notEncrypted: true,
+      });
+    });
+
+    it('is not said of an encrypted one, nor where nothing is encrypted, also with a key kept here', async () => {
+      const { key } = await generateKey();
+      const here = async () => key;
+      const sealed = await location({ 'dev-a': [2] }, key);
+      await sealed.put('keycheck.json', JSON.stringify(await makeKeyCheck(key, 'code')));
+      const opened = await openBackupToAdd(at(sealed), request, undefined, here, true);
+      expect('data' in opened).toBe(true);
+      expect(opened).not.toHaveProperty('notEncrypted');
+      // Set to "None" here, the key of before still on this device.
+      const plain = await location({ 'dev-a': [2] });
+      const asBefore = await openBackupToAdd(at(plain), request, undefined, here, false);
+      expect('data' in asBefore).toBe(true);
+      expect(asBefore).not.toHaveProperty('notEncrypted');
+    });
+
+    it('a key check that cannot be asked for now: not opened, never taken for none', async () => {
+      const store = await location({ 'dev-a': [2] });
+      const failing = Object.assign(Object.create(store) as MemoryStore, {
+        get: (path: string) =>
+          path === 'keycheck.json' ? Promise.reject(new Error('offline')) : store.get(path),
+      });
+      await expect(openBackupToAdd(at(failing), request, undefined, noKey, false)).rejects.toThrow(
+        'offline',
+      );
     });
   });
 

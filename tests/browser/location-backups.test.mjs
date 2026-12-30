@@ -151,6 +151,30 @@ test(
     const windows = nodes.filter((n) => n.type === 'window' && n.name === 'Kept');
     assert.equal(windows.length, 1);
     assert.equal(nodes.filter((n) => n.url === 'https://kept.example.com/').length, 1);
+
+    // This device uses encryption now; the backup there is still the plain one of before:
+    // asked above the list, "Cancel" adds nothing and leaves the list open, "Add backup" adds.
+    await s.send({ type: 'clear-all' });
+    assert.ok(await waitFor(async () => !kept(await s.nodes())), 'everything deleted');
+    const { sync } = await s.storage('sync');
+    await s.setStorage({ sync: { ...sync, encryption: 'key' } });
+    await tree.bringToFront();
+    const ask = 'dialog[aria-labelledby="ask-title"][open]';
+    const askFrom = async () => {
+      await tree.click(`${open} button[aria-label^="Add the backup of Laptop (this device) from"]`);
+      const title = await tree.waitForSelector(`${ask} #ask-title`);
+      assert.match(await title.evaluate((el) => el.textContent), /not encrypted/);
+    };
+    const press = async (label) =>
+      (await tree.waitForSelector(`${ask} ::-p-text(${label})`)).click();
+    await askFrom();
+    await press('Cancel');
+    assert.ok(await waitFor(() => tree.evaluate((sel) => !document.querySelector(sel), ask)));
+    assert.ok(await tree.$(open), 'the list stays open');
+    assert.equal(kept(await s.nodes()), false, 'nothing added');
+    await askFrom();
+    await press('Add backup');
+    assert.ok(await waitFor(async () => kept(await s.nodes()), { timeout: 20000 }), 'added');
     assert.deepEqual(s.errors, []);
   },
 );

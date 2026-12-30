@@ -140,6 +140,32 @@ describe("this device's daily backups in the storage locations", () => {
     expect(new Map([...store.files].filter(([path]) => path.includes(dayName(2))))).toEqual(kept);
   });
 
+  // Was a bug: such a file was written back encrypted with the real key. Someone without the key
+  // may have put it there, and after that nothing told it from a real one.
+  it('one not encrypted in an encrypted storage location loses the list and stays not encrypted', async () => {
+    const { key } = await generateKey();
+    const store = await storeWith({ [SELF]: [1] });
+    await uploadBackup(store, `backups/${SELF}`, backupAt(2), machine(SELF), key);
+    const done = await cleanLocationBackups({
+      locations: [{ place: 'webdav', store }],
+      self: SELF,
+      key,
+      encrypted: true,
+      machine: machine(SELF),
+      edit,
+    });
+    expect(done).toEqual({ changed: 2, failed: 0, notReached: [], done: ['webdav'] });
+    const read = (day: number, withKey?: CryptoKey) =>
+      decodeEnvelope(store.files.get(`backups/${SELF}/${dayName(day)}.json`)!, withKey);
+    const plain = await read(1);
+    expect(plain.encrypted).toBe(false);
+    expect(holdsPlans(plain.backup)).toBe(false);
+    expect(plain.backup.nodes.some((n) => n.id === 'mine')).toBe(true);
+    const sealed = await read(2, key);
+    expect(sealed.encrypted).toBe(true);
+    expect(holdsPlans(sealed.backup)).toBe(false);
+  });
+
   it('without encryption: written as plain as they were', async () => {
     const store = await storeWith({ [SELF]: [1] });
     const done = await cleanLocationBackups({

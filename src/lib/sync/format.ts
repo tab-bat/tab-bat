@@ -225,11 +225,21 @@ export function envelopeParts(text: string): string[] | undefined {
   return value?.parts;
 }
 
-/** Reads an envelope: who wrote it, when, and the tree. Throws a `SyncError` if it cannot. */
-export async function decodeEnvelope(
-  text: string,
-  key?: CryptoKey,
-): Promise<{ machine: MachineInfo; writtenAt: number; kind: string; backup: BackupData }> {
+/** What an envelope holds: who wrote it, when, and the tree. */
+export interface DecodedEnvelope {
+  machine: MachineInfo;
+  writtenAt: number;
+  kind: string;
+  backup: BackupData;
+  /**
+   * Whether it was encrypted: only then the key says that it comes from someone who has it.
+   * One that is not opens with any key given, and anyone may have written it.
+   */
+  encrypted: boolean;
+}
+
+/** Reads an envelope. Throws a `SyncError` if it cannot. */
+export async function decodeEnvelope(text: string, key?: CryptoKey): Promise<DecodedEnvelope> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
@@ -279,7 +289,13 @@ export async function decodeEnvelope(
     if (message === t.background.oldBackup) throw new SyncError('old-format', message);
     throw new SyncError('damaged');
   }
-  return { machine: envelope.machine, writtenAt: envelope.writtenAt, kind: envelope.kind, backup };
+  return {
+    machine: envelope.machine,
+    writtenAt: envelope.writtenAt,
+    kind: envelope.kind,
+    backup,
+    encrypted: envelope.encryption !== 'none',
+  };
 }
 
 // --- Keys ---------------------------------------------------------------------------------

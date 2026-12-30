@@ -161,7 +161,7 @@ export const home: Record<Language, HomeText> = {
             'Search by title, address, note and window name, in your own words',
             'From the address bar: tb, a space, and what you are looking for',
             'Favorites and the quick list (Alt+Shift+F)',
-            'Optional search in the text of the pages you load: off by default, and the text stays on your device',
+            'Optional search in the text of the pages open when you switch it on and of those you load later: off by default, and the text stays on your device',
           ],
         },
         {
@@ -325,7 +325,7 @@ export const home: Record<Language, HomeText> = {
             'Suche nach Titel, Adresse, Notiz und Fenstername, in deinen eigenen Worten',
             'Aus der Adressleiste: tb, ein Leerzeichen und wonach du suchst',
             'Favoriten und die Schnellwahl (Alt+Umschalt+F)',
-            'Auf Wunsch auch im Text der Seiten suchen, die du lädst: standardmäßig aus, der Text bleibt auf deinem Gerät',
+            'Auf Wunsch auch im Text der Seiten suchen, die beim Einschalten offen sind und die du danach lädst: standardmäßig aus, der Text bleibt auf deinem Gerät',
           ],
         },
         {

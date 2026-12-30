@@ -3,6 +3,7 @@
  * (OneDrive, Dropbox, Nextcloud, Syncthing …) carries to the other computers. Both are
  * plain folders of files to the sync engine; paths are relative and use `/`.
  */
+import type { ErrorCode } from '../errors';
 import { MAX_DOWNLOAD_BYTES } from '../limits';
 
 export interface StoreEntry {
@@ -94,10 +95,15 @@ export function isEntryName(name: string): boolean {
 /**
  * The text of an answer from a place, at most `limit` bytes. A larger one is refused before
  * it is read whole: a place, or whoever can write there, could otherwise make a device read
- * gigabytes. Refused counts as "damaged", which the caller treats as not read (tried again).
+ * gigabytes. Refused counts as "damaged" (or as `tooLarge` says), which the caller treats as
+ * not read (tried again).
  */
-export async function boundedText(response: Response, limit = MAX_DOWNLOAD_BYTES): Promise<string> {
-  if (Number(response.headers.get('Content-Length')) > limit) throw new Error('damaged');
+export async function boundedText(
+  response: Response,
+  limit = MAX_DOWNLOAD_BYTES,
+  tooLarge: ErrorCode = 'damaged',
+): Promise<string> {
+  if (Number(response.headers.get('Content-Length')) > limit) throw new Error(tooLarge);
   if (!response.body) return response.text();
   const reader = response.body.getReader();
   const parts: Uint8Array[] = [];
@@ -109,7 +115,7 @@ export async function boundedText(response: Response, limit = MAX_DOWNLOAD_BYTES
     if (size > limit) {
       // ignore: the read is given up anyway; the error below says why.
       await reader.cancel().catch(() => undefined);
-      throw new Error('damaged');
+      throw new Error(tooLarge);
     }
     parts.push(value);
   }

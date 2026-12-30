@@ -154,7 +154,7 @@ export interface LocationCleanupDeps {
 
 /**
  * This device's daily backups in the storage locations, each read, changed and written back
- * under its own name. A storage location is done when every backup of this device there was
+ * under its own name, encrypted if it was. A storage location is done when every backup of this device there was
  * looked at: changed, holding nothing of the list, or one that cannot be changed here at all
  * (sealed with a key this device does not have, counted in `failed`), and no part of an
  * earlier version is left beside one (`removeLeftoverParts`). One that cannot be listed, with
@@ -217,7 +217,10 @@ export async function cleanLocationBackups({
           result.failed++;
           continue;
         }
-        await uploadBackup(location.store, `backups/${self}`, next, machine, key);
+        // One not encrypted stays so: sealed with the key here, one that someone without the key
+        // put there could not be told from a real one any more.
+        const seal = opened.encrypted ? key : undefined;
+        await uploadBackup(location.store, `backups/${self}`, next, machine, seal);
         result.changed++;
       } catch {
         // ignore: tried again with the next round; a backup not written again stays as it was.

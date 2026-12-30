@@ -526,7 +526,8 @@ export type SettingsSyncMessage =
   | { type: 'location-backups' }
   /**
    * One of them opened, as a picked file is (`import-envelope`): with the storage key on this
-   * device, or with the key typed in (`code`).
+   * device, or with the key typed in (`code`). The answer says when it is not encrypted
+   * although its storage location is (`BackupToAdd`).
    */
   | {
       type: 'location-backup-open';
