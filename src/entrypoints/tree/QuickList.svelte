@@ -205,6 +205,8 @@
       index = (index + step + order.length) % order.length;
     } else if (event.key === 'Enter') {
       event.preventDefault();
+      // Still held from the press that opened the list: not a choice.
+      if (event.repeat) return;
       const entry = order[index];
       if (!entry) return;
       if (event.shiftKey) reveal(entry);

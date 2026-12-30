@@ -66,11 +66,31 @@
    * opens without it, and closing takes along what still waits. Stays when it says something.
    */
   function closeSoon(): void {
+    leaving = true;
     clearTimeout(closing);
     closing = setTimeout(() => {
+      const says = client.noAnswer !== undefined || client.requestNotices.length > 0;
+      if (says) leaving = false;
       if (client.holdsRequests) closeSoon();
-      else if (client.noAnswer === undefined && client.requestNotices.length === 0) window.close();
+      else if (!says) window.close();
     }, 300);
+  }
+  /** Something was done and the popup is about to close. */
+  let leaving = false;
+
+  /**
+   * Swallows what was not meant for what it would reach: the second click of a double click
+   * while the popup is about to close (it would do the same again, or hit what has moved up to
+   * the pointer by then), and Enter held down, which would press what the first press opened.
+   * The questions are answered all the same.
+   */
+  function hold(event: MouseEvent | KeyboardEvent): void {
+    const key = 'key' in event;
+    if (key && (event.key !== 'Enter' || composing(event))) return;
+    const asked = (event.target as Element | null)?.closest?.('dialog');
+    if (!(key && event.repeat) && (!leaving || asked)) return;
+    event.preventDefault();
+    event.stopPropagation();
   }
 
   /** "This tab" is open. */
@@ -86,6 +106,7 @@
 
   function pick(what: 'move' | 'copy'): void {
     cameBack = false;
+    tabGone = false;
     picking = what;
   }
 
@@ -99,9 +120,13 @@
     thisTab?.focus(from);
   }
 
-  // The tab closed while a target was picked for it: nothing to pick for any more.
+  /** The tab closed while a target was picked for it: said. */
+  let tabGone = $state(false);
+  // Nothing to pick for any more. Gone because it was moved, the popup only closes.
   $effect(() => {
-    if (picking && !currentTab) picking = undefined;
+    if (!picking || currentTab) return;
+    picking = undefined;
+    tabGone = !leaving;
   });
 
   /** What "Show in Tab-Bat" shows: the tab in front; not known yet, its window. */
@@ -118,6 +143,8 @@
     closeSoon();
   }
 </script>
+
+<svelte:window onclickcapture={hold} onkeydowncapture={hold} />
 
 <div class="popup">
   {#if current}
@@ -242,7 +269,9 @@
   {/if}
   <!-- Always there, so that screen readers hear it when it is filled. -->
   <p class="no-answer" role="status">
-    {[client.noAnswer, ...client.requestNotices].filter(Boolean).join(' ')}
+    {[client.noAnswer, ...client.requestNotices, tabGone ? t.linkMenu.move.tabGone : '']
+      .filter(Boolean)
+      .join(' ')}
   </p>
   {#if !picking}
     <div class="actions">
@@ -298,6 +327,8 @@
 
   .current {
     display: flex;
+    /* With large text the last ones go onto a second line, so that the X stays inside. */
+    flex-wrap: wrap;
     gap: 0.35rem;
     align-items: center;
     padding: 0.4rem 0.5rem 0.4rem 0.75rem;
@@ -306,7 +337,7 @@
   }
 
   .name {
-    flex: 1;
+    flex: 1 1 min(6rem, 60%);
     min-width: 0;
     padding: 0.2rem 0.35rem;
     border: 1px solid transparent;
@@ -348,7 +379,8 @@
   }
 
   .list {
-    max-width: 7.5rem;
+    /* The window's name needs the room more. */
+    max-width: min(7.5rem, 28%);
     padding: 0.15rem 0.25rem;
     border: 1px solid var(--border);
     border-radius: 4px;
@@ -368,7 +400,7 @@
     place-items: center;
     width: 30px;
     height: 28px;
-    margin-left: 2px;
+    margin-left: auto;
     padding: 0;
     border: 1px solid var(--border);
     border-radius: 4px;

@@ -71,6 +71,13 @@ export class ViewRequests {
     return this.waiting.length > 0;
   }
 
+  /** Whether what was asked under a token (`tab-to-target`) waits or is not answered yet. */
+  asks(token: string): boolean {
+    return [...this.waiting.map((w) => w.message), ...this.sent].some(
+      (message) => message.type === 'tab-to-target' && message.token === token,
+    );
+  }
+
   /** Keeps a request until the tree comes. */
   wait(message: SentByView, now: number): void {
     this.waiting.push({ message, at: now });

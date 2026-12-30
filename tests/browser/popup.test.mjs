@@ -113,6 +113,57 @@ test('the popup', { timeout: 180000 }, async (t) => {
     );
   });
 
+  await t.test('a double click adds one copy; Enter held down picks nothing', async () => {
+    const copies = async () => (await withUrl(pages.url('reading-2'))).length;
+    const before = await copies();
+    let popup = await openPopup(s, readingId);
+    await popup.focus('.this-tab .lead');
+    await popup.keyboard.press('Enter');
+    await popup.focus('.this-tab .entries button:nth-of-type(2)');
+    // Pressed again without a keyup: what the browser does for a key held down.
+    for (let i = 0; i < 4; i++) await popup.keyboard.down('Enter');
+    await popup.waitForSelector('section [role="option"]');
+    for (let i = 0; i < 4; i++) await popup.keyboard.down('Enter');
+    await popup.keyboard.up('Enter');
+    await sleep(1000);
+    assert.equal(await copies(), before, 'nothing picked');
+    const target = await popup.waitForSelector('section [role="option"]');
+    const box = await target.boundingBox();
+    const [x, y] = [box.x + 40, box.y + 10];
+    await popup.mouse.click(x, y);
+    await sleep(120);
+    // The popup may close under the second click.
+    await popup.mouse.click(x, y, { clickCount: 2 }).catch(() => undefined);
+    assert.ok(await popupGone(s), 'closed');
+    await sleep(1500);
+    assert.equal(await copies(), before + 1, 'added once');
+  });
+
+  await t.test('with several lists and large text the X stays inside', async () => {
+    const { lists } = await s.run(() => chrome.storage.local.get('lists'));
+    const long = { id: 'long', name: 'A list with a rather long name', archiveSize: 50 };
+    await s.setStorage({ lists: [...lists, long] });
+    const popup = await openPopup(s, readingId);
+    await popup.waitForSelector('.current select');
+    const measured = (size) =>
+      popup.evaluate((percent) => {
+        document.documentElement.style.fontSize = percent;
+        const right = (q) => document.querySelector(q).getBoundingClientRect().right;
+        return {
+          x: right('.close-window') <= right('.popup'),
+          name: document.querySelector('.current .name').getBoundingClientRect().width,
+        };
+      }, size);
+    for (const size of ['100%', '200%', '300%']) {
+      const { x, name } = await measured(size);
+      assert.ok(x, `the X is inside at ${size}`);
+      assert.ok(name >= 145, `room for the name at ${size}: ${name}`);
+    }
+    await popup.evaluate(() => window.close()).catch(() => undefined);
+    assert.ok(await popupGone(s));
+    await s.setStorage({ lists });
+  });
+
   await t.test('a local file: added like a file link', async () => {
     const dir = tempDir('file');
     writeFileSync(join(dir, 'notes.html'), '<title>Notes</title><p>Notes</p>');

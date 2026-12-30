@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { t } from '@/lib/i18n';
   import {
     DEFAULT_LINK_RECENT,
@@ -65,6 +65,8 @@
 
   function choose(targetId: string): void {
     if (tabId === null || tabId === undefined) return;
+    // One at a time: the second click of a double click would do it twice.
+    if (picked && (picked.askedOn !== undefined || client.stillAsks(picked.token))) return;
     said = '';
     picked = { token: crypto.randomUUID() };
     client.send({
@@ -111,6 +113,16 @@
       client.confirmAcross = undefined;
     });
     said = t.quickList.pickAgain;
+  });
+
+  // The tab closed, or the way back was taken, with a question open: that is a no.
+  onDestroy(() => {
+    if (client.confirmOpen?.request.type === 'tab-to-target') client.answerConfirmOpen(false);
+    if (picked?.askedOn === undefined) return;
+    asking.current?.answer(undefined);
+    const across = client.confirmAcross;
+    client.confirmAcross = undefined;
+    across?.cancel?.();
   });
 
   /** Esc on "Back"; the list's own Esc comes through `onClose`. */

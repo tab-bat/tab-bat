@@ -193,6 +193,33 @@ describe('"This tab" in the popup', () => {
     expect(close).not.toHaveBeenCalled();
   });
 
+  it('a double click does it once, and hits nothing that moves up to the pointer', async () => {
+    const p = await popup();
+    await fireEvent.click(thisTab());
+    await fireEvent.click(screen.getByRole('button', { name: 'Close and keep' }));
+    await fireEvent.click(screen.getByRole('button', { name: 'Close and keep' }));
+    // The tab is closed: the lists are where its entries were.
+    p.tell({ type: 'patch', upserts: [], deletes: ['story'] });
+    await tick();
+    await fireEvent.click(screen.getAllByRole('option', { name: /^Queue/ })[0]!);
+    await fireEvent.click(screen.getByRole('button', { name: 'Close this window and keep it' }));
+    await fireEvent.keyDown(search(), { key: 'Enter' });
+    expect(p.sent).toEqual([{ type: 'save-close', nodeId: 'story' }]);
+  });
+
+  it('Enter held down presses nothing that the first press opened', async () => {
+    const p = await popup();
+    await fireEvent.click(thisTab());
+    // The browser clicks a button for each keydown that is let through.
+    const held = await fireEvent.keyDown(thisTab(), { key: 'Enter', repeat: true });
+    expect(held).toBe(false);
+    await press(/^Move to/);
+    await fireEvent.keyDown(search(), { key: 'Enter', repeat: true });
+    expect(p.sent).toEqual([]);
+    await fireEvent.keyDown(search(), { key: 'Enter' });
+    expect(p.sent.map((m) => m.type)).toEqual(['tab-to-target']);
+  });
+
   it('"Back" leads to the entry it was opened from', async () => {
     await popup();
     await fireEvent.click(thisTab());
@@ -226,6 +253,110 @@ describe('the targets in the popup', () => {
     expect(message).toEqual({ type: 'tab-to-target', tabId: 70, targetId: 'queue' });
     expect(close).not.toHaveBeenCalled();
     p.tell({ type: 'link', token, added: true });
+    await vi.waitFor(() => expect(close).toHaveBeenCalled());
+  });
+
+  it('a double click picks once, also when the first is under way already', async () => {
+    const p = await popup();
+    const asked = () => p.sent.filter((m) => m.type === 'tab-to-target');
+    const { token } = await pick(p, /^Add a copy to/, /^Queue/);
+    const target = () => screen.getAllByRole('option', { name: /^Queue/ })[0]!;
+    await fireEvent.click(target());
+    expect(asked()).toHaveLength(1);
+    p.tell({ type: 'link', token, added: true });
+    p.tell({ type: 'done' });
+    await tick();
+    await fireEvent.click(target());
+    expect(asked()).toHaveLength(1);
+  });
+
+  it('picks again after a refusal, a "Cancel" and an answer lost with the background', async () => {
+    const p = await popup(9);
+    const asked = () => p.sent.filter((m) => m.type === 'tab-to-target');
+    const again = async (count: number) => {
+      await fireEvent.click(screen.getAllByRole('option', { name: /^Queue/ })[0]!);
+      expect(asked()).toHaveLength(count);
+      return asked().at(-1)!;
+    };
+    const { token } = await pick(p, /^Add a copy to/, /^Queue/);
+    p.tell({ type: 'link', token });
+    p.tell({ type: 'done' });
+    await tick();
+    // The question about a private page, answered with no.
+    const second = await again(2);
+    p.tell({
+      type: 'link',
+      token: second.token,
+      link: {
+        url: 'https://example.com/gift',
+        title: 'Gifts',
+        fromPrivate: {},
+        ask: { targetId: 'queue', label: 'Queue' },
+      },
+    });
+    p.tell({ type: 'done' });
+    await vi.waitFor(() => expect(focused()).toBe('Cancel'));
+    await fireEvent.click(document.activeElement!);
+    await tick();
+    // The question about many tabs, answered with no.
+    const third = await again(3);
+    p.tell({ type: 'confirm-open', count: 40, request: third });
+    p.tell({ type: 'done' });
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBe(null));
+    await fireEvent.click(document.querySelector<HTMLButtonElement>('dialog[open] .btn')!);
+    // Never answered, as the background stopped.
+    await again(4);
+    p.disconnect();
+    await vi.waitFor(() => expect(browser.runtime.connect).toHaveBeenCalledTimes(2), {
+      timeout: 3000,
+    });
+    p.snapshot();
+    await tick();
+    await again(5);
+  });
+
+  it('the tab closed with its question open: that is a no, and it is said', async () => {
+    const link = {
+      url: 'https://example.com/gift',
+      title: 'Gifts',
+      fromPrivate: {},
+      ask: { targetId: 'queue' as NodeId, label: 'Queue' },
+    };
+    for (const [entry, more] of [
+      [/^Move to/, { nodeId: 'gift' as NodeId }],
+      [/^Add a copy to/, {}],
+    ] as const) {
+      const p = await popup(9);
+      const { token } = await pick(p, entry, /^Queue/);
+      p.tell({ type: 'link', token, link: { ...link, ...more } });
+      await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBe(null));
+      p.tell({ type: 'patch', upserts: [], deletes: ['gift'] });
+      await vi.waitFor(() => expect(document.querySelector('dialog[open]')).toBe(null));
+      await vi.waitFor(() => expect(p.sent.at(-1)).toEqual({ type: 'link-cancel', token }));
+      expect(document.body.textContent).toContain('This tab is no longer open.');
+      cleanup();
+    }
+  });
+
+  it('the tab closed with the question about many tabs open: the same', async () => {
+    const p = await popup();
+    const request = await pick(p, /^Move to/, /^Trip/);
+    p.tell({ type: 'confirm-open', count: 40, request });
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).not.toBe(null));
+    p.tell({ type: 'patch', upserts: [], deletes: ['story'] });
+    await vi.waitFor(() => expect(document.querySelector('dialog[open]')).toBe(null));
+    expect(p.sent).toHaveLength(1);
+    expect(document.body.textContent).toContain('This tab is no longer open.');
+  });
+
+  it('a tab that closed because it was moved is not said to be gone', async () => {
+    const p = await popup();
+    const { token } = await pick(p, /^Move to/, /^Trip/);
+    p.tell({ type: 'link', token, added: true });
+    await tick();
+    p.tell({ type: 'patch', upserts: [], deletes: ['story'] });
+    await tick();
+    expect(document.body.textContent).not.toContain('no longer open');
     await vi.waitFor(() => expect(close).toHaveBeenCalled());
   });
 

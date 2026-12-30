@@ -894,6 +894,14 @@ export class TreeClient {
     return this.requests.holds;
   }
 
+  /**
+   * Whether the background still owes an answer to what was asked under this token: no more
+   * once it is through with it, or when the request was refused, dropped or lost on the way.
+   */
+  stillAsks(token: string): boolean {
+    return this.requests.asks(token);
+  }
+
   connect(): void {
     if (this.stopped) return;
     if (this.panelWindowId === undefined) this.findPanelWindow();
