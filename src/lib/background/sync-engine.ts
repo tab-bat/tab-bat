@@ -40,7 +40,13 @@ import { folderAccess, LocalFolder } from '../sync/local-folder';
 import { browserName, defaultMachineName } from '../sync/machine-label';
 import { within, type SyncStore } from '../sync/store';
 import { onThisComputer } from '../sync/insecure';
-import type { LocationKind, OpenedLocation } from '../sync/location-backups';
+import {
+  openBackupToAdd,
+  type BackupRequest,
+  type BackupToAdd,
+  type LocationKind,
+  type OpenedLocation,
+} from '../sync/location-backups';
 import { hostOf } from '../backup-overview';
 import { LIVE_FAILURES_HINT, nextLiveFailures, showLiveHint } from '../sync/live-hint';
 import { ServerLog } from '../lists/event-log';
@@ -253,6 +259,15 @@ export async function openLocations(): Promise<OpenedLocation[]> {
     opened.push({ ...head, error: error instanceof Error ? error.message : String(error) });
   }
   return opened;
+}
+
+/**
+ * One of these backups opened to be added, with this device's key and settings: with
+ * encryption set here, one that is not encrypted is said to be so, whatever lies there.
+ */
+export async function openBackupHere(request: BackupRequest, code: unknown): Promise<BackupToAdd> {
+  const encryptedHere = (await syncSetting.getValue()).encryption !== 'none';
+  return openBackupToAdd(await openLocations(), request, code, loadSyncKey, encryptedHere);
 }
 
 /**

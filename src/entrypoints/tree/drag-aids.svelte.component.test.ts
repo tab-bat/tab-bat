@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
 import { dropBlockSetting, dropPreviewSetting } from '@/lib/settings';
 import { BLOCK_SETTLE_MS, OPEN_ON_REST_MS } from '@/lib/tree/drop-place';
+import { newEntriesType } from '@/lib/tree/entry-drag';
 import type { ListId } from '@/lib/tree/types';
 import { DragAids } from './drag-aids.svelte';
 
@@ -143,6 +144,30 @@ describe('dragging in the view', () => {
     expect(aids.point).toBeUndefined();
     stop();
     expect(win.listeners.size).toBe(0);
+  });
+
+  it('takes a drop of entries from another view, or of entries gone here, and no other', () => {
+    const aids = new DragAids();
+    const win = fakeWindow();
+    let known = true;
+    aids.follow(win.target, { dragging: () => false, holds: () => known, edges });
+    /** Whether a drop with these types is kept from the places of the view. */
+    const taken = (...types: string[]) => {
+      const event = { preventDefault: vi.fn(), stopPropagation: vi.fn() };
+      win.fire('drop', 100, 20, {
+        ...event,
+        type: 'drop',
+        dataTransfer: { types, dropEffect: 'copy' } as unknown as DataTransfer,
+      });
+      const calls = [event.preventDefault, event.stopPropagation].map((fn) => fn.mock.calls.length);
+      expect(calls[0]).toBe(calls[1]);
+      return calls[0] === 1;
+    };
+    expect(taken('text/plain', newEntriesType())).toBe(true);
+    expect(taken('text/plain', aids.entriesType)).toBe(false);
+    expect(taken('text/uri-list', 'text/html')).toBe(false);
+    known = false;
+    expect(taken('text/plain', aids.entriesType)).toBe(true);
   });
 
   it('scrolls evenly near an edge, and stops away from it', () => {

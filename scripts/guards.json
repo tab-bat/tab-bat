@@ -1517,6 +1517,14 @@
     "tests": ["src/entrypoints/tree/view-drag.component.test.ts"]
   },
   {
+    "id": "drag-other-view-drop-refused",
+    "what": "a drop of entries from another view is taken before any place of the view gets it",
+    "file": "src/entrypoints/tree/drag-aids.svelte.ts",
+    "pattern": "this.#refuseStray(event, holds());\n      this.reset();",
+    "mutation": "this.reset();",
+    "tests": ["src/entrypoints/tree/drag-aids.svelte.component.test.ts"]
+  },
+  {
     "id": "drag-gone-entry-refused",
     "what": "an entry that goes while it is dragged (its private window closed) is not dropped as a link",
     "file": "src/entrypoints/tree/drag-aids.svelte.ts",
@@ -1547,6 +1555,14 @@
     "pattern": "return encryptedHere || (await encryptedThere())",
     "mutation": "return (await encryptedThere())",
     "tests": ["src/lib/sync/location-backups.test.ts"]
+  },
+  {
+    "id": "plain-backup-by-setting",
+    "what": "with encryption set on this device, a backup that is not encrypted is said to be so",
+    "file": "src/lib/background/sync-engine.ts",
+    "pattern": "const encryptedHere = (await syncSetting.getValue()).encryption !== 'none';",
+    "mutation": "const encryptedHere = false;",
+    "tests": ["src/lib/background/sync-engine.test.ts"]
   },
   {
     "id": "plain-backup-asked",

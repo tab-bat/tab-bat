@@ -31,6 +31,8 @@
 
   const deviceLabel = (device: DeviceBackups) =>
     t.dialogs.locationDevice(device.name, device.self, device.device);
+  const deviceOf = (device: DeviceBackups) =>
+    t.dialogs.locationDeviceOf(device.name, device.self, device.device);
 
   /** What reading the storage locations gave, as one line for the live region. */
   const said = $derived.by(() => {
@@ -87,7 +89,7 @@
         opened.notEncrypted &&
         !(await confirmAction({
           title: t.dialogs.plainBackupTitle,
-          text: t.dialogs.plainBackupText(deviceLabel(device), date),
+          text: t.dialogs.plainBackupText(deviceOf(device), date),
           action: t.dialogs.plainBackupAdd,
         }))
       ) {
@@ -131,7 +133,7 @@
                   <button
                     type="button"
                     disabled={busy}
-                    aria-label={t.dialogs.locationBackupAdd(deviceLabel(device), date)}
+                    aria-label={t.dialogs.locationBackupAdd(deviceOf(device), date)}
                     onclick={() => void add(location.place, device, backup.file, date)}
                   >
                     {t.dialogs.restoreBackup}

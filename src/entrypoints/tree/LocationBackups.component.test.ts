@@ -165,7 +165,7 @@ describe('the daily backups of the storage locations', () => {
     const add = await screen.findByRole('button', { name: /^Add the backup of/ });
     await fireEvent.click(add);
     await waitFor(() => expect(asking.current?.title).toBe('Add a backup that is not encrypted?'));
-    // Named as in the list, so that its day can be compared with that of the key.
+    // Named as in the list. The day is whatever the file is called: it proves nothing.
     expect(asking.current?.text).toContain('The backup of Laptop from Jan 2, 1970');
     expect(asking.current?.danger).toBeUndefined();
     expect(imports(sent)).toEqual([]);
@@ -210,6 +210,9 @@ describe('the daily backups of the storage locations', () => {
     const first = shown([{ place: 'server', store }]);
     await first.open();
     expect(await screen.findByRole('heading', { name: 'This device' })).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: /^Add the backup of this device from/ }),
+    ).toBeTruthy();
   });
 
   it('no storage location, and no answer: each said in the dialog, in its live region', async () => {
@@ -229,6 +232,20 @@ describe('the daily backups of the storage locations', () => {
     await expectAnnounced(regions, 'Loading …');
     await opened;
     await expectAnnounced(regions, '1 backup found.');
+  });
+
+  it('names this device without a name within a sentence, in both languages', () => {
+    const texts = () => {
+      const device = t.dialogs.locationDeviceOf(undefined, true, SELF);
+      return [t.dialogs.plainBackupText(device, 'X'), t.dialogs.locationBackupAdd(device, 'X')];
+    };
+    for (const text of texts()) expect(text).toMatch(/he backup of this device from X/);
+    setLocale('de');
+    try {
+      for (const text of texts()) expect(text).toMatch(/as Backup von diesem Gerät vom X/);
+    } finally {
+      setLocale('en');
+    }
   });
 
   it.each(['en', 'de'] as const)(
