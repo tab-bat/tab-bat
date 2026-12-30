@@ -365,7 +365,7 @@ test(
         const replace = await page.waitForSelector('dialog[open] button.btn-danger');
         assert.match(await textOf(page, 'dialog[open]'), /Replace this device’s key\?/);
         await replace.click();
-        const said = await serverSays(page, 'holds other devices’ files with another key');
+        const said = await serverSays(page, 'Other devices’ files with another key are here');
         assert.ok(said, 'says that WebDAV keeps its key');
         assert.ok(said.includes('WebDAV'), said);
         // WebDAV is left as it is: nothing of A's becomes unreadable.
