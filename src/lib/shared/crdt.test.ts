@@ -28,6 +28,8 @@ class Member {
   known = new Map<NodeId, Projection>();
   state: RoomState = emptyState();
   clock: Clock;
+  /** Read, and too far ahead of this clock to be taken yet, as a list's record holds them. */
+  ahead: RoomEvent[] = [];
 
   constructor(name: string, now: () => number) {
     this.clock = new Clock(name, now);
@@ -42,8 +44,11 @@ class Member {
 
   /** Takes events from elsewhere: its tree becomes the shared one. */
   catchUp(events: RoomEvent[]) {
-    for (const event of events) this.clock.see(event.hlc);
-    applyEvents(this.state, events);
+    const read = [...this.ahead, ...events];
+    this.ahead = read.filter((event) => this.clock.ahead(event.hlc));
+    const due = read.filter((event) => !this.clock.ahead(event.hlc));
+    for (const event of due) this.clock.see(event.hlc);
+    applyEvents(this.state, due);
     const shared = materialize(this.state);
     this.tree = Tree.fromNodes([...shared.values()] as unknown as TreeNode[]);
     this.known = projections(shared);
