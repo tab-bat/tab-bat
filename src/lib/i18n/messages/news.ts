@@ -1,4 +1,4 @@
-import { type MilestoneNews, type NewsEntry } from '../../news';
+import type { MilestoneNews, NewsEntry } from '../../news';
 import { defineMessages } from '../define';
 
 /** A milestone's news, typed so that every language has the same shape. */
