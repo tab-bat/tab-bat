@@ -11,8 +11,10 @@ import { downloadJson } from '@/lib/download';
 import { diagnosticsFileName } from '@/lib/diagnostics';
 import { iconFromSite } from '@/lib/favicon';
 import { t } from '@/lib/i18n';
+import type { AlreadyQuestion } from './link-ask';
 import {
   TREE_VIEW_PORT,
+  type CameTwiceNotice,
   type ConfirmableMessage,
   type FromViewMessage,
   answeredWithDone,
@@ -205,7 +207,9 @@ export interface MoveQuestion {
   always?: boolean;
   /** What is asked about, named above the question (a tab from the browser's menu). */
   subject?: string;
-  run: () => void;
+  /** What is asked about is in the target's window already: asked in the same question. */
+  already?: AlreadyQuestion;
+  run: (already?: 'anyway' | 'older') => void;
   /** What a no does, besides nothing. */
   cancel?: () => void;
 }
@@ -256,6 +260,10 @@ export class TreeClient {
   notice = $state<string | undefined>();
   /** A button in the notice, for notices that suggest something to do. */
   noticeAction = $state<{ label: string; run: () => void } | undefined>();
+  /** A second button there. */
+  noticeMore = $state<{ label: string; run: () => void } | undefined>();
+  /** The notice is about this step: it goes once another is the latest. */
+  private noticeStep: { id: string; message: string } | undefined;
   /** What closing a notice with its × means, for notices that ask (see `closeNotice`). */
   private noticeClose: { message: string; run: () => void } | undefined;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -665,18 +673,26 @@ export class TreeClient {
    * (`reopen`) and whether they leave a private list (`leave`), as the background wants both
    * said. With `always` it asks even where "do not ask again" was chosen, and offers no such
    * choice ("Move to ›" in the popup); `cancel` runs when
-   * the answer is no; `subject` names what is asked about.
+   * the answer is no; `subject` names what is asked about. `already`: a second question for the
+   * same dialog; without the first, `run` gets no answer to it and asks itself.
    */
   acrossOrNot(
     ids: NodeId[],
     to: ListId,
-    run: (answer: MoveAnswer) => void,
+    run: (answer: MoveAnswer, already?: 'anyway' | 'older') => void,
     {
       copy = false,
       always = false,
       cancel,
       subject,
-    }: { copy?: boolean; always?: boolean; cancel?: () => void; subject?: string } = {},
+      already,
+    }: {
+      copy?: boolean;
+      always?: boolean;
+      cancel?: () => void;
+      subject?: string;
+      already?: AlreadyQuestion;
+    } = {},
   ): void {
     const from = ids.map((id) => listOf(this.nodes, id));
     const crossing = moveCrossing(this.lists, from, to, { copy });
@@ -695,7 +711,8 @@ export class TreeClient {
       copy,
       ...(always ? { always } : {}),
       ...(subject !== undefined ? { subject } : {}),
-      run: this.asNow(() => run(answer)),
+      ...(already ? { already } : {}),
+      run: this.asNow((choice?: 'anyway' | 'older') => run(answer, choice)),
       ...(cancel ? { cancel } : {}),
     };
   }
@@ -979,10 +996,12 @@ export class TreeClient {
     {
       transient = false,
       action,
+      more,
       onClose,
     }: {
       transient?: boolean;
       action?: { label: string; run: () => void };
+      more?: { label: string; run: () => void };
       /** Closing it with its ×: the answer "no", for a notice that asks. */
       onClose?: () => void;
     } = {},
@@ -990,12 +1009,40 @@ export class TreeClient {
     clearTimeout(this.noticeTimer);
     this.notice = message;
     this.noticeAction = action;
+    this.noticeMore = more;
+    this.noticeStep = undefined;
     this.noticeClose = onClose ? { message, run: onClose } : undefined;
     if (transient && !this.stopped) {
       this.noticeTimer = setTimeout(() => {
         if (this.notice === message) this.notice = undefined;
       }, NOTICE_SECONDS * 1000);
     }
+  }
+
+  /**
+   * Tabs that came into a window and were there already: the notice stays, with the way to keep
+   * only the older ones, and undo, both about that step. It goes once another step came or this
+   * one was taken back: its buttons would mean something else then.
+   */
+  private showTwice(message: string, { pairs, key, stepId }: CameTwiceNotice): void {
+    this.showNotice(message, {
+      action: {
+        label: t.alreadyThere.keepOlder(pairs.length),
+        run: () => this.send({ type: 'keep-older', pairs, key }),
+      },
+      ...(stepId !== undefined
+        ? { more: { label: t.tree.undo, run: () => this.takeBack('undo', stepId) } }
+        : {}),
+    });
+    if (stepId !== undefined) this.noticeStep = { id: stepId, message };
+    this.dropPastNotice();
+  }
+
+  private dropPastNotice(): void {
+    const about = this.noticeStep;
+    if (!about || this.history.undo[0]?.id === about.id) return;
+    this.noticeStep = undefined;
+    if (this.notice === about.message) this.notice = undefined;
   }
 
   /**
@@ -2318,11 +2365,16 @@ export class TreeClient {
     this.showNotice(t.tree.codeCopied(ids.length), { transient: true });
   }
 
+  /** What was copied here last, in memory only, and the windows it came out of. */
+  private lastCopy: { text: string; windows: NodeId[] } | undefined;
+
   /**
    * A copy is on the clipboard: remembered, in memory only, if it came out of a list kept
    * private (see `PrivateCopy`); any other copy forgets the last one.
    */
   private copied(text: string, ids: readonly NodeId[]): void {
+    const windows = ids.flatMap((id) => windowOf(this.nodes, id)?.id ?? []);
+    this.lastCopy = { text, windows: windows.filter((id, i) => windows.indexOf(id) === i) };
     this.privateCopy = privateCopyOf(
       this.lists,
       text,
@@ -2336,6 +2388,8 @@ export class TreeClient {
    * private list asks first when it would leave it, as a copy does.
    */
   paste(text: string, intoList?: ListId): boolean {
+    // Copied here: a copy back into the same window is meant, and not said to be there already.
+    const from = this.lastCopy?.text === text ? { from: this.lastCopy.windows } : {};
     const rowId = intoList === undefined ? (this.focusId ?? this.anchorId) : undefined;
     const to =
       intoList ??
@@ -2346,7 +2400,7 @@ export class TreeClient {
       this.leaveOrNot(left, 'paste', () => {
         void decodeShareCode(text).then((items) => {
           if (!items || items.length === 0) this.showNotice(t.tree.codeDamaged);
-          else this.send({ type: 'paste', items, ...where });
+          else this.send({ type: 'paste', items, ...where, ...from });
         });
       });
       return true;
@@ -2357,7 +2411,7 @@ export class TreeClient {
       : { items: parseMarkdown(text), skipped: 0 };
     if (items.length === 0) return false;
     this.leaveOrNot(left, 'paste', () =>
-      this.send({ type: 'paste', items, ...where, ...(skipped > 0 ? { skipped } : {}) }),
+      this.send({ type: 'paste', items, ...where, ...from, ...(skipped > 0 ? { skipped } : {}) }),
     );
     return true;
   }
@@ -2392,7 +2446,8 @@ export class TreeClient {
         this.noAnswer = message.message;
         break;
       case 'notice':
-        this.showNotice(message.message, { transient: message.transient });
+        if (message.twice) this.showTwice(message.message, message.twice);
+        else this.showNotice(message.message, { transient: message.transient });
         break;
       case 'start-window-closed':
         this.showNotice(t.tree.startWindowClosed, {
@@ -2410,6 +2465,7 @@ export class TreeClient {
         break;
       case 'undo-state':
         this.history = { undo: message.undo, redo: message.redo };
+        this.dropPastNotice();
         break;
       case 'reveal':
         this.quickListOpen = false;

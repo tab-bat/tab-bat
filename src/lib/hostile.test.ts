@@ -563,6 +563,7 @@ const SETTING_KINDS: Record<string, readonly FieldKind[]> = {
   newTabBelow: ['flag'],
   arrangeTabStrip: ['flag'],
   linkMenu: ['flag'],
+  sayAlreadyThere: ['flag'],
   linkMenuRecent: [],
   openWarningTabs: [],
   partialWindow: [],

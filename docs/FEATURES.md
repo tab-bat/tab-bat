@@ -121,6 +121,7 @@ Active lists each show under their own head ("My list" is the first list); read-
 - Settings → Appearance → "The spot where dragged entries land": only the mark (default), with a preview of the entries (a faint copy of the first one, "+N" for more, as a row of its own; the rows below make room), or with a placeholder (an empty row in the accent color, with a bar at its level and the name in the accent color). The preview holds the spot under the pointer, and screen readers skip it.
 - Settings → Appearance → "The window or entry dragged entries land in": not shown (default), tinted, with a bar at its indent along its rows, or with the bar and a lighter tint. It follows the target only once the pointer stayed on a new one for 150 ms.
 - A move whose target is gone by the time it runs (deleted here or on another device), or one the tree's rules refuse there, moves nothing; a notice says so ("Nothing was moved. …"). This holds for a drop, "Move ›" and "Move to ›" in the quick list popup.
+- Already there: see [Already in the target window](#already-in-the-target-window).
 - A tab dropped on the middle of a tab becomes its child tab. A window dropped on the middle of a window merges the two ("Merge windows" and "Merge with ›" in the context menu do the same).
 - **Copy**: hold Ctrl while dropping (⌥ on a Mac) to copy instead of move; copies are saved entries.
 - **Alone**: hold Shift (also ⌘ on a Mac) to move only a section heading without its windows.
@@ -172,6 +173,14 @@ Links from a web page, the address bar or another program can be dragged into th
 - The targets used last are one history for "Add link to", the quick list popup and "Move ›"; a target in a private window or private list is never kept in it.
 - Settings → New and moved tabs: "Add entries to the right-click menu of web pages" (on by default; Firefox's "New tab below" in the tab strip menu stays either way), and "Targets used last at the top when you choose a target" (also for the quick list popup and "Move ›").
 - On the page itself Tab-Bat has no entry: the current tab and window are in the quick list popup, below.
+
+### Already in the target window
+
+- Tab-Bat says when a tab that comes into a window is there already: the same address on another tab of that window, open or saved, at any depth and in any tab group. The part after # does not count, the part after ? does (as "Duplicate tabs" with its checkbox on). Other windows do not count, nor do new tab and blank pages. Moving or copying within a window, whole windows, undo, import, restore, sync and what the browser itself opens or moves say nothing.
+- In the tree (dragging, "Move ›", cut and paste, "Merge with ›", copies from another window, links dragged or pasted in) it is done first. Then one notice says it, however many tabs it is about ("3 of 12 tabs are already in …"), with "Keep only the older one" and "Undo". It stays until it is closed or another step comes. A window kept private is not named in it.
+- In the quick list popup ("Move to ›", "Add a copy to ›") and for "Add link to ›" Tab-Bat asks first, on "Cancel": it names the tab there and its place in the window, and shows both addresses where they differ after the #. A move offers "Move anyway" and "Close this tab, keep the one there"; a link or page "Add anyway". With tabs below the one moved, it says how many of them are there. Together with the question about private windows it is one dialog, that question first.
+- Keeping only the older one: it stays at its place, in its queue and with its marks. It gets the note, the favorite mark and "Open with the window" of the other, and the tabs below that one. If both have a note of their own, both stay. So do both if the page asks before it is left, or if one of them changed meanwhile. The one that came closes and leaves the tree. No next tab opens for it, and one undo takes back the move and this together.
+- Settings → New and moved tabs → "Say when a tab is already in the target window" (on by default) is for all of it.
 
 ### This tab (in the quick list popup)
 

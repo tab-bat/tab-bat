@@ -2052,8 +2052,8 @@
     "id": "menu-private-asks-first",
     "what": "a link from a private window clicked to a normal target in the browser's menu waits for the yes (in the small window or an open view)",
     "file": "src/lib/background/link-menu.ts",
-    "pattern": "      if (leaves(source, target.id)) {\n        return wait({ menu, link, source, from, targetId: target.id });\n      }",
-    "mutation": "",
+    "pattern": "if (leaves(source, target.id) || alreadyThere(entry, target)) {",
+    "mutation": "if (alreadyThere(entry, target)) {",
     "tests": ["src/lib/background/link-menu.test.ts"]
   },
   {
@@ -2100,8 +2100,8 @@
     "id": "menu-private-picked-asks-first",
     "what": "a link or page from a private window picked in the small window goes to a normal target only with the yes",
     "file": "src/lib/background/link-menu.ts",
-    "pattern": "    if (!given.leave && leaves(entry.source, target.id)) {",
-    "mutation": "    if (false) {",
+    "pattern": "const asksLeave = !given.leave && leaves(entry.source, target.id);",
+    "mutation": "const asksLeave = false;",
     "tests": ["src/lib/background/link-menu.test.ts"]
   },
   {
@@ -2639,16 +2639,16 @@
     "id": "popup-copy-private-asks-first",
     "what": "a copy of a private page added from the popup to a normal target waits for the yes",
     "file": "src/lib/background/link-menu.ts",
-    "pattern": "const asks = copy ? leaves(source, target.id) :",
-    "mutation": "const asks = copy ? false :",
+    "pattern": "(copy ? leaves(source, target.id) : asksMove",
+    "mutation": "(copy ? false : asksMove",
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },
   {
     "id": "popup-move-asks-first",
     "what": "a tab moved from the popup waits for the answer to every question a drop there asks",
     "file": "src/lib/background/link-menu.ts",
-    "pattern": ": asksMove(node.id, target.id, { leave: false });",
-    "mutation": ": false;",
+    "pattern": ": asksMove(node.id, target.id, { leave: false })) ||",
+    "mutation": ": false) ||",
     "tests": ["src/lib/background/move-to-target.test.ts"]
   },
   {
@@ -5892,5 +5892,93 @@
     "pattern": "const later = movesOn || !step.reopen?.length ? [] : closesLast(close);",
     "mutation": "const later: NodeId[] = [];",
     "tests": ["src/lib/background/step-on.test.ts"]
+  },
+  {
+    "id": "already-marks-go-to-older",
+    "what": "the note, star and \"Open with the window\" of a tab removed for its older one go to that one",
+    "file": "src/lib/background/older-one.ts",
+    "pattern": "if (Object.keys(marks).length > 0) tree.update<TabNode>(older.id, marks);",
+    "mutation": "",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-both-notes-stay",
+    "what": "of two tabs with a note of their own none is removed for the other",
+    "file": "src/lib/background/older-one.ts",
+    "pattern": "if (marks === 'both-notes') {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-page-asks-stays",
+    "what": "a tab whose page asks before it is left keeps its entry, and the older one is not merged with it",
+    "file": "src/lib/background/older-one.ts",
+    "pattern": "if (added.chromeTabId !== null && !(await closed(added, older))) {",
+    "mutation": "if (added.chromeTabId !== null && !(await closed(added, older)) && false) {",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-older-checked-again",
+    "what": "a tab is removed for its older one only while that one is there and both have the same address",
+    "file": "src/lib/background/older-one.ts",
+    "pattern": "|| apart || !sameTab(added, older)",
+    "mutation": "|| apart",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-not-elsewhere",
+    "what": "a tab that went to another window since the notice is not removed",
+    "file": "src/lib/background/older-one.ts",
+    "pattern": "        sameWindow && windowOf",
+    "mutation": "        false && windowOf",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-window-stays",
+    "what": "a window whose last open tab goes for its older one stays in the list",
+    "file": "src/lib/background/older-one.ts",
+    "pattern": "if (last) await actions.saveAndClose(window.id);\n    else await closeTabs",
+    "mutation": "await closeTabs",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-tabs-below-stay-below",
+    "what": "the tabs below one that goes move below its older one",
+    "file": "src/lib/background/older-one.ts",
+    "pattern": "if (!canMove(map(), child, older.id, 'inside')) continue;",
+    "mutation": "continue;",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-private-not-named",
+    "what": "the notice names no window kept private and nothing in it",
+    "file": "src/lib/background/older-one.ts",
+    "pattern": "window?.type === 'window' && !bg.lists.keptPrivate(listOf(map(), windowId))",
+    "mutation": "window?.type === 'window'",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-private-asked-too",
+    "what": "\"keep the one there\" for a private tab waits for the yes to leaving, as the move does",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "if (asksMove(nodeId, target.id, given) ||",
+    "mutation": "if ((!given.already && asksMove(nodeId, target.id, given)) ||",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "already-gone-nothing-closes",
+    "what": "\"keep the one there\" closes nothing when that one is gone",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "if (twice.length === 0) return notify(t.alreadyThere.olderGone, { outcome: 'failed' });",
+    "mutation": "",
+    "tests": ["src/lib/background/already-there.test.ts"]
+  },
+  {
+    "id": "question-not-by-double-click",
+    "what": "the second click of a double-click that opened a question does not answer it",
+    "file": "src/lib/ui/first-click.ts",
+    "pattern": "if (event.detail <= 1 ||",
+    "mutation": "if (event.detail <= 2 ||",
+    "tests": ["src/entrypoints/tree/ConfirmAcross.component.test.ts"]
   }
 ]

@@ -160,6 +160,8 @@ test('Firefox: the popup', { timeout: 180000, skip }, async (t) => {
   await t.test('the tab itself moves to the end; undo moves it back', async () => {
     await s.openPopup(sourceId);
     await pick('move', 'Move target');
+    // The copy from before is there: the popup asks about that first.
+    await press('dialog[open] .btn:nth-of-type(2)');
     assert.ok(
       await waitFor(async () => (await tabsOf(targetId)).at(-1)?.id === before.chromeTabId),
       'at the end of Move target in the browser',
@@ -263,6 +265,40 @@ test('Firefox: the popup', { timeout: 180000, skip }, async (t) => {
     const front = (await tabsOf(windowId)).find((x) => x.active);
     assert.equal(front.url, urls[1], 'in front');
     assert.ok(await popupGone());
+  });
+
+  await t.test('there already: asked first; only this one closes, one undo opens it', async () => {
+    const shared = pages.url('shared');
+    const hereId = await namedWindow('Has it too', [shared, pages.url('beside')]);
+    const thereId = await namedWindow('Shared shelf', [pages.url('shelf'), shared]);
+    const [here, there] = [await windowOf(hereId), await windowOf(thereId)];
+    // A favorite: a closed window is among the targets without a search then.
+    await s.send({ type: 'set-favorite', nodeIds: [there.id], favorite: true });
+    await s.send({ type: 'save-close', nodeId: there.id });
+    const closed = async () =>
+      (await s.nodes()).find((n) => n.id === there.id)?.chromeWindowId === null;
+    assert.ok(await waitFor(closed));
+    const [tab] = (await withUrl(shared)).filter((n) => n.parentId === here.id);
+    await s.run((id) => chrome.tabs.update(id, { active: true }), tab.chromeTabId);
+    await s.openPopup(hereId);
+    await pick('move', 'Shared shelf');
+    const question = () => s.inPopup((v) => v.document.querySelector('dialog[open]')?.innerText);
+    assert.ok(
+      await waitFor(async () => /Already in “Shared shelf”/.test((await question()) ?? '')),
+    );
+    assert.equal(await s.inPopup((v) => v.document.activeElement.textContent.trim()), 'Cancel');
+    await press('dialog[open] .btn-primary');
+    const inHere = async () => (await tabsOf(hereId)).map((x) => x.url);
+    assert.ok(await waitFor(async () => (await inHere()).join() === pages.url('beside')));
+    assert.ok(await popupGone());
+    assert.deepEqual(
+      (await withUrl(shared)).map((n) => n.parentId),
+      [there.id],
+    );
+    assert.ok(await closed(), 'the target stays closed');
+    await s.send({ type: 'undo' });
+    assert.ok(await waitFor(async () => (await inHere()).includes(shared)), 'open again');
+    assert.equal((await withUrl(shared)).length, 2);
   });
 
   await t.test('a private page only after the yes in the popup', async () => {

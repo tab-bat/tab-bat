@@ -245,6 +245,8 @@ export default defineMessages({
       namedEn('Deleted with child tabs', name, more),
     closedOrDeletedNamed: (name: string, more: number) => namedEn('Closed or deleted', name, more),
     opened: (name: string, more: number) => namedEn('Opened', name, more),
+    keptOlder: (name: string, more: number) => namedEn('Kept only the older one', name, more),
+    keptOlderPlain: 'Kept only the older one',
     mergedInto: (name: string) => namedEn('Windows merged into', name, 0),
     flattened: (name: string) => namedEn('Hierarchy flattened', name, 0),
     movedToNewWindow: (name: string, more: number) => namedEn('Moved to a new window', name, more),
@@ -616,6 +618,8 @@ export default defineMessages({
     closedOrDeletedNamed: (name: string, more: number) =>
       namedDe('Geschlossen oder gelöscht', name, more),
     opened: (name: string, more: number) => namedDe('Geöffnet', name, more),
+    keptOlder: (name: string, more: number) => namedDe('Nur den älteren behalten', name, more),
+    keptOlderPlain: 'Nur den älteren behalten',
     mergedInto: (name: string) => namedDe('Fenster zusammengeführt in', name, 0),
     flattened: (name: string) => namedDe('Hierarchie aufgelöst', name, 0),
     movedToNewWindow: (name: string, more: number) =>

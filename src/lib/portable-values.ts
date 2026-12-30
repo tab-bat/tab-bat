@@ -77,6 +77,7 @@ const CHECKS: Record<string, Check> = {
   quickListPopup: bool,
   newTabBelow: bool,
   arrangeTabStrip: bool,
+  sayAlreadyThere: bool,
   linkMenu: bool,
   linkMenuRecent: number(parseLinkRecent),
   openWarningTabs: number(parseOpenWarning),

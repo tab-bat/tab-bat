@@ -327,6 +327,16 @@
     max-height: 560px;
   }
 
+  /* With few targets the popup is lower than its question, which would have to scroll. */
+  :global(:root:has(dialog[open])) .popup {
+    min-height: 440px;
+  }
+
+  /* Two questions in one. */
+  :global(:root:has(dialog[open] .already)) .popup {
+    min-height: 520px;
+  }
+
   .popup > :global(.quick) {
     flex: 1;
     min-height: 0;

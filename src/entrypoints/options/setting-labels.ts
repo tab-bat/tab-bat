@@ -65,6 +65,7 @@ const LABELS: Record<ResettableKey, Label> = {
         close: t.options.moveIntoSavedClose,
       })(mode),
   },
+  sayAlreadyThere: { name: () => t.alreadyThere.option, value: yesIf },
   linkMenu: { name: () => t.linkMenu.optionOn, value: yesIf },
   linkMenuRecent: { name: () => t.linkMenu.recentLabel, value: number },
   autostart: { name: () => t.options.autostart, value: yesIf },

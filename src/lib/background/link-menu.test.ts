@@ -116,6 +116,7 @@ function setup(start: Faults = {}) {
     })),
     activate: vi.fn(async () => undefined),
     settleHeldBack: () => Promise.resolve(),
+    saveAndClose: () => Promise.resolve(),
     naming: (_ids: readonly NodeId[], _text: unknown, plain: string) => ({ label: plain }),
     namingBut: (_ids: readonly NodeId[], _text: unknown, plain: string) => () => ({
       label: plain,
@@ -380,6 +381,8 @@ describe('a click on the link menu', () => {
 
   it('opens it in an open group, saves it in a saved group', async () => {
     const s = setup();
+    // The same link twice in one window, without the question about that.
+    s.state.sayAlreadyThere = false;
     await s.click('tb-link:fav:t:og');
     expect(s.linksIn('og')).toHaveLength(1);
     expect(s.opened).toHaveLength(1);
@@ -728,6 +731,7 @@ describe('the link menu when something fails', () => {
 describe('where a link comes from', () => {
   it('a normal tab the tree does not know goes without a question', async () => {
     const s = setup();
+    s.state.sayAlreadyThere = false;
     await s.click('tb-link:fav:t:l', { id: 4242, incognito: false });
     await s.click('tb-link:fav:t:l', { incognito: false });
     expect(s.linksIn('l')).toHaveLength(2);

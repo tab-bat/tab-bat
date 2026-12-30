@@ -34,6 +34,11 @@ export default defineMessages({
           text: 'In a window worked tab by tab, the quick list at the toolbar icon names the tab that opens next. “Close and keep, open the next” keeps the current one as a saved tab. “Open the next, leave this one open” opens the next beside it.',
           help: 'tab-by-tab',
         },
+        {
+          title: 'No more doubled tabs by accident',
+          text: 'Tab-Bat says when a tab you move, copy or add is already in the target window. In the Tab-Bat window, a notice then offers to keep only the older one. The quick list at the toolbar icon and “Add link to” ask first. You can switch it off under Settings → New and moved tabs.',
+          help: 'quick-list',
+        },
       ),
       '1.6': news(
         {
@@ -312,6 +317,11 @@ export default defineMessages({
           title: 'Weiter zum nächsten Tab, diesen behalten',
           text: 'In einem Fenster, das du Tab für Tab abarbeitest, nennt die Schnellwahl am Symbol in der Symbolleiste den Tab, der als Nächstes aufgeht. „Schließen und behalten, nächsten öffnen“ behält den aktuellen als gespeicherten Tab. „Nächsten öffnen, diesen offen lassen“ öffnet den nächsten daneben.',
           help: 'tab-by-tab',
+        },
+        {
+          title: 'Kein Tab mehr aus Versehen doppelt',
+          text: 'Tab-Bat sagt, wenn ein Tab, den du verschiebst, kopierst oder hinzufügst, schon im Zielfenster ist. Im Tab-Bat-Fenster bietet ein Hinweis dann an, nur den älteren zu behalten. Die Schnellwahl am Symbol in der Symbolleiste und „Link hinzufügen zu“ fragen vorher. Unter Einstellungen → Neue und verschobene Tabs kannst du das ausschalten.',
+          help: 'quick-list',
         },
       ),
       '1.6': news(

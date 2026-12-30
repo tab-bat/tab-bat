@@ -59,6 +59,8 @@ export interface BackgroundState {
   openOnOthers: Map<NodeId, string[]>;
   /** From the settings. */
   moveIntoSaved: MoveIntoSavedMode;
+  /** Whether to say that a tab is in the target window already (`older-one.ts`). */
+  sayAlreadyThere: boolean;
   arrangeTabStrip: boolean;
   newTabBelow: boolean;
   /** Open windows of a room follow the tab in front elsewhere. */
@@ -86,6 +88,7 @@ export function newState(
     movedAway: new Map(),
     mergedAway: new Set(),
     openOnOthers: new Map(),
+    sayAlreadyThere: true,
     arrangeTabStrip: false,
     newTabBelow: false,
     mirrorActive: false,

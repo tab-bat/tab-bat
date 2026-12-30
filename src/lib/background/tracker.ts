@@ -52,6 +52,7 @@ import {
   listStatusSetting,
   machineIdSetting,
   moveIntoSavedSetting,
+  sayAlreadyThereSetting,
   newTabBelowSetting,
   OPEN_WARNING_DEFAULT,
   openWarningSetting,
@@ -783,6 +784,8 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
   // Tab-Bat arranges the tab strip after the tree, if wished.
   void moveIntoSavedSetting.getValue().then((mode) => (state.moveIntoSaved = mode));
   moveIntoSavedSetting.watch((mode) => (state.moveIntoSaved = mode));
+  void sayAlreadyThereSetting.getValue().then((on) => (state.sayAlreadyThere = on));
+  sayAlreadyThereSetting.watch((on) => (state.sayAlreadyThere = on));
   void arrangeTabStripSetting.getValue().then((on) => (state.arrangeTabStrip = on));
   arrangeTabStripSetting.watch((on) => (state.arrangeTabStrip = on));
   void newTabBelowSetting.getValue().then((on) => (state.newTabBelow = on));

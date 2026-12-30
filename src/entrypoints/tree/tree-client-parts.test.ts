@@ -317,3 +317,65 @@ describe('settings from another device that wait', () => {
     await vi.waitFor(() => expect(client.notice).toMatch(/^2 settings from another device/));
   });
 });
+
+describe('tabs that were in the window already', () => {
+  const step = (id: string) => ({ id, label: 'Move', at: 0 });
+  const undoState = (...ids: string[]) =>
+    ({ type: 'undo-state', undo: ids.map(step), redo: [] }) as unknown as ToViewMessage;
+  const pairs = [{ added: 'a', older: 'd' }];
+  const said = (stepId?: string): ToViewMessage => ({
+    type: 'notice',
+    message: 'Twice now',
+    twice: { pairs, key: 'k', ...(stepId === undefined ? {} : { stepId }) },
+  });
+
+  it('the notice stays, with both buttons about that step', () => {
+    const { client, receive, sent } = connectedView();
+    receive(undoState('s1'));
+    receive(said('s1'));
+    vi.advanceTimersByTime(10 * 60 * 1000);
+    expect(client.notice).toBe('Twice now');
+    expect(client.noticeAction?.label).toBe(t.alreadyThere.keepOlder(1));
+    client.noticeAction?.run();
+    expect(sent).toContainEqual({ type: 'keep-older', pairs, key: 'k' });
+    expect(client.noticeMore?.label).toBe(t.tree.undo);
+    client.noticeMore?.run();
+    expect(sent.at(-1)).toMatchObject({ type: 'undo' });
+  });
+
+  it('goes with the next step, and does not show for one that is past; another notice stays', () => {
+    const { client, receive } = connectedView();
+    receive(undoState('s1'));
+    receive(said('s1'));
+    receive(undoState('s2', 's1'));
+    expect(client.notice).toBeUndefined();
+    receive(said('s1'));
+    expect(client.notice).toBeUndefined();
+    receive(undoState('s1'));
+    receive(said('s1'));
+    client.showNotice('Something else');
+    receive(undoState('s3', 's1'));
+    expect(client.notice).toBe('Something else');
+    expect(client.noticeMore).toBeUndefined();
+  });
+
+  it('without a step to undo there is only the one button', () => {
+    const { client, receive } = connectedView();
+    receive(said());
+    expect(client.noticeAction).toBeDefined();
+    expect(client.noticeMore).toBeUndefined();
+  });
+
+  it('a paste of what was copied here names the windows it came from; other text does not', async () => {
+    const { client, sent } = connectedView();
+    const pasted = () => sent.findLast((m) => m.type === 'paste');
+    let text = '';
+    const writeText = async (value: string) => void (text = value);
+    vi.stubGlobal('navigator', { clipboard: { writeText } });
+    await client.copyTree(['a', 'b']);
+    client.paste(text);
+    expect(pasted()).toMatchObject({ from: ['w'] });
+    client.paste('- [Else](https://example.com/else)');
+    expect(pasted()).not.toHaveProperty('from');
+  });
+});
