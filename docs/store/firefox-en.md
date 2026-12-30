@@ -128,16 +128,12 @@ The full policy, with what a storage location can still see despite the encrypti
 Pasted into "Release notes" when the version is uploaded (AMO keeps them per version and per language; this one goes into the listing's default language, English). Written for each version from its news in `src/lib/i18n/messages/news.ts` and its changelog section, and replaced by the next version's; a patch version gets one line on what it fixes.
 
 ```text
-New in 1.6:
-• A queue, tab by tab: "Queue ›" in the context menu of saved tabs lines up what opens next in a window worked tab by tab. Numbers show the order, and you can drag tabs onto a number. The queue syncs.
-• "Open with the window" in the context menu of a tab, in windows that open their tabs one by one or tab by tab: the tab opens with its window like a pinned one, at its own place.
-• "Move to the archive" puts a window there, open or saved, and so does dragging it onto the archive. It keeps its name and favorite mark. "Move back to the list" takes it back without opening it.
-• "Keep in the list" for windows without a name: closed, they stay in the list with all their tabs, like named ones. Your other devices need 1.6 for this too.
-• Dragging in the tree is easier: a label at the pointer says where the entries land, spots that take nothing are grayed out, and collapsed entries open when you rest on them.
-• "Get missing titles" in the context menu of a window, a tab group or a selection gets the titles of saved tabs that show only their address. Tab-Bat opens their pages for a moment in the background, so the websites are visited and the pages are in the browser's history.
-• The settings have a search, at the top left.
-• Undo takes back reordering open tabs in their window and merging open windows.
-• Plus fixes, among them: entries missing after a system crash are no longer deleted on your other devices too, and a window reopened with Ctrl+Shift+T is recognized as the saved one more often.
+Fixes in 1.6.1:
+• Private lists stay private and keep their newest key when you sync. Please check in Settings → Lists whether your private lists are still private. If one is not, make it private again. Update Tab-Bat on all your devices.
+• Deleting or leaving a private list closes its open windows. The question says so first.
+• A tab you take out into a new window moves there in the tree at once.
+• "Update the entry", after a private window closes, removes only tabs you opened and closed in that window.
+• "Also sync these settings" in Settings → Data and devices is saved again when you click it. Please look at the checkbox once.
 ```
 
 ## Notes for reviewers

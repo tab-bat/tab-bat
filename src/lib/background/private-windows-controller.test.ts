@@ -98,9 +98,21 @@ describe('a saved window opened privately', () => {
     await t.fromView({ type: 'open-private', nodeIds: ['saved'] });
     await privateWindowSeen(t, 7);
     expect(t.privateWindows.isPrivate(7)).toBe(true);
-    expect(t.session.filter((items) => 'privateSources' in items).at(-1)).toEqual({
-      privateSources: [[7, 'saved']],
+    // What opened as which tab, by ids: no address in the session's memory.
+    const kept = t.session.filter((items) => 'privateSources' in items).at(-1);
+    expect(kept).toMatchObject({
+      privateSources: [
+        [
+          7,
+          'saved',
+          [
+            { id: 'saved-0', tabId: 70 },
+            { id: 'saved-1', tabId: 71 },
+          ],
+        ],
+      ],
     });
+    expect(JSON.stringify(kept)).not.toContain('example.com');
     t.events.windowRemoved(7);
     await t.settle();
     expect(closedOffers(t)).toMatchObject([
@@ -222,6 +234,214 @@ describe('a saved window opened privately', () => {
     await t.fromView({ type: 'open-private', nodeIds: ['saved'] });
     expect(notices(t)).toEqual([i18n.background.privateNotAllowed]);
     expect(t.state.sync.tree.childrenOf('saved')).toHaveLength(1);
+  });
+});
+
+describe('updating the saved window from its private window', () => {
+  const page = (name: string) => `https://example.com/${name}`;
+  const LIST = ['p', 'a', 'b', 'c', 'd'].map(page);
+  /** The addresses below the saved window, in order. */
+  const urls = (t: Background) =>
+    t.state.sync.tree.descendantsOf('saved').map((n) => (n as TabNode).url);
+
+  /** A window one by one: p is pinned and opens, a is next; b to d do not open. */
+  async function readingList(t: Background) {
+    await savedWindow(t, 'saved', LIST, { locked: true, nextOnClose: 'order' });
+    t.commit.enqueue(() => {
+      const { tree } = t.state.sync;
+      tree.update<TabNode>('saved-0', { pinned: true });
+      tree.update<TabNode>('saved-1', { note: 'read this', favoriteAt: 3 });
+      tree.update<TabNode>('saved-4', { note: 'last' });
+    });
+    await t.settle();
+  }
+  /** Opens the saved window privately, as private window 7 with the tabs 70, 71 and so on. */
+  async function openPrivately(t: Background) {
+    await t.fromView({ type: 'open-private', nodeIds: ['saved'] });
+    await privateWindowSeen(t, 7);
+  }
+  /** Closes the private window, and says yes to the offer as the tree view does. */
+  async function closeAndUpdate(t: Background) {
+    t.events.windowRemoved(7);
+    await t.settle();
+    const [offer] = closedOffers(t);
+    if (offer?.type !== 'private-closed') throw new Error('nothing offered');
+    const { sourceId, window, opened } = offer;
+    await t.fromView({ type: 'private-update', nodeId: sourceId!, window, opened });
+    await t.settle();
+  }
+  async function closeTab(t: Background, tabId: number) {
+    t.events.tabRemoved(tabId, { windowId: 7, isWindowClosing: false });
+    await t.settle();
+  }
+
+  it('one by one: the tabs that did not open stay, the one closed there goes; undo', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await readingList(t);
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<TabNode>('saved-1', { note: undefined, favoriteAt: undefined });
+    });
+    await t.settle();
+    await openPrivately(t);
+    await closeTab(t, 71);
+    const before = structuredClone(t.state.sync.tree.descendantsOf('saved'));
+    await closeAndUpdate(t);
+    expect(urls(t)).toEqual(['p', 'b', 'c', 'd'].map(page));
+    expect(t.state.sync.tree.get('saved-4')).toMatchObject({ note: 'last' });
+    await t.fromView({ type: 'undo' });
+    await t.settle();
+    expect(t.state.sync.tree.descendantsOf('saved')).toEqual(before);
+  });
+
+  it.each<[string, Partial<TabNode>]>([
+    ['a note', { note: 'read this' }],
+    ['a favorite mark', { favoriteAt: 3 }],
+    ['"Open with the window"', { startTab: true }],
+  ])('a tab with %s stays saved when it was closed there, as everywhere', async (_, mark) => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await savedWindow(t, 'saved', LIST, { locked: true, nextOnClose: 'order' });
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<TabNode>('saved-0', { pinned: true });
+      t.state.sync.tree.update<TabNode>('saved-1', mark);
+    });
+    await t.settle();
+    await openPrivately(t);
+    const tabId = [...t.browserModel.windows.get(7)!.tabs].find(
+      (tab) => tab.url === page('a'),
+    )!.id!;
+    await closeTab(t, tabId);
+    await closeAndUpdate(t);
+    expect(urls(t)).toEqual(LIST);
+    expect(t.state.sync.tree.get('saved-1')).toMatchObject(mark);
+  });
+
+  it.each([
+    ['the source first', [7, 8]],
+    ['the other one first', [8, 7]],
+  ])('a tab dragged into another private window, both close, %s: it stays', async (_, order) => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await savedWindow(t, 'saved', [page('a'), page('b')]);
+    await openPrivately(t);
+    // As the browser reports it: the window, then the tab in it.
+    t.browserModel.open(8, true);
+    const from = t.browserModel.windows.get(7)!;
+    const dragged = from.tabs.find((tab) => tab.id === 71)!;
+    from.tabs = from.tabs.filter((tab) => tab !== dragged);
+    t.browserModel.windows.get(8)!.tabs = [{ ...dragged, windowId: 8 }];
+    t.events.windowCreated({ id: 8, incognito: true });
+    t.events.tabAttached(71, { newWindowId: 8, newPosition: 0 });
+    await t.settle();
+    // Both at once, as "Close all" does: no time between the events.
+    for (const id of order) {
+      t.browserModel.windows.delete(id);
+      t.events.windowRemoved(id);
+    }
+    await t.settle();
+    const offer = closedOffers(t).find((m) => m.type === 'private-closed' && m.sourceId);
+    if (offer?.type !== 'private-closed') throw new Error('nothing offered');
+    const { sourceId, window, opened } = offer;
+    expect(window.tabs.map((tab) => tab.id)).toEqual([70]);
+    await t.fromView({ type: 'private-update', nodeId: sourceId!, window, opened });
+    await t.settle();
+    expect(urls(t)).toEqual([page('a'), page('b')]);
+  });
+
+  it('a tab gone on to another address keeps its entry, also after a swapped id', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await readingList(t);
+    await openPrivately(t);
+    // The browser unloads the tab: its id is another one from then on.
+    t.browserModel.windows.get(7)!.tabs = t.browserModel.windows
+      .get(7)!
+      .tabs.map((tab) => (tab.id === 71 ? { ...tab, id: 99, url: page('login') } : tab));
+    t.events.tabReplaced(99, 71);
+    await t.settle();
+    await closeAndUpdate(t);
+    expect(urls(t)).toEqual(['p', 'login', 'b', 'c', 'd'].map(page));
+    expect(t.state.sync.tree.get('saved-1')).toMatchObject({ note: 'read this', favoriteAt: 3 });
+  });
+
+  it('an address that opens in no private window stays', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await savedWindow(t, 'saved', ['chrome://settings/', page('a')]);
+    await openPrivately(t);
+    await closeAndUpdate(t);
+    expect(urls(t)).toEqual(['chrome://settings/', page('a')]);
+  });
+
+  it('a tab the tree has in another window did not close: its entry stays', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await savedWindow(t, 'saved', [page('a'), page('b')]);
+    await openPrivately(t);
+    t.commit.enqueue(() => {
+      const { tree } = t.state.sync;
+      const moved = [...tree.all()].find((n) => n.type === 'tab' && n.chromeTabId === 71)!;
+      const listId = (tree.get(moved.parentId!) as WindowNode).listId;
+      tree.insert(
+        { id: 'second', type: 'window', chromeWindowId: 8, createdAt: 0, listId },
+        ROOT_ID,
+      );
+      tree.move(moved.id, 'second');
+    });
+    await closeAndUpdate(t);
+    expect(urls(t)).toEqual([page('a'), page('b')]);
+  });
+
+  it('after the background slept, what opened is known still', async () => {
+    const first = await testBackground();
+    fakeChrome(first);
+    await savedWindow(first, 'saved', [page('a'), 'chrome://settings/', page('b')]);
+    await openPrivately(first);
+    const { privateSources } = first.session.findLast((items) => 'privateSources' in items)!;
+
+    const t = await testBackground({
+      stored: Promise.resolve({ privateWindowIds: [7], privateSources }),
+    });
+    fakeChrome(t);
+    await savedWindow(t, 'saved', [page('a'), 'chrome://settings/', page('b')]);
+    t.browserModel.open(7, true);
+    t.browserModel.addTab(7, 70, page('a'));
+    await privateWindowSeen(t, 7);
+    await closeAndUpdate(t);
+    expect(urls(t)).toEqual([page('a'), 'chrome://settings/']);
+  });
+
+  it.each([
+    ['of a version before, without what opened', [[7, 'saved']]],
+    ['with what opened damaged', [null, [7, 'saved', [{ id: 'saved-1' }, 'saved-1', null]]]],
+  ])('a source %s: nothing goes', async (_, privateSources) => {
+    const t = await testBackground({
+      stored: Promise.resolve({ privateWindowIds: [7], privateSources }),
+    });
+    fakeChrome(t);
+    await savedWindow(t, 'saved', [page('a'), page('b')]);
+    await privateWindowSeen(t, 7);
+    await closeAndUpdate(t);
+    expect(urls(t)).toEqual([page('private'), page('a'), page('b')]);
+  });
+
+  it('the browser does not say which tabs it opened: nothing goes', async () => {
+    const t = await testBackground();
+    fakeChrome(t);
+    await savedWindow(t, 'saved', [page('a'), page('b')]);
+    // The window as created, with only the first of its tabs named.
+    const create = vi.mocked(browser.windows.create).getMockImplementation()!;
+    vi.mocked(browser.windows.create).mockImplementation((async (
+      data: Browser.windows.CreateData,
+    ) => {
+      const window = (await (create as (d: unknown) => unknown)(data)) as Browser.windows.Window;
+      return { ...window, tabs: window.tabs?.slice(0, 1) };
+    }) as never);
+    await openPrivately(t);
+    await closeTab(t, 71);
+    await closeAndUpdate(t);
+    expect(urls(t)).toEqual([page('a'), page('b')]);
   });
 });
 

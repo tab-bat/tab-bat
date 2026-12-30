@@ -19,6 +19,10 @@ const INTERNAL_CODES: Record<string, string> = {
   // A snapshot not read whole: the caller takes it as unknown and waits (`snapshotCovers`).
   'snapshot-gone': 'event-log.ts',
   'snapshot-part-missing': 'event-log.ts',
+  // A list deleted elsewhere, with a window opened here meanwhile: the round logs it and asks.
+  'list-in-use': 'list-sync.ts',
+  // The first list keeps its id: the sync status says so in words (`firstListNotSent`).
+  'list-key-missing': 'list-sync.ts',
 };
 
 describe('errors as the user reads them', () => {

@@ -7,6 +7,9 @@
 import { browser, type Browser } from 'wxt/browser';
 import { t } from '../i18n';
 import { isFirefox } from '../platform';
+import { listOf } from '../tree/lists';
+import { neverStored } from '../tree/private-list';
+import { windowOf } from '../tree/rules';
 import { ROOT_ID, type NodeId, type WindowNode } from '../tree/types';
 import { toBrowserTab } from './browser-read';
 import type { createBrowserActions } from './browser-actions';
@@ -97,6 +100,53 @@ export function createBrowserEvents(
   const closeWaiters = new Map<number, Set<() => void>>();
   /** Per browser window, the timer that gives the reading mark to its tab in front (`frontLater`). */
   const frontTimers = new Map<number, ReturnType<typeof setTimeout>>();
+
+  /**
+   * Tabs that came into another window whose read did not show them there yet, with that
+   * window. Firefox opens the window for a tab taken out first and gives no tabs for it until
+   * the tab is in it, some 30 ms after `onAttached`. Changed and asked in the queue. Only in
+   * memory: a background that starts reads every window anyway.
+   */
+  const onTheWay = new Map<number, number>();
+
+  /**
+   * Whether the tree does not have a tab in the window it came into yet: its entry is in
+   * another window, or it has none (its old window closed meanwhile) and neither has the
+   * window. Not for a tab that gets no entry (Tab-Bat's own page) in a window that is there.
+   */
+  function isOnTheWay(tabId: number, windowId: number): boolean {
+    const { tree } = state.sync;
+    const node = state.sync.nodeOfTab(tabId);
+    if (node) return windowOf(tree.map, node.id)?.chromeWindowId !== windowId;
+    return !tree
+      .childrenOf(ROOT_ID)
+      .some((n) => n.type === 'window' && n.chromeWindowId === windowId);
+  }
+
+  /**
+   * Moved by the user in the browser: the tree follows, also between a private list whose
+   * windows are normal windows and a normal list. The browser cannot move a tab between
+   * private and normal windows. Gives the tabs the read showed.
+   */
+  async function followInto(windowId: number): Promise<ReadonlySet<number>> {
+    const window = await bg.read.window(windowId);
+    if (!window) return new Set();
+    commit.allowCrossing('browser-move');
+    state.sync.syncWindow(window);
+    return new Set(window.tabs.map((tab) => tab.id));
+  }
+
+  /**
+   * Reads a window again that tabs are on their way into, with an event of a tab there; false
+   * when there are none. Reads it as a whole: several tabs taken out together come at once.
+   */
+  async function arrivedIn(windowId: number): Promise<boolean> {
+    const awaited = [...onTheWay].flatMap(([tabId, to]) => (to === windowId ? [tabId] : []));
+    if (awaited.length === 0) return false;
+    const shown = await followInto(windowId);
+    for (const tabId of awaited) if (shown.has(tabId)) onTheWay.delete(tabId);
+    return true;
+  }
 
   /**
    * Labs: the front of a window changed (another tab, or the tab in front shows another page):
@@ -236,6 +286,7 @@ export function createBrowserEvents(
       ) {
         await actions.syncWindowById(tab.windowId);
       }
+      await arrivedIn(tab.windowId);
       return actions.adoptedStep();
     });
   }
@@ -273,12 +324,29 @@ export function createBrowserEvents(
       const wasInFront = typeof inFront === 'boolean' ? inFront : await inFront;
       const sync = state.sync;
       const node = sync.nodeOfTab(tabId);
+      // Closed before the window it was taken out into showed it: its entry is still in the
+      // window it came from, whose rules for a closed tab do not apply. With its new window it
+      // stays as saved, as the page of a window that closes does; the browser may be ending.
+      const strayed = onTheWay.delete(tabId) && node && isOnTheWay(tabId, windowId);
+      // Firefox reports it as closed also when the new window closed before the tab left the
+      // old one: it is still there, though `tabs.get` does not know it any more.
+      const from = strayed && windowOf(sync.tree.map, node.id)?.chromeWindowId;
+      const left = from ? await bg.read.window(from) : undefined;
+      if (left?.tabs.some((tab) => tab.id === tabId)) {
+        closing?.drop();
+        return;
+      }
+      if (strayed && isWindowClosing && !neverStored(listOf(sync.tree.map, node.id))) {
+        closing?.drop();
+        sync.saveTab(node.id);
+        return;
+      }
       // The tab goes from the list: done with it. Only the window's last open tab, start
       // tabs aside, brings the next one. With start tabs left, the window stays and the next opens in it;
       // else the tab takes the window along (the browser does not always say so), which then
       // opens again with the next.
       const quiet = node !== undefined && state.quietTabs.delete(tabId);
-      const plan = node && !quiet ? actions.nextFor(node.id) : undefined;
+      const plan = node && !quiet && !strayed ? actions.nextFor(node.id) : undefined;
       if (plan?.stays) {
         closing?.drop();
         if (!isWindowClosing) enqueue(() => actions.openNext(plan));
@@ -294,7 +362,7 @@ export function createBrowserEvents(
       // The tab in front closed beside several other open tabs: the window's rule, not the
       // browser, picks the one that comes to the front, right after the browser's own choice.
       const front =
-        node && !quiet && !plan && wasInFront && !isWindowClosing
+        node && !quiet && !strayed && !plan && wasInFront && !isWindowClosing
           ? actions.frontFor(node.id)
           : undefined;
       if (front !== undefined) {
@@ -304,7 +372,7 @@ export function createBrowserEvents(
       // Named before: with the lists the label tells of, as long as the entry is there.
       const named =
         node && actions.naming([node.id], t.background.tabClosed, t.background.tabClosedPlain);
-      sync.tabRemoved(tabId, { isWindowClosing });
+      sync.tabRemoved(tabId, { isWindowClosing: isWindowClosing && !strayed });
       if (node && !isWindowClosing) return { ...named!, reopen: [node.id] };
     });
   }
@@ -334,17 +402,16 @@ export function createBrowserEvents(
     { newWindowId, newPosition }: { newWindowId: number; newPosition: number },
   ): void {
     if (titleTabs.attached(tabId)) return;
+    privateWindows.tabAttached(tabId, newWindowId);
     logUnlessPrivate(newWindowId, 'tab-attached', {
       tab: tabId,
       window: newWindowId,
       index: newPosition,
     });
     enqueue(async () => {
-      // Moved by the user in the browser: the tree follows, also between a private list
-      // whose windows are normal windows and a normal list. The browser cannot move a tab
-      // between private and normal windows.
-      commit.allowCrossing('browser-move');
-      await actions.syncWindowById(newWindowId);
+      await followInto(newWindowId);
+      if (isOnTheWay(tabId, newWindowId)) onTheWay.set(tabId, newWindowId);
+      else onTheWay.delete(tabId);
       return actions.adoptedStep();
     });
   }
@@ -369,9 +436,11 @@ export function createBrowserEvents(
     whenAllKnown(() => fronts.keep(state.inFront, isPrivate));
     frontLater(windowId);
     enqueue(async () => {
+      const arrived = await arrivedIn(windowId);
       state.sync.tabActivated(windowId, tabId);
       mirrorFront(windowId, tabId);
       await actions.reportActiveTab();
+      if (arrived) return actions.adoptedStep();
     });
   }
 
@@ -401,6 +470,7 @@ export function createBrowserEvents(
 
   function tabReplaced(addedTabId: number, removedTabId: number): void {
     if (titleTabs.replaced(addedTabId, removedTabId)) return;
+    privateWindows.tabReplaced(addedTabId, removedTabId);
     enqueue(async () => {
       const tab = await browser.tabs.get(addedTabId);
       // Private tabs: never in the diagnostic log, not even their ids (before,

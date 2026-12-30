@@ -293,7 +293,7 @@
     "id": "one-list-fails-alone",
     "what": "a list that fails does not stop the round",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "listErrors.set(list.id, error instanceof Error ? error.message : String(error));",
+    "pattern": "records.drop(list.id);\n        listErrors.set(list.id, error instanceof Error ? error.message : String(error));",
     "mutation": "throw error;",
     "tests": [
       "src/lib/background/list-sync.test.ts",
@@ -1344,7 +1344,7 @@
     "id": "lock-held-across-rounds",
     "what": "a list locked because a sealed description no key here opens stays locked in a round that does not read the place holding it",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "const sealedAt = withHeldLocks(invisible, held, kept);",
+    "pattern": "const sealedAt = withHeldLocks(invisible, heldNow, kept);",
     "mutation": "const sealedAt = new Map(invisible);",
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   },
@@ -1352,7 +1352,7 @@
     "id": "lock-held-stored",
     "what": "the time that locked a list is stored, so that the next round still holds the lock",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "if (JSON.stringify(locks) !== JSON.stringify(held)) await lockedListsAtSetting.setValue(locks);",
+    "pattern": "await lockedListsAtSetting.setValue(heldOn);",
     "mutation": "",
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   },
@@ -1600,8 +1600,8 @@
     "id": "round-key-recheck-rekey",
     "what": "a key change is not taken as sent by a round that read the list with the key of before (checked before the resend and again before its mark goes)",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "if (!asRead(list.id)) continue;\n      const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id));\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);",
-    "mutation": "const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id));\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);",
+    "pattern": "if (!asRead(list.id)) continue;\n      const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        // Opened by the key it has now: that key is as new as the description it opened.\n        const by = metas.get(list.id);\n        if (opened && by?.private && !newKeyOwed.has(list.id)) current.keyAt = by.updatedAt;\n        // Only opened here, with nothing read into its record yet and nothing waiting in it (made\n        // anew, the databases were lost): nothing is sealed with a key of before. Started anew,\n        // it would take this device's own packs there for known, and they would be lost.\n        const asBefore = before.get(list.id) === Boolean(list.private);\n        const nothingHeld = neverRead(current) && current.packs.length === 0;\n        if (!rekeyed.has(list.id) && asBefore && nothingHeld) {\n          await store(current);\n          sealedAnew.add(list.id);\n          continue;\n        }\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          current.keyAt = list.updatedAt;\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id), seen);\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        sealedAnew.add(list.id);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id) && asRead(list.id)) await deps.rekeyDone(list.id);",
+    "mutation": "const listKey = await keyOf(list, key);\n      if (list.private && !listKey) continue;\n      try {\n        const current = await record(list.id, member, places);\n        // Opened by the key it has now: that key is as new as the description it opened.\n        const by = metas.get(list.id);\n        if (opened && by?.private && !newKeyOwed.has(list.id)) current.keyAt = by.updatedAt;\n        // Only opened here, with nothing read into its record yet and nothing waiting in it (made\n        // anew, the databases were lost): nothing is sealed with a key of before. Started anew,\n        // it would take this device's own packs there for known, and they would be lost.\n        const asBefore = before.get(list.id) === Boolean(list.private);\n        const nothingHeld = neverRead(current) && current.packs.length === 0;\n        if (!rekeyed.has(list.id) && asBefore && nothingHeld) {\n          await store(current);\n          sealedAnew.add(list.id);\n          continue;\n        }\n        if (rekeyed.has(list.id)) {\n          // Every place set up is emptied, also one not in this round.\n          current.clearPending = [...new Set([...configured, ...places.map((p) => p.id)])];\n          current.keyAt = list.updatedAt;\n          await clearWhatIsDue(current, places, list, key, () => asRead(list.id), seen);\n        }\n        await restart(current, sealWith(listKey));\n        await store(current);\n        sealedAnew.add(list.id);\n        // Asked again: the awaits since gave room for another change.\n        if (rekeyed.has(list.id)) await deps.rekeyDone(list.id);",
     "tests": ["src/lib/background/list-sync.test.ts"]
   },
   {
@@ -2116,7 +2116,7 @@
     "id": "held-lock-unproven-public",
     "what": "a held lock stays while what opens is a public description without proof",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "for (const id of heldUnproven(metas, held, privateHere, proven)) locked.add(id);",
+    "pattern": "for (const id of heldUnproven(metas, heldNow, privateHere, proven)) locked.add(id);",
     "mutation": "",
     "tests": ["src/lib/background/list-sync-decisions.test.ts", "src/lib/lists/registry.test.ts"]
   },
@@ -4507,8 +4507,8 @@
     "id": "mark-front-on-switch",
     "what": "Labs: another tab brought to the front asks the tree for the reading mark a moment later",
     "file": "src/lib/background/browser-events.ts",
-    "pattern": "    frontLater(windowId);\n    enqueue(async () => {\n      state.sync.tabActivated(windowId, tabId);",
-    "mutation": "    enqueue(async () => {\n      state.sync.tabActivated(windowId, tabId);",
+    "pattern": "    frontLater(windowId);\n    enqueue(async () => {\n      const arrived = await arrivedIn(windowId);",
+    "mutation": "    enqueue(async () => {\n      const arrived = await arrivedIn(windowId);",
     "tests": ["src/lib/background/browser-events.test.ts"]
   },
   {
@@ -5116,5 +5116,365 @@
     "pattern": "await saveSyncKey(key, own ?? JSON.stringify(await makeKeyCheck(key, 'code')));",
     "mutation": "await saveSyncKey(key, own);",
     "tests": ["src/entrypoints/options/SyncSettings.component.test.ts"]
+  },
+  {
+    "id": "private-update-only-opened",
+    "what": "updating a saved window from its private window removes only entries that opened there",
+    "file": "src/lib/tree/opened-privately.ts",
+    "pattern": "gone: [...knownIds].filter(",
+    "mutation": "gone: entries.map(({ id }) => id).filter(",
+    "tests": ["src/lib/tree/opened-privately.test.ts", "src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-update-changed-since",
+    "what": "an entry that shows another address than it opened with privately is not removed by the update",
+    "file": "src/lib/tree/opened-privately.ts",
+    "pattern": "return entry !== undefined && fnv1a(entry.url) === print;",
+    "mutation": "return entry !== undefined;",
+    "tests": ["src/lib/tree/opened-privately.test.ts", "src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-update-tabs-named",
+    "what": "entries count as opened privately only when the browser names one tab for each",
+    "file": "src/lib/tree/opened-privately.ts",
+    "pattern": "  if (tabs?.length !== entries.length) return [];\n",
+    "mutation": "  if (!tabs) return [];\n",
+    "tests": ["src/lib/tree/opened-privately.test.ts", "src/lib/tree/sync.test.ts"]
+  },
+  {
+    "id": "private-update-tab-elsewhere",
+    "what": "an entry whose tab was moved into another private window is not removed by the update",
+    "file": "src/lib/background/private-windows-controller.ts",
+    "pattern": "opened: notElsewhere(from!.opened, closed),",
+    "mutation": "opened: from!.opened,",
+    "tests": ["src/lib/background/private-windows-controller.test.ts"]
+  },
+  {
+    "id": "settings-sync-switch-stored",
+    "what": "switching the sync of the settings on or off is stored: the box's value is read in its event",
+    "file": "src/entrypoints/options/parts/SettingsSync.svelte",
+    "pattern": "onchange={(event) => setOwn(event.currentTarget.checked)}",
+    "mutation": "onchange={(event) => void setConfig(() => ({ own: event.currentTarget.checked }))}",
+    "tests": ["src/entrypoints/options/parts/SettingsSync.component.test.ts"]
+  },
+  {
+    "id": "private-update-keeps-marked",
+    "what": "updating a saved window from its private window keeps a closed tab with a note, a favorite mark or \"Open with the window\"",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      if (isKeptIn(this.tree.require(id), windowNode)) continue;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-windows-controller.test.ts"]
+  },
+  {
+    "id": "private-update-tab-dragged",
+    "what": "a tab dragged into another private window does not count as closed, whichever window closes first",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    privateWindows.tabAttached(tabId, newWindowId);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/private-windows-controller.test.ts"]
+  },
+  {
+    "id": "taken-out-read-again",
+    "what": "a tab taken out into a new window that shows it only later (Firefox) leaves its old window's entry",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "      const arrived = await arrivedIn(windowId);\n",
+    "mutation": "      const arrived = false;\n",
+    "tests": ["src/lib/background/taken-out.test.ts"]
+  },
+  {
+    "id": "taken-out-crossing-once",
+    "what": "the leave to cross between private and normal lists for a tab taken out ends once it has arrived",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "    for (const tabId of awaited) if (shown.has(tabId)) onTheWay.delete(tabId);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/taken-out.test.ts"]
+  },
+  {
+    "id": "taken-out-still-there",
+    "what": "a tab Firefox reports as closed with its new window, but still has in the old one, keeps its open entry",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "if (left?.tabs.some((tab) => tab.id === tabId)) {",
+    "mutation": "if (left === null) {",
+    "tests": ["src/lib/background/taken-out.test.ts"]
+  },
+  {
+    "id": "taken-out-closed-kept",
+    "what": "a tab closed with its new window before that showed it stays as saved, never as open",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "        sync.saveTab(node.id);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/taken-out.test.ts"]
+  },
+  {
+    "id": "first-list-stays-private",
+    "what": "the first list keeps its properties, private above all, when it gets an id of its own",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "                  ...l,\n                  id: to,",
+    "mutation": "                  id: to,",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "first-list-key-follows",
+    "what": "the key of the first list is stored under its new id",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (key && !goesOn) await this.keys.saveListKey(to, key);",
+    "mutation": "",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "first-list-without-key-keeps-id",
+    "what": "a private first list whose key is not here keeps its id",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (list.private && !key && !goesOn) throw new Error('list-key-missing');",
+    "mutation": "",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "first-list-kept-not-sent",
+    "what": "nothing of a first list that kept its id is sent, its description neither",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (listErrors.has(MAIN_LIST)) unsure.add(MAIN_LIST);",
+    "mutation": "",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "pack-only-under-known-description",
+    "what": "packs go only into a place whose description of the list is still the one the round read",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "  if (!(await mayWrite(place.id))) return;\n",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "snapshot-only-under-known-description",
+    "what": "a snapshot goes only into a place whose description of the list is still the one the round read",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "(await leftAlone(record, place)) || !(await mayWrite(place.id))",
+    "mutation": "await leftAlone(record, place)",
+    "tests": ["src/lib/lists/replica.test.ts"]
+  },
+  {
+    "id": "description-not-over-a-newer-one",
+    "what": "a description is not written over one that came since the round read it",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!(await seen.still(place, meta.id))) continue;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "emptied-place-waits-a-round",
+    "what": "a place that lost this device’s packs gets nothing in the round that finds it so",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (lost && !emptiedIn(record, place.id)) {",
+    "mutation": "if (false) {",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "emptied-place-only-read-waits",
+    "what": "a device that only read a list waits too when the place lost what it read",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "if (await leftAlone(record, place)) return;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "new-key-seals-anew",
+    "what": "what waits here sealed with the key of before is sealed anew once the new key opens the list",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "(opened || before.get(list.id) !== Boolean(list.private))",
+    "mutation": "before.get(list.id) !== Boolean(list.private)",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "private-list-gone-windows-close",
+    "what": "the normal windows of a private list close once it is deleted or left",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "closing.push(...normalWindows);",
+    "mutation": "",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "deleted-elsewhere-closes-nothing-unasked",
+    "what": "a deletion from another device closes no normal window of a private list unasked",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (replaceLast && this.normalWindowsOf(listId).length > 0) throw new Error('list-in-use');",
+    "mutation": "",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "key-entered-again-keeps-own-packs",
+    "what": "a private list opened again on a device that lost its databases reads this device's own packs",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const nothingHeld = neverRead(current) && current.packs.length === 0;",
+    "mutation": "const nothingHeld = false;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "deletion-mark-into-a-place-without-the-list",
+    "what": "the mark of a deleted list goes into a storage location that has no folder of it",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "const known = listed.has(place.id) && !notKnown.has(at(place.id, id));",
+    "mutation": "const known = texts.has(at(place.id, id));",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "first-list-one-new-id",
+    "what": "a first list whose old id could not go is not given yet another id with every round",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "const to = goesOn ? begun : newId;",
+    "mutation": "const to = newId;",
+    "tests": ["src/lib/background/lists-controller.test.ts"]
+  },
+  {
+    "id": "unlocked-held-until-sealed-anew",
+    "what": "a list just unlocked stays noted as locked until what waits with the key of before is sealed anew",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "{ ...locks, ...Object.fromEntries(opening) }",
+    "mutation": "{ ...locks }",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "private-list-last-window-leaves-one-open",
+    "what": "before the last normal window closes with its private list, an empty one opens",
+    "file": "src/lib/background/browser-io.ts",
+    "pattern": "if (normal.length === 0 || normal.some((window) => stays(window.id))) return;",
+    "mutation": "if (normal.length >= 0) return;",
+    "tests": ["src/lib/background/private-sink-table.test.ts"]
+  },
+  {
+    "id": "new-key-here-not-replaced-by-old",
+    "what": "an entered key of before does not take the place of a new key made here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if ((await deps.rekeyed()).includes(id)) return true;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "older-place-gives-no-key",
+    "what": "an entered key that opens only an older description does not take the place of the key here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!fromBeforeKey(record, place, there, list.updatedAt ?? 0)) return false;",
+    "mutation": "if (record || !record) return false;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "later-out-key-is-newer",
+    "what": "a new key going out over the later one of another device gets a newer time, so that it opens the list elsewhere",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (lockedAt !== undefined && lockedAt >= here) {",
+    "mutation": "if (lockedAt === -1) {",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "new-key-owed-locks-nothing",
+    "what": "a new key whose place could not be emptied does not lock the list on its own device",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (allBefore) newKeyOwed.add(list.id);",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "emptied-place-found-again",
+    "what": "a storage location filled and emptied again is found emptied again by a device that only reads",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "emptiedIn(record, place.id) !== undefined &&\n    (await lacksWhatWasRead(record, place));",
+    "mutation": "emptiedIn(record, place.id) !== undefined;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "new-key-owed-not-by-a-new-name",
+    "what": "a list renamed here after its new key does not put that key over a newer one of another device",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "? lockedAt < current.keyAt",
+    "mutation": "? lockedAt < updatedAt",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "new-key-owed-only-where-due",
+    "what": "in a record without the time of the key, only a storage location still to be emptied holds the description of before",
+    "file": "src/lib/lists/replica.ts",
+    "pattern": "return at < updatedAt && Boolean(record?.clearPending?.includes(place));",
+    "mutation": "return at < updatedAt;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "entered-key-tried-after-a-rename",
+    "what": "a key made elsewhere and entered here is tried also when the list got a new name here since",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!fromBeforeKey(record, place, there, list.updatedAt ?? 0)) return false;",
+    "mutation": "if (there >= (list.updatedAt ?? 0)) return false;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "renamed-list-stays-private",
+    "what": "a list made private elsewhere, renamed here and then opened by its key is not made public",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "const privateThere = there?.private && !list.private && unopened.openedNow?.has(list.id);",
+    "mutation": "const privateThere = false as boolean | undefined;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "not-sealed-anew-not-sent",
+    "what": "a list whose record could not be stored as its new key opened it sends nothing in that round",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "notSealedAnew.add(list.id);",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "opened-at-once-held-until-sealed-anew",
+    "what": "a list opened by a key entered before it was locked is noted as well until what waits is sealed anew",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "await noteOpening(meta);",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "entered-key-answers-the-lock",
+    "what": "a key entered for a list locked here opens it also when the description is older than the key here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "return !Object.hasOwn(held, id) || Boolean(record?.clearPending?.includes(place));",
+    "mutation": "return true;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "entered-key-not-where-still-due",
+    "what": "but no key of before from a storage location still to be emptied after the new key made here",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "return !Object.hasOwn(held, id) || Boolean(record?.clearPending?.includes(place));",
+    "mutation": "return !Object.hasOwn(held, id);",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "public-elsewhere-needs-the-mark",
+    "what": "a list opened by an entered key follows a newer public description only with the mark sealed with that key",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "} else metas.set(id, opened);",
+    "mutation": "}",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "public-elsewhere-with-the-mark-counts",
+    "what": "and with that mark it is public, whatever older private description another storage location holds",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (marks.includes(true)) continue;",
+    "mutation": "",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "entered-key-kept-after-the-note",
+    "what": "after a stop, a list noted as opened by an entered key still follows a public description only with its mark",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (!keyFound.has(id) && !(opened.updatedAt >= (heldNow[id] ?? Infinity))) continue;",
+    "mutation": "if (!keyFound.has(id)) continue;",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "public-mark-not-read-waits",
+    "what": "a mark that cannot be read now decides nothing: the list waits",
+    "file": "src/lib/background/list-sync.ts",
+    "pattern": "if (marks.includes(UNKNOWN)) {",
+    "mutation": "if (marks.length < 0) {",
+    "tests": ["src/lib/background/list-sync-devices.test.ts"]
   }
 ]

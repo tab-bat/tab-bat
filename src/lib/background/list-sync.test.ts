@@ -847,6 +847,8 @@ describe('a list whose id is no list id', () => {
       { id: listId('private'), name: 'Windows' },
       { id: listId('../outside'), name: 'Path' },
     ]);
+    // Nothing known of the list from before: it goes out for the first time.
+    await a.sync.forget(LIST);
     await a.sync.round([a.place], undefined, device);
     expect(a.sync.listErrors().size).toBe(0);
     expect([...a.store.files.keys()].some((path) => /private|\.\./.test(path))).toBe(false);

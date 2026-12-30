@@ -31,6 +31,8 @@ import {
   collapsedListsSetting,
   connectedTargets,
   defaultListSetting,
+  defaultPrivateListSetting,
+  hiddenListsSetting,
   lastArchiveSizeSetting,
   listsRekeyedSetting,
   listsRekeyWaitingSetting,
@@ -193,6 +195,10 @@ export interface ListsDeps {
   remotesChanged?: () => void;
   /** Closes a browser window (gone already is fine). */
   closeWindow?: (windowId: number) => Promise<void>;
+  /** Before windows close for good: keeps the browser from quitting with them (`keepOneOpen`). */
+  beforeClosing?: (windowIds: readonly number[]) => Promise<void>;
+  /** Whether a browser window is a private one. Without it, none is. */
+  isPrivateWindow?: (windowId: number) => boolean;
   /** Saves and closes an open window or tab. */
   saveAndClose?: (nodeId: NodeId) => Promise<void>;
   /** Tells the user (a notice in the views). */
@@ -299,6 +305,8 @@ export class ListsController {
    * yet: gone here, and left out of every write of the lists (see `finishDeletion`).
    */
   private readonly deleting = new Set<ListId>();
+  /** Lists that have another id, their old one not out of the settings yet (`renameList`). */
+  private readonly renamed = new Map<ListId, ListId>();
   /** Lists deleted here whose deletion may still have to go out (`ListMarks.deleted`). */
   private deleted = new Set<ListId>();
   /** The lists as the tree's database has them (`ListMarks.lists`); undefined: not written. */
@@ -772,7 +780,7 @@ export class ListsController {
             sync.tree.update(id, { listId: target });
           }
         }
-        for (const windowId of closing) void this.deps.closeWindow?.(windowId);
+        this.closeWindows(closing);
         groupLists(sync.tree, order);
         commit.forgetSteps();
         const out = parkList(sync.tree, list.id);
@@ -820,17 +828,23 @@ export class ListsController {
     // Forgotten before the list goes: without it no round can send the list as deleted.
     const key = await this.keys.loadListKey(listId);
     await this.keys.clearListKey(listId);
+    const closing: number[] = [];
     try {
-      await this.deleteList(listId);
+      await this.takeOut(listId, closing);
     } catch (error) {
       // Not begun (its backup or first write failed): the list stays as it was, with its
       // key, so that it still syncs and goes into backups. Begun: it completes (decision 0008).
       if (key && !this.deleting.has(listId) && this.lists.some((l) => l.id === listId)) {
         await this.keys.saveListKey(listId, key);
       }
+      this.closeWindows(closing);
       throw error;
     }
-    await this.records.forget(listId);
+    try {
+      await this.records.forget(listId);
+    } finally {
+      this.closeWindows(closing);
+    }
     this.log('list-left', { list: listId });
   }
 
@@ -862,7 +876,8 @@ export class ListsController {
 
   /**
    * Deletes a list with all its entries, after a backup (no data loss without a way back).
-   * Its open windows stay open and go to the default list. The last list stays, unless
+   * The open windows of a normal list stay open and go to the default list; those of a private
+   * list close (`takeOut`). The last list stays, unless
    * `replaceLast`: a deletion made on another device, which this device follows without
    * asking (it was decided there, and the backup is here). A device needs a list, so a new,
    * empty one takes the last one's place.
@@ -874,12 +889,70 @@ export class ListsController {
    * and never the list there without its entries (a round would send them as deleted).
    */
   async deleteList(listId: ListId, { replaceLast = false } = {}): Promise<void> {
+    const closing: number[] = [];
+    try {
+      await this.takeOut(listId, closing, { replaceLast });
+    } finally {
+      this.closeWindows(closing);
+    }
+  }
+
+  /**
+   * Closes browser windows whose entries are saved, or gone with their list. Not awaited: what
+   * opens and closes is followed in the queue this runs in.
+   */
+  private closeWindows(windowIds: readonly number[]): void {
+    if (windowIds.length === 0) return;
+    const close = () => {
+      for (const windowId of windowIds) void this.deps.closeWindow?.(windowId);
+    };
+    if (!this.deps.beforeClosing) return close();
+    void this.deps
+      .beforeClosing(windowIds)
+      .catch((error: unknown) => {
+        // ignore: logged: they close all the same.
+        this.log('list-window-kept-open-failed', { message: errorKind(error) });
+      })
+      .then(close);
+  }
+
+  /** The browser windows open in a private list that are normal windows. */
+  private normalWindowsOf(listId: ListId): number[] {
+    if (!this.keptPrivate(listId)) return [];
+    const { tree } = this.sync;
+    return topLevelIn(tree.map, listId)
+      .flatMap((id) => [tree.require(id), ...tree.descendantsOf(id)])
+      .flatMap((node) =>
+        node.type === 'window' &&
+        node.chromeWindowId !== null &&
+        !this.deps.isPrivateWindow?.(node.chromeWindowId)
+          ? [node.chromeWindowId]
+          : [],
+      );
+  }
+
+  /**
+   * The work of `deleteList`. `closing` gets the windows the caller closes once everything is
+   * written (with the last window the browser may quit, and the background with it): the
+   * normal windows of a private list. That they belonged to one is known only as long as the
+   * browser session's memory lasts; after an update of the extension or a start of the browser
+   * they would be new windows, and go into a normal list. One that does not close (its page
+   * asks first) stays in the private windows until it does.
+   */
+  private async takeOut(
+    listId: ListId,
+    closing: number[],
+    { replaceLast = false } = {},
+  ): Promise<void> {
     const { commit } = this.deps;
     const sync = this.sync;
     const others = () => this.lists.filter((list) => list.id !== listId);
     if (others().length === 0 && !replaceLast) throw new Error(t.background.lastList);
     // The list itself may be missing from it: a list left here has no key any more.
     await commit.backup({ pinned: true, without: listId });
+    // Deleted elsewhere, and opened here since the round looked whether it is in use: kept, and
+    // the next round asks. A window never closes without the user's yes to it.
+    if (replaceLast && this.normalWindowsOf(listId).length > 0) throw new Error('list-in-use');
     // Asked again after the awaits: a list may have arrived (or gone) meanwhile.
     if (others().length === 0) {
       const archiveSize = await this.settings.archiveSize();
@@ -901,7 +974,8 @@ export class ListsController {
     commit.forgetSteps();
     const order = this.lists.map((list) => list.id);
     // What is open of a private list goes to the private windows, never into a normal list:
-    // shown as long as it is open, saved nowhere.
+    // shown as long as it is open, saved nowhere. Its normal windows close after that.
+    const normalWindows = this.normalWindowsOf(listId);
     const openInto = this.keptPrivate(listId) ? PRIVATE_LIST : target;
     const moved: NodeId[] = [];
     for (const id of topLevelIn(sync.tree.map, listId)) {
@@ -920,6 +994,7 @@ export class ListsController {
       if (moved.length > 0) commit.allowCrossing('list-leaves');
       for (const id of moved) sync.tree.update(id, { listId });
     });
+    closing.push(...normalWindows);
     this.parked.delete(listId);
     await this.finishDeletion(listId, target);
     this.log('list-deleted', { list: listId });
@@ -1082,50 +1157,130 @@ export class ListsController {
   /**
    * Gives a list another id: the first list, before it goes into the places the first
    * time, so that devices do not mix their first lists. A list still called by its default
-   * name takes the given one (the device's).
+   * name takes the given one (the device's). Everything else of the list stays, and all that
+   * is kept by its id follows.
+   *
+   * What the new id needs is there before anything is under it, and what the old one had goes
+   * last: the key and the marks, then the list beside the old one, then its entries, saved,
+   * and only then the old id. So a stop between any two steps leaves every entry in a list as
+   * private as before, its key here. Thrown before the entries are saved under the new id,
+   * the list is as it was: a private one whose key is not here (or cannot be stored) keeps
+   * its id. Once they are, it does not throw: what else follows is written as far as it can
+   * be, and if the old id could not go, the next try goes on with the same new one.
    */
-  async renameList(from: ListId, to: ListId, name: string): Promise<void> {
+  async renameList(from: ListId, newId: ListId, name: string): Promise<void> {
     const { commit } = this.deps;
     const sync = this.sync;
-    const away = this.parked.get(from);
-    if (away) {
-      // First, before anything else changes: if this fails, the list is as it was.
-      this.parked.delete(from);
-      const moved = { ...away, listId: to };
-      this.parked.set(to, moved);
-      await commit.saveWithParked(moved, from, () => {
+    const list = this.lists.find((l) => l.id === from);
+    if (!list) return;
+    const key = await this.keys.loadListKey(from);
+    const begun = this.renamed.get(from);
+    const goesOn = begun !== undefined && this.lists.some((l) => l.id === begun);
+    const to = goesOn ? begun : newId;
+    if (list.private && !key && !goesOn) throw new Error('list-key-missing');
+    const plain = (current: string) => !current || current === t.background.mainList;
+    const at = this.now();
+    try {
+      // Also a public list's: with it, a list made public proves that it was.
+      // Going on, the new id has its own by now, maybe newer: a new key, another status.
+      if (key && !goesOn) await this.keys.saveListKey(to, key);
+      if (!goesOn && (await this.settings.rekeyed()).includes(from)) {
+        await this.settings.editRekeyed(withId(to));
+      }
+      const changes = this.keyChanges.get(from);
+      if (changes !== undefined && !goesOn) this.keyChanges.set(to, changes);
+      await this.changeStatus((now) =>
+        from in now && !goesOn ? { ...now, [to]: now[from]! } : now,
+      );
+      await this.changeLists((now) =>
+        now.flatMap((l) =>
+          l.id === from && !now.some((one) => one.id === to)
+            ? [
+                l,
+                {
+                  ...l,
+                  id: to,
+                  name: plain(l.name) ? name : l.name,
+                  updatedAt: stampAfter(at, l.updatedAt),
+                },
+              ]
+            : [l],
+        ),
+      );
+      const away = this.parked.get(from);
+      const moved = away && { ...away, listId: to };
+      if (moved) {
+        this.parked.delete(from);
+        this.parked.set(to, moved);
+      }
+      const entries = topLevelIn(sync.tree.map, from);
+      for (const id of entries) sync.tree.update(id, { listId: to });
+      await commit.saveWithParked(moved, away && from, () => {
+        for (const id of entries) sync.tree.update(id, { listId: from });
+        if (!away) return;
         this.parked.delete(to);
         this.parked.set(from, away);
       });
+    } catch (error) {
+      if (!goesOn) await this.dropNewId(to);
+      throw error;
     }
-    for (const id of topLevelIn(sync.tree.map, from)) sync.tree.update(id, { listId: to });
-    const plain = (current: string) => !current || current === t.background.mainList;
-    const at = this.now();
-    await this.changeStatus((now) => {
-      if (!(from in now)) return now;
-      const status: Record<ListId, ListStatus> = { ...now, [to]: now[from]! };
-      delete status[from];
-      return status;
-    });
+    this.renamed.set(from, to);
+    // A step from before names the old id: undone, its entries would have no list any more,
+    // and go into another one.
+    if (list.private) commit.forgetSteps();
     if (this.defaultList === from) {
       this.defaultList = to;
-      await this.settings.setDefaultList(to);
+      await this.follows(() => this.settings.setDefaultList(to));
     }
-    await this.changeLists((now) =>
-      now.map((list) =>
-        list.id === from
-          ? {
-              id: to,
-              name: plain(list.name) ? name : list.name,
-              updatedAt: stampAfter(at, list.updatedAt),
-            }
-          : list,
-      ),
-    );
-    await this.settings.editCollapsed((now) =>
-      now.includes(from) ? now.map((id) => (id === from ? to : id)) : now,
-    );
+    if (this.focusedList === from) this.focusedList = to;
+    if (this.defaultPrivateList === from) this.defaultPrivateList = to;
+    await this.follows(() => editValue(defaultPrivateListSetting, (id) => (id === from ? to : id)));
+    const renamed = (now: ListId[]) =>
+      now.includes(from) ? now.map((id) => (id === from ? to : id)) : now;
+    await this.follows(() => this.settings.editCollapsed(renamed));
+    await this.follows(() => editValue(hiddenListsSetting, renamed));
+    await this.follows(() => this.settings.editArrived(renamed));
+    await this.follows(async () => {
+      await this.changeLists((now) => now.filter((l) => l.id !== from));
+      await this.forgetId(from);
+    });
     this.log('list-renamed', {});
+  }
+
+  /** A write that follows a list to its new id: one that fails is logged, the others go on. */
+  private async follows(write: () => Promise<unknown>): Promise<void> {
+    try {
+      await write();
+    } catch (error) {
+      // ignore: logged: the list and its entries have the new id already.
+      this.log('list-rename-left', { message: errorKind(error) });
+    }
+  }
+
+  /** The new id of a list that keeps its old one: the list first, what is kept by it after. */
+  private async dropNewId(id: ListId): Promise<void> {
+    try {
+      await this.changeLists((now) => now.filter((list) => list.id !== id));
+      await this.forgetId(id);
+    } catch (error) {
+      // ignore: an empty list, as private as the other one, stays beside it; the caller
+      // passes on why the list kept its id.
+      this.log('list-rename-left', { message: errorKind(error) });
+    }
+  }
+
+  /** Forgets what is kept by the id of a list that has another one: its key last. */
+  private async forgetId(id: ListId): Promise<void> {
+    await this.changeStatus((now) => {
+      if (!(id in now)) return now;
+      const status = { ...now };
+      delete status[id];
+      return status;
+    });
+    await this.settings.editRekeyed(withoutId(id));
+    this.keyChanges.delete(id);
+    await this.keys.clearListKey(id);
   }
 
   /**

@@ -576,6 +576,47 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     },
   );
 
+  await t.test('a private list left closes its open window, with nothing left of it', async () => {
+    const id = `vault${randomBytes(6).toString('hex')}`;
+    const url = pages.url(id);
+    await s.ask({
+      type: 'lists-edit',
+      edit: { kind: 'create', id, name: 'Left', archiveSize: 50 },
+    });
+    await s.ask({ type: 'lists-private', listId: id, private: true });
+    await s.send({
+      type: 'import',
+      target: 'keep',
+      data: {
+        ...backupOf([{ id: 'v', name: 'Left window', listId: id, tabs: [{ id: 'v1', url }] }]),
+        lists: [{ id, name: 'Left', private: true }],
+      },
+    });
+    const saved = await waitFor(async () =>
+      (await s.nodes()).find((n) => n.name === 'Left window'),
+    );
+    assert.ok(saved, 'the window is saved in the list');
+    await s.send({ type: 'restore', nodeId: saved.id });
+    const openTabs = () =>
+      s.run(
+        (part) =>
+          chrome.tabs
+            .query({})
+            .then(
+              (tabs) => tabs.filter((x) => (x.url || x.pendingUrl || '').includes(part)).length,
+            ),
+        id,
+      );
+    assert.ok(await waitFor(async () => (await openTabs()) > 0), 'its window is open');
+    await s.ask({ type: 'lists-leave', listId: id });
+    assert.ok(await waitFor(async () => (await openTabs()) === 0), 'its window closed');
+    assert.ok(
+      await waitFor(async () => !JSON.stringify(await s.viewNodes()).includes(id)),
+      'nothing of it in the tree',
+    );
+    assert.ok(!JSON.stringify(await s.nodes()).includes(id), 'nor stored');
+  });
+
   await t.test('a private window closes: its undo and redo steps go, the others stay', async () => {
     const steps = async () => {
       const state = (await viewGreeting(s)).findLast((m) => m.type === 'undo-state');
@@ -769,6 +810,81 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
       );
       assert.deepEqual(placesWith(await everything(), page), [], 'nor stored anywhere');
       await s.run((windowId) => chrome.windows.remove(windowId), normal);
+    },
+  );
+
+  await t.test(
+    'the last normal window closes with its private list: an empty one is open, the browser stays',
+    async () => {
+      // Asked from a window that is no normal one, as the Tab-Bat window is: the settings page
+      // of the steps before is in a tab, and its window would stay.
+      const url = `${s.base}/options.html#last-window`;
+      await s.run((u) => chrome.windows.create({ url: u, type: 'popup' }), url);
+      const popup = await s.pageWhere((at) => at === url);
+      const settingsPage = s.page;
+
+      for (const [how, message] of [
+        ['not loaded', (listId) => ({ type: 'lists-status', listId, status: 'unloaded' })],
+        ['left', (listId) => ({ type: 'lists-leave', listId })],
+      ]) {
+        const id = `vault${randomBytes(6).toString('hex')}`;
+        s.page = settingsPage.isClosed() ? undefined : settingsPage;
+        await s.ask({
+          type: 'lists-edit',
+          edit: { kind: 'create', id, name: 'Last', archiveSize: 50 },
+        });
+        await s.ask({ type: 'lists-private', listId: id, private: true });
+        const tabs = [{ id: `${id}-1`, url: pages.url(id) }];
+        await s.send({
+          type: 'import',
+          target: 'keep',
+          data: {
+            ...backupOf([{ id: `${id}-w`, name: id, listId: id, tabs }]),
+            lists: [{ id, name: 'Last', private: true }],
+          },
+        });
+        const saved = await waitFor(async () => (await s.nodes()).find((n) => n.name === id));
+        assert.ok(saved, `${how}: the window is saved in the list`);
+        await s.send({ type: 'restore', nodeId: saved.id });
+        const addresses = (w) => w.tabs.map((tab) => tab.pendingUrl || tab.url);
+        const normal = async () => (await s.windows()).filter((w) => w.type === 'normal');
+        const own = await waitFor(async () =>
+          (await normal()).find((w) => addresses(w).some((at) => at.includes(id))),
+        );
+        assert.ok(own, `${how}: its window is open`);
+
+        s.page = popup;
+        await s.run(async (keep) => {
+          for (const w of await chrome.windows.getAll()) {
+            if (w.type === 'normal' && w.id !== keep) await chrome.windows.remove(w.id);
+          }
+        }, own.id);
+        const alone = async () => {
+          const open = await normal();
+          return open.length === 1 && open[0].id === own.id;
+        };
+        assert.ok(await waitFor(alone), `${how}: it is the only normal window`);
+
+        await s.ask(message(id));
+        assert.ok(
+          await waitFor(async () => !(await normal()).some((w) => w.id === own.id)),
+          `${how}: its window closed`,
+        );
+        const left = await normal();
+        assert.equal(left.length, 1, `${how}: one normal window is open`);
+        assert.equal(left[0].incognito, false);
+        assert.match(addresses(left[0]).join(' '), /^(chrome:\/\/new-?tab[^ ]*|about:blank)$/);
+        assert.ok(
+          await waitFor(async () => !JSON.stringify(await s.viewNodes()).includes(id)),
+          `${how}: nothing of it in the tree`,
+        );
+      }
+
+      // Without the window asked from, that one is all there is.
+      s.page = undefined;
+      await popup.close();
+      assert.equal(s.browser.connected, true);
+      assert.ok((await s.windows()).length > 0, 'the browser is still open');
     },
   );
 

@@ -113,7 +113,7 @@ export function ghostClosing(
   return archiveSize === 0 ? 'keep' : 'archive';
 }
 
-function fnv1a(text: string): string {
+export function fnv1a(text: string): string {
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     hash ^= text.charCodeAt(i);
