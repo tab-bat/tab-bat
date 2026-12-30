@@ -5700,5 +5700,45 @@
     "pattern": "{ key: taken!, checkText, changed: true },",
     "mutation": "{ key: taken!, checkText, changed: false },",
     "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "clear-after-reading-windows",
+    "what": "starting over deletes nothing when the browser’s windows cannot be read",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "failed(reason);\n        notify(reason);\n        return undefined;",
+    "mutation": "failed(reason);\n        notify(reason);\n        return [];",
+    "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "clear-put-back",
+    "what": "a failure while starting over puts everything back",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "log('clear-all-undone', { message: errorKind(error) });\n      putBack();",
+    "mutation": "log('clear-all-undone', { message: errorKind(error) });",
+    "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "replace-put-back",
+    "what": "a failure while everything is replaced puts everything back",
+    "file": "src/lib/background/browser-actions/import.ts",
+    "pattern": "cleared = true;\n        clearAll(windows);",
+    "mutation": "clearAll(windows);\n        cleared = true;",
+    "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "import-step-after-tidying",
+    "what": "an import keeps its undo step when what follows it fails",
+    "file": "src/lib/background/browser-actions/import.ts",
+    "pattern": "step().catch((error: unknown) => log('import-tidy', { message: errorKind(error) }));",
+    "mutation": "step();",
+    "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "start-over-says-other-devices",
+    "what": "the question before starting over names the lists that go on the other devices too",
+    "file": "src/entrypoints/options/parts/StartOver.svelte",
+    "pattern": "shared ? listsHeld(nodes, await listsSetting.getValue()) : [],",
+    "mutation": "[],",
+    "tests": ["src/entrypoints/options/parts/StartOver.component.test.ts"]
   }
 ]

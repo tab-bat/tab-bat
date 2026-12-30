@@ -6,6 +6,7 @@
 import { t } from '../i18n';
 import { clockText } from '../relative-time';
 import {
+  connectedTargets,
   syncTargets,
   type ServerConfig,
   type SyncSettings,
@@ -120,6 +121,14 @@ export function hasPlaces(settings: SyncSettings, server: ServerConfig): boolean
     syncTargets(settings).length > 0 ||
     (server.server !== undefined && server.server.enabled !== false)
   );
+}
+
+/**
+ * Whether what goes here goes on other devices too: a storage location is set up, also one
+ * switched off, which gets it once it is on again.
+ */
+export function sharesLists(settings: SyncSettings, server: ServerConfig): boolean {
+  return connectedTargets(settings).length > 0 || server.server !== undefined;
 }
 
 /**

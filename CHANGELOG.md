@@ -15,6 +15,10 @@ Patch versions that only polished the preceding release are grouped under one he
 - "Create a new key for all devices …" first checks that every storage location can be reached and written. If one cannot, nothing changes, and the settings say which one. If one fails later, the new key stays on this device and is shown, and that storage location gets it with the next sync that reaches it.
 - Fixed: closing the settings while a key is being made no longer leaves you with a key you never saw. The settings show it the next time you open them.
 - Fixed: a device that gets the key from another device with a comparison code now uses it for its other storage locations too, as when you enter the key, and switches the new storage location on. In both cases the settings now say which storage locations keep another key.
+- "Start over" and "Replace everything with the import" now say before that everything also goes on your other devices when a storage location is set up, and name the lists.
+- Fixed: "Start over" said "Deleted." even when the backup before it had failed and nothing was deleted. Now the settings give the reason.
+- Fixed: if reading the browser’s windows fails during "Start over" or an import that replaces everything, your windows and tabs stay as they were. Before, the tree could stay empty with nothing to undo.
+- The privacy policy and the settings now say how long automatic backups stay after "Start over".
 
 ## 1.6.1 – 2026-12-30
 

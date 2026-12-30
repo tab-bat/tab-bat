@@ -15,7 +15,10 @@
   import type { SettingsAnswer } from '@/lib/messages';
   import { isStorageFile } from '@/lib/sync/backup-envelope';
   import { envelopeParts } from '@/lib/sync/format';
+  import { serverSetting, syncSetting } from '@/lib/settings';
+  import { sharesLists } from '@/lib/sync/sync-state';
   import { importOptions } from '@/lib/tree-window';
+  import { listsHeld } from '@/lib/tree/lists-held';
   import type { ListId } from '@/lib/tree/types';
   import { t } from '@/lib/i18n';
   import { confirmAction } from '@/lib/ui/ask.svelte';
@@ -123,6 +126,9 @@
     )?.focus();
   }
 
+  /** A storage location is set up: "replace" empties the lists on the other devices too. */
+  let shared = $state(false);
+
   const windows = $derived(file ? listWindows(file.backup) : []);
   /** Only private lists, none opened yet: nothing to filter or choose until they are. */
   const onlySealed = $derived(sealedCount > 0 && windows.length === 0);
@@ -191,6 +197,8 @@
       client.notice = explainError(error);
       return;
     }
+    // Asked each time: the storage location may have been set up since.
+    shared = sharesLists(await syncSetting.getValue(), await serverSetting.getValue());
     fileName = chosen.name;
     filter = '';
     replace = false;
@@ -224,7 +232,9 @@
       replace &&
       !(await confirmAction({
         title: t.dialogs.replaceTitle,
-        text: t.dialogs.replaceConfirm,
+        text: t.dialogs.replaceConfirm(
+          shared ? listsHeld(client.nodes.values(), client.lists) : [],
+        ),
         action: t.dialogs.replaceAction,
         danger: true,
       }))
@@ -386,7 +396,7 @@
     <label class="replace" class:on={replace}>
       <input type="checkbox" bind:checked={replace} />
       {t.dialogs.replaceAll}
-      <span class="replace-hint">{t.dialogs.replaceHint}</span>
+      <span class="replace-hint">{t.dialogs.replaceHint(shared)}</span>
     </label>
 
     <div class="footer">

@@ -229,8 +229,8 @@ export default defineMessages({
     wasOpen: ', was open',
     noWindowMatches: 'No window matches the filter.',
     replaceAll: 'Delete everything in Tab-Bat first',
-    replaceHint:
-      'All windows, tabs, notes and sections are removed and replaced by the import. Open windows stay open and link to the imported ones.',
+    replaceHint: (shared: boolean) =>
+      `All windows, tabs, notes and sections are removed and replaced by the import${shared ? ', also on your other devices' : ''}. Open windows stay open and link to the imported ones.`,
     selectedCount: (windows: number, tabs: number) =>
       `${plural(windows, 'window', 'windows')}, ${plural(tabs, 'tab', 'tabs')} selected`,
     replaceAndImport: 'Replace and import',
@@ -267,8 +267,12 @@ export default defineMessages({
     importInto: 'Import into',
     replaceTitle: 'Replace everything with the import?',
     replaceAction: 'Replace everything',
-    replaceConfirm:
-      'Everything in Tab-Bat is deleted and replaced with the import. Tab-Bat makes an automatic backup first, and Undo brings everything back.',
+    replaceConfirm: (shared: readonly string[]) =>
+      'Everything in Tab-Bat is deleted and replaced with the import. ' +
+      (shared.length > 0
+        ? `It also goes on your other devices, in ${shared.length === 1 ? 'the list' : 'these lists'}: ${shared.map((name) => `“${name}”`).join(', ')}. `
+        : '') +
+      'Tab-Bat makes an automatic backup first, and Undo brings everything back.',
   },
   de: {
     confirmOpenTitle: (count: number) => `${plural(count, 'Tab', 'Tabs')} auf einmal öffnen?`,
@@ -495,8 +499,8 @@ export default defineMessages({
     wasOpen: ', war offen',
     noWindowMatches: 'Kein Fenster passt zum Filter.',
     replaceAll: 'Vorher alles in Tab-Bat löschen',
-    replaceHint:
-      'Alle Fenster, Tabs, Notizen und Abschnitte gehen weg und werden durch den Import ersetzt. Offene Fenster bleiben offen und verknüpfen sich mit den importierten.',
+    replaceHint: (shared: boolean) =>
+      `Alle Fenster, Tabs, Notizen und Abschnitte gehen weg und werden durch den Import ersetzt${shared ? ', auch auf deinen anderen Geräten' : ''}. Offene Fenster bleiben offen und verknüpfen sich mit den importierten.`,
     selectedCount: (windows: number, tabs: number) =>
       `${windows} Fenster, ${plural(tabs, 'Tab', 'Tabs')} ausgewählt`,
     replaceAndImport: 'Ersetzen und importieren',
@@ -534,7 +538,11 @@ export default defineMessages({
     importInto: 'Importieren in',
     replaceTitle: 'Alles durch den Import ersetzen?',
     replaceAction: 'Alles ersetzen',
-    replaceConfirm:
-      'Alles in Tab-Bat wird gelöscht und durch den Import ersetzt. Vorher legt Tab-Bat ein automatisches Backup an, und Rückgängig holt alles zurück.',
+    replaceConfirm: (shared: readonly string[]) =>
+      'Alles in Tab-Bat wird gelöscht und durch den Import ersetzt. ' +
+      (shared.length > 0
+        ? `Es verschwindet auch auf deinen anderen Geräten, in ${shared.length === 1 ? 'der Liste' : 'diesen Listen'}: ${shared.map((name) => `„${name}“`).join(', ')}. `
+        : '') +
+      'Vorher legt Tab-Bat ein automatisches Backup an, und Rückgängig holt alles zurück.',
   },
 });

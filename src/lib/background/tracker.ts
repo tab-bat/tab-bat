@@ -1284,15 +1284,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     ownMessagesOnly(ownPage, (message: FromViewMessage) => {
       if (message?.type !== 'clear-all') return;
       log('settings', { type: message.type });
-      return new Promise<void>((resolve) => {
-        enqueue(async () => {
-          try {
-            return await actions.clearAllStep();
-          } finally {
-            resolve();
-          }
-        });
-      });
+      return actions.clearAllAsked();
     }),
   );
 

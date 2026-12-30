@@ -551,7 +551,7 @@ Settings → Data and devices:
 
 ### Start over
 
-Settings → Advanced → Start over → "Delete all windows and tabs …" removes all windows, tabs, notes and sections (for example to import again from Tabs Outliner). Settings and automatic backups stay, a backup is made first, open windows stay open and appear as new entries, and Undo brings everything back.
+Settings → Advanced → Start over → "Delete all windows and tabs …" removes all windows, tabs, notes and sections (for example to import again from Tabs Outliner). Settings and automatic backups stay, a backup is made first, open windows stay open and appear as new entries, and Undo brings everything back. With a storage location set up, everything goes on the other devices too; the question says so and names the lists, as it does before an import that replaces everything. If the backup fails, nothing is deleted, and the settings say why.
 
 ### Moving to the store version (Chrome)
 

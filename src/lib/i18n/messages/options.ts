@@ -921,20 +921,25 @@ export default defineMessages({
     everyHours: (hours: number) => `every ${hours} hours`,
     keepBackupsLabel: 'Backups to keep',
     keepBackupsHint:
-      'The newest ones, and besides them one a day for the last 14 days and one a week for the last 8 weeks. Backups made before deleting (a list, everything) stay a month.',
+      'The newest ones, and besides them one a day for the last 14 days and one a week for the last 8 weeks. Backups made before deleting (a list, everything) stay a month. If the newest backup has less than half as many entries as the biggest, the biggest stays too.',
     shortcuts: 'Keyboard shortcuts',
 
     startOver: 'Start over',
     startOverIntro:
-      'Deletes all windows, tabs, notes and sections from Tab-Bat, for example to import again from Tabs Outliner. Settings and automatic backups stay.',
+      'Deletes all windows, tabs, notes and sections from Tab-Bat, for example to import again from Tabs Outliner. With a storage location, they go on your other devices too. Settings and automatic backups stay.',
     exportFirst: 'Export first …',
     deleteAll: 'Delete all windows and tabs …',
-    confirmClear: (windows: number, tabs: number) =>
+    confirmClear: (windows: number, tabs: number, shared: readonly string[]) =>
       `Delete ${windows === 1 ? 'the window' : `all ${windows} windows`} with ${plural(tabs, 'tab', 'tabs')}, plus notes, sections and the archive, from Tab-Bat?\n\n` +
+      (shared.length > 0
+        ? `They also go on your other devices, in ${shared.length === 1 ? 'the list' : 'these lists'}: ${shared.map((name) => `“${name}”`).join(', ')}.\n\n`
+        : '') +
       'Open windows stay open in the browser and then appear as new entries. ' +
       'Tab-Bat first creates an automatic backup. Undo in the Tab-Bat window brings everything back.',
     deleting: 'Deleting …',
     deleted: 'Deleted. Undo in the Tab-Bat window (Ctrl+Z).',
+    clearNoAnswer:
+      'Tab-Bat’s background does not answer. Look in the Tab-Bat window whether your windows are still there. If they are, try again in a moment.',
 
     labs: 'Labs',
     labsIntro:
@@ -1875,20 +1880,25 @@ export default defineMessages({
     everyHours: (hours: number) => `alle ${hours} Stunden`,
     keepBackupsLabel: 'Backups behalten',
     keepBackupsHint:
-      'Die neuesten, dazu je eines pro Tag der letzten 14 Tage und je eines pro Woche der letzten 8 Wochen. Backups vor dem Löschen (einer Liste, von allem) bleiben einen Monat.',
+      'Die neuesten, dazu je eines pro Tag der letzten 14 Tage und je eines pro Woche der letzten 8 Wochen. Backups vor dem Löschen (einer Liste, von allem) bleiben einen Monat. Hat das neueste Backup weniger als halb so viele Einträge wie das größte, bleibt auch das größte.',
     shortcuts: 'Tastenkürzel',
 
     startOver: 'Neu anfangen',
     startOverIntro:
-      'Löscht alle Fenster, Tabs, Notizen und Abschnitte aus Tab-Bat, zum Beispiel um danach neu aus Tabs Outliner zu importieren. Einstellungen und automatische Backups bleiben.',
+      'Löscht alle Fenster, Tabs, Notizen und Abschnitte aus Tab-Bat, zum Beispiel um danach neu aus Tabs Outliner zu importieren. Mit einem Speicherort verschwinden sie auch auf deinen anderen Geräten. Einstellungen und automatische Backups bleiben.',
     exportFirst: 'Vorher exportieren …',
     deleteAll: 'Alle Fenster und Tabs löschen …',
-    confirmClear: (windows: number, tabs: number) =>
+    confirmClear: (windows: number, tabs: number, shared: readonly string[]) =>
       `${windows === 1 ? 'Das Fenster' : `Alle ${windows} Fenster`} mit ${plural(tabs, 'Tab', 'Tabs')}, dazu Notizen, Abschnitte und das Archiv aus Tab-Bat löschen?\n\n` +
+      (shared.length > 0
+        ? `Sie verschwinden auch auf deinen anderen Geräten, in ${shared.length === 1 ? 'der Liste' : 'diesen Listen'}: ${shared.map((name) => `„${name}“`).join(', ')}.\n\n`
+        : '') +
       'Offene Fenster bleiben im Browser offen und erscheinen danach als neue Einträge. ' +
       'Vorher legt Tab-Bat ein automatisches Backup an. Rückgängig im Tab-Bat-Fenster holt alles zurück.',
     deleting: 'Lösche …',
     deleted: 'Gelöscht. Rückgängig geht im Tab-Bat-Fenster (Strg+Z).',
+    clearNoAnswer:
+      'Der Hintergrund von Tab-Bat antwortet nicht. Sieh im Tab-Bat-Fenster nach, ob deine Fenster noch da sind. Wenn ja, versuch es gleich noch einmal.',
 
     labs: 'Labor',
     labsIntro:

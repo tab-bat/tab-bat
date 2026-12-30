@@ -3,7 +3,10 @@
  * through its tabs (the plan for it is in next-plan.ts). Deleting everything is here too.
  */
 import { browser } from 'wxt/browser';
+import { errorForLog, errorKind } from '../../diagnostics';
 import { t } from '../../i18n';
+import type { SettingsAnswer } from '../../messages';
+import type { BrowserWindow } from '../../tree/sync';
 import { listOf } from '../../tree/lists';
 import { isBlankPage } from '../../tree/new-tab';
 import { nextOpenings } from '../../tree/next-tab';
@@ -14,7 +17,7 @@ import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { neverStored } from '../../tree/private-list';
 import { ROOT_ID, type NodeId } from '../../tree/types';
 import { ignoreGone } from '../browser-io';
-import type { Undoable } from '../commit';
+import { errorText, type Undoable } from '../commit';
 import { WINDOW_CLOSE_GRACE_MS, type Background } from '../context';
 import { inTime, realTimer } from '../time-limit';
 import {
@@ -489,22 +492,85 @@ export function createClosingActions(
     });
   }
 
-  /** Deletes everything as a step undo can take back, and says so. */
-  async function clearAllStep(): Promise<Undoable> {
-    await clearAll();
+  /**
+   * Deletes everything as a step undo can take back, and says so. `failed` gets why nothing
+   * was deleted, which is said here too.
+   */
+  async function clearAllStep(
+    failed: (reason: string) => void = () => undefined,
+  ): Promise<Undoable | undefined> {
+    const windows = await windowsForClearing(failed);
+    if (!windows) return undefined;
+    try {
+      clearAll(windows);
+    } catch (error) {
+      log('clear-all-undone', { message: errorKind(error) });
+      putBack();
+      const reason = t.background.clearFailed(errorText(error));
+      failed(reason);
+      notify(reason);
+      return undefined;
+    }
     notify(t.background.allDeleted);
     return { label: t.background.everythingDeleted };
   }
 
+  /** The same for the settings page, which gets whether it was done, or why not. */
+  function clearAllAsked(): Promise<SettingsAnswer<null>> {
+    return new Promise((resolve) => {
+      commit.enqueue(async () => {
+        let answer: SettingsAnswer<null> = { ok: true, value: null };
+        try {
+          return await clearAllStep((error) => (answer = { ok: false, error }));
+        } catch (error) {
+          answer = { ok: false, error: errorText(error) };
+          throw error;
+        } finally {
+          resolve(answer);
+        }
+      });
+    });
+  }
+
   /**
-   * Deletes everything in the tree, after an automatic backup of it. Windows open in the
-   * browser come back as new, unnamed entries.
+   * What clearing needs before it starts: a stored automatic backup, then the browser's
+   * windows. Undefined when either failed, which is said: then nothing may be deleted.
    */
-  async function clearAll(): Promise<void> {
-    await commit.backup({ pinned: true });
+  async function windowsForClearing(
+    failed: (reason: string) => void = () => undefined,
+  ): Promise<BrowserWindow[] | undefined> {
+    return commit.afterPinnedBackup(async () => {
+      try {
+        return await bg.read.allWindows();
+      } catch (error) {
+        log('clear-all-stopped', { message: errorForLog(error) });
+        const reason = t.background.clearFailed(errorText(error));
+        failed(reason);
+        notify(reason);
+        return undefined;
+      }
+    }, failed);
+  }
+
+  /**
+   * Deletes everything in the tree and takes the browser's open `windows` in as new, unnamed
+   * entries, in one go: nothing is waited for in between, so that the tree is never left
+   * empty. One that throws is followed by `putBack`, in the same task.
+   */
+  function clearAll(windows: BrowserWindow[]): void {
     log('clear-all', { nodeCount: state.sync.tree.map.size });
     state.sync.clearAll();
-    state.sync.reconcile(await bg.read.allWindows());
+    state.sync.reconcile(windows);
+  }
+
+  /**
+   * Everything back as it was before `clearAll`, in the same task, so that the tree is never
+   * saved empty. What this task changed is all the clearing's and what followed it (each
+   * task's changes are saved before the next one runs).
+   */
+  function putBack(): void {
+    const changed = state.sync.tree.pendingChanges();
+    state.sync.undo(changed.previous, changed.lists);
   }
 
   return {
@@ -527,6 +593,9 @@ export function createClosingActions(
     saveAndCloseAll,
     finishClosingLater,
     clearAllStep,
+    clearAllAsked,
+    windowsForClearing,
     clearAll,
+    putBack,
   };
 }
