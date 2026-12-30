@@ -20,6 +20,7 @@
 //   coverage/coverage-final.json, .stats/vitest.json      npm run coverage
 //   server/coverage/lcov.info, server/coverage/junit.xml  npm test in server/
 //   .stats/browser-tests.xml                              npm run test:browser
+//   .stats/browser-tests.part-1-of-2.xml, …-2-of-2.xml    its parts (--shard, as in CI): all or none
 //   .stats/mutate.json                                    npm run mutate -- --report .stats/mutate.json
 //   .output/chrome-mv3, .output/firefox-mv3               npm run build
 //   .stats/build.json (when there is no build)            node scripts/stats.mjs --build-sizes .stats/build.json
@@ -60,6 +61,7 @@ import {
   withReadmeLine,
   withRelease,
 } from '../src/lib/stats.ts';
+import { mergeJunit, reportName, wholeReport } from '../src/lib/browser-tests.ts';
 
 const here = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const args = process.argv.slice(2);
@@ -192,8 +194,10 @@ const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0'
 const testFiles = files.filter((file) => /^(src|eslint-rules)\/.*\.test\.(ts|js)$/.test(file));
 const vitest = vitestCounts(json('.stats/vitest.json') ?? null, testFiles);
 const browserFiles = browserTestFiles(files);
-const browserXml = report('.stats/browser-tests.xml');
-const browserCounts = junitCounts(browserXml ?? '');
+// The whole run's report, or the parts CI ran in several jobs: with one missing, no number.
+const reports = existsSync(at('.stats')) ? readdirSync(at('.stats')) : [];
+const browserXml = (wholeReport(reports) ?? [reportName()]).map((name) => report(`.stats/${name}`));
+const browserCounts = junitCounts(mergeJunit(browserXml.map((xml) => xml ?? '')));
 const serverXml = report('server/coverage/junit.xml');
 const serverFiles = files.filter((file) => /^server\/test\/.*\.test\.ts$/.test(file));
 const tests = {
