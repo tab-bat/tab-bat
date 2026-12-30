@@ -13,7 +13,7 @@ import { windowOf } from '../../tree/rules';
 import { closesKept, othersClosedKept } from '../../tree/tree-actions';
 import { neverStored } from '../../tree/private-list';
 import { ROOT_ID, type NodeId } from '../../tree/types';
-import { ignoreGone } from '../browser-io';
+import { closeTabs, closeWindows, ignoreGone } from '../browser-io';
 import type { Undoable } from '../commit';
 import { WINDOW_CLOSE_GRACE_MS, type Background } from '../context';
 import { inTime, realTimer } from '../time-limit';
@@ -173,7 +173,7 @@ export function createClosingActions(
         // Its entry goes first: the close makes no undo step the user did not cause, and
         // brings no next tab of its own.
         if (!state.sync.forgetBlankTab(windowNodeId, tabId)) continue;
-        await ignoreGone(browser.tabs.remove(tabId));
+        await closeTabs(tabId);
       }
     }
   }
@@ -269,25 +269,25 @@ export function createClosingActions(
     // The private list is never saved: its entries only close.
     if (node && !movesOn && neverStored(listOf(state.sync.tree.map, nodeId))) {
       if (node.type === 'tab' && node.chromeTabId !== null) {
-        await ignoreGone(browser.tabs.remove(node.chromeTabId));
+        await closeTabs(node.chromeTabId);
       } else if (node.type === 'window' && node.chromeWindowId !== null) {
-        await ignoreGone(browser.windows.remove(node.chromeWindowId));
+        await closeWindows([node.chromeWindowId]);
       } else if (node.type === 'group') {
         const tabIds = state.sync.tree
           .descendantsOf(nodeId)
           .flatMap((n) => (n.type === 'tab' && n.chromeTabId !== null ? [n.chromeTabId] : []));
-        if (tabIds.length > 0) await ignoreGone(browser.tabs.remove(tabIds));
+        await closeTabs(tabIds);
       }
       return;
     }
     if (node?.type === 'tab' && node.chromeTabId !== null) {
       const tabId = node.chromeTabId;
       state.sync.saveTab(nodeId);
-      await ignoreGone(browser.tabs.remove(tabId));
+      await closeTabs(tabId);
     } else if (node?.type === 'window' && node.chromeWindowId !== null) {
       const windowId = node.chromeWindowId;
       state.sync.saveWindow(nodeId);
-      await ignoreGone(browser.windows.remove(windowId));
+      await closeWindows([windowId]);
     }
   }
 
@@ -383,7 +383,11 @@ export function createClosingActions(
       const left = await browser.windows.getAll().catch(() => []);
       // The browser quits with the last window, before the log's timer would write it.
       await flushLogInTime();
-      await Promise.all(left.map((w) => ignoreGone(browser.windows.remove(w.id!))));
+      // Those asked to close already, a page of theirs asking the user now, are not asked again.
+      const ids = left.flatMap(({ id }) =>
+        id === undefined || state.sync.isClosing(id) ? [] : [id],
+      );
+      await closeWindows(ids);
     });
     return { label: t.background.allWindowsClosed, reopen };
   }
@@ -446,7 +450,7 @@ export function createClosingActions(
       }
     }
     await saved(nodeIds);
-    await Promise.all(windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
+    await closeWindows(windowIds);
     return nodeIds;
   }
 

@@ -28,6 +28,16 @@ import { pairReopened, Reopened, type ClosedWindow } from './reopened';
 import type { NewNode, Tree } from './tree';
 import { pairSplit } from './split';
 import {
+  CLOSE_ANSWER_MS,
+  CLOSE_LOOK_MS,
+  contentOf,
+  openShape,
+  type AskedTab,
+  type AskedToClose,
+  type CloseWish,
+  type StayedOpen,
+} from './still-open';
+import {
   markOnFront,
   markOnOpening,
   readOnOpening,
@@ -224,6 +234,11 @@ export interface SyncOptions {
   onHeldBack?: (windowId: number) => void;
   /** A window held back is in the tree now, as a new one or as a saved one that came back. */
   onDecided?: (windowId: number) => void;
+  /**
+   * The caller is about to close this browser window, whose entry is saved or gone already: it
+   * reads it again with `syncWindow` after `CLOSE_LOOK_MS`, as it may stay open.
+   */
+  onClosing?: (windowId: number) => void;
   /** What the browser's events said of new tabs, and the windows closed lately (`adoptReopened`). */
   reopened?: Reopened;
   /**
@@ -560,9 +575,16 @@ export class TreeSync {
   /**
    * Browser windows Tab-Bat is closing itself (saved or deleted). Until the browser reports
    * them gone, a late event for one of them must not bring it back as a new window, which
-   * would then take over the saved window again and end in the archive.
+   * would then take over the saved window again and end in the archive. One still there after
+   * `CLOSE_LOOK_MS` stays open: it comes back (`takeBackStaying`).
    */
-  private closingByUs = new Set<number>();
+  private readonly closingByUs = new Map<number, AskedToClose>();
+  /** Windows that stayed open, for an answer that comes later (`answeredLate`). */
+  private readonly stayed = new Map<number, StayedOpen>();
+  /** The entries of the windows that stayed open since the last `takeStayedOpen`. */
+  private stayedOpen: NodeId[] = [];
+  /** Browser tabs closed and kept a moment ago: their pages may ask as well. */
+  private readonly askedTabs = new Map<number, AskedTab>();
   private readonly newId: () => NodeId;
   private readonly now: () => number;
 
@@ -581,6 +603,7 @@ export class TreeSync {
     this.listForPrivateWindow = options.listForPrivateWindow ?? (() => PRIVATE_LIST);
     this.onHeldBack = options.onHeldBack;
     this.onDecided = options.onDecided;
+    this.onClosing = options.onClosing;
     this.reopened = options.reopened ?? new Reopened(this.now);
     this.onReopenedClosing = options.onReopenedClosing;
     this.marksFollowFront = options.marksFollowFront ?? (() => false);
@@ -589,6 +612,7 @@ export class TreeSync {
 
   private readonly onHeldBack: ((windowId: number) => void) | undefined;
   private readonly onDecided: ((windowId: number) => void) | undefined;
+  private readonly onClosing: ((windowId: number) => void) | undefined;
   private readonly reopened: Reopened;
   private readonly onReopenedClosing: ((nodeId: NodeId, windowId: number) => void) | undefined;
   private readonly privacy: ListPrivacy;
@@ -759,6 +783,10 @@ export class TreeSync {
     } = {},
   ): void {
     const listsAfter = after.lists ?? new Map<NodeId, ListId>();
+    // Taken back or done again: what a window that stayed open was to become counts no more.
+    for (const [windowId, { nodeIds }] of this.stayed) {
+      if ([...previous.keys()].some((id) => nodeIds.has(id))) this.stayed.delete(windowId);
+    }
     /** What the step put into the archive, not opened from there before it. */
     const archived = new Set(
       [...previous].flatMap(([id, before]) =>
@@ -1039,6 +1067,9 @@ export class TreeSync {
       this.heldBack.clear();
       this.decided.clear();
       this.ours.clear();
+      this.closingByUs.clear();
+      this.stayed.clear();
+      this.askedTabs.clear();
       this.savedAtQuit = new Set(savedAtQuit);
     }
     for (const id of [...this.heldBack.keys()]) {
@@ -2407,6 +2438,27 @@ export class TreeSync {
       );
   }
 
+  /**
+   * The saved entry of a tab that was closed and kept a moment ago and is still there, as its
+   * page asks before it is left: the entry takes its own tab back, with its note and place,
+   * instead of a second one being made.
+   */
+  private stillAsked(tab: BrowserTab, windowNodeId: NodeId): TabNode | undefined {
+    const asked = this.askedTabs.get(tab.id);
+    if (asked?.url !== tab.url || this.now() - asked.at > CLOSE_ANSWER_MS) return undefined;
+    const node = this.tree.get(asked.nodeId);
+    if (node?.type !== 'tab' || node.chromeTabId !== null) return undefined;
+    return this.windowOf(node.id) === windowNodeId ? node : undefined;
+  }
+
+  /** An open tab is closed and kept: what it was, should its page ask (`stillAsked`). */
+  private noteAskedTab(nodeId: NodeId): void {
+    const node = this.tree.get(nodeId);
+    if (node?.type !== 'tab' || node.chromeTabId === null) return;
+    const asked = { nodeId, at: this.now(), url: node.url };
+    remember(this.askedTabs, node.chromeTabId, asked, CLOSE_ANSWER_MS);
+  }
+
   /** Tab-Bat is about to open a browser tab for this saved tab (see `openingTabs`). */
   expectTab(nodeId: NodeId): void {
     this.openingTabs.set(nodeId, this.now());
@@ -2495,7 +2547,172 @@ export class TreeSync {
    * came from other windows or groups and restores the tab order.
    */
   syncWindow(read: BrowserWindow): void {
-    if (this.closingByUs.has(read.id) || this.ownWindows.has(read.id)) return;
+    if (this.ownWindows.has(read.id)) return;
+    const asked = this.closingByUs.get(read.id);
+    if (asked === undefined) return this.followWindow(read);
+    if (!this.takeBackStaying(read, asked)) return;
+    this.followWindow(read);
+    const nodeId = this.windowNodes.get(read.id);
+    if (nodeId === undefined) return;
+    this.stayedOpen.push(nodeId);
+    if (nodeId !== asked.nodeId) return;
+    const nodes = [this.tree.require(nodeId), ...this.tree.descendantsOf(nodeId)];
+    this.stayed.set(read.id, {
+      nodeId,
+      at: asked.at,
+      wish: asked.wish,
+      shape: openShape(nodes),
+      content: contentOf(nodes),
+      nodeIds: new Set(nodes.map((n) => n.id)),
+    });
+  }
+
+  /** Whether Tab-Bat asked the browser to close this window, and it is not known to be gone. */
+  isClosing(windowId: number): boolean {
+    return this.closingByUs.has(windowId);
+  }
+
+  /** The entries of the windows that stayed open though Tab-Bat closed them, each told once. */
+  takeStayedOpen(): NodeId[] {
+    const entries = this.stayedOpen.filter((id) => this.tree.get(id));
+    this.stayedOpen = [];
+    return entries;
+  }
+
+  /** A window is about to be closed by Tab-Bat: how its entries are now, before that. */
+  private noteAsked(nodeId: NodeId, windowId: number, wish: CloseWish): AskedToClose {
+    const listId = listOf(this.tree.map, nodeId);
+    const asked: AskedToClose = {
+      nodeId,
+      at: this.now(),
+      wish,
+      listId,
+      keptPrivate: this.privacy.keptPrivate(listId),
+      before: this.withDescendants(nodeId),
+      top: this.tree.root.children,
+      after: new Map(),
+      topAfter: [],
+    };
+    this.stayed.delete(windowId);
+    this.closingByUs.set(windowId, asked);
+    return asked;
+  }
+
+  /** The same right after the change that lets go of the window. */
+  private noteAskedAfter(asked: AskedToClose, wish = asked.wish): void {
+    asked.wish = wish;
+    asked.after = this.withDescendants(asked.nodeId);
+    asked.topAfter = this.tree.root.children;
+  }
+
+  private withDescendants(nodeId: NodeId): Map<NodeId, TreeNode> {
+    const node = this.tree.get(nodeId);
+    const nodes = node ? [node, ...this.tree.descendantsOf(nodeId)] : [];
+    return new Map(nodes.map((n) => [n.id, n]));
+  }
+
+  /**
+   * A window Tab-Bat asked the browser to close is still there. Within `CLOSE_LOOK_MS` it is
+   * closing, and nothing happens (false). After that it stays open, as a page asks before it
+   * is left: its entries are again as they were, with what the user changed in them since, and
+   * linked to it. Where they went their own way meanwhile (opened anew, deleted), it comes in
+   * as a window of its own; but never across the border of a private list, in either direction:
+   * then it stays out of the tree, as its pages would get into a list stored differently.
+   */
+  private takeBackStaying(read: BrowserWindow, asked: AskedToClose): boolean {
+    if (this.now() - asked.at < CLOSE_LOOK_MS) return false;
+    const entry = this.tree.get(asked.nodeId);
+    const listId = entry ? listOf(this.tree.map, asked.nodeId) : asked.listId;
+    const active = this.activeLists?.();
+    if (
+      this.privacy.keptPrivate(listId) !== asked.keptPrivate ||
+      (asked.keptPrivate && listId !== asked.listId)
+    ) {
+      return false;
+    }
+    const saved = entry?.type === 'window' && entry.chromeWindowId === null;
+    const wasDeleted = asked.wish === 'delete' && entry === undefined;
+    const back =
+      !this.windowNodes.has(read.id) &&
+      (saved || (wasDeleted && (active === undefined || active.includes(listId)))) &&
+      this.privacy.opensPrivately(listId) === Boolean(read.incognito);
+    if (!back && asked.keptPrivate) return false;
+    this.closingByUs.delete(read.id);
+    this.reopened.forgetClosing(read.id);
+    if (!back) return true;
+    const restored = new Map<NodeId, TreeNode>();
+    for (const [id, before] of asked.before) {
+      const now = this.tree.get(id);
+      if (wasDeleted ? now !== undefined : now === undefined) continue;
+      // Moved out of the window since: it stays there, and its tab gets an entry here.
+      if (now !== undefined && id !== asked.nodeId && this.windowOf(id) !== asked.nodeId) continue;
+      const after = asked.after.get(id);
+      const node =
+        now === undefined
+          ? before
+          : after === undefined
+            ? withOpenPart(now, before, true)
+            : fieldsUndone(before, after, now)!;
+      restored.set(id, this.linkedIfOpen(node, read));
+    }
+    if (wasDeleted) {
+      const { root } = this.tree;
+      const children = childrenUndone(asked.top, asked.topAfter, root.children);
+      restored.set(ROOT_ID, { ...root, children });
+    }
+    const lists = new Map([...restored.keys()].map((id) => [id, listId] as const));
+    lists.delete(ROOT_ID);
+    this.tree.restore(restored, lists);
+    this.rebuildIndexes();
+    this.waitForPagesAgain(restored);
+    // Put into the archive since: an open window is never there, but goes back when it closes.
+    if ((this.tree.require(asked.nodeId) as WindowNode).archivedAt !== undefined) {
+      this.linkWindow(asked.nodeId, read.id, { fromArchive: true });
+    }
+    return true;
+  }
+
+  /** An entry linked to its tab or group, or saved if the window as read has that no more. */
+  private linkedIfOpen(node: TreeNode, read: BrowserWindow): TreeNode {
+    if (node.type === 'tab' && node.chromeTabId !== null) {
+      const { chromeTabId } = node;
+      const open = read.tabs.some((tab) => tab.id === chromeTabId);
+      if (open && !this.tabNodes.has(chromeTabId)) return node;
+      return { ...node, chromeTabId: null, active: false, ...OPEN_TAB_STATES };
+    }
+    if (node.type === 'group' && node.chromeGroupId !== null) {
+      const { chromeGroupId } = node;
+      const open = read.groups?.some((group) => group.id === chromeGroupId) ?? true;
+      return open && !this.groupNodes.has(chromeGroupId) ? node : { ...node, chromeGroupId: null };
+    }
+    return node;
+  }
+
+  /**
+   * A window that stayed open closes after all, its question answered with "Leave" only now:
+   * it becomes what the user wanted when closing it. Only while nothing changed in it: other
+   * tabs or addresses, or for one to be deleted anything at all, make it a window that closes
+   * as any other. Returns whether it is dealt with.
+   */
+  private answeredLate(windowId: number, nodeId: NodeId): boolean {
+    const stayed = this.stayed.get(windowId);
+    this.stayed.delete(windowId);
+    if (stayed?.nodeId !== nodeId || this.now() - stayed.at > CLOSE_ANSWER_MS) return false;
+    const nodes = [...this.withDescendants(nodeId).values()];
+    if (openShape(nodes) !== stayed.shape) return false;
+    if (stayed.wish === 'delete') {
+      if (contentOf(nodes) !== stayed.content) return false;
+      this.noteClosing(nodeId);
+      this.removeNode(nodeId);
+      return true;
+    }
+    this.letGoOfWindow(nodeId);
+    if (stayed.wish === 'archive') this.moveToArchive([nodeId]);
+    return true;
+  }
+
+  /** Brings a window that is not being closed in line with the browser (see `syncWindow`). */
+  private followWindow(read: BrowserWindow): void {
     const browserWindow = this.withoutClosedTabs(read);
     let windowNodeId = this.windowNodes.get(browserWindow.id);
     if (this.heldBack.size > 0) {
@@ -2553,7 +2770,8 @@ export class TreeSync {
           : undefined;
       if (nodeId === undefined) {
         const twin =
-          tab.openerTabId === undefined ? this.savedTwin(windowNodeId, tab.url) : undefined;
+          this.stillAsked(tab, windowNodeId) ??
+          (tab.openerTabId === undefined ? this.savedTwin(windowNodeId, tab.url) : undefined);
         if (twin) {
           this.linkTab(twin.id, tab);
         } else {
@@ -2799,6 +3017,7 @@ export class TreeSync {
     for (const n of this.tree.descendantsOf(nodeId)) {
       if (n.type === 'tab' && n.chromeTabId !== null) {
         tabIds.push(n.chromeTabId);
+        this.noteAskedTab(n.id);
         this.unlinkTab(n.id);
       }
     }
@@ -2931,6 +3150,20 @@ export class TreeSync {
     if (windowNodeId !== undefined && this.openTabsOf(windowNodeId).length === 1) {
       this.noteClosing(windowNodeId);
     }
+    // Closed and kept a while ago, its page's question answered only now: it stays saved.
+    const asked = this.askedTabs.get(tabId);
+    this.askedTabs.delete(tabId);
+    const node = nodeId === undefined ? undefined : this.tree.get(nodeId);
+    if (
+      node?.type === 'tab' &&
+      asked?.nodeId === node.id &&
+      asked.url === node.url &&
+      this.now() - asked.at <= CLOSE_ANSWER_MS
+    ) {
+      this.leftHeldBack([tabId]);
+      this.unlinkTab(node.id);
+      return;
+    }
     this.dropTab(tabId);
   }
 
@@ -2995,7 +3228,7 @@ export class TreeSync {
     this.decided.delete(windowId);
     this.ours.delete(windowId);
     const nodeId = this.windowNodes.get(windowId);
-    if (nodeId === undefined) return;
+    if (nodeId === undefined || this.answeredLate(windowId, nodeId)) return;
     // The window ends: a mark that follows the tab in front and was not written yet (the
     // background writes it a moment after a switch) is set now, so that the tab in front
     // opens first next time; also when the browser is ending.
@@ -3206,6 +3439,8 @@ export class TreeSync {
       }
       this.saveWindow(id);
       this.tree.update<WindowNode>(id, this.inArchiveNow());
+      const asked = chromeWindowId === null ? undefined : this.closingByUs.get(chromeWindowId);
+      if (asked) this.noteAskedAfter(asked, 'archive');
       lists.add(listOf(this.tree.map, id));
     }
     const surplus = this.archiveSurplus(lists, new Set(go));
@@ -3745,6 +3980,7 @@ export class TreeSync {
    */
   saveTab(nodeId: NodeId): void {
     this.keepNextClosing(nodeId);
+    this.noteAskedTab(nodeId);
     this.unlinkTab(nodeId);
   }
 
@@ -3762,7 +3998,18 @@ export class TreeSync {
   /** Turns an open window and its tabs into saved ones. The caller then closes the window. */
   saveWindow(nodeId: NodeId): void {
     const windowId = (this.tree.get(nodeId) as WindowNode | undefined)?.chromeWindowId;
-    if (windowId !== null && windowId !== undefined) this.closingByUs.add(windowId);
+    const asked =
+      windowId !== null && windowId !== undefined
+        ? this.noteAsked(nodeId, windowId, 'keep')
+        : undefined;
+    this.letGoOfWindow(nodeId);
+    if (!asked) return;
+    this.noteAskedAfter(asked);
+    this.onClosing?.(windowId!);
+  }
+
+  /** The entries of an open window become saved ones (`saveWindow`). */
+  private letGoOfWindow(nodeId: NodeId): void {
     // "Close and keep" keeps: a window opened from the archive stays whole as a normal saved
     // window, not back into the archive (where it could be pruned); also when it is closed
     // to move it between private and normal windows.
@@ -3796,14 +4043,20 @@ export class TreeSync {
     }
     this.tree.restore(changed, lists);
     this.rebuildIndexes();
-    // A tab linked again that had shown no page yet waits for it again: the next blank report
-    // would be taken for its page.
+    this.waitForPagesAgain(changed);
+    if (!saved) this.tree.forgetUnchanged();
+  }
+
+  /**
+   * A tab linked again that had shown no page yet waits for it again: the next blank report
+   * would be taken for its page.
+   */
+  private waitForPagesAgain(changed: ReadonlyMap<NodeId, TreeNode | null>): void {
     for (const [id, node] of changed) {
       if (node?.type === 'tab' && node.awaitsPage && !this.awaitingAddress.has(id)) {
         this.awaitingAddress.set(id, null);
       }
     }
-    if (!saved) this.tree.forgetUnchanged();
   }
 
   /**
@@ -4037,10 +4290,11 @@ export class TreeSync {
 
     const removed = [node, ...this.tree.descendantsOf(nodeId)];
     const result: DeleteResult = { windowIds: [], tabIds: [], reopen: [] };
+    let asked: AskedToClose | undefined;
     if (node.type === 'window') {
       if (node.chromeWindowId !== null) {
         this.noteClosing(nodeId);
-        this.closingByUs.add(node.chromeWindowId);
+        asked = this.noteAsked(nodeId, node.chromeWindowId, 'delete');
         result.windowIds.push(node.chromeWindowId);
         result.reopen.push(nodeId);
       }
@@ -4053,6 +4307,10 @@ export class TreeSync {
       }
     }
     this.removeNode(nodeId);
+    if (asked) {
+      this.noteAskedAfter(asked);
+      for (const windowId of result.windowIds) this.onClosing?.(windowId);
+    }
     return result;
   }
 

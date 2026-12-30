@@ -89,7 +89,15 @@ import {
 import { createBrowserActions } from './browser-actions';
 import { createBrowserEvents } from './browser-events';
 import { createPageTexts } from './page-texts';
-import { bringBack, browserWindows, gone, ignoreGone, keepOneOpen, tellView } from './browser-io';
+import {
+  bringBack,
+  browserWindows,
+  closeTabs,
+  closeWindows,
+  gone,
+  keepOneOpen,
+  tellView,
+} from './browser-io';
 import { Commit, errorText, notice, treeFromStore } from './commit';
 import { bringBackAfterCrash } from './crash-recovery';
 import { realTimer } from './time-limit';
@@ -480,7 +488,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     log,
     changed: () => state.syncEngine?.changed(),
     remotesChanged: () => broadcast({ type: 'remotes', remotes: allRemotes() }),
-    closeWindow: (windowId) => gone(browser.windows.remove(windowId)),
+    closeWindow: (windowId) => closeWindows([windowId]),
     beforeClosing: keepOneOpen,
     isPrivateWindow: (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
@@ -602,7 +610,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     },
     closeSmallWindow: (port, token) => {
       const tabId = smallWindowTab((port as Browser.runtime.Port).sender, token);
-      if (tabId !== undefined) void ignoreGone(browser.tabs.remove(tabId));
+      if (tabId !== undefined) void closeTabs(tabId);
     },
     showingNotices: (work) => unseenNotices.during(work),
     toFront: (windowId) => void bringBack(windowId),
@@ -1023,6 +1031,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       archiveSize: DEFAULT_ARCHIVE_SIZE,
       ...listsCtl.treeOptions(),
       onHeldBack: (windowId) => actions.lookAgainAt(windowId),
+      onClosing: (windowId) => actions.lookWhetherClosed(windowId),
       onReopenedClosing: (nodeId, windowId) => actions.finishBroughtBack(nodeId, windowId),
       onDecided: (windowId) => events.windowDecided(windowId),
       reopened: state.reopened,

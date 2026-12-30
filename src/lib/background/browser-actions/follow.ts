@@ -11,7 +11,7 @@ import { isNewTabPage } from '../../tree/new-tab';
 import { followableUrl } from '../../tree/openable';
 import { windowOf } from '../../tree/rules';
 import { ROOT_ID } from '../../tree/types';
-import { ignoreGone } from '../browser-io';
+import { closeTabs, closeWindows } from '../browser-io';
 import { toBrowserTab } from '../browser-read';
 import type { Background } from '../context';
 import type { GroupActions } from './groups';
@@ -56,10 +56,10 @@ export function createFollowActions(
         return;
       }
       await commit.backup({ pinned: true });
-      for (const id of close.windows) await ignoreGone(browser.windows.remove(id));
+      await closeWindows(close.windows);
       if (close.tabs.length > 0) {
         for (const id of close.tabs) state.quietTabs.add(id);
-        await ignoreGone(browser.tabs.remove(close.tabs));
+        await closeTabs(close.tabs);
       }
     });
   }

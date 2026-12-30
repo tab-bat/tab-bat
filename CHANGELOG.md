@@ -6,6 +6,7 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Fixed: when you close, delete or archive a window in Tab-Bat and one of its pages asks whether you really want to leave, and you stay, the window is back in the tree a few seconds later as it was, with a notice. Before, Tab-Bat no longer followed that window, and in Firefox Tab-Bat could stop responding altogether. If you choose "Leave" within a minute, the window ends up where you wanted it.
 - Fixed: with Tab-Bat's page open as a tab in a normal window (from a bookmark or restored with the session, for example), the whole window disappeared from the tree as soon as you opened the Tab-Bat window, and Tab-Bat no longer followed its tabs. Now that window stays in the tree, and the Tab-Bat window opens on its own.
 - Fixed: "Link open windows to saved ones", and importing a file whose windows are open, no longer separate a tab from its entry when its address has just changed. Before, the entry stayed behind as a saved tab with its note and the entries below it, and the open tab got a new one.
 

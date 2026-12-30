@@ -16,7 +16,7 @@ import { isOpenedPrivately, openedPrivately, type OpenedPrivately } from '../tre
 import { neverStored } from '../tree/private-list';
 import { ROOT_ID, type ListId, type NodeId, type TabNode } from '../tree/types';
 import type { Undoable } from './commit';
-import { canOpenPrivately, gone, ignoreGone } from './browser-io';
+import { canOpenPrivately, closeTabs, closeWindows, gone, ignoreGone } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
 
@@ -299,11 +299,11 @@ export function createPrivateWindowsController(
       const tab = await gone(browser.tabs.get(tabId));
       if (!isPrivate(tab?.windowId)) return;
       state.quietTabs.add(tabId);
-      return ignoreGone(browser.tabs.remove(tabId));
+      return closeTabs(tabId);
     }
     if (windowId !== undefined && !isPrivate(windowId)) return;
     const ids = windowId !== undefined ? [windowId] : [...privateWindowIds];
-    await Promise.all(ids.map((id) => ignoreGone(browser.windows.remove(id))));
+    await closeWindows(ids);
   }
 
   /**

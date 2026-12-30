@@ -5126,6 +5126,54 @@
     "tests": ["src/lib/background/browser-events.test.ts"]
   },
   {
+    "id": "stayed-open-comes-back",
+    "what": "a window that stays open though Tab-Bat closed it is followed again, else what is opened in it is lost",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (!this.takeBackStaying(read, asked)) return;",
+    "mutation": "return;",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "stayed-open-not-while-closing",
+    "what": "a late event of a window that is closing brings no entry back",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (this.now() - asked.at < CLOSE_LOOK_MS) return false;",
+    "mutation": "",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "stayed-open-private-stays-out",
+    "what": "a window of a private list that stays open never comes in as a new window of a normal list",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (!back && asked.keptPrivate) return false;",
+    "mutation": "",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "stayed-open-no-list-border",
+    "what": "nor one whose entry went over the border of a private list meanwhile",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "this.privacy.keptPrivate(listId) !== asked.keptPrivate ||",
+    "mutation": "",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "stayed-open-deletes-nothing-changed",
+    "what": "a window deleted, stayed open and changed since is not deleted when its page is left later",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (contentOf(nodes) !== stayed.content) return false;",
+    "mutation": "",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "closing-never-holds-the-queue",
+    "what": "a window whose page asks before it is left never holds up the queue, and with it every save",
+    "file": "src/lib/background/browser-io.ts",
+    "pattern": "await inTime(all, CLOSE_WAIT_MS, { timer: realTimer, late: () => undefined });",
+    "mutation": "await all;",
+    "tests": ["src/lib/background/still-open.test.ts"]
+  },
+  {
     "id": "key-with-its-check",
     "what": "a key of the storage locations is stored together with its key check",
     "file": "src/lib/sync/keystore.ts",

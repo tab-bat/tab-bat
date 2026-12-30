@@ -7,6 +7,7 @@ import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
 import { windowOf } from '../../tree/rules';
+import { CLOSE_LOOK_MS } from '../../tree/still-open';
 import { HOLD_SETTLE_MS } from '../../tree/sync';
 import { ROOT_ID, type NodeId } from '../../tree/types';
 import { neverStored } from '../../tree/private-list';
@@ -166,6 +167,37 @@ export function createTabActions(bg: Background) {
         });
       }, HOLD_SETTLE_MS),
     );
+  }
+
+  /** Browser windows Tab-Bat closed, with the time to look whether they are gone. */
+  const lookDue = new Map<number, number>();
+
+  /**
+   * Tab-Bat closes this browser window, and its entry says so already. A page can ask before it
+   * is left, and the user can stay: no event tells of it. So one still there a moment later is
+   * read again and comes back into the tree (`TreeSync.syncWindow`), which is said once for all
+   * windows closed together.
+   */
+  function lookWhetherClosed(windowId: number): void {
+    const wait = CLOSE_LOOK_MS + 100;
+    lookDue.set(windowId, Date.now() + wait);
+    setTimeout(() => {
+      if (lookDue.has(windowId)) commit.enqueue(followStillOpen);
+    }, wait);
+  }
+
+  async function followStillOpen(): Promise<Undoable | undefined> {
+    for (const [windowId, due] of [...lookDue]) {
+      if (due > Date.now()) continue;
+      lookDue.delete(windowId);
+      if (state.sync.isClosing(windowId)) await syncWindowById(windowId);
+    }
+    const open = state.sync.takeStayedOpen();
+    if (open.length > 0) {
+      log('window-stayed-open', { windowCount: open.length });
+      notify(t.background.windowsStayedOpen(open.length), { transient: true });
+    }
+    return adoptedStep();
   }
 
   /**
@@ -401,6 +433,7 @@ export function createTabActions(bg: Background) {
     adoptedStep,
     sayAdoptedPrivately,
     lookAgainAt,
+    lookWhetherClosed,
     settleHeldBack,
     settledEntry,
     openTabBelow,

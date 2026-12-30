@@ -40,7 +40,7 @@ import { canOpenAtStart } from '../tree/start-windows';
 import { canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
 import { nextOnCloseKnownSetting } from '../settings';
 import { canOpenWithWindow } from '../tree/start-tabs';
-import { ignoreGone, tellView } from './browser-io';
+import { closeTabs, closeWindows, tellView } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
 import type { StepNames } from './browser-actions/tabs';
 import { acrossUndo, type AcrossUndo } from './browser-actions/move';
@@ -228,7 +228,7 @@ export function createViewMessages(
     const moved = state.sync.moveToArchive(ids);
     const { archived, full, others, dropped } = moved;
     // First the windows: what is said comes last, when nothing can be left half done any more.
-    await Promise.all(moved.windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
+    await closeWindows(moved.windowIds);
     if (archived.length + full.length > 0) {
       // Counts only: nothing of the windows.
       log('move-to-archive', {
@@ -260,7 +260,7 @@ export function createViewMessages(
         !neverStored(listOf(state.sync.tree.map, nodeId))
       ) {
         const tabIds = state.sync.saveGroup(nodeId);
-        if (tabIds.length > 0) await ignoreGone(browser.tabs.remove(tabIds));
+        await closeTabs(tabIds);
         return { ...named, reopen: [nodeId] };
       }
       await saveAndClose(nodeId);
@@ -308,8 +308,8 @@ export function createViewMessages(
       }
       const result = state.sync.deleteNode(message.nodeId, { withChildren });
       if (!result) return;
-      await Promise.all(result.windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
-      if (result.tabIds.length > 0) await ignoreGone(browser.tabs.remove(result.tabIds));
+      await closeWindows(result.windowIds);
+      await closeTabs(result.tabIds);
       // A dissolved group lets go of its tabs in the browser, too.
       if (windowNodeId !== undefined) await applyGroups(windowNodeId);
       return { ...named, reopen: result.reopen };
