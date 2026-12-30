@@ -267,6 +267,7 @@ export function createBrowserEvents(
     // The tab in front shows another page (a new tab page that got an address): Labs.
     if (changeInfo.url !== undefined && tab.active) frontLater(tab.windowId, { again: false });
     enqueue(async () => {
+      state.sync.tabSeen(tabId, tab.windowId, tab.incognito);
       const browserTab = toBrowserTab(tab);
       // Chrome unpins a tab just before it closes it: the entry keeps its pin until the
       // tab is seen unpinned after a moment (see `unpin.ts`). The timer starts here, in
@@ -481,6 +482,7 @@ export function createBrowserEvents(
       // this one event noted them).
       if (!tab.incognito) log('tab-replaced', { addedTab: addedTabId, removedTab: removedTabId });
       const added = toBrowserTab(tab);
+      state.sync.windowSeen(tab.windowId, tab.incognito);
       if (added) state.sync.tabReplaced(added, removedTabId);
     });
   }

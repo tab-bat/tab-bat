@@ -1791,6 +1791,8 @@ describe('TreeSync', () => {
         second.reconcile([{ ...restored(7), incognito: true }], { newSession: true });
 
         expect((second.tree.get(saved.id) as WindowNode).chromeWindowId).toBeNull();
+        // Never paired, not only let go of again: such a window would close.
+        expect(second.takeLetGo()).toEqual([]);
       });
     });
 

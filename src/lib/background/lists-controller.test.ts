@@ -187,6 +187,8 @@ async function setup(lists: ListInfo[], extra: Partial<ListsDeps> = {}) {
       closed.push(windowId);
       return Promise.resolve();
     },
+    // There, with nothing open that is not saved.
+    readWindow: (id) => Promise.resolve({ id, tabs: [] }),
     ...extra,
   });
   await ctl.load();

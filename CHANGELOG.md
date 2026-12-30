@@ -28,6 +28,8 @@ Patch versions that only polished the preceding release are grouped under one he
 - The privacy policy and the help now say it exactly: when you switch on "Also search the text of pages", Tab-Bat reads the pages that are open at that moment, and then each page as it loads. Before, they named only the pages loaded later. What Tab-Bat does has not changed.
 - WebDAV: a folder listing that the server sends broken no longer keeps Tab-Bat busy for minutes. If one folder there holds more files than Tab-Bat can read (at least 70,000), it now says so and what helps, instead of calling the data damaged.
 - WebDAV: Tab-Bat now uses a folder listing only when it is complete. Any other answer, such as a login page or a listing cut off, counts as not read, and Tab-Bat tries again later.
+- If your browser opens every window as a private window (Chrome with Incognito forced, for example by an organization), a saved window opens as one of the private windows. Its entry stays saved, and what you do in the private window is not saved. Opening the entry again brings that window to the front.
+- When a private list no longer opens in private windows, its private windows close only after they are saved in the list. A window with a page that is not saved there stays open under "Private windows", and Tab-Bat says so.
 
 ## 1.6.1 – 2026-12-30
 
