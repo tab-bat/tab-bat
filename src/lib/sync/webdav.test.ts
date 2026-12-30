@@ -1,5 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { MAX_LISTING_BYTES } from '../limits';
+import { expectInBudget, LONG_TEST_MS } from '../test/large';
 import { DavError, parseMultistatus, WebDav } from './webdav';
+
+// Only a budget fails the test that measures time (see `test/large.ts`).
+vi.setConfig({ testTimeout: LONG_TEST_MS });
 
 describe('parseMultistatus', () => {
   it('reads folders and files with any prefix, without the folder itself', () => {
@@ -19,6 +24,22 @@ describe('parseMultistatus', () => {
         { name: 'keycheck.json', folder: false, etag: '"abc"' },
       ],
     );
+  });
+
+  it('reads tags with attributes, spaces, line breaks and any case, as servers write them', () => {
+    const xml = `<multistatus xmlns="DAV:">
+  <RESPONSE xmlns:x="urn:x"
+    ><href >/dav/a.json</href ><propstat><prop><resourcetype/><getetag
+    >W/"1"</getetag></prop></propstat><responsedescription>fine</responsedescription></RESPONSE >
+  <response/>
+  <response><href/></response>
+  <response><href>/dav/sub/</href><propstat><prop><resourcetype><collection xmlns="DAV:"
+    /></resourcetype><getetag/></prop></propstat></response>
+</multistatus>`;
+    expect(parseMultistatus(xml, 'https://cloud.example/dav/')).toEqual([
+      { name: 'a.json', folder: false, etag: 'W/"1"' },
+      { name: 'sub', folder: true },
+    ]);
   });
 });
 
@@ -129,6 +150,51 @@ describe('WebDav', () => {
     });
     serve(() => ({ status: 412 }));
     await expect(dav().move('old', 'new')).rejects.toMatchObject({ status: 412 });
+  });
+
+  /**
+   * A listing as Apache writes it, the longest of the servers known: every entry with its own
+   * namespaces, and the longest names Tab-Bat gives (a pack in a device's folder of a list).
+   */
+  const apacheEntry = (
+    href: string,
+  ) => `<D:response xmlns:lp1="DAV:" xmlns:lp2="http://apache.org/dav/props/">
+<D:href>${href}</D:href>
+<D:propstat>
+<D:prop>
+<lp1:resourcetype/>
+<lp1:getlastmodified>Mon, 16 Nov 2026 20:00:00 GMT</lp1:getlastmodified>
+<lp1:getetag>"1a2b3c-5d6e7f8a9b0c1"</lp1:getetag>
+</D:prop>
+<D:status>HTTP/1.1 200 OK</D:status>
+</D:propstat>
+</D:response>
+`;
+  const packs =
+    '/dav/Tab%20Bat/Backups%20of%20my%20browser/lists/3f2b8c1e-5a4d-4e6f-9b7a-1c2d3e4f5a6b/events/7d8e9f0a-1b2c-4d3e-8f4a-5b6c7d8e9f0a';
+
+  it('a folder of 18,000 files is listed whole, and quickly', async () => {
+    const names = Array.from(
+      { length: 18_000 },
+      (_, i) => `${String(i + 1).padStart(10, '0')}.json`,
+    );
+    const body = `<?xml version="1.0" encoding="utf-8"?>
+<D:multistatus xmlns:D="DAV:">${names.map((name) => apacheEntry(`${packs}/${name}`)).join('')}</D:multistatus>`;
+    expect(body.length).toBeLessThan(MAX_LISTING_BYTES);
+    serve(() => ({ status: 207, body }));
+    const started = performance.now();
+    const listed = await dav().list('lists');
+    expectInBudget('list', 1500, performance.now() - started);
+    expect(listed.map((entry) => entry.name)).toEqual(names);
+  });
+
+  it('a listing above its bound is refused as not read, never as an empty folder', async () => {
+    const body = ' '.repeat(MAX_LISTING_BYTES + 1);
+    serve(() => ({ status: 207, body }));
+    await expect(dav().list('lists')).rejects.toThrow('damaged');
+    await expect(dav().stat('lists/a.json')).rejects.toThrow('damaged');
+    // A file may be larger than a listing.
+    expect(await dav().get('lists/a.json')).toHaveLength(MAX_LISTING_BYTES + 1);
   });
 
   it('list and stat read the multistatus answer (207)', async () => {

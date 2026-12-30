@@ -216,6 +216,32 @@ describe('patterns over outside HTML take linear time', () => {
   });
 });
 
+describe('a WebDAV listing is read in one pass', () => {
+  const folder = 'https://dav.example/tb/';
+  const inOne = (body: string) => `<d:multistatus xmlns:d="DAV:">${body}</d:multistatus>`;
+  const entry = '<d:response><d:href>/tb/a.json</d:href></d:response>';
+
+  it('100,000 opening tags without a closing one', async () => {
+    const cases = {
+      'response, no end': inOne('<d:response>'.repeat(100_000)),
+      'response, no end of the tag': `<d:multistatus xmlns:d="DAV:">${'<d:response '.repeat(100_000)}`,
+      'href, no end': inOne(`<d:response>${'<d:href>'.repeat(100_000)}</d:response>`),
+      'href, no end of the tag': `<d:response>${'<d:href '.repeat(100_000)}</d:response>`,
+      'etag, no end': inOne(
+        `<d:response><d:href>/tb/a</d:href>${'<d:getetag>'.repeat(100_000)}</d:response>`,
+      ),
+    };
+    for (const [name, xml] of Object.entries(cases)) {
+      expectInBudget(name, 500, await timed(() => parseMultistatus(xml, folder)));
+    }
+  });
+
+  it('what comes before the broken part is still read', () => {
+    const xml = inOne(entry + '<d:response>'.repeat(10));
+    expect(parseMultistatus(xml, folder).map((each) => each.name)).toEqual(['a.json']);
+  });
+});
+
 describe('files and downloads have a size bound', () => {
   it('a file to import or of settings larger than the bound is not read', async () => {
     let read = false;

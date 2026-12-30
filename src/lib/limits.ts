@@ -48,6 +48,13 @@ export const MAX_FILE_BYTES = 256 * MIB;
 export const MAX_DOWNLOAD_BYTES = 64 * MIB;
 
 /**
+ * Bytes of one folder listing of a WebDAV server. An entry takes about 350 to 900 bytes,
+ * depending on the server: at least 18,000 files in one folder. The fullest folder is that of
+ * one device's packs in a list, which grows until every device has read them.
+ */
+export const MAX_LISTING_BYTES = 16 * MIB;
+
+/**
  * Characters of one pack as this device writes it (sealed). A pack is the same file in every
  * place, so this is below what any of them takes for one file (the Tab-Bat server: 4 MiB per
  * file and event); more events go into several packs with numbers in a row.

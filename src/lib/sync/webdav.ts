@@ -3,7 +3,8 @@
  * servers. Files only below the address the user gave; Basic auth with an app password.
  */
 
-import { REQUEST_TIMEOUT_MS } from '../limits';
+import { forwardSearch } from '../html-entities';
+import { MAX_LISTING_BYTES, REQUEST_TIMEOUT_MS } from '../limits';
 import { boundedText, isEntryName, pathParts, type StoreEntry, type SyncStore } from './store';
 
 export type DavEntry = StoreEntry;
@@ -102,7 +103,7 @@ export class WebDav implements SyncStore {
       ok: [404],
     });
     if (response.status === 404) return [];
-    return parseMultistatus(await boundedText(response), this.url(path));
+    return parseMultistatus(await boundedText(response, MAX_LISTING_BYTES), this.url(path));
   }
 
   /** A file's date and tag, or undefined if there is none. */
@@ -115,7 +116,7 @@ export class WebDav implements SyncStore {
     if (response.status === 404) return undefined;
     // Depth 0 answers with the file itself; read it as the only entry of its folder.
     const folder = this.url(path.split('/').slice(0, -1).join('/')) + '/';
-    return parseMultistatus(await boundedText(response), folder)[0];
+    return parseMultistatus(await boundedText(response, MAX_LISTING_BYTES), folder)[0];
   }
 
   /** Whether the address and the login work (by listing the top folder). */
@@ -125,16 +126,39 @@ export class WebDav implements SyncStore {
 }
 
 /**
- * The entries of a PROPFIND answer, without the folder that was listed. Read with patterns
- * rather than an XML parser: the background service worker has none. Servers use any
- * namespace prefix (d:, D:, none).
+ * The elements of one name in an XML text, first to last: any namespace prefix (d:, D:,
+ * none), any case. `next` gives what the first one from `from` on holds and where it ends;
+ * undefined when none follows, or the next is never closed.
+ *
+ * Opening tag, its end and the closing tag are searched one after the other, in one pass
+ * over the text (`forwardSearch`): one pattern for all three starts again at every opening
+ * tag that has no end, and the server that sends such a text would hold the background for
+ * minutes.
+ */
+function elements(
+  xml: string,
+  name: string,
+): (from: number) => { content: string; end: number } | undefined {
+  const nextOpen = forwardSearch(xml, new RegExp(String.raw`<(?:[\w-]+:)?${name}(?=[\s/>])`, 'gi'));
+  const nextTagEnd = forwardSearch(xml, />/g);
+  const nextClose = forwardSearch(xml, new RegExp(String.raw`</(?:[\w-]+:)?${name}\s*>`, 'gi'));
+  return (from) => {
+    const open = nextOpen(from);
+    const tagEnd = open && nextTagEnd(open.index);
+    if (!tagEnd) return undefined;
+    const start = tagEnd.index + 1;
+    if (xml[tagEnd.index - 1] === '/') return { content: '', end: start };
+    const close = nextClose(start);
+    return close && { content: xml.slice(start, close.index), end: close.index + close[0].length };
+  };
+}
+
+/**
+ * The entries of a PROPFIND answer, without the folder that was listed. Read by searching
+ * for its tags rather than with an XML parser: the background service worker has none.
  */
 export function parseMultistatus(xml: string, folderUrl: string): DavEntry[] {
-  const tag = (name: string, text: string) =>
-    new RegExp(
-      String.raw`<(?:[\w-]+:)?${name}\b[^>]*?(?:/>|>([\s\S]*?)</(?:[\w-]+:)?${name}>)`,
-      'i',
-    ).exec(text);
+  const first = (name: string, text: string) => elements(text, name)(0)?.content;
   const unescapeXml = (text: string) =>
     text
       .replace(/&lt;/g, '<')
@@ -144,11 +168,10 @@ export function parseMultistatus(xml: string, folderUrl: string): DavEntry[] {
       .replace(/&amp;/g, '&');
   const folderPath = decodeURIComponent(new URL(folderUrl).pathname).replace(/\/$/, '');
   const entries: DavEntry[] = [];
-  const responses = xml.matchAll(
-    /<(?:[\w-]+:)?response\b[^>]*>([\s\S]*?)<\/(?:[\w-]+:)?response>/gi,
-  );
-  for (const [, body = ''] of responses) {
-    const href = unescapeXml(tag('href', body)?.[1]?.trim() ?? '');
+  const nextResponse = elements(xml, 'response');
+  for (let found = nextResponse(0); found; found = nextResponse(found.end)) {
+    const body = found.content;
+    const href = unescapeXml(first('href', body)?.trim() ?? '');
     let path: string;
     try {
       path = decodeURIComponent(new URL(href, folderUrl).pathname).replace(/\/$/, '');
@@ -161,11 +184,11 @@ export function parseMultistatus(xml: string, folderUrl: string): DavEntry[] {
     // A name that is no name in a folder (`..`, with a slash once decoded) is passed over:
     // further paths are built from it.
     if (!isEntryName(name)) continue;
-    const modified = tag('getlastmodified', body)?.[1]?.trim();
-    const etag = tag('getetag', body)?.[1]?.trim();
+    const modified = first('getlastmodified', body)?.trim();
+    const etag = first('getetag', body)?.trim();
     entries.push({
       name,
-      folder: tag('collection', body) !== null,
+      folder: first('collection', body) !== undefined,
       ...(modified ? { modified: Date.parse(modified) } : {}),
       ...(etag ? { etag: unescapeXml(etag) } : {}),
     });
