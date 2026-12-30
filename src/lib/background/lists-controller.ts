@@ -70,9 +70,15 @@ import {
   neverStored,
   opensPrivately,
   stoppedOpeningPrivately,
+  type WindowInList,
   type ListPrivacy,
 } from '../tree/private-list';
-import { DEFAULT_ARCHIVE_SIZE, UNLIMITED_ARCHIVE, type TreeSync } from '../tree/sync';
+import {
+  DEFAULT_ARCHIVE_SIZE,
+  UNLIMITED_ARCHIVE,
+  type BrowserWindow,
+  type TreeSync,
+} from '../tree/sync';
 import { Tree } from '../tree/tree';
 import {
   MAIN_LIST,
@@ -197,6 +203,8 @@ export interface ListsDeps {
   closeWindow?: (windowId: number) => Promise<void>;
   /** Before windows close for good: keeps the browser from quitting with them (`keepOneOpen`). */
   beforeClosing?: (windowIds: readonly number[]) => Promise<void>;
+  /** A window as the browser has it now; undefined when it is gone or cannot be read. */
+  readWindow?: (windowId: number) => Promise<BrowserWindow | undefined>;
   /** Whether a browser window is a private one. Without it, none is. */
   isPrivateWindow?: (windowId: number) => boolean;
   /** Saves and closes an open window or tab. */
@@ -513,6 +521,7 @@ export class ListsController {
       listOrder: () => [...this.lists.map((list) => list.id), PRIVATE_LIST],
       privacy: this.privacy,
       listForPrivateWindow: () => this.listForPrivateWindow(),
+      isPrivateWindow: (windowId: number) => this.deps.isPrivateWindow?.(windowId) ?? false,
       archiveSizeOf: (id: ListId) => this.lists.find((list) => list.id === id)?.archiveSize,
       // What is in the tree, not what is wanted: a list on its way out is still here.
       activeLists: () => [
@@ -1323,6 +1332,9 @@ export class ListsController {
     const before = this.lists;
     const after = edit(before);
     this.lists = after;
+    // Also when a write below fails: the lists here say already how their windows open.
+    const stopped = stoppedOpeningPrivately(before, after);
+    if (stopped.length > 0) this.deps.commit.enqueue(() => this.closeStoppedPrivately(stopped));
     await this.keepLists(after);
     await this.settings.editLists((now) => {
       const next = edit(now);
@@ -1394,11 +1406,6 @@ export class ListsController {
   async editLists(change: ListsChange): Promise<void> {
     const { before, after } = await this.changeLists(change);
     if (after === before) return;
-    // Made public or set to open in normal windows on another device.
-    const stopped = stoppedOpeningPrivately(before, after);
-    if (stopped.length > 0) {
-      this.deps.commit.enqueue(() => this.closeStoppedPrivately(stopped));
-    }
     // A smaller archive from another device goes the same way as one made here. Compared
     // here: once the storage reports the lists, they are these already.
     const shrunk = shrunkArchives(before, after);
@@ -1416,10 +1423,9 @@ export class ListsController {
     for (const listId of listIds) {
       // Asked again in the queue: it may open privately again by now.
       if (this.privately(listId) || this.openWindowsOf(listId).length === 0) continue;
-      this.closePrivateWindowsSaved(listId);
+      this.closePrivateWindowsSaved(listId, this.deps.notify);
       // Without the list: the log names no private list.
       this.log('private-windows-closed');
-      this.deps.notify?.(t.background.privateWindowsClosed(this.listName(listId)));
     }
   }
 
@@ -1828,16 +1834,74 @@ export class ListsController {
     return { ...done, notReached };
   }
 
-  /** Saves a list's open windows in it and closes them in the browser. */
-  private closePrivateWindowsSaved(listId: ListId): void {
+  /**
+   * Private windows leave the lists that do not open privately, saved in them (see
+   * `TreeSync.checkKinds`), and close once that is stored, as when a list stops opening privately
+   * (decision 0002). Run before every save, and at the start with its own way to `say` it.
+   */
+  leaveOtherKind(say = this.deps.notify): void {
+    this.sync.checkKinds();
+    const left = this.sync.takeLetGo();
+    if (left.length === 0) return;
+    // Without the list: the log names no private list.
+    this.log('private-windows-closed');
+    this.closeOnceSaved(left, say);
+  }
+
+  /**
+   * Closes windows whose entries became saved ones in the task running now: only once those are
+   * in the database.
+   */
+  private closeOnceSaved(windows: readonly WindowInList[], say?: (message: string) => void): void {
+    const { commit } = this.deps;
+    if (windows.length === 0) return;
+    commit.enqueue(() =>
+      commit.whenSaved(() => commit.enqueue(() => this.closeSaved(windows, say))),
+    );
+  }
+
+  /**
+   * A private window that went on to a page its saved entries do not have stays open, as one of
+   * the private windows: that page is not stored, and closed, it would be gone.
+   */
+  private async closeSaved(
+    windows: readonly WindowInList[],
+    say?: (message: string) => void,
+  ): Promise<void> {
     const closing: number[] = [];
+    const open = new Set<ListId>();
+    for (const { windowId, listId } of windows) {
+      const read = await this.deps.readWindow?.(windowId);
+      if (!this.sync.isClosing(windowId)) {
+        // In the tree again by its own kind (a save that took long), or closed meanwhile.
+        if (read) open.add(listId);
+        continue;
+      }
+      if (read?.incognito && !this.sync.savedAsOpen(read)) {
+        this.sync.leaveOpen(read);
+        open.add(listId);
+      } else closing.push(windowId);
+    }
+    this.sync.closingNow(closing);
+    this.closeWindows(closing);
+    for (const listId of new Set(windows.map((window) => window.listId))) {
+      const name = this.listName(listId);
+      // Said also where the closing itself was agreed to before: this one did not close.
+      if (open.has(listId)) (say ?? this.deps.notify)?.(t.background.privateWindowsLeft(name));
+      else say?.(t.background.privateWindowsClosed(name));
+    }
+  }
+
+  /** Saves a list's open windows in it and closes them in the browser once they are stored. */
+  private closePrivateWindowsSaved(listId: ListId, say?: (message: string) => void): void {
+    const closing: WindowInList[] = [];
     for (const id of this.openWindowsOf(listId)) {
       const node = this.sync.tree.require(id);
       if (node.type !== 'window' || node.chromeWindowId === null) continue;
-      closing.push(node.chromeWindowId);
+      closing.push({ nodeId: id, windowId: node.chromeWindowId, listId });
       this.sync.saveWindow(id);
     }
-    for (const windowId of closing) void this.deps.closeWindow?.(windowId);
+    this.closeOnceSaved(closing, say);
   }
 
   /**

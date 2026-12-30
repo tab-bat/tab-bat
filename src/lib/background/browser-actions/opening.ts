@@ -20,6 +20,7 @@ import { placeForOpening, workAreas, type WindowBounds } from '../../screen';
 import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
 import { openingTabs, opensAsItWas, opensWith, type OpenBefore } from '../../tree/open-window';
+import { openedPrivately } from '../../tree/opened-privately';
 import { windowOf } from '../../tree/rules';
 import type { BrowserTab, RestorePlan } from '../../tree/sync';
 import type { GroupNode, ListId, NodeId, TabNode, WindowNode } from '../../tree/types';
@@ -622,6 +623,7 @@ export function createOpeningActions(
     // A list that opens privately opens its windows as private windows.
     const incognito = privately(listOf(state.sync.tree.map, plan.windowNodeId));
     const extra = incognito ? { incognito } : {};
+    if (!incognito && (await showPrivatelyOpen(plan, opening))) return false;
     // The browser did not answer in time: the window counts as not opened, its entries stay
     // saved; if it answers after all, the window it made is taken over (`openedLate`).
     let gaveUp = false;
@@ -659,6 +661,10 @@ export function createOpeningActions(
       // ignore: refused: said to the user right below; the window stays saved.
       (await createWindowAt(place, extra, { late: waited(false) }).catch(() => undefined));
     if (created?.id === undefined) return notOpened();
+    if (created.incognito && !incognito) {
+      await openInsteadPrivately(plan, opening, created, withFirst?.first.node);
+      return false;
+    }
     state.sync.linkWindow(plan.windowNodeId, created.id, { fromArchive: true });
     const firstTab =
       withFirst &&
@@ -720,6 +726,128 @@ export function createOpeningActions(
     );
     return false;
   }
+
+  /**
+   * The browser made a private window for a saved window whose list opens normal ones (it opens
+   * every window privately): never linked to the entry, whose pages are stored (decision 0002).
+   * The planned tabs open there as those of any private window, the entry stays saved, and that
+   * is said. `first`: the entry whose tab the window came with; without it, an empty tab.
+   */
+  async function openInsteadPrivately(
+    plan: Extract<RestorePlan, { kind: 'window' }>,
+    opening: OpeningWindow,
+    window: Browser.windows.Window,
+    first: TabNode | undefined,
+  ): Promise<void> {
+    const windowId = window.id!;
+    const ownTab = window.tabs?.[0]?.id;
+    log('window-made-private', { tabCount: plan.tabs.length });
+    broadcast({ type: 'window-opened', windowId });
+    fitAfterAction(windowId);
+    if (first?.pinned && ownTab !== undefined) {
+      await ignoreGone(browser.tabs.update(ownTab, { pinned: true }));
+    }
+    const open = new Map<NodeId, number>();
+    if (first && ownTab !== undefined) open.set(first.id, ownTab);
+    const staySaved = await openTabsPrivately(plan, opening, windowId, open);
+    if (!first && ownTab !== undefined && open.size > 0) await closeTabs(ownTab);
+    await state.openedInstead?.note(plan.windowNodeId, windowId, entriesOpen(plan, open));
+    // In the tree by its own kind, before the browser's events.
+    await syncWindowById(windowId);
+    notify(t.background.openedInsteadPrivately);
+    tellStaySaved(staySaved, open.size > 0);
+  }
+
+  /**
+   * Whether a saved window is open already in the private window the browser made for it
+   * (`openInsteadPrivately`): that one comes to the front, with what is asked for and not open
+   * in it yet, instead of another private window with each click on the entry.
+   */
+  async function showPrivatelyOpen(
+    plan: Extract<RestorePlan, { kind: 'window' }>,
+    opening: OpeningWindow,
+  ): Promise<boolean> {
+    const there = await state.openedInstead?.of(plan.windowNodeId);
+    if (!there) return false;
+    const { windowId, opened } = there;
+    // ignore: the window is gone: it opens anew.
+    const tabs = await browser.tabs.query({ windowId }).catch(() => []);
+    if (tabs.length === 0) return false;
+    const now = new Set(tabs.map((tab) => tab.id));
+    const open = new Map(opened.flatMap((o) => (now.has(o.tabId) ? [[o.id, o.tabId]] : [])));
+    const staySaved = await openTabsPrivately(plan, opening, windowId, open);
+    const known = new Set(opened.map((o) => o.id));
+    const added = entriesOpen(plan, open).filter((entry) => !known.has(entry.id));
+    if (added.length > 0) {
+      await state.openedInstead?.note(plan.windowNodeId, windowId, [...opened, ...added]);
+      await syncWindowById(windowId);
+    }
+    await ignoreGone(browser.windows.update(windowId, { focused: true }));
+    notify(t.background.openPrivatelyAlready, { transient: true });
+    tellStaySaved(staySaved, open.size > 0);
+    return true;
+  }
+
+  /**
+   * Opens the planned tabs that are not open yet (`open`: entry → tab, filled here) in a private
+   * window without linking them, and brings one to the front. Gives the titles of those that
+   * cannot open there.
+   */
+  async function openTabsPrivately(
+    { tabs }: Extract<RestorePlan, { kind: 'window' }>,
+    opening: OpeningWindow,
+    windowId: number,
+    open: Map<NodeId, number>,
+  ): Promise<string[]> {
+    const staySaved: string[] = [];
+    const front = frontTab(tabs, opening.front);
+    const later = unloadLater();
+    // The tab the window came with has its place: those before it open to its left.
+    const firstAt = open.size === 1 ? tabs.findIndex((tab) => open.has(tab.id)) : -1;
+    let before = 0;
+    for (const [at, tab] of tabs.entries()) {
+      if (open.has(tab.id)) continue;
+      const how = tabOpening(tab.url, { privateWindow: true, ownOrigin: ownOrigin() });
+      const asleep = unloadedIn(tab, opening.loads ?? 'all', tab === front);
+      state.openingSaved++;
+      try {
+        if (how === 'stay-saved') throw new Error('not in a private window');
+        const made = await createTab(
+          {
+            windowId,
+            index: at < firstAt ? before : undefined,
+            url: isNewTabPage(tab.url) ? undefined : tab.url,
+            pinned: tab.pinned,
+            active: false,
+          },
+          asleep ? { title: tab.title, later } : undefined,
+        );
+        if (made.id !== undefined) open.set(tab.id, made.id);
+        if (at < firstAt) before++;
+      } catch {
+        // ignore: said by the caller: it stays saved.
+        staySaved.push(tab.title);
+      } finally {
+        state.openingSaved--;
+      }
+    }
+    await later.finish();
+    const shown = (front && open.get(front.id)) ?? tabs.flatMap((t) => open.get(t.id) ?? [])[0];
+    if (shown !== undefined) await ignoreGone(browser.tabs.update(shown, { active: true }));
+    return staySaved;
+  }
+
+  /** The planned entries that are open privately, for "Update the entry" on closing. */
+  const entriesOpen = (
+    { tabs }: Extract<RestorePlan, { kind: 'window' }>,
+    open: ReadonlyMap<NodeId, number>,
+  ) => {
+    const there = tabs.filter((tab) => open.has(tab.id));
+    return openedPrivately(
+      there,
+      there.map((tab) => ({ id: open.get(tab.id)! })),
+    );
+  };
 
   /**
    * Creates the window of a saved window with the tab that comes to the front (see
@@ -968,7 +1096,12 @@ export function createOpeningActions(
       ),
     );
     // Not one that comes back: in the tree at once, whatever it shows.
-    if (created?.id !== undefined) state.sync.openedByUs(created.id);
+    if (created?.id !== undefined) {
+      state.sync.openedByUs(created.id);
+      // Not always the kind asked for (`openInsteadPrivately`); without it, not known yet.
+      const { incognito } = created as { incognito?: boolean };
+      if (incognito !== undefined) state.sync.windowSeen(created.id, incognito);
+    }
     return created;
   }
 

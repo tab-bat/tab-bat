@@ -175,6 +175,11 @@ export interface CommitDeps {
   /** How many backups to keep, and how often to make one (from the settings). */
   backupsKept: () => number;
   backupIntervalMs: () => number;
+  /**
+   * Before what a task changed is saved: private windows leave the lists that do not open
+   * privately (`ListsController.leaveOtherKind`).
+   */
+  beforeSave?: () => void;
   /** Changes were saved: for the sync. */
   saved?: () => void;
   /** The nodes of the private list, for the session's memory; never throws. */
@@ -743,6 +748,7 @@ export class Commit {
     revert: () => void = () => undefined,
   ): Promise<void> {
     const sync = this.sync;
+    this.deps.beforeSave?.();
     sync.normalizeLists();
     this.guardCrossings(sync.tree, 'parked');
     const changes = this.unsaved.withEarlier(sync.tree.takeChanges(), sync.tree);
@@ -913,6 +919,7 @@ export class Commit {
     { fromElsewhere = false, answers }: { fromElsewhere?: boolean; answers?: string } = {},
   ): Promise<void> {
     const sync = this.sync;
+    this.deps.beforeSave?.();
     // Tab by tab: a reading mark this step took away moves on, in the same step. Not for
     // what came from elsewhere, nor for undo and redo, which put the marks back themselves.
     const kind = undoable?.kind ?? 'step';

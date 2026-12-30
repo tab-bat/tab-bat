@@ -287,6 +287,52 @@ test('a private window leaves no trace', { timeout: 180000 }, async (t) => {
     },
   );
 
+  await t.test(
+    'a list that stops opening privately closes its private windows, saved',
+    async () => {
+      const id = `stops${randomBytes(6).toString('hex')}`;
+      const url = pages.url(id);
+      await s.ask({
+        type: 'lists-edit',
+        edit: { kind: 'create', id, name: 'Stops', archiveSize: 50 },
+      });
+      await s.ask({ type: 'lists-private', listId: id, private: true });
+      await s.ask({ type: 'lists-edit', edit: { kind: 'open-privately', listId: id, on: true } });
+      await s.send({
+        type: 'import',
+        target: 'keep',
+        data: {
+          ...backupOf([{ id: 's', name: 'Stops window', listId: id, tabs: [{ id: 's1', url }] }]),
+          lists: [{ id, name: 'Stops', private: true, openPrivately: true }],
+        },
+      });
+      const stopping = await waitFor(async () =>
+        (await s.nodes()).find((n) => n.name === 'Stops window'),
+      );
+      await s.send({ type: 'restore', nodeId: stopping.id, confirmed: true });
+      const node = async () => (await s.nodes()).find((n) => n.id === stopping.id);
+      const opened = await waitFor(async () => (await node())?.chromeWindowId);
+      assert.ok(opened, 'its window is open');
+      const shows = () =>
+        s.run(
+          (windowId) =>
+            chrome.windows.get(windowId, { populate: true }).then(
+              (w) => w.incognito && w.tabs.map((x) => x.url),
+              () => 'closed',
+            ),
+          opened,
+        );
+      assert.ok(await waitFor(async () => (await shows()).includes(url)), 'as a private window');
+      await s.ask({ type: 'lists-edit', edit: { kind: 'open-privately', listId: id, on: false } });
+      assert.ok(await waitFor(async () => (await shows()) === 'closed'), 'its window closed');
+      assert.equal((await node())?.chromeWindowId, null, 'the entry is saved');
+      assert.ok(
+        (await s.nodes()).some((n) => n.parentId === stopping.id && n.url === url),
+        'with its tab',
+      );
+    },
+  );
+
   await t.test('a private window of a list that opens privately is saved when closed', async () => {
     // As in the settings: a list, made private (a key), set to open privately.
     await s.setStorage({ openWarningTabs: 2 });

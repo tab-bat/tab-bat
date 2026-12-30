@@ -377,6 +377,7 @@ export async function testBackground({
     },
     backupsKept: () => 20,
     keptPrivate: () => listsCtl.keptPrivateIds(),
+    beforeSave: () => listsCtl.leaveOtherKind(),
     backupIntervalMs: () => backupIntervalMs,
     keepInSession: (nodes) => keepInSession({ privateList: nodes }),
     keepUndo: (steps) => keepInSession({ [UNDO_SESSION_KEY]: steps }),
@@ -409,6 +410,8 @@ export async function testBackground({
     joins: () => listSync,
     closeWindow: (windowId) => gone(browser.windows.remove(windowId)),
     beforeClosing: keepOneOpen,
+    readWindow: (windowId) => bg.read.window(windowId),
+    notify: (message) => bg.notify(message),
     isPrivateWindow: (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
     // As in the tracker; `actions` are made below, from `bg`, and only called later.
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
@@ -659,6 +662,7 @@ export async function testBackground({
         backupFailed: () => undefined,
         matchFailed: () => undefined,
       });
+      listsCtl.leaveOtherKind();
       commit.restoreSteps(kept.session[UNDO_SESSION_KEY], (id) => listsCtl.usableForUndo(id));
       await actions.resumeOpening(windows.map((w) => w.id).filter((id) => !linkedBefore.has(id)));
       await listsCtl.applyListStatus();

@@ -25,7 +25,7 @@ import { holdsJust } from '../tree/cleanup';
 import { tabsToUnload } from '../tree/discard';
 import { windowOf } from '../tree/rules';
 import { listAt, listOf } from '../tree/lists';
-import { looseIntoList, movesIntoList, neverStored } from '../tree/private-list';
+import { looseIntoList, movesIntoList, neverStored, windowFits } from '../tree/private-list';
 import {
   isListId,
   MAIN_LIST,
@@ -36,6 +36,7 @@ import {
   type TabNode,
   type WindowNode,
 } from '../tree/types';
+import type { BrowserWindow } from '../tree/sync';
 import { canOpenAtStart } from '../tree/start-windows';
 import { canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
 import { nextOnCloseKnownSetting } from '../settings';
@@ -123,6 +124,15 @@ export function createViewMessages(
   const { closePrivate, adoptPrivate, privateWindowsNow, openPrivate, privateTabsOf } =
     privateWindows;
   const privately = (id: ListId) => bg.lists.privately(id);
+  /**
+   * Whether a new window goes into a list: only one of its kind. The browser may have made a
+   * private one all the same: that stays with the private windows, and it is said.
+   */
+  const fitsList = (window: BrowserWindow, id: ListId) => {
+    const fits = windowFits({ opensPrivately: privately }, id, window);
+    if (!fits) notify(t.background.newWindowPrivate);
+    return fits;
+  };
   /** Whether a list is one of this device's lists (the private windows among them). */
   const listKnown = (id: ListId) =>
     id === MAIN_LIST || neverStored(id) || bg.lists.lists.some((list) => list.id === id);
@@ -445,7 +455,9 @@ export function createViewMessages(
       const nodeId = state.sync.tree
         .childrenOf(ROOT_ID)
         .find((n) => n.type === 'window' && n.chromeWindowId === created.id)?.id;
-      if (nodeId !== undefined) state.sync.move(nodeId, message.afterId, 'after', { alone: true });
+      if (nodeId === undefined) return;
+      if (!fitsList(window, listAt(state.sync.tree.map, message.afterId))) return;
+      state.sync.move(nodeId, message.afterId, 'after', { alone: true });
       return;
     },
     paste: async (message) => {
@@ -805,7 +817,8 @@ export function createViewMessages(
       const nodeId = state.sync.tree
         .childrenOf(ROOT_ID)
         .find((n) => n.type === 'window' && n.chromeWindowId === created.id)?.id;
-      if (nodeId !== undefined) state.sync.tree.update(nodeId, { listId: message.listId });
+      if (nodeId === undefined || !fitsList(window, message.listId)) return;
+      state.sync.tree.update(nodeId, { listId: message.listId });
       return;
     },
     'move-to-list': async (message) => {

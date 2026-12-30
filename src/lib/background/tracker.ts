@@ -353,6 +353,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       linkMenu.changed();
     },
     keptPrivate: () => listsCtl.keptPrivateIds(),
+    beforeSave: () => listsCtl.leaveOtherKind(),
     retryLater: (retry, ms) => void setTimeout(retry, ms),
     timer: realTimer,
     saveFailing: (reason) => saveMarker.failing(reason),
@@ -496,6 +497,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     remotesChanged: () => broadcast({ type: 'remotes', remotes: allRemotes() }),
     closeWindow: (windowId) => closeWindows([windowId]),
     beforeClosing: keepOneOpen,
+    readWindow: (windowId) => bg.read.window(windowId),
     isPrivateWindow: (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
     saveAndClose: (nodeId) => actions.saveAndClose(nodeId),
     notify: (message) => notify(message),
@@ -1089,6 +1091,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       },
       matchFailed: () => startNotices.push(t.background.startNotMatched),
     });
+    listsCtl.leaveOtherKind((message) => startNotices.push(message));
     if (matched && !newSession) {
       // Woken in the same browser session: the undo steps from before it slept.
       const steps = await unknownOnError(
