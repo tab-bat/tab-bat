@@ -33,6 +33,8 @@ describe('where imported entries go', () => {
     const plan = planImportLists({ ...base, parked: new Set([listId('secret')]), target: 'keep' });
     expect(plan.into.get(listId('secret'))).toBeNull();
     expect(plan.create).toEqual([]);
+    // Private: not to be named.
+    expect(plan.notActive).toEqual([]);
   });
 
   it('a private list missing here is made again, never mapped elsewhere', () => {
@@ -46,7 +48,7 @@ describe('where imported entries go', () => {
     expect(plan.into.get(listId('work'))).toBe('main');
   });
 
-  it('keep: each into its own; missing lists made, lists not loaded here to the fallback', () => {
+  it('keep: each into its own; missing lists made, lists not active here left out and named', () => {
     const plan = planImportLists({
       ...base,
       known: new Set([listId('main'), listId('secret'), listId('other')]),
@@ -57,8 +59,9 @@ describe('where imported entries go', () => {
     expect([...plan.into]).toEqual([
       ['main', 'main'],
       ['work', 'work'],
-      ['other', 'main'],
+      ['other', null],
     ]);
+    expect(plan.notActive).toEqual(['other']);
     expect(plan.create).toEqual([{ id: 'work', from: 'work' }]);
   });
 

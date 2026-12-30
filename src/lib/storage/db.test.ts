@@ -360,6 +360,7 @@ describe('what the database says about the lists', () => {
       agreed: new Map(),
       lists: undefined,
       deleted: new Set(),
+      deletedAt: new Map(),
       copies: new Set(),
     });
     expect((await store.loadNodes()).map((node) => node.id)).toEqual(['w']);
@@ -387,6 +388,21 @@ describe('what the database says about the lists', () => {
     expect(marks.deleted).toEqual(new Set([B]));
     await store.dropDeleted(B);
     expect((await store.loadMarks()).deleted).toEqual(new Set());
+  });
+
+  it('the time a deletion went out with; gone with the list there again, or deleted anew', async () => {
+    const store = await open();
+    await store.markDeleted([A, B]);
+    await store.markDeletedAt(A, 7);
+    let marks = await store.loadMarks();
+    expect(marks.deleted).toEqual(new Set([A, B]));
+    expect(marks.deletedAt).toEqual(new Map([[A, 7]]));
+    await store.saveLists([{ id: A, name: 'A' }]);
+    await store.markDeletedAt(B, 8);
+    await store.dropDeletedList(B);
+    marks = await store.loadMarks();
+    expect(marks.deleted).toEqual(new Set([B]));
+    expect(marks.deletedAt).toEqual(new Map());
   });
 
   it('only a write with an agreement waits for the disk', async () => {

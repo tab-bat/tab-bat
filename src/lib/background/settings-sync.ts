@@ -57,6 +57,15 @@ export const settingsTimes = storage.defineItem<Record<string, number>>('local:s
   fallback: {},
 });
 
+/**
+ * Per storage location, the time each setting had when this device last sent it there: tells
+ * a change that is out from one that is not (`reconcileSettings`).
+ */
+export const settingsSent = storage.defineItem<Record<string, Record<string, number>>>(
+  'local:settingsSent',
+  { fallback: {} },
+);
+
 /** Values just taken from elsewhere: their change is not a change of this browser. */
 const applied = new Map<string, string>();
 
@@ -155,12 +164,14 @@ export function withIncomingTimes(
 /**
  * The settings file in Tab-Bat's own sync, one per storage or room: read, the newer
  * ones taken in, the newer ones from here written back (merged, so that nobody's are lost).
+ * `place`: the storage location, for what was sent there.
  */
 export async function syncSettingsFile(
   store: SyncStore,
   path: string,
   key: CryptoKey | undefined,
   device?: string,
+  place = path,
 ): Promise<void> {
   const config = await settingsSyncConfig.getValue();
   if (!config.own) return;
@@ -169,7 +180,21 @@ export async function syncSettingsFile(
   if (remote === undefined) return;
   const local = await browser.storage.local.get(keys);
   const times = { ...(await settingsTimes.getValue()) };
-  const { toLocal, toSync } = reconcileSettings(keys, local, times, remote);
+  const sent = own(await settingsSent.getValue(), place) ?? {};
+  const {
+    toLocal,
+    toSync,
+    times: right,
+  } = reconcileSettings(keys, local, times, remote, Date.now(), sent);
+  if (Object.keys(right).length > 0) {
+    // Only where it is still the time compared: a setting changed here since keeps its new one.
+    await editValue(settingsTimes, (now) => ({
+      ...now,
+      ...Object.fromEntries(
+        Object.entries(right).filter(([key]) => own(now, key) === own(times, key)),
+      ),
+    }));
+  }
   // What a settings file would be shown with a warning for is not taken in unasked: it waits
   // for the user.
   const { taken, held } = splitIncoming(await effectivePortableSettings(), toLocal);
@@ -180,11 +205,19 @@ export async function syncSettingsFile(
   // setting changed there later than here is not written over.
   const now = await readSettingsFile(store, path, key);
   if (now === undefined) return;
-  // The name of this device goes along with what changed here, to say where a change came from.
+  // The name of this device goes along with what changed here, to say where a change came from
+  // (one whose time is only set right keeps the name it has).
   const named = device
-    ? Object.fromEntries(Object.entries(toSync).map(([k, entry]) => [k, { ...entry, d: device }]))
+    ? Object.fromEntries(Object.entries(toSync).map(([k, entry]) => [k, { d: device, ...entry }]))
     : toSync;
-  await store.put(path, await sealText(key, JSON.stringify(withNewer(now, named)), 'settings'));
+  const merged = withNewer(now, named, remote);
+  await store.put(path, await sealText(key, JSON.stringify(merged), 'settings'));
+  // Only once it is there: noted before a write that fails, it would count as sent.
+  const out = Object.entries(named).filter(([k, entry]) => own(merged, k) === entry);
+  await editValue(settingsSent, (before) => ({
+    ...before,
+    [place]: { ...own(before, place), ...Object.fromEntries(out.map(([k, { t }]) => [k, t])) },
+  }));
 }
 
 /**
