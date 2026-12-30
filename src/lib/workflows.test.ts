@@ -7,6 +7,7 @@
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
+import { reportName } from './browser-tests';
 
 const read = (name: string) => readFileSync(`.github/workflows/${name}`, 'utf8');
 
@@ -144,6 +145,27 @@ describe('the workflows', () => {
       expect(upload, job).toContain('cp --parents');
       expect(upload, job).toContain("github.ref == 'refs/heads/main'");
     }
+  });
+
+  it('run the browser tests in parts that together are all of them', () => {
+    const lines = block(ci, '  browser');
+    const text = lines.join('\n');
+    const parts = /^ {8}part: \[([\d, ]+)\]$/m.exec(text)?.[1]?.split(', ').map(Number) ?? [];
+    expect(parts.length).toBeGreaterThan(1);
+    // 1, 2, …: with a gap (or a part left out by hand) files would run nowhere.
+    expect(parts).toEqual(parts.map((_, i) => i + 1));
+    expect(text).not.toMatch(/^ +(include|exclude):/m);
+    expect(lines).toContain('      fail-fast: false');
+    expect(text).not.toContain('continue-on-error');
+    // The number of parts comes from the matrix, so that the two cannot differ.
+    expect(lines).toContain(
+      '      - run: npm run test:browser -- --shard ${{ matrix.part }}/${{ strategy.job-total }}',
+    );
+    // Two artifacts of one name would be an error, two reports of one name one report.
+    expect(lines).toContain('          name: stats-reports-browser-${{ matrix.part }}');
+    expect(text).toContain(
+      `for file in .stats/${reportName({ index: 1, total: 2 }).split('1')[0]}*.xml`,
+    );
   });
 
   it('check the coverage of the whole version on each push to a release or hotfix branch', () => {
