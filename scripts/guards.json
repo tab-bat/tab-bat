@@ -2391,8 +2391,8 @@
     "id": "taken-back-tab-waits-again",
     "what": "a tab still blank, linked again by a change taken back, keeps the address of its entry",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "        this.awaitingAddress.set(id, null);\n      }\n    }\n    if (!saved)",
-    "mutation": "      }\n    }\n    if (!saved)",
+    "pattern": "    this.waitForPagesAgain(changed);\n",
+    "mutation": "",
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
@@ -2503,8 +2503,8 @@
     "id": "small-window-not-in-tree",
     "what": "Tab-Bat's small window never becomes a window of the tree (stored, synced, a step to undo)",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "    if (this.closingByUs.has(read.id) || this.ownWindows.has(read.id)) return;\n",
-    "mutation": "    if (this.closingByUs.has(read.id)) return;\n",
+    "pattern": "    if (this.ownWindows.has(read.id)) return;\n    const asked = this.closingByUs.get(read.id);\n",
+    "mutation": "    const asked = this.closingByUs.get(read.id);\n",
     "tests": ["src/lib/tree/sync.test.ts", "src/lib/background/browser-events.test.ts"]
   },
   {
