@@ -163,6 +163,8 @@ test('undo in private windows has its own history', { timeout: 180000 }, async (
       tree = second;
       await click((await there(`${secret}-1`)).id);
       assert.deepEqual([await marks(first), await marks(second)], [0, 2]);
+      // The browser opened the third tab from the second: it is below it, and went with it above.
+      await ctrl('z');
       await deleteTab(`${secret}-3`);
       assert.deepEqual([await marks(first), await marks(second)], [0, 2]);
       // The first view still means the normal history, the second what was done in it.
