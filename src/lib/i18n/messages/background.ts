@@ -385,10 +385,18 @@ export default defineMessages({
         : `${count} entries of private lists not loaded here left out`,
     entriesNotActive: (count: number, list: string) =>
       `${count === 1 ? '1 entry' : `${count} entries`} of the list “${list}” left out`,
-    notActiveNext: (lists: number): string =>
-      lists === 1
-        ? 'This list is not active on this device. To add what was left out, set the list to “Active” in Settings → Lists, then add the backup or file again.'
-        : 'These lists are not active on this device. To add what was left out, set them to “Active” in Settings → Lists, then add the backup or file again.',
+    notActiveNext: (names: readonly string[]): string => {
+      const lists = names.map((name) => `“${name}”`).join(', ');
+      return names.length === 1
+        ? `The list ${lists} is not active on this device. To add what was left out, set it to “Active” in Settings → Lists, then add the backup or file again.`
+        : `The lists ${lists} are not active on this device. To add what was left out, set them to “Active” in Settings → Lists, then add the backup or file again.`;
+    },
+    stillLoadingNext: (names: readonly string[]): string => {
+      const lists = names.map((name) => `“${name}”`).join(', ');
+      return names.length === 1
+        ? `The list ${lists} is still being loaded. Add the backup or file again in a moment.`
+        : `The lists ${lists} are still being loaded. Add the backup or file again in a moment.`;
+    },
     privateListsLocked: (count: number) =>
       count === 1
         ? '1 private list not imported: its key is missing'
@@ -416,7 +424,7 @@ export default defineMessages({
       'Nothing was replaced: a private list in the file could not be opened (key missing or mistyped).',
     replaceEmpty: 'Nothing was replaced: the file has no windows.',
     replaceNotActive:
-      'Nothing was replaced: everything in the file belongs to lists that are not active on this device. Set them to “Active” in Settings → Lists, then import the file again.',
+      'Nothing was replaced: everything in the file belongs to lists that are not active on this device or are still being loaded. Set them to “Active” in Settings → Lists or wait a moment, then import the file again.',
     dbNewer:
       'Your data was saved by a newer Tab-Bat, and this version cannot read it. Update Tab-Bat. Nothing was changed.',
     dbFailed:
@@ -765,10 +773,18 @@ export default defineMessages({
         : `${count} Einträge hier nicht geladener privater Listen ausgelassen`,
     entriesNotActive: (count: number, list: string) =>
       `${count === 1 ? '1 Eintrag' : `${count} Einträge`} der Liste „${list}“ ausgelassen`,
-    notActiveNext: (lists: number): string =>
-      lists === 1
-        ? 'Diese Liste ist auf diesem Gerät nicht aktiv. Stell sie unter Einstellungen → Listen auf „Aktiv“ und füge das Backup oder die Datei dann noch einmal hinzu.'
-        : 'Diese Listen sind auf diesem Gerät nicht aktiv. Stell sie unter Einstellungen → Listen auf „Aktiv“ und füge das Backup oder die Datei dann noch einmal hinzu.',
+    notActiveNext: (names: readonly string[]): string => {
+      const lists = names.map((name) => `„${name}“`).join(', ');
+      return names.length === 1
+        ? `Die Liste ${lists} ist auf diesem Gerät nicht aktiv. Stell sie unter Einstellungen → Listen auf „Aktiv“ und füge das Backup oder die Datei dann noch einmal hinzu.`
+        : `Die Listen ${lists} sind auf diesem Gerät nicht aktiv. Stell sie unter Einstellungen → Listen auf „Aktiv“ und füge das Backup oder die Datei dann noch einmal hinzu.`;
+    },
+    stillLoadingNext: (names: readonly string[]): string => {
+      const lists = names.map((name) => `„${name}“`).join(', ');
+      return names.length === 1
+        ? `Die Liste ${lists} wird noch geladen. Füge das Backup oder die Datei gleich noch einmal hinzu.`
+        : `Die Listen ${lists} werden noch geladen. Füge das Backup oder die Datei gleich noch einmal hinzu.`;
+    },
     privateListsLocked: (count: number) =>
       count === 1
         ? '1 private Liste nicht importiert: Schlüssel fehlt'
@@ -797,7 +813,7 @@ export default defineMessages({
       'Nichts ersetzt: Eine private Liste in der Datei ließ sich nicht öffnen (Schlüssel fehlt oder vertippt).',
     replaceEmpty: 'Nichts ersetzt: Die Datei enthält keine Fenster.',
     replaceNotActive:
-      'Nichts ersetzt: Alles in der Datei gehört zu Listen, die auf diesem Gerät nicht aktiv sind. Stell sie unter Einstellungen → Listen auf „Aktiv“ und importiere die Datei dann noch einmal.',
+      'Nichts ersetzt: Alles in der Datei gehört zu Listen, die auf diesem Gerät nicht aktiv sind oder noch geladen werden. Stell sie unter Einstellungen → Listen auf „Aktiv“ oder warte einen Moment und importiere die Datei dann noch einmal.',
     dbNewer:
       'Deine Daten hat ein neueres Tab-Bat gespeichert, und diese Version kann sie nicht lesen. Aktualisiere Tab-Bat. Es wurde nichts geändert.',
     dbFailed:

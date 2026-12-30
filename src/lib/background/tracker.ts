@@ -499,7 +499,7 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
       load: (id) => (listJoins ?? recordStore()).load(id),
       agreed: (id) => recordStore().agreed(id),
     },
-    syncNow: () => void state.syncEngine?.now(),
+    syncNow: () => state.syncEngine?.now(),
     cleanups: backupCleanups,
     runCleanups: (listId) => state.syncEngine?.cleanBackups(listId) ?? Promise.resolve(new Map()),
     cleaned: (listId) => state.syncEngine?.cleaned(listId) ?? NOTHING_COUNTED,

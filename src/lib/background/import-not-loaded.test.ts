@@ -12,8 +12,10 @@ import { keyStore } from '../sync/keystore';
 import type { ListStatus } from '../settings';
 import { listId } from '../tree/test-tree';
 import { ROOT_ID, type ListId } from '../tree/types';
-import { crashable } from './test-crash';
+import { crashable, syncAll } from './test-crash';
+import { countedPlace } from './test-background';
 
+const t18n = t.background;
 const [WORK, HOME, DIARY] = [listId('work'), listId('home'), listId('diary')];
 let run = 0;
 
@@ -82,7 +84,7 @@ describe('windows of a list that is not active here', () => {
       expect(s.names(WORK)).toEqual(['desk']);
       expect(s.names(HOME)).toEqual([]);
       expect(s.notice()).toContain(t.background.entriesNotActive(2, 'Home'));
-      expect(s.notice()).toContain(t.background.notActiveNext(1));
+      expect(s.notice()).toContain(t.background.notActiveNext(['Home']));
       // Its own entries are as they were.
       await s.status(HOME, 'active');
       expect(s.names(HOME)).toEqual(['garden', 'trip']);
@@ -103,7 +105,7 @@ describe('windows of a list that is not active here', () => {
     await s.device.as(() => s.device.bg.fromView({ type: 'restore-backup', id: first.id }));
     expect(s.names(HOME)).toEqual(['garden', 'trip']);
     expect(s.names(WORK)).toEqual(['desk']);
-    expect(s.notice()).not.toContain(t.background.notActiveNext(1));
+    expect(s.notice()).not.toContain(t.background.notActiveNext(['Home']));
   });
 
   it('a private list not active here: left out as before, its name not in the notice', async () => {
@@ -157,5 +159,185 @@ describe('windows of a list that is not active here', () => {
       expect(s.names(WORK), id).toEqual(['desk']);
       expect(s.notice(), id).toContain(t.background.replaceNotActive);
     }
+  });
+});
+
+/** A device with "home", and a new one that has it from the storage location, not loaded. */
+async function newDevice({ secret = false } = {}) {
+  const place = countedPlace();
+  const own = (name: string) => ({
+    ...{ id: listId(`own-${name}`), name, archiveSize: 50, updatedAt: 1 },
+  });
+  const home = { id: HOME, name: 'Home', archiveSize: 50, updatedAt: 1 };
+  const old = await crashable(
+    `old-${++run}`,
+    [own('old'), { ...home, ...(secret ? { private: true } : {}) }],
+    [place],
+  );
+  const fresh = await crashable(`new-${run}`, [own('new')], [place]);
+  if (secret) {
+    const { key } = await generateKey();
+    for (const store of [keyStore(), keyStore(old.kept.name), keyStore(fresh.kept.name)]) {
+      await store.saveListKey(HOME, key);
+    }
+  }
+  await old.addWindow('trip', HOME, ['hotel', 'train']);
+  await syncAll(old, fresh);
+  const data = await old.as(async () => structuredClone(await old.bg.lists.backupData()));
+  /** The rounds asked for at once: each ends when the test says so. */
+  const asked: (() => void)[] = [];
+  const watch = () => {
+    fresh.bg.syncNow.run = () => new Promise<void>((done) => asked.push(done));
+  };
+  watch();
+  const settle = () => fresh.as(() => fresh.bg.settle());
+  return {
+    ...{ old, fresh, asked, watch },
+    choose: (status: ListStatus) =>
+      fresh.as(async () => {
+        await fresh.bg.lists.chooseStatus(HOME, status);
+        await fresh.bg.commit.inQueueAsync(() => fresh.bg.lists.applyListStatus());
+        await fresh.bg.settle();
+      }),
+    /** The rounds asked for ended, whatever they did. */
+    async roundsEnd() {
+      for (const done of asked.splice(0)) done();
+      await settle();
+      await new Promise((done) => setTimeout(done, 20));
+    },
+    add: (target: ListId | 'keep' = 'keep', replace = false) =>
+      fresh.as(() =>
+        fresh.bg.fromView({
+          type: 'import',
+          data: structuredClone(data),
+          target,
+          keys: [],
+          ...(replace ? { replace } : {}),
+        }),
+      ),
+    notice: () =>
+      fresh.bg.views.flatMap((m) => (m.type === 'notice' ? [m.message] : [])).at(-1) ?? '',
+    windows: (device = fresh) =>
+      device
+        .tree()
+        .childrenOf('root')
+        .filter((node) => node.listId === HOME).length,
+  };
+}
+
+describe('windows of a list just set to active, before a round has loaded it', () => {
+  it('stay out until it is loaded; added again then, every window is there once', async () => {
+    const t = await newDevice();
+    await t.choose('active');
+    // Asked for at once, not only half a minute later.
+    expect(t.asked).toHaveLength(1);
+    await t.add();
+    expect(t.windows()).toBe(0);
+    expect(t.notice()).toContain(t18n.entriesNotActive(1, 'Home'));
+    expect(t.notice()).toContain(t18n.stillLoadingNext(['Home']));
+    expect(t.notice()).not.toContain(t18n.notActiveNext(['Home']));
+    // One round is on its way already: no second one.
+    expect(t.asked).toHaveLength(1);
+    await t.fresh.round();
+    await t.roundsEnd();
+    await t.add();
+    await syncAll(t.old, t.fresh);
+    expect([t.windows(), t.windows(t.old)]).toEqual([1, 1]);
+    expect(t.notice()).not.toContain(t18n.stillLoadingNext(['Home']));
+  });
+
+  it('arrived in this round and not loaded: left out by its status alone', async () => {
+    const t = await newDevice();
+    expect(t.fresh.bg.lists.parked.has(HOME)).toBe(false);
+    await t.add();
+    expect(t.windows()).toBe(0);
+    expect(t.notice()).toContain(t18n.notActiveNext(['Home']));
+  });
+
+  it('the same for a list that was read only here before', async () => {
+    const t = await newDevice();
+    await t.choose('passive');
+    await t.fresh.round();
+    await t.choose('active');
+    await t.add();
+    expect(t.windows()).toBe(0);
+    await syncAll(t.old, t.fresh);
+    await t.add();
+    await syncAll(t.old, t.fresh);
+    expect([t.windows(), t.windows(t.old)]).toEqual([1, 1]);
+  });
+
+  it('a private one is only counted, its name not said', async () => {
+    const t = await newDevice({ secret: true });
+    await t.choose('active');
+    await t.add();
+    expect(t.windows()).toBe(0);
+    expect(t.notice()).toContain(t18n.privateEntriesLeft(1));
+    expect(t.notice()).not.toContain('Home');
+    await t.fresh.round();
+    await t.add();
+    expect(t.windows()).toBe(1);
+  });
+
+  for (const secret of [false, true]) {
+    it(`a round that could not load it: added all the same (${secret ? 'private' : 'normal'})`, async () => {
+      const t = await newDevice({ secret });
+      await t.choose('active');
+      // The storage location is away, or no longer set up: the round ends, nothing was read.
+      await t.roundsEnd();
+      await t.add();
+      expect(t.windows()).toBe(1);
+    });
+  }
+
+  it('a restart in between: asked for again, and it does not stay locked out', async () => {
+    const t = await newDevice();
+    await t.choose('active');
+    await t.roundsEnd();
+    await t.fresh.wake();
+    t.watch();
+    await t.add();
+    expect(t.windows()).toBe(0);
+    expect(t.asked).toHaveLength(1);
+    await t.roundsEnd();
+    await t.add();
+    expect(t.windows()).toBe(1);
+  });
+
+  it('a list chosen for the import takes them at once', async () => {
+    const t = await newDevice();
+    await t.choose('active');
+    await t.add(HOME);
+    expect(t.windows()).toBe(1);
+  });
+
+  it('"Replace" deletes nothing when all of it is still being loaded', async () => {
+    const t = await newDevice();
+    await t.fresh.addWindow('mine', listId('own-new'), ['here']);
+    await t.choose('active');
+    await t.add('keep', true);
+    expect(t.fresh.in(listId('own-new'))).toEqual(['here', 'mine']);
+    expect(t.notice()).toContain(t18n.replaceNotActive);
+  });
+
+  it('a list made here and never synced takes them at once', async () => {
+    const t = await newDevice();
+    const id = listId('made-here');
+    await t.fresh.as(() =>
+      t.fresh.bg.lists.editLists((now) => [...now, { id, name: 'Made', archiveSize: 50 }]),
+    );
+    const data = await t.fresh.as(async () => {
+      await t.fresh.bg.settle();
+      return structuredClone(await t.fresh.bg.lists.backupData());
+    });
+    data.nodes = [
+      { id: 'root', type: 'root', parentId: null, children: ['w'] },
+      {
+        ...{ id: 'w', type: 'window', parentId: 'root', children: [], name: 'w' },
+        ...{ chromeWindowId: null, createdAt: 0, listId: id },
+      },
+    ] as BackupData['nodes'];
+    await t.fresh.as(() => t.fresh.bg.fromView({ type: 'import', data, target: 'keep', keys: [] }));
+    expect(t.fresh.in(id)).toHaveLength(1);
   });
 });

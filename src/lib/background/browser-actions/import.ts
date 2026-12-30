@@ -226,7 +226,16 @@ export function createImportActions(
     const { linked } = await linkOpenWindows(added.windowIds, added.wasOpen);
     // Lists made for it: a fresh install's own empty first list may give its place to one.
     await listsCtl.giveFirstListPlace(into.made);
-    notify(importNotice(added, { linked, locked, keptSaved, repaired, notActive: into.notActive }));
+    notify(
+      importNotice(added, {
+        linked,
+        locked,
+        keptSaved,
+        repaired,
+        notActive: into.notActive,
+        loading: into.loading,
+      }),
+    );
     return true;
   }
 

@@ -412,6 +412,22 @@
     "tests": ["src/lib/lists/import-lists.test.ts", "src/lib/background/import-not-loaded.test.ts"]
   },
   {
+    "id": "import-still-loading-left-out",
+    "what": "an import adds nothing to a list whose entries are still to come from a storage location, so that no window is there twice",
+    "file": "src/lib/lists/import-lists.ts",
+    "pattern": "} else if (target === 'keep' && awaited(source)) {",
+    "mutation": "} else if (target === 'keep' && false) {",
+    "tests": ["src/lib/background/import-not-loaded.test.ts"]
+  },
+  {
+    "id": "import-loading-in-vain-lets-in",
+    "what": "a list no round could load takes a backup all the same",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (await this.stillLoading(id)) this.triedToLoad.add(id);",
+    "mutation": "",
+    "tests": ["src/lib/background/import-not-loaded.test.ts"]
+  },
+  {
     "id": "import-replace-needs-something",
     "what": "a replace of which nothing can go in deletes nothing",
     "file": "src/lib/background/browser-actions/import.ts",

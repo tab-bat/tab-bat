@@ -25,6 +25,8 @@ export interface ImportListInput {
   /** The lists here, and those of them not loaded on this device. */
   known: ReadonlySet<ListId>;
   parked: ReadonlySet<ListId>;
+  /** Lists active here whose entries in the storage locations are not in the tree yet. */
+  loading?: ReadonlySet<ListId>;
   /** A list chosen in the dialog, `keep` for each into its own, or nothing. */
   target: ListId | 'keep' | undefined;
   /** Where new windows go here. */
@@ -43,6 +45,8 @@ export interface ImportListPlan {
   into: Map<ListId, ListId | null>;
   /** Of those left out, the normal ones: only not active here, to be named to the user. */
   notActive: ListId[];
+  /** The same for those still being loaded. */
+  loading: ListId[];
 }
 
 export function planImportLists(input: ImportListInput): ImportListPlan {
@@ -51,6 +55,8 @@ export function planImportLists(input: ImportListInput): ImportListPlan {
   const create: { id: ListId; from: ListId }[] = [];
   const into = new Map<ListId, ListId | null>();
   const notActive: ListId[] = [];
+  const loading: ListId[] = [];
+  const awaited = (id: ListId) => input.loading?.has(id) ?? false;
   /**
    * The list a list of the file goes back into. An id from a file can be anything: one
    * that is not a list id (the private windows', a path) never becomes a list here; its
@@ -70,7 +76,7 @@ export function planImportLists(input: ImportListInput): ImportListPlan {
   for (const source of new Set(input.used)) {
     if (sealed.has(source) || privateHere.has(source)) {
       // A private list's entries go back into it, or nowhere: never into another list.
-      into.set(source, parked.has(source) ? null : own(source));
+      into.set(source, parked.has(source) || awaited(source) ? null : own(source));
     } else if (chosen) {
       into.set(source, target);
     } else if (target === 'keep' && parked.has(source)) {
@@ -78,13 +84,17 @@ export function planImportLists(input: ImportListInput): ImportListPlan {
       // be copies, sent to every device that has that one.
       into.set(source, null);
       notActive.push(source);
+    } else if (target === 'keep' && awaited(source)) {
+      // What it has comes with the next round: added now, each window would be there twice.
+      into.set(source, null);
+      loading.push(source);
     } else if (target === 'keep') {
       into.set(source, own(source));
     } else {
       into.set(source, fallback);
     }
   }
-  return { create, into, notActive };
+  return { create, into, notActive, loading };
 }
 
 /** The ids of a file's entries in one of its lists, at every level. */

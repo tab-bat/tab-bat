@@ -1543,7 +1543,7 @@ export function createListSync(deps: ListSyncDeps): ListSync {
         // Loaded again: what came in meanwhile goes into the tree.
         const loadedNow = active && !current.active;
         if (loadedNow) current.fresh = true;
-        current.active = active;
+        if (!active) current.active = false;
         // Looked at long enough: the copies stay as they are now.
         if (current.restored && current.restored.until < Date.now()) delete current.restored;
         const clock = clockFor(current);
@@ -1573,6 +1573,9 @@ export function createListSync(deps: ListSyncDeps): ListSync {
             const agreed = deps.agreed?.of(list.id);
             const copies = deps.copiesHere?.(list.id) ?? false;
             const done = exchange(current, tree, clock, pulled, loadedNow, agreed, copies);
+            // Only now: the tree has it. Said while it is still being read, an import would
+            // take the list for loaded.
+            current.active = true;
             deps.agreed?.set(list.id, current.agreed!);
             return done;
           });

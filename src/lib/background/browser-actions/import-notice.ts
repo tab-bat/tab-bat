@@ -18,16 +18,19 @@ export interface ImportCounts {
   repaired: number;
   /** Normal lists whose entries stayed out as they are not active here, with their names. */
   notActive: ReadonlyMap<ListId, string>;
+  /** The same for lists still being loaded. */
+  loading: ReadonlyMap<ListId, string>;
 }
 
 /** The notice after an import: what was added, then each thing worth knowing, in one line. */
 export function importNotice(
   added: Pick<ImportResult, 'windows' | 'tabs' | 'merged' | 'differed' | 'filled' | 'left'>,
-  { linked, locked, keptSaved, repaired, notActive }: ImportCounts,
+  { linked, locked, keptSaved, repaired, notActive, loading }: ImportCounts,
 ): string {
   /** Never the name of a private list: those are only counted. */
-  const named = [...added.left].filter(([id]) => notActive.has(id));
-  const unnamed = [...added.left].filter(([id]) => !notActive.has(id));
+  const nameOf = (id: ListId) => notActive.get(id) ?? loading.get(id);
+  const named = [...added.left].filter(([id]) => nameOf(id) !== undefined);
+  const unnamed = [...added.left].filter(([id]) => nameOf(id) === undefined);
   const privateLeft = unnamed.reduce((sum, [, count]) => sum + count, 0);
   const parts = [
     added.windows === 0
@@ -39,10 +42,15 @@ export function importNotice(
     ...(added.filled > 0 ? [t.background.tabsFilledIn(added.filled)] : []),
     ...(locked > 0 ? [t.background.privateListsLocked(locked)] : []),
     ...(privateLeft > 0 ? [t.background.privateEntriesLeft(privateLeft)] : []),
-    ...named.map(([id, count]) => t.background.entriesNotActive(count, notActive.get(id)!)),
+    ...named.map(([id, count]) => t.background.entriesNotActive(count, nameOf(id)!)),
     ...(keptSaved > 0 ? [t.background.archivedKeptSaved(keptSaved)] : []),
     ...(repaired > 0 ? [t.background.entriesRepaired(repaired)] : []),
   ];
-  const next = named.length > 0 ? ` ${t.background.notActiveNext(named.length)}` : '';
-  return `${parts.join(', ')}.${next}`;
+  const inactive = named.flatMap(([id]) => notActive.get(id) ?? []);
+  const awaited = named.flatMap(([id]) => (notActive.has(id) ? [] : (loading.get(id) ?? [])));
+  return [
+    `${parts.join(', ')}.`,
+    ...(inactive.length > 0 ? [t.background.notActiveNext(inactive)] : []),
+    ...(awaited.length > 0 ? [t.background.stillLoadingNext(awaited)] : []),
+  ].join(' ');
 }

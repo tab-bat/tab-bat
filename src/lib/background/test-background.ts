@@ -387,6 +387,8 @@ export async function testBackground({
       }),
   });
   let listSync: ListSync | undefined;
+  /** What a round asked for at once does; none by default. */
+  const syncNow: { run?: () => Promise<void> } = {};
   const namespace = kept?.name;
   const listsCtl: ListsController = new ListsController({
     commit,
@@ -407,6 +409,7 @@ export async function testBackground({
         }
       : {}),
     joins: () => listSync,
+    syncNow: () => syncNow.run?.(),
     closeWindow: (windowId) => gone(browser.windows.remove(windowId)),
     beforeClosing: keepOneOpen,
     isPrivateWindow: (windowId) => privateWindowsRef.current?.isPrivate(windowId) ?? false,
@@ -738,6 +741,7 @@ export async function testBackground({
     state,
     commit,
     lists: listsCtl,
+    syncNow,
     get listSync() {
       return listSync;
     },

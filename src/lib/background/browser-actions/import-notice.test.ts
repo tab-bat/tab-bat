@@ -5,7 +5,14 @@ import { listId } from '../../tree/test-tree';
 import { importNotice } from './import-notice';
 
 const nothing = { windows: 0, tabs: 0, merged: 0, differed: 0, filled: 0, left: new Map() };
-const none = { linked: 0, locked: 0, keptSaved: 0, repaired: 0, notActive: new Map() };
+const none = {
+  linked: 0,
+  locked: 0,
+  keptSaved: 0,
+  repaired: 0,
+  notActive: new Map(),
+  loading: new Map(),
+};
 
 describe('the notice after an import', () => {
   it('says when nothing new came in', () => {
@@ -39,7 +46,25 @@ describe('the notice after an import', () => {
         t.background.privateEntriesLeft(3),
         t.background.entriesNotActive(2, 'Home'),
         t.background.entriesNotActive(1, 'Garden'),
-      ].join(', ')}. ${t.background.notActiveNext(2)}`,
+      ].join(', ')}. ${t.background.notActiveNext(['Home', 'Garden'])}`,
+    );
+  });
+
+  it('says of lists still being loaded to try again in a moment, beside those not active', () => {
+    const [home, garden] = [listId('home'), listId('garden')];
+    const left = new Map([
+      [home, 2],
+      [garden, 1],
+    ]);
+    const counts = {
+      ...none,
+      notActive: new Map([[home, 'Home']]),
+      loading: new Map([[garden, 'Garden']]),
+    };
+    expect(importNotice({ ...nothing, left }, counts)).toMatch(
+      new RegExp(
+        `\\. ${t.background.notActiveNext(['Home'])} ${t.background.stillLoadingNext(['Garden'])}$`,
+      ),
     );
   });
 
@@ -53,7 +78,7 @@ describe('the notice after an import', () => {
         filled: 4,
         left: new Map([[listId('diary'), 5]]),
       },
-      { linked: 6, locked: 7, keptSaved: 8, repaired: 9, notActive: new Map() },
+      { linked: 6, locked: 7, keptSaved: 8, repaired: 9, notActive: new Map(), loading: new Map() },
     );
     expect(message).toBe(
       [
