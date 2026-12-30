@@ -270,6 +270,10 @@ it('undo right after a close without a question opens the window anew', async ()
   const id = await openWindow(t, 1);
   const { asking, close } = closing(t, { answers: true });
   asking.add(1);
+  vi.spyOn(browser.system.display, 'getInfo').mockResolvedValue([] as never);
+  const create = vi
+    .spyOn(browser.windows, 'create')
+    .mockResolvedValue({ id: 9, tabs: [{ id: 91, windowId: 9 }] } as never);
   await view(t, { type: 'save-close', nodeId: id });
   await view(t, { type: 'undo' });
   // The browser takes a moment to close it.
@@ -277,6 +281,7 @@ it('undo right after a close without a question opens the window anew', async ()
   close(1);
   await passes(2000);
   expect(openedAnew(t)).toEqual([id]);
+  expect(create).toHaveBeenCalledTimes(1);
 });
 
 it('a timer that fires a little before its time by the clock: looked at all the same', async () => {
