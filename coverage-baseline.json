@@ -20,8 +20,8 @@
     "branches": 78.48
   },
   "src/lib/background/browser-io.ts": {
-    "lines": 82.5,
-    "branches": 81.57
+    "lines": 84.78,
+    "branches": 83.33
   },
   "src/lib/background/download-backup.ts": {
     "lines": 90.56,

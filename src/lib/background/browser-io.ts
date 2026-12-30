@@ -12,6 +12,7 @@ import type { ToViewMessage } from '../messages';
 import { getTreeWindowId } from '../tree-window';
 import { toBrowserWindow } from './browser-read';
 import type { WindowReader } from './context';
+import { inTime, realTimer } from './time-limit';
 
 // Plain strings instead of the WindowType enum, which Firefox does not provide at runtime.
 const TRACKED_WINDOW_TYPES = ['normal', 'popup'] as Browser.windows.WindowType[];
@@ -83,6 +84,30 @@ export function tellView(
 /** Closing something that is already gone is not an error (`gone`, without its value). */
 export async function ignoreGone(promise: Promise<unknown>): Promise<void> {
   await gone(promise);
+}
+
+/** How long closing a window or tab is waited for (`closeWindows`, `closeTabs`). */
+export const CLOSE_WAIT_MS = 2000;
+
+/**
+ * Closes browser windows. A page in one can ask before it is left, and the window then stays
+ * open as long as the user does not answer, or for good. Firefox gives no answer to the call
+ * until then, so it is waited for only `CLOSE_WAIT_MS`: in the background's queue, everything
+ * else would wait for it (events, messages, saving). One that is gone already is no error.
+ */
+export async function closeWindows(windowIds: readonly number[]): Promise<void> {
+  await notForever(windowIds.map((id) => browser.windows.remove(id)));
+}
+
+/** Closes browser tabs, as `closeWindows`: here Chrome is the one that gives no answer. */
+export async function closeTabs(tabs: number | readonly number[]): Promise<void> {
+  if (typeof tabs === 'number') return notForever([browser.tabs.remove(tabs)]);
+  if (tabs.length > 0) await notForever([browser.tabs.remove([...tabs])]);
+}
+
+async function notForever(closes: readonly Promise<unknown>[]): Promise<void> {
+  const all = Promise.all(closes.map((close) => ignoreGone(close)));
+  await inTime(all, CLOSE_WAIT_MS, { timer: realTimer, late: () => undefined });
 }
 
 /**
