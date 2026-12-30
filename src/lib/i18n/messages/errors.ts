@@ -25,6 +25,8 @@ export default defineMessages({
     wrongKey: 'The key does not fit. Check that it is the key of this storage location or list.',
     damaged:
       'The data is damaged and could not be read. Try again later. If it keeps happening, save the diagnostic log (⋯ menu) and report it.',
+    listingIncomplete:
+      'The storage location did not send a complete list of its files. Check its address and try again later. If it keeps happening, ask whoever runs the server.',
     oldFormat:
       'An older Tab-Bat wrote this in a form that is no longer read. A device with a current Tab-Bat writes it anew. If the problem stays, save the diagnostic log (⋯ menu) and report it.',
     joinOlder:
@@ -61,6 +63,8 @@ export default defineMessages({
       'Der Schlüssel passt nicht. Prüfe, ob es der Schlüssel dieses Speicherorts oder dieser Liste ist.',
     damaged:
       'Die Daten sind beschädigt und ließen sich nicht lesen. Versuch es später noch einmal. Bleibt es so, speichere das Diagnose-Protokoll (Menü ⋯) und melde es.',
+    listingIncomplete:
+      'Der Speicherort hat keine vollständige Liste seiner Dateien geschickt. Prüfe seine Adresse und versuche es später noch einmal. Bleibt es so, frag, wer den Server betreibt.',
     oldFormat:
       'Das hat ein älteres Tab-Bat in einer Form geschrieben, die nicht mehr gelesen wird. Ein Gerät mit aktuellem Tab-Bat schreibt es neu. Bleibt es so, speichere das Diagnose-Protokoll (Menü ⋯) und melde es.',
     joinOlder:

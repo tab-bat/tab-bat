@@ -43,6 +43,43 @@ describe('parseMultistatus', () => {
   });
 });
 
+describe('an answer that is no complete listing', () => {
+  const folder = 'https://dav.example/tb/';
+  const entry = '<d:response><d:href>/tb/a.json</d:href></d:response>';
+  const read = (xml: string) => parseMultistatus(xml, folder).map((each) => each.name);
+
+  it('is refused, never read as empty or as far as it goes', () => {
+    const broken = {
+      nothing: '',
+      'a web page': '<!DOCTYPE html><html><body>Please log in</body></html>',
+      'no closing tag': `<d:multistatus xmlns:d="DAV:">${entry}`,
+      'cut off in an entry': `<d:multistatus xmlns:d="DAV:">${entry}<d:response><d:href>/tb/b`,
+      'an entry without its end': `<d:multistatus xmlns:d="DAV:">${entry}<d:response><d:href>/tb/b.json</d:href></d:multistatus>`,
+      'an entry whose tag has no end': `<d:multistatus xmlns:d="DAV:">${entry}<d:response </d:multistatus>`,
+      'an address without its end': `<d:multistatus xmlns:d="DAV:"><d:response><d:href>/tb/b.json</d:response></d:multistatus>`,
+      'cut off in its first tag': '<d:multistatus xmlns:d="DAV:"',
+      'cut off in its last tag': `<d:multistatus xmlns:d="DAV:">${entry}</d:multistatus`,
+    };
+    for (const [name, xml] of Object.entries(broken)) {
+      expect(() => read(xml), name).toThrow('listing-incomplete');
+    }
+  });
+
+  it('a complete one without entries is an empty folder', () => {
+    expect(read('<?xml version="1.0"?>\n<d:multistatus xmlns:d="DAV:"/>')).toEqual([]);
+    expect(read('<multistatus xmlns="DAV:"></multistatus>')).toEqual([]);
+    expect(read(`<D:MultiStatus xmlns:D="DAV:">${entry}</D:MultiStatus >\n`)).toEqual(['a.json']);
+  });
+
+  it('an entry with "/>" or ">" in an attribute is read like any other', () => {
+    const odd = `<d:response xmlns:x="urn:a/>" y='b>"'><d:href x="/>">/tb/b.json</d:href></d:response>`;
+    expect(read(`<d:multistatus xmlns:d="DAV:" z="/>">${odd}${entry}</d:multistatus>`)).toEqual([
+      'b.json',
+      'a.json',
+    ]);
+  });
+});
+
 describe('WebDav', () => {
   type Call = { url: string; method: string; headers: Record<string, string>; body?: string };
   let calls: Call[];
@@ -195,6 +232,24 @@ describe('WebDav', () => {
     await expect(dav().stat('lists/a.json')).rejects.toThrow('damaged');
     // A file may be larger than a listing.
     expect(await dav().get('lists/a.json')).toHaveLength(MAX_LISTING_BYTES + 1);
+  });
+
+  it('list and stat refuse an answer that is not 207, or not complete', async () => {
+    const whole = '<d:multistatus xmlns:d="DAV:"></d:multistatus>';
+    const answers = [
+      { status: 200, body: whole },
+      { status: 200, body: '<html>Please log in</html>' },
+      { status: 204 },
+      { status: 207, body: '' },
+      { status: 207, body: '<d:multistatus xmlns:d="DAV:">' },
+    ];
+    for (const answer of answers) {
+      serve(() => answer);
+      await expect(dav().list('lists')).rejects.toThrow('listing-incomplete');
+      await expect(dav().stat('lists/a.json')).rejects.toThrow('listing-incomplete');
+    }
+    serve(() => ({ status: 207, body: whole }));
+    expect(await dav().list('lists')).toEqual([]);
   });
 
   it('list and stat read the multistatus answer (207)', async () => {

@@ -226,19 +226,21 @@ describe('a WebDAV listing is read in one pass', () => {
       'response, no end': inOne('<d:response>'.repeat(100_000)),
       'response, no end of the tag': `<d:multistatus xmlns:d="DAV:">${'<d:response '.repeat(100_000)}`,
       'href, no end': inOne(`<d:response>${'<d:href>'.repeat(100_000)}</d:response>`),
-      'href, no end of the tag': `<d:response>${'<d:href '.repeat(100_000)}</d:response>`,
+      'href, no end of the tag': inOne(`<d:response>${'<d:href '.repeat(100_000)}</d:response>`),
+      'quotes, no end': inOne(`<d:response>${`<d:href x="'`.repeat(100_000)}</d:response>`),
       'etag, no end': inOne(
         `<d:response><d:href>/tb/a</d:href>${'<d:getetag>'.repeat(100_000)}</d:response>`,
       ),
     };
     for (const [name, xml] of Object.entries(cases)) {
-      expectInBudget(name, 500, await timed(() => parseMultistatus(xml, folder)));
+      const read = () => expect(() => parseMultistatus(xml, folder)).toThrow('listing-incomplete');
+      expectInBudget(name, 500, await timed(read));
     }
   });
 
-  it('what comes before the broken part is still read', () => {
+  it('with a broken part it is refused, not read up to there', () => {
     const xml = inOne(entry + '<d:response>'.repeat(10));
-    expect(parseMultistatus(xml, folder).map((each) => each.name)).toEqual(['a.json']);
+    expect(() => parseMultistatus(xml, folder)).toThrow('listing-incomplete');
   });
 });
 
