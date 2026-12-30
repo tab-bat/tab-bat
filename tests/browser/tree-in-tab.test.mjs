@@ -69,13 +69,18 @@ test(
       one = await launch({ profile, extension, restore: true, asStarted: true });
       const back = await waitFor(() => entryOf(one), { timeout: 20000 });
       assert.equal(back.id, before.id, 'the same entry');
+      const showing = async () =>
+        (await browserWindows(one))
+          .filter((w) => w.urls.some((url) => url.startsWith(treeUrl)))
+          .map((w) => w.type)
+          .sort();
+      // "Open at start" is on, but the tab shows the tree already.
+      await new Promise((resolve) => setTimeout(resolve, 3000));
+      assert.deepEqual(await showing(), ['normal']);
       await askForTree(one);
       await one.diagnostics();
       assert.equal((await entryOf(one))?.id, before.id, 'and it stays');
-      const showing = (await browserWindows(one)).filter((w) =>
-        w.urls.some((url) => url.startsWith(treeUrl)),
-      );
-      assert.deepEqual(showing.map((w) => w.type).sort(), ['normal', 'popup']);
+      assert.deepEqual(await showing(), ['normal', 'popup']);
     } finally {
       await one.close();
     }

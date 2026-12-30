@@ -256,6 +256,8 @@ export interface TreeWindowStartDeps {
   reuseLeftover(): Promise<boolean>;
   /** The setting "Open at start". */
   autostart(): Promise<boolean>;
+  /** `treeShownInTab`. */
+  shownInTab(): Promise<boolean>;
   /** `showTreeWindow`. */
   show(): Promise<unknown>;
   /** `closeRestoredTreeWindows`. */
@@ -270,7 +272,8 @@ export interface TreeWindowStartDeps {
  * The one decision about the tree window when a worker's run begins with an empty session
  * (a browser start, an install, an update, a reload): the window an update left behind is
  * taken first; else the tree window opens if it was open before the update, or if "Open at
- * start" is on; else tree windows the browser restored are closed, unless the tree window
+ * start" is on and no tab shows the tree already (someone who keeps it as a pinned tab wants no
+ * second one at every start); else tree windows the browser restored are closed, unless the tree window
  * was asked for meanwhile. One opener, so that nothing opens twice, and the leftover is taken
  * before the closing could close its tab. The taking back is queued first thing, so that a
  * click meanwhile comes after it (or it sees the click's window). The mark is cleared in
@@ -279,13 +282,19 @@ export interface TreeWindowStartDeps {
  */
 export async function startTreeWindow(
   deps: TreeWindowStartDeps,
-): Promise<'reused' | 'opened' | 'asked' | 'closed'> {
+): Promise<'reused' | 'opened' | 'in a tab' | 'asked' | 'closed'> {
   // ignore: not taken back: the start goes on as without a window left behind.
   const reused = deps.reuseLeftover().catch(() => false);
   // ignore: a mark not readable counts as none: the setting decides.
   const reopen = await deps.takeReopenMark().catch(() => false);
   if (await reused) return 'reused';
-  if ((reopen && !deps.browserStarted()) || (await deps.autostart())) {
+  if (reopen && !deps.browserStarted()) {
+    await deps.show();
+    return 'opened';
+  }
+  if (await deps.autostart()) {
+    // ignore: not readable counts as not shown: the window opens as set.
+    if (await deps.shownInTab().catch(() => false)) return 'in a tab';
     await deps.show();
     return 'opened';
   }
@@ -300,31 +309,33 @@ const RESTORE_WATCH_MS = 15_000;
 let stopClosingRestored: (() => void) | undefined;
 
 /**
- * Closes tree windows that the browser brought back from the last session, for when the
- * tree should not open on start. The browser may still be restoring windows, so tree
- * pages that show up shortly after are closed as well, unless `showTreeWindow` is called.
+ * Closes tree windows (`isTreeWindow`) that the browser brought back from the last session, for
+ * when the tree should not open on start; the page as a tab of any other window is the user's.
+ * The browser may still be restoring windows, so tree windows that show up shortly after are closed as well, unless `showTreeWindow` is called.
  */
 export async function closeRestoredTreeWindows(watchMs = RESTORE_WATCH_MS): Promise<void> {
   let stopped = false;
-  const closeIfTree = (tab: Browser.tabs.Tab) => {
-    if (stopped) return;
-    if (tab.id !== undefined && isTreePageUrl(tab.url || tab.pendingUrl)) {
-      // ignore: the tab is gone already.
-      void browser.tabs.remove(tab.id).catch(() => undefined);
-    }
+  const closeIfTree = async (tab: Browser.tabs.Tab) => {
+    if (stopped || tab.id === undefined || !isTreePageUrl(tab.url || tab.pendingUrl)) return;
+    const window = await windowOfTab(tab);
+    if (stopped || window === undefined || !isTreeWindow(window)) return;
+    // ignore: the tab is gone already.
+    await browser.tabs.remove(tab.id).catch(() => undefined);
   };
-  const onUpdated = (_tabId: number, _change: unknown, tab: Browser.tabs.Tab) => closeIfTree(tab);
-  browser.tabs.onCreated.addListener(closeIfTree);
+  const onCreated = (tab: Browser.tabs.Tab) => void closeIfTree(tab);
+  const onUpdated = (_tabId: number, _change: unknown, tab: Browser.tabs.Tab) =>
+    void closeIfTree(tab);
+  browser.tabs.onCreated.addListener(onCreated);
   browser.tabs.onUpdated.addListener(onUpdated);
   const timer = setTimeout(() => stopClosingRestored?.(), watchMs);
   stopClosingRestored = () => {
     stopped = true;
     clearTimeout(timer);
-    browser.tabs.onCreated.removeListener(closeIfTree);
+    browser.tabs.onCreated.removeListener(onCreated);
     browser.tabs.onUpdated.removeListener(onUpdated);
     stopClosingRestored = undefined;
   };
-  for (const tab of await browser.tabs.query({})) closeIfTree(tab);
+  await Promise.all((await browser.tabs.query({})).map(closeIfTree));
 }
 
 /** Forgets the tree window once it has been closed. */
@@ -387,6 +398,26 @@ export async function holdsOnlyTreePage(windowId: number): Promise<boolean> {
   }
 }
 
+/** The window a tab is in with its tabs, or undefined if it closed in the meantime. */
+function windowOfTab({ windowId }: Browser.tabs.Tab): Promise<Browser.windows.Window | undefined> {
+  return (
+    browser.windows
+      .get(windowId, { populate: true })
+      // ignore: closed in the meantime: nothing to look at.
+      .catch(() => undefined)
+  );
+}
+
+/** Whether a tab of a window that is not private shows the tree, other than the tree window. */
+export async function treeShownInTab(): Promise<boolean> {
+  for (const tab of await browser.tabs.query({})) {
+    if (!isTreePageUrl(tab.url || tab.pendingUrl)) continue;
+    const window = await windowOfTab(tab);
+    if (window && !window.incognito && !isTreeWindow(window)) return true;
+  }
+  return false;
+}
+
 /**
  * Finds the open tree window. Besides the one this session opened, that can be one
  * the browser restored on start (`isTreeWindow`).
@@ -402,16 +433,13 @@ async function findTreeWindow(): Promise<number | undefined> {
     }
   }
   const tabs = await browser.tabs.query({});
-  for (const { id, windowId, url, pendingUrl } of tabs) {
-    if (!isTreePageUrl(url || pendingUrl)) continue;
-    const window = await browser.windows
-      .get(windowId, { populate: true })
-      // ignore: closed in the meantime: not the one.
-      .catch(() => undefined);
+  for (const tab of tabs) {
+    if (!isTreePageUrl(tab.url || tab.pendingUrl)) continue;
+    const window = await windowOfTab(tab);
     if (window === undefined || !isTreeWindow(window)) continue;
-    await treeWindowId.setValue(windowId);
-    await rememberTreeWindow(windowId, id);
-    return windowId;
+    await treeWindowId.setValue(tab.windowId);
+    await rememberTreeWindow(tab.windowId, tab.id);
+    return tab.windowId;
   }
   return undefined;
 }
