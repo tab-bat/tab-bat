@@ -7,6 +7,7 @@ import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { isNewTabPage } from '../../tree/new-tab';
 import { windowOf } from '../../tree/rules';
+import { CLOSE_LOOK_MS } from '../../tree/still-open';
 import { HOLD_SETTLE_MS } from '../../tree/sync';
 import { ROOT_ID, type NodeId } from '../../tree/types';
 import { neverStored } from '../../tree/private-list';
@@ -15,6 +16,7 @@ import { getTreeWindowId } from '../../tree-window';
 import { focusWindow } from '../browser-io';
 import { fitAfterAction } from '../attach';
 import type { Undoable } from '../commit';
+import { closeWindows } from '../browser-io';
 import { toBrowserTab } from '../browser-read';
 import type { Background } from '../context';
 import { movesWithin } from './move-index';
@@ -167,6 +169,78 @@ export function createTabActions(bg: Background) {
         });
       }, HOLD_SETTLE_MS),
     );
+  }
+
+  /**
+   * Several entries are closed as one step: their browser windows, closed at its end (`close`),
+   * and those to look at then (`look`), also ones closed on the way.
+   */
+  interface ClosedAtOnce {
+    close: number[];
+    look: number[];
+  }
+  let atOnce: ClosedAtOnce | undefined;
+
+  /**
+   * Closes a browser window whose entry is saved or gone already: now, or with the others at the
+   * end of `closingTogether`.
+   */
+  async function closeAsked(windowIds: readonly number[]): Promise<void> {
+    if (atOnce) atOnce.close.push(...windowIds);
+    else await closeWindows(windowIds);
+  }
+
+  /**
+   * Runs work that closes several entries one after another, and asks the browser to close
+   * their windows together at its end: where pages ask first, the queue waits once and not for
+   * each window, and one notice tells of those that stay (`lookWhetherClosed`).
+   */
+  async function closingTogether<T>(work: () => Promise<T>): Promise<T> {
+    if (atOnce) return work();
+    const { close, look } = (atOnce = {
+      close: [],
+      look: [],
+    } satisfies ClosedAtOnce as ClosedAtOnce);
+    try {
+      return await work();
+    } finally {
+      atOnce = undefined;
+      // Also when a part failed: their entries say closed already.
+      state.sync.closingNow(close);
+      for (const id of look) lookWhetherClosed(id);
+      if (close.length > 0) await closeWindows(close);
+    }
+  }
+
+  /** Browser windows Tab-Bat closes in the running step, to look at together later. */
+  let closedNow: number[] | undefined;
+
+  /**
+   * Tab-Bat closes this browser window, and its entry says so already. A page can ask before it
+   * is left, and the user can stay: no event tells of it. So one still there a moment later is
+   * read again and comes back into the tree (`TreeSync.syncWindow`), which is said once for all
+   * windows closed together.
+   */
+  function lookWhetherClosed(windowId: number): void {
+    if (atOnce) return void atOnce.look.push(windowId);
+    if (closedNow) return void closedNow.push(windowId);
+    const together = (closedNow = [windowId]);
+    queueMicrotask(() => (closedNow = undefined));
+    // By the timer alone: it can fire a little before its time by the clock, and a window
+    // passed over then would never be looked at again.
+    setTimeout(() => commit.enqueue(() => followStillOpen(together)), CLOSE_LOOK_MS + 100);
+  }
+
+  async function followStillOpen(windowIds: readonly number[]): Promise<Undoable | undefined> {
+    for (const windowId of windowIds) {
+      if (state.sync.isClosing(windowId)) await syncWindowById(windowId);
+    }
+    const open = state.sync.takeStayedOpen(windowIds);
+    if (open.length > 0) {
+      log('window-stayed-open', { windowCount: open.length });
+      notify(t.background.windowsStayedOpen(open.length), { transient: true });
+    }
+    return adoptedStep();
   }
 
   /**
@@ -402,6 +476,9 @@ export function createTabActions(bg: Background) {
     adoptedStep,
     sayAdoptedPrivately,
     lookAgainAt,
+    lookWhetherClosed,
+    closeAsked,
+    closingTogether,
     settleHeldBack,
     settledEntry,
     openTabBelow,

@@ -487,6 +487,7 @@ export async function testBackground({
   const holding = {
     marksFollowFront: () => marksFollowFront,
     onHeldBack: (windowId: number) => actions.lookAgainAt(windowId),
+    onClosing: (windowId: number) => actions.lookWhetherClosed(windowId),
     onReopenedClosing: (nodeId: string, windowId: number) =>
       actions.finishBroughtBack(nodeId, windowId),
     onDecided: (windowId: number) => events.windowDecided(windowId),
