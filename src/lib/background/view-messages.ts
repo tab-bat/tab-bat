@@ -40,7 +40,7 @@ import { canOpenAtStart } from '../tree/start-windows';
 import { canSortWindows, isSortWindowsBy, sortedTopLevel } from '../tree/sort-windows';
 import { nextOnCloseKnownSetting } from '../settings';
 import { canOpenWithWindow } from '../tree/start-tabs';
-import { ignoreGone, tellView } from './browser-io';
+import { closeTabs, tellView } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
 import type { StepNames } from './browser-actions/tabs';
 import { acrossUndo, type AcrossUndo } from './browser-actions/move';
@@ -64,8 +64,11 @@ export interface ViewMessageDeps {
   privateWindows: ReturnType<typeof createPrivateWindowsController>;
   /** The diagnostic log with the tree as it is now. */
   diagnosticsFile: () => DiagnosticsFile;
-  /** "Add link to" in the browser's menu, and its small window. */
-  links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo'>;
+  /** "Add link to" in the browser's menu with its small window, and the popup's current tab. */
+  links: Pick<
+    LinkMenu,
+    'view' | 'answer' | 'cancel' | 'moveTo' | 'entryOf' | 'tabToTarget' | 'opensAlong'
+  >;
   /** Getting titles of saved tabs from their pages. */
   titles: Pick<TitleRun, 'start' | 'stop' | 'stopForUndo' | 'count' | 'fillsClosedList'>;
 }
@@ -83,7 +86,7 @@ export function createViewMessages(
   bg: Background,
   { actions, privateWindows, diagnosticsFile, links, titles }: ViewMessageDeps,
 ) {
-  const { state, commit, log, notify, toTreeWindow } = bg;
+  const { state, commit, log, notify, toTreeWindow, toPanel } = bg;
   const {
     openTabBelow,
     reportActiveTab,
@@ -103,6 +106,8 @@ export function createViewMessages(
     activate,
     openTabIdsOf,
     openNextFirst,
+    closeAsked,
+    closingTogether,
     saveAndClose,
     settledEntry,
     saveCloseOthers,
@@ -183,6 +188,7 @@ export function createViewMessages(
         : state.sync.tabsToOpen(message.nodeId, { all: true });
     }
     if (message.type === 'open-private') return privateTabsOf(message.nodeIds).length;
+    if (message.type === 'tab-to-target') return links.opensAlong(message);
     if (message.type === 'batch') return message.messages.reduce((n, m) => n + tabsOpenedBy(m), 0);
     return 0;
   }
@@ -228,7 +234,7 @@ export function createViewMessages(
     const moved = state.sync.moveToArchive(ids);
     const { archived, full, others, dropped } = moved;
     // First the windows: what is said comes last, when nothing can be left half done any more.
-    await Promise.all(moved.windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
+    await closeAsked(moved.windowIds);
     if (archived.length + full.length > 0) {
       // Counts only: nothing of the windows.
       log('move-to-archive', {
@@ -243,6 +249,15 @@ export function createViewMessages(
     }
     if (archived.length === 0) return;
     return { ...entriesStep(archived, t.contextMenu.moveToArchive), reopen: moved.reopen };
+  }
+
+  /** The entry the popup's "Show in Tab-Bat" is about: its tab, else the entry it names. */
+  async function shownEntry(message: {
+    tabId?: number;
+    nodeId?: NodeId;
+  }): Promise<NodeId | undefined> {
+    const tab = message.tabId === undefined ? undefined : await links.entryOf(message.tabId);
+    return tab?.id ?? message.nodeId;
   }
 
   const handlers: ViewHandlers = {
@@ -260,7 +275,7 @@ export function createViewMessages(
         !neverStored(listOf(state.sync.tree.map, nodeId))
       ) {
         const tabIds = state.sync.saveGroup(nodeId);
-        if (tabIds.length > 0) await ignoreGone(browser.tabs.remove(tabIds));
+        await closeTabs(tabIds);
         return { ...named, reopen: [nodeId] };
       }
       await saveAndClose(nodeId);
@@ -308,8 +323,8 @@ export function createViewMessages(
       }
       const result = state.sync.deleteNode(message.nodeId, { withChildren });
       if (!result) return;
-      await Promise.all(result.windowIds.map((id) => ignoreGone(browser.windows.remove(id))));
-      if (result.tabIds.length > 0) await ignoreGone(browser.tabs.remove(result.tabIds));
+      await closeAsked(result.windowIds);
+      await closeTabs(result.tabIds);
       // A dissolved group lets go of its tabs in the browser, too.
       if (windowNodeId !== undefined) await applyGroups(windowNodeId);
       return { ...named, reopen: result.reopen };
@@ -503,6 +518,16 @@ export function createViewMessages(
     'link-cancel': (message) => {
       links.cancel(message.token);
     },
+    'tab-to-target': async (message, port) =>
+      links.tabToTarget(
+        {
+          token: message.token,
+          tabId: message.tabId,
+          targetId: message.targetId,
+          copy: message.copy === true,
+        },
+        port,
+      ),
     'backup-now': async () => {
       // An empty tree is not stored: not "saved".
       if (!(await backup())) return notify(t.background.backupNothing, { transient: true });
@@ -718,7 +743,13 @@ export function createViewMessages(
     'show-in-tree': async (message) => {
       // Not waited for forever (see `windowInTime`); the reveal waits for the window itself.
       await windowInTime(showTreeWindow());
-      if (message.nodeId !== undefined) toTreeWindow({ type: 'reveal', nodeId: message.nodeId });
+      const nodeId = await shownEntry(message);
+      if (nodeId !== undefined) toTreeWindow({ type: 'reveal', nodeId });
+      return;
+    },
+    'show-in-panel': async (message) => {
+      const nodeId = await shownEntry(message);
+      if (nodeId !== undefined) toPanel(message.windowId, { type: 'reveal', nodeId });
       return;
     },
     'group-tabs': async (message) => groupTabs(message.nodeIds, message.groupId),
@@ -768,12 +799,14 @@ export function createViewMessages(
         through: message.through,
       });
     },
-    move: async (message) =>
-      moveEntry(message.nodeId, message.targetId, message.position, {
+    move: async (message) => {
+      const { step } = await moveEntry(message.nodeId, message.targetId, message.position, {
         alone: message.alone,
         reopen: message.reopen,
         leave: message.leave,
-      }),
+      });
+      return step;
+    },
     // Said to the view that asked: where the entries went is no sign for a screen reader, and
     // their rows are gone from where the user was.
     'move-to-target': async (message, port) =>
@@ -919,7 +952,9 @@ export function createViewMessages(
       (message) => message.type !== 'batch' && message.type !== 'undo' && message.type !== 'redo',
     );
     const steps: (Undoable | void)[] = [];
-    for (const message of parts) steps.push(await handleViewMessage(message, port));
+    await closingTogether(async () => {
+      for (const message of parts) steps.push(await handleViewMessage(message, port));
+    });
     // A part that could not be undone keeps the batch from being a step; a delete of an
     // entry that is gone by now (elsewhere, another view) and a refused move do not.
     const blocking = steps.some((step, i) => !step && parts[i]?.type !== 'delete');

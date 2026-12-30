@@ -1,8 +1,8 @@
 /**
- * The question from the browser's menus ("Add link to", "Add this page to", "Move this tab to"
- * on a page kept private) asked in the open Tab-Bat window instead of Tab-Bat's small window:
- * the same question as a dialog, named for screen readers, the focus on "Cancel"; Esc and
- * "Cancel" are a no; one question at a time, in the order they came.
+ * The question from the browser's menu ("Add link to" on a page kept private) asked in the open
+ * Tab-Bat window instead of Tab-Bat's small window: the same question as a dialog, named for screen
+ * readers, the focus on "Cancel"; Esc and "Cancel" are a no; one question at a time, in the order
+ * they came.
  */
 import { fireEvent, render } from '@testing-library/svelte';
 import { tick } from 'svelte';
@@ -83,7 +83,7 @@ afterEach(() => {
 describe('the question from the browser’s menu in the Tab-Bat window', () => {
   it('asks as the small window does, naming the link; the yes sends the add', async () => {
     const { sent, tell } = await treeView();
-    tell({ type: 'link-question', token: 'one', menu: 'link' });
+    tell({ type: 'link-question', token: 'one' });
     await vi.waitFor(() => expect(sent).toEqual([{ type: 'link-ask', token: 'one' }]));
     tell({ type: 'link', token: 'one', link: LINK });
     await vi.waitFor(() => expect(openDialog()).not.toBe(null));
@@ -108,11 +108,11 @@ describe('the question from the browser’s menu in the Tab-Bat window', () => {
 
   it('Esc is a no: nothing is added', async () => {
     const { sent, tell } = await treeView();
-    tell({ type: 'link-question', token: 'one', menu: 'page' });
+    tell({ type: 'link-question', token: 'one' });
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'one' }));
     tell({ type: 'link', token: 'one', link: { ...LINK, title: 'An item' } });
     await vi.waitFor(() => expect(openDialog()).not.toBe(null));
-    expect(openDialog()!.textContent).toContain('Add a page from a private window?');
+    expect(openDialog()!.textContent).toContain('Add a link from a private window?');
     await fireEvent(openDialog()!, new Event('cancel', { cancelable: true }));
     await tick();
     expect(linkMessages(sent)).toEqual([
@@ -123,8 +123,8 @@ describe('the question from the browser’s menu in the Tab-Bat window', () => {
 
   it('one question at a time, in the order they came', async () => {
     const { sent, tell } = await treeView();
-    tell({ type: 'link-question', token: 'one', menu: 'link' });
-    tell({ type: 'link-question', token: 'two', menu: 'link' });
+    tell({ type: 'link-question', token: 'one' });
+    tell({ type: 'link-question', token: 'two' });
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'one' }));
     tell({ type: 'link', token: 'one', link: LINK });
     await vi.waitFor(() => expect(openDialog()).not.toBe(null));
@@ -151,84 +151,21 @@ describe('the question from the browser’s menu in the Tab-Bat window', () => {
 
   it('what no longer waits is said, and the next question comes', async () => {
     const { sent, tell } = await treeView();
-    tell({ type: 'link-question', token: 'one', menu: 'move' });
-    tell({ type: 'link-question', token: 'two', menu: 'link' });
+    tell({ type: 'link-question', token: 'one' });
+    tell({ type: 'link-question', token: 'two' });
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'one' }));
     tell({ type: 'link', token: 'one' });
     await vi.waitFor(() =>
-      expect(document.body.textContent).toContain('This tab is no longer waiting.'),
+      expect(document.body.textContent).toContain('This link is no longer waiting.'),
     );
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'two' }));
     expect(sent.filter((m) => m.type === 'link-cancel')).toEqual([]);
   });
 
-  it('a tab to move: the tree’s question, always asked, naming the tab', async () => {
-    const { sent, tell } = await treeView();
-    tell({ type: 'link-question', token: 'one', menu: 'move' });
-    await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'one' }));
-    tell({
-      type: 'link',
-      token: 'one',
-      link: {
-        url: 'https://example.com/71',
-        title: 'A tab',
-        nodeId: 'pt',
-        fromPrivate: {},
-        ask: LINK.ask!,
-      },
-    });
-    await vi.waitFor(() => expect(openDialog()).not.toBe(null));
-    const dialog = openDialog()!;
-    expect(dialog.querySelector('h2')?.textContent).toBe('Move out of private windows?');
-    const described = dialog
-      .getAttribute('aria-describedby')!
-      .split(' ')
-      .map((id) => document.getElementById(id)?.textContent?.trim());
-    expect(described[0]).toBe('A tab');
-    expect(described[1]).toMatch(/\S/);
-    expect(dialog.querySelector('input[type="checkbox"]')).toBe(null);
-    await vi.waitFor(() => expect(focused()).toBe('Cancel'));
-    await fireEvent.click(document.activeElement as HTMLElement);
-    await tick();
-    expect(linkMessages(sent)).toEqual([
-      { type: 'link-ask', token: 'one' },
-      { type: 'link-cancel', token: 'one' },
-    ]);
-  });
-
-  it('a tab to move: the yes sends what dropping it there agrees to', async () => {
-    const { sent, tell } = await treeView();
-    tell({ type: 'link-question', token: 'one', menu: 'move' });
-    await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'one' }));
-    tell({
-      type: 'link',
-      token: 'one',
-      link: {
-        url: 'https://example.com/71',
-        title: 'A tab',
-        nodeId: 'pt',
-        fromPrivate: {},
-        ask: LINK.ask!,
-      },
-    });
-    await vi.waitFor(() => expect(openDialog()).not.toBe(null));
-    await fireEvent.click(openDialog()!.querySelector<HTMLButtonElement>('.btn-primary')!);
-    await tick();
-    expect(sent.at(-1)).toEqual({
-      type: 'link-add',
-      token: 'one',
-      targetId: 'w',
-      confirmed: true,
-      reopen: true,
-      leave: true,
-    });
-    expect(sent.filter((m) => m.type === 'link-cancel')).toEqual([]);
-  });
-
   it('a new connection ends the questions of the old one, so that the next ones come', async () => {
     const { sent, tell, disconnect, nodes } = await treeView();
-    tell({ type: 'link-question', token: 'one', menu: 'link' });
-    tell({ type: 'link-question', token: 'two', menu: 'link' });
+    tell({ type: 'link-question', token: 'one' });
+    tell({ type: 'link-question', token: 'two' });
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'one' }));
     tell({ type: 'link', token: 'one', link: LINK });
     await vi.waitFor(() => expect(openDialog()).not.toBe(null));
@@ -243,7 +180,7 @@ describe('the question from the browser’s menu in the Tab-Bat window', () => {
     // Asked about neither again; no answer for the first.
     expect(linkMessages(sent)).toEqual([{ type: 'link-ask', token: 'one' }]);
     // A question of the new connection is asked.
-    tell({ type: 'link-question', token: 'three', menu: 'link' });
+    tell({ type: 'link-question', token: 'three' });
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'three' }));
   });
 
@@ -251,13 +188,13 @@ describe('the question from the browser’s menu in the Tab-Bat window', () => {
     const { sent, tell, disconnect, nodes } = await treeView();
     disconnect();
     // Came just before: its link-ask goes nowhere.
-    tell({ type: 'link-question', token: 'lost', menu: 'page' });
+    tell({ type: 'link-question', token: 'lost' });
     await vi.waitFor(() => expect(browser.runtime.connect).toHaveBeenCalledTimes(2), {
       timeout: 3000,
     });
     tell({ type: 'snapshot', nodes });
-    tell({ type: 'link-question', token: 'next', menu: 'link' });
+    tell({ type: 'link-question', token: 'next' });
     await vi.waitFor(() => expect(sent).toContainEqual({ type: 'link-ask', token: 'next' }));
-    expect(document.body.textContent).toContain('This page is no longer waiting.');
+    expect(document.body.textContent).toContain('This link is no longer waiting.');
   });
 });

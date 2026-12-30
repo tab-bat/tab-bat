@@ -180,6 +180,7 @@ export interface RoundDeps {
     path: string,
     key: CryptoKey | undefined,
     device: string,
+    place: string,
   ): Promise<void>;
   lists: ListSync;
   /** The read-only lists as this round read them, for the views. */
@@ -341,7 +342,7 @@ export async function syncRound(
     progress.stage = target;
     await aside(target, 'joins', () => deps.noticeJoinRequests(store, folder));
     await aside(target, 'settings', () =>
-      deps.syncSettings(store, `${folder}/settings.json`, key, machine.name),
+      deps.syncSettings(store, `${folder}/settings.json`, key, machine.name, target),
     );
     const inside = within(store, folder);
     places.push({ id: placeIdOf(target), store: inside, log: new FileLog(inside) });

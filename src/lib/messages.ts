@@ -95,25 +95,24 @@ export type ToViewMessage =
       opened?: OpenedPrivately[];
     }
   /**
-   * A link from the browser's menu waiting in Tab-Bat's small window (`token`): to pick a
-   * target for, or with `ask` to confirm one first. Without `link`, nothing waits (any more);
-   * `added`: every question is answered and it goes in now, the window closes. The answer to `link-ask` and `link-add`, to the
-   * view that sent it (the small window, or a view asking a `link-question`).
+   * A link from the browser's menu waiting in Tab-Bat's small window (`token`): to pick a target
+   * for, or with `ask` to confirm one first. Without `link`, nothing waits (any more); `added`:
+   * every question is answered and it goes in now, the window closes. The answer to `link-ask` and
+   * `link-add`, to the view that sent it (the small window, or a view asking a `link-question`).
    */
   | { type: 'link'; token: string; link?: LinkWaiting; added?: boolean }
   /**
-   * The question about a link, page or tab from the browser's menu (`menu`), asked in this
-   * open view instead of the small window: the view asks for it with `link-ask` and answers
-   * with `link-add` or `link-cancel`, as the small window does. Only the token: what it is
-   * about comes with `link`, in memory only.
+   * The question about a link from the browser's menu, asked in this open view instead of the small
+   * window: the view asks for it with `link-ask` and answers with `link-add` or `link-cancel`, as
+   * the small window does. Only the token: what it is about comes with `link`, in memory only.
    */
-  | { type: 'link-question'; token: string; menu: 'link' | 'page' | 'move' };
+  | { type: 'link-question'; token: string };
 
-/** A link, page or tab from the browser's menu as Tab-Bat's small window shows it. */
+/** A link from the browser's menu, or the popup's page or tab, as the view that asks shows it. */
 export interface LinkWaiting {
   url: string;
   title: string;
-  /** "Move this tab to": the tab's entry, which moves. */
+  /** "Move to ›" in the popup: the tab's entry, which moves. */
   nodeId?: NodeId;
   /** From a page kept private: a private window, or the private list of this name. */
   fromPrivate?: { list?: string };
@@ -286,8 +285,16 @@ export type FromViewMessage =
   | { type: 'set-pinned'; nodeId: NodeId; pinned: boolean }
   /** Marks windows as favourites, or takes the mark away. */
   | { type: 'set-favorite'; nodeIds: NodeId[]; favorite: boolean }
-  /** Brings the tree window to the front and shows an entry there, if given (from the popup). */
-  | { type: 'show-in-tree'; nodeId?: NodeId }
+  /**
+   * Brings the tree window to the front and shows an entry there, if given (from the popup):
+   * that of the browser's tab `tabId`, else, or while Tab-Bat does not know that tab, `nodeId`.
+   */
+  | { type: 'show-in-tree'; nodeId?: NodeId; tabId?: number }
+  /**
+   * Shows an entry in the side panel of a browser window, which the popup has just asked the
+   * browser to open: that of `tabId`, else `nodeId`, as `show-in-tree` does in the tree window.
+   */
+  | { type: 'show-in-panel'; windowId: number; nodeId?: NodeId; tabId?: number }
   /** Asks for the diagnostic log, to save it for a bug report. */
   | { type: 'get-diagnostics' }
   /** Hides or shows the children of a node. */
@@ -347,11 +354,10 @@ export type FromViewMessage =
   /** What waits in Tab-Bat's small window (or a view's question) under a token: answered with `link`. */
   | { type: 'link-ask'; token: string }
   /**
-   * Adds the link waiting under a token to a target, or moves the tab waiting there ("Move
-   * this tab to"). From a page kept private into a normal list only with `leave`, the user's
-   * yes, and a tab between private and normal windows only with `reopen`; a tab whose move
-   * asks anything else (into the private windows) only with `confirmed`. Without them the
-   * background asks (`link` with `ask`).
+   * Adds the link or page waiting under a token to a target, or moves the tab waiting there. From a
+   * page kept private into a normal list only with `leave`, the user's yes, and a tab between
+   * private and normal windows only with `reopen`; a tab whose move asks anything else (into the
+   * private windows) only with `confirmed`. Without them the background asks (`link` with `ask`).
    */
   | {
       type: 'link-add';
@@ -363,6 +369,20 @@ export type FromViewMessage =
     }
   /** The small window closed without adding, or the answer was no: the link waits no longer. */
   | { type: 'link-cancel'; token: string }
+  /**
+   * The popup's "Move to ›", or with `copy` "Add a copy to ›", for the browser's tab it shows.
+   * Answered with `link` under the popup's own `token`: `added` once nothing is left to ask,
+   * with `ask` for a question the popup asks (then `link-add` or `link-cancel` under the same
+   * token), without either when it could not be done, which a notice says.
+   */
+  | {
+      type: 'tab-to-target';
+      token: string;
+      tabId: number;
+      targetId: NodeId;
+      copy?: boolean;
+      confirmed?: boolean;
+    }
   /** Saves an automatic backup right now. */
   | { type: 'backup-now' }
   /** Asks for the list of automatic backups. */
@@ -581,6 +601,7 @@ export const CONFIRMABLE = [
   'open-all-tabs',
   'open-private',
   'get-titles',
+  'tab-to-target',
   'batch',
 ] as const;
 export type ConfirmableMessage = Extract<FromViewMessage, { type: (typeof CONFIRMABLE)[number] }>;

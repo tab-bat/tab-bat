@@ -246,6 +246,14 @@
     "tests": ["src/lib/guards.test.ts"]
   },
   {
+    "id": "shared-moves-parents-first",
+    "what": "what came in is applied parents first, so that no move is left out and sent back as a change made here",
+    "file": "src/lib/shared/apply.ts",
+    "pattern": "for (const id of parentsFirst) {",
+    "mutation": "for (const id of [...shared.keys()].filter((key) => parentsFirst.includes(key))) {",
+    "tests": ["src/lib/shared/apply.test.ts", "src/lib/lists/replica.test.ts"]
+  },
+  {
     "id": "deleted-keeps-place",
     "what": "a deleted entry keeps its place in the order, so that the entry after it needs no new place (which would bring it back)",
     "file": "src/lib/shared/crdt.ts",
@@ -394,6 +402,38 @@
       "src/lib/sync/local-folder.test.ts",
       "src/lib/shared/server-client.test.ts"
     ]
+  },
+  {
+    "id": "import-not-active-left-out",
+    "what": "an import never copies windows of a list that is not active here into another list",
+    "file": "src/lib/lists/import-lists.ts",
+    "pattern": "into.set(source, null);\n      notActive.push(source);",
+    "mutation": "into.set(source, fallback);",
+    "tests": ["src/lib/lists/import-lists.test.ts", "src/lib/background/import-not-loaded.test.ts"]
+  },
+  {
+    "id": "import-still-loading-left-out",
+    "what": "an import adds nothing to a list whose entries are still to come from a storage location, so that no window is there twice",
+    "file": "src/lib/lists/import-lists.ts",
+    "pattern": "} else if (target === 'keep' && awaited(source)) {",
+    "mutation": "} else if (target === 'keep' && false) {",
+    "tests": ["src/lib/background/import-not-loaded.test.ts"]
+  },
+  {
+    "id": "import-loading-in-vain-lets-in",
+    "what": "a list no round could load takes a backup all the same",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (await this.stillLoading(id)) this.triedToLoad.add(id);",
+    "mutation": "",
+    "tests": ["src/lib/background/import-not-loaded.test.ts"]
+  },
+  {
+    "id": "import-replace-needs-something",
+    "what": "a replace of which nothing can go in deletes nothing",
+    "file": "src/lib/background/browser-actions/import.ts",
+    "pattern": "if (!goesIn) throw new Error(t.background.replaceNotActive);",
+    "mutation": "void goesIn;",
+    "tests": ["src/lib/background/import-not-loaded.test.ts"]
   },
   {
     "id": "import-new-id-for-bad-list",
@@ -1381,6 +1421,30 @@
     "tests": ["src/lib/background/list-sync-decisions.test.ts"]
   },
   {
+    "id": "deletion-waits-until-finished",
+    "what": "a deletion that is not finished here does not go out without its time noted",
+    "file": "src/lib/background/lists-controller.ts",
+    "pattern": "if (this.deleting.has(id)) throw new Error('deletion not finished');",
+    "mutation": "",
+    "tests": ["src/lib/background/kept-list.test.ts"]
+  },
+  {
+    "id": "kept-list-not-deleted-anew",
+    "what": "a list decided on after its deletion went out is not deleted again by the device that deleted it",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "if (synced.has(id) && !decidedSince(there, unopened.deletedAt?.get(id), now)) {",
+    "mutation": "if (synced.has(id)) {",
+    "tests": ["src/lib/lists/registry.test.ts", "src/lib/background/kept-list.test.ts"]
+  },
+  {
+    "id": "deletion-repeated-with-its-time",
+    "what": "a deletion still to reach a place goes out with its own time, not a newer one that would win over a decision to keep",
+    "file": "src/lib/lists/registry.ts",
+    "pattern": "const deletedAt = unopened.deletedAt?.get(id) ?? stampAfter(now, there.updatedAt);",
+    "mutation": "const deletedAt = stampAfter(now, there.updatedAt);",
+    "tests": ["src/lib/lists/registry.test.ts", "src/lib/background/kept-list.test.ts"]
+  },
+  {
     "id": "lock-held-only-for-lists-here",
     "what": "a lock held from before goes when its list is no longer here",
     "file": "src/lib/lists/registry.ts",
@@ -2036,8 +2100,8 @@
     "id": "arrived-stale-record-dropped",
     "what": "a list arriving again drops a record still in memory, so loading it does not send its entries as deleted",
     "file": "src/lib/background/list-sync.ts",
-    "pattern": "    for (const id of merged.arrived) {\n      await forget(id);",
-    "mutation": "    for (const id of merged.arrived) {",
+    "pattern": "await records.load(id) : undefined;\n      await forget(id);",
+    "mutation": "await records.load(id) : undefined;",
     "tests": ["src/lib/background/list-sync-saving.test.ts"]
   },
   {
@@ -2050,7 +2114,7 @@
   },
   {
     "id": "menu-private-asks-first",
-    "what": "a link or page from a private window clicked to a normal target in the browser's menu waits for the yes (in the small window or an open view)",
+    "what": "a link from a private window clicked to a normal target in the browser's menu waits for the yes (in the small window or an open view)",
     "file": "src/lib/background/link-menu.ts",
     "pattern": "      if (leaves(source, target.id)) {\n        return wait({ menu, link, source, from, targetId: target.id });\n      }",
     "mutation": "",
@@ -2479,8 +2543,8 @@
     "id": "taken-back-tab-waits-again",
     "what": "a tab still blank, linked again by a change taken back, keeps the address of its entry",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "        this.awaitingAddress.set(id, null);\n      }\n    }\n    if (!saved)",
-    "mutation": "      }\n    }\n    if (!saved)",
+    "pattern": "    this.waitForPagesAgain(changed);\n",
+    "mutation": "",
     "tests": ["src/lib/tree/sync.test.ts"]
   },
   {
@@ -2591,8 +2655,8 @@
     "id": "small-window-not-in-tree",
     "what": "Tab-Bat's small window never becomes a window of the tree (stored, synced, a step to undo)",
     "file": "src/lib/tree/sync.ts",
-    "pattern": "    if (this.closingByUs.has(read.id) || this.ownWindows.has(read.id)) return;\n",
-    "mutation": "    if (this.closingByUs.has(read.id)) return;\n",
+    "pattern": "    if (this.ownWindows.has(read.id)) return;\n    const asked = this.closingByUs.get(read.id);\n",
+    "mutation": "    const asked = this.closingByUs.get(read.id);\n",
     "tests": ["src/lib/tree/sync.test.ts", "src/lib/background/browser-events.test.ts"]
   },
   {
@@ -2605,7 +2669,7 @@
   },
   {
     "id": "menu-move-across-asks-first",
-    "what": "a tab moved with the browser's menu between private and normal windows waits for the yes to reopen it",
+    "what": "a tab moved from the popup between private and normal windows waits for the yes to reopen it",
     "file": "src/lib/background/link-menu.ts",
     "pattern": "    if (crossing.across && !answer.reopen) return true;",
     "mutation": "",
@@ -2613,7 +2677,7 @@
   },
   {
     "id": "menu-move-leave-asks-first",
-    "what": "a tab moved with the browser's menu out of a private list or private window waits for the yes to leave it",
+    "what": "a tab moved from the popup out of a private list or private window waits for the yes to leave it",
     "file": "src/lib/background/link-menu.ts",
     "pattern": "    if (crossing.left.length > 0 && !answer.leave) return true;",
     "mutation": "",
@@ -2621,7 +2685,7 @@
   },
   {
     "id": "menu-move-kept-nowhere-asks-first",
-    "what": "a saved tab moved with the browser's menu into the private windows, which keep nothing, waits for the yes",
+    "what": "a tab moved from the popup out of a list that opens privately into the private windows, which keep nothing, waits for the yes",
     "file": "src/lib/background/link-menu.ts",
     "pattern": "    return crossing.keptNowhere && !answer.confirmed;",
     "mutation": "    return false;",
@@ -2634,6 +2698,86 @@
     "pattern": "    if (bg.lists.keptPrivate(listOf(state.sync.tree.map, targetId))) return;\n",
     "mutation": "",
     "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "popup-copy-private-asks-first",
+    "what": "a copy of a private page added from the popup to a normal target waits for the yes",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "const asks = copy ? leaves(source, target.id) :",
+    "mutation": "const asks = copy ? false :",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "popup-move-asks-first",
+    "what": "a tab moved from the popup waits for the answer to every question a drop there asks",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": ": asksMove(node.id, target.id, { leave: false });",
+    "mutation": ": false;",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "popup-move-follow-open-only",
+    "what": "a tab the browser refused to move, or saved in a closed window, brings nothing to the front",
+    "file": "src/lib/tree/landing.ts",
+    "pattern": "if (!first || first.how === 'refused' || first.how === 'saved') return undefined;",
+    "mutation": "if (!first) return undefined;",
+    "tests": ["src/lib/tree/landing.test.ts", "src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "popup-pick-once",
+    "what": "the second click of a double click on a target in the popup adds no second copy",
+    "file": "src/entrypoints/quicklist/TargetPick.svelte",
+    "pattern": "if (picked && (picked.askedOn !== undefined || client.stillAsks(picked.token))) return;",
+    "mutation": "",
+    "tests": ["src/entrypoints/quicklist/App.component.test.ts"]
+  },
+  {
+    "id": "popup-leaving-takes-no-click",
+    "what": "a click while the popup is about to close does nothing a second time and hits no other entry",
+    "file": "src/entrypoints/quicklist/App.svelte",
+    "pattern": "    leaving = true;",
+    "mutation": "",
+    "tests": ["src/entrypoints/quicklist/App.component.test.ts"]
+  },
+  {
+    "id": "popup-enter-held",
+    "what": "Enter held down picks no target and answers no question in the popup",
+    "file": "src/entrypoints/quicklist/App.svelte",
+    "pattern": "!(key && event.repeat) && ",
+    "mutation": "",
+    "tests": ["src/entrypoints/quicklist/App.component.test.ts"]
+  },
+  {
+    "id": "popup-many-tabs-asks-first",
+    "what": "moving a tab from the popup into a closed window that opens many tabs along asks first",
+    "file": "src/lib/background/view-messages.ts",
+    "pattern": "    if (message.type === 'tab-to-target') return links.opensAlong(message);\n",
+    "mutation": "",
+    "tests": ["src/lib/background/move-to-target.test.ts"]
+  },
+  {
+    "id": "old-page-menus-removed",
+    "what": "the entries earlier versions had on pages are taken out of the browser's menu",
+    "file": "src/lib/background/link-menu.ts",
+    "pattern": "for (const id of [MENU_ROOT, ...OLD_MENU_ROOTS])",
+    "mutation": "for (const id of [MENU_ROOT])",
+    "tests": ["src/lib/background/link-menu.test.ts"]
+  },
+  {
+    "id": "popup-close-window-kept-only",
+    "what": "the popup's X, which says it keeps the window, is there only for a window that is kept (not a private one)",
+    "file": "src/entrypoints/quicklist/App.svelte",
+    "pattern": "current !== undefined && closesKept(client.nodes, current.id)",
+    "mutation": "current !== undefined",
+    "tests": ["src/entrypoints/quicklist/App.component.test.ts"]
+  },
+  {
+    "id": "popup-question-old-connection",
+    "what": "a question of the popup whose background started anew is taken back unanswered",
+    "file": "src/entrypoints/quicklist/TargetPick.svelte",
+    "pattern": "      client.confirmAcross = undefined;\n",
+    "mutation": "",
+    "tests": ["src/entrypoints/quicklist/App.component.test.ts"]
   },
   {
     "id": "move-entry-leave-needs-yes",
@@ -2733,7 +2877,7 @@
   },
   {
     "id": "menu-view-closed-no",
-    "what": "a view that closes while it asks the browser's menu's question counts as no: nothing of it goes over later",
+    "what": "a view that closes while it asks about a link or the popup's tab (the popup too) counts as no: nothing of it goes over later",
     "file": "src/lib/background/link-menu.ts",
     "pattern": "    for (const [token, asking] of inView) if (asking === view) drop(token);",
     "mutation": "",
@@ -4851,8 +4995,8 @@
     "id": "private-steps-go-with-window",
     "what": "undo and redo forget the steps about a private window once it has closed",
     "file": "src/lib/background/commit.ts",
-    "pattern": "    const forgot = this.forgetGoneWindows(taken);",
-    "mutation": "    const forgot = false;",
+    "pattern": "forgot = this.forgetGoneWindows(taken);",
+    "mutation": "forgot = false;",
     "tests": ["src/lib/background/private-steps.test.ts"]
   },
   {
@@ -5027,6 +5171,22 @@
     "tests": ["src/lib/background/commit.test.ts"]
   },
   {
+    "id": "undo-step-error-keeps-change",
+    "what": "an error while an undo step is built loses only the step, never the change",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "// Only the step is lost. What could be done again stood on the state before it.",
+    "mutation": "throw error;",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "undo-forgets-all-when-unsure",
+    "what": "steps that cannot forget a private window that is gone are all forgotten",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "// What a step still holds of a private window is not known: none is kept.\n      this.forgetSteps();",
+    "mutation": "",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
     "id": "step-holds-below-moved",
     "what": "a step that takes entries into the private windows holds what hangs below them, so undo brings it back once the private window is closed",
     "file": "src/lib/background/commit.ts",
@@ -5153,8 +5313,8 @@
     "id": "closed-tab-names-its-list",
     "what": "the step of a tab the browser closed tells the list of the title it names, so that a private one stays out of the session's memory",
     "file": "src/lib/background/browser-events.ts",
-    "pattern": "      if (node && !isWindowClosing) return { ...named!, reopen: [node.id] };",
-    "mutation": "      if (node && !isWindowClosing) return { label: named!.label, reopen: [node.id] };",
+    "pattern": "      if (node && !isWindowClosing && !kept) return { ...named!, reopen: [node.id] };",
+    "mutation": "      if (node && !isWindowClosing && !kept) return { label: named!.label, reopen: [node.id] };",
     "tests": ["src/lib/background/private-steps.test.ts"]
   },
   {
@@ -5230,6 +5390,150 @@
     "tests": ["src/lib/background/undo-archive.test.ts"]
   },
   {
+    "id": "linking-reads-only-the-linked",
+    "what": "linking open windows brings only the linked ones in line: a tab elsewhere that has just changed its address keeps its entry and its note",
+    "file": "src/lib/background/browser-actions/import.ts",
+    "pattern": "for (const id of adopted) {",
+    "mutation": "if (linked > 0) state.sync.reconcile(await bg.read.allWindows());\n    for (const id of [] as string[]) {",
+    "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
+    "id": "tree-window-only-a-popup",
+    "what": "a normal window with Tab-Bat's page in a tab is never taken for the Tab-Bat window, which would drop it out of the tree",
+    "file": "src/lib/tree-window.ts",
+    "pattern": "if (window.type !== 'popup' || window.incognito) return false;",
+    "mutation": "",
+    "tests": ["src/lib/tree-window.test.ts"]
+  },
+  {
+    "id": "tree-window-holds-nothing-else",
+    "what": "nor is a popup window with other tabs beside Tab-Bat's page",
+    "file": "src/lib/tree-window.ts",
+    "pattern": "return tab !== undefined && others.length === 0 && isTreePageUrl(tab.url || tab.pendingUrl);",
+    "mutation": "return tab !== undefined && isTreePageUrl(tab.url || tab.pendingUrl);",
+    "tests": ["src/lib/tree-window.test.ts"]
+  },
+  {
+    "id": "tree-window-forgets-no-other-pages",
+    "what": "the entry of a window goes for the Tab-Bat window only when it holds nothing but Tab-Bat's page",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "if (await holdsOnlyTreePage(windowId)) state.sync.forgetWindow(windowId);",
+    "mutation": "state.sync.forgetWindow(windowId);",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "stayed-open-comes-back",
+    "what": "a window that stays open though Tab-Bat closed it is followed again, else what is opened in it is lost",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (!this.takeBackStaying(read, asked)) return;",
+    "mutation": "return;",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "stayed-open-always-looked-at",
+    "what": "of several windows closed at once, each one that stays open is looked at",
+    "file": "src/lib/background/browser-actions/tabs.ts",
+    "pattern": "if (closedNow) return void closedNow.push(windowId);",
+    "mutation": "if (closedNow) return;",
+    "tests": ["src/lib/background/still-open.test.ts"]
+  },
+  {
+    "id": "stayed-open-not-while-closing",
+    "what": "a late event of a window that is closing brings no entry back",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (!atOnce && this.now() - asked.at < CLOSE_LOOK_MS) return false;",
+    "mutation": "",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "stayed-open-private-stays-out",
+    "what": "a window of a private list that stays open never comes in as a new window of a normal list",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (!back && asked.keptPrivate && !read.incognito) return false;",
+    "mutation": "",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "stayed-open-no-list-border",
+    "what": "nor one whose entry went over the border of a private list meanwhile",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "this.privacy.keptPrivate(listId) !== asked.keptPrivate ||",
+    "mutation": "",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "stayed-open-not-deleted-at-quit",
+    "what": "a window that was to be deleted and stayed open is not deleted when it closes, as the browser may be quitting",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "this.noteLateAnswer(windowId, nodeId);",
+    "mutation": "if (nodeId) return void this.removeNode(nodeId);",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "closing-never-holds-the-queue",
+    "what": "a window whose page asks before it is left never holds up the queue, and with it every save",
+    "file": "src/lib/background/browser-io.ts",
+    "pattern": "await inTime(all, CLOSE_WAIT_MS, { timer: realTimer, late: () => undefined });",
+    "mutation": "await all;",
+    "tests": ["src/lib/background/still-open.test.ts"]
+  },
+  {
+    "id": "stayed-open-undo-opens-no-second",
+    "what": "undo of a close opens no second window while the first is still open",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "      if (window) state.sync.takeCloseBack(window, listThen(nodeId));\n    }\n    for (",
+    "mutation": "    }\n    for (",
+    "tests": ["src/lib/background/still-open.test.ts"]
+  },
+  {
+    "id": "undo-takes-back-only-earlier-closes",
+    "what": "undo looks for windows still open before it closes any, so that the one it closes itself is not taken back",
+    "file": "src/lib/background/browser-actions/undo.ts",
+    "pattern": "      for (const nodeId of close) await saveAndClose(nodeId, { movesOn });\n    });\n",
+    "mutation": "      for (const nodeId of close) await saveAndClose(nodeId, { movesOn });\n    });\n    await stillOpenFor(step);\n",
+    "tests": ["src/lib/background/move-across-order.test.ts"]
+  },
+  {
+    "id": "close-taken-back-keeps-the-kind",
+    "what": "a close taken back never links a private window to an entry that is stored, nor a normal one to an entry of the private windows",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (this.privacy.opensPrivately(listId) !== Boolean(read.incognito)) return;",
+    "mutation": "",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "private-window-stays-comes-in-private",
+    "what": "a private window that stays open after its entry went to a normal list comes in, and only a private one",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "      if (!read.incognito) return false;\n      this.closingByUs.delete(read.id);",
+    "mutation": "      this.closingByUs.delete(read.id);",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "closed-kept-tab-stays",
+    "what": "a tab closed and kept whose page asked first is not deleted for the next tab when it closes later",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "!quiet && !strayed && !kept ? actions.nextFor(node.id)",
+    "mutation": "!quiet && !strayed ? actions.nextFor(node.id)",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
+    "id": "private-asked-tabs-forgotten",
+    "what": "the address of a private tab whose page asked does not stay in memory after its window",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "if (!this.tree.get(asked.nodeId)) this.askedTabs.delete(tabId);",
+    "mutation": "",
+    "tests": ["src/lib/tree/still-open.test.ts"]
+  },
+  {
+    "id": "start-closes-only-the-tree-window",
+    "what": "the start closes no tab with Tab-Bat's page in a window of the user",
+    "file": "src/lib/tree-window.ts",
+    "pattern": "if (stopped || window === undefined || !isTreeWindow(window)) return;",
+    "mutation": "if (stopped || window === undefined) return;",
+    "tests": ["src/lib/tree-window.test.ts"]
+  },
+  {
     "id": "key-with-its-check",
     "what": "a key of the storage locations never stays with the key check of the key before",
     "file": "src/lib/sync/keystore.ts",
@@ -5284,6 +5588,30 @@
     "pattern": "opened: notElsewhere(from!.opened, closed),",
     "mutation": "opened: from!.opened,",
     "tests": ["src/lib/background/private-windows-controller.test.ts"]
+  },
+  {
+    "id": "settings-time-ahead-replaced",
+    "what": "a time from a clock ahead leaves the settings file, so that it does not undo later changes",
+    "file": "src/lib/portable-settings.ts",
+    "pattern": "const decided = same(there, own(compared, key));",
+    "mutation": "const decided = false;",
+    "tests": ["src/lib/portable-settings.test.ts", "src/lib/background/settings-sync.test.ts"]
+  },
+  {
+    "id": "settings-time-set-right-here",
+    "what": "a device whose clock is ahead takes over the time the others set right, so that its value does not go out over their later changes",
+    "file": "src/lib/portable-settings.ts",
+    "pattern": "if (own(sent, key) === times[key]) rightTimes[key] = remote.t;",
+    "mutation": "if (false) void 0;",
+    "tests": ["src/lib/portable-settings.test.ts", "src/lib/background/settings-sync.test.ts"]
+  },
+  {
+    "id": "settings-changed-back-goes-out",
+    "what": "a setting changed and changed back here goes out with its own time, so that an earlier change elsewhere does not win",
+    "file": "src/lib/portable-settings.ts",
+    "pattern": "if (own(sent, key) === times[key]) rightTimes[key] = remote.t;",
+    "mutation": "if (remote.t) rightTimes[key] = remote.t;",
+    "tests": ["src/lib/portable-settings.test.ts", "src/lib/background/settings-sync.test.ts"]
   },
   {
     "id": "settings-sync-switch-stored",

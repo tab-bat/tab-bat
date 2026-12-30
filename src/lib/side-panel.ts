@@ -65,6 +65,29 @@ export class PanelWindows<Port> {
   }
 }
 
+/** How long a side panel may take to open and still show what it was opened for. */
+export const PANEL_OPENS_MS = 15_000;
+
+/**
+ * What a side panel that is only opening shows first, by its browser window, until its page
+ * says which window it is in; in memory only. The browser can refuse to open it: what was kept
+ * then does not wait for one opened much later.
+ */
+export class PanelWaiting<Message> {
+  private readonly byWindow = new Map<number, { message: Message; until: number }>();
+
+  keep(windowId: number, message: Message, now: number): void {
+    this.byWindow.set(windowId, { message, until: now + PANEL_OPENS_MS });
+  }
+
+  /** What the panel of a window shows now, once; undefined if nothing (any more). */
+  take(windowId: number, now: number): Message | undefined {
+    const kept = this.byWindow.get(windowId);
+    this.byWindow.delete(windowId);
+    return kept && now <= kept.until ? kept.message : undefined;
+  }
+}
+
 /** What the side panel shortcut does in a window. */
 export type PanelToggle = 'open' | 'close' | 'ask-page' | 'none';
 

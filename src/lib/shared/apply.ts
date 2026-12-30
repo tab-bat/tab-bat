@@ -153,6 +153,8 @@ export function applyShared(
   const newer = ofNewerVersion(shared);
   // New nodes, parents first.
   const added: NodeId[] = [];
+  /** Every entry of the shared tree this version knows, parents first. */
+  const parentsFirst: NodeId[] = [];
   // Depth first with a stack of its own: a tree from elsewhere may be any depth.
   const toVisit: NodeId[] = [];
   const below = (id: NodeId) => {
@@ -166,6 +168,7 @@ export function applyShared(
   while (toVisit.length > 0) {
     const childId = toVisit.pop()!;
     if (newer.has(childId)) continue;
+    parentsFirst.push(childId);
     const child = shared.get(childId)!;
     if (!tree.get(childId) && !known.has(childId)) {
       const there = child.parentId ?? ROOT_ID;
@@ -178,10 +181,13 @@ export function applyShared(
   }
   tree.insertAll(inserts);
 
-  // Fields and places changed there.
+  // Fields and places changed there. Parents first: everything above an entry's new parent is
+  // where the shared tree has it by then, so the entry is never above it. In any other order,
+  // of two entries turned around the upper one may come first, while its new parent is still
+  // below it: left where it was, it would go out again as a change made here.
   const reorder = new Set<NodeId>();
-  for (const node of shared.values()) {
-    if (node.id === ROOT_ID || newer.has(node.id)) continue;
+  for (const id of parentsFirst) {
+    const node = shared.get(id)!;
     const local = tree.get(node.id);
     if (!local) continue;
     const patch: Record<string, unknown> = {};

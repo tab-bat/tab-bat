@@ -12,6 +12,8 @@
       | 'history'
       | 'window'
       | 'window-named'
+      | 'window-x'
+      | 'chev-left'
       | 'tab'
       | 'note'
       | 'locate'
@@ -64,6 +66,11 @@
     <path d="M2.5 3.5h11v9h-11zM2.5 6h11" />
   {:else if name === 'window'}
     <path d="M2.5 3.5h11v9h-11zM2.5 6h11M4.5 4.75h.01M6 4.75h.01" />
+  {:else if name === 'window-x'}
+    <!-- A window with an X in it: closing the window, not what the button stands in. -->
+    <path d="M1.75 2.5h12.5v11H1.75zM1.75 5.5h12.5M6 7.6l4 3.8M10 7.6l-4 3.8" />
+  {:else if name === 'chev-left'}
+    <path d="M10 4l-4 4 4 4" />
   {:else if name === 'tab'}
     <!-- A page with its tab standing up at the top left: a tab (unlike the window, whose
          title bar runs across). -->

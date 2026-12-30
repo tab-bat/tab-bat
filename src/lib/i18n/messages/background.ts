@@ -358,6 +358,10 @@ export default defineMessages({
         ? 'Another device deleted 1 tab that is open here: more than Tab-Bat closes by itself. It stays open, and once you close it, it is gone here too.'
         : `Another device deleted ${count} tabs that are open here: too many to close at once. They stay open, and once you close them, they are gone here too.`,
     quoted: (title: string) => `“${title}”`,
+    windowsStayedOpen: (count: number) =>
+      count === 1
+        ? 'The window did not close, perhaps because one of its pages asks first. It is back in the tree.'
+        : `${count} windows did not close, perhaps because one of their pages asks first. They are back in the tree.`,
     windowAdopted: (names: string) => `New window recognized as saved window ${names}.`,
     windowMirrored: (names: string) =>
       `This window is open on ${names} too. When tabs open, close or move, both follow along.`,
@@ -383,6 +387,20 @@ export default defineMessages({
       count === 1
         ? '1 entry of a private list not loaded here left out'
         : `${count} entries of private lists not loaded here left out`,
+    entriesNotActive: (count: number, list: string) =>
+      `${count === 1 ? '1 entry' : `${count} entries`} of the list “${list}” left out`,
+    notActiveNext: (names: readonly string[]): string => {
+      const lists = names.map((name) => `“${name}”`).join(', ');
+      return names.length === 1
+        ? `The list ${lists} is not active on this device. To add what was left out, set it to “Active” in Settings → Lists, then add the backup or file again.`
+        : `The lists ${lists} are not active on this device. To add what was left out, set them to “Active” in Settings → Lists, then add the backup or file again.`;
+    },
+    stillLoadingNext: (names: readonly string[]): string => {
+      const lists = names.map((name) => `“${name}”`).join(', ');
+      return names.length === 1
+        ? `The list ${lists} is still being loaded. Add the backup or file again in a moment.`
+        : `The lists ${lists} are still being loaded. Add the backup or file again in a moment.`;
+    },
     privateListsLocked: (count: number) =>
       count === 1
         ? '1 private list not imported: its key is missing'
@@ -409,6 +427,8 @@ export default defineMessages({
     replaceLocked:
       'Nothing was replaced: a private list in the file could not be opened (key missing or mistyped).',
     replaceEmpty: 'Nothing was replaced: the file has no windows.',
+    replaceNotActive:
+      'Nothing was replaced: everything in the file belongs to lists that are not active on this device or are still being loaded. Set them to “Active” in Settings → Lists or wait a moment, then import the file again.',
     dbNewer:
       'Your data was saved by a newer Tab-Bat, and this version cannot read it. Update Tab-Bat. Nothing was changed.',
     dbFailed:
@@ -733,6 +753,10 @@ export default defineMessages({
         ? 'Ein anderes Gerät hat 1 Tab gelöscht, der hier offen ist: mehr, als sich von selbst schließt. Er bleibt offen, und sobald du ihn schließt, ist er auch hier weg.'
         : `Ein anderes Gerät hat ${count} Tabs gelöscht, die hier offen sind: zu viele, um sie auf einmal zu schließen. Sie bleiben offen, und sobald du sie schließt, sind sie auch hier weg.`,
     quoted: (title: string) => `„${title}“`,
+    windowsStayedOpen: (count: number) =>
+      count === 1
+        ? 'Das Fenster ist noch offen, vielleicht weil eine seiner Seiten erst nachfragt. Es ist wieder im Baum.'
+        : `${count} Fenster sind noch offen, vielleicht weil eine ihrer Seiten erst nachfragt. Sie sind wieder im Baum.`,
     windowAdopted: (names: string) => `Neues Fenster als gespeichertes Fenster ${names} erkannt.`,
     windowMirrored: (names: string) =>
       `Dieses Fenster ist auch auf ${names} offen. Gehen Tabs auf oder zu oder werden sie verschoben, ziehen beide mit.`,
@@ -757,6 +781,20 @@ export default defineMessages({
       count === 1
         ? '1 Eintrag einer hier nicht geladenen privaten Liste ausgelassen'
         : `${count} Einträge hier nicht geladener privater Listen ausgelassen`,
+    entriesNotActive: (count: number, list: string) =>
+      `${count === 1 ? '1 Eintrag' : `${count} Einträge`} der Liste „${list}“ ausgelassen`,
+    notActiveNext: (names: readonly string[]): string => {
+      const lists = names.map((name) => `„${name}“`).join(', ');
+      return names.length === 1
+        ? `Die Liste ${lists} ist auf diesem Gerät nicht aktiv. Stell sie unter Einstellungen → Listen auf „Aktiv“ und füge das Backup oder die Datei dann noch einmal hinzu.`
+        : `Die Listen ${lists} sind auf diesem Gerät nicht aktiv. Stell sie unter Einstellungen → Listen auf „Aktiv“ und füge das Backup oder die Datei dann noch einmal hinzu.`;
+    },
+    stillLoadingNext: (names: readonly string[]): string => {
+      const lists = names.map((name) => `„${name}“`).join(', ');
+      return names.length === 1
+        ? `Die Liste ${lists} wird noch geladen. Füge das Backup oder die Datei gleich noch einmal hinzu.`
+        : `Die Listen ${lists} werden noch geladen. Füge das Backup oder die Datei gleich noch einmal hinzu.`;
+    },
     privateListsLocked: (count: number) =>
       count === 1
         ? '1 private Liste nicht importiert: Schlüssel fehlt'
@@ -784,6 +822,8 @@ export default defineMessages({
     replaceLocked:
       'Nichts ersetzt: Eine private Liste in der Datei ließ sich nicht öffnen (Schlüssel fehlt oder vertippt).',
     replaceEmpty: 'Nichts ersetzt: Die Datei enthält keine Fenster.',
+    replaceNotActive:
+      'Nichts ersetzt: Alles in der Datei gehört zu Listen, die auf diesem Gerät nicht aktiv sind oder noch geladen werden. Stell sie unter Einstellungen → Listen auf „Aktiv“ oder warte einen Moment und importiere die Datei dann noch einmal.',
     dbNewer:
       'Deine Daten hat ein neueres Tab-Bat gespeichert, und diese Version kann sie nicht lesen. Aktualisiere Tab-Bat. Es wurde nichts geändert.',
     dbFailed:

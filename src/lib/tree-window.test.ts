@@ -4,6 +4,7 @@ import {
   closeRestoredTreeWindows,
   getTreeWindowId,
   handleWindowRemoved,
+  holdsOnlyTreePage,
   isLeftoverTreeWindow,
   markTreeWindowForUpdate,
   reuseLeftoverTreeWindow,
@@ -11,6 +12,7 @@ import {
   smallWindowTab,
   startTreeWindow,
   takeReopenMark,
+  treeShownInTab,
   treeWindowAskedFor,
   type TreeWindowStartDeps,
 } from './tree-window';
@@ -32,7 +34,7 @@ describe('showTreeWindow', () => {
 
   it('reuses a tree window that the browser restored', async () => {
     // The fake browser does not create tabs for windows.create({ url }), so add it by hand.
-    const restored = (await fakeBrowser.windows.create({}))!;
+    const restored = (await fakeBrowser.windows.create({ type: 'popup' }))!;
     await fakeBrowser.tabs.create({
       windowId: restored.id,
       url: fakeBrowser.runtime.getURL('/tree.html'),
@@ -41,6 +43,61 @@ describe('showTreeWindow', () => {
 
     expect(await showTreeWindow()).toBe(restored.id);
     expect(await fakeBrowser.windows.getAll()).toHaveLength(windowsBefore);
+  });
+
+  /** A window with these tabs that Tab-Bat did not open. */
+  async function otherWindow(
+    data: { type?: 'normal' | 'popup'; incognito?: boolean },
+    urls: string[],
+  ): Promise<number> {
+    const window = (await fakeBrowser.windows.create(data))!;
+    for (const url of urls) await fakeBrowser.tabs.create({ windowId: window.id, url });
+    return window.id!;
+  }
+  const treePage = () => fakeBrowser.runtime.getURL('/tree.html');
+
+  it.each([
+    [
+      'a tab of a normal window',
+      { type: 'normal' },
+      ['https://example.com/', 'tree', 'https://example.org/'],
+    ],
+    ['the only tab of a normal window', { type: 'normal' }, ['tree']],
+    ['a tab beside others in a popup window', { type: 'popup' }, ['tree', 'https://example.com/']],
+    ['in a private popup window', { type: 'popup', incognito: true }, ['tree']],
+  ] as const)(
+    'Tab-Bat’s page as %s: not the tree window, a new one opens',
+    async (_, data, tabs) => {
+      const other = await otherWindow(
+        data,
+        tabs.map((url) => (url === 'tree' ? treePage() : url)),
+      );
+
+      const opened = await showTreeWindow();
+
+      expect(opened).not.toBe(other);
+      expect(await getTreeWindowId()).toBe(opened);
+      // And that one is brought to the front from then on.
+      expect(await showTreeWindow()).toBe(opened);
+    },
+  );
+
+  it('beside a page in a normal window, the restored tree window is found all the same', async () => {
+    await otherWindow({ type: 'normal' }, [treePage(), 'https://example.com/']);
+    const restored = await otherWindow({ type: 'popup' }, [treePage()]);
+    expect(await showTreeWindow()).toBe(restored);
+  });
+
+  it('only the page of Tab-Bat, or none yet, makes a window its own', async () => {
+    const mixed = await otherWindow({ type: 'normal' }, [treePage(), 'https://example.com/']);
+    const own = await otherWindow({ type: 'popup' }, [treePage()]);
+    // Firefox shows a blank tab first.
+    const blank = await otherWindow({ type: 'popup' }, ['about:blank']);
+    expect(await holdsOnlyTreePage(mixed)).toBe(false);
+    expect(await holdsOnlyTreePage(own)).toBe(true);
+    expect(await holdsOnlyTreePage(blank)).toBe(true);
+    // Not readable: nothing is concluded.
+    expect(await holdsOnlyTreePage(987)).toBe(false);
   });
 
   it('asked twice at the same moment (the start and the toolbar button): one window', async () => {
@@ -88,16 +145,26 @@ describe('closeRestoredTreeWindows', () => {
   const treeTabs = async () =>
     (await fakeBrowser.tabs.query({})).filter((tab) => tab.url === treeUrl());
 
-  it('closes restored tree pages, also ones that appear a little later', async () => {
-    await fakeBrowser.tabs.create({ url: treeUrl() });
-    await fakeBrowser.tabs.create({ url: 'https://example.com/' });
+  /** A restored window showing the tree. */
+  const restored = async (type: 'normal' | 'popup') => {
+    const window = (await fakeBrowser.windows.create({ type }))!;
+    return (await fakeBrowser.tabs.create({ windowId: window.id, url: treeUrl() }))!.id;
+  };
 
+  it('closes restored tree windows, also ones that appear a little later', async () => {
+    await restored('popup');
     await closeRestoredTreeWindows(1000);
-    await fakeBrowser.tabs.create({ url: treeUrl() });
-    await new Promise((resolve) => setTimeout(resolve, 0));
-
+    await restored('popup');
+    await new Promise((resolve) => setTimeout(resolve, 10));
     expect(await treeTabs()).toEqual([]);
-    expect(await fakeBrowser.tabs.query({ url: 'https://example.com/' })).toHaveLength(1);
+  });
+
+  it('leaves the page as a tab of a normal window, also one that comes later', async () => {
+    const kept = [await restored('normal')];
+    await closeRestoredTreeWindows(1000);
+    kept.push(await restored('normal'));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect((await treeTabs()).map((tab) => tab.id)).toEqual(kept);
   });
 
   it('stops once the tree window is asked for', async () => {
@@ -247,6 +314,7 @@ describe('the decision at the start', () => {
     autostart?: boolean;
     started?: boolean;
     asked?: boolean;
+    inTab?: boolean;
   }
   /** Deps that note each step; the answers as given. */
   function deps(answers: Answers) {
@@ -259,6 +327,7 @@ describe('the decision at the start', () => {
         return answers.leftover ?? false;
       },
       autostart: async () => answers.autostart ?? false,
+      shownInTab: async () => answers.inTab ?? false,
       show: async () => steps.push('show'),
       closeRestored: async () => void steps.push('close restored'),
       browserStarted: () => answers.started ?? false,
@@ -297,6 +366,27 @@ describe('the decision at the start', () => {
     expect(await startTreeWindow(d)).toBe('opened');
     expect(steps).toEqual(['leftover', 'mark taken', 'show']);
   });
+
+  it('"Open at start" on, a tab shows the tree already: no window of its own opens', async () => {
+    const { d, steps } = deps({ autostart: true, inTab: true });
+    expect(await startTreeWindow(d)).toBe('in a tab');
+    expect(steps).toEqual(['leftover', 'mark taken']);
+  });
+
+  it.each([
+    ['normal', false, true],
+    ['popup', false, false],
+    ['normal', true, false],
+  ] as const)(
+    'a tab in a %s window (private: %s) counts as shown: %s',
+    async (type, incognito, shown) => {
+      fakeBrowser.reset();
+      const window = (await fakeBrowser.windows.create({ type, incognito }))!;
+      const url = fakeBrowser.runtime.getURL('/tree.html');
+      await fakeBrowser.tabs.create({ windowId: window.id, url });
+      expect(await treeShownInTab()).toBe(shown);
+    },
+  );
 
   it('neither: restored tree windows close, after looking for a window left behind', async () => {
     const { d, steps } = deps({});

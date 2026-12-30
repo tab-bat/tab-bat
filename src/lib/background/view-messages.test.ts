@@ -60,6 +60,95 @@ describe('how a saved window counts by the tabs open when it closed', () => {
   });
 });
 
+describe('linking open windows leaves the other windows as they are', () => {
+  /** An open window with a tab per name, as the browser's events bring it; gives its entry. */
+  async function openWindow(
+    t: Awaited<ReturnType<typeof testBackground>>,
+    windowId: number,
+    names: string[],
+  ) {
+    t.browserModel.open(windowId, false);
+    t.events.windowCreated({ id: windowId, incognito: false });
+    names.forEach((name, i) =>
+      t.events.tabCreated(
+        t.browserModel.addTab(windowId, windowId * 10 + i, `https://example.com/${name}`),
+      ),
+    );
+    await t.settle();
+    const node = t.state.sync.tree
+      .childrenOf(ROOT_ID)
+      .find((n) => n.type === 'window' && n.chromeWindowId === windowId);
+    return node!.id;
+  }
+
+  /** An open window to link with the saved one "reading". */
+  async function toLink() {
+    const t = await testBackground();
+    await openWindow(t, 1, ['r0', 'r1']);
+    // Saved only now, so that it is not taken over by itself.
+    await savedWindow(t, 'reading', ['r0', 'r1']);
+    return t;
+  }
+
+  it('a tab that has just changed its address keeps its entry, its note and what is below it', async () => {
+    const t = await toLink();
+    const other = await openWindow(t, 2, ['a', 'below']);
+    const [entry, below] = t.state.sync.tree.require(other).children as [string, string];
+    t.commit.enqueue(() => {
+      t.state.sync.tree.update<TabNode>(entry, { note: 'keep me' });
+      t.state.sync.tree.move(below, entry);
+    });
+    await t.settle();
+    // The browser is ahead: its event about the new address is still to come.
+    t.browserModel.windows.get(2)!.tabs[0]!.url = 'https://example.com/b';
+
+    await t.fromView({ type: 'link-open-windows' });
+
+    expect(t.state.sync.tree.get('reading')).toMatchObject({ chromeWindowId: 1 });
+    expect(t.state.sync.tree.require(other).children).toEqual([entry]);
+    expect(t.state.sync.tree.get(entry)).toMatchObject({
+      chromeTabId: 20,
+      note: 'keep me',
+      children: [below],
+    });
+    // Then the event comes: the entry goes along.
+    t.events.tabUpdated(20, { url: 'https://example.com/b' }, t.browserModel.tab(20)!);
+    await t.settle();
+    expect(t.state.sync.tree.get(entry)).toMatchObject({
+      chromeTabId: 20,
+      url: 'https://example.com/b',
+      note: 'keep me',
+    });
+  });
+
+  it('a tab of the linked window that has just changed its address keeps its entry, too', async () => {
+    const t = await toLink();
+    t.browserModel.windows.get(1)!.tabs[0]!.url = 'https://example.com/b';
+
+    await t.fromView({ type: 'link-open-windows' });
+
+    const children = t.state.sync.tree.childrenOf('reading') as TabNode[];
+    expect(children.map((n) => [n.id, n.chromeTabId, n.url])).toEqual([
+      ['r0', 10, 'https://example.com/b'],
+      ['r1', 11, 'https://example.com/r1'],
+    ]);
+  });
+
+  it('a window that is just closing is finished on its own time, as its own step', async () => {
+    const t = await toLink();
+    const other = await openWindow(t, 2, ['a']);
+    t.browserModel.windows.delete(2);
+    t.commit.enqueue(() => t.state.sync.windowRemoved(2));
+
+    await t.fromView({ type: 'link-open-windows' });
+
+    expect(t.state.sync.tree.get('reading')).toMatchObject({ chromeWindowId: 1 });
+    const node = t.state.sync.tree.require(other) as WindowNode;
+    expect(node.closingSince).toBeDefined();
+    expect(node.archivedAt).toBeUndefined();
+  });
+});
+
 describe('the mark "Open at start"', () => {
   it('goes on windows and sections that can carry it, is one undo step, and comes off', async () => {
     const t = await testBackground();

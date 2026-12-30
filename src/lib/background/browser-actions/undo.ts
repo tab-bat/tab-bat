@@ -1,18 +1,23 @@
 /** Undo and redo of a step, with the browser brought in line afterwards. */
+import { browser } from 'wxt/browser';
 import { PRIVATE_MARK } from '../../diagnostics';
 import { t } from '../../i18n';
 import { listOf } from '../../tree/lists';
 import { openBefore } from '../../tree/open-window';
 import { neverStored } from '../../tree/private-list';
+import { CLOSE_GONE_MS } from '../../tree/still-open';
 import type { BrowserWindow } from '../../tree/sync';
 import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
+import { ignoreGone } from '../browser-io';
 import type { Undoable, UndoStep } from '../commit';
+import { gone } from '../browser-io';
 import type { Background } from '../context';
 import { heldToBring, leaveBehind, openedAcross } from '../private-steps';
 import type { ClosingActions } from './closing';
 import type { GroupActions } from './groups';
 import type { MoveActions } from './move';
 import type { OpeningActions } from './opening';
+import type { TabActions } from './tabs';
 
 /** Whether a tab was pinned before a step and not after it. */
 function lostPin(step: UndoStep, id: NodeId): boolean {
@@ -24,12 +29,14 @@ function lostPin(step: UndoStep, id: NodeId): boolean {
 export function createUndoActions(
   bg: Background,
   {
+    closingTogether,
     saveAndClose,
     applyGroups,
     restore,
     moveBack,
     keepBrowserOpen,
-  }: Pick<ClosingActions, 'saveAndClose'> &
+  }: Pick<TabActions, 'closingTogether'> &
+    Pick<ClosingActions, 'saveAndClose'> &
     Pick<GroupActions, 'applyGroups'> &
     Pick<OpeningActions, 'restore'> &
     Pick<MoveActions, 'moveBack' | 'keepBrowserOpen'>,
@@ -62,6 +69,9 @@ export function createUndoActions(
       broadcast(commit.undoState());
       return 'refused';
     }
+    // Before anything closes below: a move between private and normal windows names the same
+    // entries to close and to open, and what closes now is not to come back.
+    await stillOpenFor(step);
     // Close what the step opened first; otherwise the tabs would be found again as new ones.
     // Between private and normal windows the entries then open in another window: until it is
     // there, the browser must not be left without one.
@@ -69,7 +79,9 @@ export function createUndoActions(
     const close = [...(step.close ?? []), ...across];
     if (step.crossing) await keepBrowserOpen(openOf(close));
     const movesOn = step.crossing !== undefined;
-    for (const nodeId of close) await saveAndClose(nodeId, { movesOn });
+    await closingTogether(async () => {
+      for (const nodeId of close) await saveAndClose(nodeId, { movesOn });
+    });
     // Without the label, which names tabs and windows. The entries of private windows by the
     // list the step remembers: one deleted then is not in the tree to tell when logging.
     const shown = (id: NodeId) =>
@@ -128,6 +140,10 @@ export function createUndoActions(
     for (const nodeId of [...(step.reopen ?? []), ...refused]) {
       await restore(nodeId, { asItWas });
     }
+    const front = step.front === undefined ? undefined : state.sync.tree.get(step.front);
+    if (front?.type === 'tab' && front.chromeTabId !== null) {
+      await ignoreGone(browser.tabs.update(front.chromeTabId, { active: true }));
+    }
     return {
       label: step.label,
       // The names stay with the step taken back: so does the rule for the session's memory.
@@ -136,8 +152,36 @@ export function createUndoActions(
       reopen: across.length > 0 ? close : step.close,
       close: step.reopen,
       ...(step.moveBack ? { moveBack: step.moveBack } : {}),
+      ...(step.front ? { front: step.front } : {}),
       kind,
     };
+  }
+
+  /**
+   * What the step closed and is to open again may still be open, as a page asks before it is
+   * left: then its window or tab is in the tree again at once, instead of a second one opening.
+   * One that is only slow to close gets the time to go first (`CLOSE_GONE_MS`).
+   */
+  async function stillOpenFor({ reopen = [], lists }: UndoStep): Promise<void> {
+    /** The list the entry is in once the step is taken back. */
+    const listThen = (id: NodeId) => lists.get(id) ?? listOf(state.sync.tree.map, id);
+    for (const { nodeId, windowId, at } of state.sync.closingFor(reopen)) {
+      let window = await bg.read.window(windowId);
+      while (window && Date.now() - at < CLOSE_GONE_MS) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        window = await bg.read.window(windowId);
+      }
+      if (window) state.sync.takeCloseBack(window, listThen(nodeId));
+    }
+    for (const { nodeId, tabId, at } of state.sync.keptTabsFor(reopen)) {
+      let tab = await gone(browser.tabs.get(tabId));
+      while (tab && Date.now() - at < CLOSE_GONE_MS) {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+        tab = await gone(browser.tabs.get(tabId));
+      }
+      const window = tab && (await bg.read.window(tab.windowId));
+      if (window) state.sync.takeCloseBack(window, listThen(nodeId));
+    }
   }
 
   /**

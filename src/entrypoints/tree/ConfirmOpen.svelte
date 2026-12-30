@@ -15,6 +15,8 @@
 
   $effect(() => {
     if (client.confirmOpen && dialog && !dialog.open) dialog.showModal();
+    // Taken back without an answer (the popup's tab closed meanwhile).
+    else if (!client.confirmOpen && dialog?.open) dialog.close();
   });
 
   function answer(open: boolean) {

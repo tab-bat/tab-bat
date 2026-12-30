@@ -185,39 +185,23 @@ export const newTabBelowSetting = storage.defineItem<boolean>('local:newTabBelow
 });
 
 /**
- * Whether the browser's menu on a link offers "Tab-Bat: Add link to ›" (`link-targets.ts`).
+ * Whether Tab-Bat adds entries to the browser's right-click menu of web pages: "Tab-Bat: Add
+ * link to ›" on links (`link-targets.ts`).
  */
 export const linkMenuSetting = storage.defineItem<boolean>('local:linkMenu', {
   fallback: true,
 });
 
 /**
- * Whether the browser's menu on a page offers "Tab-Bat: Add this page
- * to ›", with the targets of "Add link to". A setting of its own: this menu shows on every
- * right-click in a page, far more often than the one on links.
- */
-export const pageMenuSetting = storage.defineItem<boolean>('local:pageMenu', {
-  fallback: true,
-});
-
-/**
- * Whether the browser's menu on a page offers "Tab-Bat: Move this tab to ›", with the targets
- * of "Add link to": the page's tab moves there, as dropping it at the target's end does.
- */
-export const moveMenuSetting = storage.defineItem<boolean>('local:moveMenu', {
-  fallback: true,
-});
-
-/**
- * How many targets used last the browser's menus on links and pages and "Move ›" in the tree
- * show at their top (0 to 10).
+ * How many targets used last "Add link to" in the browser's menu, the popup and "Move ›" in the
+ * tree show at their top (0 to 10).
  */
 export const linkMenuRecentSetting = storage.defineItem<number>('local:linkMenuRecent', {
   fallback: DEFAULT_LINK_RECENT,
 });
 
 /**
- * The targets of those menus used last on this device, newest first: ids of windows and groups
+ * Those targets used last on this device, newest first: ids of windows and groups
  * of normal lists only (read through `usedTargetsOf`), one history for adding links and pages
  * and for moving tabs. Not a setting the user sets.
  */
@@ -608,8 +592,6 @@ const PORTABLE_ITEMS = {
   arrangeTabStrip: arrangeTabStripSetting,
   linkMenu: linkMenuSetting,
   linkMenuRecent: linkMenuRecentSetting,
-  pageMenu: pageMenuSetting,
-  moveMenu: moveMenuSetting,
   openWarningTabs: openWarningSetting,
   partialWindow: partialWindowSetting,
   openLoad: openLoadSetting,

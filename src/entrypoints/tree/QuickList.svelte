@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, untrack } from 'svelte';
   import { menuKeys } from '@/lib/ui/menu-keys';
   import { composing } from '@/lib/ui/composing';
   import { isGenericFavicon, loadableFavicon, storedFavicon } from '@/lib/favicon';
@@ -11,6 +11,7 @@
     quickList,
     quickOrder,
     type QuickEntry,
+    type QuickSection,
     type QuickSectionKey,
     type QuickSort,
     QUICK_SORT_BYS,
@@ -28,8 +29,9 @@
    * the tree right away, and a double click goes to it as well; otherwise a click goes to it.
    *
    * With `onPick` it lists the targets of a link or page (`quickList` with `targets`) and a
-   * click or Enter picks one ("Find a target …" of the browser's menus and of "Move ›" in the
-   * tree); `pickHint` says so in each entry's tooltip.
+   * click or Enter picks one ("Find a target …" of the browser's menu and of "Move ›" in the
+   * tree); `pickHint` says so in each entry's tooltip. With `sections` it shows those until
+   * something is searched for (the popup's targets), and is not sorted.
    */
   let {
     client,
@@ -41,6 +43,8 @@
     onPick,
     pickHint = t.linkMenu.pickHint,
     leaveOut,
+    sections,
+    focusSearch = true,
   }: {
     client: TreeClient;
     /** The browser window the user came from, marked in the list. */
@@ -55,6 +59,10 @@
     pickHint?: string;
     /** With `onPick`: windows not offered as targets (the one the moving entries are in). */
     leaveOut?: ReadonlySet<string>;
+    /** With `onPick`: the targets shown before anything is searched for. */
+    sections?: readonly QuickSection[];
+    /** Whether the search field takes the focus when the list appears. */
+    focusSearch?: boolean;
   } = $props();
 
   let query = $state('');
@@ -90,25 +98,31 @@
   }
 
   const headings: Record<QuickSectionKey, string | undefined> = $derived({
+    recent: t.quickList.usedLast,
     favorites: t.quickList.favorites,
-    open: t.quickList.openWindows,
+    locked: t.quickList.oneByOneOnly,
+    open: sections ? t.linkMenu.openWindows : t.quickList.openWindows,
     // As targets, every saved window, named or not.
     named: onPick ? t.linkMenu.savedWindows : t.quickList.named,
     all: undefined,
   });
 
   const list = $derived(
-    quickList(client.nodes, {
-      query,
-      currentWindowId,
-      sort,
-      labelMode: client.windowLabel,
-      targets: Boolean(onPick),
-      ...(leaveOut ? { leaveOut } : {}),
-      unnamedGroup: t.treeItem.unnamedGroup,
-    }),
+    sections?.length && query.trim() === ''
+      ? { sections: [...sections] }
+      : quickList(client.nodes, {
+          query,
+          currentWindowId,
+          sort,
+          labelMode: client.windowLabel,
+          targets: Boolean(onPick),
+          ...(leaveOut ? { leaveOut } : {}),
+          unnamedGroup: t.treeItem.unnamedGroup,
+        }),
   );
   const order = $derived(quickOrder(list));
+  /** One entry can stand in several sections: told apart by its key there. */
+  const keyOf = (entry: QuickEntry) => entry.key ?? entry.id;
 
   $effect(() => {
     // A new search starts at the top.
@@ -117,10 +131,10 @@
   });
 
   $effect(() => {
-    const id = order[index]?.id;
-    if (id === undefined || !listElement) return;
+    const entry = order[index];
+    if (!entry || !listElement) return;
     listElement
-      .querySelector(`[data-id="${CSS.escape(id)}"]`)
+      .querySelector(`#${CSS.escape(`quick-${keyOf(entry)}`)}`)
       ?.scrollIntoView({ block: 'nearest' });
   });
 
@@ -191,6 +205,8 @@
       index = (index + step + order.length) % order.length;
     } else if (event.key === 'Enter') {
       event.preventDefault();
+      // Still held from the press that opened the list: not a choice.
+      if (event.repeat) return;
       const entry = order[index];
       if (!entry) return;
       if (event.shiftKey) reveal(entry);
@@ -240,7 +256,7 @@
   }
 
   function focusOnOpen(input: HTMLInputElement) {
-    input.focus();
+    if (untrack(() => focusSearch)) input.focus();
   }
 </script>
 
@@ -261,56 +277,62 @@
       role="combobox"
       aria-expanded="true"
       aria-controls="quick-entries"
-      aria-activedescendant={order[index] ? `quick-${order[index]!.id}` : undefined}
-      placeholder={t.quickList.searchPlaceholder}
-      aria-label={t.quickList.searchLabel}
+      aria-activedescendant={order[index] ? `quick-${keyOf(order[index]!)}` : undefined}
+      placeholder={sections ? t.linkMenu.find : t.quickList.searchPlaceholder}
+      aria-label={sections ? t.quickList.findTarget : t.quickList.searchLabel}
       bind:value={query}
       {@attach focusOnOpen}
     />
-    <div class="sort">
-      <button
-        type="button"
-        class="close"
-        title={t.quickList.sortTitle}
-        aria-label={t.quickList.sortTitle}
-        aria-haspopup="menu"
-        aria-expanded={sortMenuOpen}
-        onclick={() => (sortMenuOpen = !sortMenuOpen)}
-      >
-        <Icon name="sort" />
-      </button>
-      {#if sortMenuOpen}
-        <div class="sort-menu" role="menu" use:menuKeys={{ onClose: () => (sortMenuOpen = false) }}>
-          {#each QUICK_SORT_BYS as by (by)}
+    {#if !sections}
+      <div class="sort">
+        <button
+          type="button"
+          class="close"
+          title={t.quickList.sortTitle}
+          aria-label={t.quickList.sortTitle}
+          aria-haspopup="menu"
+          aria-expanded={sortMenuOpen}
+          onclick={() => (sortMenuOpen = !sortMenuOpen)}
+        >
+          <Icon name="sort" />
+        </button>
+        {#if sortMenuOpen}
+          <div
+            class="sort-menu"
+            role="menu"
+            use:menuKeys={{ onClose: () => (sortMenuOpen = false) }}
+          >
+            {#each QUICK_SORT_BYS as by (by)}
+              <button
+                type="button"
+                role="menuitemradio"
+                aria-checked={sort.by === by}
+                onclick={() => changeSort({ by })}
+              >
+                {sort.by === by ? '● ' : ''}{t.quickList.sortBy[by]}
+              </button>
+            {/each}
+            <hr />
             <button
               type="button"
-              role="menuitemradio"
-              aria-checked={sort.by === by}
-              onclick={() => changeSort({ by })}
+              role="menuitemcheckbox"
+              aria-checked={sort.reversed}
+              onclick={() => changeSort({ reversed: !sort.reversed })}
             >
-              {sort.by === by ? '● ' : ''}{t.quickList.sortBy[by]}
+              {sort.reversed ? '✓ ' : ''}{t.quickList.reversed}
             </button>
-          {/each}
-          <hr />
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            aria-checked={sort.reversed}
-            onclick={() => changeSort({ reversed: !sort.reversed })}
-          >
-            {sort.reversed ? '✓ ' : ''}{t.quickList.reversed}
-          </button>
-          <button
-            type="button"
-            role="menuitemcheckbox"
-            aria-checked={sort.grouped}
-            onclick={() => changeSort({ grouped: !sort.grouped })}
-          >
-            {sort.grouped ? '✓ ' : ''}{t.quickList.grouped}
-          </button>
-        </div>
-      {/if}
-    </div>
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={sort.grouped}
+              onclick={() => changeSort({ grouped: !sort.grouped })}
+            >
+              {sort.grouped ? '✓ ' : ''}{t.quickList.grouped}
+            </button>
+          </div>
+        {/if}
+      </div>
+    {/if}
     {#if !popup}
       <button type="button" class="close" aria-label={t.common.close} onclick={onClose}>
         <Icon name="close" />
@@ -329,18 +351,22 @@
         {#if headings[key]}
           <div class="heading">{headings[key]}</div>
         {/if}
-        {#each entries as entry (entry.id)}
+        {#each entries as entry (keyOf(entry))}
           {@const position = order.indexOf(entry)}
           <div
             class="entry"
             class:highlighted={position === index}
             class:current={entry.current}
             class:saved={!entry.open}
+            class:below={entry.below !== undefined}
             data-id={entry.id}
-            id="quick-{entry.id}"
+            id="quick-{keyOf(entry)}"
             role="option"
             tabindex="-1"
             aria-selected={position === index}
+            aria-label={entry.below !== undefined
+              ? `${entry.label} · ${entry.below}, ${t.common.tabs(entry.tabCount)}`
+              : undefined}
             title={tooltip(entry)}
             onclick={() => onEntryClick(entry)}
             oncontextmenu={(event) => {
@@ -352,6 +378,9 @@
           >
             <span class="text">
               <span class="line">
+                {#if entry.color}
+                  <span class="dot" style:background="var(--color-{entry.color})"></span>
+                {/if}
                 <span class="label" class:named={entry.named}>{entry.label}</span>
                 {#if entry.kind === 'window' || entry.kind === 'group'}
                   <span class="count">{t.common.tabs(entry.tabCount)}</span>
@@ -382,24 +411,26 @@
                     <Icon name="private" />
                   </span>
                 {/if}
-                <!-- The mouse's way; the keyboard marks with its key. -->
-                <button
-                  type="button"
-                  tabindex="-1"
-                  class="star"
-                  class:on={entry.favorite}
-                  title={entry.favorite ? t.quickList.unmarkFavorite : t.quickList.markFavorite}
-                  aria-label={entry.favorite
-                    ? t.quickList.unmarkFavorite
-                    : t.quickList.markFavorite}
-                  aria-pressed={entry.favorite}
-                  onclick={(event) => {
-                    event.stopPropagation();
-                    toggleFavorite(entry);
-                  }}
-                >
-                  <Icon name={entry.favorite ? 'star-filled' : 'star'} />
-                </button>
+                <!-- The mouse's way; the keyboard marks with its key. Not where a target is picked. -->
+                {#if !sections}
+                  <button
+                    type="button"
+                    tabindex="-1"
+                    class="star"
+                    class:on={entry.favorite}
+                    title={entry.favorite ? t.quickList.unmarkFavorite : t.quickList.markFavorite}
+                    aria-label={entry.favorite
+                      ? t.quickList.unmarkFavorite
+                      : t.quickList.markFavorite}
+                    aria-pressed={entry.favorite}
+                    onclick={(event) => {
+                      event.stopPropagation();
+                      toggleFavorite(entry);
+                    }}
+                  >
+                    <Icon name={entry.favorite ? 'star-filled' : 'star'} />
+                  </button>
+                {/if}
                 <span class="icons" aria-hidden="true">
                   {#each entry.iconTabs as tab (tab.id)}
                     {@const src = faviconOf(tab)}
@@ -566,6 +597,21 @@
 
   .entry.highlighted {
     background: var(--row-hover);
+  }
+
+  /* A group below its window. */
+  .entry.below {
+    margin-left: 1.2rem;
+  }
+
+  /* The group's color, as Chrome shows it in the tab strip. */
+  .dot {
+    flex: none;
+    align-self: center;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    forced-color-adjust: none;
   }
 
   .entry.current .label {
