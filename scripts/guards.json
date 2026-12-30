@@ -6105,9 +6105,73 @@
     "id": "same-key-keeps-what-is-open",
     "what": "the same key typed again keeps what is still to be done for it",
     "file": "src/entrypoints/options/SyncSettings.svelte",
-    "pattern": "await saveSyncKey(key, before.check, { follow: open, unseen });",
-    "mutation": "await saveSyncKey(key, before.check);",
+    "pattern": "const same = await saveSameKey(key);",
+    "mutation": "const same = undefined as Awaited<ReturnType<typeof saveSameKey>>;",
     "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "replace-key-counts-switched-off-server",
+    "what": "before another key replaces this device’s, a Tab-Bat server that is switched off counts too",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "const places = otherPlaces(at, true);",
+    "mutation": "const places = otherPlaces(at);",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "replace-key-asked-when-none",
+    "what": "a device set to \"None\" with a key kept is asked for the locations that use it",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "if (stored.encryption !== 'none') return places.map(({ target }) => target);",
+    "mutation": "if (stored.encryption !== 'none') return places.map(({ target }) => target); else return [];",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "another-server-asked",
+    "what": "another server address does not take the place of the old one unasked while the key here is needed there",
+    "file": "src/entrypoints/options/ServerSettings.svelte",
+    "pattern": "if (!(await mayLeaveServer())) {",
+    "mutation": "if (false) {",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "new-key-names-switched-off-server",
+    "what": "a new key for all devices says that a server switched off does not get it",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "...(server?.enabled === false\n          ? [t.options.changeKeyLeaves",
+    "mutation": "...(false\n          ? [t.options.changeKeyLeaves",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "imported-same-key-keeps-what-is-open",
+    "what": "the same key from a settings file keeps what is still to be done for it",
+    "file": "src/entrypoints/options/parts/SettingsIn.svelte",
+    "pattern": "if (!(await saveSameKey(key))) {",
+    "mutation": "if (key) {",
+    "tests": ["src/entrypoints/options/parts/SettingsIn.component.test.ts"]
+  },
+  {
+    "id": "plain-again-asks-for-the-key",
+    "what": "going on without encryption asks before the key here goes",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "    messagePlace = target;\n    if (!(await mayDropKey())) return;",
+    "mutation": "    messagePlace = target;",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "folder-before-encryption",
+    "what": "from \"None\" to a key, the folder is stored before the settings",
+    "file": "src/entrypoints/options/SyncSettings.svelte",
+    "pattern": "    if (taken) await takeFolder();\n    await syncSetting.setValue($state.snapshot(settings));\n    if (!taken) await takeFolder();",
+    "mutation": "    await syncSetting.setValue($state.snapshot(settings));\n    await takeFolder();",
+    "tests": ["src/entrypoints/options/keys.component.test.ts"]
+  },
+  {
+    "id": "import-names-all-replaced",
+    "what": "the preview of a settings file names the locations whose files need the old key",
+    "file": "src/entrypoints/options/parts/SettingsIn.svelte",
+    "pattern": "needOldKey = otherKey && replaced.length > 0 ? replaced.join(', ') : undefined;",
+    "mutation": "needOldKey = undefined;",
+    "tests": ["src/entrypoints/options/parts/SettingsIn.component.test.ts"]
   },
   {
     "id": "useless-key-taken-back",

@@ -702,6 +702,27 @@ export async function checkFromPlaces(
 }
 
 /**
+ * Whether a place uses this key, before it is replaced here: its key check fits. One that
+ * cannot be reached or read may use it; one without a key check does not.
+ */
+export async function mayUseKey(
+  key: CryptoKey,
+  place: OtherPlace,
+  folder: string,
+): Promise<boolean> {
+  try {
+    const store = await place.store();
+    if (!store) return false;
+    const there = keyCheckThere(await store.get(inFolder(place.folder ?? folder, KEY_CHECK)));
+    if (typeof there === 'object') return await keyMatches(key, there);
+    return there === 'unreadable';
+  } catch {
+    // ignore: not reachable now: it may use the key, and the user is asked.
+    return true;
+  }
+}
+
+/**
  * One place follows the key here (`how`, see `FollowHow`), read and decided anew each time, so
  * that it can be stopped anywhere and done again, also by the background after the page. A
  * place that cannot be reached rejects, and is still to be done.

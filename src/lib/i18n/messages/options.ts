@@ -296,7 +296,14 @@ export default defineMessages({
     replaceKeyTitle: 'Replace this device’s key?',
     replaceKeyText: (places: string) =>
       `A device has one key for all its storage locations. These use the key this device has now: ${places}. If only files of this device are there, they change to the other key. If your other devices have files there, those still need the key this device has now, and this device stops syncing there. If you have not kept that key anywhere else, cancel and keep it first (“Show key”).`,
+    replaceKeyOff:
+      'The one that is switched off does not change. It keeps the key this device has now.',
     replaceKeyAction: 'Replace key',
+    placeOff: (name: string) => `${name} (switched off)`,
+    otherServerTitle: 'Use another Tab-Bat server?',
+    otherServerText: (old: string) =>
+      `This device then stops syncing with ${old} and forgets its address and access token. The key this device has now does not fit the new server. When you enter the key of the new server, it replaces the one this device has now, but the files on ${old} still need that one. If you have not kept it anywhere else, cancel and keep it first (“Show key”).`,
+    otherServerAction: 'Use the new server',
     syncKeyIncomplete:
       'This device has a key, but the information your other devices recognize it by is missing or does not fit. New devices can then not be set up from here. Choose “Create a new key for all devices …” under “Key that encrypts the storage location”, note the new key and enter it on your other devices. Nothing was deleted.',
     keyUnseen:
@@ -386,6 +393,8 @@ export default defineMessages({
     syncChangeKey: 'Create a new key for all devices …',
     syncChangeKeyConfirm:
       'Make a new key for all devices? Your other devices can then no longer read or write until they get it (enter the new key, or join with a confirmation). Use it after removing a device that should not read along any more.',
+    changeKeyLeaves: (name: string) =>
+      `${name} is switched off and does not get the new key. Its files still need the key this device has now, which is then no longer on this device. If the server should get the new key too, cancel and switch it on first.`,
     joinAsk: 'Let another device confirm this one instead',
     joinAskHint:
       'Then open the Tab-Bat settings on a device that has the key. It shows a request, both devices show the same comparison code, and you confirm on both.',
@@ -894,6 +903,8 @@ export default defineMessages({
       `The key of this device is then replaced by the one from the file. Staying here as they are: ${places}. One encrypted with the old key gets nothing more from this device and says the key was changed, until it is connected again with that key.`,
     transferReplacesServer: (url: string) =>
       `This device then stops using the Tab-Bat server ${url} and uses the one from the file instead.`,
+    transferNeedOldKey: (places: string) =>
+      `The key from the file replaces the one this device has now. Files in the storage locations it no longer uses still need the old key: ${places}. If you have not kept that key anywhere else, cancel and keep it first (“Show key”).`,
     transferEncryptsStaying: (places: string) =>
       `This device is set to “None”. It then encrypts with the key from the file. Staying here as they are, without encryption: ${places}. This device then writes encrypted files there that your devices without encryption cannot read, and no longer reads their files there. To use the key there too, connect each again in its section (your devices without encryption are then asked for the key). To keep them without encryption, cancel.`,
     transferNoneMeetsServer: (url: string) =>
@@ -1258,7 +1269,14 @@ export default defineMessages({
     replaceKeyTitle: 'Schlüssel dieses Geräts ersetzen?',
     replaceKeyText: (places: string) =>
       `Ein Gerät hat einen Schlüssel für alle seine Speicherorte. Diese nutzen den Schlüssel, den dieses Gerät jetzt hat: ${places}. Liegen dort nur Dateien dieses Geräts, wechseln sie zum anderen Schlüssel. Liegen dort Dateien deiner anderen Geräte, brauchen diese den jetzigen Schlüssel weiter, und dieses Gerät gleicht dort nicht mehr ab. Hast du ihn nirgends sonst aufgehoben, brich ab und heb ihn zuerst auf („Schlüssel zeigen“).`,
+    replaceKeyOff:
+      'Der ausgeschaltete wechselt nicht. Er behält den Schlüssel, den dieses Gerät jetzt hat.',
     replaceKeyAction: 'Schlüssel ersetzen',
+    placeOff: (name: string) => `${name} (ausgeschaltet)`,
+    otherServerTitle: 'Anderen Tab-Bat-Server nutzen?',
+    otherServerText: (old: string) =>
+      `Dieses Gerät gleicht dann nicht mehr mit ${old} ab und vergisst seine Adresse und sein Zugangstoken. Der Schlüssel, den dieses Gerät jetzt hat, passt nicht zum neuen Server. Gibst du den Schlüssel des neuen Servers ein, ersetzt er den jetzigen, aber die Dateien auf ${old} brauchen den jetzigen weiter. Hast du ihn nirgends sonst aufgehoben, brich ab und heb ihn zuerst auf („Schlüssel zeigen“).`,
+    otherServerAction: 'Neuen Server nutzen',
     syncKeyIncomplete:
       'Dieses Gerät hat einen Schlüssel, aber die Angaben, an denen ihn deine anderen Geräte erkennen, fehlen oder passen nicht. Neue Geräte lassen sich von hier aus dann nicht einrichten. Wähle „Neuen Schlüssel für alle Geräte erzeugen …“ unter „Schlüssel, der den Speicherort verschlüsselt“, schreib dir den neuen Schlüssel auf und gib ihn auf deinen anderen Geräten ein. Gelöscht wurde nichts.',
     keyUnseen:
@@ -1349,6 +1367,8 @@ export default defineMessages({
     syncChangeKey: 'Neuen Schlüssel für alle Geräte erzeugen …',
     syncChangeKeyConfirm:
       'Einen neuen Schlüssel für alle Geräte erzeugen? Deine anderen Geräte können dann nicht mehr lesen oder schreiben, bis sie ihn bekommen (neuen Schlüssel eingeben oder mit Bestätigung beitreten). Das ist für den Fall gedacht, dass du ein Gerät entfernt hast, das nicht mehr mitlesen soll.',
+    changeKeyLeaves: (name: string) =>
+      `${name} ist ausgeschaltet und bekommt den neuen Schlüssel nicht. Seine Dateien brauchen weiter den Schlüssel, den dieses Gerät jetzt hat und danach nicht mehr hat. Soll der Server den neuen Schlüssel auch bekommen, brich ab und schalte ihn zuerst ein.`,
     joinAsk: 'Stattdessen von einem anderen Gerät bestätigen lassen',
     joinAskHint:
       'Öffne dann die Tab-Bat-Einstellungen auf einem Gerät, das den Schlüssel hat. Dort erscheint eine Anfrage, beide Geräte zeigen denselben Vergleichscode, und du bestätigst auf beiden.',
@@ -1859,6 +1879,8 @@ export default defineMessages({
       `Der Schlüssel dieses Geräts wird dann durch den aus der Datei ersetzt. Hier bleiben, wie sie sind: ${places}. Ein Speicherort, der mit dem alten Schlüssel verschlüsselt ist, bekommt von diesem Gerät nichts mehr und meldet einen gewechselten Schlüssel, bis er wieder mit diesem Schlüssel verbunden wird.`,
     transferReplacesServer: (url: string) =>
       `Dieses Gerät nutzt dann nicht mehr den Tab-Bat-Server ${url}, sondern den aus der Datei.`,
+    transferNeedOldKey: (places: string) =>
+      `Der Schlüssel aus der Datei ersetzt den, den dieses Gerät jetzt hat. Dateien in den Speicherorten, die es dann nicht mehr nutzt, brauchen den alten Schlüssel weiter: ${places}. Hast du ihn nirgends sonst aufgehoben, brich ab und heb ihn zuerst auf („Schlüssel zeigen“).`,
     transferEncryptsStaying: (places: string) =>
       `Dieses Gerät ist auf „Keine“ eingestellt. Es verschlüsselt dann mit dem Schlüssel aus der Datei. Hier bleiben, wie sie sind, ohne Verschlüsselung: ${places}. Dieses Gerät schreibt dann verschlüsselte Dateien dorthin, die deine Geräte ohne Verschlüsselung nicht lesen können, und liest ihre Dateien dort nicht mehr. Um den Schlüssel auch dort zu nutzen, verbinde jeden in seinem Abschnitt neu (deine Geräte ohne Verschlüsselung werden dann nach dem Schlüssel gefragt). Um sie ohne Verschlüsselung zu lassen, brich ab.`,
     transferNoneMeetsServer: (url: string) =>

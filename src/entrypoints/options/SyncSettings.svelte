@@ -30,6 +30,7 @@
     loadSyncKey,
     saveKeyCheck,
     saveSyncFolder,
+    saveSameKey,
     saveSyncKey,
     takeBackKey,
     type FollowPlace,
@@ -62,12 +63,14 @@
     connectTarget,
     encryptionOf,
     kindOf,
+    mayUseKey,
     parseKeyCheck,
     plainConnectMeets,
     rekeyTargets,
     setKeyCheckAside,
     type OtherPlace,
   } from '@/lib/sync/connect';
+  import { sealedThere } from '@/lib/sync/place-sealed';
   import type { SyncStore } from '@/lib/sync/store';
   import { WebDav } from '@/lib/sync/webdav';
   import { insecureUrl } from '@/lib/sync/insecure';
@@ -211,12 +214,18 @@
   /** The other places, to follow a key taken for one of them (kept with that key). */
   const followRule = (except: SyncTarget | 'server'): KeyFollow =>
     Object.fromEntries(otherPlaces(except).map(({ target }) => [target, 'rule']));
-  /** The other places set up before, the server too, opened when needed. */
-  const otherPlaces = (except?: SyncTarget | 'server'): OtherPlace<SyncTarget | 'server'>[] => {
+  /**
+   * The other places set up before, the server too, opened when needed; a server that is
+   * switched off only with `off`: nothing is written there.
+   */
+  const otherPlaces = (
+    except?: SyncTarget | 'server',
+    off = false,
+  ): OtherPlace<SyncTarget | 'server'>[] => {
     const places: OtherPlace<SyncTarget | 'server'>[] = connectedTargets(settings)
       .filter((other) => other !== except)
       .map((other) => ({ target: other, store: () => storeOf(other) }));
-    if (server && server.enabled !== false && except !== 'server') {
+    if (server && (off || server.enabled !== false) && except !== 'server') {
       const { url, token } = server;
       // Its files lie at its root. First: a new key for all stops there before any other
       // place has it, if the server cannot be reached.
@@ -241,19 +250,47 @@
    * now, if it is not the place it was (another folder, another address).
    */
   async function mayReplaceKey(at: SyncTarget | 'server', store?: SyncStore): Promise<boolean> {
-    if (stored.encryption === 'none') return true;
-    const targets: (SyncTarget | 'server')[] = otherPlaces(at).map(({ target }) => target);
-    if (at !== 'server' && connectedTargets(stored).includes(at) && (await leaves(at, store))) {
-      targets.push(at);
-    }
+    const targets = await usersOfKey(at, store);
     if (targets.length === 0) return true;
-    const known = { webdavUrl: stored.url, folderName, serverUrl: server?.url };
     return confirmAction({
       title: t.options.replaceKeyTitle,
-      text: t.options.replaceKeyText(targets.map((each) => forgetName(each, known)).join(', ')),
+      text: [
+        t.options.replaceKeyText(targets.map(namedPlace).join(', ')),
+        // Not looked at while it is off: it does not change to the other key.
+        ...(targets.includes('server') && server?.enabled === false
+          ? [t.options.replaceKeyOff]
+          : []),
+      ].join(' '),
       action: t.options.replaceKeyAction,
       danger: true,
     });
+  }
+
+  /** A storage location by its address or folder, and whether it is switched off. */
+  function namedPlace(target: SyncTarget | 'server'): string {
+    const known = { webdavUrl: stored.url, folderName, serverUrl: server?.url };
+    const name = forgetName(target, known);
+    return target === 'server' && server?.enabled === false ? t.options.placeOff(name) : name;
+  }
+
+  /**
+   * The storage locations besides `at` that use the key here, a switched-off server too, and
+   * where `at` was until now. A device set to "None" may have kept a key (settings taken
+   * over): there only those count whose key check fits it, or cannot be read.
+   */
+  async function usersOfKey(
+    at: SyncTarget | 'server',
+    store?: SyncStore,
+  ): Promise<(SyncTarget | 'server')[]> {
+    const places = otherPlaces(at, true);
+    if (at !== 'server' && connectedTargets(stored).includes(at) && (await leaves(at, store))) {
+      places.push({ target: at, store: () => storeOf(at, stored) });
+    }
+    if (stored.encryption !== 'none') return places.map(({ target }) => target);
+    const key = await loadSyncKey();
+    if (!key) return [];
+    const users = await Promise.all(places.map((place) => mayUseKey(key, place, folder())));
+    return places.filter((_, index) => users[index]).map(({ target }) => target);
   }
 
   /** Whether connecting there leaves the folder or address used before. */
@@ -283,19 +320,13 @@
     at: SyncTarget | 'server',
     { made = false, asked = false, store }: { made?: boolean; asked?: boolean; store?: SyncStore },
   ): Promise<KeptNow | undefined> {
-    const before: KeptKey = await loadKeptKey();
-    const check = parseKeyCheck(before.check);
-    const same =
-      before.key !== undefined &&
-      check !== undefined &&
-      (await keyMatches(before.key, check)) &&
-      (await keyMatches(key, check));
+    const same = await saveSameKey(key);
     if (same) {
-      const { follow: open, unseen } = before;
-      await saveSyncKey(key, before.check, { follow: open, unseen });
+      const { follow: open, check } = same;
       const pending = (Object.keys(open) as FollowPlace[]).filter((each) => open[each] !== 'rule');
-      return { checkText: before.check!, pending, takeBack: () => Promise.resolve() };
+      return { checkText: check, pending, takeBack: () => Promise.resolve() };
     }
+    const before: KeptKey = await loadKeptKey();
     if (before.key && !asked && !(await mayReplaceKey(at, store))) return undefined;
     await saveSyncKey(key, checkText, { follow: followRule(at), unseen: made });
     // With other storage locations it is not useless: they follow it.
@@ -322,23 +353,28 @@
   ): Promise<boolean> {
     const plainWanted = settings.encryption === 'none';
     const keyHere = plainWanted ? await loadSyncKey() : undefined;
-    if (keyHere) {
+    // Going on there without encryption was asked before, the key here with it.
+    if (keyHere && !takeUnknown) {
       // "None" chosen while a key is here. The place is looked at first (only read): the key
       // goes only where connecting really goes without encryption, and that is asked first,
       // as the other devices and the files in the storage locations still need it.
       const meets = await plainConnectMeets(store, folder(), await machineIdSetting.getValue());
+      const kindHere = parseKeyCheck(await loadKeyCheck())?.kind;
       if (meets === 'plain') {
-        const yes = await confirmAction({
-          title: t.options.noEncryptionTitle,
-          text: t.options.noEncryptionText,
-          action: t.options.noEncryptionAction,
-          danger: true,
-        });
-        if (!yes) return false;
+        if (!(await mayDropKey())) return false;
       } else if (typeof meets === 'object' && (await keyMatches(keyHere, meets))) {
         // Encrypted there with the key here: "None" cannot be used there, and the key need
         // not be typed again. Connected with it, of the kind the place uses; nothing removed.
         settings.encryption = encryptionOf(meets.kind);
+        keyEntry = false;
+        done = t.options.placeEncryptedKeyKept;
+      } else if (
+        meets === 'unknown' &&
+        kindHere &&
+        (await sealedThere(store, folder(), keyHere)) === 'fits'
+      ) {
+        // The same where its key check is missing: the key here opens what is there.
+        settings.encryption = encryptionOf(kindHere);
         keyEntry = false;
         done = t.options.placeEncryptedKeyKept;
       }
@@ -386,8 +422,8 @@
       joinable = undefined;
       // What was typed did not open it: the key here counts again.
       keyEntry = false;
-      // "None" and no key here: the way to use it without encryption is offered at the place.
-      plainAsked = plainWanted && !keyHere ? target : undefined;
+      // "None": the way to use it without encryption is offered at the place.
+      plainAsked = plainWanted ? target : undefined;
       return false;
     }
     if (result.status === 'unreadable' || result.status === 'incomplete') {
@@ -456,14 +492,19 @@
     // Connecting switches the place on (0.37.2).
     if (target === 'webdav') settings.webdav = true;
     else settings.local = true;
-    await syncSetting.setValue($state.snapshot(settings));
-    // Only now, after the encryption that goes with it: until then the folder before is the
-    // one in use, also when connecting stopped or failed.
-    const handle = picked.get(store);
-    if (target === 'local' && handle) {
+    // Until now the folder before is the one in use, also when connecting stopped or failed.
+    // With a key the folder comes first, without one the settings: stopped in between, a round
+    // then meets "None" or the old key at an encrypted folder, which it leaves alone, and never
+    // writes sealed files into a folder without a key check.
+    const takeFolder = async () => {
+      const handle = picked.get(store);
+      if (target !== 'local' || !handle) return;
       await saveSyncFolder(handle);
       folderName = handle.name;
-    }
+    };
+    if (taken) await takeFolder();
+    await syncSetting.setValue($state.snapshot(settings));
+    if (!taken) await takeFolder();
     if (!taken) {
       await clearSyncKey();
       hasKey = false;
@@ -609,14 +650,35 @@
   /**
    * Where "None" met a key check and this device has no key: "Use this storage location
    * unencrypted again …" is offered there (#198). Also where a round says so for a device set
-   * to "None" (a key check left by 1.0.0, which removed the key and kept the check).
+   * to "None" (a key check left by 1.0.0, which removed the key and kept the check). With a
+   * key here only where the key check is missing: one that is there may need that very key.
    */
   let plainAsked = $state<SyncTarget | undefined>();
   const offerPlain = (target: SyncTarget) =>
-    !hasKey &&
-    (plainAsked === target ||
-      (stored.encryption === 'none' &&
-        ['place-encrypted', PLACE_UNKNOWN].includes(status.errors?.[target] ?? '')));
+    hasKey
+      ? settings.encryption === 'none' &&
+        (unknownAt?.target === target ||
+          (stored.encryption === 'none' && status.errors?.[target] === PLACE_UNKNOWN))
+      : plainAsked === target ||
+        (stored.encryption === 'none' &&
+          ['place-encrypted', PLACE_UNKNOWN].includes(status.errors?.[target] ?? ''));
+
+  /** Whether the key here may go for using a place without encryption; yes without one. */
+  async function mayDropKey(): Promise<boolean> {
+    if ((await loadSyncKey()) === undefined) return true;
+    return confirmAction({
+      title: t.options.noEncryptionTitle,
+      text: t.options.noEncryptionText,
+      action: t.options.noEncryptionAction,
+      danger: true,
+    });
+  }
+
+  /** The key here goes, after `mayDropKey`, once nothing here uses it. */
+  async function dropKey() {
+    await clearSyncKey();
+    loadKeyState();
+  }
 
   /**
    * "Use this storage location unencrypted again …": after a red question, only the place's
@@ -625,6 +687,7 @@
    */
   async function useWithoutEncryption(target: SyncTarget) {
     messagePlace = target;
+    if (!(await mayDropKey())) return;
     const yes = await confirmAction({
       title: t.options.plainAgainTitle,
       text: t.options.plainAgainText,
@@ -653,10 +716,13 @@
     }
   }
 
-  /** A connected target's store, from the settings. */
-  async function storeOf(target: SyncTarget): Promise<SyncStore | undefined> {
+  /** A connected target's store, from the settings (the fields, or as stored). */
+  async function storeOf(
+    target: SyncTarget,
+    from: SyncSettings = settings,
+  ): Promise<SyncStore | undefined> {
     if (target === 'webdav') {
-      return settings.url ? new WebDav(settings.url, settings.user, settings.password) : undefined;
+      return from.url ? new WebDav(from.url, from.user, from.password) : undefined;
     }
     const handle = await loadSyncFolder();
     return handle ? new LocalFolder(handle) : undefined;
@@ -825,7 +891,12 @@
     messagePlace = 'key';
     const yes = await confirmAction({
       title: t.options.syncChangeKeyTitle,
-      text: t.options.syncChangeKeyConfirm,
+      text: [
+        t.options.syncChangeKeyConfirm,
+        ...(server?.enabled === false
+          ? [t.options.changeKeyLeaves(forgetName('server', { serverUrl: server.url }))]
+          : []),
+      ].join(' '),
       action: t.options.syncChangeKeyAction,
       danger: true,
     });
@@ -1495,7 +1566,7 @@
     {/if}
   </Section>
 
-  <ServerSettings level={3} takeKey={takeServerKey} />
+  <ServerSettings level={3} takeKey={takeServerKey} {mayDropKey} {dropKey} />
   <Section id="sync-key" level={3} title={t.options.keyHeading}>
     <p class="intro">{t.options.keyIntro}</p>
     <p class="intro">{t.options.keyIntroOther}</p>

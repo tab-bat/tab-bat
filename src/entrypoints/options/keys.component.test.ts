@@ -30,9 +30,12 @@ vi.mock('@/lib/sync/local-folder', async (original) => ({
   ...(await original<typeof import('@/lib/sync/local-folder')>()),
   localFoldersSupported: () => true,
   folderAccess: () => Promise.resolve(places.access),
-  // The files of the folder a handle stands for.
+  // The files of the folder a handle stands for; read back from the database it is a copy
+  // without its functions.
   LocalFolder: function (handle: { files?: unknown }) {
-    return handle.files ?? places.folder;
+    return typeof (handle.files as MemoryStore | undefined)?.list === 'function'
+      ? handle.files
+      : places.folder;
   },
 }));
 vi.mock('@/lib/sync/storage-join', { spy: true });
@@ -650,6 +653,163 @@ describe('another key replaces this device’s only after a yes, while locations
   });
 });
 
+describe('which locations are named before the key here is replaced', () => {
+  const SERVER = { url: 'https://tabbat.example/', token: 'server-test-token' };
+  /** Another key typed at WebDAV; gives the section. */
+  async function typeAnotherAtWebdav() {
+    const its = await newKey();
+    dav.set(CHECK, its.check);
+    dav.set(OTHERS, '{}');
+    const section = await connectWebdav();
+    await fireEvent.input(await section.findByPlaceholderText('TBK-…'), {
+      target: { value: its.code },
+    });
+    await fireEvent.click(section.getByRole('button', { name: t.options.syncKeySave }));
+    return its;
+  }
+
+  it('a Tab-Bat server that is switched off counts, and is named so', async () => {
+    const mine = await newKey();
+    await saveSyncKey(mine.key, mine.check);
+    await setSync({ encryption: 'key' });
+    await serverSetting.setValue({ server: { ...SERVER, enabled: false } });
+    await typeAnotherAtWebdav();
+    const asked = await dialog();
+    expect(asked.text).toContain('Tab-Bat server (tabbat.example) (switched off)');
+    expect(asked.text).toContain(t.options.replaceKeyOff);
+    asked.answer(false);
+    await answered();
+    expect(await keptIs(mine)).toBe(true);
+  });
+
+  it('set to "None" with a key kept: asked for the location that uses it, not for plain ones', async () => {
+    const mine = await newKey();
+    await saveSyncKey(mine.key, mine.check);
+    await folderConnected({ encryption: 'none' });
+    serve(new Map([['keycheck.json', mine.check]]));
+    await serverSetting.setValue({ server: { ...SERVER, enabled: true } });
+    await typeAnotherAtWebdav();
+    const asked = await dialog();
+    expect(asked.text).toContain('Tab-Bat server');
+    expect(asked.text).not.toContain('Cloud');
+    asked.answer(false);
+    await answered();
+    expect(await keptIs(mine)).toBe(true);
+  });
+
+  it('set to "None", all locations plain: no question', async () => {
+    const mine = await newKey();
+    await saveSyncKey(mine.key, mine.check);
+    await folderConnected({ encryption: 'none' });
+    const its = await typeAnotherAtWebdav();
+    await waitFor(async () => expect(await keptIs(its)).toBe(true));
+    expect(asking.current).toBeUndefined();
+  });
+
+  it('a new key for all devices: the question names a server that is switched off', async () => {
+    await folderWithKey();
+    await serverSetting.setValue({ server: { ...SERVER, enabled: false } });
+    location.hash = '#sync-key';
+    render(SyncSettings, { level: 2 });
+    await fireEvent.click(await screen.findByRole('button', { name: t.options.syncChangeKey }));
+    const asked = await dialog();
+    expect(asked.text).toContain(t.options.changeKeyLeaves('Tab-Bat server (tabbat.example)'));
+    asked.answer(false);
+  });
+
+  it('another server address, with another key there: asked before the old one is given up', async () => {
+    const mine = await newKey();
+    await saveSyncKey(mine.key, mine.check);
+    await setSync({ encryption: 'key' });
+    const old = { url: 'https://old.example/', token: 'old', enabled: true };
+    await serverSetting.setValue({ server: old });
+    dav.set('keycheck.json', mine.check); // The old address answers from the same files.
+    serve(
+      new Map([
+        ['keycheck.json', (await newKey()).check],
+        ['devices/other.json', '{}'],
+      ]),
+    );
+    location.hash = '#server';
+    render(SyncSettings, { level: 2 });
+    const section = within(document.getElementById('server')!);
+    const address = await section.findByDisplayValue(old.url);
+    await fireEvent.input(address, { target: { value: SERVER.url } });
+    const connect = section.getByRole('button', { name: 'Save and connect' });
+    await fireEvent.click(connect);
+    const asked = await dialog();
+    expect(asked).toMatchObject({ title: t.options.otherServerTitle, danger: true });
+    expect(asked.text).toContain('old.example');
+    asked.answer(false);
+    await answered();
+    await waitFor(() => expect(connect).toHaveProperty('disabled', false));
+    expect((await serverSetting.getValue()).server).toEqual(old);
+    await fireEvent.click(connect);
+    (await dialog()).answer(true);
+    await waitFor(async () =>
+      expect((await serverSetting.getValue()).server?.url).toBe(SERVER.url),
+    );
+    expect(await keptIs(mine)).toBe(true);
+  });
+});
+
+describe('"None" with a key here, at a location whose key check is missing', () => {
+  async function noneWithKey() {
+    const mine = await newKey();
+    await saveSyncKey(mine.key, mine.check);
+    await setSync({ encryption: 'none' });
+    return mine;
+  }
+
+  it('without encryption is offered; first the question about the key, "no" changes nothing', async () => {
+    const mine = await noneWithKey();
+    dav.set(OTHERS, await lostCheck((await newKey()).key));
+    const section = await connectWebdav();
+    const plain = await section.findByRole('button', { name: t.options.plainAgain });
+    await waitFor(() => expect(plain).toHaveProperty('disabled', false));
+    await fireEvent.click(plain);
+    expect((await dialog()).title).toBe(t.options.noEncryptionTitle);
+    asking.current!.answer(false);
+    await answered();
+    expect(await keptIs(mine)).toBe(true);
+    expect([...dav.keys()]).toEqual([OTHERS]);
+    await fireEvent.click(plain);
+    (await dialog()).answer(true);
+    await waitFor(() => expect(asking.current?.title).toBe(t.options.plainAgainTitle));
+    asking.current!.answer(true);
+    await section.findByText(t.options.plainAgainDone);
+    expect(await loadSyncKey()).toBeUndefined();
+  });
+
+  it('files the key here opens: connected with it, and its key check is back', async () => {
+    const mine = await noneWithKey();
+    dav.set(OTHERS, await lostCheck(mine.key));
+    const section = await connectWebdav();
+    await section.findByText(t.options.placeEncryptedKeyKept);
+    expect(dav.get(CHECK)).toBe(mine.check);
+    expect(await keptIs(mine)).toBe(true);
+  });
+
+  it('the Tab-Bat server: the same two questions, then the key goes', async () => {
+    await noneWithKey();
+    const files = new Map([['devices/other.json', await lostCheck((await newKey()).key)]]);
+    serve(files);
+    await serverSetting.setValue({
+      server: { url: 'https://tabbat.example/', token: 'server-test-token', enabled: true },
+    });
+    location.hash = '#server';
+    render(SyncSettings, { level: 2 });
+    const section = within(document.getElementById('server')!);
+    await fireEvent.click(await section.findByRole('button', { name: t.options.plainAgain }));
+    expect((await dialog()).title).toBe(t.options.noEncryptionTitle);
+    asking.current!.answer(true);
+    await waitFor(() => expect(asking.current?.title).toBe(t.options.plainAgainTitle));
+    asking.current!.answer(true);
+    await section.findByText(t.options.plainAgainDone);
+    await waitFor(async () => expect(await loadSyncKey()).toBeUndefined());
+  });
+});
+
 describe('choosing another folder', () => {
   function pick(files: MemoryStore) {
     vi.stubGlobal('showDirectoryPicker', () =>
@@ -682,6 +842,29 @@ describe('choosing another folder', () => {
     const section = await choose();
     await section.findByText(t.options.syncConnected);
     expect((await loadSyncFolder())?.name).toBe('New');
+  });
+
+  it('from "None" to a key: the folder is stored before the settings say "encrypted"', async () => {
+    const mine = await newKey();
+    await saveSyncKey(mine.key, mine.check);
+    await folderConnected({ encryption: 'none' });
+    pick(new MemoryStore());
+    location.hash = '#sync-local';
+    render(SyncSettings, { level: 2 });
+    const section = within(document.getElementById('sync-local')!);
+    // Shown once the settings are read: before, the choice below would be written over.
+    const other = await section.findByRole('button', { name: t.options.syncLocalOther });
+    const key = await keySection();
+    await fireEvent.click(key.getByRole('radio', { name: /generated key/i }));
+    let atSettings: string | undefined;
+    const stop = syncSetting.watch((now) => {
+      if (now?.encryption === 'key') void loadSyncFolder().then((f) => (atSettings ??= f?.name));
+    });
+    await fireEvent.click(other);
+    await section.findByText(t.options.syncConnected);
+    await waitFor(() => expect(atSettings).toBeDefined());
+    stop();
+    expect(atSettings).toBe('New');
   });
 });
 

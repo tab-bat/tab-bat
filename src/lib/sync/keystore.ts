@@ -4,6 +4,9 @@
  * keys can be read out (to hand them on with a setup code or a join); they never go into a
  * place in the clear.
  */
+import { parseKeyCheck } from './connect';
+import { keyMatches } from './format';
+
 const DB_NAME = 'tab-bat-sync';
 const STORE = 'keys';
 const KEY = 'current';
@@ -152,6 +155,30 @@ export function keyStore(namespace = '') {
     });
   }
 
+  /**
+   * The key here once more (typed again, from a settings file): only the key itself is stored
+   * anew, as one from before 0.29.0 could not be shown until then. Its check, the storage
+   * locations that have to follow it and whether it was shown stay. Gives what is kept, or
+   * undefined if it is another key than the one here: then nothing is stored.
+   */
+  async function saveSameKey(key: CryptoKey): Promise<(KeptKey & { check: string }) | undefined> {
+    const kept = await loadKeptKey();
+    const { check: text } = kept;
+    const check = parseKeyCheck(text);
+    if (!kept.key || !text || !check) return undefined;
+    if (!(await keyMatches(kept.key, check)) || !(await keyMatches(key, check))) return undefined;
+    let still = false;
+    await inOne((store) => {
+      const reading = store.get(CHECK) as IDBRequest<string | undefined>;
+      reading.onsuccess = () => {
+        // Another key was kept meanwhile: that one stays.
+        still = reading.result === text;
+        if (still) store.put(key, KEY);
+      };
+    });
+    return still ? { ...kept, check: text } : undefined;
+  }
+
   /** The key, its check and what is still to be done for it: in one step, or half is left. */
   async function clearSyncKey(): Promise<void> {
     await inOne((store) => {
@@ -282,6 +309,7 @@ export function keyStore(namespace = '') {
   return {
     loadSyncKey,
     saveSyncKey,
+    saveSameKey,
     takeBackKey,
     clearSyncKey,
     loadKeptKey,
@@ -307,6 +335,7 @@ export function keyStore(namespace = '') {
 const own = keyStore();
 export const loadSyncKey = own.loadSyncKey;
 export const saveSyncKey = own.saveSyncKey;
+export const saveSameKey = own.saveSameKey;
 export const takeBackKey = own.takeBackKey;
 export const clearSyncKey = own.clearSyncKey;
 export const loadKeptKey = own.loadKeptKey;

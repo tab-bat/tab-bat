@@ -29,6 +29,7 @@
     encryptionOf,
     keyCheckThere,
     leavePlain,
+    mayUseKey,
     parseKeyCheck,
     placeKeyFromEntry,
     setKeyCheckAside,
@@ -49,6 +50,8 @@
   let {
     level = 3,
     takeKey,
+    mayDropKey,
+    dropKey,
   }: {
     level?: 2 | 3;
     /**
@@ -63,6 +66,9 @@
       encryption: 'key' | 'passphrase',
       how?: { show?: () => Promise<void>; write?: () => Promise<boolean> },
     ) => Promise<{ said?: string | undefined } | 'declined' | 'other'>;
+    /** Asks before this device's key goes, as nothing is encrypted here any more; then it goes. */
+    mayDropKey: () => Promise<boolean>;
+    dropKey: () => Promise<void>;
   } = $props();
 
   /**
@@ -187,6 +193,14 @@
       // round, so that the key is asked for (or made) right here.
       // Not readable now: not connected, as what is there is not known.
       keyState = await readKeyState(url, token, true);
+      if (!(await mayLeaveServer())) {
+        // The one before stays: what it needs is shown again.
+        keyState =
+          settings.server && on
+            ? await readKeyState(settings.server.url, settings.server.token)
+            : undefined;
+        return;
+      }
       if (keyState?.state === 'unknown') {
         // Kept, but switched off: nothing goes there until the user decided.
         await serverSetting.setValue({ server: { url, token, enabled: false } });
@@ -218,6 +232,28 @@
     } finally {
       busy = false;
     }
+  }
+
+  /**
+   * Another server than the one set up here, which the key here does not open: taking its key
+   * would cost this one, which the files on the server before may need. Asked before the
+   * address of that one is written over.
+   */
+  async function mayLeaveServer(): Promise<boolean> {
+    const before = settings.server;
+    const bare = (address: string) => address.trim().replace(/\/+$/, '');
+    if (!before || bare(before.url) === bare(url)) return true;
+    if (unusedKeyFits || keyState?.state === 'fits' || keyState?.state === 'empty') return true;
+    const key = await loadSyncKey();
+    if (!key) return true;
+    const store = () => Promise.resolve(new TabBatServer(before.url, before.token));
+    if (!(await mayUseKey(key, { target: 'server', store }, ''))) return true;
+    return confirmAction({
+      title: t.options.otherServerTitle,
+      text: t.options.otherServerText(forgetName('server', { serverUrl: before.url })),
+      action: t.options.otherServerAction,
+      danger: true,
+    });
   }
 
   /**
@@ -257,6 +293,8 @@
   let checkUnreadable = $state(false);
   /** This device is set to "None", and the key still kept here fits the server's key check. */
   let unusedKeyFits = $state(false);
+  /** The same where the server's key check is missing: the key kept here opens its files. */
+  let unusedKeyOpens = $state(false);
   async function readKeyState(
     serverUrl: string,
     serverToken: string,
@@ -300,6 +338,11 @@
             }),
           ),
       });
+      unusedKeyOpens =
+        here === 'none' &&
+        state === 'unknown' &&
+        stored !== undefined &&
+        (await sealedThere(api, '', stored)) === 'fits';
       return { state, kind: check?.kind ?? 'code' };
     } catch (error) {
       if (strict) throw error;
@@ -562,14 +605,17 @@
   }
   /**
    * "Use this storage location unencrypted again …" (#198): this device is set to "None",
-   * has no key, and the server has a key check (as 1.0.0 left it when "None" was chosen).
+   * has no key, and the server has a key check (as 1.0.0 left it when "None" was chosen). With
+   * a key here only where the key check is missing and that key does not open the files.
    * Never offered or done without the user: a key check binds the devices without encryption.
    */
   const offerPlain = $derived(
-    encryption === 'none' && !hasKey && (asking !== undefined || unknown),
+    encryption === 'none' &&
+      (hasKey ? unknown && !unusedKeyOpens : asking !== undefined || unknown),
   );
   async function useWithoutEncryption() {
     message = undefined;
+    if (!(await mayDropKey())) return;
     const yes = await confirmAction({
       title: t.options.plainAgainTitle,
       text: t.options.plainAgainText,
@@ -598,6 +644,9 @@
       if (wasUnknown) await switchOn({ url: serverUrl, token: serverToken });
       // ignore: the background syncs on its own schedule anyway.
       else void browser.runtime.sendMessage({ type: 'sync-now' }).catch(() => undefined);
+      // Last: until here it may still be needed.
+      if (hasKey) await dropKey();
+      hasKey = false;
     } catch (error) {
       fail(error);
     } finally {
