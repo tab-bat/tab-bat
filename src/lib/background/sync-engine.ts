@@ -30,9 +30,17 @@ import {
   type SyncStatus,
   type SyncTarget,
 } from '../settings';
-import { keyCheckThere } from '../sync/connect';
-import { type MachineInfo } from '../sync/format';
-import { loadKeyCheck, loadSyncFolder, loadSyncKey, saveKeyCheck } from '../sync/keystore';
+import { followPlace, keyCheckThere, parseKeyCheck } from '../sync/connect';
+import { keyMatches, type MachineInfo } from '../sync/format';
+import {
+  keyFollowed,
+  loadKeptKey,
+  loadKeyCheck,
+  loadSyncFolder,
+  loadSyncKey,
+  saveKeyCheck,
+} from '../sync/keystore';
+import { isUnknown, sealedThere } from '../sync/place-sealed';
 import { isJoinRequest, JOIN_FOLDER, joinExpired } from '../sync/join';
 import { isDeviceId, isRecord, newDeviceId, parseAs, type DeviceId } from '../guards';
 import { UNKNOWN, unknownOnError } from '../unknown';
@@ -377,6 +385,15 @@ export function startSyncEngine({
     live,
     loadKey: loadSyncKey,
     checks: { load: loadKeyCheck, save: saveKeyCheck },
+    followKey: async (place, store, folder) => {
+      const { key, check, follow } = await loadKeptKey();
+      const how = follow[place];
+      if (!how || !key || !check) return;
+      const machine = { folder, machineId: await machineId(), now: Date.now() };
+      const result = await followPlace(key, check, how, store, machine);
+      await keyFollowed(place, check);
+      log('sync-key-followed', { place, result });
+    },
     openStore: (settings, target) =>
       failing.delete(target) ? Promise.reject(simulatedFailure()) : openStore(settings, target),
     machine: async (settings) => {
@@ -451,14 +468,23 @@ export function startSyncEngine({
     // Not allowed: left out this round, and said; the other places go on.
     const api = await openServer();
     if (!api) return undefined;
-    const check = await loadKeyCheck();
+    const { key, check } = await loadKeptKey();
+    const parsed = parseKeyCheck(check);
     // Without encryption here, a check left from an earlier key would mark the server as
     // encrypted, and this device would then write nothing there.
-    if (check && (await syncSetting.getValue()).encryption !== 'none') {
+    if (key && check && parsed && (await syncSetting.getValue()).encryption !== 'none') {
       // Only where the server surely has none: one not read now may be another key's check,
       // and one there but not readable (an empty file too) is unknown, not none.
       const there = await unknownOnError(api.get('keycheck.json'));
-      if (there !== UNKNOWN && keyCheckThere(there) === 'none') {
+      if (
+        there !== UNKNOWN &&
+        keyCheckThere(there) === 'none' &&
+        (await keyMatches(key, parsed)) &&
+        // Encrypted files of another key, their check missing: the round says so. Looking
+        // around takes a while: the check may have come back meanwhile.
+        !isUnknown(await sealedThere(api, '', key, { machineId: await machineId() })) &&
+        (await api.get('keycheck.json')) === undefined
+      ) {
         await api.put('keycheck.json', check);
       }
     }

@@ -1,5 +1,5 @@
 import { JOIN_MAX_AGE_MS, MAX_JOIN_NAME_LENGTH } from '../limits';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { MemoryStore } from '../lists/event-log';
 import { t } from '../i18n';
 import { exportRaw, generateKey, makeKeyCheck, toBase64 } from './format';
@@ -103,6 +103,23 @@ describe('joining a storage location', () => {
     expect(await exportRaw(saved[0]!)).toEqual(await exportRaw(key));
     // The join's folder is cleared away.
     expect([...store.files.keys()].filter((name) => name.startsWith(mine.path))).toEqual([]);
+  });
+
+  // Was a bug: the key was taken, but the device was not connected and an error showed.
+  it('the request cannot be taken away afterwards: joined all the same', async () => {
+    const { checkText, secret } = await storageKey();
+    const store = new MemoryStore();
+    let mine = await requestStorageJoin(store, FOLDER, self);
+    const theirs = await onlyRequest(store);
+    await offerStorageJoin(theirs, 'Old');
+    mine = await step(store, mine, checkText);
+    await findStorageJoins([store], FOLDER, [theirs]);
+    expect(await approveStorageJoin(theirs, secret)).toBe('sent');
+    store.delete = () => Promise.reject(new Error('offline'));
+    const save = vi.fn(() => Promise.resolve());
+    const done = await followStorageJoin(store, confirmStorageJoin(mine), checkText, save);
+    expect(done).toMatchObject({ state: 'done' });
+    expect(save).toHaveBeenCalledTimes(1);
   });
 
   it('the first offer is pinned: a later one changes neither code nor trusted key', async () => {

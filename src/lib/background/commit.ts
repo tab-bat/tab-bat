@@ -1151,14 +1151,19 @@ export class Commit {
 
   /**
    * Runs `work` (something that deletes) only once a pinned backup for it is stored: if the
-   * backup fails, nothing is deleted, and that is said.
+   * backup fails, nothing is deleted, and that is said (`failed` gets it too).
    */
-  async afterPinnedBackup<T>(work: () => Promise<T> | T): Promise<T | undefined> {
+  async afterPinnedBackup<T>(
+    work: () => Promise<T> | T,
+    failed?: (reason: string) => void,
+  ): Promise<T | undefined> {
     try {
       await this.backup({ pinned: true });
     } catch (error) {
       this.deps.log('backup-error', { message: errorForLog(error) });
-      this.notify(t.background.backupFailedNothingDeleted(errorText(error)));
+      const reason = t.background.backupFailedNothingDeleted(errorText(error));
+      this.notify(reason);
+      failed?.(reason);
       return undefined;
     }
     return work();

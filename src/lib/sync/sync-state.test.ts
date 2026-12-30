@@ -4,6 +4,7 @@ import { clockText } from '../relative-time';
 import { syncSetting, type SyncSettings, type SyncStatus } from '../settings';
 import {
   hasPlaces,
+  sharesLists,
   SYNCING_STALE_MS,
   syncAnnouncement,
   syncState,
@@ -17,7 +18,7 @@ import {
   triesAgain,
   type SyncState,
 } from './sync-state';
-import { LIST_LOCKED } from './badge';
+import { KEY_INCOMPLETE, LIST_LOCKED, PLACE_UNKNOWN } from './badge';
 
 /** 10:45 on a day, local time; 10:42 the same day. */
 const NOW = new Date(2026, 11, 2, 10, 45).getTime();
@@ -255,6 +256,26 @@ describe('whether the sync needs attention (the "!" in the tree window and on th
     expect(hasPlaces({ ...webdav, webdav: false }, {})).toBe(false);
     expect(hasPlaces(none, server)).toBe(true);
     expect(hasPlaces(none, { server: { ...server.server, enabled: false } })).toBe(false);
+  });
+
+  it('what goes here goes on other devices: also with the storage location switched off', () => {
+    expect(sharesLists(none, {})).toBe(false);
+    expect(sharesLists({ ...webdav, webdav: false }, {})).toBe(true);
+    expect(sharesLists(none, { server: { ...server.server, enabled: false } })).toBe(true);
+  });
+
+  it('a missing key check is tried again (it may still arrive), a key without its own is not: both with what to do', () => {
+    for (const [error, place, text] of [
+      [PLACE_UNKNOWN, 'webdav', t.options.placeCheckMissing],
+      [KEY_INCOMPLETE, 'key', t.options.syncKeyIncomplete],
+    ] as const) {
+      expect(triesAgain(error)).toBe(error === PLACE_UNKNOWN);
+      const status: SyncStatus = { error, errors: { [place]: error }, failedAt: 5 };
+      expect(syncNeedsAttention(status, webdav, {}, NOW)).toBe(true);
+      const lines = syncProblemLines(status, webdav, {}, NOW, 'en');
+      expect(lines.join(' ')).toContain(text);
+      expect(lines.join(' ')).toContain(problemPlaceName(place));
+    }
   });
 
   it('a problem, also while tried again; not a round that only runs or went through', () => {
