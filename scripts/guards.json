@@ -4979,6 +4979,22 @@
     "tests": ["src/lib/background/commit.test.ts"]
   },
   {
+    "id": "undo-step-error-keeps-change",
+    "what": "an error while an undo step is built loses only the step, never the change",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "// Only the step is lost. What could be done again stood on the state before it.",
+    "mutation": "throw error;",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
+    "id": "undo-forgets-all-when-unsure",
+    "what": "steps that cannot forget a private window that is gone are all forgotten",
+    "file": "src/lib/background/commit.ts",
+    "pattern": "// What a step still holds of a private window is not known: none is kept.\n      this.forgetSteps();",
+    "mutation": "",
+    "tests": ["src/lib/background/commit.test.ts"]
+  },
+  {
     "id": "step-holds-below-moved",
     "what": "a step that takes entries into the private windows holds what hangs below them, so undo brings it back once the private window is closed",
     "file": "src/lib/background/commit.ts",
