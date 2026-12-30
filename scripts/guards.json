@@ -5102,6 +5102,30 @@
     "tests": ["src/lib/background/view-messages.test.ts"]
   },
   {
+    "id": "tree-window-only-a-popup",
+    "what": "a normal window with Tab-Bat's page in a tab is never taken for the Tab-Bat window, which would drop it out of the tree",
+    "file": "src/lib/tree-window.ts",
+    "pattern": "if (window.type !== 'popup' || window.incognito) return false;",
+    "mutation": "",
+    "tests": ["src/lib/tree-window.test.ts"]
+  },
+  {
+    "id": "tree-window-holds-nothing-else",
+    "what": "nor is a popup window with other tabs beside Tab-Bat's page",
+    "file": "src/lib/tree-window.ts",
+    "pattern": "return tab !== undefined && others.length === 0 && isTreePageUrl(tab.url || tab.pendingUrl);",
+    "mutation": "return tab !== undefined && isTreePageUrl(tab.url || tab.pendingUrl);",
+    "tests": ["src/lib/tree-window.test.ts"]
+  },
+  {
+    "id": "tree-window-forgets-no-other-pages",
+    "what": "the entry of a window goes for the Tab-Bat window only when it holds nothing but Tab-Bat's page",
+    "file": "src/lib/background/browser-events.ts",
+    "pattern": "if (await holdsOnlyTreePage(windowId)) state.sync.forgetWindow(windowId);",
+    "mutation": "state.sync.forgetWindow(windowId);",
+    "tests": ["src/lib/background/browser-events.test.ts"]
+  },
+  {
     "id": "key-with-its-check",
     "what": "a key of the storage locations is stored together with its key check",
     "file": "src/lib/sync/keystore.ts",

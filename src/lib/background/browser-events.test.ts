@@ -588,6 +588,37 @@ describe('a window the user closed', () => {
   });
 });
 
+describe('the tree window becomes known', () => {
+  /** An open window with these pages in the browser and in the tree; its entry. */
+  async function openWindow(t: Background, urls: string[]) {
+    t.browserModel.open(1, false);
+    t.events.windowCreated({ id: 1, incognito: false });
+    urls.forEach((url, i) => t.events.tabCreated(t.browserModel.addTab(1, 10 + i, url)));
+    await t.settle();
+    vi.spyOn(browser.windows, 'get').mockImplementation(((id: number) =>
+      Promise.resolve({ id, tabs: t.browserModel.windows.get(id)?.tabs })) as never);
+    return t.state.sync.tree.childrenOf(ROOT_ID)[0]?.id;
+  }
+
+  it('its blank first tab in Firefox leaves no entry', async () => {
+    const t = await testBackground();
+    expect(await openWindow(t, ['about:blank'])).toBeDefined();
+    t.events.treeWindowKnown(1);
+    await t.settle();
+    expect(t.state.sync.tree.childrenOf(ROOT_ID)).toEqual([]);
+  });
+
+  it('a window with other pages never loses its entry for it', async () => {
+    const t = await testBackground();
+    const id = await openWindow(t, ['https://example.com/a', 'https://example.com/b']);
+    const before = new Map(t.state.sync.tree.map);
+    t.events.treeWindowKnown(1);
+    await t.settle();
+    expect(t.state.sync.tree.get(id!)).toMatchObject({ chromeWindowId: 1 });
+    expect(new Map(t.state.sync.tree.map)).toEqual(before);
+  });
+});
+
 describe("Tab-Bat's small window (Firefox: a blank tab first)", () => {
   // Opened in a queue task (the browser's menu); the browser's events about it come meanwhile,
   // the answer of `windows.create` before they are handled (`early`) or after (late).

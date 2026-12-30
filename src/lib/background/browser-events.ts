@@ -11,6 +11,7 @@ import { listOf } from '../tree/lists';
 import { neverStored } from '../tree/private-list';
 import { windowOf } from '../tree/rules';
 import { ROOT_ID, type NodeId, type WindowNode } from '../tree/types';
+import { holdsOnlyTreePage } from '../tree-window';
 import { toBrowserTab } from './browser-read';
 import type { createBrowserActions } from './browser-actions';
 import type { Background } from './context';
@@ -481,9 +482,15 @@ export function createBrowserEvents(
     });
   }
 
-  /** The tree window may have been taken for a browser window before its id was known. */
+  /**
+   * The tree window may have been taken for a browser window before its id was known: its entry
+   * goes. Never that of a window with other pages in it, whatever made it the tree window.
+   */
   function treeWindowKnown(windowId: number | null): void {
-    if (windowId !== null) enqueue(async () => state.sync.forgetWindow(windowId));
+    if (windowId === null) return;
+    enqueue(async () => {
+      if (await holdsOnlyTreePage(windowId)) state.sync.forgetWindow(windowId);
+    });
   }
 
   function boundsChanged(window: { id?: number }): void {

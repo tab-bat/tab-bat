@@ -2,7 +2,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { isRecord } from './guards';
 import type { ImportOptions } from './import/own-pages';
 import { boundsIfVisible, type WindowBounds } from './screen';
-import { isNewTabPage } from './tree/new-tab';
+import { isBlankPage, isNewTabPage } from './tree/new-tab';
 
 /** Path of the tree view page inside the extension. */
 export const TREE_PAGE_PATH = '/tree.html';
@@ -350,9 +350,46 @@ export async function handleBoundsChanged(windowId: number): Promise<void> {
   await treeWindowBounds.setValue({ left, top, width, height });
 }
 
+/** A browser window as far as the checks below look at it. */
+interface WindowLook {
+  type?: string;
+  incognito: boolean;
+  tabs?: { url?: string; pendingUrl?: string }[];
+}
+
+/**
+ * Whether a window found with Tab-Bat's page in it is the tree window: a popup window with
+ * nothing but this page, and not private. In any other window (opened from a bookmark, restored
+ * with the session, dragged there) the page is a view like the side panel: the tree window is no
+ * window of the tree, so taking that one for it would drop its other tabs out of the tree.
+ */
+export function isTreeWindow(window: WindowLook): boolean {
+  if (window.type !== 'popup' || window.incognito) return false;
+  const [tab, ...others] = window.tabs ?? [];
+  return tab !== undefined && others.length === 0 && isTreePageUrl(tab.url || tab.pendingUrl);
+}
+
+/**
+ * Whether a window holds nothing but Tab-Bat's page, or a tab that shows none yet (Firefox shows
+ * a blank tab first): only then may its entry go because it is the tree window. Not readable:
+ * no, as nothing is known of its tabs.
+ */
+export async function holdsOnlyTreePage(windowId: number): Promise<boolean> {
+  try {
+    const { tabs = [] } = await browser.windows.get(windowId, { populate: true });
+    return tabs.every((tab) => {
+      const url = tab.url || tab.pendingUrl || '';
+      return isTreePageUrl(url) || isBlankPage(url);
+    });
+  } catch {
+    // ignore: gone or not readable: its entry stays until its close is told.
+    return false;
+  }
+}
+
 /**
  * Finds the open tree window. Besides the one this session opened, that can be one
- * the browser restored on start.
+ * the browser restored on start (`isTreeWindow`).
  */
 async function findTreeWindow(): Promise<number | undefined> {
   const storedId = await treeWindowId.getValue();
@@ -365,9 +402,16 @@ async function findTreeWindow(): Promise<number | undefined> {
     }
   }
   const tabs = await browser.tabs.query({});
-  const restored = tabs.find((tab) => isTreePageUrl(tab.url || tab.pendingUrl));
-  if (restored === undefined) return undefined;
-  await treeWindowId.setValue(restored.windowId);
-  await rememberTreeWindow(restored.windowId, restored.id);
-  return restored.windowId;
+  for (const { id, windowId, url, pendingUrl } of tabs) {
+    if (!isTreePageUrl(url || pendingUrl)) continue;
+    const window = await browser.windows
+      .get(windowId, { populate: true })
+      // ignore: closed in the meantime: not the one.
+      .catch(() => undefined);
+    if (window === undefined || !isTreeWindow(window)) continue;
+    await treeWindowId.setValue(windowId);
+    await rememberTreeWindow(windowId, id);
+    return windowId;
+  }
+  return undefined;
 }

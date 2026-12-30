@@ -4,6 +4,7 @@ import {
   closeRestoredTreeWindows,
   getTreeWindowId,
   handleWindowRemoved,
+  holdsOnlyTreePage,
   isLeftoverTreeWindow,
   markTreeWindowForUpdate,
   reuseLeftoverTreeWindow,
@@ -32,7 +33,7 @@ describe('showTreeWindow', () => {
 
   it('reuses a tree window that the browser restored', async () => {
     // The fake browser does not create tabs for windows.create({ url }), so add it by hand.
-    const restored = (await fakeBrowser.windows.create({}))!;
+    const restored = (await fakeBrowser.windows.create({ type: 'popup' }))!;
     await fakeBrowser.tabs.create({
       windowId: restored.id,
       url: fakeBrowser.runtime.getURL('/tree.html'),
@@ -41,6 +42,61 @@ describe('showTreeWindow', () => {
 
     expect(await showTreeWindow()).toBe(restored.id);
     expect(await fakeBrowser.windows.getAll()).toHaveLength(windowsBefore);
+  });
+
+  /** A window with these tabs that Tab-Bat did not open. */
+  async function otherWindow(
+    data: { type?: 'normal' | 'popup'; incognito?: boolean },
+    urls: string[],
+  ): Promise<number> {
+    const window = (await fakeBrowser.windows.create(data))!;
+    for (const url of urls) await fakeBrowser.tabs.create({ windowId: window.id, url });
+    return window.id!;
+  }
+  const treePage = () => fakeBrowser.runtime.getURL('/tree.html');
+
+  it.each([
+    [
+      'a tab of a normal window',
+      { type: 'normal' },
+      ['https://example.com/', 'tree', 'https://example.org/'],
+    ],
+    ['the only tab of a normal window', { type: 'normal' }, ['tree']],
+    ['a tab beside others in a popup window', { type: 'popup' }, ['tree', 'https://example.com/']],
+    ['in a private popup window', { type: 'popup', incognito: true }, ['tree']],
+  ] as const)(
+    'Tab-Bat’s page as %s: not the tree window, a new one opens',
+    async (_, data, tabs) => {
+      const other = await otherWindow(
+        data,
+        tabs.map((url) => (url === 'tree' ? treePage() : url)),
+      );
+
+      const opened = await showTreeWindow();
+
+      expect(opened).not.toBe(other);
+      expect(await getTreeWindowId()).toBe(opened);
+      // And that one is brought to the front from then on.
+      expect(await showTreeWindow()).toBe(opened);
+    },
+  );
+
+  it('beside a page in a normal window, the restored tree window is found all the same', async () => {
+    await otherWindow({ type: 'normal' }, [treePage(), 'https://example.com/']);
+    const restored = await otherWindow({ type: 'popup' }, [treePage()]);
+    expect(await showTreeWindow()).toBe(restored);
+  });
+
+  it('only the page of Tab-Bat, or none yet, makes a window its own', async () => {
+    const mixed = await otherWindow({ type: 'normal' }, [treePage(), 'https://example.com/']);
+    const own = await otherWindow({ type: 'popup' }, [treePage()]);
+    // Firefox shows a blank tab first.
+    const blank = await otherWindow({ type: 'popup' }, ['about:blank']);
+    expect(await holdsOnlyTreePage(mixed)).toBe(false);
+    expect(await holdsOnlyTreePage(own)).toBe(true);
+    expect(await holdsOnlyTreePage(blank)).toBe(true);
+    // Not readable: nothing is concluded.
+    expect(await holdsOnlyTreePage(987)).toBe(false);
   });
 
   it('asked twice at the same moment (the start and the toolbar button): one window', async () => {
