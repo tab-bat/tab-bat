@@ -5094,6 +5094,14 @@
     "tests": ["src/lib/background/undo-archive.test.ts"]
   },
   {
+    "id": "linking-reads-only-the-linked",
+    "what": "linking open windows brings only the linked ones in line: a tab elsewhere that has just changed its address keeps its entry and its note",
+    "file": "src/lib/background/browser-actions/import.ts",
+    "pattern": "for (const id of adopted) {",
+    "mutation": "if (linked > 0) state.sync.reconcile(await bg.read.allWindows());\n    for (const id of [] as string[]) {",
+    "tests": ["src/lib/background/view-messages.test.ts"]
+  },
+  {
     "id": "key-with-its-check",
     "what": "a key of the storage locations is stored together with its key check",
     "file": "src/lib/sync/keystore.ts",

@@ -6,6 +6,8 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- Fixed: "Link open windows to saved ones", and importing a file whose windows are open, no longer separate a tab from its entry when its address has just changed. Before, the entry stayed behind as a saved tab with its note and the entries below it, and the open tab got a new one.
+
 ## 1.6.1 – 2026-12-30
 
 - Settings → Data and devices → "Also sync these settings": the first checkbox, "Through Tab-Bat’s sync", is now saved when you click it. Before, it looked changed until the page was loaded again, but nothing was stored. Tab-Bat does not switch anything on or off for you, so please look at the checkbox once: it shows what really applies, also if you had switched the sync of the settings off here.
