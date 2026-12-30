@@ -35,11 +35,11 @@ export default defineMessages({
     showActiveFollowing: 'Show active tab; the tree follows it',
     followTitle: 'The tree follows the active tab',
     followOff: 'The tree no longer follows the active tab',
-    closeAllTitle: 'Close all windows, they stay saved',
+    closeAllTitle: 'Closes all windows. They stay saved, except those under “Private windows”.',
     closeAll: 'Close all windows and keep them',
     closeAllQuit: 'Close all windows, keep them and quit',
     closeAllQuitTitle:
-      'Closes all windows, which stay saved, then Tab-Bat too, and the browser quits. If Chrome may run apps in the background, the browser keeps running unseen. On a Mac, quit it with ⌘Q.',
+      'Closes all windows, then Tab-Bat too, and the browser quits. The windows stay saved, except those under “Private windows”. If Chrome may run apps in the background, the browser keeps running unseen. On a Mac, quit it with ⌘Q.',
     searchPlaceholder: 'Search (Ctrl+F)',
     searchLabel: 'Search tabs and windows',
     matches: (count: number) => (count === 1 ? '1 match' : `${count} matches`),
@@ -235,11 +235,12 @@ export default defineMessages({
     showActiveFollowing: 'Aktiven Tab zeigen; der Baum folgt ihm',
     followTitle: 'Der Baum folgt dem aktiven Tab',
     followOff: 'Der Baum folgt dem aktiven Tab nicht mehr',
-    closeAllTitle: 'Alle Fenster schließen, sie bleiben gespeichert',
+    closeAllTitle:
+      'Schließt alle Fenster. Sie bleiben gespeichert, außer denen unter „Private Fenster“.',
     closeAll: 'Alle Fenster schließen und behalten',
     closeAllQuit: 'Alle Fenster schließen, behalten und beenden',
     closeAllQuitTitle:
-      'Schließt alle Fenster (sie bleiben gespeichert), dann auch Tab-Bat, und der Browser beendet sich. Darf Chrome Apps im Hintergrund ausführen, läuft er unsichtbar weiter. Auf dem Mac beendest du ihn mit ⌘Q.',
+      'Schließt alle Fenster, dann auch Tab-Bat, und der Browser beendet sich. Die Fenster bleiben gespeichert, außer denen unter „Private Fenster“. Darf Chrome Apps im Hintergrund ausführen, läuft er unsichtbar weiter. Auf dem Mac beendest du ihn mit ⌘Q.',
     searchPlaceholder: 'Suchen (Strg+F)',
     searchLabel: 'Tabs und Fenster durchsuchen',
     matches: (count: number) => `${count} Treffer`,

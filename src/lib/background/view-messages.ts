@@ -23,7 +23,9 @@ import { type DiagnosticsFile } from '../diagnostics';
 import { isNodeId } from '../guards';
 import { holdsJust } from '../tree/cleanup';
 import { tabsToUnload } from '../tree/discard';
-import { windowOf } from '../tree/rules';
+import { canMove, windowOf } from '../tree/rules';
+import { targetMoves } from '../tree/link-targets';
+import { openedAlong, windowMovedInto, type MoveInto } from '../tree/opened-along';
 import { listAt, listOf } from '../tree/lists';
 import { looseIntoList, movesIntoList, neverStored } from '../tree/private-list';
 import {
@@ -42,6 +44,7 @@ import { nextOnCloseKnownSetting } from '../settings';
 import { canOpenWithWindow } from '../tree/start-tabs';
 import { closeTabs, tellView } from './browser-io';
 import type { createBrowserActions } from './browser-actions';
+import type { Deletion } from './browser-actions/next-plan';
 import type { StepNames } from './browser-actions/tabs';
 import { acrossUndo, type AcrossUndo } from './browser-actions/move';
 import type { Background } from './context';
@@ -65,10 +68,7 @@ export interface ViewMessageDeps {
   /** The diagnostic log with the tree as it is now. */
   diagnosticsFile: () => DiagnosticsFile;
   /** "Add link to" in the browser's menu with its small window, and the popup's current tab. */
-  links: Pick<
-    LinkMenu,
-    'view' | 'answer' | 'cancel' | 'moveTo' | 'entryOf' | 'tabToTarget' | 'opensAlong'
-  >;
+  links: Pick<LinkMenu, 'view' | 'answer' | 'cancel' | 'moveTo' | 'entryOf' | 'tabToTarget'>;
   /** Getting titles of saved tabs from their pages. */
   titles: Pick<TitleRun, 'start' | 'stop' | 'stopForUndo' | 'count' | 'fillsClosedList'>;
 }
@@ -104,7 +104,6 @@ export function createViewMessages(
     naming,
     namingBut,
     activate,
-    openTabIdsOf,
     openNextFirst,
     closeAsked,
     closingTogether,
@@ -120,6 +119,7 @@ export function createViewMessages(
     clearAllStep,
     copyFromRemote,
     openFromRemote,
+    remoteTabsToOpen,
     addFromBackup,
     linkOpenWindows,
   } = actions;
@@ -177,8 +177,47 @@ export function createViewMessages(
     return texts[step];
   }
 
-  /** How many tabs a request from a view would open at once. */
+  /**
+   * How many tabs a request from a view would open at once. A request that opens tabs is
+   * counted here and is one of `CONFIRMABLE` (each kind: `many-tabs.test.ts`).
+   */
   function tabsOpenedBy(message: FromViewMessage): number {
+    const parts = message.type === 'batch' ? message.messages : [message];
+    // Together: several entries moved into one window open its tabs once.
+    const along =
+      state.moveIntoSaved === 'open-all'
+        ? openedAlong(state.sync.tree.map, parts.flatMap(movesInto)).size
+        : 0;
+    return parts.reduce((count, part) => count + tabsAskedFor(part), along);
+  }
+
+  /** What a request moves into a window, as far as it can go there. */
+  function movesInto(message: FromViewMessage): MoveInto[] {
+    const { map } = state.sync.tree;
+    if (message.type === 'move') {
+      const { nodeId, targetId, position, alone } = message;
+      if (!canMove(map, nodeId, targetId, position, { alone })) return [];
+      const windowId = windowMovedInto(map, targetId, position);
+      return windowId === undefined ? [] : [{ ids: [nodeId], windowId }];
+    }
+    if (message.type === 'move-to-target' || (message.type === 'tab-to-target' && !message.copy)) {
+      const windowId = windowOf(map, message.targetId)?.id;
+      const moving =
+        message.type === 'move-to-target'
+          ? message.nodeIds
+          : (state.sync.nodeOfTab(message.tabId)?.id ?? []);
+      const ids = targetMoves(map, [moving].flat(), message.targetId);
+      return windowId === undefined ? [] : [{ ids, windowId }];
+    }
+    if (message.type === 'move-to-list' && !message.copy) {
+      const loose = looseIntoList(map, message.nodeIds, message.listId, privately);
+      return [{ ids: loose.map((entry) => entry.id) }];
+    }
+    return [];
+  }
+
+  /** The tabs a request opens by itself, besides those that open along with moved ones. */
+  function tabsAskedFor(message: FromViewMessage): number {
     if (message.type === 'restore') {
       return state.sync.tabsToOpen(message.nodeId);
     }
@@ -188,8 +227,9 @@ export function createViewMessages(
         : state.sync.tabsToOpen(message.nodeId, { all: true });
     }
     if (message.type === 'open-private') return privateTabsOf(message.nodeIds).length;
-    if (message.type === 'tab-to-target') return links.opensAlong(message);
-    if (message.type === 'batch') return message.messages.reduce((n, m) => n + tabsOpenedBy(m), 0);
+    if (message.type === 'remote-open') {
+      return remoteTabsToOpen(message.machineId, message.tabs).length;
+    }
     return 0;
   }
 
@@ -212,6 +252,8 @@ export function createViewMessages(
       return true;
     }
     if (state.openWarning === 0 || message.confirmed) return false;
+    // The popup names the tab by the browser's id: its entry, also in a window held back.
+    if (message.type === 'tab-to-target') await links.entryOf(message.tabId);
     const count = tabsOpenedBy(message);
     if (count <= state.openWarning) return false;
     log('confirm-open', { count });
@@ -249,6 +291,54 @@ export function createViewMessages(
     }
     if (archived.length === 0) return;
     return { ...entriesStep(archived, t.contextMenu.moveToArchive), reopen: moved.reopen };
+  }
+
+  type DeleteMessage = Extract<FromViewMessage, { type: 'delete' }>;
+
+  /**
+   * The deletes of the batch that runs, until the first of them opened the next tabs for all,
+   * and those tabs.
+   */
+  let together: { deletes: DeleteMessage[]; opened: NodeId[] } | undefined;
+
+  /**
+   * Runs a batch whose deletes go together: the first of them opens one next tab for each window
+   * worked tab by tab, which none of them deletes. Each on its own would open one that the
+   * following deletes again.
+   */
+  async function deletingTogether(
+    messages: readonly FromViewMessage[],
+    run: () => Promise<Undoable | void>,
+  ): Promise<Undoable | void> {
+    const all = { deletes: messages.filter((message) => message.type === 'delete'), opened: [] };
+    together = all;
+    try {
+      return withOpened(await run(), all.opened);
+    } finally {
+      together = undefined;
+    }
+  }
+
+  /** A step with the next tabs it opened, which undo leaves open. */
+  const withOpened = (step: Undoable | void, opened: NodeId[]): Undoable | void =>
+    step && opened.length > 0 ? { ...step, opened } : step;
+
+  /** The next tabs for a delete, or for all of its batch, on the tree as it is now. */
+  async function nextBeforeDeletes(message: DeleteMessage): Promise<NodeId[]> {
+    if (!together) return openNextFirst(deletionsOf(message));
+    const { deletes } = together;
+    together.deletes = [];
+    together.opened.push(...(await openNextFirst(deletes.flatMap(deletionsOf))));
+    return [];
+  }
+
+  /** What a delete takes away, for the next tab; nothing where none is wanted. */
+  function deletionsOf(message: DeleteMessage): Deletion[] {
+    if (message.skipNext) return [];
+    const just = message.onlyIfJust;
+    return just && !holdsJust(state.sync.tree.map, message.nodeId, just)
+      ? just.map((id) => ({ id }))
+      : [{ id: message.nodeId, withChildren: message.withChildren }];
   }
 
   /** The entry the popup's "Show in Tab-Bat" is about: its tab, else the entry it names. */
@@ -291,13 +381,15 @@ export function createViewMessages(
       restore(message.nodeId, { unloaded: message.unloaded, together: message.together }),
     'open-all-tabs': async (message) => openAllTabs(message.nodeId, { unloaded: message.unloaded }),
     delete: async (message, port) => {
+      // Before anything is gone: the next tab opens first, so that its window stays.
+      const opened = await nextBeforeDeletes(message);
       const just = message.onlyIfJust;
       if (just && !holdsJust(state.sync.tree.map, message.nodeId, just)) {
         // Something came into the window since the clean-up looked: only its tabs go.
         let named: Pick<Undoable, 'label' | 'labelLists' | 'labelPrivate'> | undefined;
         const reopen: string[] = [];
         for (const nodeId of just) {
-          const part = await handlers.delete({ type: 'delete', nodeId }, port);
+          const part = await handlers.delete({ type: 'delete', nodeId, skipNext: true }, port);
           if (!part) continue;
           named ??= {
             label: part.label,
@@ -306,7 +398,7 @@ export function createViewMessages(
           };
           reopen.push(...(part.reopen ?? []));
         }
-        return named === undefined ? undefined : { ...named, reopen };
+        return named === undefined ? undefined : withOpened({ ...named, reopen }, opened);
       }
       const withChildren = message.withChildren ?? false;
       // Named before it is gone.
@@ -317,17 +409,13 @@ export function createViewMessages(
       );
       // Deleted from the tree first, so that the close events find nothing to change.
       const windowNodeId = windowOf(state.sync.tree.map, message.nodeId)?.id;
-      // Before it is gone: the next tab opens first, so that its window stays.
-      if (state.sync.tree.get(message.nodeId)?.type !== 'window' && !message.skipNext) {
-        await openNextFirst(openTabIdsOf(message.nodeId, withChildren));
-      }
       const result = state.sync.deleteNode(message.nodeId, { withChildren });
       if (!result) return;
       await closeAsked(result.windowIds);
       await closeTabs(result.tabIds);
       // A dissolved group lets go of its tabs in the browser, too.
       if (windowNodeId !== undefined) await applyGroups(windowNodeId);
-      return { ...named, reopen: result.reopen };
+      return withOpened({ ...named, reopen: result.reopen }, opened);
     },
     rename: async (message) => {
       const type = state.sync.tree.get(message.nodeId)?.type;
@@ -899,7 +987,10 @@ export function createViewMessages(
       return named;
     },
     batch: async (message, port) => {
-      const run = () => batch(message.label, message.messages, port, named(message));
+      const run = () =>
+        deletingTogether(message.messages, () =>
+          batch(message.label, message.messages, port, named(message)),
+        );
       return message.backupFirst ? commit.afterPinnedBackup(run) : run();
     },
     'new-window': async (message) => newWindow(message.nodeIds),

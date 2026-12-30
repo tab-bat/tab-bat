@@ -237,6 +237,7 @@ export type FromViewMessage =
       asWindow: boolean;
       /** As a new window: the tab (its place in `tabs`) to bring to the front. */
       front?: number;
+      confirmed?: boolean;
     }
   /** Locks windows, or unlocks them. */
   | { type: 'set-locked'; nodeIds: NodeId[]; locked: boolean }
@@ -434,6 +435,8 @@ export type FromViewMessage =
       reopen?: boolean;
       /** Out of a private list into another: the user agreed (see privateListsLeft). */
       leave?: boolean;
+      /** The user agreed that many saved tabs open along (see `openedAlong`). */
+      confirmed?: boolean;
     }
   /**
    * Moves tabs and tab groups to the end of a target of "Move ›" (a window or a group in one,
@@ -448,6 +451,7 @@ export type FromViewMessage =
       reopen?: boolean;
       /** Out of a private list into another: the user agreed (see privateListsLeft). */
       leave?: boolean;
+      confirmed?: boolean;
     }
   /** A new browser window whose entry goes into a list. */
   | { type: 'new-window-in-list'; listId: ListId }
@@ -461,6 +465,7 @@ export type FromViewMessage =
       reopen?: boolean;
       /** Out of a private list into another: the user agreed (see privateListsLeft). */
       leave?: boolean;
+      confirmed?: boolean;
     }
   /** Copies a node with everything below it to a place, as saved entries. */
   | {
@@ -601,12 +606,31 @@ export const CONFIRMABLE = [
   'open-all-tabs',
   'open-private',
   'get-titles',
+  'remote-open',
+  'move',
+  'move-to-target',
+  'move-to-list',
   'tab-to-target',
   'batch',
 ] as const;
 export type ConfirmableMessage = Extract<FromViewMessage, { type: (typeof CONFIRMABLE)[number] }>;
 export function isConfirmable(message: FromViewMessage): message is ConfirmableMessage {
   return (CONFIRMABLE as readonly string[]).includes(message.type);
+}
+/** Whether a request moves entries, so that they wait for the answer too. */
+export function waitsToMove(request: FromViewMessage): boolean {
+  switch (request.type) {
+    case 'move':
+    case 'move-to-target':
+    case 'move-to-list':
+      return true;
+    case 'tab-to-target':
+      return request.copy !== true;
+    case 'batch':
+      return request.messages.some(waitsToMove);
+    default:
+      return false;
+  }
 }
 /** The request again, after the user agreed. */
 export function confirmed(request: ConfirmableMessage): ConfirmableMessage {
