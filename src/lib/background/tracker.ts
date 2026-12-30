@@ -160,6 +160,7 @@ import {
   beforeUpdate,
   upgradeCopiesOf,
 } from './update-backup';
+import { onWindowsChange, RecentTabs, updateHold } from './update-wait';
 import { createUnseenNotices } from './unseen-notices';
 import { createTitleRun, type TitleWay } from './title-run';
 import { createTitleTabs } from './title-tabs';
@@ -949,15 +950,34 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
 
   // An update waits while this listens (registered in the worker's first run, before any
   // await): first a pinned backup named after the coming version, made by this version,
-  // then the reload that lets the update in. Not held up for long (`beforeUpdate`).
-  const update = beforeUpdate({
+  // then the reload that lets the update in. Not held up for long (`beforeUpdate`), except in
+  // Firefox while the reload would close its last window, or tabs are still on their way.
+  const recentTabs = new RecentTabs();
+  const lookAgain = () => void updates.lookAgain();
+  const hold = updateHold({
+    ownWork: async () =>
+      state.openingSaved > 0 ||
+      state.nextOpening.size > 0 ||
+      // Not there before the start loaded it: nothing was closed by then.
+      (state.sync as TreeSync | undefined)?.mayBeAsked() === true ||
+      (await actions.opensWindow()),
+    recent: recentTabs,
+    look: lookAgain,
+  });
+  const updates = beforeUpdate({
     backup: backupBeforeUpdate(commit),
     reload: () => browser.runtime.reload(),
     log,
     flushLog,
     markTreeWindow: markTreeWindowForUpdate,
+    hold,
   });
-  browser.runtime.onUpdateAvailable.addListener((details) => void update(details.version));
+  browser.runtime.onUpdateAvailable.addListener((details) => void updates.update(details.version));
+  if (hold) {
+    onWindowsChange(recentTabs, lookAgain);
+    // The background may have slept since the update came.
+    lookAgain();
+  }
 
   // --- The start --------------------------------------------------------------------------
 
@@ -1500,5 +1520,5 @@ export function startTracker(): { beforeUpdate: (version: unknown) => Promise<vo
     });
   }
 
-  return { beforeUpdate: update };
+  return { beforeUpdate: updates.update };
 }

@@ -101,7 +101,7 @@ To run the released state in some browsers and the current work in others, use `
 
 ### Firefox Developer Edition
 
-An ordinary Firefox keeps only signed extensions. The Developer Edition (or Nightly) keeps an unsigned one when `xpinstall.signatures.required` is `false` in `about:config`; set that once.
+An ordinary Firefox keeps only signed extensions. The Developer Edition (or Nightly) keeps an unsigned one when `xpinstall.signatures.required` is `false` in `about:config`; set that once in each profile. Without it, Firefox shows Tab-Bat as disabled there, and `npm run install:firefox-dev` names the profiles that lack it.
 
 ```bash
 npm run install:firefox-dev

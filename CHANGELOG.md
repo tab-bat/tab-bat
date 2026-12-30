@@ -23,6 +23,7 @@ Patch versions that only polished the preceding release are grouped under one he
 - The privacy policy and the help now say it exactly: when you switch on "Also search the text of pages", Tab-Bat reads the pages that are open at that moment, and then each page as it loads. Before, they named only the pages loaded later. What Tab-Bat does has not changed.
 - WebDAV: a folder listing that the server sends broken no longer keeps Tab-Bat busy for minutes. If one folder there holds more files than Tab-Bat can read (at least 70,000), it now says so and what helps, instead of calling the data damaged.
 - WebDAV: Tab-Bat now uses a folder listing only when it is complete. Any other answer, such as a login page or a listing cut off, counts as not read, and Tab-Bat tries again later.
+- Firefox: an update of Tab-Bat no longer closes Firefox when the Tab-Bat window is the only one open. The update now waits until you open another window and its tabs have loaded. If you close Firefox before that, Firefox installs the update the next time it starts.
 
 ## 1.6.1 – 2026-12-30
 

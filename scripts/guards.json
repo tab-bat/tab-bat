@@ -5940,5 +5940,77 @@
     "pattern": "if (marks.includes(UNKNOWN)) {",
     "mutation": "if (marks.length < 0) {",
     "tests": ["src/lib/background/list-sync-devices.test.ts"]
+  },
+  {
+    "id": "update-waits-for-a-window",
+    "what": "an update whose reload would close Firefox's last window waits",
+    "file": "src/lib/background/update-backup.ts",
+    "pattern": "    if (early) {",
+    "mutation": "    if (false) {",
+    "tests": ["src/lib/background/update-backup.test.ts"]
+  },
+  {
+    "id": "update-window-asked-again",
+    "what": "and it is asked again right before the reload, as the window may have closed during the backup",
+    "file": "src/lib/background/update-backup.ts",
+    "pattern": "    if (late) {",
+    "mutation": "    if (false) {",
+    "tests": ["src/lib/background/update-backup.test.ts"]
+  },
+  {
+    "id": "update-windows-unknown-waits",
+    "what": "windows that cannot be read are no reason to reload",
+    "file": "src/lib/background/update-backup.ts",
+    "pattern": "hold?.reason().catch(() => 'no-window-would-stay' as const)",
+    "mutation": "hold?.reason().catch(() => undefined)",
+    "tests": ["src/lib/background/update-backup.test.ts"]
+  },
+  {
+    "id": "update-wait-backed-up",
+    "what": "the waiting begins with a backup, as Firefox may end and install the update itself",
+    "file": "src/lib/background/update-backup.ts",
+    "pattern": "if (!backedUp) await makeBackup(version);",
+    "mutation": "",
+    "tests": ["src/lib/background/update-backup.test.ts"]
+  },
+  {
+    "id": "own-window-does-not-stay",
+    "what": "a window with nothing but Tab-Bat's pages does not count as one that stays",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": " && !addressOf(tab).startsWith(ownPages)",
+    "mutation": "",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "blank-tab-does-not-stay",
+    "what": "nor does one whose tab has no address yet",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": "!isBlank(tab) && ",
+    "mutation": "",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "update-waits-for-blank-tabs",
+    "what": "an update waits for tabs without an address yet, which the start after the reload would not find again",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": "isBlank(tab) || tab.status === 'loading'",
+    "mutation": "tab.status === 'loading'",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "update-waits-for-own-openings",
+    "what": "and for what Tab-Bat itself is opening",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": "if (ownWork) keys.push(OWN_WORK);",
+    "mutation": "",
+    "tests": ["src/lib/background/update-wait.test.ts"]
+  },
+  {
+    "id": "update-waits-for-quiet",
+    "what": "and for a moment without tab events, which the tree may not have yet",
+    "file": "src/lib/background/update-wait.ts",
+    "pattern": " || !recent.quiet()",
+    "mutation": "",
+    "tests": ["src/lib/background/update-wait.test.ts"]
   }
 ]

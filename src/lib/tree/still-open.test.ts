@@ -465,6 +465,38 @@ describe('what is remembered of a private window that stayed open', () => {
   });
 });
 
+describe('whether a page may still be asking', () => {
+  it('a window closed and kept: until its time for an answer is over, also when it is back', () => {
+    const { sync, id, passes } = setup();
+    expect(sync.mayBeAsked()).toBe(false);
+    sync.saveWindow(id);
+    expect(sync.mayBeAsked()).toBe(true);
+    passes(CLOSE_LOOK_MS);
+    sync.syncWindow(win(1, [10, 11]));
+    expect(sync.nodeOfTab(10)).toBeDefined();
+    expect(sync.mayBeAsked()).toBe(true);
+    passes(CLOSE_ANSWER_MS);
+    expect(sync.mayBeAsked()).toBe(false);
+  });
+
+  it('a window deleted: until the browser reports it gone', () => {
+    const { sync, id } = setup();
+    sync.deleteNode(id);
+    expect(sync.mayBeAsked()).toBe(true);
+    sync.windowRemoved(1);
+    expect(sync.mayBeAsked()).toBe(false);
+  });
+
+  it('a tab closed and kept that is still there', () => {
+    const { sync, passes } = setup();
+    sync.saveTab(sync.nodeOfTab(11)!.id);
+    sync.syncWindow(win(1, [10, 11]));
+    expect(sync.mayBeAsked()).toBe(true);
+    passes(CLOSE_ANSWER_MS + 1);
+    expect(sync.mayBeAsked()).toBe(false);
+  });
+});
+
 describe('a tab closed and kept whose page asks before leaving', () => {
   /** Tab 11 saved, then linked again by a read of its window while the question is open. */
   function askedTab() {

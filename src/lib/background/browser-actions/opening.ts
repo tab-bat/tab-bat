@@ -311,6 +311,11 @@ export function createOpeningActions(
   const mayStillCome = ({ givenUpAt = 0 }: OpeningWindow) =>
     Math.abs(Date.now() - givenUpAt) <= LATE_WINDOW_MS;
 
+  /** Whether a saved window is being opened, or one given up on may still come. */
+  async function opensWindow(): Promise<boolean> {
+    return (await keptOpening()) !== undefined || (await keptGivenUp()).some(mayStillCome);
+  }
+
   /**
    * Tab-Bat gave up on the window being opened: kept beside the others that may still come, so
    * that the next window opened does not take its record. False if that failed.
@@ -1224,6 +1229,7 @@ export function createOpeningActions(
     openAllTabs,
     openMovedTabs,
     resumeOpening,
+    opensWindow,
     restore,
     restoreGroup,
     screensForLog,

@@ -19,7 +19,7 @@ import {
 import { homedir } from 'node:os';
 import { delimiter, join, relative, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { devEditionProfiles } from '../src/lib/firefox-profiles.ts';
+import { allowsUnsigned, devEditionProfiles } from '../src/lib/firefox-profiles.ts';
 
 const GECKO_ID = 'tab-bat@tab-bat';
 const BUILD_FILE = 'local-build.json';
@@ -102,12 +102,25 @@ utimesSync(join(target, 'manifest.json'), touched, touched);
 console.log(`\nTab-Bat ${version} is in ${target}`);
 
 // The proxy file: each profile's extensions folder points at the build folder.
-const missing = profileDirs()
+const profiles = profileDirs();
+const missing = profiles
   .map((profile) => join(profile, 'extensions'))
   .filter((extensions) => {
     const proxy = join(extensions, GECKO_ID);
     return !existsSync(proxy) || readFileSync(proxy, 'utf8').trim() !== target;
   });
+/** A profile's file as text; '' if it has none (a new profile has no prefs yet). */
+const textOf = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '');
+// Firefox shows the unsigned build as disabled in a profile without this setting.
+const signedOnly = profiles.filter(
+  (profile) => !allowsUnsigned(['prefs.js', 'user.js'].map((name) => textOf(join(profile, name)))),
+);
+if (signedOnly.length > 0) {
+  console.warn(`
+Warning: these profiles take only signed extensions, so Firefox shows Tab-Bat as disabled there:
+  ${signedOnly.join('\n  ')}
+In each of them, open about:config and set xpinstall.signatures.required to false.`);
+}
 // Also on the second run, after the first one asked for Firefox to be closed.
 const pointsAtOld = (extensions) => {
   const proxy = join(extensions, GECKO_ID);

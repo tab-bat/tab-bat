@@ -1066,7 +1066,7 @@ const paths: Record<string, Path> = {
     await k.t.fromView({ type: 'import', data, target: 'keep' });
   },
   'a backup before an update': async (k) => {
-    const update = beforeUpdate({
+    const { update } = beforeUpdate({
       backup: backupBeforeUpdate(k.t.commit),
       reload: () => undefined,
       log: k.t.log,

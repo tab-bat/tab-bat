@@ -2599,6 +2599,19 @@ export class TreeSync {
     return this.closingByUs.has(windowId);
   }
 
+  /**
+   * Whether a window or tab Tab-Bat asked to close may still be asking its user first ("Leave
+   * site?"), and what it is to become with a late answer is known in memory only: within
+   * `CLOSE_ANSWER_MS`. Not a closed window the browser has reported gone.
+   */
+  mayBeAsked(): boolean {
+    const lately = ({ at }: { at: number }) => this.now() - at <= CLOSE_ANSWER_MS;
+    return (
+      [...this.closingByUs.values(), ...this.stayed.values()].some(lately) ||
+      [...this.askedTabs.keys()].some((tabId) => this.isClosedKept(tabId))
+    );
+  }
+
   /** The entries of those of these windows that stayed open though Tab-Bat closed them. */
   takeStayedOpen(windowIds: readonly number[]): NodeId[] {
     return windowIds.flatMap((windowId) => {
