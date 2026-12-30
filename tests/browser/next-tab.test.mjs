@@ -503,6 +503,27 @@ test('one by one, tab by tab: a tab closed beside a pinned tab does not come bac
   assert.ok(await waitFor(async () => (await node(d)) === undefined), 'D is deleted');
   assert.ok(await waitFor(async () => opened.includes(pages.url('ghost-e'))), 'E loaded');
   assert.equal(opened.includes(pages.url('ghost-d')), false, 'D was not loaded for nothing');
+
+  // Undo: both are back, C open, and E stays open as the one entry it is. Redo the same way.
+  const eTab = (await node(e)).chromeTabId;
+  const loads = opened.filter((url) => url === pages.url('ghost-e')).length;
+  await s.send({ type: 'undo' });
+  assert.ok(await waitFor(async () => (await node(c))?.chromeTabId != null), 'C is open again');
+  await tabEventDone(s, (await node(c)).chromeTabId);
+  assert.equal((await node(d))?.chromeTabId, null, 'D is saved again');
+  assert.deepEqual(
+    (await withUrl('ghost-e')).map((n) => [n.id, n.chromeTabId]),
+    [[e, eTab]],
+    'E once, still open',
+  );
+  await s.send({ type: 'redo' });
+  assert.ok(await waitFor(async () => (await node(c)) === undefined), 'C is deleted again');
+  assert.equal(await node(d), undefined);
+  assert.deepEqual(
+    (await withUrl('ghost-e')).map((n) => [n.id, n.chromeTabId]),
+    [[e, eTab]],
+  );
+  assert.equal(opened.filter((url) => url === pages.url('ghost-e')).length, loads, 'loaded once');
   assert.deepEqual(s.errors, []);
 });
 

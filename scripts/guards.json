@@ -2020,8 +2020,24 @@
     "id": "next-tabs-once-for-a-batch",
     "what": "several deletes in one step open one next tab for each window, never a tab that is deleted too",
     "file": "src/lib/background/view-messages.ts",
-    "pattern": "    const together = deletes ?? [message];",
-    "mutation": "    const together = [message];",
+    "pattern": "    if (!together) return openNextFirst(deletionsOf(message));",
+    "mutation": "    if (!together || deletionsOf(message)) return openNextFirst(deletionsOf(message));",
+    "tests": ["src/lib/background/next-together.test.ts"]
+  },
+  {
+    "id": "next-tab-stays-at-undo",
+    "what": "undo of a delete leaves the next tab it opened with its entry, never the tab twice",
+    "file": "src/lib/tree/sync.ts",
+    "pattern": "        after.staysOpen?.has(id) ||\n",
+    "mutation": "",
+    "tests": ["src/lib/background/next-together.test.ts"]
+  },
+  {
+    "id": "next-plan-of-its-window",
+    "what": "a next tab planned as its window closed whole keeps none from opening once the window is open again",
+    "file": "src/lib/background/browser-actions/closing.ts",
+    "pattern": "planned?.windowId === windowId ? planned.plan : undefined",
+    "mutation": "planned?.plan",
     "tests": ["src/lib/background/next-together.test.ts"]
   },
   {

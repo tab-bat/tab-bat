@@ -61,8 +61,10 @@ export function createClosingActions(
    * The next tab each window opens in a moment, for a tab closed in the browser. A tab of the
    * window that closes before it opened went together with the first: its plan takes the place
    * of the one before, so that only one tab opens.
+   * With the browser window it was made for: a plan left when that window closed whole says
+   * nothing about the window the entry opens in later.
    */
-  const nextPlanned = new Map<NodeId, NextPlan>();
+  const nextPlanned = new Map<NodeId, { plan: NextPlan; windowId: number | null }>();
   /** Plans another one took the place of. */
   const overtaken = new WeakSet<NextPlan>();
   /** The next tabs opened in a row in each window (see `NEXT_IN_A_ROW`). */
@@ -79,9 +81,10 @@ export function createClosingActions(
   /**
    * Deleting entries in Tab-Bat, all that go in one step: in a window that works through its
    * tabs, when its last open ones are among them, the next one opens before they go, so that
-   * the window stays.
+   * the window stays. Gives the tabs it opened, for the step (`Undoable.opened`).
    */
-  async function openNextFirst(deletions: readonly Deletion[]): Promise<void> {
+  async function openNextFirst(deletions: readonly Deletion[]): Promise<NodeId[]> {
+    const opened: NodeId[] = [];
     for (const plan of nextsBeforeDeleting(state.sync.tree.map, deletions)) {
       if (plan.next === undefined) {
         notify(t.background.nextTabDone, { transient: true });
@@ -92,7 +95,10 @@ export function createClosingActions(
       await restore(plan.next);
       nextOpened(plan.windowId);
       tellWrapped(plan);
+      const next = state.sync.tree.get(plan.next);
+      if (next?.type === 'tab' && next.chromeTabId !== null) opened.push(next.id);
     }
+    return opened;
   }
 
   /** A next tab opened in the window: one more in a row. */
@@ -103,7 +109,7 @@ export function createClosingActions(
 
   /** Whether a planned next tab still opens: no other tab of its window closed since. */
   function nextDue(plan: NextPlan): boolean {
-    if (nextPlanned.get(plan.windowId) === plan) nextPlanned.delete(plan.windowId);
+    if (nextPlanned.get(plan.windowId)?.plan === plan) nextPlanned.delete(plan.windowId);
     return !overtaken.has(plan);
   }
 
@@ -137,8 +143,11 @@ export function createClosingActions(
     if (!plan) return undefined;
     // What the views show of an earlier plan goes with it.
     if (state.nextOpening.delete(plan.windowId)) tellNextOpening();
-    const before = nextPlanned.get(plan.windowId);
-    if (before) overtaken.add(before);
+    const window = state.sync.tree.get(plan.windowId);
+    const windowId = window?.type === 'window' ? window.chromeWindowId : null;
+    const planned = nextPlanned.get(plan.windowId);
+    const before = planned?.windowId === windowId ? planned.plan : undefined;
+    if (planned) overtaken.add(planned.plan);
     nextPlanned.delete(plan.windowId);
     const run = nextRuns.get(plan.windowId);
     if (!closedQuickly(run, Date.now())) nextRuns.delete(plan.windowId);
@@ -147,7 +156,7 @@ export function createClosingActions(
       return undefined;
     }
     if (before?.stays) plan.overtakes = true;
-    nextPlanned.set(plan.windowId, plan);
+    nextPlanned.set(plan.windowId, { plan, windowId });
     return plan;
   }
 

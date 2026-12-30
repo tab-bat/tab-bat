@@ -802,6 +802,27 @@ test(
         });
         assert.ok(e, 'E opened');
         assert.ok(await waitFor(async () => (await byUrl(`ghostd${plain}`)) === undefined));
+        // Undo: C is open again, and E stays open as the one entry it is.
+        await s.send({ type: 'undo' });
+        const back = await waitFor(async () => (await byUrl(`ghostc${plain}`))?.chromeTabId, {
+          timeout: 10000,
+        });
+        assert.ok(back, 'C is open again');
+        assert.equal((await byUrl(`ghostd${plain}`))?.chromeTabId, null, 'D is saved again');
+        const next = await withUrl(`ghoste${plain}`);
+        assert.deepEqual(
+          next.map((n) => n.chromeTabId),
+          [e],
+          'E once, still open',
+        );
+        // Redo: both go again, and E is still the same open tab.
+        await s.send({ type: 'redo' });
+        assert.ok(await waitFor(async () => (await byUrl(`ghostc${plain}`)) === undefined));
+        assert.equal(await byUrl(`ghostd${plain}`), undefined);
+        assert.deepEqual(
+          (await withUrl(`ghoste${plain}`)).map((n) => n.chromeTabId),
+          [e],
+        );
       },
     );
 

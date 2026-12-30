@@ -293,31 +293,41 @@ export function createViewMessages(
 
   type DeleteMessage = Extract<FromViewMessage, { type: 'delete' }>;
 
-  /** The deletes of the batch that runs, until the first of them opened the next tabs for all. */
-  let deletes: DeleteMessage[] | undefined;
+  /**
+   * The deletes of the batch that runs, until the first of them opened the next tabs for all,
+   * and those tabs.
+   */
+  let together: { deletes: DeleteMessage[]; opened: NodeId[] } | undefined;
 
   /**
    * Runs a batch whose deletes go together: the first of them opens one next tab for each window
    * worked tab by tab, which none of them deletes. Each on its own would open one that the
    * following deletes again.
    */
-  async function deletingTogether<T>(
+  async function deletingTogether(
     messages: readonly FromViewMessage[],
-    run: () => Promise<T>,
-  ): Promise<T> {
-    deletes = messages.filter((message) => message.type === 'delete');
+    run: () => Promise<Undoable | void>,
+  ): Promise<Undoable | void> {
+    const all = { deletes: messages.filter((message) => message.type === 'delete'), opened: [] };
+    together = all;
     try {
-      return await run();
+      return withOpened(await run(), all.opened);
     } finally {
-      deletes = undefined;
+      together = undefined;
     }
   }
 
+  /** A step with the next tabs it opened, which undo leaves open. */
+  const withOpened = (step: Undoable | void, opened: NodeId[]): Undoable | void =>
+    step && opened.length > 0 ? { ...step, opened } : step;
+
   /** The next tabs for a delete, or for all of its batch, on the tree as it is now. */
-  async function nextBeforeDeletes(message: DeleteMessage): Promise<void> {
-    const together = deletes ?? [message];
-    if (deletes) deletes = [];
-    await openNextFirst(together.flatMap(deletionsOf));
+  async function nextBeforeDeletes(message: DeleteMessage): Promise<NodeId[]> {
+    if (!together) return openNextFirst(deletionsOf(message));
+    const { deletes } = together;
+    together.deletes = [];
+    together.opened.push(...(await openNextFirst(deletes.flatMap(deletionsOf))));
+    return [];
   }
 
   /** What a delete takes away, for the next tab; nothing where none is wanted. */
@@ -370,7 +380,7 @@ export function createViewMessages(
     'open-all-tabs': async (message) => openAllTabs(message.nodeId, { unloaded: message.unloaded }),
     delete: async (message, port) => {
       // Before anything is gone: the next tab opens first, so that its window stays.
-      await nextBeforeDeletes(message);
+      const opened = await nextBeforeDeletes(message);
       const just = message.onlyIfJust;
       if (just && !holdsJust(state.sync.tree.map, message.nodeId, just)) {
         // Something came into the window since the clean-up looked: only its tabs go.
@@ -386,7 +396,7 @@ export function createViewMessages(
           };
           reopen.push(...(part.reopen ?? []));
         }
-        return named === undefined ? undefined : { ...named, reopen };
+        return named === undefined ? undefined : withOpened({ ...named, reopen }, opened);
       }
       const withChildren = message.withChildren ?? false;
       // Named before it is gone.
@@ -403,7 +413,7 @@ export function createViewMessages(
       await closeTabs(result.tabIds);
       // A dissolved group lets go of its tabs in the browser, too.
       if (windowNodeId !== undefined) await applyGroups(windowNodeId);
-      return { ...named, reopen: result.reopen };
+      return withOpened({ ...named, reopen: result.reopen }, opened);
     },
     rename: async (message) => {
       const type = state.sync.tree.get(message.nodeId)?.type;

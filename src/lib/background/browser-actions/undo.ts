@@ -110,6 +110,7 @@ export function createUndoActions(
       lists: step.listsAfter,
       nodes: step.nodesAfter,
       goesBack: new Set(step.moveBack),
+      staysOpen: new Set(step.opened),
       closed: new Set(close.filter((id) => !step.reopen?.includes(id))),
     });
     // The copies of a restored list went with it, or are back.
@@ -152,6 +153,7 @@ export function createUndoActions(
       reopen: across.length > 0 ? close : step.close,
       close: step.reopen,
       ...(step.moveBack ? { moveBack: step.moveBack } : {}),
+      ...(step.opened ? { opened: step.opened } : {}),
       ...(step.front ? { front: step.front } : {}),
       kind,
     };

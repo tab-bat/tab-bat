@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { browser, type Browser } from 'wxt/browser';
 import type { FromViewMessage } from '../messages';
 import { ROOT_ID, type NodeId, type TabNode, type WindowNode } from '../tree/types';
+import { REOPEN_MS } from './browser-events';
 import { NEXT_IN_A_ROW } from './browser-actions/next-plan';
 import { testBackground } from './test-background';
 
@@ -147,6 +148,77 @@ const remove = (nodeId: NodeId, more: object = {}): FromViewMessage => ({
   type: 'delete',
   nodeId,
   ...more,
+});
+
+/** The whole tree as it reads: each entry by its page, open ones marked, in its place. */
+function treeOf(t: Background): unknown {
+  const { tree } = t.state.sync;
+  const shown = (id: NodeId): unknown => {
+    const node = tree.get(id)!;
+    const name = node.type === 'tab' ? node.url.replace(/^.*\//, '') : node.type;
+    const open =
+      (node.type === 'tab' && node.chromeTabId !== null) ||
+      (node.type === 'window' && node.chromeWindowId !== null);
+    return [`${name}${open ? ' open' : ''}`, ...node.children.map(shown)];
+  };
+  return shown(ROOT_ID);
+}
+
+describe('undo and redo of a delete that opened the next tab', () => {
+  it.each([
+    { name: 'one, as the only open tab', pinned: [], gone: ['a'], next: 'b' },
+    { name: 'one, beside a pinned tab', pinned: ['p'], gone: ['a'], next: 'b' },
+    { name: 'several, as the only open tab', pinned: [], gone: ['a', 'b'], next: 'c' },
+    { name: 'several, beside a pinned tab', pinned: ['p'], gone: ['a', 'b'], next: 'c' },
+  ])('$name: each entry once, the next tab stays open', async ({ pinned, gone, next }) => {
+    const t = await testBackground();
+    const chrome = fakeBrowserOf(t);
+    const saved = ['b', 'c', 'd'];
+    const { ids } = await working(t, { open: ['a'], pinned, saved });
+    const idOf = (name: string) => ids[name]?.node ?? name;
+    const tree = (open: string[], names: string[]) => [
+      'root',
+      ['window open', ...names.map((name) => [open.includes(name) ? `${name} open` : name])],
+    ];
+    const all = [...pinned, 'a', ...saved];
+    const before = tree([...pinned, 'a'], all);
+    expect(treeOf(t)).toEqual(before);
+
+    const messages = gone.map((name) => remove(idOf(name)));
+    await t.fromView(messages.length === 1 ? messages[0]! : batch(messages));
+    const after = tree(
+      [...pinned, next],
+      all.filter((name) => !gone.includes(name)),
+    );
+    expect(treeOf(t)).toEqual(after);
+    const nextTab = tabOf(t, next);
+
+    // Twice, so that the step undo makes and the one redo makes are both used.
+    for (let round = 0; round < 2; round++) {
+      await t.fromView({ type: 'undo' });
+      await t.settle();
+      expect(treeOf(t)).toEqual(tree([...pinned, 'a', next], all));
+      expect(tabOf(t, next)).toBe(nextTab);
+      await t.fromView({ type: 'redo' });
+      await t.settle();
+      expect(treeOf(t)).toEqual(after);
+      expect(tabOf(t, next)).toBe(nextTab);
+    }
+    // The next tab was loaded once.
+    expect(chrome.urls.filter((url) => url === address(next))).toHaveLength(1);
+  });
+
+  it('the next tab closed and kept before the undo: it stays saved, once', async () => {
+    const t = await testBackground();
+    fakeBrowserOf(t);
+    const { ids } = await working(t, { open: ['a'], pinned: ['p'], saved: ['b', 'c'] });
+    await t.fromView(remove(ids.a!.node));
+    await t.fromView({ type: 'save-close', nodeId: 'b' });
+    await t.fromView({ type: 'undo' });
+    await t.fromView({ type: 'undo' });
+    await t.settle();
+    expect(treeOf(t)).toEqual(['root', ['window open', ['p open'], ['a open'], ['b open'], ['c']]]);
+  });
 });
 
 describe('several deleted together in a window worked tab by tab', () => {
@@ -316,6 +388,39 @@ describe('tabs closed quickly in the browser in a window worked tab by tab', () 
     expect(t.state.sync.tree.get('b')).toBeDefined();
     expect(t.state.sync.tree.get(w)).toBeDefined();
   });
+
+  it.each([
+    { first: 'start tab', reverse: false },
+    { first: 'other tab', reverse: true },
+  ])(
+    'a window closed whole ($first first) stays closed; open again later without its start tab, its tab brings the next',
+    async ({ reverse }) => {
+      const t = await testBackground();
+      const chrome = fakeBrowserOf(t);
+      const { w, ids } = await working(t, { open: ['a'], pinned: ['p'], saved: ['b', 'c'] });
+      await working(t, { open: ['other'], saved: [] }, 9);
+      // Named, it stays whole when it closes.
+      await t.fromView({ type: 'rename', nodeId: w, name: 'Reading' });
+      if (reverse) t.browserModel.windows.get(1)!.tabs.reverse();
+      chrome.closeWindow(1);
+      await t.settle();
+      // Longer than a window waits before it opens again with its next tab.
+      await new Promise((resolve) => setTimeout(resolve, REOPEN_MS + 100));
+      await t.settle();
+      expect(chrome.urls).toEqual([]);
+      t.state.sync.finishPendingClosings();
+      await t.settle();
+      expect(windowOpen(t, w)).toBeNull();
+      await t.fromView({ type: 'restore', nodeId: ids.a!.node });
+      await t.settle();
+      // The browser says of a window's last tab that the window closes with it.
+      chrome.closeWindow(windowOpen(t, w)!);
+      await vi.waitFor(async () => {
+        await t.settle();
+        expect(tabOf(t, 'b')).not.toBeNull();
+      });
+    },
+  );
 
   it('pages that close themselves at once (downloads) do not take the whole window along', async () => {
     const t = await testBackground();
