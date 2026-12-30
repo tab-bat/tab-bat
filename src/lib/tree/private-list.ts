@@ -193,7 +193,7 @@ export function privateListsUndoLeaves(
   step: {
     lists: ReadonlyMap<NodeId, ListId>;
     listsAfter: ReadonlyMap<NodeId, ListId>;
-    held?: ReadonlyMap<NodeId, { list: ListId }>;
+    across?: ReadonlyMap<NodeId, { list: ListId; to: ListId }>;
   },
   now: ReadonlyMap<NodeId, TreeNode>,
 ): ListId[] {
@@ -203,9 +203,10 @@ export function privateListsUndoLeaves(
     if (before === undefined || !now.has(id) || listOf(now, id) !== after) continue;
     for (const listId of privateListsLeftBy(isKeptPrivate, [after], before)) left.add(listId);
   }
-  for (const [id, { list }] of step.held ?? []) {
-    if (!now.has(id) || !neverStored(listOf(now, id))) continue;
-    for (const listId of privateListsLeftBy(isKeptPrivate, [PRIVATE_LIST], list)) left.add(listId);
+  // Also what only hangs below what the step moved.
+  for (const [id, { list, to }] of step.across ?? []) {
+    if (!now.has(id) || listOf(now, id) !== to) continue;
+    for (const listId of privateListsLeftBy(isKeptPrivate, [to], list)) left.add(listId);
   }
   return [...left];
 }

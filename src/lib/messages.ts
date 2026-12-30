@@ -21,7 +21,7 @@ import type { NextOpening } from './tree/next-tab';
 import type { OpenedPrivately } from './tree/opened-privately';
 import type { QueueMove } from './tree/queue';
 import type { ListId, NodeId, SectionColor, TreeNode } from './tree/types';
-import type { UndoHistory } from './undo-history';
+import type { HistoryArea, UndoHistory } from './undo-history';
 import type { NamedStep } from './undo-label';
 
 /** Name of the port that tree views open to the background script. */
@@ -55,7 +55,13 @@ export type ToViewMessage =
    * The steps undo and redo can take back, the next one first; empty if none. With the
    * private lists each would take entries out of (`privateListsUndoLeaves`): the view asks.
    */
-  | ({ type: 'undo-state' } & UndoHistory)
+  /** The normal history, and that of the private windows (left out without any step). */
+  | ({ type: 'undo-state'; private?: UndoHistory } & UndoHistory)
+  /**
+   * A step was made, undone or done again just now in this history, by this view or outside any
+   * tree view (in the browser, the popup): Ctrl+Z means it until the user selects something else.
+   */
+  | { type: 'acted'; area: HistoryArea }
   /** The active tab of the browser window used last (not the tree window), if known. */
   /** The other computers' trees, read-only. */
   | { type: 'remotes'; remotes: RemoteTree[] }
@@ -460,11 +466,11 @@ export type FromViewMessage =
    * them (the steps' `leaves`, see `privateListsUndoLeaves`); a step that would leave any
    * other is not taken back, nor any after it.
    */
-  | { type: 'undo'; leave?: ListId[]; through?: string }
+  | { type: 'undo'; area?: HistoryArea; leave?: ListId[]; through?: string }
   /** Does the latest step taken back again; `through` and `leave` as for `undo`. */
-  | { type: 'redo'; leave?: ListId[]; through?: string }
+  | { type: 'redo'; area?: HistoryArea; leave?: ListId[]; through?: string }
   /** Forgets every step to undo and redo, after the user's yes: it cannot be undone. */
-  | { type: 'clear-history' }
+  | { type: 'clear-history'; area?: HistoryArea }
   /**
    * Runs several messages as one step, for actions on a selection. It can be undone as a
    * whole if every part can be. `backupFirst`: runs only once a pinned backup is stored

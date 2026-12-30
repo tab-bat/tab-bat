@@ -189,6 +189,29 @@
    */
   let shiftHeld = $state(false);
 
+  /** Whether undo and redo are for the private windows now: the two buttons show and say it. */
+  const inPrivate = $derived(client.historyArea === 'private');
+  const undoTexts = $derived.by(() => {
+    const label = client.undoLabel;
+    if (inPrivate) {
+      return {
+        name: t.tree.undoPrivate,
+        title: label ? t.tree.undoPrivateTitle(label) : t.tree.nothingToUndoPrivate,
+      };
+    }
+    return { name: t.tree.undo, title: label ? t.tree.undoTitle(label) : t.tree.nothingToUndo };
+  });
+  const redoTexts = $derived.by(() => {
+    const label = client.redoLabel;
+    if (inPrivate) {
+      return {
+        name: t.tree.redoPrivate,
+        title: label ? t.tree.redoPrivateTitle(label) : t.tree.nothingToRedoPrivate,
+      };
+    }
+    return { name: t.tree.redo, title: label ? t.tree.redoTitle(label) : t.tree.nothingToRedo };
+  });
+
   function trackShift(event: KeyboardEvent) {
     shiftHeld = event.shiftKey;
   }
@@ -309,8 +332,7 @@
   function onMainPointerUp() {
     if (!lasso) return;
     if (!lassoMoved && !lassoAdds) {
-      client.clearSelection();
-      client.showFocus = false;
+      client.selectNothing();
     }
     lasso = undefined;
   }
@@ -454,22 +476,24 @@
       <button
         type="button"
         class="undo"
-        title={client.undoLabel ? t.tree.undoTitle(client.undoLabel) : t.tree.nothingToUndo}
-        aria-label={t.tree.undo}
+        title={undoTexts.title}
+        aria-label={undoTexts.name}
         disabled={!client.undoLabel}
         onclick={() => client.takeBack('undo')}
       >
         <Icon name="undo" />
+        {#if inPrivate}<span class="private-mark"><Icon name="private" /></span>{/if}
       </button>
       <button
         type="button"
         class="undo redo"
-        title={client.redoLabel ? t.tree.redoTitle(client.redoLabel) : t.tree.nothingToRedo}
-        aria-label={t.tree.redo}
+        title={redoTexts.title}
+        aria-label={redoTexts.name}
         disabled={!client.redoLabel}
         onclick={() => client.takeBack('redo')}
       >
         <Icon name="redo" />
+        {#if inPrivate}<span class="private-mark"><Icon name="private" /></span>{/if}
       </button>
       <!-- Several steps at once: the history of undo and redo. -->
       <UndoHistory {client} onEmptied={focusTree} />
@@ -748,7 +772,10 @@
         const rowId = target.matches('.main')
           ? target.closest<HTMLElement>('.row')?.dataset.id
           : undefined;
-        if (rowId !== undefined && client.focusId !== rowId) client.focusId = rowId;
+        if (rowId !== undefined && client.focusId !== rowId) {
+          client.focusId = rowId;
+          client.choseFocus(rowId);
+        }
       }}
     >
       <!-- Only the rows near the view are in the page; the list element comes first. -->
@@ -772,6 +799,8 @@
 <DropLabel {client} />
 <!-- Tab by tab: where a tab is in the queue after a change from the menu or a drop. -->
 <span class="sr-only" role="status">{client.queueSaid}</span>
+<!-- Undo and redo are for the other history now: the buttons show it, this says it. -->
+<span class="sr-only" role="status">{client.areaSaid}</span>
 <span class="sr-only" role="status">
   {client.titles ? t.tree.titlesRunning(client.titles.total) : ''}
 </span>
@@ -856,6 +885,7 @@
   }
 
   .undo {
+    position: relative;
     display: grid;
     place-items: center;
     padding: 0.25rem 0.4rem;
@@ -990,8 +1020,36 @@
   }
 
   .undo:disabled {
-    opacity: 0.4;
+    border-color: color-mix(in srgb, var(--border) 40%, transparent);
     cursor: default;
+  }
+
+  /* Not the whole button: the mark of the private windows stays as clear as before. */
+  .undo:disabled > :global(svg) {
+    opacity: 0.4;
+  }
+
+  /* In the corner of both buttons, over them, so that nothing moves when it comes or goes. */
+  .private-mark {
+    position: absolute;
+    right: -6px;
+    bottom: -6px;
+    z-index: 1;
+    display: grid;
+    place-items: center;
+    width: 15px;
+    height: 15px;
+    box-sizing: border-box;
+    border: 1px solid var(--text-muted);
+    border-radius: 50%;
+    background: var(--bg);
+    color: var(--text);
+    pointer-events: none;
+  }
+
+  .private-mark > :global(svg) {
+    width: 11px;
+    height: 11px;
   }
 
   .search {

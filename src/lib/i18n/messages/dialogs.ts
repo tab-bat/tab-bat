@@ -208,6 +208,12 @@ export default defineMessages({
     clearHistoryConfirm: 'Clear the undo history?',
     clearHistoryText:
       'Tab-Bat forgets all steps to undo and to redo. Your windows and tabs stay as they are. This cannot be undone.',
+    clearThisHistory: 'Clear this history',
+    clearNormalHistoryText:
+      'Tab-Bat forgets the steps to undo and to redo, but not those of private windows. Your windows and tabs stay as they are. This cannot be undone.',
+    clearPrivateHistoryConfirm: 'Clear the history of private windows?',
+    clearPrivateHistoryText:
+      'Tab-Bat forgets the steps of private windows to undo and to redo. Your windows and tabs stay as they are, and so do all other steps. This cannot be undone.',
 
     clearArchive: 'Clear archive',
     clearArchiveConfirm: (count: number) =>
@@ -497,6 +503,12 @@ export default defineMessages({
     clearHistoryConfirm: 'Verlauf der Schritte leeren?',
     clearHistoryText:
       'Tab-Bat vergisst alle Schritte zum Rückgängigmachen und zum Wiederholen. Deine Fenster und Tabs bleiben, wie sie sind. Das lässt sich nicht rückgängig machen.',
+    clearThisHistory: 'Diesen Verlauf leeren',
+    clearNormalHistoryText:
+      'Tab-Bat vergisst die Schritte zum Rückgängigmachen und zum Wiederholen, aber nicht die privater Fenster. Deine Fenster und Tabs bleiben, wie sie sind. Das lässt sich nicht rückgängig machen.',
+    clearPrivateHistoryConfirm: 'Verlauf privater Fenster leeren?',
+    clearPrivateHistoryText:
+      'Tab-Bat vergisst die Schritte privater Fenster zum Rückgängigmachen und zum Wiederholen. Deine Fenster und Tabs bleiben, wie sie sind, alle anderen Schritte auch. Das lässt sich nicht rückgängig machen.',
 
     clearArchive: 'Archiv leeren',
     clearArchiveConfirm: (count: number) =>

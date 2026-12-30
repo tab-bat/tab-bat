@@ -890,6 +890,11 @@ export class TreeSync {
       staysOpen?: ReadonlySet<NodeId>;
       /** What was open and is closed for this undo or redo, without what it opens again. */
       closed?: ReadonlySet<NodeId>;
+      /**
+       * Entries that go back whole, as `previous` has them, with nothing they became since: over
+       * the line between private windows and lists.
+       */
+      whole?: ReadonlySet<NodeId>;
     } = {},
   ): void {
     const listsAfter = after.lists ?? new Map<NodeId, ListId>();
@@ -921,7 +926,7 @@ export class TreeSync {
     previous = new Map(
       [...previous].map(([id, before]) => [
         id,
-        after.nodes?.has(id)
+        after.nodes?.has(id) && !after.whole?.has(id)
           ? fieldsUndone(before, after.nodes.get(id) ?? null, this.tree.get(id))
           : before,
       ]),
@@ -1010,9 +1015,15 @@ export class TreeSync {
           // `groupPlan` makes a new browser group for the open tabs.
           adjusted.set(id, { ...node, chromeGroupId: null });
         }
-      } else if (node === null && this.tree.get(id) && isOpen(this.tree.require(id))) {
+      } else if (
+        node === null &&
+        this.tree.get(id) &&
+        isOpen(this.tree.require(id)) &&
+        !after.closed?.has(id)
+      ) {
         // Never remove something that is open in the browser, unless the browser id goes
-        // back to another node.
+        // back to another node. What was closed for this counts as closed: in a private window
+        // it is not saved first, so it still looks open here.
         const current = browserKey(this.tree.require(id));
         if (current === undefined || !reclaimed.has(current)) continue;
         adjusted.set(id, null);

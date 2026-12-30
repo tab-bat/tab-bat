@@ -7,12 +7,13 @@ import { openBefore } from '../../tree/open-window';
 import { neverStored } from '../../tree/private-list';
 import { CLOSE_GONE_MS } from '../../tree/still-open';
 import type { BrowserWindow } from '../../tree/sync';
-import { ROOT_ID, type ListId, type NodeId } from '../../tree/types';
+import { ROOT_ID, type ListId, type NodeId, type TreeNode } from '../../tree/types';
 import { ignoreGone } from '../browser-io';
 import type { Undoable, UndoStep } from '../commit';
 import { gone } from '../browser-io';
+import type { HistoryArea } from '../../undo-history';
 import type { Background } from '../context';
-import { heldToBring, leaveBehind, openedAcross } from '../private-steps';
+import { copiesBack, leaveBehind, openedAcross, withoutGoneSince } from '../private-steps';
 import type { ClosingActions } from './closing';
 import type { GroupActions } from './groups';
 import type { MoveActions } from './move';
@@ -49,22 +50,23 @@ export function createUndoActions(
    * The result goes onto the other list, with what to reopen and close swapped. A step that
    * moved entries between private and normal windows (`moveAcross`) names what it reopened
    * to close (saved where it is first) and what was open before to open again: they go back
-   * into their list and open in their old kind of window. Open tabs a step moved between open
+   * into their list as they were (`copiesBack`) and open in their old kind of window. Open tabs a step moved between open
    * windows or within one (`moveBack`) go back as they are, open; only those the browser does
    * not let go to another window are closed (saved) and opened again.
    */
   async function takeOne(
     kind: 'undo' | 'redo',
+    area: HistoryArea,
     leave: readonly ListId[],
   ): Promise<Undoable | 'refused' | undefined> {
     // Off the list only once taken back in the tree: a step that fails before stays.
-    const step = commit.latest(kind);
+    const step = commit.latest(kind, area);
     if (!step) return undefined;
     // Out of a private list only with the user's yes, as any move (decision 0002), and only
     // out of the lists the question named. The view asked on what it was told last (another
     // step may be the latest by now, or a list private since): it is told again what the
     // step would leave now, and asks again.
-    const leaves = commit.leavesOf(kind);
+    const leaves = commit.leavesOf(kind, area);
     if (leaves.some((listId) => !leave.includes(listId))) {
       broadcast(commit.undoState());
       return 'refused';
@@ -75,7 +77,7 @@ export function createUndoActions(
     // Close what the step opened first; otherwise the tabs would be found again as new ones.
     // Between private and normal windows the entries then open in another window: until it is
     // there, the browser must not be left without one.
-    const across = openedAcross(step, state.sync.tree.map);
+    const across = openedAcross(step, copiesBack(step, state.sync.tree.map), state.sync.tree.map);
     const close = [...(step.close ?? []), ...across];
     if (step.crossing) await keepBrowserOpen(openOf(close));
     const movesOn = step.crossing !== undefined;
@@ -97,26 +99,31 @@ export function createUndoActions(
     // `leavesOf` alike); no other.
     if (step.crossing) commit.allowCrossing('undo-of-crossing');
     else if (leaves.length > 0) commit.allowCrossing('confirmed-undo');
-    // What came below them since stays in the list it is in now.
-    leaveBehind(state.sync.tree, step, { id: () => crypto.randomUUID(), now: Date.now() });
-    // What went into the private windows with the entries it moved, and is gone or elsewhere.
-    const lost = heldToBring(step, state.sync.tree.map);
-    const previous = new Map([
-      ...lost.map(([id, { node }]) => [id, node] as const),
-      ...step.previous,
+    // What it took over the line goes back as it was, nothing it became there since. What came
+    // below it since stays in the list it is in now.
+    const back = copiesBack(step, state.sync.tree.map);
+    leaveBehind(state.sync.tree, back, { id: () => crypto.randomUUID(), now: Date.now() });
+    const whole = new Map<NodeId, TreeNode | null>([
+      ...[...back].map(([id, { node }]) => [id, node] as const),
+      ...[...step.previous].filter(([id]) => back.has(id) || !step.across?.has(id)),
     ]);
-    const lists = new Map([...lost.map(([id, { list }]) => [id, list] as const), ...step.lists]);
+    const previous = withoutGoneSince(whole, step, back, state.sync.tree.map);
+    const lists = new Map([
+      ...[...back].map(([id, { list }]) => [id, list] as const),
+      ...step.lists,
+    ]);
     state.sync.undo(previous, lists, {
       lists: step.listsAfter,
       nodes: step.nodesAfter,
       goesBack: new Set(step.moveBack),
       staysOpen: new Set(step.opened),
+      whole: new Set(back.keys()),
       closed: new Set(close.filter((id) => !step.reopen?.includes(id))),
     });
     // The copies of a restored list went with it, or are back.
     for (const listId of step.restored ?? []) commit.holdCopies(listId, kind === 'redo');
     // Taken back in the tree: off the list now, also if the browser part fails below.
-    commit.taken(kind, step);
+    commit.taken(kind, step, area);
     // Moved back open, where the tree has them now, before the tree follows the browser.
     const notBefore = new Set([...step.previous].flatMap(([id, n]) => (n === null ? [id] : [])));
     const pinned = new Set((step.moveBack ?? []).filter((id) => lostPin(step, id)));
@@ -158,6 +165,7 @@ export function createUndoActions(
       ...(step.front ? { front: step.front } : {}),
       ...(step.back ? { back: step.back } : {}),
       kind,
+      area,
     };
   }
 
@@ -219,7 +227,7 @@ export function createUndoActions(
   }
 
   /**
-   * Takes back the latest step of a list (see `takeOne`), or every step from the latest to the
+   * Takes back the latest step of a history (`area`; see `takeOne`), or every step from the latest to the
    * one with the id `through`, one after another (the history). The view names the step it
    * means, not how many: steps about a private window can go from the middle before its message
    * is handled. If that step is gone, nothing is taken back, and the notice says so. Each is saved as a step of its own, so that it can be redone (or
@@ -229,17 +237,23 @@ export function createUndoActions(
    */
   async function takeBack(
     kind: 'undo' | 'redo',
-    { leave = [], through }: { leave?: readonly ListId[]; through?: string } = {},
+    {
+      area: asked = 'normal',
+      leave = [],
+      through,
+    }: { area?: HistoryArea; leave?: readonly ListId[]; through?: string } = {},
   ): Promise<Undoable | void> {
     // The steps chosen: one of them can close a private window, and the steps about it go with it.
-    const chosen = through === undefined ? undefined : commit.through(kind, through);
+    // A step has one name in both histories: that says which one is meant.
+    const area = (through !== undefined && commit.areaWith(kind, through)) || asked;
+    const chosen = through === undefined ? undefined : commit.through(kind, through, area);
     if (through !== undefined && !chosen) {
       broadcast(commit.undoState());
       notify(t.background.stepGone(kind), { outcome: 'failed' });
       return;
     }
     if (!chosen || chosen.size === 1) {
-      const taken = await takeOne(kind, leave);
+      const taken = await takeOne(kind, area, leave);
       if (taken === undefined || taken === 'refused') return;
       say(kind, [taken.label], false);
       return taken;
@@ -248,9 +262,9 @@ export function createUndoActions(
     let refused = false;
     try {
       for (;;) {
-        const next = commit.latest(kind);
+        const next = commit.latest(kind, area);
         if (!next || !chosen.has(next)) break;
-        const taken = await takeOne(kind, leave);
+        const taken = await takeOne(kind, area, leave);
         if (taken === undefined) break;
         if (taken === 'refused') {
           refused = true;

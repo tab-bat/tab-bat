@@ -106,7 +106,23 @@ import {
   type ListStatus,
 } from '@/lib/settings';
 import { waitingNotice } from '@/lib/settings-waiting';
-import { leavesUpTo, NO_HISTORY, type UndoHistory } from '@/lib/undo-history';
+import {
+  anyPrivateWindow,
+  areaInUse,
+  areaOfEntries,
+  nextUndoPlace,
+  UNDO_PLACE_AT_START,
+  type UndoPlace,
+  type UndoPlaceEvent,
+} from '@/lib/undo-area';
+import {
+  HISTORY_AREAS,
+  leavesUpTo,
+  NO_HISTORY,
+  stepCount,
+  type HistoryArea,
+  type UndoHistories,
+} from '@/lib/undo-history';
 import type { NamedStep } from '@/lib/undo-label';
 import { openOptions } from '@/lib/options-link';
 import {
@@ -219,6 +235,12 @@ export interface MoveQuestion {
 export type LeaveVerb = 'paste' | 'undo' | 'redo';
 
 /**
+ * Who selects a row: the user, the view while it follows the active tab, or the view by itself
+ * after an action (the row after a deleted one). Only the first two change what undo means.
+ */
+export type SelectedBy = 'user' | 'following' | 'itself';
+
+/**
  * The tree view's copy of the tree. It is filled and kept current by the background
  * script and reconnects when the service worker restarts. It also holds the view's own
  * state: selection, keyboard focus, search, drag and drop.
@@ -282,12 +304,32 @@ export class TreeClient {
   renameDraft = $state('');
   /**
    * The steps undo and redo can take back, the next one first, with the private lists each
-   * would take entries out of (asked first).
+   * would take entries out of (asked first): those of the private windows for themselves.
    */
-  history = $state.raw<UndoHistory>(NO_HISTORY);
+  histories = $state.raw<UndoHistories>({ normal: NO_HISTORY, private: NO_HISTORY });
+  /** What the user chose last and did last: which history undo and redo mean (`undo-area.ts`). */
+  private undoPlace = $state.raw<UndoPlace>(UNDO_PLACE_AT_START);
+  private readonly anyPrivate = $derived(
+    stepCount(this.histories.private) > 0 || anyPrivateWindow(this.nodes),
+  );
+  readonly historyArea: HistoryArea = $derived(areaInUse(this.undoPlace, this.anyPrivate));
+  /** For a screen reader: which history undo and redo are for now, once that changed. */
+  areaSaid = $state('');
+  private areaBefore: HistoryArea = 'normal';
+  /**
+   * How many changes were under way or waiting when the user chose something else: what these, the
+   * oldest, do does not count then.
+   */
+  private passedOver = 0;
+  /**
+   * Undo and redo asked for while a change was under way, in their order (`takeBack`): the
+   * history each means, the one in use then until a change that counts says another (`acted`),
+   * and how many of the changes before it do not count.
+   */
+  private takingBack: { kind: 'undo' | 'redo'; area: HistoryArea; passedOver: number }[] = [];
   /** What undo would take back next, and redo would do again; undefined if nothing. */
-  readonly undoLabel = $derived(this.history.undo[0]?.label);
-  readonly redoLabel = $derived(this.history.redo[0]?.label);
+  readonly undoLabel = $derived(this.histories[this.historyArea].undo[0]?.label);
+  readonly redoLabel = $derived(this.histories[this.historyArea].redo[0]?.label);
   /**
    * The last copy out of a list kept private (see `PrivateCopy`): in this view's memory only,
    * never stored, sent or logged. A paste of the same text out of that list asks first.
@@ -465,7 +507,7 @@ export class TreeClient {
     // The rows are drawn anew only after this step, so the top row is still the old one.
     const anchor = clearing && chosen === undefined ? topVisibleRow() : undefined;
     if (clearing && chosen !== undefined && this.nodes.has(chosen)) {
-      void tick().then(() => this.reveal(chosen, { keepFocus: true }));
+      void tick().then(() => this.reveal(chosen, { keepFocus: true, by: 'itself' }));
     } else if (anchor) {
       void tick().then(() => {
         const row = rowElement(anchor.id);
@@ -761,10 +803,21 @@ export class TreeClient {
   /**
    * Takes back the latest step, or does the one taken back again; first asks when that takes
    * entries out of a private list, as any move out of it (the background refuses it otherwise).
-   * `through`: from the history, every step up to and including the one with this id.
+   * `through`: from the history, every step up to and including the one with this id. Without,
+   * the latest step of the history in use (`area`): with private windows, a change still under
+   * way is waited for, as only then it is known which history has it.
    */
-  takeBack(kind: 'undo' | 'redo', through?: string): void {
-    const steps = this.history[kind];
+  takeBack(
+    kind: 'undo' | 'redo',
+    { through, area }: { through?: string; area?: HistoryArea } = {},
+  ): void {
+    if (through === undefined && this.anyPrivate && this.requests.changing > 0) {
+      const { passedOver } = this;
+      this.takingBack.push({ kind, area: area ?? this.historyArea, passedOver });
+      return;
+    }
+    const of = area ?? this.historyArea;
+    const steps = this.histories[of][kind];
     if (steps.length === 0) return;
     const at = through === undefined ? 0 : steps.findIndex((step) => step.id === through);
     // One question for the lists all of them leave. The yes counts for the lists it named:
@@ -777,10 +830,51 @@ export class TreeClient {
     this.leaveOrNot(left, kind, (leave) =>
       this.send({
         type: kind,
+        ...(of === 'private' ? { area: of } : {}),
         ...(leave ? { leave: [...left] } : {}),
         ...(meant !== undefined ? { through: meant } : {}),
       }),
     );
+  }
+
+  /** The undo and redo that waited, one after another, as each is a change itself. */
+  private takeBackWaiting(): void {
+    while (this.takingBack.length > 0 && this.requests.changing === 0) {
+      const { kind, area } = this.takingBack.shift()!;
+      this.takeBack(kind, { area });
+      // Nothing to take back: no answer comes that would count it.
+      if (this.requests.changing === 0) this.changeOver();
+      // A question is open: what was asked for after it was not about its answer.
+      if (this.confirmAcross) {
+        this.takingBack = [];
+        this.passedOver = 0;
+      }
+    }
+  }
+
+  /** The oldest change is through: one less of those that do not count. */
+  private changeOver(): void {
+    this.passedOver = Math.max(0, this.passedOver - 1);
+    for (const one of this.takingBack) one.passedOver = Math.max(0, one.passedOver - 1);
+  }
+
+  /** What undo and redo mean changes with this; said once it does. */
+  private undoPlaceAfter(event: UndoPlaceEvent): void {
+    if (event.type === 'acted' && this.passedOver > 0) return;
+    if (event.type === 'chose') {
+      this.passedOver = this.requests.changing + this.takingBack.length;
+    }
+    this.undoPlace = nextUndoPlace(this.undoPlace, event);
+    this.sayArea();
+  }
+
+  private sayArea(): void {
+    // Nothing private any more: what was chosen there does not come back with the next window.
+    if (this.loaded && !this.anyPrivate) this.undoPlace = UNDO_PLACE_AT_START;
+    const area = this.historyArea;
+    if (area === this.areaBefore) return;
+    this.areaBefore = area;
+    this.areaSaid = area === 'private' ? t.tree.undoAreaPrivate : t.tree.undoAreaNormal;
   }
   /** The browser window used last (not the tree window), from its active tab. */
   readonly currentWindowId = $derived.by(() => {
@@ -958,6 +1052,8 @@ export class TreeClient {
       clearTimeout(this.followRelease);
       this.followRelease = undefined;
       if (this.stopped) return;
+      this.takingBack = [];
+      this.passedOver = 0;
       if (this.requests.ended()) this.sayOfRequests(t.tree.backgroundStopped);
       this.awaitAnswer();
       this.connectSoon();
@@ -1032,13 +1128,20 @@ export class TreeClient {
    * one was taken back: its buttons would mean something else then.
    */
   private showTwice(message: string, { pairs, key, stepId }: CameTwiceNotice): void {
+    const areaOfStep = () =>
+      HISTORY_AREAS.find((area) => this.histories[area].undo.some(({ id }) => id === stepId));
     this.showNotice(message, {
       action: {
         label: t.alreadyThere.keepOlder(pairs.length),
         run: () => this.send({ type: 'keep-older', pairs, key }),
       },
       ...(stepId !== undefined
-        ? { more: { label: t.tree.undo, run: () => this.takeBack('undo', stepId) } }
+        ? {
+            more: {
+              label: t.tree.undo,
+              run: () => this.takeBack('undo', { through: stepId, area: areaOfStep() }),
+            },
+          }
         : {}),
     });
     if (stepId !== undefined) this.noticeStep = { id: stepId, message };
@@ -1047,7 +1150,7 @@ export class TreeClient {
 
   private dropPastNotice(): void {
     const about = this.noticeStep;
-    if (!about || this.history.undo[0]?.id === about.id) return;
+    if (!about || HISTORY_AREAS.some((one) => this.histories[one].undo[0]?.id === about.id)) return;
     this.noticeStep = undefined;
     if (this.notice === about.message) this.notice = undefined;
   }
@@ -1149,11 +1252,32 @@ export class TreeClient {
       .getCurrent()
       .then((window) => {
         this.panelWindowId = window.id;
+        this.startUndoPlace();
         this.announcePanel();
         this.showPanelStart();
       })
       // ignore: unknown window: the side panel follows no window.
       .catch(() => undefined);
+  }
+
+  /** Whether the side panel knows which history it starts with. */
+  private undoPlaceStarted = false;
+
+  /**
+   * In a private window the side panel starts with the history of what is done there, until the
+   * user chooses. By the list of the window's entry: a private window of a private list has its
+   * steps in the normal one.
+   */
+  private startUndoPlace(): void {
+    if (this.undoPlaceStarted || this.panelWindowId === undefined) return;
+    const entry = (this.nodes.get(ROOT_ID)?.children ?? []).find((id) => {
+      const node = this.nodes.get(id);
+      return node?.type === 'window' && node.chromeWindowId === this.panelWindowId;
+    });
+    if (entry === undefined) return;
+    this.undoPlaceStarted = true;
+    if (this.undoPlace !== UNDO_PLACE_AT_START) return;
+    this.undoPlaceAfter({ type: 'followed', area: areaOfEntries(this.nodes, [entry]) });
   }
 
   /** Whether the side panel has been to its start already: only once, when it opens. */
@@ -1309,15 +1433,42 @@ export class TreeClient {
 
   /**
    * Selects a row like a file manager: alone, added or removed (`toggle`, Ctrl), or the
-   * range from the anchor (`range`, Shift; with Ctrl added to the selection).
+   * range from the anchor (`range`, Shift; with Ctrl added to the selection). `by`: who does.
    */
-  select(id: NodeId, options: { toggle?: boolean; range?: boolean } = {}): void {
+  select(
+    id: NodeId,
+    { by = 'user', ...options }: { toggle?: boolean; range?: boolean; by?: SelectedBy } = {},
+  ): void {
     this.picked.select(id, options);
+    this.choseSelection(by);
   }
 
   /** Replaces (or with `add`, extends) the selection, for example from the lasso. */
   selectAll(ids: Iterable<NodeId>, options: { add?: boolean } = {}): void {
     this.picked.selectAll(ids, options);
+    this.choseSelection('user');
+  }
+
+  /**
+   * The user leaves the selection and the row of the keyboard. That chooses nothing else: right
+   * after an action, undo still means it.
+   */
+  selectNothing(): void {
+    this.clearSelection();
+    this.showFocus = false;
+    this.undoPlaceAfter({ type: 'followed', area: 'normal' });
+  }
+
+  /** The user went to a row with the keyboard, without selecting it. */
+  choseFocus(id: NodeId): void {
+    if (this.selection.size > 0) return;
+    this.undoPlaceAfter({ type: 'chose', area: areaOfEntries(this.nodes, [id]) });
+  }
+
+  private choseSelection(by: SelectedBy): void {
+    if (by === 'itself') return;
+    const area = areaOfEntries(this.nodes, this.selection);
+    this.undoPlaceAfter({ type: by === 'user' ? 'chose' : 'followed', area });
   }
 
   clearSelection(): void {
@@ -1424,7 +1575,7 @@ export class TreeClient {
     if (!followed) return;
     const next = rowStillShown(before, this.order, id);
     if (next === undefined) return;
-    this.select(next);
+    this.select(next, { by: 'itself' });
     this.focusRow(next);
   }
 
@@ -2163,7 +2314,14 @@ export class TreeClient {
       remember = true,
       select = true,
       following = false,
-    }: { keepFocus?: boolean; remember?: boolean; select?: boolean; following?: boolean } = {},
+      by = following ? 'following' : 'user',
+    }: {
+      keepFocus?: boolean;
+      remember?: boolean;
+      select?: boolean;
+      following?: boolean;
+      by?: SelectedBy;
+    } = {},
   ): void {
     // Following: only what the search or filter hides stays unshown; a search in the whole
     // list draws every row, so its non-matches are followed (without clearing it).
@@ -2182,7 +2340,7 @@ export class TreeClient {
     }
     if (plan.openArchive) this.toggleArchive();
     if (plan.openList !== undefined) this.toggleList(plan.openList);
-    if (select) this.select(id);
+    if (select) this.select(id, { by });
     this.whenShown(id, () => {
       placeRow(id);
       // Only brought into view: the focus stays where it is.
@@ -2452,7 +2610,8 @@ export class TreeClient {
         break;
       }
       case 'done':
-        this.requests.done();
+        if (this.requests.done()) this.changeOver();
+        this.takeBackWaiting();
         break;
       case 'patch':
         this.take(message.upserts, message.deletes, message.answers);
@@ -2482,8 +2641,19 @@ export class TreeClient {
         this.backups = message.backups;
         break;
       case 'undo-state':
-        this.history = { undo: message.undo, redo: message.redo };
+        this.histories = {
+          normal: { undo: message.undo, redo: message.redo },
+          private: message.private ?? NO_HISTORY,
+        };
         this.dropPastNotice();
+        this.sayArea();
+        break;
+      case 'acted':
+        // What was asked for right after a change means this one.
+        for (const waiting of this.takingBack) {
+          if (waiting.passedOver === 0) waiting.area = message.area;
+        }
+        this.undoPlaceAfter(message);
         break;
       case 'reveal':
         this.quickListOpen = false;
@@ -2621,6 +2791,8 @@ export class TreeClient {
     if (focusedId !== undefined) void tick().then(() => this.keepFocus(focusedId, acted));
     this.#nodes = withChanges(this.#nodes, upserts, deletes);
     this.sayQueued();
+    this.startUndoPlace();
+    this.sayArea();
     this.followFocus();
     if (deletes.length === 0) return;
     for (const id of deletes) this.picked.forget(id);

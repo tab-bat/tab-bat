@@ -102,7 +102,7 @@ describe('moving tabs in the tree moves them in the tab strip', () => {
     });
     fakeStrip({ 1: [1, 2], 2: [5] });
     // Only a part of a step with others, none of its own.
-    expect(await u.actions.move('pa', 'qa', 'after')).toMatchObject({ onlyInOthers: true });
+    expect(await u.actions.move('pa', 'qa', 'after')).not.toHaveProperty('onlyInOthers');
     expect(u.state.sync.tree.get('pa')?.parentId).toBe('q');
   });
 

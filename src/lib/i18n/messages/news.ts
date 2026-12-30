@@ -44,6 +44,11 @@ export default defineMessages({
           text: 'In the context menu of a list head or a section, “Sort windows ›” has a new switch, “Favorites first, then named”. While it is on, every order brings your favorites to the top and the windows with a name below them. It is off until you switch it on.',
           help: 'lists',
         },
+        {
+          title: 'Undo for private windows by themselves',
+          text: 'Private windows now have their own undo history. With an entry of a private window selected, Undo and Redo take back only what you did there, and both buttons show a small hat and glasses. Right after a change, Undo always takes back that change.',
+          help: 'safety',
+        },
       ),
       '1.6': news(
         {
@@ -332,6 +337,11 @@ export default defineMessages({
           title: 'Fenster sortieren, Favoriten zuerst',
           text: 'Im Kontextmenü eines Listenkopfs oder Abschnitts hat „Fenster sortieren ›“ einen neuen Schalter: „Favoriten zuerst, dann benannte“. Ist er an, holt jede Reihenfolge deine Favoriten nach oben und darunter die Fenster mit Namen. Er ist aus, bis du ihn einschaltest.',
           help: 'lists',
+        },
+        {
+          title: 'Rückgängig für private Fenster getrennt',
+          text: 'Private Fenster haben jetzt ihren eigenen Verlauf der Schritte. Ist ein Eintrag eines privaten Fensters ausgewählt, nehmen Rückgängig und Wiederholen nur zurück, was du dort getan hast, und beide Knöpfe zeigen einen kleinen Hut mit Brille. Direkt nach einer Änderung nimmt Rückgängig immer diese Änderung zurück.',
+          help: 'safety',
         },
       ),
       '1.6': news(

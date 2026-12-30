@@ -13,11 +13,11 @@
   },
   "src/entrypoints/tree/keyboard.ts": {
     "lines": 82.18,
-    "branches": 80.04
+    "branches": 80.56
   },
   "src/entrypoints/tree/tree-client.svelte.ts": {
-    "lines": 89.47,
-    "branches": 78.85
+    "lines": 89.92,
+    "branches": 79.95
   },
   "src/lib/background/browser-io.ts": {
     "lines": 86,

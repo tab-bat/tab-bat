@@ -712,7 +712,7 @@ export function createLinkMenu(
       // Stored before anything closes; one step with what follows.
       moved = { ...moved, joins: crypto.randomUUID() };
       await commit.flush(moved);
-      const { crossing } = commit.latest('undo') ?? {};
+      const { crossing } = commit.latestMade() ?? {};
       if (crossing) commit.allowCrossing(crossing);
     }
     const kept = await older.keepOlder(there, { agreed, before: { ...(moved ?? {}), previous } });

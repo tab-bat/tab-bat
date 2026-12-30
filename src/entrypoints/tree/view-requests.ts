@@ -115,9 +115,15 @@ export class ViewRequests {
     if (answeredWithDone(message)) this.sent.push(message);
   }
 
-  /** The background is through with the oldest. */
-  done(): void {
-    this.sent.shift();
+  /** The background is through with the oldest; whether that was a change. */
+  done(): boolean {
+    const message = this.sent.shift();
+    return message !== undefined && !CHANGES_NOTHING.has(message.type);
+  }
+
+  /** How many changes are not answered yet. */
+  get changing(): number {
+    return this.sent.filter((message) => !CHANGES_NOTHING.has(message.type)).length;
   }
 
   /** The connection ended. Whether a change was under way: done or not, nobody knows. */

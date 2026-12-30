@@ -7,7 +7,7 @@ import { onControl } from '@/lib/ui/controls';
 import { topLevelOf } from '@/lib/tree/lists';
 import { isArchivedWindow, MAIN_LIST, ROOT_ID, type ListId, type NodeId } from '@/lib/tree/types';
 import { closesKept } from '@/lib/tree/tree-actions';
-import type { TreeClient } from './tree-client.svelte';
+import type { SelectedBy, TreeClient } from './tree-client.svelte';
 
 /** What the key handler needs from the page around the tree. */
 export interface KeyboardContext {
@@ -210,13 +210,15 @@ export function handleTreeKey(
    * Moves the focus; with Shift the selection grows, with Ctrl it stays as it is (`keep`:
    * ⌘↑/⌘↓ on a Mac hold ⌘ and still take the selection along).
    */
-  const goTo = (id: NodeId | undefined, keep = ctrl) => {
+  const goTo = (id: NodeId | undefined, keep = ctrl, by: SelectedBy = 'user') => {
     if (id === undefined) return;
     if (shift) {
       if (client.anchorId === undefined) client.anchorId = focus ?? id;
-      client.select(id, { range: true });
+      client.select(id, { range: true, by });
     } else if (!keep) {
-      client.select(id);
+      client.select(id, { by });
+    } else {
+      client.choseFocus(id);
     }
     client.focusRow(id);
   };
@@ -464,7 +466,8 @@ export function handleTreeKey(
       if (shift) client.delete(ids, { withChildren: true });
       else client.closeOrDelete(ids);
       client.clearSelection();
-      if (next !== undefined) goTo(next);
+      // Not chosen by the user: undo still means what was just deleted.
+      if (next !== undefined) goTo(next, ctrl, 'itself');
       return true;
     }
     case 'F2':
@@ -501,8 +504,7 @@ export function handleTreeKey(
     }
     case 'Escape':
       if (client.selection.size === 0 && !client.showFocus) return false;
-      client.clearSelection();
-      client.showFocus = false;
+      client.selectNothing();
       return true;
     case 'ContextMenu':
     case 'F10': {

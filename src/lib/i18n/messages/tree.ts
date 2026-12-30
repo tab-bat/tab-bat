@@ -8,6 +8,9 @@ export default defineMessages({
     undoTitle: (label: string) => `Undo (Ctrl+Z)\n${label}`,
     nothingToUndo: 'Nothing to undo',
     undo: 'Undo',
+    undoPrivateTitle: (label: string) => `Undo in private windows (Ctrl+Z)\n${label}`,
+    nothingToUndoPrivate: 'Nothing to undo in private windows',
+    undoPrivate: 'Undo in private windows',
     syncOk: (time: string) => `Last synced ${time}. Click: storage location settings`,
     syncRunning: 'Syncing … Click: storage location settings',
     syncOkNever: 'Sync set up, not synced yet. Click: storage location settings',
@@ -16,6 +19,12 @@ export default defineMessages({
     redoTitle: (label: string) => `Redo (Ctrl+Y)\n${label}`,
     nothingToRedo: 'Nothing to redo',
     redo: 'Redo',
+    redoPrivateTitle: (label: string) => `Redo in private windows (Ctrl+Y)\n${label}`,
+    nothingToRedoPrivate: 'Nothing to redo in private windows',
+    redoPrivate: 'Redo in private windows',
+    // Only a screen reader hears these, when the entry chosen changes the history in use.
+    undoAreaPrivate: 'Undo and Redo are now for private windows.',
+    undoAreaNormal: 'Undo and Redo are now for everything but private windows.',
     profileLabel: 'Profile: ',
     history: 'Undo history',
     historyTitle: 'Undo history: take back several steps at once',
@@ -27,8 +36,13 @@ export default defineMessages({
       count === 1 ? `Undo this step\n${label}` : `Undo ${count} steps, up to this one\n${label}`,
     historyRedoTo: (label: string, count: number) =>
       count === 1 ? `Redo this step\n${label}` : `Redo ${count} steps, up to this one\n${label}`,
-    historyKept: (max: number, ofPrivate: number) =>
-      `Tab-Bat keeps the last ${max} steps to undo and to redo, until the browser closes. Up to ${ofPrivate} steps of private windows come on top, until their window closes.`,
+    historyNormal: 'Normal',
+    historyPrivate: (count: number) => `Private (${count})`,
+    historyNone: 'No steps',
+    historyKept: (max: number) =>
+      `Tab-Bat keeps the last ${max} steps to undo and to redo, until the browser closes.`,
+    historyKeptPrivate: (max: number) =>
+      `Tab-Bat keeps the last ${max} steps here, until the last private window closes. While no Tab-Bat window is open, they may go earlier.`,
     showActiveTitle:
       'Show the active tab in the tree · Shift+click: follow it from now on (on/off)',
     showActive: 'Show active tab',
@@ -204,6 +218,9 @@ export default defineMessages({
     undoTitle: (label: string) => `Rückgängig (Strg+Z)\n${label}`,
     nothingToUndo: 'Nichts rückgängig zu machen',
     undo: 'Rückgängig',
+    undoPrivateTitle: (label: string) => `Rückgängig in privaten Fenstern (Strg+Z)\n${label}`,
+    nothingToUndoPrivate: 'Nichts rückgängig zu machen in privaten Fenstern',
+    undoPrivate: 'Rückgängig in privaten Fenstern',
     syncOk: (time: string) => `Zuletzt abgeglichen ${time}. Klick: Speicherort-Einstellungen`,
     syncRunning: 'Wird abgeglichen … Klick: Speicherort-Einstellungen',
     syncOkNever:
@@ -213,6 +230,11 @@ export default defineMessages({
     redoTitle: (label: string) => `Wiederholen (Strg+Y)\n${label}`,
     nothingToRedo: 'Nichts zu wiederholen',
     redo: 'Wiederholen',
+    redoPrivateTitle: (label: string) => `Wiederholen in privaten Fenstern (Strg+Y)\n${label}`,
+    nothingToRedoPrivate: 'Nichts zu wiederholen in privaten Fenstern',
+    redoPrivate: 'Wiederholen in privaten Fenstern',
+    undoAreaPrivate: 'Rückgängig und Wiederholen gelten jetzt für private Fenster.',
+    undoAreaNormal: 'Rückgängig und Wiederholen gelten jetzt für alles außer privaten Fenstern.',
     profileLabel: 'Profil: ',
     history: 'Verlauf der Schritte',
     historyTitle: 'Verlauf der Schritte: mehrere auf einmal zurücknehmen',
@@ -228,8 +250,13 @@ export default defineMessages({
       count === 1
         ? `Diesen Schritt wiederholen\n${label}`
         : `${count} Schritte wiederholen, bis zu diesem\n${label}`,
-    historyKept: (max: number, ofPrivate: number) =>
-      `Tab-Bat behält die letzten ${max} Schritte zum Rückgängigmachen und zum Wiederholen, bis der Browser schließt. Dazu kommen bis zu ${ofPrivate} Schritte privater Fenster, bis ihr Fenster schließt.`,
+    historyNormal: 'Normal',
+    historyPrivate: (count: number) => `Privat (${count})`,
+    historyNone: 'Keine Schritte',
+    historyKept: (max: number) =>
+      `Tab-Bat behält die letzten ${max} Schritte zum Rückgängigmachen und zum Wiederholen, bis der Browser schließt.`,
+    historyKeptPrivate: (max: number) =>
+      `Tab-Bat behält hier die letzten ${max} Schritte, bis das letzte private Fenster schließt. Solange kein Tab-Bat-Fenster offen ist, können sie schon früher verschwinden.`,
     showActiveTitle: 'Aktiven Tab im Baum zeigen · Umschalt+Klick: ihm ab jetzt folgen (an/aus)',
     showActive: 'Aktiven Tab zeigen',
     showActiveFollowing: 'Aktiven Tab zeigen; der Baum folgt ihm',

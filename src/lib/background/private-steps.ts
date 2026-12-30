@@ -6,11 +6,13 @@
  * stays: without it, a normal tab moved into a private window by mistake would be lost for
  * good once that window closes. Private lists are stored, so nothing here touches them.
  *
- * They have a limit of their own, so that they do not push out the normal steps.
+ * Those only about the private windows are a history of their own (`areaOf`): it is kept in
+ * memory only, and never changes an entry of a list.
  */
 import { t } from '../i18n';
 import { listOf } from '../tree/lists';
 import { neverStored } from '../tree/private-list';
+import type { HistoryArea } from '../undo-history';
 import { canContain } from '../tree/rules';
 import type { Tree, TreeChanges } from '../tree/tree';
 import {
@@ -135,100 +137,149 @@ export function privatePartsOf(
   return entries.size > 0 ? { windows, entries } : undefined;
 }
 
-/** An entry a step holds though it did not change it, with the list it was in. */
-export interface HeldEntry {
-  node: TreeNode;
+/**
+ * An entry a step took over the line between the private windows and a stored list, itself or
+ * with what it hangs below: the list it was in, and the one it was in right after the step.
+ */
+export interface AcrossEntry {
   list: ListId;
+  to: ListId;
+  /** As it was, where the step did not change it (only its parent moved); else in `previous`. */
+  node?: TreeNode;
 }
 
 /**
- * What hangs below the entries a step takes out of a stored list into the private windows,
- * and did not change itself (a saved tab, a note, a group: only what it hangs below moved).
- * It is stored nowhere from then on and goes with the private window, so the step holds it for
- * undo. Undefined without any.
+ * What a step took over the line between the private windows and a stored list, with all that
+ * hangs below it: undo puts back these copies, never what the entries have become on the other
+ * side since. Undefined without any.
  */
-export function heldBelow(
-  lists: ReadonlyMap<NodeId, ListId>,
+export function copiesAcross(
+  { previous, lists }: Pick<TreeChanges, 'previous' | 'lists'>,
   now: Nodes,
-): ReadonlyMap<NodeId, HeldEntry> | undefined {
-  const held = new Map<NodeId, HeldEntry>();
-  const walk = (parent: NodeId, list: ListId) => {
+): ReadonlyMap<NodeId, AcrossEntry> | undefined {
+  const across = new Map<NodeId, AcrossEntry>();
+  const below = (parent: NodeId, list: ListId, to: ListId) => {
     for (const id of now.get(parent)?.children ?? []) {
       const node = now.get(id);
-      // One the step changed is in it already, with its own list.
-      if (!node || lists.has(id) || held.has(id)) continue;
-      held.set(id, { node, list });
-      walk(id, list);
+      // One the step changed itself is asked with its own list.
+      if (!node || previous.has(id) || across.has(id)) continue;
+      across.set(id, { list, to, node });
+      below(id, list, to);
     }
   };
   for (const [id, list] of lists) {
-    if (id === ROOT_ID || neverStored(list) || !now.has(id)) continue;
-    if (neverStored(listOf(now, id))) walk(id, list);
+    if (id === ROOT_ID || !now.has(id) || !previous.get(id)) continue;
+    const to = listOf(now, id);
+    if (neverStored(list) === neverStored(to)) continue;
+    across.set(id, { list, to });
+    below(id, list, to);
   }
-  return held.size > 0 ? held : undefined;
+  return across.size > 0 ? across : undefined;
 }
 
 /**
- * What a step took between the private windows and a stored list, with what hangs below it, and
- * is open now, though the step did not open it (`close`): opened since in the kind of window the
- * step took it into, where it cannot stay when the step is taken back.
+ * Of what a step took over the line, what goes back when it is taken back, as it was: what is
+ * still in the list the step put it into, and what is gone. What went on to another list since,
+ * or is back already, stays as it is.
+ */
+export function copiesBack(
+  step: Pick<UndoStep, 'previous' | 'across'>,
+  now: Nodes,
+): Map<NodeId, { node: TreeNode; list: ListId }> {
+  const back = new Map<NodeId, { node: TreeNode; list: ListId }>();
+  for (const [id, { list, to, node }] of step.across ?? []) {
+    const copy = node ?? step.previous.get(id);
+    if (copy && (!now.has(id) || listOf(now, id) === to)) back.set(id, { node: copy, list });
+  }
+  return back;
+}
+
+/**
+ * What a step puts back (`previous`, with the copies that go back, `back`) without the private
+ * entries that were there right after it and are gone now: something else took them, in the other
+ * history perhaps, and only its own undo brings them back. Without a private window or a tab group
+ * emptied by the step, which goes by itself, there would be no place for what comes back into it:
+ * those come along. What hung below an entry that stays gone goes to the nearest one above it.
+ */
+export function withoutGoneSince(
+  previous: ReadonlyMap<NodeId, TreeNode | null>,
+  { nodesAfter, listsAfter }: Pick<UndoStep, 'nodesAfter' | 'listsAfter'>,
+  back: ReadonlyMap<NodeId, unknown>,
+  now: Nodes,
+): Map<NodeId, TreeNode | null> {
+  const wasPrivate = (id: NodeId) => {
+    const list = listsAfter.get(id);
+    return list !== undefined && neverStored(list);
+  };
+  const gone = new Set(
+    [...previous].flatMap(([id, node]) =>
+      node && !now.has(id) && !back.has(id) && nodesAfter.get(id) && wasPrivate(id) ? [id] : [],
+    ),
+  );
+  if (gone.size === 0) return new Map(previous);
+  const above = (id: NodeId): NodeId | undefined =>
+    (previous.get(id) ?? now.get(id))?.parentId ?? undefined;
+  /** What gets another place by this: it comes back, or the step had moved it. */
+  const placed = [...previous].flatMap(([id, node]) =>
+    node &&
+    !gone.has(id) &&
+    (!now.has(id) || back.has(id) || nodesAfter.get(id)?.parentId !== node.parentId)
+      ? [node]
+      : [],
+  );
+  const comesAlong = (id: NodeId) => {
+    const type = previous.get(id)!.type;
+    return type === 'window' || (type === 'group' && nodesAfter.get(id)!.children.length === 0);
+  };
+  for (const { id } of placed) {
+    const seen = new Set<NodeId>();
+    for (let at = above(id); at !== undefined && !seen.has(at); at = above(at)) {
+      seen.add(at);
+      if (gone.has(at) && comesAlong(at)) gone.delete(at);
+    }
+  }
+  const left = without(previous, gone);
+  for (const node of placed) {
+    let parentId = node.parentId;
+    let lost: NodeId | undefined;
+    while (parentId !== null && gone.has(parentId)) {
+      lost = parentId;
+      parentId = above(parentId) ?? null;
+    }
+    const parent = parentId === null ? undefined : (left.get(parentId) ?? now.get(parentId));
+    if (lost === undefined || !parent) continue;
+    left.set(node.id, { ...node, parentId } as TreeNode);
+    const children = parent.children.filter((id) => id !== node.id);
+    const at = children.indexOf(lost);
+    children.splice(at < 0 ? children.length : at, 0, node.id);
+    left.set(parent.id, { ...parent, children } as TreeNode);
+  }
+  return left;
+}
+
+/**
+ * What of the entries that go back (`copiesBack`) is open now, though the step did not open it
+ * (`close`): opened since in the kind of window the step took it into, where it cannot stay.
  */
 export function openedAcross(
-  step: Pick<UndoStep, 'lists' | 'listsAfter' | 'held' | 'along' | 'close'>,
+  { close = [] }: Pick<UndoStep, 'close'>,
+  back: ReadonlyMap<NodeId, unknown>,
   now: Nodes,
 ): NodeId[] {
-  const closes = new Set(step.close);
-  const found: NodeId[] = [];
-  const seen = new Set<NodeId>();
-  const look = (id: NodeId, before: ListId) => {
+  const closes = new Set(close);
+  const windowId = (id: NodeId) => windowIn((one) => now.get(one), id)?.id;
+  const found = [...back.keys()].filter((id) => {
     const node = now.get(id);
-    if (!node || seen.has(id)) return;
-    seen.add(id);
-    if (neverStored(listOf(now, id)) === neverStored(before)) return;
-    // What went along out of the private windows goes back too.
-    if (neverStored(before)) {
-      for (const child of node.children) {
-        if (step.along?.has(child)) look(child, step.lists.get(child) ?? before);
-      }
-    }
-    if (closes.has(id)) return;
-    const window = windowIn((one) => now.get(one), id);
-    if (window && window.id !== id && closes.has(window.id)) return;
     const open =
-      (node.type === 'tab' && node.chromeTabId !== null) ||
-      (node.type === 'window' && node.chromeWindowId !== null);
-    if (open) found.push(id);
-  };
-  for (const id of crossed(step)) look(id, step.lists.get(id)!);
-  for (const [id, { list }] of step.held ?? []) look(id, list);
+      (node?.type === 'tab' && node.chromeTabId !== null) ||
+      (node?.type === 'window' && node.chromeWindowId !== null);
+    return open && !closes.has(id) && !closes.has(windowId(id) ?? id);
+  });
   // A window closes with its tabs.
   return found.filter((id) => {
-    const window = windowIn((one) => now.get(one), id);
-    return !window || window.id === id || !found.includes(window.id);
+    const window = windowId(id);
+    return window === undefined || window === id || !found.includes(window);
   });
-}
-
-/**
- * What hangs below the entries a step takes out of the private windows into a stored list, right
- * after it: with them it goes back in when the step is taken back. Only what they are, no pages.
- * Undefined without any.
- */
-export function alongOut(
-  lists: ReadonlyMap<NodeId, ListId>,
-  now: Nodes,
-): ReadonlySet<NodeId> | undefined {
-  const along = new Set<NodeId>();
-  const walk = (id: NodeId) => {
-    if (along.has(id)) return;
-    along.add(id);
-    for (const child of now.get(id)?.children ?? []) walk(child);
-  };
-  for (const [id, list] of lists) {
-    if (id !== ROOT_ID && neverStored(list) && now.has(id) && !neverStored(listOf(now, id))) {
-      walk(id);
-    }
-  }
-  return along.size > 0 ? along : undefined;
 }
 
 /**
@@ -236,25 +287,18 @@ export function alongOut(
  * what came to hang below them since and is not the step's stays in the list it is in. A private
  * entry put there would else get out, and a normal one (a tab opened in the window since) would
  * go with the private window. It goes to the nearest place that stays, else into a window "found
- * again" of its list. Only what the step took along (`heldBelow`, `alongOut`) goes back with it.
+ * again" of its list. `back`: what goes back (`copiesBack`).
  */
 export function leaveBehind(
   tree: Tree,
-  step: Pick<UndoStep, 'lists' | 'listsAfter' | 'held' | 'along'>,
+  back: ReadonlyMap<NodeId, unknown>,
   make: { id: () => NodeId; now: number },
 ): void {
-  const listNow = (id: NodeId) => (tree.get(id) ? listOf(tree.map, id) : undefined);
-  /** The entries that go back, out of the private windows (`fromPrivate`) or into them. */
-  const going = (fromPrivate: boolean) =>
-    new Set(
-      [...crossed(step), ...((fromPrivate ? step.held?.keys() : step.along) ?? [])].filter((id) => {
-        const list = listNow(id);
-        const before = step.lists.get(id);
-        if (list === undefined || neverStored(list) !== fromPrivate) return false;
-        return before === undefined || neverStored(before) !== fromPrivate;
-      }),
-    );
-  for (const fromPrivate of [true, false]) leaveBelow(tree, going(fromPrivate), make);
+  const here = [...back.keys()].filter((id) => tree.get(id));
+  for (const fromPrivate of [true, false]) {
+    const going = here.filter((id) => neverStored(listOf(tree.map, id)) === fromPrivate);
+    leaveBelow(tree, new Set(going), make);
+  }
 }
 
 /** Takes what is below the entries that go (`leaving`) and does not go itself out from there. */
@@ -301,31 +345,6 @@ function leaveBelow(
   for (const id of leaving) if (!goes(tree.require(id).parentId!)) settle(id);
 }
 
-/**
- * What of a step's `held` does not come back with the entry it hung below: gone with its private
- * window, or still in the private windows but elsewhere by now (a later step taken back left it
- * there). It goes back where it hung, as it was then.
- */
-export function heldToBring(
-  step: Pick<UndoStep, 'lists' | 'held'>,
-  now: Nodes,
-): [NodeId, HeldEntry][] {
-  const comesAlong = (id: NodeId) => {
-    for (let at = now.get(id)?.parentId; at; at = now.get(at)?.parentId) {
-      const list = step.lists.get(at);
-      if (at !== ROOT_ID && list !== undefined && !neverStored(list)) return true;
-    }
-    return false;
-  };
-  return [...(step.held ?? [])].flatMap(([id, one]): [NodeId, HeldEntry][] => {
-    const node = now.get(id);
-    if (!node) return [[id, one]];
-    if (!neverStored(listOf(now, id)) || comesAlong(id)) return [];
-    // As the step held it: what it became there since (a page visited privately) stays private.
-    return [[id, one]];
-  });
-}
-
 /** The parts of two steps as one; `only`: of the later, only entries the earlier has. */
 export function joinedParts(
   one: PrivateParts | undefined,
@@ -362,12 +381,40 @@ export function privateWindowGone(now: Nodes): (id: NodeId, windowId: number | n
   return (id, windowId) => !isPrivate(id) && (windowId === null || !open.has(windowId));
 }
 
-/** The entries a step took between the private windows and a stored list. */
-function crossed(step: Pick<UndoStep, 'lists' | 'listsAfter'>): NodeId[] {
-  return [...step.lists].flatMap(([id, before]) => {
-    const after = step.listsAfter.get(id);
-    return after !== undefined && neverStored(before) !== neverStored(after) ? [id] : [];
-  });
+/**
+ * The private windows that went with this change because the last they held moved on to another
+ * private window (merged, its last tab moved), each with that one: undo can bring them back as
+ * long as it is open. One that closed or was deleted with an entry in it, or whose last entry
+ * was, is not among them. `steps`: the latest first, for a window that closes only after the move.
+ */
+export function movedOnWindows(
+  taken: Pick<TreeChanges, 'previous' | 'lists' | 'deletes'>,
+  steps: readonly Pick<UndoStep, 'previous'>[],
+  now: Nodes,
+): Map<NodeId, NodeId> {
+  const found = new Map<NodeId, NodeId>();
+  /** What a change took of a window; a tab group goes by itself once it is empty. */
+  const tookOf = (window: NodeId, { previous }: Pick<UndoStep, 'previous'>) =>
+    [...previous].flatMap(([id, node]) => {
+      if (id === window || !node || node.type === 'group') return [];
+      const before = (one: NodeId) => (previous.has(one) ? previous.get(one) : now.get(one));
+      return windowIn(before, id)?.id === window ? [id] : [];
+    });
+  for (const id of taken.deletes) {
+    const list = taken.lists.get(id);
+    if (taken.previous.get(id)?.type !== 'window' || !list || !neverStored(list)) continue;
+    for (const change of [taken, ...steps]) {
+      const took = tookOf(id, change);
+      if (took.length === 0) continue;
+      // Only the last one counts: what left before did so while the window was open.
+      const to = took.map((one) =>
+        now.has(one) && neverStored(listOf(now, one)) ? windowIn((n) => now.get(n), one)?.id : null,
+      );
+      if (to[0] && !to.includes(null)) found.set(id, to[0]);
+      break;
+    }
+  }
+  return found;
 }
 
 const without = <V>(map: ReadonlyMap<NodeId, V>, out: ReadonlySet<NodeId>): Map<NodeId, V> =>
@@ -411,16 +458,20 @@ export function withoutGoneWindows(
     if (inside.some((window) => closed.has(window))) out.add(id);
   }
 
-  const across = crossed(step);
+  const across = [...(step.across?.keys() ?? [])];
   if (across.length > 0) {
     // It stays, with what taking it back needs: the entries that crossed, and the private
-    // window they come back into. What else it holds of the closed window goes.
+    // window they come back into. What else it holds of the closed window goes, also what the
+    // entries that crossed were in there: they come back as they are in the list.
     for (const id of across) out.delete(id);
     const back = waysBack(step, across, parts, closed);
     for (const id of back.keys()) out.delete(id);
     const privately = partsWithout(parts, out, closed);
     const named = step.labelPrivate?.entries.some((id) => out.has(id)) === true;
     const left = remaining(step, out);
+    for (const id of across) {
+      if (parts.entries.get(id)?.some((window) => closed.has(window))) asInTheList(left, step, id);
+    }
     for (const [id, entries] of back) hangInWindow(left, step, id, entries);
     return {
       ...step,
@@ -431,15 +482,8 @@ export function withoutGoneWindows(
   }
 
   const left = remaining(step, out);
-  // The top level changed only by the window that is gone.
-  const top = left.previous.get(ROOT_ID);
-  if (top && JSON.stringify(top) === JSON.stringify(left.nodesAfter.get(ROOT_ID))) {
-    left.previous.delete(ROOT_ID);
-    left.nodesAfter.delete(ROOT_ID);
-    left.lists.delete(ROOT_ID);
-    left.listsAfter.delete(ROOT_ID);
-  }
-  if (left.previous.size === 0) return undefined;
+  dropUnchangedTop(left);
+  if (changesNothing(left, step)) return undefined;
   const privately = partsWithout(parts, out, closed);
   return { ...step, ...left, ...labelWithout(step, out, privately, noName), privately };
 }
@@ -464,6 +508,42 @@ function waysBack(
     back.set(from, [...(back.get(from) ?? []), id]);
   }
   return back;
+}
+
+/**
+ * Of an entry that crossed, the version in the closed private window becomes the one in the
+ * list, at the place it had in there: a page or a note it had only privately goes.
+ */
+function asInTheList(
+  left: Pick<ReturnType<typeof remaining>, 'previous' | 'nodesAfter'>,
+  step: UndoStep,
+  id: NodeId,
+): void {
+  const before = left.previous.get(id);
+  const after = left.nodesAfter.get(id);
+  if (!before || !after) return;
+  if (neverStored(step.across!.get(id)!.list)) left.previous.set(id, inPlaceOf(before, after));
+  else left.nodesAfter.set(id, inPlaceOf(after, before));
+}
+
+/** What `entry` is, where `place` is and open as that is. */
+function inPlaceOf(place: TreeNode, entry: TreeNode): TreeNode {
+  const { parentId, children } = place;
+  if (entry.type === 'tab' && place.type === 'tab') {
+    const { chromeTabId, active } = place;
+    return { ...entry, parentId, children, chromeTabId, active };
+  }
+  if (entry.type === 'window' && place.type === 'window') {
+    const { chromeWindowId, listId } = place;
+    const window: WindowNode = { ...entry, parentId, children, chromeWindowId, listId };
+    delete window.archivedAt;
+    delete window.fromArchive;
+    return window;
+  }
+  if (entry.type === 'group' && place.type === 'group') {
+    return { ...entry, parentId, children, chromeGroupId: place.chromeGroupId };
+  }
+  return { ...entry, parentId, children } as TreeNode;
 }
 
 /**
@@ -535,6 +615,56 @@ function remaining(step: UndoStep, out: ReadonlySet<NodeId>) {
   };
 }
 
+/** The top level goes from a step that changed it only by entries that went from the step. */
+function dropUnchangedTop(left: ReturnType<typeof remaining>): void {
+  const top = left.previous.get(ROOT_ID);
+  if (!top || JSON.stringify(top) !== JSON.stringify(left.nodesAfter.get(ROOT_ID))) return;
+  for (const map of [left.previous, left.nodesAfter, left.lists, left.listsAfter]) {
+    map.delete(ROOT_ID);
+  }
+}
+
+/** What an entry is, but for what the browser decides, whatever the order of its fields. */
+const madeUpOf = (node: TreeNode | null | undefined): string =>
+  JSON.stringify(
+    Object.entries(node ?? {})
+      .filter(([key, value]) => value !== undefined && key !== 'active' && key !== 'lastAccessed')
+      .sort(([a], [b]) => (a < b ? -1 : 1)),
+  );
+
+/** Whether taking back what is left of a step would change nothing any more. */
+function changesNothing(
+  left: ReturnType<typeof remaining>,
+  { restored = [] }: Pick<UndoStep, 'restored'>,
+): boolean {
+  const { reopen, close, moveBack, previous, nodesAfter } = left;
+  if ([reopen, close, moveBack, restored].some((ids) => (ids?.length ?? 0) > 0)) return false;
+  return [...previous].every(([id, node]) => madeUpOf(node) === madeUpOf(nodesAfter.get(id)));
+}
+
+/**
+ * Whether a change can have to do with the private windows: an entry of theirs, one that is new or
+ * back, one whose list is not known, or a browser window that opened, closed or belongs to another entry now (the private
+ * one of a window moved out can close later). Any other leaves every step about them as it is.
+ */
+export function touchesPrivate(
+  { previous, lists }: Pick<TreeChanges, 'previous' | 'lists'>,
+  now: Nodes,
+): boolean {
+  return [...previous].some(([id, before]) => {
+    if (id === ROOT_ID) return false;
+    const after = now.get(id);
+    const windowId = (node: TreeNode | null | undefined) =>
+      node?.type === 'window' ? node.chromeWindowId : null;
+    if (windowId(before) !== windowId(after)) return true;
+    // One that comes back can be of theirs, though it is in a list now.
+    if (!before) return after !== undefined;
+    const then = lists.get(id);
+    if (!after && then === undefined) return true;
+    return (then !== undefined && neverStored(then)) || (!!after && neverStored(listOf(now, id)));
+  });
+}
+
 function partsWithout(
   parts: PrivateParts,
   out: ReadonlySet<NodeId>,
@@ -573,27 +703,55 @@ function labelWithout(
 }
 
 /**
- * Whether a step is only about the private windows: it changed nothing else and names nothing
- * else. One that also changed something else counts as a normal step, so that private steps
- * never push out anything normal.
+ * A step of the private history without the entries of a list: those moved out since (by a step
+ * of the normal history or without one), and those that only followed the browser while it was
+ * undone or done again. Private steps never change an entry of a list. Undefined: nothing is
+ * left of it.
  */
-export function isPrivateStep(
-  step: Pick<UndoStep, 'previous' | 'lists' | 'listsAfter' | 'labelLists'>,
-): boolean {
+export function withoutLists(step: UndoStep, now: Nodes, noName: string): UndoStep | undefined {
+  const named = step.labelPrivate?.entries ?? [];
+  const out = new Set(
+    [...step.previous.keys(), ...named].filter((id) => {
+      if (id === ROOT_ID) return false;
+      const list = now.has(id) ? listOf(now, id) : step.lists.get(id);
+      return list !== undefined && !neverStored(list);
+    }),
+  );
+  if (out.size === 0) return step;
+  const left = remaining(step, out);
+  dropUnchangedTop(left);
+  if (changesNothing(left, step)) return undefined;
+  const privately = step.privately && partsWithout(step.privately, out, new Set());
+  return { ...step, ...left, ...labelWithout(step, out, privately, noName), privately };
+}
+
+/**
+ * The history a step goes to: the private one if it is only about the private windows, changed
+ * nothing else and names nothing else. One that also changed something else, or that took an
+ * entry over the line, is a normal step: something was added to or taken from a list.
+ */
+export function areaOf(
+  step: Pick<UndoStep, 'previous' | 'nodesAfter' | 'lists' | 'listsAfter' | 'labelLists'>,
+  now: Nodes,
+): HistoryArea {
   const lists: ListId[] = [...(step.labelLists ?? [])];
   for (const id of step.previous.keys()) {
     if (id === ROOT_ID) continue;
     lists.push(...[step.lists.get(id), step.listsAfter.get(id)].filter((l) => l !== undefined));
   }
-  return lists.length > 0 && lists.every(neverStored);
-}
-
-/** Takes the oldest steps beyond the limits off a stack: each kind counts for itself. */
-export function trimSteps(steps: UndoStep[], normal: number, ofPrivate: number): void {
-  let left = { normal, ofPrivate };
-  for (let i = steps.length - 1; i >= 0; i--) {
-    const kind = isPrivateStep(steps[i]!) ? 'ofPrivate' : 'normal';
-    if (left[kind] > 0) left = { ...left, [kind]: left[kind] - 1 };
-    else steps.splice(i, 1);
-  }
+  if (!lists.every(neverStored)) return 'normal';
+  const before = step.previous.get(ROOT_ID)?.children;
+  const after = step.nodesAfter.get(ROOT_ID)?.children ?? before;
+  // Nothing says that it is about a private window.
+  if (lists.length === 0 && String(before) === String(after)) return 'normal';
+  if (!before) return 'private';
+  // The top level holds the windows of all lists: those of the others are where they were.
+  const others = (ids: readonly NodeId[]) =>
+    ids
+      .filter((id) => {
+        const list = step.lists.get(id) ?? (now.has(id) ? listOf(now, id) : undefined);
+        return list === undefined || !neverStored(list);
+      })
+      .join(' ');
+  return others(before) === others(after ?? before) ? 'private' : 'normal';
 }

@@ -21,9 +21,9 @@ import {
   type TreeNode,
   type WindowNode,
 } from '../tree/types';
-import { PRIVATE_STEPS_KEPT, UNDO_STEPS_KEPT } from '../undo-history';
+import { HISTORY_AREAS, NO_HISTORY, UNDO_STEPS_KEPT, type HistoryArea } from '../undo-history';
 import { WINDOW_CLOSE_GRACE_MS } from './context';
-import { listsNoted, privatePartsOf } from './private-steps';
+import { areaOf, listsNoted, privatePartsOf, touchesPrivate } from './private-steps';
 import { testBackground, type TestBackground } from './test-background';
 import { closesEmptied, fakeChrome, openWindow } from './test-chrome';
 
@@ -36,12 +36,17 @@ const LISTS: ListInfo[] = [
 /** The user's yes to a move between private and normal windows. */
 const YES = { reopen: true, leave: true };
 
-const labels = (t: TestBackground) => {
-  const state = t.commit.undoState();
+const historyIn = (t: TestBackground, area: HistoryArea) => {
+  const { private: own = NO_HISTORY, ...normal } = t.commit.undoState();
+  return area === 'private' ? own : normal;
+};
+const labels = (t: TestBackground, area: HistoryArea = 'normal') => {
+  const state = historyIn(t, area);
   return { undo: state.undo.map((s) => s.label), redo: state.redo.map((s) => s.label) };
 };
 /** The id of a step to undo, as the views know it: 0 for the latest. */
-const idAt = (t: TestBackground, at: number) => t.commit.undoState().undo[at]!.id;
+const idAt = (t: TestBackground, at: number, area: HistoryArea = 'normal') =>
+  historyIn(t, area).undo[at]!.id;
 const rename = (t: TestBackground, nodeId: NodeId, name: string) =>
   t.fromView({ type: 'rename', nodeId, name });
 const nameOf = (t: TestBackground, id: NodeId) =>
@@ -65,15 +70,17 @@ const grace = async (t: TestBackground) => {
 /** Everything the steps, the views and the session's memory hold, as text. */
 const held = (t: TestBackground) =>
   JSON.stringify([
-    ...['undo', 'redo'].flatMap((kind) =>
-      t.commit
-        .stepsOf(kind as 'undo' | 'redo')
-        .map((step) => [
-          step.label,
-          [...step.previous],
-          [...step.nodesAfter],
-          [...(step.held ?? [])],
-        ]),
+    ...HISTORY_AREAS.flatMap((area) =>
+      (['undo', 'redo'] as const).flatMap((kind) =>
+        t.commit
+          .stepsOf(kind, area)
+          .map((step) => [
+            step.label,
+            [...step.previous],
+            [...step.nodesAfter],
+            [...(step.across ?? [])],
+          ]),
+      ),
     ),
     t.views.filter((m: ToViewMessage) => m.type === 'undo-state').at(-1),
     t.session.at(-1),
@@ -108,24 +115,27 @@ describe('a private window closes', () => {
     await rename(t, p.window, 'secret one');
     await rename(t, q.window, 'other');
     await rename(t, p.window, 'secret two');
-    await t.fromView({ type: 'undo' });
-    expect(labels(t).redo).toEqual([texts.background.renamed('secret two')]);
+    await t.fromView({ type: 'undo', area: 'private' });
+    expect(labels(t, 'private').redo).toEqual([texts.background.renamed('secret two')]);
     t.views.length = 0;
 
     await closed(t, 7);
-    const left = {
-      undo: [texts.background.renamed('other'), texts.background.renamed('normal')],
-      redo: [],
-    };
-    expect(labels(t)).toEqual(left);
+    const [other, normal] = ['other', 'normal'].map((name) => texts.background.renamed(name));
+    expect(labels(t)).toEqual({ undo: [normal], redo: [] });
+    expect(labels(t, 'private')).toEqual({ undo: [other], redo: [] });
     const told = t.views.filter((m: ToViewMessage) => m.type === 'undo-state').at(-1);
-    expect(told).toMatchObject({ undo: [{ label: left.undo[0] }, { label: left.undo[1] }] });
+    expect(told).toMatchObject({
+      undo: [{ label: normal }],
+      private: { undo: [{ label: other }], redo: [] },
+    });
     expect(held(t)).not.toContain('secret');
     expect(held(t)).not.toContain('example.com/71');
 
     // Undo goes on with what is left.
-    await t.fromView({ type: 'undo', through: idAt(t, 1) });
+    await t.fromView({ type: 'undo', area: 'private' });
     expect(nameOf(t, q.window)).toBeUndefined();
+    expect(nameOf(t, n.window)).toBe('normal');
+    await t.fromView({ type: 'undo' });
     expect(nameOf(t, n.window)).toBeUndefined();
   });
 
@@ -137,13 +147,14 @@ describe('a private window closes', () => {
     t.browserModel.removeTab(72);
     t.events.tabRemoved(72, { windowId: 7, isWindowClosing: false });
     await t.settle();
-    expect(labels(t).undo).toHaveLength(1);
-    await t.fromView({ type: 'undo' });
+    expect(labels(t, 'private').undo).toHaveLength(1);
+    await t.fromView({ type: 'undo', area: 'private' });
     expect(t.state.sync.tree.get(p.tabs[1]!)?.parentId).toBe(p.window);
     expect(t.browserModel.windows.get(7)!.tabs).toHaveLength(2);
 
     await closed(t, 7);
-    expect(labels(t)).toEqual({ undo: [], redo: [] });
+    for (const area of HISTORY_AREAS) expect(labels(t, area)).toEqual({ undo: [], redo: [] });
+    expect(t.commit.undoState().private).toBeUndefined();
   });
 
   it('closed or deleted in Tab-Bat: no step that would keep it, and redo stays', async () => {
@@ -166,8 +177,9 @@ describe('a private window closes', () => {
     await rename(t, p.window, 'secret');
     fakeChrome(t);
     await t.fromView({ type: 'set-favorite', nodeIds: [p.window, n.window], favorite: true });
-    expect(labels(t).undo[0]).toContain('secret');
-    expect(labels(t).undo).toHaveLength(2);
+    // One action on both kinds is one normal step.
+    expect(labels(t).undo).toEqual([expect.stringContaining('secret')]);
+    expect(labels(t, 'private').undo).toHaveLength(1);
     expect((t.state.sync.tree.get(n.window) as WindowNode).favoriteAt).toBeDefined();
 
     await closed(t, 7);
@@ -387,12 +399,11 @@ describe('a private window closes', () => {
     for (const name of ['b', 'c']) await rename(t, n.window, name);
     await rename(t, p.window, 'secret');
     await rename(t, n.window, 'd');
-    // The view shows d, secret, c, b; the user clicks c.
-    const [c, secret] = [idAt(t, 2), idAt(t, 1)];
+    const [c, secret] = [idAt(t, 1), idAt(t, 0, 'private')];
     await closed(t, 7);
     // The private step itself: gone, and nothing is taken in its place.
     t.views.length = 0;
-    await t.fromView({ type: 'undo', through: secret });
+    await t.fromView({ type: 'undo', area: 'private', through: secret });
     expect(nameOf(t, n.window)).toBe('d');
     expect(t.views).toContainEqual({
       type: 'notice',
@@ -535,15 +546,19 @@ describe('a private window closes', () => {
       reopen: true,
       leave: true,
     });
-    // No step, as within the private windows; only the normal tab is left in the first.
+    // Only the normal tab is left in the first.
     await t.fromView({ type: 'move', nodeId: p.tabs[0]!, targetId: q.window, position: 'inside' });
-    expect(labels(t).undo).toHaveLength(4);
+    expect(labels(t).undo).toHaveLength(3);
+    expect(labels(t, 'private').undo).toHaveLength(2);
 
-    // Two chosen: the tab back out, which closes the window and takes its rename along.
+    // Two chosen: the tab back out, which closes the window. What it had is in the other one.
     await t.fromView({ type: 'undo', through: idAt(t, 1), leave: [PRIVATE_LIST] });
     expect(t.state.sync.tree.get(p.window)).toBeUndefined();
-    expect(nameOf(t, n.window)).toBe('two');
-    expect(labels(t).undo).toHaveLength(2);
+    expect(nameOf(t, n.window)).toBe('one');
+    expect(labels(t).undo).toHaveLength(1);
+    await closed(t, 8);
+    expect(held(t)).not.toContain('secret');
+    expect(held(t)).not.toContain('example.com/71');
   });
 });
 
@@ -555,15 +570,15 @@ describe('the limits', () => {
     fakeChrome(t);
     await rename(t, n.window, 'first normal');
     await rename(t, p.window, 'first private');
-    for (let i = 0; i < PRIVATE_STEPS_KEPT; i++) await rename(t, p.window, `p${i}`);
-    expect(labels(t).undo).toHaveLength(1 + PRIVATE_STEPS_KEPT);
-    expect(labels(t).undo.at(-1)).toBe(texts.background.renamed('first normal'));
-    expect(labels(t).undo).not.toContain(texts.background.renamed('first private'));
+    for (let i = 0; i < UNDO_STEPS_KEPT; i++) await rename(t, p.window, `p${i}`);
+    expect(labels(t).undo).toEqual([texts.background.renamed('first normal')]);
+    expect(labels(t, 'private').undo).toHaveLength(UNDO_STEPS_KEPT);
+    expect(labels(t, 'private').undo.at(-1)).toBe(texts.background.renamed('p0'));
 
     for (let i = 0; i < UNDO_STEPS_KEPT; i++) await rename(t, n.window, `n${i}`);
-    expect(labels(t).undo).toHaveLength(UNDO_STEPS_KEPT + PRIVATE_STEPS_KEPT);
-    expect(labels(t).undo).not.toContain(texts.background.renamed('first normal'));
-    expect(labels(t).undo.at(-1)).toBe(texts.background.renamed('p0'));
+    expect(labels(t).undo).toHaveLength(UNDO_STEPS_KEPT);
+    expect(labels(t).undo.at(-1)).toBe(texts.background.renamed('n0'));
+    expect(labels(t, 'private').undo).toHaveLength(UNDO_STEPS_KEPT);
   });
 });
 
@@ -581,6 +596,528 @@ describe('clearing the history', () => {
     expect(nameOf(t, n.window)).toBe('one');
     await t.fromView({ type: 'undo' });
     expect(nameOf(t, n.window)).toBe('one');
+  });
+
+  it('clears the history asked for, not the other one', async () => {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1);
+    const p = await openWindow(t, 7, { incognito: true });
+    fakeChrome(t);
+    await rename(t, n.window, 'normal');
+    await rename(t, p.window, 'secret');
+    await t.fromView({ type: 'clear-history', area: 'private' });
+    expect(held(t)).not.toContain('secret');
+    expect(labels(t).undo).toHaveLength(1);
+    await rename(t, p.window, 'secret two');
+    await t.fromView({ type: 'clear-history' });
+    expect(labels(t).undo).toEqual([]);
+    expect(labels(t, 'private').undo).toHaveLength(1);
+  });
+});
+
+describe('two histories', () => {
+  /** A normal window `n` and two private ones, `p` and `q`. */
+  async function both() {
+    const t = await testBackground({ lists: LISTS });
+    const n = await openWindow(t, 1);
+    const p = await openWindow(t, 7, { incognito: true });
+    const q = await openWindow(t, 8, { incognito: true });
+    fakeChrome(t);
+    closesEmptied(t);
+    return { t, n, p, q };
+  }
+  const childrenOf = (t: TestBackground, id: NodeId) =>
+    t.state.sync.tree.childrenOf(id).map((node) => node.id);
+  /** What the views were told about the history of the latest action. */
+  const acted = (t: TestBackground) =>
+    t.views.flatMap((m: ToViewMessage) => (m.type === 'acted' ? [m.area] : []));
+
+  it('undo and redo of one leave the entries and the steps of the other as they are', async () => {
+    const { t, n, p } = await both();
+    await rename(t, n.window, 'normal');
+    await rename(t, p.window, 'secret');
+    await t.fromView({ type: 'undo' });
+    expect([nameOf(t, n.window), nameOf(t, p.window)]).toEqual([undefined, 'secret']);
+    // A new private step does not take the normal redo away.
+    await rename(t, p.window, 'secret two');
+    expect(labels(t).redo).toHaveLength(1);
+    await t.fromView({ type: 'undo', area: 'private' });
+    await t.fromView({ type: 'redo' });
+    expect([nameOf(t, n.window), nameOf(t, p.window)]).toEqual(['normal', 'secret']);
+    expect(labels(t, 'private')).toEqual({
+      undo: [texts.background.renamed('secret')],
+      redo: [texts.background.renamed('secret two')],
+    });
+  });
+
+  it('a deletion done again leaves nothing behind, in both', async () => {
+    for (const kind of ['n', 'p'] as const) {
+      const { t, ...windows } = await both();
+      const { window, tabs } = windows[kind];
+      const [first, last] = tabs as [NodeId, NodeId];
+      const area = kind === 'p' ? { area: 'private' as const } : {};
+      await t.fromView({ type: 'delete', nodeId: last });
+      expect(childrenOf(t, window)).toEqual([first]);
+      await t.fromView({ type: 'undo', ...area });
+      expect(childrenOf(t, window)).toEqual([first, last]);
+      await t.fromView({ type: 'redo', ...area });
+      expect(childrenOf(t, window)).toEqual([first]);
+    }
+  });
+
+  it('a move between the kinds is a normal step, in both directions', async () => {
+    const { t, n, p } = await both();
+    await t.fromView({
+      type: 'move',
+      nodeId: n.tabs[0]!,
+      targetId: p.window,
+      position: 'inside',
+      ...YES,
+    });
+    await t.fromView({
+      type: 'move',
+      nodeId: p.tabs[0]!,
+      targetId: n.window,
+      position: 'inside',
+      ...YES,
+    });
+    expect(labels(t).undo).toHaveLength(2);
+    expect(t.commit.undoState().private).toBeUndefined();
+  });
+
+  it('reordering and moving within the private windows are private steps', async () => {
+    const { t, p, q } = await both();
+    const [first, second] = p.tabs as [NodeId, NodeId];
+    await t.fromView({ type: 'move', nodeId: first, targetId: second, position: 'after' });
+    expect(childrenOf(t, p.window)).toEqual([second, first]);
+    await t.fromView({ type: 'move', nodeId: first, targetId: q.window, position: 'inside' });
+    expect(labels(t)).toEqual({ undo: [], redo: [] });
+    expect(labels(t, 'private').undo).toHaveLength(2);
+    await t.fromView({ type: 'undo', area: 'private' });
+    expect(childrenOf(t, p.window)).toEqual([second, first]);
+    expect(childrenOf(t, q.window)).toEqual(q.tabs);
+    await t.fromView({ type: 'undo', area: 'private' });
+    expect(childrenOf(t, p.window)).toEqual([first, second]);
+    await t.fromView({ type: 'redo', area: 'private' });
+    expect(childrenOf(t, p.window)).toEqual([second, first]);
+  });
+
+  it('a private window merged into another comes back with its name', async () => {
+    const { t, p, q } = await both();
+    await rename(t, p.window, 'mine');
+    await t.fromView({ type: 'move', nodeId: p.window, targetId: q.window, position: 'inside' });
+    await t.settle();
+    expect(t.state.sync.tree.get(p.window)).toBeUndefined();
+    expect(childrenOf(t, q.window)).toEqual(expect.arrayContaining(p.tabs));
+    await t.fromView({ type: 'undo', area: 'private' });
+    await t.settle();
+    expect(nameOf(t, p.window)).toBe('mine');
+    expect(childrenOf(t, p.window)).toEqual(p.tabs);
+    expect(listOf(t.state.sync.tree.map, p.window)).toBe(PRIVATE_LIST);
+    expect(childrenOf(t, q.window)).toEqual(q.tabs);
+    const { chromeWindowId } = t.state.sync.tree.get(p.window) as WindowNode;
+    expect(t.browserModel.windows.get(chromeWindowId!)?.incognito).toBe(true);
+
+    // Back, it counts for itself: closed, nothing of it stays, though the other one is open.
+    await closed(t, chromeWindowId!);
+    await grace(t);
+    expect(nameOf(t, q.window)).toBeUndefined();
+    expect(held(t)).not.toContain('example.com/71');
+    expect(held(t)).not.toContain(p.window);
+  });
+
+  it('merged, its content is kept as long as the window it went into, no longer', async () => {
+    const { t, p, q } = await both();
+    await openWindow(t, 9, { incognito: true });
+    await rename(t, p.window, 'mine');
+    await t.fromView({ type: 'move', nodeId: p.window, targetId: q.window, position: 'inside' });
+    await t.settle();
+    expect(held(t)).toContain('mine');
+    await closed(t, 8);
+    expect(held(t)).not.toContain('mine');
+    expect(held(t)).not.toContain('example.com/71');
+  });
+
+  it('the last tab moved to another private window: undo opens its window again', async () => {
+    const { t, q } = await both();
+    const r = await openWindow(t, 9, { incognito: true, tabs: 1 });
+    const only = r.tabs[0]!;
+    await t.fromView({ type: 'move', nodeId: only, targetId: q.window, position: 'inside' });
+    await grace(t);
+    expect(t.state.sync.tree.get(r.window)).toBeUndefined();
+    await t.fromView({ type: 'undo', area: 'private' });
+    await grace(t);
+    expect(t.state.sync.tree.get(only)?.parentId).toBe(r.window);
+    expect(t.state.sync.tree.hasOpen(r.window)).toBe(true);
+  });
+
+  it('a private step never touches what was moved to a list since', async () => {
+    const { t, n, p } = await both();
+    await t.fromView({ type: 'set-favorite', nodeIds: p.tabs, favorite: true });
+    const [out, stays] = p.tabs as [NodeId, NodeId];
+    await t.fromView({ type: 'move', nodeId: out, targetId: n.window, position: 'inside', ...YES });
+    const now = structuredClone(t.state.sync.tree.get(out));
+    await t.fromView({ type: 'undo', area: 'private' });
+    expect(t.state.sync.tree.get(out)).toEqual(now);
+    expect((t.state.sync.tree.get(stays) as TabNode).favoriteAt).toBeUndefined();
+    // Moved out alone, the step has nothing left.
+    await t.fromView({ type: 'set-favorite', nodeIds: [stays], favorite: true });
+    await t.fromView({
+      type: 'move',
+      nodeId: stays,
+      targetId: n.window,
+      position: 'inside',
+      ...YES,
+    });
+    expect(labels(t, 'private').undo).toEqual([]);
+  });
+
+  it('the last private window closes: its history goes, the normal one stays', async () => {
+    const { t, n, p } = await both();
+    await rename(t, n.window, 'normal');
+    await rename(t, p.window, 'secret');
+    await closed(t, 8);
+    expect(labels(t, 'private').undo).toHaveLength(1);
+    await closed(t, 7);
+    expect(t.commit.undoState().private).toBeUndefined();
+    expect(labels(t).undo).toEqual([texts.background.renamed('normal')]);
+  });
+
+  it('what the private history holds of a note beside the windows goes then too', async () => {
+    const { t, p } = await both();
+    await closed(t, 8);
+    await t.fromView({
+      type: 'insert',
+      node: { id: 'note', type: 'note' },
+      parentId: p.window,
+      index: 0,
+    });
+    await t.fromView({ type: 'move', nodeId: 'note', targetId: p.window, position: 'after' });
+    expect(t.state.sync.tree.get('note')?.parentId).toBe(ROOT_ID);
+    expect(listOf(t.state.sync.tree.map, 'note')).toBe(PRIVATE_LIST);
+    for (const text of ['secret', 'secret two']) await rename(t, 'note', text);
+    expect(labels(t, 'private').undo.length).toBeGreaterThan(1);
+    await closed(t, 7);
+    expect(t.commit.undoState().private).toBeUndefined();
+  });
+
+  it.each([true, false])(
+    'its last tab deleted closes a private window: nothing of it stays, though one moved on (at once: %s)',
+    async (atOnce) => {
+      const { t, p, q } = await both();
+      const [first, last] = p.tabs as [NodeId, NodeId];
+      const messages: FromViewMessage[] = [
+        { type: 'move', nodeId: first, targetId: q.window, position: 'inside' },
+        { type: 'delete', nodeId: last },
+      ];
+      if (atOnce) await t.fromView({ type: 'batch', label: 'Both', messages } as FromViewMessage);
+      else for (const message of messages) await t.fromView(message);
+      await grace(t);
+      expect(t.state.sync.tree.get(p.window)).toBeUndefined();
+      expect(held(t)).not.toContain('example.com/72');
+    },
+  );
+
+  it('a whole window moved to a list: the step keeps nothing it had only privately', async () => {
+    const { t, p } = await both();
+    await rename(t, p.window, 'secret');
+    t.commit.enqueue(() => {
+      t.commit.allowCrossing('user-move');
+      const { tree } = t.state.sync;
+      const window = { listId: MAIN_LIST, name: undefined, chromeWindowId: null };
+      tree.update<WindowNode>(p.window, window);
+      return { label: 'Moved' };
+    });
+    await t.settle();
+    expect(labels(t).undo).toHaveLength(1);
+    await closed(t, 7);
+    expect(held(t)).not.toContain('secret');
+    expect(labels(t).undo.at(-1)).toBe('Moved');
+  });
+
+  it('a list that leaves takes only the normal history along', async () => {
+    const { t, n, p } = await both();
+    await rename(t, n.window, 'normal');
+    await rename(t, p.window, 'secret');
+    t.commit.forgetSteps();
+    expect(labels(t).undo).toEqual([]);
+    expect(labels(t, 'private').undo).toHaveLength(1);
+  });
+
+  it('says which history the latest action went to', async () => {
+    const { t, n, p } = await both();
+    await rename(t, n.window, 'normal');
+    await rename(t, p.window, 'secret');
+    await t.fromView({ type: 'undo' });
+    expect(acted(t)).toEqual(['normal', 'private', 'normal']);
+    // What closes in the browser counts too.
+    t.browserModel.removeTab(72);
+    t.events.tabRemoved(72, { windowId: 7, isWindowClosing: false });
+    await t.settle();
+    expect(acted(t).at(-1)).toBe('private');
+  });
+
+  it('undo over the line gives back the copies: nothing the entry became on the other side', async () => {
+    const { t, n, p } = await both();
+    const tab = p.tabs[0]!;
+    const favorite = () => (t.state.sync.tree.get(tab) as TabNode).favoriteAt !== undefined;
+    await t.fromView({ type: 'move', nodeId: tab, targetId: n.window, position: 'inside', ...YES });
+    await t.fromView({ type: 'set-favorite', nodeIds: [tab], favorite: true });
+    expect(favorite()).toBe(true);
+    // The mark set in the list stands before the move: only the move is taken back.
+    t.commit.taken('undo', t.commit.latest('undo')!);
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    expect(listOf(t.state.sync.tree.map, tab)).toBe(PRIVATE_LIST);
+    expect(favorite()).toBe(false);
+  });
+});
+
+describe('private entries that are gone', () => {
+  /** A normal window `n` and two private ones, `p` and `q`. */
+  async function open(lists = LISTS) {
+    const t = await testBackground({ lists });
+    const n = await openWindow(t, 1);
+    const p = await openWindow(t, 7, { incognito: true });
+    const q = await openWindow(t, 8, { incognito: true });
+    fakeChrome(t);
+    closesEmptied(t);
+    return { t, n, p, q };
+  }
+  const has = (t: TestBackground, id: NodeId) => t.state.sync.tree.get(id) !== undefined;
+  const privateWindows = (t: TestBackground) =>
+    t.state.sync.tree
+      .childrenOf(ROOT_ID)
+      .filter((n) => n.type === 'window' && n.listId === PRIVATE_LIST);
+  const inOne = (messages: FromViewMessage[]) =>
+    ({ type: 'batch', label: 'Both', messages }) as FromViewMessage;
+
+  it('"Delete everything" ends the private history, though its windows stay open', async () => {
+    // Without the private list: its key is not here, and nothing is deleted without its backup.
+    const { t, p } = await open(LISTS.slice(0, 1));
+    await rename(t, p.window, 'secret');
+    await t.fromView({ type: 'set-favorite', nodeIds: [p.window], favorite: true });
+    await rename(t, p.window, 'secret two');
+    await t.fromView({ type: 'undo', area: 'private' });
+    await t.fromView({ type: 'clear-all' });
+    await t.settle();
+    expect(t.commit.undoState().private).toBeUndefined();
+    await t.fromView({ type: 'undo', area: 'private' });
+    expect(privateWindows(t)).toHaveLength(2);
+    // Taken back, the windows are theirs again, once.
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    await t.settle();
+    expect(privateWindows(t)).toHaveLength(2);
+    expect(nameOf(t, p.window)).toBe('secret');
+    await closed(t, 7);
+    await closed(t, 8);
+    expect(privateWindows(t)).toEqual([]);
+    expect(held(t)).not.toContain('secret');
+  });
+
+  it('a private tab deleted stays so when a move below it is undone', async () => {
+    const { t, n, p } = await open();
+    const [tab, above] = [n.tabs[0]!, p.tabs[0]!];
+    await t.fromView({ type: 'move', nodeId: tab, targetId: above, position: 'inside', ...YES });
+    await t.fromView({ type: 'delete', nodeId: above });
+    expect(has(t, above)).toBe(false);
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    expect(listOf(t.state.sync.tree.map, tab)).toBe(MAIN_LIST);
+    expect(has(t, above)).toBe(false);
+  });
+
+  it('a normal tab deleted below a private one, back in its list by undo, leaves the private history', async () => {
+    const { t, n, p } = await open();
+    const [tab, above] = [n.tabs[0]!, p.tabs[0]!];
+    await t.fromView({ type: 'move', nodeId: tab, targetId: above, position: 'inside', ...YES });
+    await t.fromView({ type: 'delete', nodeId: above, withChildren: true });
+    const known = () => t.commit.stepsOf('undo', 'private').flatMap((s) => [...s.previous.keys()]);
+    expect(known()).toEqual(expect.arrayContaining([tab, above]));
+    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    expect(listOf(t.state.sync.tree.map, tab)).toBe(MAIN_LIST);
+    expect(known()).toContain(above);
+    expect(known()).not.toContain(tab);
+  });
+
+  it('a private tab moved out of one deleted since comes back into its window', async () => {
+    const { t, n, p } = await open();
+    const [above, tab] = p.tabs as [NodeId, NodeId];
+    await t.fromView({ type: 'move', nodeId: tab, targetId: above, position: 'inside' });
+    await openWindow(t, 9, { incognito: true });
+    await t.fromView({
+      type: 'insert',
+      node: { id: 'note', type: 'note' },
+      parentId: p.window,
+      index: 0,
+    });
+    await t.fromView({ type: 'move', nodeId: tab, targetId: n.window, position: 'inside', ...YES });
+    t.browserModel.addTab(7, 79, 'https://example.com/79');
+    t.events.tabCreated(t.browserModel.tab(79)!);
+    await t.settle();
+    await t.fromView({ type: 'delete', nodeId: above });
+    await t.fromView({ type: 'undo' });
+    expect(t.state.sync.tree.get(tab)?.parentId).toBe(p.window);
+    expect(has(t, above)).toBe(false);
+  });
+
+  it('a step about a normal and a private tab does not bring the private one back', async () => {
+    const { t, n, p } = await open();
+    const [normal, own] = [n.tabs[0]!, p.tabs[0]!];
+    await t.fromView({ type: 'set-favorite', nodeIds: [normal, own], favorite: true });
+    await t.fromView({ type: 'delete', nodeId: own });
+    await t.fromView({ type: 'undo' });
+    expect((t.state.sync.tree.get(normal) as TabNode).favoriteAt).toBeUndefined();
+    expect(has(t, own)).toBe(false);
+    // Its own history does.
+    await t.fromView({ type: 'undo', area: 'private' });
+    expect(has(t, own)).toBe(true);
+  });
+
+  it('an older private step does not bring back what one action deleted in both', async () => {
+    const { t, n, p } = await open();
+    const [normal, own] = [n.tabs[0]!, p.tabs[0]!];
+    await t.fromView({ type: 'set-favorite', nodeIds: [own], favorite: true });
+    await t.fromView(
+      inOne([
+        { type: 'delete', nodeId: normal },
+        { type: 'delete', nodeId: own },
+      ]),
+    );
+    await t.fromView({ type: 'undo', area: 'private' });
+    expect([has(t, normal), has(t, own)]).toEqual([false, false]);
+    await t.fromView({ type: 'undo' });
+    expect([has(t, normal), has(t, own)]).toEqual([true, true]);
+  });
+
+  it('a private step goes once taking it back would change nothing', async () => {
+    const { t, n, p, q } = await open();
+    const [first, second] = p.tabs as [NodeId, NodeId];
+    // Moved on to another private window, and the one it came from closed.
+    await t.fromView({ type: 'move', nodeId: first, targetId: q.window, position: 'inside' });
+    expect(labels(t, 'private').undo).toHaveLength(1);
+    await closed(t, 7);
+    expect(t.commit.undoState().private).toBeUndefined();
+    void second;
+    // Moved between private windows, then out of them.
+    const r = await openWindow(t, 9, { incognito: true });
+    const tab = r.tabs[0]!;
+    await t.fromView({ type: 'move', nodeId: tab, targetId: q.window, position: 'inside' });
+    await t.fromView({ type: 'move', nodeId: tab, targetId: n.window, position: 'inside', ...YES });
+    expect(t.commit.undoState().private).toBeUndefined();
+    expect(labels(t).undo).toHaveLength(1);
+  });
+
+  it('the last private window closes in the middle of an undo over several steps', async () => {
+    const { t, n, p } = await open();
+    await closed(t, 8);
+    await rename(t, n.window, 'normal');
+    for (const name of ['one', 'two', 'three']) await rename(t, p.window, `secret ${name}`);
+    const through = idAt(t, 2, 'private');
+    const run = t.fromView({ type: 'undo', area: 'private', through });
+    const closes = closed(t, 7);
+    await Promise.all([run, closes]);
+    await grace(t);
+    expect(privateWindows(t)).toEqual([]);
+    expect(t.commit.undoState().private).toBeUndefined();
+    expect(held(t)).not.toContain('secret');
+    expect(nameOf(t, n.window)).toBe('normal');
+    expect(labels(t).undo).toEqual([texts.background.renamed('normal')]);
+  });
+});
+
+describe('a list that changes between a step over the line and its undo', () => {
+  const WORK = listId('work');
+  const changes: [string, (t: TestBackground) => Promise<unknown>][] = [
+    ['made private', (t) => t.lists.makePrivate(WORK, true)],
+    [
+      'made private and public again',
+      async (t) => {
+        await t.lists.makePrivate(WORK, true);
+        await t.lists.makePrivate(WORK, false);
+      },
+    ],
+    ['not loaded any more (as a locked one)', (t) => t.lists.setStatus(WORK, 'unloaded')],
+    ['deleted', (t) => t.lists.deleteList(WORK)],
+  ];
+
+  it.each(changes)(
+    '%s: nothing private stored, no entry twice, the private history as it was',
+    async (_name, change) => {
+      const t = await testBackground({
+        lists: [LISTS[0]!, { id: WORK, name: 'Work', archiveSize: 50 }],
+      });
+      const n = await openWindow(t, 1);
+      const p = await openWindow(t, 7, { incognito: true });
+      fakeChrome(t);
+      closesEmptied(t);
+      await t.fromView({ type: 'move-to-list', nodeIds: [n.window], listId: WORK });
+      await rename(t, p.window, 'secret');
+      const [out, stays] = p.tabs as [NodeId, NodeId];
+      const [into] = n.tabs as [NodeId];
+      const move = { type: 'move', position: 'inside', ...YES } as const;
+      await t.fromView({ ...move, nodeId: out, targetId: n.window });
+      await t.fromView({ ...move, nodeId: into, targetId: p.window });
+      const ownSteps = labels(t, 'private').undo;
+
+      t.commit.enqueue(async () => void (await change(t)));
+      await t.settle();
+      const whole = async () => {
+        await t.settle();
+        const { tree } = t.state.sync;
+        const reached = tree.descendantsOf(ROOT_ID).map(({ id }) => id);
+        expect(new Set(reached).size).toBe(reached.length);
+        expect(reached).toHaveLength(tree.map.size - 1);
+        const isPrivate = (id: NodeId) => listOf(tree.map, id) === PRIVATE_LIST;
+        const stored = (await t.store.loadNodes()).map(({ id }) => id);
+        expect(stored.filter((id) => tree.get(id) && isPrivate(id))).toEqual([]);
+        expect(isPrivate(stays)).toBe(true);
+        expect(stored).not.toContain(stays);
+        expect(JSON.stringify(await t.store.loadNodes())).not.toContain('secret');
+      };
+      await whole();
+      expect(labels(t, 'private').undo).toEqual(ownSteps);
+      for (const kind of ['undo', 'undo', 'redo', 'redo'] as const) {
+        await t.fromView({ type: kind, leave: [PRIVATE_LIST, WORK] });
+        await whole();
+      }
+      await t.fromView({ type: 'undo', area: 'private' });
+      expect(nameOf(t, p.window)).toBeUndefined();
+      await whole();
+    },
+  );
+});
+
+describe('what a change can have to do with the private windows', () => {
+  const window = (id: NodeId, listId: ListId, chromeWindowId: number | null, more = {}) =>
+    ({
+      id,
+      type: 'window',
+      parentId: ROOT_ID,
+      children: [],
+      createdAt: 0,
+      listId,
+      chromeWindowId,
+      ...more,
+    }) as WindowNode;
+  const now = new Map<NodeId, TreeNode>(
+    [window('n', MAIN_LIST, 1), window('p', PRIVATE_LIST, 7)].map((node) => [node.id, node]),
+  );
+  const touches = (id: NodeId, before: TreeNode | null, list?: ListId) =>
+    touchesPrivate(
+      { previous: new Map([[id, before]]), lists: new Map(list ? [[id, list]] : []) },
+      now,
+    );
+
+  it('nothing with a normal entry that only changed, all with the others', () => {
+    expect(touches('n', window('n', MAIN_LIST, 1, { name: 'x' }), MAIN_LIST)).toBe(false);
+    expect(touches('gone', window('gone', MAIN_LIST, null), MAIN_LIST)).toBe(false);
+    expect(touches('p', window('p', PRIVATE_LIST, 7, { name: 'x' }), PRIVATE_LIST)).toBe(true);
+    // Moved out of the private windows, or into them.
+    expect(touches('n', window('n', PRIVATE_LIST, 1), PRIVATE_LIST)).toBe(true);
+    expect(touches('p', window('p', MAIN_LIST, 7), MAIN_LIST)).toBe(true);
+    // Its browser window is another now, it is new or back, its list is not known.
+    expect(touches('n', window('n', MAIN_LIST, 2), MAIN_LIST)).toBe(true);
+    expect(touches('n', null)).toBe(true);
+    expect(touches('gone', window('gone', MAIN_LIST, null))).toBe(true);
   });
 });
 
@@ -927,7 +1464,7 @@ describe('nested tabs of a private window', () => {
   it('deleted and undone while the window is open: back below each other, still private', async () => {
     const { t, p, top, below, lowest } = await nested();
     await t.fromView({ type: 'delete', nodeId: top, withChildren: true });
-    await t.fromView({ type: 'undo', leave: [PRIVATE_LIST] });
+    await t.fromView({ type: 'undo', area: 'private', leave: [PRIVATE_LIST] });
     const parents = [top, below, lowest].map((id) => t.state.sync.tree.get(id)?.parentId);
     expect(parents).toEqual([p.window, top, below]);
     expect(listOf(t.state.sync.tree.map, lowest)).toBe(PRIVATE_LIST);
@@ -1166,7 +1703,7 @@ it('a private tab the browser closes: its step tells the private list of the nam
   t.browserModel.removeTab(72);
   t.events.tabRemoved(72, { windowId: 7, isWindowClosing: false });
   await t.settle();
-  expect(t.commit.latest('undo')?.labelLists).toEqual([PRIVATE_LIST]);
+  expect(t.commit.latest('undo', 'private')?.labelLists).toEqual([PRIVATE_LIST]);
 });
 
 it('an entry that came and went within a step is no part of it', async () => {
@@ -1190,6 +1727,56 @@ it('a private window moved out and open as a normal one: that one is not the pri
   const lists = new Map([['x', PRIVATE_LIST]]);
   const parts = privatePartsOf({ previous: new Map([['x', tab]]), lists }, now);
   expect([...parts!.windows]).toEqual([['w', null]]);
+});
+
+describe('the history a step goes to', () => {
+  const window = (id: NodeId, listId: ListId) =>
+    ({ id, type: 'window', parentId: ROOT_ID, children: [], createdAt: 0, listId }) as never;
+  const top = (children: NodeId[]) =>
+    ({ id: ROOT_ID, type: 'root', parentId: null, children }) as TreeNode;
+  const now = new Map<NodeId, TreeNode>([
+    ['n', window('n', MAIN_LIST)],
+    ['v', window('v', VAULT)],
+    ['p', window('p', PRIVATE_LIST)],
+    ['q', window('q', PRIVATE_LIST)],
+  ]);
+  /** A step that changed these entries, or the order of the windows, and whose label names these. */
+  const area = (
+    changed: Record<NodeId, ListId>,
+    { order, labelLists }: { order?: [NodeId[], NodeId[]]; labelLists?: ListId[] } = {},
+  ) => {
+    const lists = new Map(Object.entries(changed)) as Map<NodeId, ListId>;
+    const previous = new Map<NodeId, TreeNode | null>(
+      [...lists.keys()].map((id) => [id, now.get(id) ?? null]),
+    );
+    if (order) previous.set(ROOT_ID, top(order[0]));
+    const nodesAfter = new Map<NodeId, TreeNode | null>(order ? [[ROOT_ID, top(order[1])]] : []);
+    return areaOf({ previous, nodesAfter, lists, listsAfter: lists, labelLists }, now);
+  };
+
+  it('is the private one only for private windows alone', () => {
+    expect(area({ p: PRIVATE_LIST })).toBe('private');
+    expect(area({ p: PRIVATE_LIST, q: PRIVATE_LIST })).toBe('private');
+    expect(area({ n: MAIN_LIST })).toBe('normal');
+    expect(area({ p: PRIVATE_LIST, n: MAIN_LIST })).toBe('normal');
+    // A private list is no private window.
+    expect(area({ v: VAULT })).toBe('normal');
+    // Also by what its label names.
+    expect(area({ p: PRIVATE_LIST }, { labelLists: [MAIN_LIST] })).toBe('normal');
+  });
+
+  it('for the order of the windows, by which of them changed places', () => {
+    const order = (before: string, after: string): [NodeId[], NodeId[]] => [
+      before.split(' '),
+      after.split(' '),
+    ];
+    expect(area({}, { order: order('n v p q', 'n v q p') })).toBe('private');
+    expect(area({}, { order: order('n v p q', 'v n p q') })).toBe('normal');
+    expect(area({}, { order: order('n v p', 'n v p') })).toBe('normal');
+    // A private one gone from there, and one that nothing is known of.
+    expect(area({ gone: PRIVATE_LIST }, { order: order('n gone p', 'n p') })).toBe('private');
+    expect(area({ p: PRIVATE_LIST }, { order: order('n x p', 'n p') })).toBe('normal');
+  });
 });
 
 describe('an entry whose list cannot be told', () => {

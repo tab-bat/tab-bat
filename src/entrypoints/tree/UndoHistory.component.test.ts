@@ -4,7 +4,7 @@
  * step of its side up to and including it, as one message, and asks first for the private
  * lists any of them would take entries out of.
  */
-import { fireEvent, render, screen } from '@testing-library/svelte';
+import { fireEvent, render, screen, within } from '@testing-library/svelte';
 import { tick } from 'svelte';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeBrowser } from 'wxt/testing/fake-browser';
@@ -78,9 +78,9 @@ describe('the undo history', () => {
     expect(document.getElementById('undo-history-kept')?.textContent).toContain(
       'the last 30 steps to undo and to redo',
     );
-    expect(document.getElementById('undo-history-kept')?.textContent).toContain(
-      'Up to 30 steps of private windows come on top',
-    );
+    // Without private steps it looks as before: no tabs, not a word of private windows.
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(document.querySelector('.history-items')?.textContent).not.toMatch(/private/i);
   });
 
   it('a click takes back every step up to it as one message, and closes', async () => {
@@ -140,7 +140,7 @@ describe('the undo history', () => {
       .mockReturnValue({ left: -20 } as DOMRect);
     await fireEvent.click(button);
     rect.mockRestore();
-    const panel = screen.getByRole('menu').parentElement!;
+    const panel = document.querySelector<HTMLElement>('.history-items')!;
     expect(panel.style.right).toBe('-28px');
   });
 
@@ -149,7 +149,7 @@ describe('the undo history', () => {
     const width = vi.spyOn(document.documentElement, 'clientWidth', 'get').mockReturnValue(234);
     await fireEvent.click(button);
     width.mockRestore();
-    const panel = screen.getByRole('menu').parentElement!;
+    const panel = document.querySelector<HTMLElement>('.history-items')!;
     expect(panel.style.maxWidth).toBe('min(24rem, 218px)');
     expect(panel.style.minWidth).toBe('min(16rem, 218px)');
   });
@@ -232,5 +232,147 @@ describe('the undo history', () => {
     receive({ type: 'undo-state', undo: [], redo: [] });
     await tick();
     expect(onEmptied).toHaveBeenCalledOnce();
+  });
+});
+
+describe('with private steps', () => {
+  beforeEach(() => {
+    fakeBrowser.reset();
+    localStorage.clear();
+    vi.spyOn(Date, 'now').mockReturnValue(NOW);
+  });
+
+  const PRIVATE: History = {
+    undo: [
+      { id: 'p-move', label: 'Private move', at: NOW - MINUTE },
+      { id: 'p-close', label: 'Private close', at: NOW - 3 * MINUTE },
+    ],
+    redo: [{ id: 'p-rename', label: 'Private rename', at: NOW }],
+  };
+  async function both({
+    history = HISTORY,
+    inPrivate = false,
+  }: { history?: History; inPrivate?: boolean } = {}) {
+    const view = await show(history);
+    view.receive({ type: 'undo-state', ...history, private: PRIVATE });
+    if (inPrivate) view.receive({ type: 'acted', area: 'private' });
+    await tick();
+    await fireEvent.click(view.button);
+    await tick();
+    return view;
+  }
+  const tab = (name: RegExp) => screen.getByRole('tab', { name });
+  const shown = () => items().map((item) => item.querySelector('.label')?.textContent);
+  const key = async (name: string, options: KeyboardEventInit = {}) => {
+    await fireEvent.keyDown(document.activeElement!, { key: name, ...options });
+    await tick();
+    await tick();
+  };
+  const focused = () => document.activeElement?.textContent?.trim();
+
+  it('two tabs outside the menu, the private one with all its steps counted', async () => {
+    await both();
+    const list = screen.getByRole('tablist', { name: 'Undo history' });
+    expect(screen.getByRole('menu').contains(list)).toBe(false);
+    expect(
+      within(list)
+        .getAllByRole('tab')
+        .map((one) => one.textContent?.trim()),
+    ).toEqual(['Normal', 'Private (3)']);
+    const panel = screen.getByRole('tabpanel', { name: 'Normal' });
+    expect(panel.contains(screen.getByRole('menu'))).toBe(true);
+    expect(tab(/Private/).getAttribute('aria-controls')).toBe(panel.id);
+  });
+
+  it('opens with the history in use; a click on the other tab shows that one, with its own note', async () => {
+    await both({ inPrivate: true });
+    expect(tab(/Private/).getAttribute('aria-selected')).toBe('true');
+    expect(shown().slice(0, 3)).toEqual(['Private close', 'Private move', 'Private rename']);
+    expect(document.getElementById('undo-history-kept')?.textContent).toContain(
+      'until the last private window closes',
+    );
+    await fireEvent.click(tab(/Normal/));
+    await tick();
+    expect(tab(/Normal/).getAttribute('aria-selected')).toBe('true');
+    expect(shown().slice(0, 4)).toEqual(['Delete', 'Move', 'Rename', 'Close']);
+    expect(document.getElementById('undo-history-kept')?.textContent).toContain(
+      'until the browser closes',
+    );
+  });
+
+  it('a step chosen in a tab is taken back in that history', async () => {
+    const { sent } = await both();
+    await fireEvent.click(tab(/Private/));
+    await tick();
+    await fireEvent.click(screen.getByRole('menuitem', { name: /Private close/ }));
+    expect(sent).toEqual([{ type: 'undo', area: 'private', through: 'p-close' }]);
+  });
+
+  it('with the keys: arrows change the tab, on the tabs and in the menu; Shift+Tab reaches them', async () => {
+    const { button } = await both();
+    await vi.waitFor(() => expect(focused()).toContain('Rename'));
+    await key('ArrowRight');
+    expect(focused()).toContain('Private move');
+    await key('Tab', { shiftKey: true });
+    expect(document.activeElement).toBe(tab(/Private/));
+    // One tab is on the way of the Tab key, the other is reached with the arrows.
+    expect([tab(/Normal/).tabIndex, tab(/Private/).tabIndex]).toEqual([-1, 0]);
+    await key('ArrowLeft');
+    expect(document.activeElement).toBe(tab(/Normal/));
+    expect(shown()).toContain('Rename');
+    await key('End');
+    expect(document.activeElement).toBe(tab(/Private/));
+    await key('ArrowDown');
+    expect(focused()).toContain('Private move');
+    await key('Tab', { shiftKey: true });
+    await key('Escape');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('the one without steps says so, and has nothing to clear', async () => {
+    await both({ history: { undo: [], redo: [] } });
+    const [only, ...more] = items();
+    expect(more).toEqual([]);
+    expect(only!.textContent?.trim()).toBe('No steps');
+    expect(only!.getAttribute('aria-disabled')).toBe('true');
+    await vi.waitFor(() => expect(document.activeElement).toBe(only));
+  });
+
+  it('"Clear this history" asks about the one shown and clears only that', async () => {
+    const { sent, button } = await both({ inPrivate: true });
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Clear this history' }));
+    await screen.findByRole('dialog', { name: 'Clear the history of private windows?' });
+    await fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
+    await vi.waitFor(() => expect(sent).toEqual([{ type: 'clear-history', area: 'private' }]));
+
+    await fireEvent.click(button);
+    await fireEvent.click(tab(/Normal/));
+    await tick();
+    await fireEvent.click(screen.getByRole('menuitem', { name: 'Clear this history' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Clear the undo history?' });
+    expect(dialog.textContent).toContain('but not those of private windows');
+    await fireEvent.click(screen.getByRole('button', { name: 'Clear history' }));
+    await vi.waitFor(() => expect(sent.at(-1)).toEqual({ type: 'clear-history' }));
+  });
+
+  it('the last private window closes meanwhile: the menu closes, the focus is on its button', async () => {
+    const { receive, button } = await both({ inPrivate: true });
+    await vi.waitFor(() => expect(focused()).toContain('Private move'));
+    receive({ type: 'undo-state', ...HISTORY });
+    await tick();
+    // Not the normal steps in their place: an Enter meant for a private one would hit them.
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('with the normal history shown it stays open then, without tabs', async () => {
+    const { receive } = await both();
+    await vi.waitFor(() => expect(focused()).toContain('Rename'));
+    receive({ type: 'undo-state', ...HISTORY });
+    await tick();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(shown().slice(0, 3)).toEqual(['Delete', 'Move', 'Rename']);
+    expect(focused()).toContain('Rename');
   });
 });
