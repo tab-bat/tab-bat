@@ -39,6 +39,7 @@ export default defineMessages({
       verb === 'paste' ? 'Paste' : verb === 'undo' ? 'Undo' : 'Redo',
     confirmOpenText:
       'That many tabs can keep the browser busy for a while. The limit for this question is in the settings.',
+    confirmOpenMove: 'The move waits for your answer. If you cancel, nothing moves.',
     confirmOpenButton: 'Open',
     confirmTitlesTitle: (count: number) => `Get the titles of ${count} tabs?`,
     confirmTitlesText:
@@ -308,6 +309,8 @@ export default defineMessages({
       verb === 'paste' ? 'Einfügen' : verb === 'undo' ? 'Rückgängig machen' : 'Wiederholen',
     confirmOpenText:
       'So viele Tabs können den Browser eine Weile auslasten. Ab wie vielen Tabs Tab-Bat fragt, steht in den Einstellungen.',
+    confirmOpenMove:
+      'Das Verschieben wartet auf deine Antwort. Wenn du abbrichst, wird nichts verschoben.',
     confirmOpenButton: 'Öffnen',
     confirmTitlesTitle: (count: number) => `Die Titel von ${count} Tabs holen?`,
     confirmTitlesText:

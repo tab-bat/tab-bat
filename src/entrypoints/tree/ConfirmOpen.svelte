@@ -1,5 +1,6 @@
 <script lang="ts">
   import { t } from '@/lib/i18n';
+  import { waitsToMove } from '@/lib/messages';
   import type { TreeClient } from './tree-client.svelte';
 
   /**
@@ -28,10 +29,13 @@
 
 <dialog aria-labelledby="confirmopen-title" bind:this={dialog} oncancel={() => answer(false)}>
   {#if client.confirmOpen}
-    {@const { count } = client.confirmOpen}
+    {@const { count, request } = client.confirmOpen}
     <h2 id="confirmopen-title">
       {titles ? t.dialogs.confirmTitlesTitle(count) : t.dialogs.confirmOpenTitle(count)}
     </h2>
+    {#if waitsToMove(request)}
+      <p>{t.dialogs.confirmOpenMove}</p>
+    {/if}
     <p>{titles ? t.dialogs.confirmTitlesText : t.dialogs.confirmOpenText}</p>
     <div class="actions">
       <button class="btn" type="button" onclick={() => answer(false)}>{t.common.cancel}</button>

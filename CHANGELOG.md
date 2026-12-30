@@ -6,6 +6,11 @@ Patch versions that only polished the preceding release are grouped under one he
 
 ## Unreleased
 
+- "Ask before opening many tabs at once" now also asks before a window of another device or of a read-only list opens with more tabs than the limit, and before you move an open tab into a closed window that opens with all its tabs then. For a move, the question says that nothing moves until you answer. Before, these opened without a question.
+- Tab by tab: when you delete several tabs at once, with the last open one among them, the next tab that stays now opens. Before, a tab could load that was deleted right after, or the window closed without a next tab. In the browser, closing the next tab right after it opened now brings the one after it too, however quick you are. Only after five in a row that close at once no other opens, so that downloads do not use up the window.
+- Fixed: when you undo deleting the last open tab of a window worked tab by tab, the next tab, which opened for it, stays open and is in the tree once. Before, it was there twice: saved at its place, and open at the end of the window.
+- The tooltips and the help for "Close all windows and keep them" and "Close all windows, keep them and quit" now say that windows under "Private windows" close too and are not kept. What the two do has not changed.
+- Keyboard: Enter on a button of the quick list (the sort button and its menu, "Close") or on a button among the tabs of other devices and read-only lists now presses that button. Before, it opened the marked or selected window instead, or moved entries into it.
 - The quick list at the toolbar icon now acts on the tab you are on. "This tab ›" has "Move to ›", "Add a copy to ›", "Close and keep" and, in a window worked tab by tab, "Delete without opening the next". Moving and copying show the same targets as "Move ›" in the tree, with a search.
 - After "Move to ›" in the quick list you go along: the tab is active in its new window, which comes to the front. Undo brings it back and makes it active again. "Move ›" in the tree leaves the window you are in at the front, as before.
 - The button that closes the current window and keeps it is now at the top right of the quick list, an X in a window symbol.
