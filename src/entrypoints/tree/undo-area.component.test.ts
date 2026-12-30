@@ -129,6 +129,35 @@ describe('the history in use', () => {
     expect(marks()).toBe(0);
   });
 
+  it('the row Ctrl and an arrow go to counts, unless something is selected', async () => {
+    await treeView();
+    await fireEvent.click(rowOf('x'));
+    rowOf('x').focus();
+    await press('Escape');
+    expect(marks()).toBe(0);
+    rowOf('x').focus();
+    await press('ArrowDown', { ctrlKey: true });
+    expect(document.activeElement).toBe(rowOf('y'));
+    expect(marks()).toBe(2);
+    // With a selection only the focus goes on: undo still means what is selected.
+    await fireEvent.click(rowOf('a'));
+    rowOf('x').focus();
+    await press('ArrowDown', { ctrlKey: true });
+    expect(document.activeElement).toBe(rowOf('y'));
+    expect(marks()).toBe(0);
+  });
+
+  it('a selection that grows with Shift stays in the private history', async () => {
+    const { tell } = await treeView();
+    await fireEvent.click(rowOf('x'));
+    rowOf('x').focus();
+    // Something done elsewhere, in a normal window: the next choice counts again.
+    await tell({ type: 'acted', area: 'normal' });
+    expect(marks()).toBe(0);
+    await press('ArrowDown', { shiftKey: true });
+    expect(marks()).toBe(2);
+  });
+
   it('a private entry chosen without private steps: gray, and Ctrl+Z does nothing', async () => {
     const { tell, undone } = await treeView();
     await tell({ type: 'undo-state', ...history('normal') });
