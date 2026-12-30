@@ -67,6 +67,17 @@ describe('a new key for all devices (newKeyForAll)', () => {
     }
   });
 
+  it('a storage location without a key check gets it, but not over one written since', async () => {
+    const s = await setup();
+    s.stores.server.files.delete('keycheck.json');
+    s.stores.webdav.files.delete(`${F}/keycheck.json`);
+    const result = await s.run(() => s.stores.webdav.put(`${F}/keycheck.json`, s.old));
+    expect(result).toEqual({ status: 'made', later: [], newer: ['webdav'] });
+    expect(s.kept[0]!.follow.server).toEqual({ was: null });
+    expect(s.checkOf('server')).toBe(s.kept[0]!.checkText);
+    expect(s.checkOf('webdav')).toBe(s.old);
+  });
+
   it('one that cannot be opened stops it too', async () => {
     const s = await setup();
     s.places[2]!.store = () => Promise.reject(new Error('no-access'));
